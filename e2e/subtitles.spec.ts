@@ -268,7 +268,13 @@ test.describe.serial('subtitles', () => {
         await expect(frame).toHaveAttribute('data-view', view);
         const r = (await frame.boundingBox())!;
         expect(r.y, `${view} view top`).toBeGreaterThanOrEqual(headerBottom - 0.5);
-        expect(r.y + r.height, `${view} view bottom`).toBeLessThanOrEqual(vp.height);
+        // Where the player and the page stood, in the message, should the menu run off the screen.
+        const where = await host.evaluate((h) => {
+          const rect = (el: Element | null) => (el ? JSON.stringify(el.getBoundingClientRect().toJSON()) : 'none');
+          const scrolled = [...document.querySelectorAll('*')].filter((el) => el.scrollTop > 0).map((el) => `${el.tagName}.${el.getAttribute('data-testid') ?? ''}=${el.scrollTop}`);
+          return `host ${rect(h)}; bar ${rect(h.querySelector('[data-player-controls]'))}; window.scrollY ${window.scrollY}; innerHeight ${window.innerHeight}; scrolled ${scrolled.join(',') || 'none'}`;
+        });
+        expect(r.y + r.height, `${view} view bottom (menu ${JSON.stringify(r)}; ${where})`).toBeLessThanOrEqual(vp.height);
         // Taller content scrolls inside the frame instead of running off the screen.
         expect(await frame.evaluate((m) => getComputedStyle(m).overflowY)).toBe('auto');
       };

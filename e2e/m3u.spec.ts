@@ -153,8 +153,11 @@ test.describe.serial('m3u flow', () => {
   test('favorite a channel and find it in /favorites', async ({ page }) => {
     await gotoLive(page, source.id);
     const row = channelRow(page, 'BBC News');
-    await row.getByRole('button', { name: 'Add to favorites' }).click();
-    await expect(row.getByRole('button', { name: 'Remove from favorites' })).toBeVisible();
+    // The row's heart is one "Favorite" toggle; its pressed state says which way it is (2769e8bc).
+    const heart = row.getByRole('button', { name: 'Favorite', exact: true });
+    await expect(heart).toHaveAttribute('aria-pressed', 'false');
+    await heart.click();
+    await expect(heart).toHaveAttribute('aria-pressed', 'true');
     await expect.poll(async () => (await favorites(page.request)).map((f) => f.snapshot.title)).toContain('BBC News');
 
     await page.goto('/favorites');

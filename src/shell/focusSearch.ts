@@ -9,6 +9,8 @@ export const SEARCH_FIELD = '[data-page-search], [data-shell-search]';
  * focus on <body> when that page unmounts.
  */
 export function focusSearchWhenReady(opts: { skip?: Element | null; deadline?: number } = {}): void {
+  // A poll can outlive the page it was for: a unit test's jsdom is torn down under its timer.
+  if (typeof document === 'undefined') return;
   const deadline = opts.deadline ?? Date.now() + 3000;
   const field = [...document.querySelectorAll<HTMLInputElement>(SEARCH_FIELD)].find((f) => f !== opts.skip);
   if (field) field.focus();

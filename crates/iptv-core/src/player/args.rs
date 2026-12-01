@@ -205,7 +205,11 @@ pub fn mpv_external_args(source: &PlayerSource, user_args: &str) -> Vec<String> 
         args.push(format!(
             "--demuxer-lavf-analyzeduration={LIVE_ANALYZE_SECONDS}"
         ));
-        args.extend(LIVE_CUSHION_OPTIONS.iter().map(|(k, v)| format!("--{k}={v}")));
+        args.extend(
+            LIVE_CUSHION_OPTIONS
+                .iter()
+                .map(|(k, v)| format!("--{k}={v}")),
+        );
     }
     args.extend(split_shell_args(user_args));
     args.push("--".to_string());

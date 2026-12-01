@@ -5,6 +5,7 @@ import type { Channel, CustomList, CustomListEntry, Page as RpcPage } from '../s
 import { ensureSource, resetApp, rpc } from './helpers/api';
 import { expect, test } from './helpers/fixtures';
 import { expectNoHorizontalScroll, settle } from './helpers/layout';
+import { liveListsSection } from './helpers/ui';
 
 // Custom channel lists (contract C3) end to end against the real core: add a
 // channel from Live with the L key and from the context menu, open the list
@@ -113,7 +114,7 @@ test.describe('Custom lists', () => {
     await expect.poll(async () => (await itemsOf(request, evening!.id)).map((e) => e.ref.sourceId)).toEqual([xtreamId, m3uId]);
 
     // The sidebar section leads to the list page with both channels.
-    await page.getByTestId('lists-section').getByRole('link', { name: /Evening/ }).click();
+    await (await liveListsSection(page)).getByRole('link', { name: /Evening/ }).click();
     await expect(page).toHaveURL(new RegExp(`/lists/${evening!.id}$`));
     const listPage = page.getByTestId('list-page');
     await expect(listPage.getByTestId('channel-list').locator('button[data-row-index]')).toHaveCount(2);

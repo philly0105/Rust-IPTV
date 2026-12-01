@@ -5,9 +5,9 @@ import { ensureSource, resetApp } from './helpers/api';
 import { expect, test } from './helpers/fixtures';
 
 // The phone tab bar (CB-PHONE-NAV, src/shell/TabBar.tsx) at 390x844: each tab opens its page and
-// is the one marked current; with no source yet, Live TV leads to Sources. More opens a sheet with
-// the Library, the sources and Settings: a link in it moves on, closes the sheet and puts focus on
-// the new page; Escape closes it and gives focus back to More.
+// is the one marked current; with no source yet, Live TV leads to Sources and stays current there.
+// More opens a sheet with the Library, the sources and Settings: a link in it moves on, closes the
+// sheet and puts focus on the new page; Escape closes it and gives focus back to More.
 
 const PHONE = { width: 390, height: 844 };
 const NAME = 'Phone Tabs Xtream';
@@ -46,11 +46,12 @@ test.describe.serial('phone tab bar at 390x844', () => {
     await expect(tabBar(page)).toBeVisible();
     await expectCurrent(page, 'Home');
     await tab(page, 'Live TV').click();
-    await expect(page).toHaveURL(/\/sources$/);
+    // It says which row led there (`?for=live`, noSourcesTarget), so Live TV stays the current tab
+    // there and More (whose sheet holds Sources) is not.
+    await expect(page).toHaveURL(/\/sources\?for=live$/);
     await expect(page.getByTestId('sources-page')).toBeVisible();
-    // Sources lives in the More sheet, so More is the current tab.
-    await expect(moreButton(page)).toHaveAttribute('aria-current', 'true');
-    await expect(tab(page, 'Live TV')).not.toHaveAttribute('aria-current');
+    await expectCurrent(page, 'Live TV');
+    await expect(moreButton(page)).not.toHaveAttribute('aria-current');
   });
 
   test('each tab opens its page and is the one marked current', async ({ page, request }) => {
@@ -79,9 +80,10 @@ test.describe.serial('phone tab bar at 390x844', () => {
     const sheet = page.getByRole('dialog', { name: 'More' });
     await expect(sheet).toBeVisible();
     await expect(more).toHaveAttribute('aria-expanded', 'true');
-    // Library, the source with what it holds, and the pages below them.
-    await expect(sheet.getByRole('list', { name: NAME }).getByRole('link', { name: 'Movies', exact: true })).toBeVisible();
-    await expect(sheet.getByRole('link', { name: 'Manage sources', exact: true })).toBeVisible();
+    // Watch tiles the bar has no tab for (Movies leads), Library, and the pages below them. The one
+    // source is one row to the Sources page, standing for Manage sources (178bf007).
+    await expect(sheet.getByRole('region', { name: 'Watch' }).getByRole('link', { name: 'Movies', exact: true })).toBeVisible();
+    await expect(sheet.getByRole('link', { name: `${NAME}, Manage sources`, exact: true })).toBeVisible();
 
     await sheet.getByRole('link', { name: 'Favorites', exact: true }).click();
     await expect(page).toHaveURL(/\/favorites$/);

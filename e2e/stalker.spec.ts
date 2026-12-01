@@ -4,7 +4,7 @@ import { MOCK, STALKER } from './helpers/env';
 import { expect, test } from './helpers/fixtures';
 import { expectPlaying } from './helpers/media';
 import { favoriteFromDetail, openCatchup, openMovieFromGrid, playFirstEpisode, playFirstLiveChannel, playMovieOnDetail, searchFindsMovie } from './helpers/portal';
-import { addGlobalEpgUrl, addStalker } from './helpers/ui';
+import { addGlobalEpgUrl, addStalker, expectFirstSourceOpened, gotoSources } from './helpers/ui';
 
 // Check 6 (SC4), Stalker half: add the mock portal with the registered MAC
 // through the UI, then the same live/catch-up/movies/series/favorites/search
@@ -23,6 +23,9 @@ test.describe.serial('stalker flow', () => {
     source = await addStalker(page, NAME);
     expect(source.kind).toBe('stalker');
     expect(source.channelCount).toBeGreaterThanOrEqual(30);
+    // The first source opens on its channels; its card is on the Sources page.
+    await expectFirstSourceOpened(page, source);
+    await gotoSources(page);
     await expect(page.getByTestId('source-card').filter({ hasText: NAME })).toBeVisible();
     expect(STALKER.macAddress).toBe('00:1A:79:00:00:01');
   });
@@ -80,8 +83,13 @@ test.describe.serial('stalker flow', () => {
     const episodes = detail.getByRole('list', { name: 'Episodes' }).getByRole('listitem');
     await expect(s1).toHaveAttribute('aria-selected', 'true');
     await expect(episodes).toHaveCount(3);
-    for (const title of ['The Lamp Room', 'Fog Signal', 'Low Tide Ledger']) {
-      await expect(detail.getByRole('button', { name: new RegExp(`^Play S01E[0-9]+ ${title}$`) })).toBeVisible();
+    // The episode Play starts at is marked Up next (157020c5): on a fresh box set, the first.
+    for (const [title, mark] of [
+      ['The Lamp Room', ', Up next'],
+      ['Fog Signal', ''],
+      ['Low Tide Ledger', ''],
+    ]) {
+      await expect(detail.getByRole('button', { name: new RegExp(`^Play S01E[0-9]+ ${title}${mark}$`) })).toBeVisible();
     }
     // Keyboard, as in playFirstEpisode: the hero backdrop intercepts pointer clicks on the tabs.
     await s1.focus();

@@ -4,7 +4,7 @@ import { listSources, removeAllSources, resetApp, rpc } from './helpers/api';
 import { MOCK_FACTS } from './helpers/env';
 import { expect, test } from './helpers/fixtures';
 import { expectNoHorizontalScroll, settle } from './helpers/layout';
-import { addXtream, channelList, expectCardStat, gotoLive } from './helpers/ui';
+import { addXtream, channelList, expectCardStat, expectFirstSourceOpened, gotoLive, gotoSources, showGroups } from './helpers/ui';
 
 // Check 16: fresh data dir onboarding, dashboard rails after adding the mock
 // Xtream portal, theme persistence, backup export + import. Plus shell smoke:
@@ -54,24 +54,28 @@ test.describe.serial('smoke', () => {
     expect(source.movieCount).toBe(MOCK_FACTS.xtreamMovies);
     expect(source.seriesCount).toBe(MOCK_FACTS.xtreamSeries);
 
-    // The source card and the rail entry appear.
+    // The first source opens on its channels. Its card is on the Sources page, and the rail's
+    // Sources group is its one row, a link to that page (927e96f8).
+    await expectFirstSourceOpened(page, source);
+    await gotoSources(page);
     await expect(page.getByTestId('source-card').filter({ hasText: XT })).toBeVisible();
     await expectCardStat(page, XT, /^radio$/, MOCK_FACTS.xtreamRadio);
-    await expect(page.getByTestId('rail-sources').getByRole('button', { name: new RegExp(XT) })).toBeVisible();
+    await expect(page.getByTestId('rail-sources').getByRole('link', { name: new RegExp(XT) })).toBeVisible();
 
     await page.goto('/dashboard');
     await expect(page.getByTestId('dashboard')).toBeVisible();
-    const sourcesRail = page.getByRole('region', { name: 'Your sources' });
-    await expect(sourcesRail.getByRole('link', { name: new RegExp(XT) })).toBeVisible();
     const added = page.getByRole('region', { name: 'Recently added' });
     await expect(added.getByRole('listitem').first()).toBeVisible();
     expect(await added.getByRole('listitem').count()).toBeGreaterThan(3);
+    // With one source, Home leaves out the Your sources rail: its one tile would only repeat the
+    // source's row in the app rail (ed48d940).
+    await expect(page.getByRole('region', { name: 'Your sources' })).toHaveCount(0);
   });
 
   test('live, movies and series pages render the new source', async ({ page }) => {
     const source = (await listSources(page.request)).find((s) => s.name === XT)!;
     await gotoLive(page, source.id);
-    await expect(page.getByRole('navigation', { name: 'Groups' }).getByRole('link', { name: /^All channels/ })).toBeVisible();
+    await expect((await showGroups(page)).getByRole('link', { name: /^All channels/ })).toBeVisible();
     await expect(channelList(page).getByRole('listitem').first()).toBeVisible();
 
     await page.goto(`/s/${source.id}/movies`);
@@ -83,6 +87,8 @@ test.describe.serial('smoke', () => {
   });
 
   test('theme choice persists across reload', async ({ page }) => {
+    // The OS preference the header toggle compares against (Playwright's default, made explicit).
+    await page.emulateMedia({ colorScheme: 'light' });
     await page.goto('/settings/appearance');
     const html = page.locator('html');
     // The radios are visually hidden inside their preview cards; click the card (label).
@@ -95,13 +101,23 @@ test.describe.serial('smoke', () => {
     await expect(html).toHaveAttribute('data-theme', 'dark');
     await expect(page.getByTestId('theme-dark')).toBeChecked();
 
-    // The header toggle flips it and that persists too.
+    // The header toggle flips it and that persists too. The OS shows light here (pinned above), so
+    // flipping to light is flipping to what the OS shows: that saves Match system, which keeps
+    // following the OS (afa4a662).
     await page.getByTestId('theme-toggle').click();
     await expect(html).toHaveAttribute('data-theme', 'light');
-    await expect.poll(async () => (await rpc<{ theme: string }>(page.request, 'settings.get')).theme).toBe('light');
+    await expect.poll(async () => (await rpc<{ theme: string }>(page.request, 'settings.get')).theme).toBe('system');
     await page.reload();
     await expect(html).toHaveAttribute('data-theme', 'light');
-    await expect(page.getByTestId('theme-light')).toBeChecked();
+    await expect(page.getByTestId('theme-system')).toBeChecked();
+
+    // Flipping away from what the OS shows saves that theme.
+    await page.getByTestId('theme-toggle').click();
+    await expect(html).toHaveAttribute('data-theme', 'dark');
+    await expect.poll(async () => (await rpc<{ theme: string }>(page.request, 'settings.get')).theme).toBe('dark');
+    await page.reload();
+    await expect(html).toHaveAttribute('data-theme', 'dark');
+    await expect(page.getByTestId('theme-dark')).toBeChecked();
   });
 
   test('backup export downloads JSON and import restores the sources', async ({ page }) => {

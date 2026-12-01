@@ -137,6 +137,50 @@ async fn xtream_live_ts_is_endless_and_paced() {
     );
 }
 
+/// A `.ts` archive is as long as the minutes in its URL, like a panel's. The
+/// built-in player asks for the rest of a programme from where a response
+/// ended (`Range: bytes=<end+1>-`); with the old 32 s body that was a 416, a
+/// fatal network error, so the e2e catch-up never played.
+#[tokio::test]
+async fn xtream_timeshift_ts_lasts_the_programme() {
+    use iptv_mock::media::{live_segment, LIVE_SEGMENTS};
+    let m = spawn().await;
+    let c = client();
+    let url = format!(
+        "{}/xtream/timeshift/demo/secret/2/2026-01-01:10-00/101.ts",
+        m.base
+    );
+    // Two minutes of 2 s segments.
+    let expected: Vec<u8> = (0..60).flat_map(live_segment).collect();
+    let r = c.get(&url).send().await.unwrap();
+    assert_eq!(r.status(), 200);
+    assert_eq!(r.headers()[header::CONTENT_TYPE], "video/mp2t");
+    assert_eq!(
+        r.headers()[header::CONTENT_LENGTH],
+        expected.len().to_string().as_str()
+    );
+    let body = r.bytes().await.unwrap();
+    assert!(
+        body[..] == expected[..],
+        "the archive is the live segments in order"
+    );
+
+    // The continuation after one 32 s pass of the loop.
+    let pass: usize = LIVE_SEGMENTS.iter().map(|s| s.len()).sum();
+    let r = c
+        .get(&url)
+        .header(header::RANGE, format!("bytes={pass}-"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 206);
+    assert_eq!(
+        r.headers()[header::CONTENT_RANGE],
+        format!("bytes {pass}-{}/{}", expected.len() - 1, expected.len()).as_str()
+    );
+    assert!(r.bytes().await.unwrap()[..] == expected[pass..]);
+}
+
 #[tokio::test]
 async fn xtream_auth_and_links() {
     let m = spawn().await;

@@ -211,7 +211,7 @@ test.describe.serial('subtitles', () => {
 
     menu = await openSubtitleMenu(page);
     await loadFile(page, menu, 'broken.srt');
-    const failed = toast(page, 'Could not load broken.srt');
+    const failed = toast(page, "Couldn't load broken.srt");
     await expect(failed).toBeVisible();
     await expect(failed).toContainText('The file has no subtitle lines that can be read.');
     await expect.poll(async () => (await textTracks(page)).length).toBe(2);
@@ -255,11 +255,24 @@ test.describe.serial('subtitles', () => {
 
       // The style view is a dialog, the others are menus: one frame, found by its test id.
       const frame = page.getByTestId('player-options-menu');
-      const header = (await page.getByTestId('shell-header').boundingBox())!;
+      // On a phone, Live TV's header steps aside while a channel plays, for one more row of
+      // channels (49d3e037): what is left at the top is the strip that keeps the safe area (0 px
+      // in a browser tab), and the menu stays below that. At 1280 the header is there.
+      const phone = vp.width < 640;
+      await expect(page.getByTestId('shell-header')).toHaveCount(phone ? 0 : 1);
+      const top = page.getByTestId(phone ? 'shell-header-aside' : 'shell-header');
+      // Read as the app does (Controls' roomAbove/placeMenu): the strip has no height, so it has no
+      // bounding box for Playwright.
+      const headerBottom = await top.evaluate((el) => el.getBoundingClientRect().bottom);
       const expectBelowHeader = async (view: string): Promise<void> => {
         await expect(frame).toHaveAttribute('data-view', view);
+        // On a phone the menu is a sheet that slides up into place (animate-sheet-in): measure it
+        // where it comes to rest.
+        await frame.evaluate(async (m) => {
+          await Promise.allSettled(m.getAnimations().map((a) => a.finished));
+        });
         const r = (await frame.boundingBox())!;
-        expect(r.y, `${view} view top`).toBeGreaterThanOrEqual(header.y + header.height - 0.5);
+        expect(r.y, `${view} view top`).toBeGreaterThanOrEqual(headerBottom - 0.5);
         expect(r.y + r.height, `${view} view bottom`).toBeLessThanOrEqual(vp.height);
         // Taller content scrolls inside the frame instead of running off the screen.
         expect(await frame.evaluate((m) => getComputedStyle(m).overflowY)).toBe('auto');

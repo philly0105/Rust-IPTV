@@ -201,8 +201,10 @@ test.describe.serial('guide: window, jump, search, series', () => {
     await rpc(request, 'channels.reset', { sourceId: source.id });
     await gotoGuide(page);
     const cell = page.locator('[data-channel-row="0"]');
-    // The cell also holds the number and the logo's initials; the name is its truncating span.
-    const name = ((await cell.locator('span.truncate').textContent()) ?? '').trim();
+    // The cell also holds the number and the logo's initials; the name is its two-line span
+    // (line-clamp-2 since a900090e gave guide channel names two lines; it was a truncating span).
+    const nameSpan = cell.locator('span.line-clamp-2');
+    const name = ((await nameSpan.textContent()) ?? '').trim();
     expect(name).not.toBe('');
 
     await cell.click({ button: 'right' });
@@ -220,7 +222,7 @@ test.describe.serial('guide: window, jump, search, series', () => {
     await expect
       .poll(async () => (await rpc<ChannelEdit[]>(request, 'channels.edits', { sourceId: source.id })).find((e) => e.originalName === name)?.name)
       .toBe('Guide Desk');
-    await expect(cell.locator('span.truncate')).toHaveText('Guide Desk');
+    await expect(nameSpan).toHaveText('Guide Desk');
 
     // The keyboard's way in: the context-menu key in the grid opens the cursor row's menu.
     await cell.focus();
@@ -250,7 +252,7 @@ test.describe.serial('guide: window, jump, search, series', () => {
 
     // The keyboard cursor on the second channel's current programme; the pointer stays off the grid.
     await page.mouse.move(1, 1);
-    const channel = ((await page.locator('[data-channel-row="1"] span.truncate').textContent()) ?? '').trim();
+    const channel = ((await page.locator('[data-channel-row="1"] span.line-clamp-2').textContent()) ?? '').trim();
     expect(channel).not.toBe('');
     const cell = page.locator('button[data-cell-row="1"][aria-label*=", on now"]');
     await expect(cell).toHaveCount(1);

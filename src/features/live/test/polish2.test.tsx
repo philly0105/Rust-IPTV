@@ -444,6 +444,22 @@ describe('groups drawer below 1024 px', () => {
     narrow.mockRestore();
   });
 
+  it('closes on mod+b, the key that opened it, even from the filter field', async () => {
+    const narrow = windowWidth(900);
+    renderIn('/s/src1/live', LIVE);
+    await screen.findByText('Channel 0');
+    const toggle = screen.getByRole('button', { name: 'Show groups' });
+    fireEvent.keyDown(window, { key: 'b', ctrlKey: true, metaKey: true });
+    const drawer = await screen.findByTestId('groups-drawer');
+    const filter = drawer.querySelector('input');
+    expect(filter).not.toBeNull();
+    filter!.focus();
+    fireEvent.keyDown(filter!, { key: 'b', ctrlKey: true });
+    await waitFor(() => expect(screen.queryByTestId('groups-drawer')).toBeNull());
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    narrow.mockRestore();
+  });
+
   it('names the group on the groups button below 768 px, where the header has no room for it', async () => {
     const phone = windowWidth(390);
     // The phone's search placeholder is the shared "Search" (common.json); the harness loads live only.

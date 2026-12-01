@@ -4,7 +4,7 @@ import { MOCK_FACTS } from './helpers/env';
 import { expect, test } from './helpers/fixtures';
 import { resumeRecord } from './helpers/media';
 import { favoriteFromDetail, openCatchup, openMovieFromGrid, playFirstEpisode, playFirstLiveChannel, playMovieOnDetail, searchFindsMovie } from './helpers/portal';
-import { addXtream, expectCardStat } from './helpers/ui';
+import { addXtream, expectCardStat, expectFirstSourceOpened, gotoSources } from './helpers/ui';
 
 // Check 6 (SC4), Xtream half: add the mock portal through the UI, browse
 // live/movies/series, open details, play, favorite, search, catch-up.
@@ -27,6 +27,9 @@ test.describe.serial('xtream flow', () => {
     expect(source.seriesCount).toBe(MOCK_FACTS.xtreamSeries);
     // Sync records the portal's XMLTV endpoint as a detected guide.
     expect(source.epg.detectedUrls.some((u) => u.includes('/xtream/xmltv.php'))).toBe(true);
+    // The first source opens on its channels; its card is on the Sources page.
+    await expectFirstSourceOpened(page, source);
+    await gotoSources(page);
     await expectCardStat(page, NAME, /^channels$/, MOCK_FACTS.xtreamLive);
     await expectCardStat(page, NAME, /^radio$/, MOCK_FACTS.xtreamRadio);
   });

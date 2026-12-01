@@ -511,7 +511,10 @@ export function LivePage({ mode = 'live' }: { mode?: 'live' | 'radio' }) {
     };
   }, [drawerOpen]);
   const onDrawerKeyDown = (e: ReactKeyboardEvent<HTMLElement>) => {
-    if (e.key === 'Escape') {
+    // mod+b opens the drawer, so it closes it too. The page's mod+b shortcut is silent here: the
+    // drawer is a modal and its filter field holds the focus.
+    const modB = e.key.toLowerCase() === 'b' && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey;
+    if (e.key === 'Escape' || modB) {
       e.preventDefault();
       e.stopPropagation();
       setDrawerOpen(false);

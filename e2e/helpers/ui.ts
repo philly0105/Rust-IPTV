@@ -42,6 +42,22 @@ export async function submitAndWaitForImport(page: Page, dialog: Locator, name: 
   return source;
 }
 
+/**
+ * The very first source added on the Sources page opens on its own content (SS-6; SourcesPage's
+ * closeAdd, since 63b7cc53): a source with channels lands on its Live TV, one click from playing.
+ * Its card is then a visit back to the Sources page away (gotoSources).
+ */
+export async function expectFirstSourceOpened(page: Page, source: Source): Promise<void> {
+  await expect(page).toHaveURL(new RegExp(`/s/${escapeRe(source.id)}/live$`));
+  await expect(page.getByTestId('live-page')).toBeVisible();
+}
+
+/** The Sources page, with its cards. */
+export async function gotoSources(page: Page): Promise<void> {
+  await page.goto('/sources');
+  await expect(page.getByTestId('sources-page')).toBeVisible();
+}
+
 /** Name first: the URL field suggests a name on blur only while the name is untouched. Its label also says "optional". */
 async function fillName(dialog: Locator, name: string): Promise<void> {
   await dialog.getByRole('textbox', { name: /^Name/ }).fill(name);
@@ -129,6 +145,16 @@ export async function gotoLive(page: Page, sourceId: string, categoryId?: string
 }
 
 /**
+ * Live's Lists section, above the groups: in the groups column or the groups drawer (showGroups).
+ */
+export async function liveListsSection(page: Page): Promise<Locator> {
+  await showGroups(page);
+  const section = page.getByTestId('lists-section');
+  await expect(section).toBeVisible();
+  return section;
+}
+
+/**
  * From a source's Movies or Series landing, opens the "All movies" (or "All series") grid. The
  * landing leads with rails; the full category index waits folded under them, and the chip row's
  * "All categories" opens it.
@@ -172,4 +198,27 @@ export async function addGlobalEpgUrl(page: Page, url: string): Promise<void> {
       message: `guide ${url} parsed`,
     })
     .toBeGreaterThan(0);
+}
+
+/**
+ * Shows Live's groups and returns their navigation. They are a column beside the channel list
+ * only where the page has GROUPS_COLUMN_MIN_REM (79rem since d42bfe22: a 1440 px window beside
+ * the expanded rail); at the suite's 1280x800 they, the Lists section and Hidden channels open as
+ * a drawer from the toolbar's groups button. Opens the drawer when the column is not shown.
+ */
+export async function showGroups(page: Page): Promise<Locator> {
+  const groups = page.getByRole('navigation', { name: 'Groups' });
+  const toggle = page.getByTestId('live-groups-toggle');
+  await expect(toggle).toBeVisible();
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  await expect(groups).toBeVisible();
+  return groups;
+}
+
+/** Closes the groups drawer if it is open: its scrim covers the channel list. The column stays. */
+export async function closeGroupsDrawer(page: Page): Promise<void> {
+  const drawer = page.getByTestId('groups-drawer');
+  if (!(await drawer.isVisible())) return;
+  await drawer.getByTestId('groups-drawer-close').click();
+  await expect(drawer).toBeHidden();
 }

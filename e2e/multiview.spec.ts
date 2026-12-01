@@ -311,12 +311,14 @@ test.describe.serial('multi-view', () => {
     await page.goto('/multiview');
 
     // An empty wall: the header counts the wall, the toolbar is there from the start and says
-    // how the wall works where sound and clear go later.
+    // how the wall works where sound and clear go later. The line holds a "tap" wording for
+    // touch screens too, hidden under a fine pointer, so read only the rendered text.
     const toolbar = page.getByTestId('multiview-toolbar');
     await expect(toolbar).toBeVisible();
     await expect(page.getByTestId('page-subtitle')).toHaveText('0 of 4 on the wall');
     await expect(toolbar.getByTestId('multiview-toolbar-hint')).toHaveText(
       'Pick two to four live channels. Every tile plays; the one you click has the sound.',
+      { useInnerText: true },
     );
     await expect(page.getByTestId('multiview-tile')).toHaveCount(0);
 

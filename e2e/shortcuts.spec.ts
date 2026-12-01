@@ -12,7 +12,9 @@ const NAME = 'Shortcut Xtream';
 const MOD = 'ControlOrMeta';
 
 /**
- * C16's required shortcuts, by the overlay's `data-combo` value, as the browser lists them. mod+r
+ * C16's required shortcuts, by the overlay's combo names, as the browser lists them. Keys that do
+ * the same thing in an area share a row ("Space or K"), whose `data-combos` lists every key and
+ * whose `data-combo` names only the first, so rows are found by `data-combos`. mod+r
  * (Recently watched) is the desktop app's only: in a browser Ctrl+R reloads the page, so the app
  * leaves it alone there (desktopShell.test.tsx covers the desktop key).
  */
@@ -35,7 +37,7 @@ test.describe.serial('keyboard shortcuts', () => {
     await expect(overlay).toBeVisible();
     await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible();
     for (const combo of C16) {
-      const row = overlay.locator(`[data-combo="${combo}"]`).first();
+      const row = overlay.locator(`[data-combos~="${combo}"]`).first();
       await expect(row, `overlay lists ${combo}`).toBeVisible();
       await expect(row.locator('dt')).not.toBeEmpty();
     }
@@ -51,8 +53,8 @@ test.describe.serial('keyboard shortcuts', () => {
     await page.keyboard.press('?');
     const overlay = page.getByTestId('shortcut-overlay');
     await expect(overlay).toBeVisible();
-    await expect(overlay.locator('[data-combo="mod+k"]').first()).toBeVisible();
-    await expect(overlay.locator('[data-combo="mod+r"]')).toHaveCount(0);
+    await expect(overlay.locator('[data-combos~="mod+k"]').first()).toBeVisible();
+    await expect(overlay.locator('[data-combos~="mod+r"]')).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(overlay).toBeHidden();
   });
@@ -88,13 +90,18 @@ test.describe.serial('keyboard shortcuts', () => {
 
   test('mod+b toggles the live groups sidebar', async ({ page }) => {
     await gotoLive(page, sourceId);
+    // At the suite's 1280 px the groups are a drawer, not a column (GROUPS_COLUMN_MIN_REM, d42bfe22):
+    // mod+b opens it, and closes it again from inside, where focus lands on its filter field.
     const groups = page.getByRole('navigation', { name: 'Groups' });
-    await expect(groups).toBeVisible();
+    const drawer = page.getByTestId('groups-drawer');
+    await expect(drawer).toHaveCount(0);
     await blurFocus(page);
     await page.keyboard.press(`${MOD}+b`);
-    await expect(groups).toBeHidden();
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByRole('navigation', { name: 'Groups' })).toBeVisible();
     await page.keyboard.press(`${MOD}+b`);
-    await expect(groups).toBeVisible();
+    await expect(drawer).toHaveCount(0);
+    await expect(groups).toBeHidden();
   });
 
   test('digits zap to a channel number', async ({ page }) => {

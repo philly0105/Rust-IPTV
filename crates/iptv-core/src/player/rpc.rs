@@ -244,17 +244,20 @@ pub fn register(r: &mut RpcRouter) {
     });
 
     // multiview: tiles play in the page, so their stalls reach the log only through here.
-    r.add("player.reportStall", |_state, a: StallReportArgs| async move {
-        let source_id: String = a.source_id.chars().take(64).collect();
-        tracing::info!(
-            %source_id,
-            outcome = ?a.outcome,
-            startup = a.startup,
-            duration_ms = a.duration_ms,
-            ahead_at_stall_ms = a.ahead_at_stall_ms,
-            ahead_at_resume_ms = a.ahead_at_resume_ms,
-            "multiview tile stalled"
-        );
-        Ok::<_, RpcError>(())
-    });
+    r.add(
+        "player.reportStall",
+        |_state, a: StallReportArgs| async move {
+            let source_id: String = a.source_id.chars().take(64).collect();
+            tracing::info!(
+                %source_id,
+                outcome = ?a.outcome,
+                startup = a.startup,
+                duration_ms = a.duration_ms,
+                ahead_at_stall_ms = a.ahead_at_stall_ms,
+                ahead_at_resume_ms = a.ahead_at_resume_ms,
+                "multiview tile stalled"
+            );
+            Ok::<_, RpcError>(())
+        },
+    );
 }

@@ -17,8 +17,11 @@ import {
   channelList,
   channelRow,
   expectCardStat,
+  expectFirstSourceOpened,
   gotoLive,
+  gotoSources,
   playerRegion,
+  showGroups,
 } from './helpers/ui';
 
 // Check 7 (SC5): M3U from URL, pasted text and file upload; groups; search;
@@ -69,11 +72,14 @@ test.describe.serial('m3u flow', () => {
     expect(source.radioCount).toBe(MOCK_FACTS.m3uRadio);
     // The playlist header's url-tvg becomes a detected EPG url.
     expect(source.epg.detectedUrls.some((u) => u.includes('/xmltv/sample.xml'))).toBe(true);
+    // The first source opens on its channels; its card is on the Sources page.
+    await expectFirstSourceOpened(page, source);
+    await gotoSources(page);
     await expectCardStat(page, URL_NAME, /^channels$/, MOCK_FACTS.m3uChannels);
     await expectCardStat(page, URL_NAME, /^radio$/, MOCK_FACTS.m3uRadio);
 
     await gotoLive(page, source.id);
-    const groups = page.getByRole('navigation', { name: 'Groups' });
+    const groups = await showGroups(page);
     await expect(groups.getByRole('link', { name: new RegExp(`^All channels ${MOCK_FACTS.m3uChannels}$`) })).toBeVisible();
     for (const g of MOCK_FACTS.m3uGroups) {
       await expect(groups.getByRole('link', { name: new RegExp(`^${g} \\d+$`) })).toBeVisible();
@@ -83,7 +89,7 @@ test.describe.serial('m3u flow', () => {
 
   test('a group link narrows the channel list', async ({ page }) => {
     await gotoLive(page, source.id);
-    await page.getByRole('navigation', { name: 'Groups' }).getByRole('link', { name: /^Sports \d+$/ }).click();
+    await (await showGroups(page)).getByRole('link', { name: /^Sports \d+$/ }).click();
     await expect(page).toHaveURL(new RegExp(`/s/${source.id}/live/[0-9a-f]+$`));
     await expect(channelButton(page, 'Sky Sports F1')).toBeVisible();
     await expect(channelButton(page, 'BBC One')).toHaveCount(0);
@@ -115,12 +121,14 @@ test.describe.serial('m3u flow', () => {
 
     const ribbon = page.getByTestId('epg-ribbon');
     await expect(ribbon).toBeVisible();
-    const now = ribbon.getByRole('button', { name: /, on now(, start over available)?$/ });
+    // The airing block is also the one playing: the channel's live stream is what plays, and since
+    // 65bdb762 the ribbon names the playing programme ("..., on now, playing").
+    const now = ribbon.getByRole('button', { name: /, on now, playing(, start over available)?$/ });
     await expect(now).toHaveCount(1);
     // The programme after "now" is in the timeline too.
     const blocks = ribbon.getByRole('group', { name: 'Timeline' }).getByRole('button');
     const labels = await blocks.evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? e.textContent ?? ''));
-    const nowIndex = labels.findIndex((l) => /, on now(, start over available)?$/.test(l));
+    const nowIndex = labels.findIndex((l) => /, on now, playing(, start over available)?$/.test(l));
     expect(nowIndex).toBeGreaterThanOrEqual(0);
     expect(labels.length, 'a next programme follows the current one').toBeGreaterThan(nowIndex + 1);
 
@@ -145,8 +153,11 @@ test.describe.serial('m3u flow', () => {
   test('favorite a channel and find it in /favorites', async ({ page }) => {
     await gotoLive(page, source.id);
     const row = channelRow(page, 'BBC News');
-    await row.getByRole('button', { name: 'Add to favorites' }).click();
-    await expect(row.getByRole('button', { name: 'Remove from favorites' })).toBeVisible();
+    // The row's heart is one "Favorite" toggle; its pressed state says which way it is (2769e8bc).
+    const heart = row.getByRole('button', { name: 'Favorite', exact: true });
+    await expect(heart).toHaveAttribute('aria-pressed', 'false');
+    await heart.click();
+    await expect(heart).toHaveAttribute('aria-pressed', 'true');
     await expect.poll(async () => (await favorites(page.request)).map((f) => f.snapshot.title)).toContain('BBC News');
 
     await page.goto('/favorites');
@@ -162,7 +173,7 @@ test.describe.serial('m3u flow', () => {
     expect(pasted.channelCount).toBe(3);
     await gotoLive(page, pasted.id);
     for (const name of ['Pasted One', 'Pasted Two', 'Pasted Three']) await expect(channelButton(page, name)).toBeVisible();
-    const groups = page.getByRole('navigation', { name: 'Groups' });
+    const groups = await showGroups(page);
     await expect(groups.getByRole('link', { name: /^Pasted News 2$/ })).toBeVisible();
     await expect(groups.getByRole('link', { name: /^Pasted Sports 1$/ })).toBeVisible();
     const raw = await rpc<{ text: string }>(page.request, 'm3u.raw', { sourceId: pasted.id });
@@ -190,8 +201,10 @@ test.describe.serial('m3u flow', () => {
 
     // Edit: new text replaces the channels of the same source.
     await card.getByRole('button', { name: `Edit ${TEXT_NAME}`, exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: `Edit ${TEXT_NAME}` });
+    // Titled "Edit source", with the source's name as its one-line description (3e57a14c).
+    const dialog = page.getByRole('dialog', { name: 'Edit source', exact: true });
     await expect(dialog).toBeVisible();
+    await expect(dialog).toHaveAccessibleDescription(TEXT_NAME);
     await expect(dialog.getByTestId('m3u-text-origin-note')).toBeVisible();
     const text = dialog.getByTestId('m3u-replace-text');
     await expect(text).toHaveAccessibleName('New playlist text');
@@ -214,7 +227,7 @@ test.describe.serial('m3u flow', () => {
     await gotoLive(page, before.id);
     for (const name of ['Replaced One', 'Replaced Two']) await expect(channelButton(page, name)).toBeVisible();
     await expect(channelButton(page, 'Pasted One')).toHaveCount(0);
-    await expect(page.getByRole('navigation', { name: 'Groups' }).getByRole('link', { name: /^Replaced 2$/ })).toBeVisible();
+    await expect((await showGroups(page)).getByRole('link', { name: /^Replaced 2$/ })).toBeVisible();
   });
 
   test('add from file upload', async ({ page }) => {

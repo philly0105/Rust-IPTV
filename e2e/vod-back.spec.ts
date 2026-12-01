@@ -23,17 +23,18 @@ async function openGrid(page: Page): Promise<string> {
 }
 
 /**
- * The poster card inside a grid option. Its `title` attribute is the item's full title; the
- * option's text starts with the rating chip drawn on the artwork, so it cannot name the title.
+ * The poster card inside a grid option. Its `aria-label` names the item (full title first, then
+ * year and rating); the option's text starts with the rating chip drawn on the artwork, so it
+ * cannot name the title, and the native `title` tooltip is there only when it adds something.
  */
 function posterCard(option: Locator): Locator {
   return option.locator('[data-poster-card]');
 }
 
-/** Opens the OPEN_INDEX card; returns its full title. */
+/** Opens the OPEN_INDEX card; returns its card's accessible name (full title first). */
 async function openCard(page: Page): Promise<string> {
   const option = page.getByTestId('vod-grid-movie').getByRole('listbox').getByRole('option').nth(OPEN_INDEX);
-  const title = (await posterCard(option).getAttribute('title')) ?? '';
+  const title = (await posterCard(option).getAttribute('aria-label')) ?? '';
   expect(title.length).toBeGreaterThan(0);
   await option.click();
   await expect(page.getByTestId('vod-movie-detail').getByRole('heading', { level: 1 })).toBeVisible();
@@ -46,7 +47,7 @@ async function expectGridRestored(page: Page, gridUrl: string, title: string): P
   await expect(page).toHaveURL(gridUrl);
   const listbox = page.getByTestId('vod-grid-movie').getByRole('listbox');
   // The grid mounts again, so the option ids (useId) are new: compare the cards, not the ids.
-  const opened = listbox.getByRole('option').filter({ has: page.locator(`[data-poster-card][title="${cssString(title)}"]`) });
+  const opened = listbox.getByRole('option').filter({ has: page.locator(`[data-poster-card][aria-label="${cssString(title)}"]`) });
   await expect(opened).toHaveCount(1);
   await expect(opened).toBeInViewport();
   await expect(opened).toHaveAttribute('aria-posinset', String(OPEN_INDEX + 1));

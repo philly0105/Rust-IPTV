@@ -1,7 +1,7 @@
 import { resetApp } from './helpers/api';
 import { XTREAM } from './helpers/env';
 import { expect, test } from './helpers/fixtures';
-import { openAddSourceDialog, submitAndWaitForImport } from './helpers/ui';
+import { expectFirstSourceOpened, gotoSources, openAddSourceDialog, submitAndWaitForImport } from './helpers/ui';
 
 // Subscription warnings: the mock's `expiring` Xtream user is a trial that
 // expires 3 days from now with 1 of 2 connections in use (crates/iptv-mock,
@@ -24,6 +24,9 @@ test.describe.serial('account warnings', () => {
     await dialog.getByRole('textbox', { name: 'Password', exact: true }).fill(XTREAM.password);
     const source = await submitAndWaitForImport(page, dialog, NAME);
     expect(source.kind).toBe('xtream');
+    // The first source opens on its channels; its card is on the Sources page.
+    await expectFirstSourceOpened(page, source);
+    await gotoSources(page);
 
     const card = page.getByTestId('source-card').filter({ hasText: NAME });
     const badge = card.getByTestId('account-badge-expiring');

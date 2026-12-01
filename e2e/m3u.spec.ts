@@ -17,8 +17,11 @@ import {
   channelList,
   channelRow,
   expectCardStat,
+  expectFirstSourceOpened,
   gotoLive,
+  gotoSources,
   playerRegion,
+  showGroups,
 } from './helpers/ui';
 
 // Check 7 (SC5): M3U from URL, pasted text and file upload; groups; search;
@@ -69,11 +72,14 @@ test.describe.serial('m3u flow', () => {
     expect(source.radioCount).toBe(MOCK_FACTS.m3uRadio);
     // The playlist header's url-tvg becomes a detected EPG url.
     expect(source.epg.detectedUrls.some((u) => u.includes('/xmltv/sample.xml'))).toBe(true);
+    // The first source opens on its channels; its card is on the Sources page.
+    await expectFirstSourceOpened(page, source);
+    await gotoSources(page);
     await expectCardStat(page, URL_NAME, /^channels$/, MOCK_FACTS.m3uChannels);
     await expectCardStat(page, URL_NAME, /^radio$/, MOCK_FACTS.m3uRadio);
 
     await gotoLive(page, source.id);
-    const groups = page.getByRole('navigation', { name: 'Groups' });
+    const groups = await showGroups(page);
     await expect(groups.getByRole('link', { name: new RegExp(`^All channels ${MOCK_FACTS.m3uChannels}$`) })).toBeVisible();
     for (const g of MOCK_FACTS.m3uGroups) {
       await expect(groups.getByRole('link', { name: new RegExp(`^${g} \\d+$`) })).toBeVisible();
@@ -83,7 +89,7 @@ test.describe.serial('m3u flow', () => {
 
   test('a group link narrows the channel list', async ({ page }) => {
     await gotoLive(page, source.id);
-    await page.getByRole('navigation', { name: 'Groups' }).getByRole('link', { name: /^Sports \d+$/ }).click();
+    await (await showGroups(page)).getByRole('link', { name: /^Sports \d+$/ }).click();
     await expect(page).toHaveURL(new RegExp(`/s/${source.id}/live/[0-9a-f]+$`));
     await expect(channelButton(page, 'Sky Sports F1')).toBeVisible();
     await expect(channelButton(page, 'BBC One')).toHaveCount(0);
@@ -162,7 +168,7 @@ test.describe.serial('m3u flow', () => {
     expect(pasted.channelCount).toBe(3);
     await gotoLive(page, pasted.id);
     for (const name of ['Pasted One', 'Pasted Two', 'Pasted Three']) await expect(channelButton(page, name)).toBeVisible();
-    const groups = page.getByRole('navigation', { name: 'Groups' });
+    const groups = await showGroups(page);
     await expect(groups.getByRole('link', { name: /^Pasted News 2$/ })).toBeVisible();
     await expect(groups.getByRole('link', { name: /^Pasted Sports 1$/ })).toBeVisible();
     const raw = await rpc<{ text: string }>(page.request, 'm3u.raw', { sourceId: pasted.id });
@@ -214,7 +220,7 @@ test.describe.serial('m3u flow', () => {
     await gotoLive(page, before.id);
     for (const name of ['Replaced One', 'Replaced Two']) await expect(channelButton(page, name)).toBeVisible();
     await expect(channelButton(page, 'Pasted One')).toHaveCount(0);
-    await expect(page.getByRole('navigation', { name: 'Groups' }).getByRole('link', { name: /^Replaced 2$/ })).toBeVisible();
+    await expect((await showGroups(page)).getByRole('link', { name: /^Replaced 2$/ })).toBeVisible();
   });
 
   test('add from file upload', async ({ page }) => {

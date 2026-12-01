@@ -5,7 +5,7 @@ import { ensureSource, resetApp, rpc } from './helpers/api';
 import { MOCK } from './helpers/env';
 import { expect, test } from './helpers/fixtures';
 import { expectPlaying } from './helpers/media';
-import { channelButton, gotoLive, playerRegion } from './helpers/ui';
+import { channelButton, closeGroupsDrawer, gotoLive, playerRegion, showGroups } from './helpers/ui';
 
 // Parental controls (C2): the first PIN from Settings, Hide mode dropping a
 // locked group from the live list, Ask mode asking for the PIN before a
@@ -141,11 +141,13 @@ test.describe.serial('parental controls', () => {
     await lock(page.request, { sourceId: xtream.id, contentType: 'live', kind: 'category', targetId: sports.id, name: sports.name });
 
     await gotoLive(page, xtream.id);
+    await showGroups(page);
     await expect(groupLink(page, 'News')).toBeVisible();
     await expect(groupLink(page, 'Sports')).toHaveCount(0);
 
     // autoAdult (on by default) hides the adult group with no lock of its own.
     await gotoLive(page, m3u.id);
+    await showGroups(page);
     await expect(groupLink(page, 'Pasted News')).toBeVisible();
     await expect(groupLink(page, 'XXX Live')).toHaveCount(0);
 
@@ -169,7 +171,9 @@ test.describe.serial('parental controls', () => {
 
     // Locked groups stay in the list in Ask mode.
     await gotoLive(page, xtream.id);
+    await showGroups(page);
     await expect(groupLink(page, 'Sports')).toBeVisible();
+    await closeGroupsDrawer(page);
 
     const heading = playerRegion(page).getByRole('heading', { level: 2, name: 'BBC One', exact: true });
     const gate = page.getByTestId('parental-unlock');
@@ -270,6 +274,8 @@ test.describe.serial('parental controls', () => {
 
     // With controls off, the once-hidden group is back in the list.
     await gotoLive(page, xtream.id);
+    await showGroups(page);
     await expect(groupLink(page, 'Sports')).toBeVisible();
+    await closeGroupsDrawer(page);
   });
 });

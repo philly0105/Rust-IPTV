@@ -2,16 +2,18 @@ import { expect, type Page } from '@playwright/test';
 
 import { favorites } from './api';
 import { expectPlaying, resumeRecord } from './media';
-import { channelButton, gotoLive, openAllTitlesGrid, playerRegion } from './ui';
+import { channelButton, closeGroupsDrawer, gotoLive, openAllTitlesGrid, playerRegion, showGroups } from './ui';
 
 /** Steps shared by the Xtream and Stalker flows (check 6). */
 
 /** Opens the live view, plays the first channel and waits for playback. */
 export async function playFirstLiveChannel(page: Page, sourceId: string, channel = 'BBC One'): Promise<void> {
   await gotoLive(page, sourceId);
+  const groups = await showGroups(page);
   for (const g of ['News', 'Sports', 'Entertainment']) {
-    await expect(page.getByRole('navigation', { name: 'Groups' }).getByRole('link', { name: new RegExp(`^${g} \\d+$`) })).toBeVisible();
+    await expect(groups.getByRole('link', { name: new RegExp(`^${g} \\d+$`) })).toBeVisible();
   }
+  await closeGroupsDrawer(page);
   await channelButton(page, channel).click();
   await expect(playerRegion(page).getByRole('heading', { level: 2, name: channel, exact: true })).toBeVisible();
   await expectPlaying(page, { advance: 2 });

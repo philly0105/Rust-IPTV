@@ -211,7 +211,7 @@ test.describe.serial('subtitles', () => {
 
     menu = await openSubtitleMenu(page);
     await loadFile(page, menu, 'broken.srt');
-    const failed = toast(page, 'Could not load broken.srt');
+    const failed = toast(page, "Couldn't load broken.srt");
     await expect(failed).toBeVisible();
     await expect(failed).toContainText('The file has no subtitle lines that can be read.');
     await expect.poll(async () => (await textTracks(page)).length).toBe(2);

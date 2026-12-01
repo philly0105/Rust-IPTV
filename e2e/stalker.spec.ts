@@ -4,7 +4,7 @@ import { MOCK, STALKER } from './helpers/env';
 import { expect, test } from './helpers/fixtures';
 import { expectPlaying } from './helpers/media';
 import { favoriteFromDetail, openCatchup, openMovieFromGrid, playFirstEpisode, playFirstLiveChannel, playMovieOnDetail, searchFindsMovie } from './helpers/portal';
-import { addGlobalEpgUrl, addStalker } from './helpers/ui';
+import { addGlobalEpgUrl, addStalker, expectFirstSourceOpened, gotoSources } from './helpers/ui';
 
 // Check 6 (SC4), Stalker half: add the mock portal with the registered MAC
 // through the UI, then the same live/catch-up/movies/series/favorites/search
@@ -23,6 +23,9 @@ test.describe.serial('stalker flow', () => {
     source = await addStalker(page, NAME);
     expect(source.kind).toBe('stalker');
     expect(source.channelCount).toBeGreaterThanOrEqual(30);
+    // The first source opens on its channels; its card is on the Sources page.
+    await expectFirstSourceOpened(page, source);
+    await gotoSources(page);
     await expect(page.getByTestId('source-card').filter({ hasText: NAME })).toBeVisible();
     expect(STALKER.macAddress).toBe('00:1A:79:00:00:01');
   });

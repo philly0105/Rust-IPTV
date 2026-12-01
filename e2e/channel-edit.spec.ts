@@ -3,7 +3,7 @@ import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import type { ChannelEdit, Source } from '../src/api/types';
 import { ensureSource, resetApp, rpc } from './helpers/api';
 import { expect, test } from './helpers/fixtures';
-import { channelButton, gotoLive } from './helpers/ui';
+import { channelButton, gotoLive, showGroups } from './helpers/ui';
 
 // Channel edits (C2): rename from the channel menu and with F2, reset to the
 // provider's name, hide with Shift+Delete and Undo, and unhide from the
@@ -49,11 +49,14 @@ test.describe.serial('channel edits', () => {
     const input = dialog.getByTestId('channel-rename-input');
     await expect(input).toBeFocused();
     await expect(input).toHaveValue('BBC One');
-    await expect(dialog.getByTestId('channel-rename-provider')).toContainText('BBC One');
+    // The provider's name shows once the field no longer holds it, not as a copy of the field (f6b06408).
+    const provider = dialog.getByTestId('channel-rename-provider');
+    await expect(provider).toHaveCount(0);
 
     // Too long is flagged before anything is sent.
     await input.fill('x'.repeat(121));
     await expect(dialog).toContainText('Use at most 120 characters.');
+    await expect(provider).toContainText('BBC One');
     await input.fill('  Morning Desk  ');
     await page.getByTestId('channel-rename-save').click();
     await expect(dialog).toBeHidden();
@@ -108,6 +111,8 @@ test.describe.serial('channel edits', () => {
     await expect(toast(page, 'BBC One hidden')).toBeVisible();
     await expect(channelButton(page, 'BBC One')).toHaveCount(0);
 
+    // Hidden channels sits with the groups: a drawer at 1280x800 (d42bfe22).
+    await showGroups(page);
     await page.getByRole('button', { name: /^Hidden channels/ }).click();
     const dialog = page.getByTestId('hidden-channels-dialog');
     await expect(dialog).toBeVisible();
@@ -134,6 +139,8 @@ test.describe.serial('channel edits', () => {
     await menuItem(page, 'BBC News', 'Hide channel');
     await expect(channelButton(page, 'BBC News')).toHaveCount(0);
 
+    // Hidden channels sits with the groups: a drawer at 1280x800 (d42bfe22).
+    await showGroups(page);
     await page.getByRole('button', { name: /^Hidden channels/ }).click();
     const dialog = page.getByTestId('hidden-channels-dialog');
     await expect(dialog.getByTestId('hidden-channels-summary')).toHaveText('2 hidden channels');

@@ -113,7 +113,8 @@ test.describe.serial('first-run tour and What\'s new', () => {
     await expect(page.getByTestId('tour-spotlight')).toBeVisible();
 
     await showAround(page);
-    await expect(card.getByRole('heading', { name: 'Your sources' })).toBeVisible();
+    // Step 1 lights Live TV at the top of the rail (51d3ced2), no longer the source's entry.
+    await expect(card.getByRole('heading', { name: 'Live TV', exact: true })).toBeVisible();
     await expect(page.getByTestId('tour-next')).toBeFocused();
 
     // A visible anchor gets the spotlight; without one the card is centred.

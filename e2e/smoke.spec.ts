@@ -4,7 +4,7 @@ import { listSources, removeAllSources, resetApp, rpc } from './helpers/api';
 import { MOCK_FACTS } from './helpers/env';
 import { expect, test } from './helpers/fixtures';
 import { expectNoHorizontalScroll, settle } from './helpers/layout';
-import { addXtream, channelList, expectCardStat, gotoLive } from './helpers/ui';
+import { addXtream, channelList, expectCardStat, expectFirstSourceOpened, gotoLive, gotoSources, showGroups } from './helpers/ui';
 
 // Check 16: fresh data dir onboarding, dashboard rails after adding the mock
 // Xtream portal, theme persistence, backup export + import. Plus shell smoke:
@@ -54,24 +54,28 @@ test.describe.serial('smoke', () => {
     expect(source.movieCount).toBe(MOCK_FACTS.xtreamMovies);
     expect(source.seriesCount).toBe(MOCK_FACTS.xtreamSeries);
 
-    // The source card and the rail entry appear.
+    // The first source opens on its channels. Its card is on the Sources page, and the rail's
+    // Sources group is its one row, a link to that page (927e96f8).
+    await expectFirstSourceOpened(page, source);
+    await gotoSources(page);
     await expect(page.getByTestId('source-card').filter({ hasText: XT })).toBeVisible();
     await expectCardStat(page, XT, /^radio$/, MOCK_FACTS.xtreamRadio);
-    await expect(page.getByTestId('rail-sources').getByRole('button', { name: new RegExp(XT) })).toBeVisible();
+    await expect(page.getByTestId('rail-sources').getByRole('link', { name: new RegExp(XT) })).toBeVisible();
 
     await page.goto('/dashboard');
     await expect(page.getByTestId('dashboard')).toBeVisible();
-    const sourcesRail = page.getByRole('region', { name: 'Your sources' });
-    await expect(sourcesRail.getByRole('link', { name: new RegExp(XT) })).toBeVisible();
     const added = page.getByRole('region', { name: 'Recently added' });
     await expect(added.getByRole('listitem').first()).toBeVisible();
     expect(await added.getByRole('listitem').count()).toBeGreaterThan(3);
+    // With one source, Home leaves out the Your sources rail: its one tile would only repeat the
+    // source's row in the app rail (ed48d940).
+    await expect(page.getByRole('region', { name: 'Your sources' })).toHaveCount(0);
   });
 
   test('live, movies and series pages render the new source', async ({ page }) => {
     const source = (await listSources(page.request)).find((s) => s.name === XT)!;
     await gotoLive(page, source.id);
-    await expect(page.getByRole('navigation', { name: 'Groups' }).getByRole('link', { name: /^All channels/ })).toBeVisible();
+    await expect((await showGroups(page)).getByRole('link', { name: /^All channels/ })).toBeVisible();
     await expect(channelList(page).getByRole('listitem').first()).toBeVisible();
 
     await page.goto(`/s/${source.id}/movies`);

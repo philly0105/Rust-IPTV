@@ -148,7 +148,7 @@ test.describe('accessibility and layout', () => {
       {
         name: 'my video not found',
         path: '/my-videos/999999',
-        ready: (p) => expect(p.getByRole('heading', { name: 'This video is not in your library' })).toBeVisible(),
+        ready: (p) => expect(p.getByRole('heading', { name: 'This video is not in My videos' })).toBeVisible(),
       },
       {
         name: 'guide search',

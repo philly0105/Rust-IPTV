@@ -87,6 +87,8 @@ test.describe.serial('smoke', () => {
   });
 
   test('theme choice persists across reload', async ({ page }) => {
+    // The OS preference the header toggle compares against (Playwright's default, made explicit).
+    await page.emulateMedia({ colorScheme: 'light' });
     await page.goto('/settings/appearance');
     const html = page.locator('html');
     // The radios are visually hidden inside their preview cards; click the card (label).
@@ -99,13 +101,23 @@ test.describe.serial('smoke', () => {
     await expect(html).toHaveAttribute('data-theme', 'dark');
     await expect(page.getByTestId('theme-dark')).toBeChecked();
 
-    // The header toggle flips it and that persists too.
+    // The header toggle flips it and that persists too. The OS shows light here (pinned above), so
+    // flipping to light is flipping to what the OS shows: that saves Match system, which keeps
+    // following the OS (afa4a662).
     await page.getByTestId('theme-toggle').click();
     await expect(html).toHaveAttribute('data-theme', 'light');
-    await expect.poll(async () => (await rpc<{ theme: string }>(page.request, 'settings.get')).theme).toBe('light');
+    await expect.poll(async () => (await rpc<{ theme: string }>(page.request, 'settings.get')).theme).toBe('system');
     await page.reload();
     await expect(html).toHaveAttribute('data-theme', 'light');
-    await expect(page.getByTestId('theme-light')).toBeChecked();
+    await expect(page.getByTestId('theme-system')).toBeChecked();
+
+    // Flipping away from what the OS shows saves that theme.
+    await page.getByTestId('theme-toggle').click();
+    await expect(html).toHaveAttribute('data-theme', 'dark');
+    await expect.poll(async () => (await rpc<{ theme: string }>(page.request, 'settings.get')).theme).toBe('dark');
+    await page.reload();
+    await expect(html).toHaveAttribute('data-theme', 'dark');
+    await expect(page.getByTestId('theme-dark')).toBeChecked();
   });
 
   test('backup export downloads JSON and import restores the sources', async ({ page }) => {

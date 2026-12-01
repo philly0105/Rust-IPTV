@@ -238,7 +238,13 @@ test.describe.serial('first-run tour and What\'s new', () => {
     await expect(dialog).toContainText(`Version ${version}`);
     expect(await dialog.getByTestId('whats-new-item').count()).toBeGreaterThan(0);
     await expect(dialog.getByTestId('whats-new-item').first().locator('svg')).toBeVisible();
-    await expect(dialog.getByTestId('whats-new-close')).toBeFocused();
+    // Opened at startup, focus waits on the notes, out of the Tab order and with no ring, not on
+    // Got it, whose focus ring greeted every user like an alert (bbc13498).
+    const focused = dialog.locator(':focus');
+    await expect(focused).toHaveCount(1);
+    await expect(focused).toHaveAttribute('tabindex', '-1');
+    await expect(focused.getByTestId('whats-new-list')).toBeVisible();
+    await expect(dialog.getByTestId('whats-new-close')).not.toBeFocused();
 
     await dialog.getByTestId('whats-new-close').click();
     await expect(dialog).toHaveCount(0);
@@ -294,7 +300,14 @@ test.describe.serial('first-run tour and What\'s new', () => {
         await check(`tour step ${n}`);
         await tourCard(page).getByTestId('tour-next').click();
       }
+      await expect(page.getByTestId('tour')).toHaveCount(0);
 
+      // What's new opens only in the first seconds after launch (WHATS_NEW_WINDOW_MS, bbc13498),
+      // and walking the tour with a check on every step takes longer. The version stays unseen,
+      // so the next launch shows it.
+      await expect.poll(() => markers(request), { timeout: 10_000 }).toEqual({ tourCompleted: true, lastSeenVersion: '0.0.1' });
+      await page.reload();
+      await expect(page.getByTestId('shell')).toBeVisible();
       const dialog = page.getByTestId('whats-new');
       await expect(dialog).toBeVisible(SHOW);
       await settle(page, 300);

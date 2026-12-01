@@ -83,8 +83,13 @@ test.describe.serial('stalker flow', () => {
     const episodes = detail.getByRole('list', { name: 'Episodes' }).getByRole('listitem');
     await expect(s1).toHaveAttribute('aria-selected', 'true');
     await expect(episodes).toHaveCount(3);
-    for (const title of ['The Lamp Room', 'Fog Signal', 'Low Tide Ledger']) {
-      await expect(detail.getByRole('button', { name: new RegExp(`^Play S01E[0-9]+ ${title}$`) })).toBeVisible();
+    // The episode Play starts at is marked Up next (157020c5): on a fresh box set, the first.
+    for (const [title, mark] of [
+      ['The Lamp Room', ', Up next'],
+      ['Fog Signal', ''],
+      ['Low Tide Ledger', ''],
+    ]) {
+      await expect(detail.getByRole('button', { name: new RegExp(`^Play S01E[0-9]+ ${title}${mark}$`) })).toBeVisible();
     }
     // Keyboard, as in playFirstEpisode: the hero backdrop intercepts pointer clicks on the tabs.
     await s1.focus();

@@ -121,12 +121,14 @@ test.describe.serial('m3u flow', () => {
 
     const ribbon = page.getByTestId('epg-ribbon');
     await expect(ribbon).toBeVisible();
-    const now = ribbon.getByRole('button', { name: /, on now(, start over available)?$/ });
+    // The airing block is also the one playing: the channel's live stream is what plays, and since
+    // 65bdb762 the ribbon names the playing programme ("..., on now, playing").
+    const now = ribbon.getByRole('button', { name: /, on now, playing(, start over available)?$/ });
     await expect(now).toHaveCount(1);
     // The programme after "now" is in the timeline too.
     const blocks = ribbon.getByRole('group', { name: 'Timeline' }).getByRole('button');
     const labels = await blocks.evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? e.textContent ?? ''));
-    const nowIndex = labels.findIndex((l) => /, on now(, start over available)?$/.test(l));
+    const nowIndex = labels.findIndex((l) => /, on now, playing(, start over available)?$/.test(l));
     expect(nowIndex).toBeGreaterThanOrEqual(0);
     expect(labels.length, 'a next programme follows the current one').toBeGreaterThan(nowIndex + 1);
 

@@ -67,32 +67,43 @@ export async function playMovieOnDetail(page: Page): Promise<string> {
 }
 
 /**
- * Toggles the favorite from the detail page's More menu off and on, and checks /favorites. The
- * hero keeps My List, watched and download as buttons; the favorite is a menu item whose label
- * says which way it goes (Add to favorites, Remove from favorites).
+ * Toggles the favorite from the detail page's hero off and on, and checks /favorites. Since
+ * 81468a15 the favorite is not a More-menu item but the hero's round heart toggle, between My List
+ * and Watched: a button named "Favorite" whose pressed state says whether the title is one, and
+ * whose tooltip (its description while shown) says which way a press goes (Add to favorites,
+ * Remove from favorites).
  */
 export async function favoriteFromDetail(page: Page, detailTestId: string, title: string): Promise<void> {
-  const more = page.getByTestId(detailTestId).getByRole('button', { name: 'More actions', exact: true });
-  const item = (name: string) => page.getByRole('menu').getByRole('menuitem', { name, exact: true });
+  const detail = page.getByTestId(detailTestId);
+  const actions = detail.getByTestId('vod-hero-actions');
+  const heart = actions.getByRole('button', { name: 'Favorite', exact: true });
+  // The primary (Play, or Resume from a saved spot): a text button with no tooltip of its own,
+  // where the pointer rests between presses.
+  const play = actions.getByRole('button', { name: /^(Play|Resume from .+)$/ });
   const isFav = async () => (await favorites(page.request)).some((f) => f.snapshot.title.includes(title));
-  /** Opens the menu, checks it offers `offered` (the state the page shows), and picks it. */
-  const toggle = async (offered: string) => {
-    await more.click();
-    await expect(item(offered)).toBeVisible();
-    await item(offered).click();
-    // The menu has played its exit before the next opens.
-    await expect(page.getByRole('menu')).toHaveCount(0);
+  /** Checks the button offers `offered` (the state the page shows), presses it and waits for the answer. */
+  const toggle = async (offered: string, after: boolean) => {
+    await expect(heart).toHaveAttribute('aria-pressed', String(!after));
+    // Off the button and back on, so its tooltip shows again after the last press closed it.
+    await play.hover();
+    await heart.hover();
+    await expect(heart).toHaveAccessibleDescription(offered);
+    await heart.click();
+    await expect(heart).toHaveAttribute('aria-pressed', String(after));
+    // A press while the call runs is ignored: the next one waits for it.
+    await expect(heart).not.toHaveAttribute('aria-busy', 'true');
   };
-  await toggle('Add to favorites');
+  await toggle('Add to favorites', true);
   await expect.poll(isFav).toBe(true);
-  // Toggle off and back on; each time the menu offers the other way.
-  await toggle('Remove from favorites');
+  // Toggle off and back on; each time the button offers the other way.
+  await toggle('Remove from favorites', false);
   await expect.poll(isFav).toBe(false);
-  await toggle('Add to favorites');
+  await toggle('Add to favorites', true);
   await expect.poll(isFav).toBe(true);
-  await more.click();
-  await expect(item('Remove from favorites')).toBeVisible();
-  await page.keyboard.press('Escape');
+  await play.hover();
+  await heart.hover();
+  await expect(heart).toHaveAccessibleDescription('Remove from favorites');
+  await expect(heart).toHaveAttribute('aria-pressed', 'true');
 
   await page.goto('/favorites');
   await expect(page.getByTestId('favorites-page')).toBeVisible();

@@ -415,10 +415,44 @@ pub fn live_segment(n: u64) -> Vec<u8> {
     retime_ts(LIVE_SEGMENTS[(n % LOOP_SEGMENTS) as usize], offset)
 }
 
-/// One pass of the loop (32 s) as a single MPEG-TS body, for archive
-/// (`timeshift`) `.ts` URLs.
-pub fn live_loop_ts() -> Vec<u8> {
-    LIVE_SEGMENTS.concat()
+/// A finished archive (`timeshift` `.ts` URLs) of `segments` consecutive
+/// live segments as one MPEG-TS body: its length in bytes and a producer for
+/// any range of it. Like a panel's, the archive is as long as the programme
+/// asked for, with timestamps that run on across passes of the loop
+/// ([`live_segment`]); it used to be one 32 s pass whatever the duration, so a
+/// player that asks for the rest of a programme from where the body ended
+/// (the patched mpegts.js does) got a 416.
+pub fn archive_ts(segments: u64) -> (u64, Producer) {
+    let starts: Vec<u64> = LIVE_SEGMENTS
+        .iter()
+        .scan(0u64, |at, s| {
+            let start = *at;
+            *at += s.len() as u64;
+            Some(start)
+        })
+        .collect();
+    let pass_len: u64 = LIVE_SEGMENTS.iter().map(|s| s.len() as u64).sum();
+    let rest = (segments % LOOP_SEGMENTS) as usize;
+    let len = (segments / LOOP_SEGMENTS) * pass_len
+        + LIVE_SEGMENTS[..rest]
+            .iter()
+            .map(|s| s.len() as u64)
+            .sum::<u64>();
+    let producer: Producer = Box::new(move |offset, n| {
+        let mut out = Vec::with_capacity(n);
+        let mut pos = offset;
+        while out.len() < n {
+            let inner = pos % pass_len;
+            let i = starts.partition_point(|&s| s <= inner) - 1;
+            let seg = live_segment((pos / pass_len) * LOOP_SEGMENTS + i as u64);
+            let from = (inner - starts[i]) as usize;
+            let take = (seg.len() - from).min(n - out.len());
+            out.extend_from_slice(&seg[from..from + take]);
+            pos += take as u64;
+        }
+        Bytes::from(out)
+    });
+    (len, producer)
 }
 
 /// Serves an owned buffer with Range support.
@@ -551,5 +585,37 @@ mod tests {
         }
         assert_eq!(retime_ts(LIVE_SEGMENTS[3], 0), LIVE_SEGMENTS[3]);
         assert_eq!(SEG_TS, LIVE_SEGMENTS[0]);
+    }
+
+    /// An archive is as long as asked for, past one pass of the loop, and any
+    /// range of it is the same bytes as the live stream's segments in order.
+    #[test]
+    fn archive_runs_for_its_whole_duration_and_serves_any_range() {
+        let segments = LOOP_SEGMENTS * 2 + 5;
+        let whole: Vec<u8> = (0..segments).flat_map(live_segment).collect();
+        let (len, produce) = archive_ts(segments);
+        assert_eq!(len, whole.len() as u64);
+        let pass: u64 = LIVE_SEGMENTS.iter().map(|s| s.len() as u64).sum();
+        assert!(len > 2 * pass, "longer than one 32 s pass");
+        assert_eq!(&produce(0, whole.len())[..], &whole[..]);
+        // Ranges that start inside a segment and cross segment and pass edges.
+        for (from, n) in [
+            (0u64, 1usize),
+            (187, 400),
+            (pass - 100, 5_000),
+            (pass, 188),
+            (len - 10, 10),
+        ] {
+            assert_eq!(
+                &produce(from, n)[..],
+                &whole[from as usize..from as usize + n],
+                "range {from}+{n}"
+            );
+        }
+        // Timestamps keep rising across the pass boundary, as in the live stream.
+        let pts = pts_list(&whole);
+        assert!(pts.len() > 100);
+        let video_first = |n: u64| pts_list(&live_segment(n))[0];
+        assert!(video_first(LOOP_SEGMENTS) > video_first(LOOP_SEGMENTS - 1));
     }
 }

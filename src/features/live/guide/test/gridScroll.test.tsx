@@ -168,7 +168,12 @@ describe('helpers', () => {
     // the data-covered:invisible class.
     const shown = (label: HTMLElement) => label.style.visibility === 'visible' || (label.style.visibility === '' && label.dataset.covered === undefined);
     const labelOf = (slot: number) => screen.getAllByTestId('ruler-label').find((l) => Number(l.parentElement!.dataset.slot) === slot)!;
-    const slot = defaultStart(Date.now()) + 2 * HOUR;
+    // A fixed 9:00 slot today: the cover range follows the labels' widths, so "10:00 AM" (two-digit
+    // hours) needs more scroll than the 11 minutes below. Taken from the wall clock, this slot was
+    // a two-digit hour from about 8:30 to 11:30 (and 10:30 PM on), and the test failed then.
+    const nine = new Date();
+    nine.setHours(9, 0, 0, 0);
+    const slot = nine.getTime();
     vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['Date'] });
     vi.setSystemTime(slot + 8 * MINUTE);
     try {

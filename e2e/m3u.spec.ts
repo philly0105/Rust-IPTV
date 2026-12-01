@@ -201,8 +201,10 @@ test.describe.serial('m3u flow', () => {
 
     // Edit: new text replaces the channels of the same source.
     await card.getByRole('button', { name: `Edit ${TEXT_NAME}`, exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: `Edit ${TEXT_NAME}` });
+    // Titled "Edit source", with the source's name as its one-line description (3e57a14c).
+    const dialog = page.getByRole('dialog', { name: 'Edit source', exact: true });
     await expect(dialog).toBeVisible();
+    await expect(dialog).toHaveAccessibleDescription(TEXT_NAME);
     await expect(dialog.getByTestId('m3u-text-origin-note')).toBeVisible();
     const text = dialog.getByTestId('m3u-replace-text');
     await expect(text).toHaveAccessibleName('New playlist text');

@@ -266,15 +266,14 @@ test.describe.serial('subtitles', () => {
       const headerBottom = await top.evaluate((el) => el.getBoundingClientRect().bottom);
       const expectBelowHeader = async (view: string): Promise<void> => {
         await expect(frame).toHaveAttribute('data-view', view);
+        // On a phone the menu is a sheet that slides up into place (animate-sheet-in): measure it
+        // where it comes to rest.
+        await frame.evaluate(async (m) => {
+          await Promise.allSettled(m.getAnimations().map((a) => a.finished));
+        });
         const r = (await frame.boundingBox())!;
         expect(r.y, `${view} view top`).toBeGreaterThanOrEqual(headerBottom - 0.5);
-        // Where the player and the page stood, in the message, should the menu run off the screen.
-        const where = await host.evaluate((h) => {
-          const rect = (el: Element | null) => (el ? JSON.stringify(el.getBoundingClientRect().toJSON()) : 'none');
-          const scrolled = [...document.querySelectorAll('*')].filter((el) => el.scrollTop > 0).map((el) => `${el.tagName}.${el.getAttribute('data-testid') ?? ''}=${el.scrollTop}`);
-          return `host ${rect(h)}; bar ${rect(h.querySelector('[data-player-controls]'))}; window.scrollY ${window.scrollY}; innerHeight ${window.innerHeight}; scrolled ${scrolled.join(',') || 'none'}`;
-        });
-        expect(r.y + r.height, `${view} view bottom (menu ${JSON.stringify(r)}; ${where})`).toBeLessThanOrEqual(vp.height);
+        expect(r.y + r.height, `${view} view bottom`).toBeLessThanOrEqual(vp.height);
         // Taller content scrolls inside the frame instead of running off the screen.
         expect(await frame.evaluate((m) => getComputedStyle(m).overflowY)).toBe('auto');
       };

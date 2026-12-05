@@ -100,7 +100,7 @@ The filter applies wherever live channels appear: the channel list and the group
 
 ## Catch-up
 
-Right-click a channel with catch-up and choose "Browse catch-up" (also in the fullscreen channel list and the guide's programme dialog). Pick a day, then play any past programme, or "Watch from start" on the one airing now. A day with no guide at all lists the archive's hours instead, so you can still watch from a time. The download button next to a finished programme saves it (My videos lists it under the channel).
+Right-click a channel with catch-up and choose "Browse catch-up" (also in the fullscreen channel list and the guide's programme dialog). Pick a day, then play any past programme, or "Play from start" on the one airing now. A day with no guide at all lists the archive's hours instead, so you can still watch from a time. The download button next to a finished programme saves it (My videos lists it under the channel).
 
 ## Sports
 
@@ -255,7 +255,7 @@ Below 640 px a tab bar at the bottom replaces the side rail: Home, Live TV (the 
 - By default the app returns to the screen you last used (Settings > General > On startup). A fresh install opens the dashboard.
 - The window reopens at its last size and position. If that spot is no longer on any monitor (for example, a screen was unplugged), it is moved back onto one. To always open maximized or fullscreen instead, use Settings > General > Window at startup (desktop app). F11 leaves a fullscreen start.
 - Posters, channel logos and backdrops are cached on disk the first time they show, so pages you have seen fill in at once, also offline. Settings > Backup and storage > Image cache shows how much it holds, clears it, and sets its limit (250 MB to 5 GB, default 500 MB); past the limit the pictures used longest ago are dropped. In the browser the server keeps the cache. See [image-cache.md](architecture/image-cache.md).
-- Settings > Backup and storage > "Reset settings" puts every setting back to its default, including language, theme, player paths and the image cache limit. Sources, favorites, history and downloads stay, and the tour and What's new do not show again.
+- Settings > Backup and storage > "Reset settings" puts every setting back to its default, including language, theme, player paths and the image cache limit. Sources, favorites, history, downloads, the added guide addresses and the TMDB API key stay, and the tour and What's new do not show again. In the browser the player and folder paths also stay, because only the desktop app can change them.
 
 ## Keyboard shortcuts
 
@@ -310,7 +310,7 @@ Press `?` in the app for the full list. The main ones:
 | Backspace | Back to My videos from a video's page |
 | Esc | Close the open dialog or overlay; leave picture-in-picture; on a movie or series page, go back to where you came from (a grid returns to the title you opened) |
 
-Space, the arrows and Page Up / Page Down control the player while it is expanded on a page, fullscreen, in picture-in-picture, or focused. While only the mini player shows and focus is on the page, they scroll the page and move through its lists and radio buttons as usual. Over an open dialog the app's shortcuts are off except Esc, F11, Ctrl+Shift+L, and Ctrl+K inside the command palette (it closes it). Ctrl+F, and Ctrl+R in the desktop app, also do nothing in a text field, so they never throw away what you typed.
+Space, the arrows and Page Up / Page Down control the player while it is expanded on a page, fullscreen, in picture-in-picture, or focused. While only the mini player shows and focus is on the page, they scroll the page and move through its lists and radio buttons as usual. Over an open dialog the app's shortcuts are off except Esc, F11, Ctrl+Shift+L, Ctrl+Alt+L, and Ctrl+K inside the command palette (it closes it). Ctrl+F, and Ctrl+R in the desktop app, also do nothing in a text field, so they never throw away what you typed.
 
 ### Multi-view page
 
@@ -346,7 +346,7 @@ By default, exports omit the separate Xtream and Stalker password fields, Xtream
 
 The same interface runs in a browser against `iptv-server`, the app's core behind a small web server. The [README](../README.md#run-the-server-with-docker) has the Docker one-liner, and [deploy/README.md](../deploy/README.md) has a setup with HTTPS and a password for use from phones and TVs.
 
-- The API answers only when the browser uses localhost, an IP address, or a name listed in `--allowed-hosts` / `IPTV_ALLOWED_HOSTS` (comma list). Behind a reverse proxy at `tv.example.com`, set `IPTV_ALLOWED_HOSTS=tv.example.com`. The proxy also has to send `X-Forwarded-Proto` and pass the `Host` header on as the browser sent it, or changes and live updates get 403 (nginx: `proxy_set_header Host $http_host;` and `proxy_set_header X-Forwarded-Proto $scheme;`; see [deploy/README.md](../deploy/README.md#other-setups)).
+- The API answers only when the browser uses localhost, an IP address, or a name listed in `--allowed-hosts` / `IPTV_ALLOWED_HOSTS` (comma list; `*` turns the check off). When the server listens beyond loopback (the Docker image sets `IPTV_HOST=0.0.0.0`), its own host name and that name's `.local` form also work. Behind a reverse proxy at `tv.example.com`, set `IPTV_ALLOWED_HOSTS=tv.example.com`. The proxy also has to send `X-Forwarded-Proto` and pass the `Host` header on as the browser sent it, or changes and live updates get 403 (nginx: `proxy_set_header Host $http_host;` and `proxy_set_header X-Forwarded-Proto $scheme;`; see [deploy/README.md](../deploy/README.md#other-setups)).
 - The stream proxy, downloads and playlist, guide, Xtream and Stalker requests only reach LAN addresses that belong to the source's own host and port. Pass `--allow-private-targets` (`IPTV_ALLOW_PRIVATE_TARGETS=true`, or `1`/`yes`/`on`) on a trusted network to lift that.
 - In the browser, playlists and EPG files cannot be opened from the server's disk (upload the playlist text or use an http(s) guide URL instead), and downloads always go to `<data dir>/downloads` (Settings shows the folder, read-only). Playback uses the built-in player only: MPV, VLC and the External players settings are desktop features.
 - The Docker image includes mpv for scheduled recordings (it is not used for playback).

@@ -67,7 +67,7 @@ This runs, in order: `pnpm typecheck` (tsc-rs), `pnpm test` (vitest), `cargo tes
 
 - `pnpm build` produces `dist/`. `pnpm size:check` then lists every chunk and fails when the entry chunk (`dist/assets/index-*.js`) is over 268,000 bytes, or when Home's route chunk statically loads player code (`tools/check-bundle.mjs`; see [performance.md](docs/architecture/performance.md)).
 - `cargo deny check` (with [cargo-deny](https://github.com/EmbarkStudios/cargo-deny)) checks advisories, licences, banned crates and sources against `deny.toml`. Add a new dependency's licence there only if it allows redistribution with a notice, and keep `about.toml`'s list in step.
-- The performance tests run in release mode: `cargo test -p iptv-core --release --test m3u_perf` (50k channels) and `--test epg_perf` (120 MB XMLTV). `--test catalog_perf` checks that live list pages and searches over 50k channels answer in under 100 ms. CI does not run these.
+- The performance tests hold their full bar in release mode: `cargo test -p iptv-core --release --test m3u_perf` (50k channels) and `--test epg_perf` (120 MB XMLTV). `--test catalog_perf` checks that live list pages and searches over 50k channels answer in under 100 ms. CI runs them in the dev profile as part of `cargo test`, where the memory limits and the 100 ms query budget still apply but the import and ingest time limits are skipped or loosened.
 - `tools/window-probe.ps1` checks the real desktop window from outside: frame and fullscreen state, window and monitor rects in physical pixels, the embedded mpv host, and synthetic clicks, double-clicks and PiP drags on the video. Run `powershell -NoProfile -ExecutionPolicy Bypass -File tools/window-probe.ps1` with the app open (the default `-Action Info` only reads). `-Action SelfTest` needs no running app: it checks offline how the probe picks the mpv IPC pipe (`\\.\pipe\tsrust-iptv-mpv-<pid>-<session>`, a new name for each attach). The script header lists every action.
 
 ### End-to-end tests
@@ -99,10 +99,12 @@ Dependabot (`.github/dependabot.yml`) proposes npm, cargo and GitHub Actions upd
 
 ## Style
 
-- Rust: rustfmt defaults and clippy with `-D warnings`. Errors cross the RPC boundary as `RpcError` with a code (see `docs/SPEC.md`); log through `tracing` and never log URLs, credentials or MACs unredacted.
-- TypeScript: strict mode with `noUncheckedIndexedAccess`; import from `@/` (`src/`).
-- UI: build screens from the kit in `src/ui` with the design tokens. [design-system.md](docs/architecture/design-system.md) is the rulebook, and `src/ui/test/kit.test.tsx` fails when a feature draws its own switch, checkbox or radio.
-- Text: every user-facing string goes through i18next. Add new keys to the English file in `src/i18n/en/<namespace>.json` and to all 18 other locales; `src/i18n-parity.test.ts` fails on a missing key, plural form or placeholder. Keys are flat camelCase per namespace, and plurals use `_one` / `_other`.
+The tests and lints CI runs check rustfmt, clippy with `-D warnings`, the RPC error type, the kit's input controls and locale parity. Beyond those:
+
+- Rust: log through `tracing` and never log URLs, credentials or MACs unredacted.
+- TypeScript: strict mode with `noUncheckedIndexedAccess`. The `@/` alias points at `src/`: most imports from another feature or from shared code use it, and imports within a feature are relative.
+- UI: build screens from the kit in `src/ui` with the design tokens. [design-system.md](docs/architecture/design-system.md) is the rulebook.
+- Text: every user-facing string goes through i18next. Add new keys to the English file in `src/i18n/en/<namespace>.json`. Keys are flat per namespace and mostly camelCase, and plurals use `_one` / `_other`.
 - Comments explain why, in plain words. Some older comments cite audit or run codes (`SH-11`, `Run 3 C7`); new code should say what the code is for instead.
 - Docs: when you change behaviour, update the subsystem's document under `docs/architecture/` and, if users see it, the [user guide](docs/user-guide.md).
 - Commits: a short subject in the imperative or a plain description, then a body in plain prose that says what changed and why.

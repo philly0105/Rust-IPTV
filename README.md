@@ -112,7 +112,7 @@ Record a programme or a whole series from the guide, or the next 30 minutes to 3
 ### Use a remote or a phone
 
 - A web remote in another browser tab, or on your phone after scanning a QR code in the desktop app: change channels, type a number, play, pause, seek and set the volume.
-- On phones, a tab bar at the bottom (Home, Live TV, Guide, Search and More), a compact mini player that stays above it, and tap-to-show controls. Narrow windows can hide the sidebar.
+- On phones, a tab bar at the bottom (Home, Live TV, TV guide, Search and More), a compact mini player that stays above it, and tap-to-show controls. Narrow windows can hide the sidebar.
 
 ![The phone layout](docs/screenshots/phone.png)
 
@@ -128,7 +128,7 @@ The interface is in 19 languages, has light, dark and OLED themes with seven acc
 Tsrust IPTV has no telemetry, analytics, crash reporting, ads or account, and it does not check for updates. It connects to:
 
 - Your providers: the playlist, guide and portal addresses you enter, and the streams, logos and posters they list. Xtream accounts send VLC's User-Agent unless you set your own request headers.
-- TMDB, only after you turn it on in Settings > Metadata with your own API key. TMDB then receives your key, your interface language, and the titles and years of the movies and series you open or point at, plus requests for its trending list. Posters and backdrops come from TMDB's image server.
+- TMDB, only after you turn it on in Settings > Posters and details with your own API key. TMDB then receives your key, your interface language, and the titles and years of the movies and series you open or point at, plus requests for its trending list. Posters and backdrops come from TMDB's image server.
 - YouTube's privacy-enhanced player (youtube-nocookie.com), only when you play a trailer.
 - ESPN, only while the Sports page is open. The page asks ESPN's public scoreboard (site.api.espn.com) for the leagues and days on screen and loads team logos from ESPN's image server. In the browser these requests come from the browser, not the server.
 

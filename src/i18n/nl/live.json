@@ -285,5 +285,10 @@
   "filterSources": "Bronnen filteren",
   "recentStations": "Onlangs beluisterd",
   "playNamed": "{{name}} afspelen",
-  "highlightedChannel": "Geselecteerd"
+  "highlightedChannel": "Geselecteerd",
+  "tvNoSources": "Nog geen live-tv-bronnen. Voeg er een toe in de app op je computer of telefoon.",
+  "tvNoChannels": "Geen zenders in deze groep",
+  "tvLocked": "Deze zender is vergrendeld. Ontgrendel hem in de app op je computer of telefoon.",
+  "tvPlayFailed": "Deze zender kon niet starten",
+  "tvHint": "OK om af te spelen · Terug om terug te gaan"
 }

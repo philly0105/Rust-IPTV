@@ -285,5 +285,10 @@
   "filterSources": "ソースを絞り込む",
   "recentStations": "最近再生した局",
   "playNamed": "{{name}}を再生",
-  "highlightedChannel": "選択中"
+  "highlightedChannel": "選択中",
+  "tvNoSources": "ライブTVのソースがまだありません。パソコンやスマートフォンのアプリで追加してください。",
+  "tvNoChannels": "このグループにはチャンネルがありません",
+  "tvLocked": "このチャンネルはロックされています。パソコンやスマートフォンのアプリでロックを解除してください。",
+  "tvPlayFailed": "このチャンネルを再生できませんでした",
+  "tvHint": "決定で再生 · 戻るで戻る"
 }

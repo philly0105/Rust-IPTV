@@ -285,5 +285,10 @@
   "filterSources": "筛选来源",
   "recentStations": "最近播放",
   "playNamed": "播放 {{name}}",
-  "highlightedChannel": "当前选中"
+  "highlightedChannel": "当前选中",
+  "tvNoSources": "还没有直播电视源。请在电脑或手机上的应用中添加。",
+  "tvNoChannels": "此分组中没有频道",
+  "tvLocked": "此频道已锁定。请在电脑或手机上的应用中解锁。",
+  "tvPlayFailed": "无法播放此频道",
+  "tvHint": "确定播放 · 返回键返回"
 }

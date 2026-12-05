@@ -285,5 +285,10 @@
   "filterSources": "Quellen filtern",
   "recentStations": "Kürzlich gehörte Radiosender",
   "playNamed": "{{name}} abspielen",
-  "highlightedChannel": "Ausgewählt"
+  "highlightedChannel": "Ausgewählt",
+  "tvNoSources": "Noch keine Live-TV-Quellen. Füge eine in der App auf deinem Computer oder Handy hinzu.",
+  "tvNoChannels": "Keine Sender in dieser Gruppe",
+  "tvLocked": "Dieser Sender ist gesperrt. Entsperre ihn in der App auf deinem Computer oder Handy.",
+  "tvPlayFailed": "Dieser Sender konnte nicht gestartet werden",
+  "tvHint": "OK zum Abspielen · Zurück zum Zurückgehen"
 }

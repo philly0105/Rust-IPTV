@@ -1,10 +1,7 @@
 /**
- * Downloading a programme from the archive (catchupDownloadArgs).
- *
- * A download saves the programme to disk, so a locked channel must pass the parental gate before
- * its archive link is even asked for: a cancelled PIN prompt, or a lock check that failed, asks
- * for nothing and queues nothing. An HLS or DASH archive is a playlist of segments, not one file
- * the downloader can save, so it is refused with the not-a-file message instead of being queued.
+ * A catch-up download saves a locked channel's programme to disk, so it passes the parental gate
+ * before its archive link is even asked for; an HLS or DASH archive is a playlist, not one file the
+ * downloader can save, so it is refused with the not-a-file message instead of being queued.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -77,8 +74,7 @@ describe('a catch-up download passes the parental gate before anything is asked 
 });
 
 describe('an HLS or DASH archive is refused with the not-a-file message', () => {
-  // The kind the core reports decides, not the link's extension: a timeshift script answers with a
-  // playlist behind a URL that names none (so the URL here carries no .m3u8 or .mpd).
+  // The reported kind decides, not the extension: a timeshift script serves a playlist from a URL that names none.
   it.each(['hls', 'dash'] as const)('%s archive: refused, never queued', async (kind) => {
     mocks.archive = { url: 'http://provider.test/timeshift.php?stream=7&start=2026-11-20:10-00', kind };
     await expect(catchupDownloadArgs(channel, 'xtream', past, opts)).rejects.toThrow(NOT_FILE);

@@ -414,6 +414,18 @@
     ["Film", "", false],
     ["", null, false],
     ["Channel 12", null, false],
-    ["Film", "[MA] MOVIES", true]
+    ["Film", "[MA] MOVIES", true],
+    ["Film", "FRANCE [MULTISUB]", false],
+    ["⁦FR - Film", "FRANCE", true],
+    ["⁩EN - Film", "FRANCE", false],
+    ["Ԁ", null, true],
+    ["שלום", null, true],
+    ["ݐ", null, true],
+    ["हिन्दी", null, true],
+    ["ไทย", null, true],
+    ["ქართული", null, true],
+    ["ᄀ", null, true],
+    ["㐀", null, true],
+    ["中文", null, true]
   ]
 }

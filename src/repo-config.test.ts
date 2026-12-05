@@ -1,19 +1,9 @@
 // @vitest-environment node
 /**
- * Repository and release config that has to stay in step across files.
- *
- * - Rust licences: cargo-deny checks Cargo.lock against deny.toml [licenses] `allow`, and
- *   cargo-about writes the third-party notices from about.toml `accepted`. A licence on only one
- *   list either fails the release (`cargo about generate --fail`) or ships a crate whose licence
- *   cargo-deny never approved.
- * - Shipped builds never check for updates: iptv-tauri's `updater` feature stays out of the
- *   default features, and the release workflow neither turns it on nor uploads updater JSON.
- * - LICENSE and NOTICE ship with the desktop installer and inside the server image: both MIT
- *   licences ask for their notice in every copy.
- * - package.json, the workspace Cargo.toml and tauri.conf.json carry one app version. The release
- *   job compares them only when a tag is pushed; this fails on the commit that lets them drift.
+ * Release and repository config that has to agree across files. Without these checks the drift
+ * shows up only when a tag is pushed, or never.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -25,32 +15,19 @@ const read = (rel: string): string => readFileSync(join(ROOT, rel), 'utf8').repl
 
 interface TauriConf {
   version?: string;
+  build?: { features?: string[] };
   bundle?: { resources?: unknown };
 }
-const tauriConf = (): TauriConf => JSON.parse(read(`${TAURI_DIR}/tauri.conf.json`)) as TauriConf;
+const tauriConf = (file = 'tauri.conf.json'): TauriConf => JSON.parse(read(`${TAURI_DIR}/${file}`)) as TauriConf;
 
-// ---- Minimal TOML reading (string arrays and strings in named tables) ------------------------
+// ---- Minimal TOML reading: string arrays and strings in one table -----------------------------
 
-/** One line without its `#` comment; a `#` inside a quoted string stays. */
-function stripTomlComment(line: string): string {
-  let quote: string | undefined;
-  for (let i = 0; i < line.length; i++) {
-    const c = line[i];
-    if (quote) {
-      if (c === '\\' && quote === '"') i++;
-      else if (c === quote) quote = undefined;
-    } else if (c === '"' || c === "'") quote = c;
-    else if (c === '#') return line.slice(0, i);
-  }
-  return line;
-}
-
-/** The body of TOML table `name` (`''` is the root table before the first header), comments removed. */
+/** The body of TOML table `name` (`''` is the root table), with `#` comments removed. */
 function tomlTable(text: string, name: string): string {
   const body: string[] = [];
   let current = '';
   for (const raw of text.split('\n')) {
-    const line = stripTomlComment(raw);
+    const line = raw.replace(/^((?:[^#"']|"(?:[^"\\]|\\.)*"|'[^']*')*)#.*$/, '$1');
     const header = /^\s*\[\[?\s*([^[\]]+?)\s*\]\]?\s*$/.exec(line);
     if (header) current = header[1] ?? '';
     else if (current === name) body.push(line);
@@ -59,8 +36,7 @@ function tomlTable(text: string, name: string): string {
 }
 
 /** The quoted strings in a TOML array body (`"a", 'b'`). */
-const tomlStrings = (arrayBody: string): string[] =>
-  [...arrayBody.matchAll(/"((?:[^"\\]|\\.)*)"|'([^']*)'/g)].map((m) => m[1] ?? m[2] ?? '');
+const tomlStrings = (arrayBody: string): string[] => [...arrayBody.matchAll(/"((?:[^"\\]|\\.)*)"|'([^']*)'/g)].map((m) => m[1] ?? m[2] ?? '');
 
 /** `key = [ ... ]` in a table body (the array may span lines), or undefined when the key is absent. */
 function tomlStringArray(table: string, key: string): string[] | undefined {
@@ -68,12 +44,10 @@ function tomlStringArray(table: string, key: string): string[] | undefined {
   return m ? tomlStrings(m[1] ?? '') : undefined;
 }
 
-/** `key = "value"` in a table body. */
-const tomlString = (table: string, key: string): string | undefined =>
-  new RegExp(`^\\s*${key}\\s*=\\s*"([^"]*)"`, 'm').exec(table)?.[1];
-
 // ---- Licence lists ---------------------------------------------------------------------------
 
+// cargo-deny approves Cargo.lock against deny.toml [licenses] allow; cargo-about writes notices only
+// for about.toml `accepted`. A licence on one list only fails the release or ships unapproved.
 describe('Rust licence lists', () => {
   it('about.toml `accepted` lists exactly the licences in deny.toml [licenses] allow', () => {
     const accepted = tomlStringArray(tomlTable(read('about.toml'), ''), 'accepted');
@@ -82,9 +56,7 @@ describe('Rust licence lists', () => {
     expect(allowed, 'deny.toml [licenses] has no `allow = [...]`').toBeDefined();
     expect(
       [...(accepted ?? [])].sort(),
-      'about.toml `accepted` and deny.toml [licenses] `allow` must name the same licences: cargo-deny approves ' +
-        'what deny.toml allows, cargo-about writes notices only for what about.toml accepts. Order in about.toml ' +
-        'still matters (cargo-about picks the first match for an OR licence); only the set is compared here.',
+      'about.toml `accepted` and deny.toml [licenses] `allow` must name the same licences (order in about.toml still picks the licence of an OR)',
     ).toEqual([...(allowed ?? [])].sort());
   });
 });
@@ -109,42 +81,38 @@ function defaultFeatures(cargoToml: string): Set<string> {
 }
 
 /**
- * Places where a release workflow turns on iptv-tauri's `updater` feature or uploads updater JSON.
- * tauri-action uploads latest.json unless a step says `includeUpdaterJson: false` (its default is
- * true), so every tauri-action step has to say so.
+ * Lines of a release workflow that turn on the `updater` feature or upload updater JSON.
+ * tauri-action uploads latest.json unless a step sets `includeUpdaterJson: false`.
  */
 function releaseUpdaterProblems(workflow: string): string[] {
   const lines = workflow.split('\n').map((l) => l.replace(/(^|\s)#.*$/, '$1'));
   const problems: string[] = [];
   lines.forEach((line, i) => {
-    // Cargo's short flag is -F, the Tauri CLI's (tauri-action `args`) is -f; both take `-F x`, `-F=x` and `-Fx`.
-    if ((/--features\b|(^|[\s'"])-[fF](?=[\s='"]|$|updater\b)/.test(line) && /(?:\b|(?<=-[fF]))updater\b/.test(line)) || /--all-features\b/.test(line)) {
-      problems.push(`line ${i + 1} turns on the updater feature: ${line.trim()}`);
-    }
+    // Cargo's short flag is -F, the Tauri CLI's (tauri-action `args`) is -f; values come as `-f x`, `-f=x` or `-fx`.
+    const flag = /--features\b|(^|[\s'"])-[fF](?=[\s='"]|$|updater\b)/.test(line) && /(?:\b|(?<=-[fF]))updater\b/.test(line);
+    if (flag || /--all-features\b/.test(line)) problems.push(`line ${i + 1} turns on the updater feature: ${line.trim()}`);
     const json = /^\s*includeUpdaterJson\s*:\s*(.*?)\s*$/.exec(line);
-    if (json && !/^['"]?false['"]?$/.test(json[1] ?? '')) {
-      problems.push(`line ${i + 1} uploads updater JSON: ${line.trim()}`);
-    }
+    if (json && !/^['"]?false['"]?$/.test(json[1] ?? '')) problems.push(`line ${i + 1} uploads updater JSON: ${line.trim()}`);
   });
-  // Each YAML list item (a step, among others) runs from one `- ` line to the next.
-  let start = 0;
-  for (let i = 1; i <= lines.length; i++) {
-    if (i < lines.length && !/^\s*-\s/.test(lines[i] ?? '')) continue;
-    const item = lines.slice(start, i);
+  // A YAML list item (a step, among others) runs from its `- ` line to the next one.
+  const starts = lines.flatMap((l, i) => (/^\s*-\s/.test(l) ? [i] : []));
+  starts.forEach((start, k) => {
+    const item = lines.slice(start, starts[k + 1]);
     if (item.some((l) => /\buses\s*:\s*['"]?tauri-apps\/tauri-action\b/.test(l)) && !item.some((l) => /^\s*includeUpdaterJson\s*:\s*['"]?false\b/.test(l))) {
       problems.push(`the tauri-action step at line ${start + 1} does not set includeUpdaterJson: false`);
     }
-    start = i;
-  }
+  });
   return problems;
 }
 
+// Shipped builds never check for updates: tauri.conf.json has only a placeholder endpoint and an
+// empty pubkey, and the owner has not turned the updater on.
 describe('shipped builds do not check for updates', () => {
-  it('the updater feature is not among the default features of iptv-tauri', () => {
-    expect(
-      [...defaultFeatures(read(`${TAURI_DIR}/Cargo.toml`))],
-      'iptv-tauri `updater` is on by default, so every build would check for updates (tauri.conf.json has only a placeholder endpoint and an empty pubkey)',
-    ).not.toContain('updater');
+  it('no default feature or Tauri config build.features turns on the updater', () => {
+    expect([...defaultFeatures(read(`${TAURI_DIR}/Cargo.toml`))], 'iptv-tauri `updater` is on by default').not.toContain('updater');
+    const configs = readdirSync(join(ROOT, TAURI_DIR)).filter((f) => /^tauri(\.[\w-]+)?\.conf\.json$/i.test(f));
+    const enabling = configs.filter((f) => (tauriConf(f).build?.features ?? []).some((feature) => /\bupdater$/.test(feature)));
+    expect(enabling, 'build.features is passed to every `tauri build`, so the updater would ship').toEqual([]);
   });
 
   it('flags a release workflow that enables the updater or uploads updater JSON', () => {
@@ -152,38 +120,26 @@ describe('shipped builds do not check for updates', () => {
       'jobs:',
       '  desktop:',
       '    steps:',
-      '      - uses: actions/checkout@v4',
       '      - uses: tauri-apps/tauri-action@v0',
       '        with:',
-      '          args: --target universal-apple-darwin --features updater',
-      '      - uses: tauri-apps/tauri-action@v0',
-      '        with:',
+      '          args: --target universal-apple-darwin -f updater',
       '          includeUpdaterJson: true',
+      '      - run: cargo build --features iptv-tauri/updater',
+      '      - run: pnpm tauri build -Fupdater',
       '      - run: cargo build --all-features',
+      '      - run: cargo build -Fother --features="a b" # not --features updater',
+      '      - uses: tauri-apps/tauri-action@v0',
+      '        with:',
+      "          includeUpdaterJson: 'false'",
     ].join('\n');
     expect(releaseUpdaterProblems(workflow)).toEqual([
-      'line 7 turns on the updater feature: args: --target universal-apple-darwin --features updater',
-      'line 10 uploads updater JSON: includeUpdaterJson: true',
-      'line 11 turns on the updater feature: - run: cargo build --all-features',
-      'the tauri-action step at line 5 does not set includeUpdaterJson: false',
-      'the tauri-action step at line 8 does not set includeUpdaterJson: false',
+      'line 6 turns on the updater feature: args: --target universal-apple-darwin -f updater',
+      'line 7 uploads updater JSON: includeUpdaterJson: true',
+      'line 8 turns on the updater feature: - run: cargo build --features iptv-tauri/updater',
+      'line 9 turns on the updater feature: - run: pnpm tauri build -Fupdater',
+      'line 10 turns on the updater feature: - run: cargo build --all-features',
+      'the tauri-action step at line 4 does not set includeUpdaterJson: false',
     ]);
-    // The short flags: Tauri CLI -f (as in a matrix `args` entry), Cargo -F, attached or quoted values.
-    const short = [
-      '          args: --target universal-apple-darwin -f updater',
-      "      - run: cargo build -F 'updater'",
-      '      - run: pnpm tauri build -fupdater',
-      '      - run: cargo build -F=updater',
-      '      - run: cargo build -Fother --features="a b"',
-    ].join('\n');
-    expect(releaseUpdaterProblems(short)).toEqual([
-      'line 1 turns on the updater feature: args: --target universal-apple-darwin -f updater',
-      "line 2 turns on the updater feature: - run: cargo build -F 'updater'",
-      'line 3 turns on the updater feature: - run: pnpm tauri build -fupdater',
-      'line 4 turns on the updater feature: - run: cargo build -F=updater',
-    ]);
-    // Comments that mention the feature are fine.
-    expect(releaseUpdaterProblems('# no --features updater here\n      - uses: tauri-apps/tauri-action@v0\n        with:\n          includeUpdaterJson: false')).toEqual([]);
   });
 
   it('release.yml never enables the updater or uploads updater JSON', () => {
@@ -193,6 +149,8 @@ describe('shipped builds do not check for updates', () => {
 
 // ---- LICENSE and NOTICE ship with the app ----------------------------------------------------
 
+// Both MIT licences (this project's and IPTVnator's in NOTICE) ask for their notice in every copy:
+// the desktop bundle and the server image.
 const IMAGE_DOC_DIR = '/usr/share/doc/tsrust-iptv';
 
 /** Files the final stage of a Dockerfile copies from the build context into IMAGE_DOC_DIR. */
@@ -207,15 +165,11 @@ function imageDocFiles(dockerfile: string): string[] {
   const runtime = instructions.slice(instructions.findLastIndex((l) => /^FROM\s/i.test(l)) + 1);
   const files: string[] = [];
   for (const line of runtime) {
-    const copy = /^COPY\s+(.*)$/i.exec(line);
-    if (!copy) continue;
-    const args = (copy[1] ?? '').split(/\s+/);
-    if (args.some((a) => a.startsWith('--from'))) continue;
+    const args = /^COPY\s+(.*)$/i.exec(line)?.[1]?.split(/\s+/);
+    if (!args || args.some((a) => a.startsWith('--from'))) continue;
     const paths = args.filter((a) => !a.startsWith('--'));
     const dest = paths.pop();
-    for (const src of paths) {
-      if (dest === `${IMAGE_DOC_DIR}/` || dest === `${IMAGE_DOC_DIR}/${src}`) files.push(src);
-    }
+    files.push(...paths.filter((src) => dest === `${IMAGE_DOC_DIR}/` || dest === `${IMAGE_DOC_DIR}/${src}`));
   }
   return files;
 }
@@ -251,10 +205,12 @@ describe('LICENSE and NOTICE ship with the app', () => {
 
 // ---- One app version -------------------------------------------------------------------------
 
+// The release job compares these three only when a tag is pushed; this fails on the commit that
+// lets them drift (a Cargo-only bump also changes app.info).
 describe('one app version', () => {
   it('package.json, Cargo.toml [workspace.package] and tauri.conf.json carry the same version', () => {
     const pkg = (JSON.parse(read('package.json')) as { version?: string }).version;
-    const cargo = tomlString(tomlTable(read('Cargo.toml'), 'workspace.package'), 'version');
+    const cargo = /^\s*version\s*=\s*"([^"]*)"/m.exec(tomlTable(read('Cargo.toml'), 'workspace.package'))?.[1];
     // Tauri takes a version literal, a path to a package.json-like file, or nothing (Cargo's version).
     const conf = tauriConf().version;
     const tauri = conf === undefined ? cargo : conf.endsWith('.json') ? (JSON.parse(read(join(TAURI_DIR, conf))) as { version?: string }).version : conf;

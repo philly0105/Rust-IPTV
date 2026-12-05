@@ -1,24 +1,15 @@
-//! Rules about the shape of the core that the compiler does not check.
+//! Shape rules of the core that the compiler does not check:
 //!
-//! - Every field of the Xtream wire structs in `xtream/raw.rs` decodes through
-//!   a lenient helper and has a default. Panels send numbers as strings,
-//!   `"N/A"`, arrays where strings belong and `null` for lists, and one strict
-//!   field would fail a whole list.
-//! - `rpc::init_all` starts the M3U, Xtream and Stalker modules, which register
-//!   the importers, before `sources` (its startup refresh looks the importers
-//!   up) and before `backup` (applying a parked restore runs an import).
-//! - Serde structs anywhere in `iptv-core` name their fields in camelCase,
-//!   the names the TypeScript UI reads; only the files that mirror a
-//!   provider's format (Xtream, TMDB) are exempt.
-//! - Every table that stores an item id per source is listed in `REF_TABLES`
-//!   of `m3u/remap.rs`, so a re-import that changes M3U item ids keeps the
-//!   favorites, positions and other user state stored in it.
-//! - The long-read HTTP timeout outlasts the M3U playlist response-head
-//!   deadline, so a slow playlist server meets the deadline and its message,
-//!   not a client read timeout.
-//!
-//! The source rules read the Rust source of `iptv-core` with comments,
-//! string contents and `#[cfg(test)]` items blanked out.
+//! - Every Xtream wire field in `xtream/raw.rs` decodes leniently and has a
+//!   default, because one strict field would fail a panel's whole list.
+//! - `rpc::init_all` starts the importers (m3u, xtream, stalker) before
+//!   `sources` and `backup`, whose startup work runs imports.
+//! - Serde fields in `iptv-core` reach the wire in camelCase, the names the
+//!   UI reads; files mirroring a provider's format are exempt.
+//! - Every table storing item ids per source is in `REF_TABLES` of
+//!   `m3u/remap.rs`, so user state follows ids an M3U re-import changes.
+//! - `http::LONG_READ_TIMEOUT` outlasts the playlist response-head deadline,
+//!   so a slow server meets that deadline, not a client read timeout.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;

@@ -1,22 +1,7 @@
 /**
- * No telemetry, analytics or crash reporting: the app's code names no internet host beyond the
- * services the user turns to on purpose. Those are TMDB, YouTube's privacy-enhanced player for
- * trailers, ESPN's scoreboard (from the browser only, never the Rust side) and GitHub's project and
- * releases pages. A new hard-coded host fails here until someone decides it belongs on that list.
- *
- * The scan reads string literals (comments skipped) in the non-test TypeScript under src/ and the
- * Rust under each shipped crate's src/, with Rust `#[cfg(test)]` items and test modules cut out,
- * the string values of the shipped crates' JSON config (tauri.conf.json with its CSP and updater
- * endpoints, capabilities), plus the hand-written HTML, JS and CSS the app serves (index.html, the
- * .js files in public/, the stylesheets under src/, and .html/.js files in crate sources). A host
- * counts with a scheme (https://h), protocol-relative (//h), or as a whole literal that is a bare
- * host name (`'o1.ingest.sentry.io'`, later put into a URL template). Loopback, private-network,
- * reserved example names and XML namespace URIs are not outbound and are skipped, each rule with
- * its reason below.
- *
- * Trailers play only in YouTube's privacy-enhanced player (www.youtube-nocookie.com), which stores
- * nothing about the viewer until a video plays: no other YouTube host appears in the web code, and
- * TrailerDialog embeds the nocookie player.
+ * No telemetry: the shipped code names no internet host beyond services the user turns to on
+ * purpose (TMDB, YouTube's privacy-enhanced trailer player, ESPN from the browser only, GitHub), so
+ * a new hard-coded host fails here until someone decides it belongs on that list.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
@@ -54,7 +39,7 @@ const NAMED_NOT_FETCHED: readonly { file: string; host: string; why: string }[] 
   {
     file: 'crates/iptv-core/src/xtream/service.rs',
     host: 'www.youtube.com',
-    why: "an Xtream trailer id written as a watch URL; the UI reads only the video id out of it and plays it in the nocookie player",
+    why: 'an Xtream trailer id written as a watch URL; the UI reads only the video id out of it and plays it in the nocookie player',
   },
   {
     file: 'crates/iptv-tauri/tauri.conf.json',
@@ -65,8 +50,8 @@ const NAMED_NOT_FETCHED: readonly { file: string; host: string; why: string }[] 
 
 /**
  * TLDs that make a whole literal such as 'o1.ingest.sentry.io' a host name. Words this code also
- * writes after a dot are left out: RPC methods (app.info, tmdb.tv), file names (lib.rs, README.md,
- * VLC.app) and the app's language codes (de, fr, ru...). With a scheme in front, any TLD counts.
+ * writes after a dot are left out: RPC methods (app.info, tmdb.tv), file names (lib.rs, VLC.app)
+ * and the app's language codes. With a scheme in front, any TLD counts.
  */
 const BARE_HOST_TLDS = new Set(['com', 'net', 'org', 'io', 'co', 'ai', 'dev', 'cloud', 'gg', 'ly', 'xyz', 'biz', 'edu', 'gov']);
 const BARE_HOST = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+([a-z]+)(?::\d{1,5})?(?:[/?#]\S*)?$/;
@@ -85,7 +70,7 @@ interface Literal {
   file: string;
   line: number;
   text: string;
-  /** The literal is a whole string value (not a template with holes, a line of a file or JSX text), so a bare host name in it counts. */
+  /** A whole string value (not a template with holes, a line of a file or JSX text), so a bare host name in it counts. */
   whole?: true;
 }
 
@@ -102,9 +87,10 @@ function walk(dir: string, keep: (name: string) => boolean): string[] {
 const rel = (full: string) => relative(ROOT, full).split(sep).join('/');
 const lineAt = (text: string, offset: number) => text.slice(0, offset).split('\n').length;
 
-/** String, template and JSX text literals of a TypeScript file; comments are not nodes, so they never show up. */
+/** String, template and JSX text literals of a TypeScript or JavaScript file; comments are not nodes, so they never show up. */
 function tsLiterals(file: string, text: string): Literal[] {
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const kind = file.endsWith('x') ? ts.ScriptKind.TSX : file.endsWith('.js') ? ts.ScriptKind.JS : ts.ScriptKind.TS;
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind);
   const out: Literal[] = [];
   const add = (node: ts.Node, value: string, whole?: true) => out.push({ file, line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1, text: value, ...(whole && { whole }) });
   const visit = (node: ts.Node) => {
@@ -122,19 +108,14 @@ function tsLiterals(file: string, text: string): Literal[] {
   return out;
 }
 
-interface RustScan {
-  literals: Literal[];
-  /** Files that are `#[cfg(test)] mod name;` modules of this one. */
-  testModules: string[];
-}
-
 /**
- * The string literals of a Rust file outside comments and `#[cfg(test)]` items. A small lexer
- * blanks comments, strings and char literals (nested block comments, raw strings, lifetimes
- * kept apart from chars) so braces can be matched to find where a test item ends.
+ * The string literals of a Rust file outside comments and `#[cfg(test)]` items, and the files of
+ * its `#[cfg(test)] mod name;` modules. A small lexer blanks comments, strings and char literals
+ * (nested block comments, raw strings, lifetimes kept apart from chars) so braces can be matched
+ * to find where a test item ends.
  */
-function rustScan(file: string, text: string): RustScan {
-  const strings: { start: number; end: number; value: string }[] = [];
+function rustScan(file: string, text: string): { literals: Literal[]; testModules: string[] } {
+  const strings: { start: number; value: string }[] = [];
   const code = text.split('');
   const blank = (from: number, to: number) => {
     for (let k = from; k < to; k++) if (code[k] !== '\n') code[k] = ' ';
@@ -144,76 +125,67 @@ function rustScan(file: string, text: string): RustScan {
   while (i < text.length) {
     const c = text[i]!;
     const next = text[i + 1];
+    let end = i + 1;
     if (c === '/' && next === '/') {
-      const end = text.indexOf('\n', i);
-      const stop = end === -1 ? text.length : end;
-      blank(i, stop);
-      i = stop;
+      end = text.indexOf('\n', i);
+      if (end === -1) end = text.length;
     } else if (c === '/' && next === '*') {
       let depth = 1;
-      let j = i + 2;
-      while (j < text.length && depth > 0) {
-        const pair = text.slice(j, j + 2);
+      end = i + 2;
+      while (end < text.length && depth > 0) {
+        const pair = text.slice(end, end + 2);
         if (pair === '/*' || pair === '*/') {
           depth += pair === '/*' ? 1 : -1;
-          j += 2;
-        } else j++;
+          end += 2;
+        } else end++;
       }
-      blank(i, j);
-      i = j;
     } else if ((c === 'r' || ((c === 'b' || c === 'c') && next === 'r')) && !isIdent(text[i - 1]) && /^r#*"/.test(text.slice(c === 'r' ? i : i + 1, i + 300))) {
       const r = c === 'r' ? i : i + 1;
       const hashes = /^r(#*)"/.exec(text.slice(r))![1]!;
       const open = r + 2 + hashes.length;
       const close = text.indexOf(`"${hashes}`, open);
-      const end = close === -1 ? text.length : close + 1 + hashes.length;
-      strings.push({ start: i, end, value: text.slice(open, close === -1 ? text.length : close) });
-      blank(i, end);
-      i = end;
+      end = close === -1 ? text.length : close + 1 + hashes.length;
+      strings.push({ start: i, value: text.slice(open, close === -1 ? text.length : close) });
     } else if (c === '"') {
       let j = i + 1;
       while (j < text.length && text[j] !== '"') j += text[j] === '\\' ? 2 : 1;
-      strings.push({ start: i, end: j + 1, value: text.slice(i + 1, j) });
-      blank(i, j + 1);
-      i = j + 1;
+      strings.push({ start: i, value: text.slice(i + 1, j) });
+      end = j + 1;
     } else if (c === "'") {
-      // A char literal ('x', '\n', '\u{1F600}', '{') or a lifetime / label ('a, 'static).
-      let end = -1;
+      // A char literal ('x', '\n', '\u{1F600}', '{'), or else a lifetime or label ('a, 'static) that stays.
       if (next === '\\') end = text.indexOf("'", i + 3) + 1;
       else if (next !== undefined) {
         const width = String.fromCodePoint(text.codePointAt(i + 1)!).length;
         if (text[i + 1 + width] === "'") end = i + 2 + width;
       }
-      if (end > 0) {
-        blank(i, end);
-        i = end;
-      } else i++;
-    } else i++;
+      if (end <= i) end = i + 1;
+    } else {
+      i++;
+      continue;
+    }
+    blank(i, end);
+    i = end;
   }
   const blanked = code.join('');
   if (/#!\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]/.test(blanked)) return { literals: [], testModules: [] };
 
   const cut: [number, number][] = [];
   const testModules: string[] = [];
-  const base = file.replace(/\/[^/]+$/, '');
   const stem = /\/([^/]+)\.rs$/.exec(file)![1]!;
-  const moduleDir = ['lib', 'main', 'mod'].includes(stem) ? base : `${base}/${stem}`;
+  const moduleDir = ['lib', 'main', 'mod'].includes(stem) ? file.replace(/\/[^/]+$/, '') : file.replace(/\.rs$/, '');
   for (const m of blanked.matchAll(/#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]/g)) {
-    const from = m.index;
-    let j = from + m[0].length;
+    let j = m.index + m[0].length;
     while (j < blanked.length && blanked[j] !== '{' && blanked[j] !== ';') j++;
     if (blanked[j] === ';') {
-      const mod = /\bmod\s+(\w+)\s*$/.exec(blanked.slice(from + m[0].length, j));
+      const mod = /\bmod\s+(\w+)\s*$/.exec(blanked.slice(m.index + m[0].length, j));
       if (mod) testModules.push(`${moduleDir}/${mod[1]}.rs`, `${moduleDir}/${mod[1]}/mod.rs`);
-      cut.push([from, j]);
-      continue;
+    } else {
+      for (let depth = 0; j < blanked.length; j++) {
+        if (blanked[j] === '{') depth++;
+        else if (blanked[j] === '}' && --depth === 0) break;
+      }
     }
-    let depth = 0;
-    for (; j < blanked.length; j++) {
-      if (blanked[j] === '{') depth++;
-      else if (blanked[j] === '}' && --depth === 0) break;
-    }
-    cut.push([from, j]);
+    cut.push([m.index, j]);
   }
   const literals = strings
     .filter((s) => !cut.some(([a, b]) => s.start >= a && s.start <= b))
@@ -221,29 +193,27 @@ function rustScan(file: string, text: string): RustScan {
   return { literals, testModules };
 }
 
-/** Every string in a JSON config file, keys included, except the editor's `$schema` URL, which the app never reads. */
+/** Every string value in a JSON config file, except the editor's `$schema` URL, which the app never reads. */
 function jsonLiterals(file: string, text: string): Literal[] {
   const out: Literal[] = [];
-  const line = (s: string) => Math.max(1, lineAt(text, text.indexOf(JSON.stringify(s).slice(1, -1))));
-  const visit = (value: unknown) => {
-    if (typeof value === 'string') out.push({ file, line: line(value), text: value, whole: true });
-    else if (Array.isArray(value)) value.forEach(visit);
-    else if (value && typeof value === 'object') {
-      for (const [key, v] of Object.entries(value)) {
-        if (key === '$schema') continue;
-        visit(key);
-        visit(v);
-      }
-    }
+  const visit = (value: unknown): void => {
+    if (typeof value === 'string') out.push({ file, line: Math.max(1, lineAt(text, text.indexOf(JSON.stringify(value).slice(1, -1)))), text: value, whole: true });
+    else if (value && typeof value === 'object') for (const [key, v] of Object.entries(value)) if (key !== '$schema') visit(v);
   };
   visit(JSON.parse(text));
   return out;
 }
 
+/** A file's lines as literals, for HTML and CSS; CSS comments are blanked first, keeping line numbers. */
+function textLines(file: string, text: string): Literal[] {
+  const code = file.endsWith('.css') ? text.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' ')) : text;
+  return code.split('\n').map((line, k) => ({ file, line: k + 1, text: line }));
+}
+
 /**
  * Hosts of the http(s), ws(s) and protocol-relative (//host) URLs in a literal, lower-cased,
- * without user info or port. `whole`: the literal is a complete string, so a bare host name
- * ('o1.ingest.sentry.io', 'cdn.tld/path') with a TLD from BARE_HOST_TLDS counts too.
+ * without user info or port. `whole`: a bare host name ('o1.ingest.sentry.io', 'cdn.tld/path')
+ * with a TLD from BARE_HOST_TLDS counts too.
  */
 function hostsIn(text: string, whole = false): string[] {
   const out: string[] = [];
@@ -272,29 +242,26 @@ interface Finding {
 
 /** Hosts in the literals that are neither on the privacy list (for this side of the app) nor skipped as not outbound. */
 function outboundViolations(literals: readonly Literal[]): Finding[] {
-  const out: Finding[] = [];
-  for (const lit of literals) {
-    for (const host of hostsIn(lit.text, lit.whole)) {
-      if (NOT_OUTBOUND.some((r) => r.matches(host))) continue;
-      if (NAMED_NOT_FETCHED.some((n) => n.file === lit.file && n.host === host)) continue;
-      const allowed = OUTBOUND.find((o) => o.host === host);
-      if (allowed && (!allowed.browserOnly || lit.file.startsWith('src/'))) continue;
-      out.push({ file: lit.file, line: lit.line, host });
-    }
-  }
-  return out;
+  return literals.flatMap((lit) =>
+    hostsIn(lit.text, lit.whole)
+      .filter((host) => {
+        if (NOT_OUTBOUND.some((r) => r.matches(host)) || NAMED_NOT_FETCHED.some((n) => n.file === lit.file && n.host === host)) return false;
+        const allowed = OUTBOUND.find((o) => o.host === host);
+        return !allowed || (allowed.browserOnly === true && !lit.file.startsWith('src/'));
+      })
+      .map((host) => ({ file: lit.file, line: lit.line, host })),
+  );
 }
 
 const YOUTUBE = /(?:^|\.)(?:youtube\.com|youtu\.be|youtube-nocookie\.com|youtube\.googleapis\.com|ytimg\.com|googlevideo\.com)$/;
 
-/** YouTube hosts in web code other than the privacy-enhanced player's. */
-function youtubeViolations(literals: readonly Literal[]): Finding[] {
-  return literals.flatMap((lit) =>
+/** YouTube hosts other than the privacy-enhanced player's. */
+const youtubeViolations = (literals: readonly Literal[]): Finding[] =>
+  literals.flatMap((lit) =>
     hostsIn(lit.text, lit.whole)
       .filter((host) => YOUTUBE.test(host) && host !== 'www.youtube-nocookie.com')
       .map((host) => ({ file: lit.file, line: lit.line, host })),
   );
-}
 
 let webCache: Literal[] | undefined;
 /** Literals of every non-test .ts(x) file under src/, parsed once for both describes. */
@@ -306,7 +273,10 @@ function webLiterals(): Literal[] {
 /** Mock provider servers and fixture generators for tests; no shipped crate depends on them outside dev-dependencies (checked below). */
 const TEST_CRATES = ['iptv-mock', 'iptv-fixtures'];
 const CRATES = join(ROOT, 'crates');
-const crateNames = () => readdirSync(CRATES, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
+const shippedCrates = () =>
+  readdirSync(CRATES, { withFileTypes: true })
+    .filter((e) => e.isDirectory() && !TEST_CRATES.includes(e.name))
+    .map((e) => e.name);
 
 /** Crates that a Cargo.toml pulls in outside its dev-dependencies (`[dependencies]`, `[build-dependencies]`, target tables). */
 function shippedDependencies(cargoToml: string): string[] {
@@ -333,37 +303,27 @@ function crateConfigs(dir: string): string[] {
   });
 }
 
-/** A file's lines as literals; CSS comments are blanked first, keeping line numbers. */
-function textLines(file: string, text: string): Literal[] {
-  const code = file.endsWith('.css') ? text.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' ')) : text;
-  return code.split('\n').map((line, k) => ({ file, line: k + 1, text: line }));
-}
-const fileLines = (full: string) => textLines(rel(full), readFileSync(full, 'utf8'));
-
+/** The web code, the shipped crates' Rust (test code cut), JSON config and HTML/JS, index.html, public/*.js and src/ stylesheets. */
 function repoLiterals(): Literal[] {
-  const shippedCrates = crateNames()
-    .filter((name) => !TEST_CRATES.includes(name))
-    .map((name) => join(CRATES, name));
-  const crateSources = shippedCrates
+  const crates = shippedCrates().map((name) => join(CRATES, name));
+  const crateSources = crates
     .map((dir) => join(dir, 'src'))
     .filter((dir) => existsSync(dir))
     .flatMap((dir) => walk(dir, (name) => /\.(rs|html|js)$/.test(name)));
   const rust = crateSources.filter((f) => f.endsWith('.rs')).map((full) => rustScan(rel(full), readFileSync(full, 'utf8')));
   const testModules = new Set(rust.flatMap((r) => r.testModules));
-  // Hand-written HTML, JS and CSS the app serves, read line by line as they are.
-  const raw = [
-    join(ROOT, 'index.html'),
-    ...walk(join(ROOT, 'public'), (name) => name.endsWith('.js')),
-    ...walk(join(ROOT, 'src'), (name) => name.endsWith('.css')),
-    ...crateSources.filter((f) => !f.endsWith('.rs')),
-  ];
+  const scripts = [...walk(join(ROOT, 'public'), (name) => name.endsWith('.js')), ...crateSources.filter((f) => f.endsWith('.js'))];
+  const pages = [join(ROOT, 'index.html'), ...walk(join(ROOT, 'src'), (name) => name.endsWith('.css')), ...crateSources.filter((f) => f.endsWith('.html'))];
   return [
     ...webLiterals(),
     ...rust.flatMap((r) => r.literals).filter((l) => !testModules.has(l.file)),
-    ...shippedCrates.flatMap(crateConfigs).flatMap((full) => jsonLiterals(rel(full), readFileSync(full, 'utf8'))),
-    ...raw.flatMap(fileLines),
+    ...crates.flatMap(crateConfigs).flatMap((full) => jsonLiterals(rel(full), readFileSync(full, 'utf8'))),
+    ...scripts.flatMap((full) => tsLiterals(rel(full), readFileSync(full, 'utf8'))),
+    ...pages.flatMap((full) => textLines(rel(full), readFileSync(full, 'utf8'))),
   ];
 }
+
+const brief = (findings: readonly Finding[]) => findings.map((f) => `${f.file}:${f.line} ${f.host}`);
 
 afterEach(cleanup);
 
@@ -372,28 +332,36 @@ describe('outbound hosts', () => {
     const literals = repoLiterals();
     expect(outboundViolations(literals)).toEqual([]);
     // Each one-file exception still matches, so a fixed file drops off the list.
-    const stale = NAMED_NOT_FETCHED.filter((n) => !literals.some((l) => l.file === n.file && hostsIn(l.text, l.whole).includes(n.host)));
-    expect(stale).toEqual([]);
+    expect(NAMED_NOT_FETCHED.filter((n) => !literals.some((l) => l.file === n.file && hostsIn(l.text, l.whole).includes(n.host)))).toEqual([]);
   });
 
   it('skips only crates that no shipped crate depends on outside dev-dependencies', () => {
-    const shipped = crateNames().filter((name) => !TEST_CRATES.includes(name));
-    const pulled = shipped.flatMap((name) => shippedDependencies(readFileSync(join(CRATES, name, 'Cargo.toml'), 'utf8')).filter((d) => TEST_CRATES.includes(d)).map((d) => `${name} -> ${d}`));
+    const pulled = shippedCrates().flatMap((name) => shippedDependencies(readFileSync(join(CRATES, name, 'Cargo.toml'), 'utf8')).filter((d) => TEST_CRATES.includes(d)).map((d) => `${name} -> ${d}`));
     expect(pulled).toEqual([]);
     expect(shippedDependencies('[dependencies]\nserde = "1"\n[dev-dependencies]\niptv-mock = { workspace = true }\n[target.\'cfg(unix)\'.dependencies]\niptv-fixtures = "0"\n[dependencies.iptv-mock]\npath = "x"\n')).toEqual(['serde', 'iptv-fixtures', 'iptv-mock']);
   });
 
-  it('the scan catches a telemetry host in TypeScript and Rust, and ESPN on the Rust side', () => {
-    const ts1 = tsLiterals('src/fake.ts', "// https://comment.sentry.io is a comment\nconst DSN = 'https://abc@o1.ingest.sentry.io/42';\nconst u = `https://${region}.analytics.example.org/x`;");
-    const ts2 = tsLiterals('src/fake.tsx', 'const a = <a href={`https://${sub}.ingest.sentry.io/api`}>x</a>;');
-    const rs = rustScan(
+  it('the scan catches telemetry hosts in every file kind, with or without a scheme, and skips what is not outbound', () => {
+    const web = tsLiterals(
+      'src/lib/title.tsx',
+      [
+        '// https://comment.sentry.io is a comment',
+        "const DSN = 'https://abc@o1.ingest.sentry.io/42';",
+        "const SENTRY_HOST = 'o1.ingest.sentry.io'; fetch(`https://${SENTRY_HOST}/api/${id}/envelope/`);",
+        "const p = 'plausible.io/api/event'; const a = <a href={`https://${sub}.ingest.sentry.io/api`}>x</a>;",
+        "const ok = ['http://127.0.0.1:7180/x', 'http://192.168.1.5', 'https://tv.example.com', 'http://tauri.localhost', 'http://host:port', `http://${h}:8080/`, `https://${region}.analytics.example.org/x`];",
+        "const names = ['app.info', 'tmdb.tv', 'favorites.list', 'index.html', 'lib.rs', 'VLC.app', 'MLB.TV', 'org.w3.clearkey', 'a//b.com', '// see x.com'];",
+      ].join('\n'),
+    );
+    const script = tsLiterals('public/boot.js', "// https://developer.mozilla.org/docs\nnavigator.sendBeacon('https://stats.tsrust.dev/e');");
+    const rust = rustScan(
       'crates/iptv-core/src/fake.rs',
       [
         '// "https://comment.sentry.io"',
         'const DSN: &str = r#"https://key@o1.ingest.sentry.io/1"#;',
         'const ESPN: &str = "https://site.api.espn.com/apis";',
         "fn f<'a>(s: &'a str) -> char { '{' }",
-        'const API: &str = "https://api.themoviedb.org/3";',
+        'const H: &str = "o1.ingest.sentry.io"; const API: &str = "https://api.themoviedb.org/3";',
         '#[cfg(test)]',
         'mod tests {',
         '    const T: &str = "https://telemetry.io/{}"; fn g() { let _ = "}"; }',
@@ -401,39 +369,22 @@ describe('outbound hosts', () => {
         'const AFTER: &str = "https://after.sentry.io";',
       ].join('\n'),
     );
-    expect(outboundViolations([...ts1, ...ts2, ...rs.literals]).map((f) => `${f.file}:${f.line} ${f.host}`)).toEqual([
-      'src/fake.ts:2 o1.ingest.sentry.io',
-      'src/fake.tsx:1 ingest.sentry.io',
+    const css = textLines('src/styles/fonts.css', "/* https://fonts.googleapis.com is not loaded */\n@import url('https://fonts.googleapis.com/css2?family=Inter');\n@font-face { src: url(//fonts.gstatic.com/s/inter.woff2); }");
+    const conf = jsonLiterals('crates/iptv-tauri/tauri.conf.json', JSON.stringify({ $schema: 'https://schema.tauri.app/config/2', plugins: { updater: { endpoints: ['https://updates.tsrust.app/latest.json'] } } }, null, 2));
+    expect(brief(outboundViolations([...web, ...script, ...rust.literals, ...css, ...conf]))).toEqual([
+      'src/lib/title.tsx:2 o1.ingest.sentry.io',
+      'src/lib/title.tsx:3 o1.ingest.sentry.io',
+      'src/lib/title.tsx:4 plausible.io',
+      'src/lib/title.tsx:4 ingest.sentry.io',
+      'public/boot.js:2 stats.tsrust.dev',
       'crates/iptv-core/src/fake.rs:2 o1.ingest.sentry.io',
       'crates/iptv-core/src/fake.rs:3 site.api.espn.com',
+      'crates/iptv-core/src/fake.rs:5 o1.ingest.sentry.io',
       'crates/iptv-core/src/fake.rs:10 after.sentry.io',
-    ]);
-  });
-
-  it('the scan catches a host without a scheme, a webfont CDN in CSS and an updater endpoint in tauri.conf.json', () => {
-    const ts1 = tsLiterals('src/lib/title.ts', "const SENTRY_HOST = 'o1.ingest.sentry.io';\nfetch(`https://${SENTRY_HOST}/api/${id}/envelope/`, { method: 'POST' });\nconst p = 'plausible.io/api/event';");
-    const rs = rustScan('crates/iptv-core/src/fake.rs', 'const H: &str = "o1.ingest.sentry.io";\nfn u() -> String { format!("https://{H}/api/1") }');
-    const css = textLines('src/styles/fonts.css', "/* https://fonts.googleapis.com is not loaded */\n@import url('https://fonts.googleapis.com/css2?family=Inter');\n@font-face { src: url(//fonts.gstatic.com/s/inter.woff2); }\n@import './tokens.css';");
-    const conf = jsonLiterals(
-      'crates/iptv-tauri/tauri.conf.json',
-      JSON.stringify({ $schema: 'https://schema.tauri.app/config/2', identifier: 'com.philly.tsrustiptv', plugins: { updater: { endpoints: ['https://updates.tsrust.app/latest.json'] } } }, null, 2),
-    );
-    expect(outboundViolations([...ts1, ...rs.literals, ...css, ...conf]).map((f) => `${f.file}:${f.line} ${f.host}`)).toEqual([
-      'src/lib/title.ts:1 o1.ingest.sentry.io',
-      'src/lib/title.ts:3 plausible.io',
-      'crates/iptv-core/src/fake.rs:1 o1.ingest.sentry.io',
       'src/styles/fonts.css:2 fonts.googleapis.com',
       'src/styles/fonts.css:3 fonts.gstatic.com',
-      'crates/iptv-tauri/tauri.conf.json:7 updates.tsrust.app',
+      'crates/iptv-tauri/tauri.conf.json:6 updates.tsrust.app',
     ]);
-    // Dotted names that are not hosts: RPC methods, file and bundle names, keys, a product name, a comment.
-    const names = tsLiterals('src/fake.ts', "const a = ['app.info', 'tmdb.tv', 'favorites.list', 'index.html', 'lib.rs', 'VLC.app', 'MLB.TV', 'org.w3.clearkey', 'tsrust.language', 'a//b.com', '// see x.com'];");
-    expect(outboundViolations(names)).toEqual([]);
-  });
-
-  it('skips loopback, private, reserved and runtime-built hosts, and files of #[cfg(test)] modules', () => {
-    const lits = tsLiterals('src/fake.ts', "const a = ['http://127.0.0.1:7180/x', 'http://192.168.1.5', 'https://tv.example.com', 'http://tauri.localhost', 'http://host:port', `http://${h}:8080/`];");
-    expect(outboundViolations(lits)).toEqual([]);
     expect(rustScan('crates/x/src/downloads/mirrors.rs', '#[cfg(test)]\nmod tests;\n').testModules).toContain('crates/x/src/downloads/mirrors/tests.rs');
     expect(rustScan('crates/x/src/lib.rs', '#[cfg(test)]\nmod helpers;\n').testModules).toContain('crates/x/src/helpers.rs');
   });

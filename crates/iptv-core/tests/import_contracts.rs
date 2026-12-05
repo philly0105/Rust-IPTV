@@ -9,7 +9,8 @@
 //! - With parental hide mode on, an M3U series in a locked category gives
 //!   neither its detail nor an episode's stream URL.
 //! - `sources.add` and `sources.update` refuse an Xtream header value with a
-//!   line break or another control character, and name the header.
+//!   line break or another ASCII control character (tab aside, which HTTP
+//!   allows), and name the header.
 //! - Renaming a channel does not change the quality the Live TV quality
 //!   filter goes by: that is read from the provider's name.
 
@@ -17,7 +18,7 @@
 mod support;
 
 use axum::extract::{RawQuery, State};
-use axum::http::{HeaderMap, StatusCode, Uri};
+use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use iptv_core::events::BroadcastSink;
 use iptv_core::model::{ImportSummary, Source, SourceKind};
@@ -32,7 +33,7 @@ use std::sync::Arc;
 // An Xtream panel (the mock portal) behind a proxy that can fail single calls
 // ---------------------------------------------------------------------------
 
-/// What the proxy does to the calls whose query holds every fragment.
+/// What the proxy does to the calls whose query holds one of these params.
 #[derive(Default)]
 struct Rules {
     /// Answer with this status and body instead of the portal's.
@@ -58,12 +59,7 @@ struct Ctx {
     http: reqwest::Client,
 }
 
-async fn forward(
-    State(ctx): State<Ctx>,
-    uri: Uri,
-    RawQuery(q): RawQuery,
-    headers: HeaderMap,
-) -> Response {
+async fn forward(State(ctx): State<Ctx>, uri: Uri, RawQuery(q): RawQuery) -> Response {
     let q = q.unwrap_or_default();
     let (fail, trim) = {
         let rules = ctx.rules.lock();
@@ -81,15 +77,8 @@ async fn forward(
         }
         return (StatusCode::from_u16(status).unwrap(), body).into_response();
     }
-    let mut req = ctx
-        .http
-        .get(format!("{}{}?{}", ctx.upstream, uri.path(), q));
-    for (k, v) in headers.iter() {
-        if k != axum::http::header::HOST {
-            req = req.header(k.as_str(), v.as_bytes());
-        }
-    }
-    let Ok(resp) = req.send().await else {
+    let url = format!("{}{}?{q}", ctx.upstream, uri.path());
+    let Ok(resp) = ctx.http.get(url).send().await else {
         return StatusCode::BAD_GATEWAY.into_response();
     };
     let status = StatusCode::from_u16(resp.status().as_u16()).unwrap();
@@ -99,12 +88,7 @@ async fn forward(
         v.as_array_mut().expect("a JSON array to trim").pop();
         body = serde_json::to_vec(&v).unwrap();
     }
-    (
-        status,
-        [(axum::http::header::CONTENT_TYPE, "application/json")],
-        body,
-    )
-        .into_response()
+    (status, body).into_response()
 }
 
 struct Panel {
@@ -244,18 +228,24 @@ async fn abort_problem(call: &'static str, status: u16, want: &str) -> Option<St
 async fn an_auth_network_server_or_timeout_error_in_a_later_type_aborts_the_sync() {
     // The series list or its categories fail in each way that stops a sync:
     // a refused login (401), a dropped connection, a busy panel (503 on
-    // every try) and a gateway timeout (504 on every try).
-    let mut wrong = Vec::new();
-    for call in ["action=get_series", "action=get_series_categories"] {
-        for (status, want) in [
-            (401, "Auth"),
-            (CUT, "Network"),
-            (503, "Server"),
-            (504, "Timeout"),
-        ] {
-            wrong.extend(abort_problem(call, status, want).await);
-        }
-    }
+    // every try) and a gateway timeout (504 on every try). Each run has its
+    // own panel, so they run together.
+    let runs = ["action=get_series", "action=get_series_categories"]
+        .into_iter()
+        .flat_map(|call| {
+            [
+                (401, "Auth"),
+                (CUT, "Network"),
+                (503, "Server"),
+                (504, "Timeout"),
+            ]
+            .map(|(status, want)| abort_problem(call, status, want))
+        });
+    let wrong: Vec<String> = futures::future::join_all(runs)
+        .await
+        .into_iter()
+        .flatten()
+        .collect();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 

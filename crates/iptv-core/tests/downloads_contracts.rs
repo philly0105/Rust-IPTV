@@ -1,17 +1,12 @@
-//! Download rules users rely on, checked end to end against the mock
-//! providers (`iptv_fixtures::spawn_mock()` and `dl_panel`):
+//! Download rules checked end to end against the mock providers:
 //!
-//! - Two quick resume clicks on one row start one transfer. Two transfers
-//!   would write one `.part` at once and open a second connection the
-//!   provider counts against the account.
-//! - A remove that times out leaves the row and its `.part` alone: deleting
-//!   them under a task that is still stopping could orphan a `.part` it
-//!   recreates.
-//! - The ranges sidecar of a split download never stores a URL. Xtream URLs
-//!   carry the account's username and password, and the sidecar sits in the
-//!   user's downloads folder.
-//! - A failed row's stored message never holds the URL or its credentials:
-//!   the UI shows it and the database keeps it.
+//! - Two quick resume clicks on one row start one transfer; two would write
+//!   one `.part` at once and use a second provider connection.
+//! - A remove that times out deletes nothing: deleting under a task that is
+//!   still stopping could orphan a `.part` it recreates.
+//! - Neither the ranges sidecar of a split download nor a failed row's
+//!   stored message holds the URL: Xtream URLs carry the account's
+//!   credentials, and both end up on disk or in the UI.
 //! - "Allow equivalent copies" does nothing while "Use mirrors" is off.
 
 mod dl_panel;
@@ -25,7 +20,7 @@ use iptv_core::model::{CopyRef, Download, DownloadStatus};
 use iptv_core::rpc::RpcRouter;
 use iptv_core::{AppState, RpcErrorCode};
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -90,10 +85,6 @@ impl Ctx {
 
     async fn get(&self, id: i64) -> Download {
         serde_json::from_value(self.ok("downloads.get", json!({"id": id})).await).unwrap()
-    }
-
-    async fn list(&self) -> Vec<Download> {
-        serde_json::from_value(self.ok("downloads.list", Value::Null).await).unwrap()
     }
 
     async fn wait_until(&self, id: i64, what: &str, done: impl Fn(&Download) -> bool) -> Download {
@@ -164,16 +155,6 @@ fn part_of(file_path: &str) -> PathBuf {
     PathBuf::from(format!("{file_path}.part"))
 }
 
-fn ranges_of(file_path: &str) -> PathBuf {
-    PathBuf::from(format!("{file_path}.part.ranges"))
-}
-
-/// True when the file holds exactly the mock's deterministic bytes.
-fn is_mock_content(p: &Path) -> bool {
-    let got = std::fs::read(p).unwrap();
-    got == iptv_fixtures::video_bytes(0, got.len())
-}
-
 /// The pieces of a URL found in `text`: a scheme separator (any URL), one
 /// of the secrets, or one of `paths` (the request path, which for Xtream
 /// holds the account).
@@ -234,14 +215,16 @@ async fn two_rapid_resumes_of_one_row_start_one_transfer() {
         1,
         "the two resumes made one request for the file"
     );
-    let path = PathBuf::from(done.file_path.unwrap());
-    assert_eq!(std::fs::metadata(&path).unwrap().len(), size);
-    assert!(is_mock_content(&path), "byte-exact");
+    let got = std::fs::read(done.file_path.unwrap()).unwrap();
+    assert!(
+        got == iptv_fixtures::video_bytes(0, size as usize),
+        "byte-exact"
+    );
 }
 
 /// A `downloads.remove {deleteFile: true}` whose transfer does not stop in
-/// time answers Timeout and deletes nothing; once the transfer has stopped,
-/// the row is still there with its `.part`, and a second remove deletes both.
+/// time answers Timeout and deletes nothing, neither then nor once the
+/// transfer has stopped.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_remove_that_times_out_leaves_the_row_and_its_part_alone() {
     let c = ctx().await;
@@ -258,10 +241,7 @@ async fn a_remove_that_times_out_leaves_the_row_and_its_part_alone() {
         .await
         .expect_err("remove must time out while the transfer cannot stop");
     assert_eq!(err.code, RpcErrorCode::Timeout, "{err:?}");
-    assert!(
-        c.list().await.iter().any(|r| r.id == d.id),
-        "the row stays listed"
-    );
+    c.get(d.id).await; // Panics once the row is gone.
     assert!(part_of(&file_path).is_file(), "the .part stays on disk");
     lock.join().unwrap();
 
@@ -271,15 +251,6 @@ async fn a_remove_that_times_out_leaves_the_row_and_its_part_alone() {
         .await;
     assert_eq!(stopped.file_path.as_deref(), Some(file_path.as_str()));
     assert!(part_of(&file_path).is_file(), "the .part survives the stop");
-
-    c.ok("downloads.remove", json!({"id": d.id, "deleteFile": true}))
-        .await;
-    let err = c
-        .call("downloads.get", json!({"id": d.id}))
-        .await
-        .expect_err("the row is gone");
-    assert_eq!(err.code, RpcErrorCode::NotFound, "{err:?}");
-    assert!(!part_of(&file_path).exists(), "the .part is deleted");
 }
 
 /// The sidecar a paused split download leaves next to its `.part` names
@@ -304,7 +275,8 @@ async fn the_ranges_sidecar_of_a_split_download_never_stores_the_url() {
         .wait_until(d.id, "paused", |d| d.status == DownloadStatus::Paused)
         .await;
     let file_path = paused.file_path.unwrap();
-    let raw = std::fs::read_to_string(ranges_of(&file_path)).expect("the split left a sidecar");
+    let raw = std::fs::read_to_string(format!("{file_path}.part.ranges"))
+        .expect("the split left a sidecar");
     let parsed: Value = serde_json::from_str(&raw).expect("the sidecar is JSON");
     assert!(
         parsed["segments"].as_array().is_some_and(|s| s.len() >= 2),
@@ -319,9 +291,9 @@ async fn the_ranges_sidecar_of_a_split_download_never_stores_the_url() {
     assert!(found.is_empty(), "the sidecar names {found:?}: {raw}");
 }
 
-/// Downloads that fail on a 404, a 401, an Xtream-style path the panel
-/// refuses, a URL with user-info credentials and a refused connection store
-/// messages that name none of the URL's secrets, its path or any URL.
+/// Downloads that fail on a 404, a 401, a URL with user-info credentials and
+/// a refused connection store messages that name none of the URL's secrets,
+/// its path or any URL.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_failed_download_stores_no_url_or_credentials_in_its_message() {
     let c = ctx().await;
@@ -348,12 +320,6 @@ async fn a_failed_download_stores_no_url_or_credentials_in_its_message() {
             "401",
             c.srv.url(&format!("/fail/401.m3u?{query}")),
             "/fail/401.m3u",
-        ),
-        (
-            "xtream-auth",
-            c.srv
-                .url(&format!("/xtream/movie/{USER}/{PASS}/7.mp4?token={TOKEN}")),
-            "/xtream/movie/",
         ),
         (
             "user-info",

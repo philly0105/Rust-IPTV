@@ -1,15 +1,11 @@
 // @vitest-environment node
 /**
- * Pages that show the no-source state keep it up while its Add a source dialog is open.
- *
- * The core lists a new source before its import runs. A page that switched to its filled-in view
- * on that refetch would unmount `NoSourcesState` / `NoSourcesActions`, and with them the add
- * dialog: its import progress, its Cancel button, its error and Retry. So every file that renders
- * either one also calls `useNoSourcesAdding()` and keeps the no-source view while it is true.
- * (Home's welcome does not use these components; it keeps itself up with its own welcomeAdding.)
+ * Every file that renders NoSourcesState or NoSourcesActions also calls useNoSourcesAdding(), because
+ * the core lists a new source before its import runs and a page that switched to its filled-in view
+ * then would unmount the open Add a source dialog with its progress, Cancel and Retry.
  */
 import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { join, sep } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
@@ -18,40 +14,24 @@ const ROOT = join(__dirname, '..', '..', '..', '..');
 interface Source {
   /** Repo-relative, forward slashes. */
   path: string;
-  /** Contents with comments blanked out and CRLF normalised. */
+  /** Comments blanked, CRLF normalised. */
   code: string;
 }
 
-const blank = (m: string) => m.replace(/[^\n]/g, ' ');
+const stripComments = (text: string) =>
+  text.replace(/\r\n?/g, '\n').replace(/\/\*[\s\S]*?\*\/|(?<![:\\'"`/])\/\/[^\n]*/g, (m) => m.replace(/[^\n]/g, ' '));
 
-/** Blanks block and line comments (not the `//` of `http://` or inside a quote). */
-function stripComments(text: string): string {
-  return text
-    .replace(/\r\n?/g, '\n')
-    .replace(/\/\*[\s\S]*?\*\//g, blank)
-    .replace(/(^|[^:\\'"`/])(\/\/[^\n]*)/gm, (_m, pre: string, c: string) => pre + blank(c));
-}
-
-function walk(dir: string, out: string[] = []): string[] {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) {
-      if (entry.name !== 'test') walk(full, out);
-    } else if (entry.name.endsWith('.tsx') && !entry.name.endsWith('.test.tsx')) {
-      out.push(full);
-    }
-  }
-  return out;
-}
-
+/** Non-test .tsx files under src. */
 function sources(): Source[] {
-  return walk(join(ROOT, 'src')).map((full) => ({
-    path: relative(ROOT, full).split(sep).join('/'),
-    code: stripComments(readFileSync(full, 'utf8')),
-  }));
+  return readdirSync(join(ROOT, 'src'), { recursive: true, encoding: 'utf8' })
+    .map((p) => `src/${p.split(sep).join('/')}`)
+    .filter((p) => p.endsWith('.tsx') && !/\.test\.tsx$|\/test\//.test(p))
+    .map((path) => ({ path, code: stripComments(readFileSync(join(ROOT, path), 'utf8')) }));
 }
 
-/** Where the components and the hook are defined: it renders NoSourcesActions inside NoSourcesState. */
+const fake = (path: string, code: string): Source => ({ path, code: stripComments(code) });
+
+/** Defines the components and the hook (and renders NoSourcesActions inside NoSourcesState). */
 const DEFINITION = 'src/features/sources/components/NoSourcesState.tsx';
 const RENDERS = /<\s*NoSources(?:State|Actions)\b/;
 const CALLS_HOOK = /\buseNoSourcesAdding\s*\(\s*\)/;
@@ -63,8 +43,6 @@ function pagesMissingAddingHook(files: readonly Source[]): string[] {
     .map((f) => f.path)
     .sort();
 }
-
-const fake = (path: string, code: string): Source => ({ path, code: stripComments(code) });
 
 describe('every page that renders the no-source state follows its add dialog', () => {
   it('flags a page that renders NoSourcesState or NoSourcesActions without useNoSourcesAdding', () => {
@@ -78,7 +56,7 @@ describe('every page that renders the no-source state follows its add dialog', (
     expect(pagesMissingAddingHook(files)).toEqual(['src/features/news/components/Empty.tsx', 'src/features/news/pages/NewsPage.tsx']);
   });
 
-  it('every file that renders NoSourcesState or NoSourcesActions calls useNoSourcesAdding', () => {
+  it('holds in src', () => {
     const files = sources();
     // The scan must see the hosts it guards (Live's guide, Sports, Stats and the rest).
     expect(files.filter((f) => f.path !== DEFINITION && RENDERS.test(f.code)).length).toBeGreaterThan(3);

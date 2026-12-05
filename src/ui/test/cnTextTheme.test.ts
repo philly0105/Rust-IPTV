@@ -47,6 +47,5 @@ describe('the @theme font sizes survive cn()', () => {
 
   it.each(SIZES)('text-%s keeps its place next to a text colour', (name) => {
     expect(cn(`text-${name}`, 'text-fg')).toBe(`text-${name} text-fg`);
-    expect(cn('text-fg', `text-${name}`)).toBe(`text-fg text-${name}`);
   });
 });

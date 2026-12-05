@@ -1,14 +1,8 @@
 // @vitest-environment node
 /**
- * Home's card components get `navigate` from useStableNavigate, never React Router's useNavigate.
- * useNavigate re-renders its caller on every router state change, so when a click starts loading
- * the next page, every card that called it (continue, channel and On now cards with their artwork
- * and progress bars, hundreds of components) rendered again just before Home went away.
- * useStableNavigate hands out one function that never changes.
- *
- * The scan reads every non-test .ts(x) file under src/shell/dashboard/ and reports one that
- * imports useNavigate from react-router (or react-router-dom) or calls it. The files that may are
- * in ALLOWLIST, each with its reason; every entry must still use it, so a fixed file drops off.
+ * Home's components get `navigate` from useStableNavigate, never React Router's useNavigate, which
+ * re-renders its caller on every router change: hundreds of cards rendered again just as a click
+ * left Home. Only the files in ALLOWLIST may use it.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
@@ -57,9 +51,7 @@ describe('Home cards and useNavigate', () => {
 
   it("Home's components get navigate from useStableNavigate, not React Router's useNavigate", () => {
     expect(users.filter((file) => !ALLOWLIST.some((a) => a.file === file))).toEqual([]);
-  });
-
-  it('every allowlisted file still uses useNavigate, so a fixed file drops off the list', () => {
+    // Every allowlisted file still uses it, so a fixed file drops off the list.
     expect(ALLOWLIST.filter((a) => !users.includes(a.file)).map((a) => a.file)).toEqual([]);
   });
 

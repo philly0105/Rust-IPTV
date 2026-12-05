@@ -1,11 +1,6 @@
 /**
- * Locked categories get no rail on the Movies or Series landing in parental Ask mode.
- *
- * A category rail shows its first posters as soon as the page opens. For a locked category that
- * would show what the lock is there to hold back before anyone entered the PIN, so the landing
- * leaves it out of the rails (the chips and the category index still list it, with a lock), and
- * never even asks the catalog for its titles. Both landings are covered: a series lock is its own
- * content type ('series') and the series rails page through `catalog.series`.
+ * In parental Ask mode a locked category gets no rail on the Movies or Series landing, and its titles
+ * are never asked for, because a rail shows its posters as the page opens, before anyone enters the PIN.
  */
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';

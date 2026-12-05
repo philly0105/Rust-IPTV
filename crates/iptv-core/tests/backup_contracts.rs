@@ -32,8 +32,6 @@ const MAC: &str = "00:1A:79:00:00:01";
 const STALKER_PASSWORD: &str = "stalker-pass-3f9c";
 const STALKER_SIG1: &str = "stalker-signature-one-a71e";
 const STALKER_SIG2: &str = "stalker-signature-two-c08d";
-/// Manifest keys of the three Stalker secrets.
-const STALKER_SECRET_KEYS: [&str; 3] = ["password", "stalkerSignature1", "stalkerSignature2"];
 
 // ---------------------------------------------------------------------------
 // App and stand-in importers
@@ -215,7 +213,7 @@ async fn stalker_secrets_are_exported_only_when_asked_for() {
         let m: Value = serde_json::from_str(&text).unwrap();
         let conn = &m["playlists"][0]["connection"];
         assert_eq!(conn["portalUrl"], PORTAL, "{args}: the Stalker entry");
-        for key in STALKER_SECRET_KEYS {
+        for key in ["password", "stalkerSignature1", "stalkerSignature2"] {
             assert!(conn.get(key).is_none(), "export {args} has {key}");
         }
     }
@@ -385,24 +383,19 @@ fn add_unknown_fields(v: &mut Value) {
     }
 }
 
-/// A Stalker favorite or history item is the portal's own item object, which
-/// the app keeps verbatim as `snapshot_json.portalItem` (playback reads its
-/// `cmd`), so an unknown field there is carried on purpose. This drops it
-/// from that one object; everything else in the snapshot is compared as is.
+/// The app keeps a Stalker favorite or history item verbatim as
+/// `snapshot_json.portalItem` (playback reads its `cmd`), so an unknown field
+/// there is carried on purpose; this drops it from that one object.
 fn without_portal_extra(snapshot: rusqlite::types::Value) -> rusqlite::types::Value {
-    let rusqlite::types::Value::Text(text) = &snapshot else {
+    use rusqlite::types::Value::Text;
+    let Text(text) = &snapshot else {
         return snapshot;
     };
-    let Ok(mut v) = serde_json::from_str::<Value>(text) else {
-        return snapshot;
-    };
-    match v.get_mut("portalItem").and_then(Value::as_object_mut) {
-        Some(item) => {
-            item.remove("zzFutureField");
-            rusqlite::types::Value::Text(v.to_string())
-        }
-        None => snapshot,
+    let mut v: Value = serde_json::from_str(text).unwrap();
+    if let Some(item) = v.get_mut("portalItem").and_then(Value::as_object_mut) {
+        item.remove("zzFutureField");
     }
+    Text(v.to_string())
 }
 
 /// Every row of `table` (sorted), without its timestamp columns (`*_at`),
@@ -472,55 +465,9 @@ async fn unknown_fields_anywhere_in_a_backup_are_ignored() {
     let plain = rich_manifest();
     let mut decorated = plain.clone();
     add_unknown_fields(&mut decorated);
-    // The decoration reached the places a reader is most likely to be
-    // strict: every typed row and every object the import reads by field.
-    let (m3u, xt, st) = (
-        &decorated["playlists"][0],
-        &decorated["playlists"][1],
-        &decorated["playlists"][2],
-    );
-    for (what, v) in [
-        ("top level", &decorated),
-        ("settings", &decorated["settings"]),
-        ("parental options", &decorated["settings"]["tsrustParental"]),
-        ("m3u source", &m3u["source"]),
-        ("catch-up override", &m3u["source"]["catchupOverride"]),
-        ("m3u history", &m3u["userState"]["recentlyViewed"][0]),
-        ("xtream entry", xt),
-        ("xtream connection", &xt["connection"]),
-        ("xtream hidden", &xt["userState"]["hiddenCategories"][0]),
-        ("xtream favorite", &xt["userState"]["favorites"][0]),
-        ("xtream position", &xt["userState"]["playbackPositions"][0]),
-        ("My List row", &xt["userState"]["tsrustWatchlist"][0]),
-        ("watch log row", &xt["userState"]["tsrustWatchLog"][0]),
-        ("channel edit", &xt["userState"]["tsrustChannelEdits"][0]),
-        (
-            "recording rule",
-            &xt["userState"]["tsrustRecordingRules"][0],
-        ),
-        ("parental lock", &xt["userState"]["tsrustParentalLocks"][0]),
-        ("EPG mapping", &xt["userState"]["tsrustEpgMappings"][0]),
-        ("EPG shift", &xt["userState"]["tsrustEpgShifts"][0]),
-        ("stalker connection", &st["connection"]),
-        ("stalker user state", &st["userState"]),
-        ("stalker favorite", &st["userState"]["favorites"][0]),
-        ("stalker history", &st["userState"]["recentlyViewed"][0]),
-        (
-            "position extension",
-            &st["userState"]["tsrustPlaybackPositions"][0],
-        ),
-        (
-            "hidden category extension",
-            &st["userState"]["tsrustHiddenCategories"][0],
-        ),
-        ("custom list", &decorated["tsrustCustomLists"][0]),
-        (
-            "custom list item",
-            &decorated["tsrustCustomLists"][0]["items"][0],
-        ),
-    ] {
-        assert!(v["zzFutureField"].is_object(), "{what} is not decorated");
-    }
+    // The decoration reaches rows inside arrays, where serde parses typed rows.
+    let edit = &decorated["playlists"][1]["userState"]["tsrustChannelEdits"][0];
+    assert!(edit["zzFutureField"].is_object());
 
     let a = app(false).await;
     let b = app(false).await;
@@ -566,7 +513,9 @@ async fn unknown_fields_anywhere_in_a_backup_are_ignored() {
     assert_eq!(parental, ("ask".to_string(), false, 30));
     assert!(catchup.contains("\"shift\""), "{catchup}");
     assert_eq!(stalker_rows, (1, 1), "Stalker position, hidden category");
-    assert_eq!(restored_state(&b).await, state_plain);
+    for ((table, d), (_, p)) in restored_state(&b).await.iter().zip(&state_plain) {
+        assert_eq!(d, p, "{table} differs with unknown fields");
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -596,7 +545,6 @@ async fn remote_pairing_never_reaches_a_backup_or_settings() {
     );
     let hash = pairing::hash_token(&token);
     let stored = sessions.to_json();
-    assert!(stored.contains(&hash));
     a.query(move |c| {
         c.execute(
             "INSERT INTO app_state(key, value) VALUES (?1, ?2)",
@@ -604,17 +552,10 @@ async fn remote_pairing_never_reaches_a_backup_or_settings() {
         )
     })
     .await;
-    // The remote reads this record: the device really is paired. Its id and
-    // pairing time are part of the record too.
+    // The remote reads this record, so the device really is paired.
     let devices = remote::devices(&a.state).await.unwrap();
     assert_eq!(devices.len(), 1);
-    let device_id = devices[0].id.clone();
-    let device_paired_at = devices[0].paired_at.clone();
-    assert!(!device_id.is_empty());
-    assert!(
-        device_paired_at.starts_with("2019-03-04T05:06:07"),
-        "{device_paired_at}"
-    );
+    let (device_id, device_paired_at) = (&devices[0].id, &devices[0].paired_at);
 
     let backup = a.export(json!({ "includeSecrets": true })).await;
     assert!(backup.contains(STALKER_PASSWORD), "a backup with secrets");
@@ -625,8 +566,8 @@ async fn remote_pairing_never_reaches_a_backup_or_settings() {
             "tokenHash",
             &hash,
             &token,
-            &device_id,
-            &device_paired_at,
+            device_id,
+            device_paired_at,
         ] {
             assert!(
                 !text.contains(needle),

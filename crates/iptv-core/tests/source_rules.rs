@@ -1,12 +1,7 @@
 //! Rules about who may touch a table, a client or a module in the core crate,
-//! checked by reading `crates/iptv-core/src`.
-//!
-//! Each scan reads the production code only: comments, `#[cfg(test)]` items
-//! and `#[cfg(test)] mod name;` files are removed first. Each rule has two
-//! tests: one feeds the scan a made-up violation and expects it to be flagged
-//! (so a scan that stops seeing anything fails), and one runs it over the
-//! repository and expects no violations. Legitimate exceptions sit in explicit
-//! allowlists, each with its reason.
+//! checked by scanning the production code of `crates/iptv-core/src`
+//! (comments and `#[cfg(test)]` code removed). Each rule has a test that
+//! feeds its scan a made-up violation and one that scans the repository.
 
 use regex::Regex;
 use std::path::{Path, PathBuf};
@@ -171,9 +166,11 @@ fn lex(src: &[u8]) -> (Vec<u8>, Vec<bool>, Vec<(usize, usize, usize, usize)>) {
 }
 
 /// End of the item, statement, field or arm that starts at `from` (the
-/// bytes after a `#[cfg(test)]`), in code with literals blanked.
+/// bytes after a `#[cfg(test)]`), in code with literals blanked. Generic
+/// arguments (`-> Result<A, B>`) are bracketed too, so their commas do not
+/// end the item.
 fn item_end(code: &[u8], from: usize) -> usize {
-    let mut depth = 0i32;
+    let (mut depth, mut angle) = (0i32, 0i32);
     for (i, &b) in code.iter().enumerate().skip(from) {
         match b {
             b'(' | b'[' | b'{' => depth += 1,
@@ -186,11 +183,32 @@ fn item_end(code: &[u8], from: usize) -> usize {
                     return i + 1;
                 }
             }
-            b';' | b',' if depth == 0 => return i + 1,
+            b'<' if depth == 0 => angle += 1,
+            b'>' if depth == 0 && !matches!(code[i - 1], b'-' | b'=') => angle -= 1,
+            b';' if depth == 0 => return i + 1,
+            b',' if depth == 0 && angle == 0 => return i + 1,
             _ => {}
         }
     }
     code.len()
+}
+
+/// Byte ranges of the comma-separated parts of `s`, split outside brackets.
+fn split_top_level(s: &str) -> Vec<std::ops::Range<usize>> {
+    let (mut parts, mut depth, mut from) = (Vec::new(), 0i32, 0);
+    for (i, b) in s.bytes().enumerate() {
+        match b {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth -= 1,
+            b',' if depth == 0 => {
+                parts.push(from..i);
+                from = i + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(from..s.len());
+    parts
 }
 
 /// Index just past the bracket that closes the one at `open`.
@@ -478,6 +496,7 @@ fn the_reader_drops_comments_and_test_code_but_keeps_production_literals() {
          fn life<'a>(s: &'a str) -> &'a str { s }\r\n\
          #[cfg(test)]\r\nmod tests { fn t() { let _ = \"DELETE FROM items\"; } }\r\n\
          #[cfg(test)]\r\nmod more;\r\n\
+         #[cfg(test)] fn helper() -> Result<(), String> { let _ = \"UPDATE items SET c = 3\"; }\r\n\
          fn after() { let _ = \"INSERT INTO items VALUES (1)\"; }\r\n",
     );
     let bodies: Vec<&str> = f.literals.iter().map(|l| l.body.as_str()).collect();
@@ -493,7 +512,7 @@ fn the_reader_drops_comments_and_test_code_but_keeps_production_literals() {
     assert!(!f.text.contains("nested") && !f.text.contains("fn t()"));
     let names: Vec<String> = f.fn_bodies().into_iter().map(|(n, ..)| n).collect();
     assert_eq!(names, ["real", "life", "after"]);
-    assert_eq!(f.line(f.literals[2].start), 9);
+    assert_eq!(f.line(f.literals[2].start), 10);
     assert_eq!(
         test_module_paths("src/downloads/mirrors.rs", "tests"),
         [
@@ -516,15 +535,11 @@ fn the_reader_skips_test_only_module_files() {
 // HTTP clients
 // ---------------------------------------------------------------------------
 
-/// Where production code may build a reqwest client: the shared builder
-/// gives every fetch pooled keep-alive connections, timeouts and the
-/// address guard.
 const CLIENT_BUILDERS: [(&str, &str); 1] = [("src/http.rs", "the shared client builder")];
 
-/// Production code that builds a reqwest client outside [`CLIENT_BUILDERS`]:
-/// `Client::new`, `Client::builder`, `Client::default`, `ClientBuilder::new`
-/// or `::default`, and `reqwest::get` (or `reqwest::blocking::get`, called
-/// or imported), which builds a throwaway client on every call.
+/// Reqwest clients are built only in `crate::http`, so every fetch gets its
+/// pooled keep-alive connections, timeouts and address guard (`reqwest::get`
+/// builds a throwaway client per call).
 fn clients_built_outside_http(files: &[Source]) -> Vec<String> {
     let pattern = re(concat!(
         r"\b(?:Client|ClientBuilder)\s*::\s*(?:new|builder|default)\b",
@@ -597,8 +612,6 @@ fn reqwest_clients_are_only_built_in_the_http_module() {
 // The items table
 // ---------------------------------------------------------------------------
 
-/// The production writers of `items` (and of category names). Each keeps
-/// `items.non_english` and `items.quality` right for the rows it writes.
 const ITEMS_WRITERS: [(&str, &str); 3] = [
     (
         "src/catalog/mod.rs",
@@ -614,10 +627,9 @@ const ITEMS_WRITERS: [(&str, &str); 3] = [
     ),
 ];
 
-/// SQL outside [`ITEMS_WRITERS`] that writes `items` or renames a category:
-/// an UPDATE of `categories` or an upsert into it (`DO UPDATE SET`) whose SET
-/// clause assigns `name`, or an `INSERT OR REPLACE` / `REPLACE INTO
-/// categories`, which rewrites the whole row.
+/// Only [`ITEMS_WRITERS`] write `items` or rename a category (an UPDATE or
+/// upsert that sets `name`, or a REPLACE of the row), because the stored
+/// `non_english` and `quality` verdicts do not follow a changed row.
 fn items_written_outside_catalog(files: &[Source]) -> Vec<String> {
     let mut hits = sql_hits(files, &writes("items"));
     let replace = re(r"(?i)\b(?:INSERT\s+OR\s+REPLACE|REPLACE)\s+INTO\s+(?:main\.)?categories\b");
@@ -707,14 +719,10 @@ fn only_the_catalog_writers_write_items() {
 // fts_suspend and the guide catalog stamp
 // ---------------------------------------------------------------------------
 
-/// Functions that suspend the per-row search triggers (`fts_suspend`)
-/// without the guide catalog stamp moving. The suspension starts in one
-/// function and may end in another (`CatalogWriter::begin` and `finish`), so
-/// the check is: every function that lifts a suspension moves the stamp
-/// itself, and every function that starts one lifts it, itself or in a
-/// method of the same `impl` block. The SQL that starts or lifts one must sit
-/// in the function's body: a statement kept in a `const` or `static` outside
-/// every function would hide it from the check, so it is flagged too.
+/// Items written while `fts_suspend` holds skip the search triggers, so the
+/// function that lifts a suspension moves the guide catalog stamp, and the one
+/// that starts it lifts it itself or in its `impl` block (`CatalogWriter::begin`
+/// and `finish`). The SQL must sit in that function, not in a `const`.
 fn suspensions_without_stamp(files: &[Source]) -> Vec<String> {
     let start = re(r"(?i)\b(?:INSERT(?:\s+OR\s+\w+)?|REPLACE)\s+INTO\s+fts_suspend\b");
     let lift = re(r"(?i)\bDELETE\s+FROM\s+fts_suspend\b");
@@ -734,7 +742,7 @@ fn suspensions_without_stamp(files: &[Source]) -> Vec<String> {
             }
         }
         for (name, open, close) in bodies {
-            let body = &f.text[open..close];
+            let body = &squash(&f.text[open..close]);
             if lift.is_match(body) && !stamp.is_match(body) {
                 out.push(format!(
                     "{}: fn {name} lifts fts_suspend without moving the guide catalog stamp",
@@ -746,7 +754,7 @@ fn suspensions_without_stamp(files: &[Source]) -> Vec<String> {
                     .iter()
                     .filter(|(a, b)| *a < open && close <= *b)
                     .min_by_key(|(a, b)| b - a)
-                    .is_some_and(|(a, b)| lift.is_match(&f.text[*a..*b]));
+                    .is_some_and(|(a, b)| lift.is_match(&squash(&f.text[*a..*b])));
                 if !lifted_by_sibling {
                     out.push(format!(
                         "{}: fn {name} starts an fts_suspend that neither it nor its impl block lifts",
@@ -766,7 +774,7 @@ fn whoever_suspends_search_triggers_moves_the_guide_stamp_check_bites() {
         "pub fn wipe(tx: &Tx) {\n\
              tx.execute(\"INSERT OR IGNORE INTO fts_suspend (source_id) VALUES (?1)\", p);\n\
              tx.execute(\"DELETE FROM items WHERE source_id = ?1\", p);\n\
-             tx.execute(\"DELETE FROM fts_suspend WHERE source_id = ?1\", p);\n\
+             tx.execute(\"DELETE FROM \\\n fts_suspend WHERE source_id = ?1\", p);\n\
          }\n\
          pub fn leak(tx: &Tx) {\n\
              tx.execute(\"INSERT INTO fts_suspend (source_id) VALUES (?1)\", p);\n\
@@ -788,11 +796,11 @@ fn whoever_suspends_search_triggers_moves_the_guide_stamp_check_bites() {
     let found = suspensions_without_stamp(&files);
     assert_eq!(found.len(), 4, "{found:?}");
     assert!(
-        found[0].starts_with("src/sources/store.rs:18:") && found[0].contains("outside a function"),
+        found[0].starts_with("src/sources/store.rs:19:") && found[0].contains("outside a function"),
         "{found:?}"
     );
     assert!(
-        found[1].starts_with("src/sources/store.rs:19:") && found[1].contains("outside a function"),
+        found[1].starts_with("src/sources/store.rs:20:") && found[1].contains("outside a function"),
         "{found:?}"
     );
     assert!(found[2].contains("fn wipe lifts"), "{found:?}");
@@ -826,6 +834,7 @@ const IMAGE_CACHE_WRITERS: [(&str, &str); 1] = [(
     "the single writer task: keeps the running total, the background gate and pending rows right",
 )];
 
+/// Only the writer task in imagecache/store.rs writes `image_cache` rows.
 fn image_cache_written_elsewhere(files: &[Source]) -> Vec<String> {
     outside(
         sql_hits(files, &writes("image_cache")),
@@ -873,6 +882,8 @@ const SETTINGS_WRITERS: [(&str, &str); 1] = [(
     "settings::update and settings::save validate and persist the whole document",
 )];
 
+/// Only the settings module writes the settings row; other code goes through
+/// `settings::update` or `settings::save`.
 fn settings_written_elsewhere(files: &[Source]) -> Vec<String> {
     outside(sql_hits(files, &writes("settings")), &SETTINGS_WRITERS)
 }
@@ -913,26 +924,6 @@ const M3U_RAW_READERS: [(&str, &str); 1] = [(
     "src/m3u/importer.rs",
     "stored_text, which falls back to the on-disk copy when raw is empty, and the text-origin import",
 )];
-
-/// The comma-separated parts of `sql`, split outside brackets only.
-fn top_level_parts(sql: &str) -> Vec<&str> {
-    let mut parts = Vec::new();
-    let mut depth = 0i32;
-    let mut from = 0;
-    for (i, b) in sql.bytes().enumerate() {
-        match b {
-            b'(' => depth += 1,
-            b')' => depth -= 1,
-            b',' if depth == 0 => {
-                parts.push(&sql[from..i]);
-                from = i + 1;
-            }
-            _ => {}
-        }
-    }
-    parts.push(&sql[from..]);
-    parts
-}
 
 /// Each SELECT of `sql`: `(select list, rest)`, where the select list runs
 /// to the SELECT's own FROM and `rest` is the rest of that SELECT (its FROM,
@@ -975,11 +966,11 @@ fn selects(sql: &str) -> Vec<(&str, String)> {
     out
 }
 
-/// SQL outside [`M3U_RAW_READERS`] that selects `m3u_raw.raw`: a statement
-/// that reads `m3u_raw` and lists `raw`, or that lists `*` from it (`*` in a
-/// SELECT whose own FROM names `m3u_raw`, or `m3u_raw.*` / `alias.*`).
+/// Readers of a source's playlist text go through `m3u::stored_text`, because
+/// large playlists store `m3u_raw.raw = ''`: only [`M3U_RAW_READERS`] select
+/// `raw`, `*` or `alias.*` from `m3u_raw`.
 fn raw_playlist_read_elsewhere(files: &[Source]) -> Vec<String> {
-    let table = re(r"(?i)(?:\bFROM|\bJOIN|,)\s*m3u_raw\b");
+    let table = re(r"(?i)(?:\bFROM|\bJOIN|,)\s*(?:main\.)?m3u_raw\b");
     let alias = re(r"(?i)\bm3u_raw(?:\s+AS)?\s+(\w+)");
     let raw = re(r"(?i)\braw\b");
     let star = re(r"(?i)^(?:(?:DISTINCT|ALL)\s+)?(?:(\w+)\s*\.\s*)?\*$");
@@ -994,11 +985,12 @@ fn raw_playlist_read_elsewhere(files: &[Source]) -> Vec<String> {
             names.extend(alias.captures_iter(&sql).map(|c| c[1].to_ascii_lowercase()));
             let reads_raw = selects(&sql).iter().any(|(list, rest)| {
                 raw.is_match(list)
-                    || top_level_parts(list).iter().any(|item| {
-                        star.captures(item.trim()).is_some_and(|c| match c.get(1) {
-                            None => table.is_match(rest),
-                            Some(t) => names.contains(&t.as_str().to_ascii_lowercase()),
-                        })
+                    || split_top_level(list).into_iter().any(|item| {
+                        star.captures(list[item].trim())
+                            .is_some_and(|c| match c.get(1) {
+                                None => table.is_match(rest),
+                                Some(t) => names.contains(&t.as_str().to_ascii_lowercase()),
+                            })
                     })
             });
             if reads_raw {
@@ -1013,7 +1005,7 @@ fn raw_playlist_read_elsewhere(files: &[Source]) -> Vec<String> {
 fn only_stored_text_reads_the_raw_playlist_column_check_bites() {
     let files = one(
         "src/backup/export.rs",
-        "fn a() { c.query_row(\"SELECT raw FROM m3u_raw WHERE source_id = ?1\", p, f); }\n\
+        "fn a() { c.query_row(\"SELECT raw FROM main.m3u_raw WHERE source_id = ?1\", p, f); }\n\
          fn b() { c.query_row(\"SELECT s.id, r.raw FROM sources s JOIN m3u_raw r ON r.source_id = s.id\", p, f); }\n\
          fn c() { c.query_row(\"SELECT sha256 FROM m3u_raw WHERE source_id = ?1\", p, f); }\n\
          fn d() { c.query_row(\"SELECT s.id FROM sources s JOIN m3u_raw r ON r.source_id = s.id\", p, f); }\n\
@@ -1063,54 +1055,28 @@ fn only_stored_text_reads_the_raw_playlist_column() {
 // The guide title index
 // ---------------------------------------------------------------------------
 
-/// Guide-index SQL that ranks, highlights or reads column values. The index
-/// (`epg_programs_fts`, `epg_programs_fts_b`) keeps no column sizes and its
-/// rowids are search-row ids, so it is only queried with MATCH and rowids.
-///
-/// The spans of the top-level, comma-separated arguments between the
-/// bracket at `open` and the one just before `close`.
-fn macro_args(f: &Source, open: usize, close: usize) -> Vec<(usize, usize)> {
-    let code = f.code.as_bytes();
-    let end = close.saturating_sub(1).max(open + 1);
-    let mut out = Vec::new();
-    let mut depth = 0i32;
-    let mut from = open + 1;
-    for (i, &b) in code.iter().enumerate().take(end).skip(open + 1) {
-        match b {
-            b'(' | b'[' | b'{' => depth += 1,
-            b')' | b']' | b'}' => depth -= 1,
-            b',' if depth == 0 => {
-                out.push((from, i));
-                from = i + 1;
-            }
-            _ => {}
-        }
-    }
-    if !f.text[from..end].trim().is_empty() {
-        out.push((from, end));
-    }
-    out
-}
-
 /// Format strings (`format!`, `write!`, ...) of `f` with each placeholder
 /// whose argument is the guide title index written as `epg_programs_fts`:
 /// `(offset of the literal, text)`. An argument is the index when it calls
 /// `fts()` (`set.fts()`), is named `fts`, or is a local that the enclosing
-/// function binds to a `fts()` call; that covers `{}`, `{0}`, `{name}`,
-/// `{name}` with `name = expr`, and names captured from the scope.
+/// function binds to a `fts()` call.
 fn index_format_strings(f: &Source) -> Vec<(usize, String)> {
     let fts_call = re(r"\bfts\s*\(");
     let ident = re(r"^&?\s*(\w+)$");
     let named_arg = re(r"(?s)^\s*(\w+)\s*=([^=].*)$");
     let binding = re(r"\blet\s+(?:mut\s+)?(\w+)\s*(?::[^=;]*)?=([^;]*);");
+    let placeholder = re(r"\{\{|\}\}|\{([^{}:]*)(?::[^{}]*)?\}");
     let code = f.code.as_bytes();
     let bodies = f.fn_bodies();
     let mut out = Vec::new();
     let call = re(r"\b(?:format|format_args|write|writeln)!\s*\(");
     for m in call.find_iter(&f.code) {
-        let open = m.end() - 1;
-        let close = close_of(code, open);
-        let args = macro_args(f, open, close);
+        let open = m.end();
+        let close = close_of(code, open - 1).saturating_sub(1).max(open);
+        let args: Vec<(usize, usize)> = split_top_level(&f.code[open..close])
+            .into_iter()
+            .map(|r| (open + r.start, open + r.end))
+            .collect();
         let Some((k, lit)) = args.iter().enumerate().find_map(|(k, &(a, b))| {
             let lit = f.literals.iter().find(|l| a <= l.start && l.end <= b)?;
             f.code[a..b].trim().is_empty().then_some((k, lit))
@@ -1141,64 +1107,49 @@ fn index_format_strings(f: &Source) -> Vec<(usize, String)> {
                 None => positional.push(arg.to_string()),
             }
         }
-        let body = &lit.body;
-        let mut text = String::new();
         let mut next = 0;
-        let mut i = 0;
-        while i < body.len() {
-            let rest = &body[i..];
-            if rest.starts_with("{{") || rest.starts_with("}}") {
-                text.push_str(&rest[..2]);
-                i += 2;
-                continue;
+        let text = placeholder.replace_all(&lit.body, |c: &regex::Captures| {
+            let Some(spec) = c.get(1).map(|s| s.as_str().trim()) else {
+                return c[0].to_string();
+            };
+            let expr = if spec.is_empty() {
+                next += 1;
+                positional.get(next - 1).cloned()
+            } else if let Ok(n) = spec.parse::<usize>() {
+                positional.get(n).cloned()
+            } else {
+                let arg = named.iter().find(|(n, _)| n == spec);
+                Some(arg.map_or(spec.to_string(), |(_, e)| e.clone()))
+            };
+            if expr.is_some_and(|e| is_index(&e)) {
+                "epg_programs_fts".to_string()
+            } else {
+                c[0].to_string()
             }
-            if let (true, Some(p)) = (rest.starts_with('{'), rest.find('}')) {
-                let spec = rest[1..p].split(':').next().unwrap_or("").trim();
-                let expr = if spec.is_empty() {
-                    next += 1;
-                    positional.get(next - 1).cloned()
-                } else if let Ok(n) = spec.parse::<usize>() {
-                    positional.get(n).cloned()
-                } else {
-                    let arg = named.iter().find(|(n, _)| n == spec);
-                    Some(arg.map_or(spec.to_string(), |(_, e)| e.clone()))
-                };
-                if expr.is_some_and(|e| is_index(&e)) {
-                    text.push_str("epg_programs_fts");
-                } else {
-                    text.push_str(&rest[..=p]);
-                }
-                i += p + 1;
-                continue;
-            }
-            let ch = rest.chars().next().expect("not empty");
-            text.push(ch);
-            i += ch.len_utf8();
-        }
-        out.push((lit.start, text));
+        });
+        out.push((lit.start, text.into_owned()));
     }
     out
 }
 
-/// Scope: the production files that name the index or use `IndexSet` (which
-/// hands its names out). In them, no SQL may call `bm25`, `highlight` or
-/// `snippet` or use `rank`; and in each statement that names the index (by
-/// name, `{fts}`, `$fts`, or a format placeholder filled with `set.fts()`:
-/// see [`index_format_strings`]), the index and its alias may only give
-/// `rowid`, and a SELECT straight from it may not list `title` or `*`.
+/// The guide title index (`epg_programs_fts`, `_b`) is only queried with
+/// MATCH and rowids: its rowids are search-row ids and it keeps no column
+/// sizes, so no `bm25`, `highlight`, `snippet`, `rank` or column reads. Scope:
+/// files that name the index, use `IndexSet` or call `.fts()`.
 fn guide_index_misuse(files: &[Source]) -> Vec<String> {
-    let names = re(r"epg_programs_fts");
     let ranking = re(r"(?i)\b(?:bm25|highlight|snippet)\s*\(|\brank\b");
     let index = r"(?:epg_programs_fts\w*|\{fts\}|\$fts\b)";
     let alias = re(&format!(r"(?i){index}(?:\s+AS)?\s+(\w+)"));
-    let direct = re(&format!(r"(?i){index}\s*\.\s*(\w+|\*)"));
     let select = re(r"(?i)\bSELECT\b(.*?)\bFROM\s+([\w.{}$]+)");
     let is_index = re(&format!(r"(?i)^{index}$"));
     let column = re(r"(?i)\btitle\b|(?:^|[\s,])\*");
     let fts_method = re(r"\.\s*fts\s*\(\s*\)");
     let mut out = Vec::new();
     for f in files {
-        let in_scope = f.literals.iter().any(|l| names.is_match(&l.body))
+        let in_scope = f
+            .literals
+            .iter()
+            .any(|l| l.body.contains("epg_programs_fts"))
             || f.code.contains("IndexSet")
             || fts_method.is_match(&f.code);
         if !in_scope {
@@ -1214,17 +1165,12 @@ fn guide_index_misuse(files: &[Source]) -> Vec<String> {
             if let Some(m) = ranking.find(&sql) {
                 bad.push(m.as_str().to_string());
             }
-            for c in direct.captures_iter(&sql) {
+            let mut sources = vec![index.to_string()];
+            sources.extend(alias.captures_iter(&sql).map(|a| format!(r"\b{}", &a[1])));
+            let read = re(&format!(r"(?i)(?:{})\s*\.\s*(\w+|\*)", sources.join("|")));
+            for c in read.captures_iter(&sql) {
                 if !c[1].eq_ignore_ascii_case("rowid") {
                     bad.push(c[0].to_string());
-                }
-            }
-            for a in alias.captures_iter(&sql) {
-                let read = re(&format!(r"(?i)\b{}\s*\.\s*(\w+|\*)", regex::escape(&a[1])));
-                for c in read.captures_iter(&sql) {
-                    if !c[1].eq_ignore_ascii_case("rowid") {
-                        bad.push(c[0].to_string());
-                    }
                 }
             }
             for c in select.captures_iter(&sql) {
@@ -1330,23 +1276,20 @@ fn the_guide_title_index_is_only_matched_by_rowid() {
 // Guide readers and their feeds
 // ---------------------------------------------------------------------------
 
-/// The table's own bookkeeping: reads and writes feed rows by url and
-/// clears staging rows, so it reads disabled and staging rows on purpose.
-/// Only its single-table reads are exempt: a read there that joins
-/// `epg_sources` with another table is a guide reader and is checked.
+/// The table's bookkeeping reads disabled and staging rows on purpose, so
+/// only its joins with other tables are checked.
 const EPG_SOURCES_OWNER: &str = "src/epg/store.rs";
 
-/// Guide readers that join every feed on purpose: `(file, text of the
-/// statement, reason)`.
+/// Guide readers that join every feed on purpose: `(file, statement text, reason)`.
 const ALL_FEED_READERS: [(&str, &str, &str); 1] = [(
     "src/epg/search.rs",
     "CREATE TEMP TABLE epg_search_sorted",
     "the index build sorts every feed's programmes; searches keep only the enabled, non-staging feeds' rows",
 )];
 
-/// SQL that reads `epg_sources` (FROM, JOIN or a comma join, not DELETE
-/// FROM) without filtering `enabled = 1` and `origin <>` the staging origin.
-/// In [`EPG_SOURCES_OWNER`] only joins count as reads.
+/// Every read of `epg_sources` (FROM, JOIN or a comma join) filters
+/// `enabled = 1` and `origin <>` the staging origin, so disabled or staged
+/// feeds never leak into guide reads.
 fn guide_reads_without_feed_filter(files: &[Source]) -> Vec<String> {
     let reads = re(r"(?i)(\bDELETE\s+)?(?:\bFROM|\bJOIN|,)\s*epg_sources\b");
     let joins = re(concat!(
@@ -1447,26 +1390,24 @@ fn guide_readers_skip_disabled_and_staged_feeds() {
 // Importers and run_import
 // ---------------------------------------------------------------------------
 
-/// The importers: each only builds the catalog. `sources::run_import` records
-/// the refresh (`last_refresh_at`, `last_error`) and sends the
-/// connecting/done/error progress and `sources.changed`.
 const IMPORTERS: [&str; 3] = [
     "src/m3u/importer.rs",
     "src/xtream/sync.rs",
     "src/stalker/sync.rs",
 ];
 
-/// Importer code that records the refresh or sends run-level events. The
-/// run-level phases are caught as any `"connecting"`, `"done"` or `"error"`
-/// literal, whatever carries it: a `progress(..)` call, the `emit` closure
-/// the importers pass around, or a `json!` payload.
+/// Importers only build the catalog: `sources::run_import` records the
+/// refresh (`last_refresh_at`, `last_error`) and sends the connecting, done
+/// and error progress and `sources.changed`. Any literal phase name counts,
+/// whether it goes to `progress(..)`, the `emit` closure or a `json!` payload.
 fn importer_overreach(files: &[Source]) -> Vec<String> {
     let calls = re(
         r"\b(?:emit_changed|record_import|record_import_error|progress_error|progress_connecting)\b",
     );
     let phase = re(r"^(?:connecting|done|error)$");
     let event = re(r"\bsources\.changed\b");
-    let refresh = re(r"(?i)\b(?:UPDATE|INSERT|REPLACE)\b.*\blast_(?:refresh_at|error)\b");
+    let sources = writes("sources");
+    let refresh = re(r"\blast_(?:refresh_at|error)\b");
     let mut out = Vec::new();
     for f in files
         .iter()
@@ -1477,7 +1418,8 @@ fn importer_overreach(files: &[Source]) -> Vec<String> {
         }
         for l in &f.literals {
             let sql = squash(&l.body);
-            if phase.is_match(&sql) || event.is_match(&sql) || refresh.is_match(&sql) {
+            let records = sources.is_match(&sql) && refresh.is_match(&sql);
+            if phase.is_match(&sql) || event.is_match(&sql) || records {
                 out.push(format!("{}: \"{sql}\"", f.at(l.start)));
             }
         }
@@ -1491,12 +1433,12 @@ fn importers_leave_run_bookkeeping_to_run_import_check_bites() {
         "src/xtream/sync.rs",
         "fn a() { sources::emit_changed(&state, Some(id), ChangeReason::Catalog); }\n\
          fn b() { record_import(c, id, None)?; record_import_version(c, id)?; }\n\
-         fn c() {\n    progress(\n        &state,\n        id,\n        \"done\",\n        n,\n        None,\n        None,\n    );\n}\n\
+         fn c() { progress(&state, id, \"done\", n, None, None); }\n\
          fn d() { progress(&state, id, \"saving\", done, None, None); }\n\
          fn e() { state.emit(\"sources.changed\", json); }\n\
          fn f() { c.execute(\"UPDATE sources SET last_error = ?2 WHERE id = ?1\", p); }\n\
-         fn g() { c.query_row(\"SELECT last_refresh_at FROM sources\", p, f); }\n\
-         async fn zz_finish(emit: &Emit<'_>, total: u64) { emit(\"done\", total, Some(total), None); emit(\"error\", 0, None, Some(\"boom\")); }\n\
+         fn g() { c.query_row(\"SELECT replace(url, 'a', 'b') FROM sources WHERE last_refresh_at IS NULL\", p, f); }\n\
+         async fn k(emit: &Emit<'_>, total: u64) { emit(\"done\", total, Some(total), None); emit(\"error\", 0, None, Some(\"boom\")); }\n\
          fn h(emit: &Emit<'_>) { emit(\"connecting\", 0, None, None); }\n\
          fn i() { state.emit(\"import.progress\", json!({\"phase\": \"done\", \"sourceId\": id})); }\n\
          fn j(emit: &Emit<'_>) { emit(\"fetching\", 0, None, Some(\"Connecting to the portal\")); }\n\
@@ -1512,13 +1454,13 @@ fn importers_leave_run_bookkeeping_to_run_import_check_bites() {
         [
             "src/xtream/sync.rs:1",
             "src/xtream/sync.rs:2",
-            "src/xtream/sync.rs:7",
-            "src/xtream/sync.rs:14",
-            "src/xtream/sync.rs:15",
-            "src/xtream/sync.rs:17",
-            "src/xtream/sync.rs:17",
-            "src/xtream/sync.rs:18",
-            "src/xtream/sync.rs:19",
+            "src/xtream/sync.rs:3",
+            "src/xtream/sync.rs:5",
+            "src/xtream/sync.rs:6",
+            "src/xtream/sync.rs:8",
+            "src/xtream/sync.rs:8",
+            "src/xtream/sync.rs:9",
+            "src/xtream/sync.rs:10",
         ],
         "{found:?}"
     );
@@ -1547,14 +1489,10 @@ fn importers_leave_run_bookkeeping_to_run_import() {
 // The remote control
 // ---------------------------------------------------------------------------
 
-/// Code of `src/remote/` that reaches the player. Remote commands only become
+/// The remote control never drives playback: its commands only become
 /// `remote.command` app events that the UI applies, so the same server works
-/// in server mode, where there is no player in the process.
-///
-/// Flags the `player` module or anything named mpv in code, a call into the
-/// app's RPC router (`build_router`, `dispatch`, `dispatch_json`), through
-/// which `mpv.*` and `player.*` methods are reachable by name, and any
-/// `player.*` / `mpv.*` method-name literal.
+/// in server mode with no player. Flags the player module, mpv, the app RPC
+/// router (which reaches `player.*` and `mpv.*` by name) and those method names.
 fn remote_reaches_player(files: &[Source]) -> Vec<String> {
     let player = re(r"(?i)\bplayer\b|mpv|\b(?:build_router|dispatch|dispatch_json)\b");
     let method = re(r"(?i)^\s*(?:player|mpv)\.");

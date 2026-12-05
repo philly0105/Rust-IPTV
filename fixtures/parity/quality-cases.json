@@ -97,6 +97,8 @@
     ["ESPN ULTRA HD", "uhd"],
     ["ESPN FULL SPORTS HD", "hd"],
     ["ESPN ULTRA", null],
-    ["ESPN 360P", null]
+    ["ESPN 360P", null],
+    ["ESPN FULL SD", "sd"],
+    ["ESPN ULTRA FHD", "fhd"]
   ]
 }

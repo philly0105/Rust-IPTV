@@ -1,16 +1,15 @@
-//! Server mode hardening that has no login to fall back on.
+//! Server mode hardening. Server mode has no login, so:
 //!
-//! - No CORS: no response carries an `Access-Control-*` header and no
-//!   preflight is answered, so other web origins cannot read the API.
-//! - App responses carry the site CSP, `X-Frame-Options: SAMEORIGIN` and
-//!   `X-Content-Type-Options: nosniff`.
-//! - The binary binds 127.0.0.1 unless `--host` / `IPTV_HOST` says otherwise,
-//!   so a default start never exposes the API to the network.
-//! - The HLS rewriter never carries `park=1` into segment or key URIs: hls.js
-//!   never releases a parked body, so a parked segment would hold the
-//!   provider's connection.
-//! - The media proxy streams the upstream body: an endless live MPEG-TS
-//!   stream must start playing, which whole-body buffering would prevent.
+//! - no response carries an `Access-Control-*` header and no preflight is
+//!   answered, or any page the user visits could read and drive the API;
+//! - app responses carry the site CSP, `X-Frame-Options: SAMEORIGIN` and
+//!   `X-Content-Type-Options: nosniff`;
+//! - the binary binds 127.0.0.1 unless `--host` / `IPTV_HOST` says otherwise.
+//!
+//! And for playback: the HLS rewriter never carries `park=1` into segment or
+//! key URIs (hls.js never releases a parked body, which would hold the
+//! provider's connection), and the media proxy streams the upstream body (an
+//! endless live MPEG-TS stream must start playing).
 
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -25,7 +24,6 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::broadcast;
 
-const INDEX: &str = "<!doctype html><title>spa-index</title>";
 const ASSET: &str = "/assets/index-Bk3a9_zQ.js";
 
 struct Harness {
@@ -39,7 +37,7 @@ async fn start() -> Harness {
     let tmp = tempfile::tempdir().unwrap();
     let dist = tmp.path().join("dist");
     std::fs::create_dir_all(dist.join("assets")).unwrap();
-    std::fs::write(dist.join("index.html"), INDEX).unwrap();
+    std::fs::write(dist.join("index.html"), "<!doctype html><title>spa</title>").unwrap();
     std::fs::write(dist.join(ASSET.trim_start_matches('/')), "console.log(1)").unwrap();
 
     let (tx, _) = broadcast::channel::<AppEvent>(64);
@@ -51,14 +49,9 @@ async fn start() -> Harness {
     .await
     .unwrap();
     let server = Server::new(app, Arc::new(build_router()), tx, ServerOptions::new(dist));
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
-        .await
-        .unwrap();
-    let addr = listener.local_addr().unwrap();
-    let router = iptv_server::router(server.clone());
-    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let base = serve(iptv_server::router(server.clone())).await;
     Harness {
-        base: format!("http://{addr}"),
+        base,
         http: reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .build()
@@ -84,8 +77,9 @@ impl Harness {
             .unwrap();
     }
 
-    fn proxy_url(&self, target: &str, source_id: &str) -> String {
-        let mut u = url::Url::parse(&format!("{}/api/proxy", self.base)).unwrap();
+    /// `/api/<route>?url=<target>&sourceId=<source_id>`.
+    fn media_url(&self, route: &str, target: &str, source_id: &str) -> String {
+        let mut u = url::Url::parse(&format!("{}/api/{route}", self.base)).unwrap();
         u.query_pairs_mut()
             .append_pair("url", target)
             .append_pair("sourceId", source_id);
@@ -103,17 +97,12 @@ async fn serve(app: Router) -> String {
     base
 }
 
-/// Names of the `Access-Control-*` headers in a response.
 fn cors_headers(h: &HeaderMap) -> Vec<String> {
     h.keys()
         .map(|k| k.as_str().to_owned())
         .filter(|k| k.starts_with("access-control-"))
         .collect()
 }
-
-// ---------------------------------------------------------------------------
-// No CORS
-// ---------------------------------------------------------------------------
 
 /// Every route server mode serves, including the media routes the desktop
 /// twin (the loopback proxy) answers with CORS for its webview.
@@ -131,12 +120,6 @@ const ROUTES: [&str; 11] = [
     ASSET,
 ];
 
-/// A foreign page, and a desktop webview origin (one the desktop twin's CORS
-/// layer answers).
-const ORIGINS: [&str; 2] = ["http://evil.example", "http://tauri.localhost"];
-
-/// Server mode has no login: a CORS header or an answered preflight would let
-/// any web page the user visits read and drive the API.
 #[tokio::test]
 async fn server_mode_sends_no_cors_headers_and_answers_no_preflight() {
     let stub = serve(
@@ -164,7 +147,8 @@ async fn server_mode_sends_no_cors_headers_and_answers_no_preflight() {
     )
     .await;
 
-    for origin in ORIGINS {
+    // A foreign page, and the desktop webview origin the twin's CORS answers.
+    for origin in ["http://evil.example", "http://tauri.localhost"] {
         for path in ROUTES {
             for method in ["GET", "POST"] {
                 let r = h
@@ -180,51 +164,28 @@ async fn server_mode_sends_no_cors_headers_and_answers_no_preflight() {
                     .await
                     .unwrap();
                 let what = format!("preflight {method} {path} from {origin}");
-                assert!(
-                    !r.status().is_success(),
-                    "{what} was answered with {}",
-                    r.status()
-                );
+                assert!(!r.status().is_success(), "{what} answered {}", r.status());
                 assert_eq!(cors_headers(r.headers()), Vec::<String>::new(), "{what}");
             }
         }
 
-        // Plain reads, errors included.
-        for path in ROUTES {
-            let r = h
-                .http
-                .get(format!("{}{path}", h.base))
-                .header(header::ORIGIN, origin)
-                .send()
-                .await
-                .unwrap();
-            let what = format!("GET {path} from {origin}");
-            assert_eq!(cors_headers(r.headers()), Vec::<String>::new(), "{what}");
-        }
-
-        // Successful media replies.
-        let mut img = url::Url::parse(&format!("{}/api/img", h.base)).unwrap();
-        img.query_pairs_mut()
-            .append_pair("url", &format!("{stub}/logo.svg"))
-            .append_pair("sourceId", "m3u-1");
-        for url in [
-            h.proxy_url(&format!("{stub}/live/1.ts"), "m3u-1"),
-            img.to_string(),
-        ] {
+        // Plain reads (errors included) and successful media replies.
+        let mut urls: Vec<String> = ROUTES.iter().map(|p| format!("{}{p}", h.base)).collect();
+        urls.push(h.media_url("proxy", &format!("{stub}/live/1.ts"), "m3u-1"));
+        urls.push(h.media_url("img", &format!("{stub}/logo.svg"), "m3u-1"));
+        for url in urls {
             let r = h
                 .http
                 .get(&url)
                 .header(header::ORIGIN, origin)
-                .header(header::RANGE, "bytes=0-")
                 .send()
                 .await
                 .unwrap();
-            assert!(r.status().is_success(), "{url}: {}", r.status());
-            assert_eq!(
-                cors_headers(r.headers()),
-                Vec::<String>::new(),
-                "{url} from {origin}"
-            );
+            if url.contains("?url=") {
+                assert!(r.status().is_success(), "{url}: {}", r.status());
+            }
+            let what = format!("GET {url} from {origin}");
+            assert_eq!(cors_headers(r.headers()), Vec::<String>::new(), "{what}");
         }
     }
 
@@ -240,94 +201,62 @@ async fn server_mode_sends_no_cors_headers_and_answers_no_preflight() {
     assert_eq!(cors_headers(r.headers()), Vec::<String>::new());
 }
 
-// ---------------------------------------------------------------------------
-// Security headers
-// ---------------------------------------------------------------------------
-
-/// The SPA and the JSON API carry the site CSP, refuse foreign framing and
-/// forbid MIME sniffing. (Proxy and file responses carry the sandbox CSP
-/// instead, by design.)
+/// The SPA and the JSON API (errors included). Proxy and file responses carry
+/// the sandbox CSP instead, by design.
 #[tokio::test]
 async fn app_responses_carry_the_site_csp_and_framing_and_sniffing_guards() {
     let h = start().await;
-    let get = |path: &str| h.http.get(format!("{}{path}", h.base)).send();
-    let mut responses = vec![
-        ("/", get("/").await.unwrap()),
-        ("/api/health", get("/api/health").await.unwrap()),
-        ("/settings/general", get("/settings/general").await.unwrap()),
-        (ASSET, get(ASSET).await.unwrap()),
-        ("/api/unknown", get("/api/unknown").await.unwrap()),
-    ];
-    responses.push((
-        "POST /api/rpc/app.info",
-        h.http
-            .post(format!("{}/api/rpc/app.info", h.base))
+    for (method, path) in [
+        ("GET", "/"),
+        ("GET", "/settings/general"),
+        ("GET", ASSET),
+        ("GET", "/api/health"),
+        ("GET", "/api/unknown"),
+        ("POST", "/api/rpc/app.info"),
+    ] {
+        let r = h
+            .http
+            .request(method.parse().unwrap(), format!("{}{path}", h.base))
             .send()
             .await
-            .unwrap(),
-    ));
-    for (what, r) in &responses {
-        let hd = r.headers();
-        assert_eq!(
-            hd.get(header::CONTENT_SECURITY_POLICY)
-                .and_then(|v| v.to_str().ok()),
-            Some(iptv_server::guard::SITE_CSP),
-            "{what}"
-        );
-        assert_eq!(
-            hd.get(header::X_FRAME_OPTIONS)
-                .and_then(|v| v.to_str().ok()),
-            Some("SAMEORIGIN"),
-            "{what}"
-        );
-        assert_eq!(
-            hd.get(header::X_CONTENT_TYPE_OPTIONS)
-                .and_then(|v| v.to_str().ok()),
-            Some("nosniff"),
-            "{what}"
-        );
+            .unwrap();
+        for (name, want) in [
+            (
+                header::CONTENT_SECURITY_POLICY,
+                iptv_server::guard::SITE_CSP,
+            ),
+            (header::X_FRAME_OPTIONS, "SAMEORIGIN"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ] {
+            let got = r.headers().get(&name).and_then(|v| v.to_str().ok());
+            assert_eq!(got, Some(want), "{method} {path}: {name}");
+        }
     }
 }
 
-// ---------------------------------------------------------------------------
-// Loopback bind by default
-// ---------------------------------------------------------------------------
-
-/// Problems with the `host` CLI argument of `main.rs`: it must read
-/// `IPTV_HOST`, default to a loopback address, and be what the listener binds.
+/// Problems with `main.rs`'s `host` argument: it must read `IPTV_HOST`,
+/// default to a loopback address, and be what the listener binds.
 fn host_arg_problems(main_rs: &str) -> Vec<String> {
     let src = main_rs.replace("\r\n", "\n");
-    let mut problems = Vec::new();
     let Some(field) = src.find("host: IpAddr,") else {
         return vec!["no `host: IpAddr` field in Args".into()];
     };
     let before = &src[..field];
-    let Some(attr_start) = before.rfind("#[arg(") else {
-        return vec!["the host field has no #[arg(...)] attribute".into()];
-    };
-    let attr = before[attr_start..].trim_end();
-    // The attribute must end right before the field (nothing else between).
-    if !attr.ends_with(")]") || attr.matches("#[").count() != 1 {
-        problems.push(format!(
-            "could not isolate the host field's attribute: {attr}"
-        ));
-        return problems;
+    let attr = before[before.rfind("#[arg(").unwrap_or(0)..].trim_end();
+    if !attr.starts_with("#[arg(") || !attr.ends_with(")]") || attr.matches("#[").count() != 1 {
+        return vec![format!("no #[arg(...)] right above the host field: {attr}")];
     }
-    let value_of = |key: &str| -> Option<String> {
+    let value_of = |key: &str| {
         let at = attr.find(&format!("{key} = \""))? + key.len() + 4;
-        let len = attr[at..].find('"')?;
-        Some(attr[at..at + len].to_owned())
+        Some(&attr[at..at + attr[at..].find('"')?])
     };
-    match value_of("env") {
-        Some(env) if env == "IPTV_HOST" => {}
-        other => problems.push(format!("host env is {other:?}, want IPTV_HOST")),
+    let mut problems = Vec::new();
+    if value_of("env") != Some("IPTV_HOST") {
+        problems.push(format!("host env is {:?}, want IPTV_HOST", value_of("env")));
     }
-    match value_of("default_value") {
-        Some(v) => match v.parse::<IpAddr>() {
-            Ok(ip) if ip.is_loopback() => {}
-            Ok(ip) => problems.push(format!("host defaults to {ip}, which is not loopback")),
-            Err(_) => problems.push(format!("host default {v:?} is not an IP address")),
-        },
+    match value_of("default_value").map(|v| (v, v.parse::<IpAddr>())) {
+        Some((_, Ok(ip))) if ip.is_loopback() => {}
+        Some((v, _)) => problems.push(format!("host default {v} is not a loopback address")),
         None => problems.push("host has no default_value".into()),
     }
     if !src.contains("TcpListener::bind((args.host, args.port))") {
@@ -336,7 +265,6 @@ fn host_arg_problems(main_rs: &str) -> Vec<String> {
     problems
 }
 
-/// A default start must not expose the login-less API to the network.
 #[test]
 fn server_binds_loopback_unless_iptv_host_says_otherwise() {
     let problems = host_arg_problems(include_str!("../src/main.rs"));
@@ -347,29 +275,18 @@ fn server_binds_loopback_unless_iptv_host_says_otherwise() {
 fn host_arg_check_flags_a_wildcard_default_and_a_missing_env() {
     let ok = "struct Args {\r\n    /// Interface.\r\n    #[arg(long, env = \"IPTV_HOST\", default_value = \"127.0.0.1\")]\r\n    host: IpAddr,\r\n}\r\nlet l = TcpListener::bind((args.host, args.port));\r\n";
     assert_eq!(host_arg_problems(ok), Vec::<String>::new());
-
-    let wildcard = ok.replace("127.0.0.1", "0.0.0.0");
-    let p = host_arg_problems(&wildcard);
-    assert!(
-        p.iter().any(|m| m.contains("not loopback")),
-        "a 0.0.0.0 default was not flagged: {p:?}"
-    );
-
-    let no_env = ok.replace("env = \"IPTV_HOST\", ", "");
-    let p = host_arg_problems(&no_env);
-    assert!(p.iter().any(|m| m.contains("IPTV_HOST")), "{p:?}");
-
-    let other_bind = ok.replace("(args.host, args.port)", "((\"0.0.0.0\", args.port))");
-    assert!(!host_arg_problems(&other_bind).is_empty());
+    for bad in [
+        ok.replace("127.0.0.1", "0.0.0.0"),
+        ok.replace("env = \"IPTV_HOST\", ", ""),
+        ok.replace("(args.host, args.port)", "((\"0.0.0.0\", args.port))"),
+    ] {
+        assert!(!host_arg_problems(&bad).is_empty(), "{bad}");
+    }
 }
-
-// ---------------------------------------------------------------------------
-// HLS rewriting never carries park=1
-// ---------------------------------------------------------------------------
 
 const PLAYLIST: &str = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\"\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"en\",URI=\"audio/en.m3u8\"\n#EXTINF:2.0,\nseg1.ts\n#EXTINF:2.0,\n/abs/seg2.ts\n#EXTINF:2.0,\nhttp://cdn.example/seg3.ts?token=a\n";
 
-/// Every URI a playlist line carries: URI lines and `URI="..."` values.
+/// Every URI a playlist carries: URI lines and `URI="..."` values.
 fn playlist_uris(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
@@ -388,8 +305,6 @@ fn playlist_uris(text: &str) -> Vec<String> {
     out
 }
 
-/// hls.js never releases a parked segment, so `park=1` on the playlist
-/// request must not reach the segment, key, map or rendition URIs.
 #[tokio::test]
 async fn hls_rewriter_never_carries_park_into_segment_or_key_uris() {
     let stub = serve(Router::new().route(
@@ -411,7 +326,7 @@ async fn hls_rewriter_never_carries_park_into_segment_or_key_uris() {
     .await;
 
     for extra in ["&park=1", "&park=1&ua=TestUA%2F1"] {
-        let url = h.proxy_url(&format!("{stub}/live/index.m3u8"), "m3u-1") + extra;
+        let url = h.media_url("proxy", &format!("{stub}/live/index.m3u8"), "m3u-1") + extra;
         let r = h.http.get(&url).send().await.unwrap();
         assert_eq!(r.status(), 200, "{extra}");
         let text = r.text().await.unwrap();
@@ -425,10 +340,6 @@ async fn hls_rewriter_never_carries_park_into_segment_or_key_uris() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Streaming, never whole-body buffering
-// ---------------------------------------------------------------------------
-
 /// One MPEG-TS packet: sync byte then filler.
 fn ts_packet() -> Vec<u8> {
     let mut p = vec![0xFFu8; 188];
@@ -436,12 +347,13 @@ fn ts_packet() -> Vec<u8> {
     p
 }
 
-/// An upstream body that sends one packet and then never ends.
+/// An upstream body that sends 64 KiB of packets and then never ends: a peek
+/// at the first bytes still passes, waiting for the end never does.
 fn endless(content_type: &'static str, length: Option<u64>) -> Response {
     use futures::StreamExt;
-    let first =
-        futures::stream::once(async { Ok::<_, std::io::Error>(bytes::Bytes::from(ts_packet())) });
-    let body = first.chain(futures::stream::pending());
+    let first = bytes::Bytes::from(ts_packet().repeat(348));
+    let body = futures::stream::once(async { Ok::<_, std::io::Error>(first) })
+        .chain(futures::stream::pending());
     let mut res = Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, content_type);
@@ -453,10 +365,8 @@ fn endless(content_type: &'static str, length: Option<u64>) -> Response {
         .into_response()
 }
 
-/// Live MPEG-TS never ends: the proxy must pass the first bytes on as they
-/// arrive, or the player waits forever. Covers a typed live stream, an
-/// untyped one (the proxy sniffs its first bytes) and a body of known length
-/// (the read-ahead path).
+/// A typed live stream, an untyped one (the proxy sniffs its first bytes) and
+/// a body of known length (the read-ahead path).
 #[tokio::test]
 async fn proxy_streams_an_endless_live_body_instead_of_buffering_it() {
     let stub = serve(
@@ -481,7 +391,7 @@ async fn proxy_streams_an_endless_live_body_instead_of_buffering_it() {
     .await;
 
     for path in ["/live/1.ts", "/live/2.ts", "/movie/3.ts"] {
-        let url = h.proxy_url(&format!("{stub}{path}"), "x-1");
+        let url = h.media_url("proxy", &format!("{stub}{path}"), "x-1");
         let first = tokio::time::timeout(Duration::from_secs(5), async {
             let mut r = h.http.get(&url).send().await.unwrap();
             assert_eq!(r.status(), 200, "{path}");

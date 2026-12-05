@@ -1,14 +1,8 @@
 /**
- * The UI and the core each carry a copy of four name rules: the base title and year of a film, whether the
- * English-only mode hides an item, the country or group tag stripped from a channel name, and the picture
- * quality a channel name gives. Both copies read the same case tables in fixtures/parity/ (this file for the
- * UI, crates/iptv-core/tests/shared_fixtures.rs for the core), so a change to one copy that the other lacks
- * fails a test.
- *
- * The tables must also hold a case for every entry of the lists the rules are built from: each colon code and
- * tag word of the title rule, each provider code, non-language prefix and category keyword of the language
- * rule, and each marker and lead word of the quality rule. An entry added to the UI's lists without a case
- * fails here, and the core test does the same for the core's lists.
+ * The UI and the core each carry a copy of four name rules (a film's base title and year, the English-only verdict,
+ * the channel tag strip and the channel quality), so both must give the answers in the shared tables in
+ * fixtures/parity/; crates/iptv-core/tests/shared_fixtures.rs checks the core. The scans fail when a list in the UI
+ * gains an entry the tables have no case for, so a change to one copy cannot go unnoticed by the other.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -62,8 +56,8 @@ describe('the UI gives the same answers as the core on the shared case tables', 
     const all = cases<QualityCase>('quality-cases.json');
     const wrong = all.map(([name, want]) => ({ name, want, got: channelQuality(name) })).filter(({ want, got }) => want !== got);
     expect(wrong).toEqual([]);
-    // Both halves of the 8K EXCLUSIVE rule stay in the table: alone it gives no quality, and a real quality
-    // elsewhere in the name still counts.
+    // The table keeps both halves of the 8K EXCLUSIVE rule, which no list scan covers: alone it gives no quality,
+    // and a real quality elsewhere in the name still counts.
     const exclusive = all.filter(([name]) => name.toUpperCase().includes('8K EXCLUSIVE'));
     expect(exclusive.some(([, q]) => q === null)).toBe(true);
     expect(exclusive.some(([, q]) => q !== null)).toBe(true);
@@ -73,9 +67,6 @@ describe('the UI gives the same answers as the core on the shared case tables', 
 // ---------------------------------------------------------------------------------------------------------------
 // Reading the UI's lists from its source
 // ---------------------------------------------------------------------------------------------------------------
-
-/** Entries the tables may leave out, each with the reason. Empty: every entry of every scanned list has a case. */
-const NOT_IN_TABLE: ReadonlyMap<string, string> = new Map();
 
 /** The lines of `src` after the first one holding `start`, up to the next one holding `end`. */
 function linesBetween(src: string, start: string, end: string): string[] {
@@ -120,18 +111,11 @@ function groupAlternatives(pattern: string): string[] {
 
 /** The single-quoted strings in `text`. */
 const quoted = (text: string) => [...text.matchAll(/'([^']+)'/g)].map((m) => m[1] ?? '');
-const asciiLower = (s: string) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
 
 // Title: colon codes and tag words -------------------------------------------------------------------------------
 
-interface TitleLists {
-  colonCodes: string[];
-  parenTags: string[];
-  trailingTags: string[];
-}
-
-/** COLON_PREFIX_CODES and the alternatives of PAREN_TAG and TRAILING_QUALITY in src/lib/title.ts. */
-function uiTitleLists(src: string): TitleLists {
+/** COLON_PREFIX_CODES and the alternatives of PAREN_TAG and TRAILING_QUALITY in the title rule source `src`. */
+function uiTitleLists(src: string) {
   const unescape = (s: string) => s.replace(/\\\\/g, '\\');
   const quality = unescape(/const QUALITY = '([^']*)'/.exec(src)?.[1] ?? '');
   const pattern = (name: string) =>
@@ -144,66 +128,50 @@ function uiTitleLists(src: string): TitleLists {
 }
 
 /** The colon codes with no "XX: Film" case, and the tag alternatives with no "Film (tag)" or "Film tag" case. */
-function missingTitleCases(lists: TitleLists, titles: string[]): string[] {
-  const missing: string[] = [];
-  for (const code of lists.colonCodes.filter((c) => !NOT_IN_TABLE.has(c))) {
-    if (!titles.includes(`${code}: Film`)) missing.push(`colon code ${code} ("${code}: Film")`);
-  }
-  const need = (list: string, alt: string, re: RegExp, shape: string) => {
-    if (!NOT_IN_TABLE.has(alt) && !titles.some((t) => re.test(t))) missing.push(`${list} alternative ${alt} (${shape})`);
+function missingTitleCases(src: string, titles: string[]): string[] {
+  const { colonCodes, parenTags, trailingTags } = uiTitleLists(src);
+  const missing = colonCodes.filter((code) => !titles.includes(`${code}: Film`)).map((code) => `colon code ${code}`);
+  const need = (list: string, alts: string[], shape: (alt: string) => string) => {
+    for (const alt of alts) {
+      const re = new RegExp(shape(alt), 'i');
+      if (!titles.some((t) => re.test(t))) missing.push(`${list} alternative ${alt}`);
+    }
   };
-  for (const alt of lists.parenTags) need('PAREN_TAG', alt, new RegExp(`^Film \\(\\s*(?:${alt})\\s*\\)$`, 'i'), '"Film (…)"');
-  for (const alt of lists.trailingTags) need('TRAILING_QUALITY', alt, new RegExp(`^Film[\\s._|-]+(?:${alt})$`, 'i'), '"Film …"');
+  need('PAREN_TAG', parenTags, (alt) => `^Film \\(\\s*(?:${alt})\\s*\\)$`);
+  need('TRAILING_QUALITY', trailingTags, (alt) => `^Film[\\s._|-]+(?:${alt})$`);
   return missing;
 }
 
-describe('the title table lists every colon code and tag word the UI knows', () => {
-  it('the scan reads the colon codes and every tag alternative', () => {
+describe('the title table covers every colon code and tag word in lib/title.ts', () => {
+  it('reports a title rule with no case in the table', () => {
     const src =
       "const COLON_PREFIX_CODES = new Set(\r\n  'EN LAT'.split(' '),\r\n);\r\nconst QUALITY = '4k|x26[45]|h\\\\.?26[45]|multi(?:[- ]?sub)?';\r\n" +
       'const PAREN_TAG = new RegExp(`\\\\(\\\\s*(?:${QUALITY}|a\\\\|b)\\\\s*\\\\)`, \'gi\');\r\n' +
       "const TRAILING_QUALITY = new RegExp(`[\\\\s._|-]+(?:${QUALITY}|dual)\\\\s*$`, 'i');\r\n";
-    expect(uiTitleLists(src)).toEqual({
-      colonCodes: ['EN', 'LAT'],
-      parenTags: ['4k', 'x26[45]', 'h\\.?26[45]', 'multi(?:[- ]?sub)?', 'a\\|b'],
-      trailingTags: ['4k', 'x26[45]', 'h\\.?26[45]', 'multi(?:[- ]?sub)?', 'dual'],
-    });
-  });
-
-  it('reports a title rule with no case in the table', () => {
-    const lists = { colonCodes: ['EN', 'LAT'], parenTags: ['4k', 'x26[45]'], trailingTags: ['hd', 'dual'] };
-    expect(missingTitleCases(lists, ['EN: Film', 'Film ( 4K )', 'Film x265', 'Film.HD'])).toEqual([
-      'colon code LAT ("LAT: Film")',
-      'PAREN_TAG alternative x26[45] ("Film (…)")',
-      'TRAILING_QUALITY alternative dual ("Film …")',
+    const titles = ['EN: Film', 'Film ( 4K )', 'Film (x265)', 'Film (H.264)', 'Film.4K', 'Film x264', 'Film H264', 'Film MULTI-SUB'];
+    expect(missingTitleCases(src, titles)).toEqual([
+      'colon code LAT',
+      'PAREN_TAG alternative multi(?:[- ]?sub)?',
+      'PAREN_TAG alternative a\\|b',
+      'TRAILING_QUALITY alternative dual',
     ]);
   });
 
   it('covers every colon code and tag word in lib/title.ts', () => {
-    const lists = uiTitleLists(source('lib', 'title.ts'));
-    expect(lists.colonCodes.length, 'the scan found too few colon codes; did COLON_PREFIX_CODES move?').toBeGreaterThan(40);
-    expect(lists.colonCodes).toContain('EN');
-    expect(lists.parenTags.length, 'the scan found too few PAREN_TAG words; did PAREN_TAG or QUALITY move?').toBeGreaterThan(20);
-    expect(lists.parenTags).toContain('4k');
-    expect(lists.trailingTags.length, 'the scan found too few TRAILING_QUALITY words; did it move?').toBeGreaterThan(15);
-    expect(lists.trailingTags).toContain('4k');
-    expect(missingTitleCases(lists, cases<TitleCase>('title-cases.json').map(([title]) => title))).toEqual([]);
+    const src = source('lib', 'title.ts');
+    const { colonCodes, parenTags, trailingTags } = uiTitleLists(src);
+    expect([colonCodes.length > 40, parenTags.length > 20, trailingTags.length > 15], 'the scan lost its lists').not.toContain(false);
+    expect(missingTitleCases(src, cases<TitleCase>('title-cases.json').map(([title]) => title))).toEqual([]);
   });
 });
 
 // Language: codes, non-language prefixes and category keywords ---------------------------------------------------
 
-interface LanguageLists {
-  codes: string[];
-  notLanguage: string[];
-  keywords: string[];
-}
-
 /**
  * The keys of the UI's CODES table and the codes `resolve` handles itself (`upper === 'MA'`), the entries of its
  * NOT_LANGUAGE set, and every alternative of every CATEGORY_WORDS pattern.
  */
-function uiLanguageLists(src: string): LanguageLists {
+function uiLanguageLists(src: string) {
   const codes = linesBetween(src, 'const CODES', '};').flatMap((l) => /^\s*'?([A-Z0-9+]+)'?:/.exec(l)?.slice(1) ?? []);
   for (const l of linesBetween(src, 'function resolve(', 'CODES[upper]')) codes.push(...[...l.matchAll(/upper === '([^']+)'/g)].map((m) => m[1] ?? ''));
   const set = src.replace(/\r\n/g, '\n').split('\n').find((l) => l.startsWith('const NOT_LANGUAGE')) ?? '';
@@ -215,30 +183,29 @@ function uiLanguageLists(src: string): LanguageLists {
 }
 
 /**
- * The codes with no title-tag or category-bracket case, the non-language prefixes with no title case, and the
+ * The codes with no "XX - Film" or "[XX] MOVIES" case, the non-language prefixes with no "XX - Film" case, and the
  * keywords with no "Film" case in a "MOVIES …" category they match.
  */
-function missingCases(lists: LanguageLists, table: LanguageCase[]): string[] {
+function missingLanguageCases(src: string, table: LanguageCase[]): string[] {
+  const { codes, notLanguage, keywords } = uiLanguageLists(src);
   const has = (title: string, category: string | null) => table.some(([t, c]) => t === title && c === category);
   const missing: string[] = [];
-  for (const code of lists.codes.filter((c) => !NOT_IN_TABLE.has(c))) {
-    if (!has(`${code} - Film`, null)) missing.push(`${code} as a title tag ("${code} - Film")`);
-    if (!has('Film', `[${code}] MOVIES`)) missing.push(`${code} in a category ("[${code}] MOVIES")`);
+  for (const code of codes) {
+    if (!has(`${code} - Film`, null)) missing.push(`${code} as a title tag`);
+    if (!has('Film', `[${code}] MOVIES`)) missing.push(`${code} in a category`);
   }
-  for (const prefix of lists.notLanguage.filter((c) => !NOT_IN_TABLE.has(c))) {
-    if (!has(`${prefix} - Film`, null)) missing.push(`${prefix} as a title prefix ("${prefix} - Film")`);
+  for (const prefix of notLanguage) {
+    if (!has(`${prefix} - Film`, null)) missing.push(`${prefix} as a title prefix`);
   }
-  for (const keyword of lists.keywords.filter((k) => !NOT_IN_TABLE.has(k))) {
+  for (const keyword of keywords) {
     const re = new RegExp(keyword, 'i');
-    if (!table.some(([t, c]) => t === 'Film' && c !== null && c.startsWith('MOVIES ') && re.test(c))) {
-      missing.push(`keyword ${keyword} in a category ("Film" in "MOVIES …")`);
-    }
+    if (!table.some(([t, c]) => t === 'Film' && c !== null && c.startsWith('MOVIES ') && re.test(c))) missing.push(`keyword ${keyword}`);
   }
   return missing;
 }
 
-describe('the language table lists every code the UI knows', () => {
-  it('the scan reads every CODES key, special code, NOT_LANGUAGE entry and keyword alternative', () => {
+describe('the language table covers every code, prefix and keyword in features/vod/lib/language.ts', () => {
+  it('reports a code or keyword with no case in the table', () => {
     const src = [
       'const CODES: Record<string, Entry> = {',
       "  EN: { tag: 'en' },",
@@ -250,44 +217,31 @@ describe('the language table lists every code the UI knows', () => {
       "  [/\\bFRAN[CÇ]AIS\\b|\\bQUEBEC/i, 'FR'],",
       '];',
       'function resolve(code: string, categoryName: string | undefined): ItemLanguage | undefined {',
-      '  const upper = code.toUpperCase();',
       "  if (upper === 'MA') {",
-      "    return /\\bINDIA\\b/i.test(categoryName ?? '') ? { code: 'MA', tag: 'ml' } : { code: 'MA', tag: 'ar-MA' };",
+      "    return { code: 'MA', tag: 'ar-MA' };",
       '  }',
       '  const entry = CODES[upper];',
       '}',
     ].join('\r\n');
-    expect(uiLanguageLists(src)).toEqual({
-      codes: ['EN', 'ZZ', 'MA'],
-      notLanguage: ['NF', 'D+'],
-      keywords: ['\\bENGLISH\\b', '\\bFRAN[CÇ]AIS\\b', '\\bQUEBEC'],
-    });
-  });
-
-  it('reports a code or keyword with no case in the table', () => {
     const table: LanguageCase[] = [
       ['EN - Film', null, false],
       ['Film', '[EN] MOVIES', false],
       ['ZZ - Film', null, true],
+      ['MA - Film', null, true],
+      ['Film', '[MA] MOVIES', true],
+      ['D+ - Film', null, false],
       ['Film', 'MOVIES ENGLISH', false],
+      ['Film', 'MOVIES FRANÇAIS', true],
       ['Film', 'VOD - QUEBEC', true],
     ];
-    const lists = { codes: ['EN', 'ZZ'], notLanguage: ['NF'], keywords: ['\\bENGLISH\\b', '\\bQUEBEC\\b'] };
-    expect(missingCases(lists, table)).toEqual([
-      'ZZ in a category ("[ZZ] MOVIES")',
-      'NF as a title prefix ("NF - Film")',
-      'keyword \\bQUEBEC\\b in a category ("Film" in "MOVIES …")',
-    ]);
+    expect(missingLanguageCases(src, table)).toEqual(['ZZ in a category', 'NF as a title prefix', 'keyword \\bQUEBEC']);
   });
 
   it('covers every code, non-language prefix and category keyword in features/vod/lib/language.ts', () => {
-    const lists = uiLanguageLists(source('features', 'vod', 'lib', 'language.ts'));
-    expect(lists.codes.length, 'the scan found too few CODES keys; did the table move?').toBeGreaterThan(50);
-    expect(lists.codes).toContain('EN');
-    expect(lists.notLanguage.length, 'the scan found too few NOT_LANGUAGE entries; did the set move?').toBeGreaterThan(10);
-    expect(lists.keywords.length, 'the scan found too few category keywords; did CATEGORY_WORDS move?').toBeGreaterThan(60);
-    expect(lists.keywords).toContain('\\bENGLISH\\b');
-    expect(missingCases(lists, cases<LanguageCase>('language-cases.json'))).toEqual([]);
+    const src = source('features', 'vod', 'lib', 'language.ts');
+    const { codes, notLanguage, keywords } = uiLanguageLists(src);
+    expect([codes.length > 50, codes.includes('MA'), notLanguage.length > 10, keywords.length > 60], 'the scan lost its lists').not.toContain(false);
+    expect(missingLanguageCases(src, cases<LanguageCase>('language-cases.json'))).toEqual([]);
   });
 });
 
@@ -300,43 +254,32 @@ function uiQualityWords(src: string): { markers: string[]; leads: string[] } {
   return { markers, leads };
 }
 
-/** The markers with no "ESPN marker" case and the lead words with no "ESPN lead HD" case (ASCII case aside). */
-function missingQualityCases(markers: string[], leads: string[], names: string[]): string[] {
-  const has = (want: string) => names.some((n) => asciiLower(n) === asciiLower(want));
-  const missing: string[] = [];
-  for (const marker of markers.filter((m) => !NOT_IN_TABLE.has(m))) {
-    if (!has(`ESPN ${marker}`)) missing.push(`marker ${marker} ("ESPN ${marker}")`);
-  }
-  for (const lead of leads.filter((l) => !NOT_IN_TABLE.has(l))) {
-    if (!has(`ESPN ${lead} HD`)) missing.push(`lead word ${lead} ("ESPN ${lead} HD")`);
-  }
-  return missing;
+/** The markers with no "ESPN marker" case and the lead words with no "ESPN lead HD" case (case aside). */
+function missingQualityCases(src: string, names: string[]): string[] {
+  const { markers, leads } = uiQualityWords(src);
+  const has = (want: string) => names.some((n) => n.toLowerCase() === want.toLowerCase());
+  return [
+    ...markers.filter((m) => !has(`ESPN ${m}`)).map((m) => `marker ${m}`),
+    ...leads.filter((l) => !has(`ESPN ${l} HD`)).map((l) => `lead word ${l}`),
+  ];
 }
 
-describe('the quality table lists every marker the UI knows', () => {
-  it('the scan reads every marker and lead word', () => {
+describe('the quality table covers every marker and lead word in lib/channelQuality.ts', () => {
+  it('reports a quality word with no case in the table', () => {
     const src = [
       'const MARKERS = new Map<string, ChannelQuality>([',
-      "  ...['sd', 'lq'].map((w) => [w, 'sd'] as const),",
+      "  ...['sd', '720p'].map((w) => [w, 'sd'] as const),",
       "  ...['uhd', 'ᴜʜᴅ'].map((w) => [w, 'uhd'] as const),",
       ']);',
-      "    lead = w === 'full' ? 'fhd' : null;",
+      "    lead = w === 'full' ? 'fhd' : w === 'ultra' ? 'uhd' : null;",
     ].join('\r\n');
-    expect(uiQualityWords(src)).toEqual({ markers: ['sd', 'lq', 'uhd', 'ᴜʜᴅ'], leads: ['full'] });
-  });
-
-  it('reports a quality word with no case in the table', () => {
-    expect(missingQualityCases(['lq', '720p', 'ᴜʜᴅ'], ['full', 'ultra'], ['ESPN LQ', 'ESPN ᴜʜᴅ', 'ESPN Full HD'])).toEqual([
-      'marker 720p ("ESPN 720p")',
-      'lead word ultra ("ESPN ultra HD")',
-    ]);
+    expect(missingQualityCases(src, ['ESPN SD', 'ESPN ᴜʜᴅ', 'ESPN uhd', 'ESPN Full HD'])).toEqual(['marker 720p', 'lead word ultra']);
   });
 
   it('covers every marker and lead word in lib/channelQuality.ts', () => {
-    const { markers, leads } = uiQualityWords(source('lib', 'channelQuality.ts'));
-    expect(markers.length, 'the scan found too few MARKERS words; did MARKERS move?').toBeGreaterThan(20);
-    expect(markers).toContain('hd');
-    expect(leads, 'the scan found no lead words; did the "full"/"ultra" rule move?').toContain('full');
-    expect(missingQualityCases(markers, leads, cases<QualityCase>('quality-cases.json').map(([name]) => name))).toEqual([]);
+    const src = source('lib', 'channelQuality.ts');
+    const { markers, leads } = uiQualityWords(src);
+    expect([markers.length > 20, leads.length >= 2], 'the scan lost its words').not.toContain(false);
+    expect(missingQualityCases(src, cases<QualityCase>('quality-cases.json').map(([name]) => name))).toEqual([]);
   });
 });

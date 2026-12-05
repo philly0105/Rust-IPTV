@@ -1,18 +1,10 @@
-//! The rows each importer writes are pinned to its mapping version.
+//! A change to the rows an import writes must bump its version
+//! (`m3u::importer::IMPORT_VERSION`, `stalker::sync::SYNC_VERSION`,
+//! `xtream::sync::SYNC_VERSION`): a refresh skips an unchanged playlist or
+//! panel unless that version moved, so existing sources would keep old rows.
 //!
-//! Every importer hashes a version into the fingerprint it stores per source:
-//! `m3u::importer::IMPORT_VERSION`, `stalker::sync::SYNC_VERSION` and
-//! `xtream::sync::SYNC_VERSION`. A refresh skips an unchanged playlist or
-//! panel answer unless that version moved, so a change to the rows an import
-//! writes reaches existing sources only with a version bump.
-//!
-//! Each test adds a source through `sources::add` from a fixed fixture: a
-//! pasted playlist, or a local Stalker portal or Xtream panel serving fixed
-//! answers, so the whole import or sync runs. It dumps the rows written to
-//! the database, hashes them and compares the pair (version, hash) with a
-//! pinned pair. When a change moves the hash, bump the version next to the
-//! mapping code and pin the new pair. A change that only adds a schema
-//! column the import does not fill can keep the version and update the hash.
+//! Each test runs a full import of a fixed fixture through `sources::add` and
+//! pins (version, sha256 of the rows written).
 
 use axum::extract::State;
 use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
@@ -39,7 +31,7 @@ const M3U_PIN: (u32, &str) = (
 /// (Stalker `SYNC_VERSION`, hash of the rows a sync of the fixture portal writes).
 const STALKER_PIN: (u32, &str) = (
     1,
-    "de565ba3b7debd2af082b04394ba60630c697d0332adab3bf50a398d739df0ab",
+    "eba24d241ce7192fdac21d6ca64eefc411a7bda5fcf13c9ed6535d85a79b4474",
 );
 /// (Xtream `SYNC_VERSION`, hash of the rows a sync of the fixture panel writes).
 const XTREAM_PIN: (u32, &str) = (
@@ -67,9 +59,10 @@ fn check_pin(version_name: &str, version: u32, rows: &str, pin: (u32, &str)) {
 // M3U
 // ---------------------------------------------------------------------------
 
-/// Live channels with tvg tags, catch-up (days given as `catchup-days` and
-/// as `timeshift`) and per-channel headers, an exact duplicate, radio, movies by path, container and group, series episodes,
-/// non-English and quality-tagged titles, junk lines and mixed line endings.
+/// Live channels with tvg tags, catch-up (days as `catchup-days` and as
+/// `timeshift`) and per-channel headers, an exact duplicate, radio, movies by
+/// path, container and group, series episodes, non-English and
+/// quality-tagged titles, junk lines and mixed line endings.
 const PLAYLIST: &str = concat!(
     "#EXTM3U url-tvg=\"http://epg.example/guide.xml.gz\" tvg-shift=\"1\"\r\n",
     "\r\n",
@@ -244,8 +237,9 @@ fn param<'a>(params: &'a HashMap<String, String>, key: &str) -> &'a str {
 // Stalker
 // ---------------------------------------------------------------------------
 
-/// `itv.get_genres`: the "*" pseudo-genre, a padded title, a numeric id, a
-/// duplicate id, an id without a title and a genre without an id.
+/// `itv.get_genres`, and the movie and series categories: the "*"
+/// pseudo-genre, a padded title, a numeric id, a duplicate id, an id without
+/// a title and a genre without an id.
 fn stalker_genres() -> Value {
     json!([
         { "id": "*", "title": "All" },
@@ -293,7 +287,8 @@ fn stalker_radio() -> Vec<Value> {
 }
 
 /// A Stalker portal (the mock's handshake, token and MAC checks and its
-/// other answers) serving the fixture's genres, channels and radio.
+/// answers that write no rows) serving the fixture's categories, channels
+/// and radio.
 async fn stalker_portal(
     State(base): State<String>,
     headers: HeaderMap,
@@ -314,7 +309,9 @@ async fn stalker_portal(
         return ([(CONTENT_TYPE, "text/html; charset=utf-8")], AUTH_FAILED).into_response();
     }
     let answer = match (param(&params, "type"), param(&params, "action")) {
-        ("itv", "get_genres") => json!({ "js": stalker_genres() }),
+        ("itv", "get_genres") | ("vod" | "series", "get_categories") => {
+            json!({ "js": stalker_genres() })
+        }
         ("itv", "get_all_channels") => {
             let all = stalker_channels();
             let n = all.as_array().map_or(0, Vec::len);

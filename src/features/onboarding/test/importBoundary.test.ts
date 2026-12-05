@@ -1,21 +1,9 @@
 // @vitest-environment node
 /**
- * Onboarding's import boundary: the shell pays only for the overlay store up front.
- *
- * The host (mounted by the shell through import()), the store, the startup decision and the marker
- * writes never reach the release notes, the onboarding barrel, lucide-react, the tour or What's
- * new through static imports, so the notes, their icons and the overlays stay in lazy chunks that
- * load when one opens. The tour and What's new load only through the host's import(). The store,
- * which the command palette and the About section import for their openers, imports nothing but
- * zustand, so those callers never pull UI into their chunks.
- *
- * Outside src/features/onboarding, code imports only `@/features/onboarding/store` statically and
- * loads `@/features/onboarding/host` only with import(); nothing imports the barrel, which would
- * bring the host, the release notes and their icons along.
- *
- * The scan parses every non-test module under src/ with the TypeScript parser, so comments and
- * strings never count as imports; `import type` and `export type` are skipped (the compiler erases
- * them).
+ * The shell pays only for onboarding's store up front: the host, store, decision and marker writes
+ * never statically reach the release notes, the barrel, lucide-react or the overlays, which load
+ * through the host's import(), and outside the feature only the store is imported statically.
+ * One static import across this line puts the notes, their icons and the overlays in eager chunks.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, posix, relative, sep } from 'node:path';
@@ -25,37 +13,24 @@ import { describe, expect, it } from 'vitest';
 
 const ROOT = join(__dirname, '..', '..', '..', '..');
 
+/** `target`: a repo path without extension or `/index`, or a package name. */
 interface ModuleImport {
-  /** Module id (see `moduleId`) for `@/` and relative specifiers; the specifier itself for packages. */
   target: string;
   dynamic: boolean;
 }
-/** Module id -> the imports that survive compilation. */
 type Graph = ReadonlyMap<string, readonly ModuleImport[]>;
 
-/** Repo path without its extension or a trailing `/index`, forward slashes: what an import of it resolves to. */
-function moduleId(path: string): string {
-  return path
-    .replace(/\\/g, '/')
-    .replace(/\.(?:tsx?|jsx?|mjs)$/, '')
-    .replace(/\/index$/, '');
-}
+const moduleId = (path: string) => path.replace(/\.tsx?$/, '').replace(/\/index$/, '');
 
-/** What `spec` names when the repo file `from` imports it. */
-function resolveSpec(from: string, spec: string): string {
-  const path = spec.replace(/[?#].*$/, '');
-  if (path.startsWith('@/')) return moduleId(`src/${path.slice(2)}`);
-  if (path.startsWith('.')) return moduleId(posix.normalize(posix.join(posix.dirname(from.replace(/\\/g, '/')), path)));
-  return path;
-}
-
-/** Static and dynamic imports of `source` (the repo file `file`), without type-only ones. */
+/** Imports of the repo file `file` (forward slashes) that survive compilation: no `import type`/`export type`. */
 function importsOf(file: string, source: string): ModuleImport[] {
-  const kind = file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, false, kind);
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, false, file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   const out: ModuleImport[] = [];
   const add = (spec: ts.Expression | undefined, dynamic: boolean) => {
-    if (spec && ts.isStringLiteralLike(spec)) out.push({ target: resolveSpec(file, spec.text), dynamic });
+    if (!spec || !ts.isStringLiteralLike(spec)) return;
+    const s = spec.text;
+    const target = s.startsWith('@/') ? `src/${s.slice(2)}` : s.startsWith('.') ? posix.join(posix.dirname(file), s) : s;
+    out.push({ target: moduleId(target), dynamic });
   };
   const visit = (node: ts.Node): void => {
     if (ts.isImportDeclaration(node)) {
@@ -71,44 +46,35 @@ function importsOf(file: string, source: string): ModuleImport[] {
   return out;
 }
 
-function graphOf(files: Readonly<Record<string, string>>): Graph {
-  return new Map(Object.entries(files).map(([file, source]) => [moduleId(file), importsOf(file, source)]));
-}
+const graphOf = (files: Readonly<Record<string, string>>): Graph =>
+  new Map(Object.entries(files).map(([file, source]) => [moduleId(file), importsOf(file, source)]));
 
 function sourceFiles(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name);
     if (entry.isDirectory()) {
-      if (entry.name !== 'test' && entry.name !== '__tests__') sourceFiles(full, out);
-    } else if (/\.tsx?$/.test(entry.name) && !/\.(?:test|spec)\.tsx?$/.test(entry.name) && !entry.name.endsWith('.d.ts')) {
-      out.push(full);
+      if (entry.name !== 'test') sourceFiles(full, out);
+    } else if (/\.tsx?$/.test(entry.name) && !/\.test\.tsx?$|\.d\.ts$/.test(entry.name)) {
+      out.push(relative(ROOT, full).split(sep).join('/'));
     }
   }
   return out;
 }
 
 let repo: Graph | undefined;
-function repoGraph(): Graph {
-  repo ??= graphOf(
-    Object.fromEntries(sourceFiles(join(ROOT, 'src')).map((full) => [relative(ROOT, full).split(sep).join('/'), readFileSync(full, 'utf8')])),
-  );
-  return repo;
-}
+const repoGraph = (): Graph =>
+  (repo ??= graphOf(Object.fromEntries(sourceFiles(join(ROOT, 'src')).map((file) => [file, readFileSync(join(ROOT, file), 'utf8')]))));
 
 const FEATURE = 'src/features/onboarding';
 const HOST = `${FEATURE}/host`;
 const STORE = `${FEATURE}/store`;
-/** What the shell pays for up front: the host, the store, the startup decision and the marker writes. */
 const CORE = [HOST, STORE, `${FEATURE}/decide`, `${FEATURE}/persist`];
-/** The overlays, loaded only through the host's import(). */
 const OVERLAYS = [`${FEATURE}/tour/Tour`, `${FEATURE}/WhatsNewDialog`];
-/** What the core never reaches through static imports: the barrel, the release notes, the overlays. */
+/** The barrel, the release notes and the overlays. */
 const CORE_FORBIDDEN = [FEATURE, `${FEATURE}/notes`, ...OVERLAYS];
 const isLucide = (target: string) => target === 'lucide-react' || target.startsWith('lucide-react/');
-/** The only module the store may import at run time. */
-const STORE_IMPORTS = ['zustand'];
 
-/** Each chain of static imports from `roots` that ends at a module `stop` matches, as `a -> b -> c`. */
+/** Static chains from `roots` to a module `stop` matches, as `a -> b -> c`. */
 function staticChains(graph: Graph, roots: readonly string[], stop: (id: string) => boolean): string[] {
   const parent = new Map<string, string | null>(roots.map((r) => [r, null]));
   const queue = [...roots];
@@ -129,14 +95,11 @@ function staticChains(graph: Graph, roots: readonly string[], stop: (id: string)
   return chains.sort();
 }
 
-/** Everything inside the feature that would put notes, icons or overlays in the shell's way. */
 function coreProblems(graph: Graph): string[] {
   const problems: string[] = [];
   for (const id of [...CORE, ...OVERLAYS]) if (!graph.has(id)) problems.push(`${id} not found; update this test if it moved`);
   for (const chain of staticChains(graph, CORE, (id) => CORE_FORBIDDEN.includes(id) || isLucide(id))) problems.push(`static chain ${chain}`);
-  for (const i of graph.get(STORE) ?? []) {
-    if (!STORE_IMPORTS.includes(i.target)) problems.push(`${STORE} imports ${i.target}${i.dynamic ? ' with import()' : ''}`);
-  }
+  for (const i of graph.get(STORE) ?? []) if (i.target !== 'zustand') problems.push(`${STORE} imports ${i.target}`);
   for (const [from, imports] of graph) {
     for (const i of imports) {
       if (OVERLAYS.includes(i.target) && !(i.dynamic && from === HOST)) {
@@ -156,9 +119,9 @@ function outsideProblems(graph: Graph): string[] {
   for (const [from, imports] of graph) {
     if (inFeature(from)) continue;
     for (const i of imports) {
-      if (!inFeature(i.target)) continue;
-      const allowed = i.dynamic ? i.target === HOST : i.target === STORE;
-      if (!allowed) problems.push(`${from} ${i.dynamic ? 'loads' : 'statically imports'} ${i.target}`);
+      if (inFeature(i.target) && i.target !== (i.dynamic ? HOST : STORE)) {
+        problems.push(`${from} ${i.dynamic ? 'loads' : 'statically imports'} ${i.target}`);
+      }
     }
   }
   return problems;
@@ -210,7 +173,6 @@ describe("onboarding's import boundary", () => {
       'src/features/settings/sections/AboutSection.tsx': [
         "import { RELEASE_NOTES } from '../../onboarding/notes';",
         "const s = () => import('@/features/onboarding/store');",
-        "// import { openWhatsNew } from '@/features/onboarding/index';",
       ].join('\n'),
       'src/features/onboarding/host.tsx': "import { RELEASE_NOTES } from './notes';",
     });
@@ -225,7 +187,7 @@ describe("onboarding's import boundary", () => {
   it('outside the feature, code imports only the store statically and loads the host with import()', () => {
     const graph = repoGraph();
     expect(outsideProblems(graph)).toEqual([]);
-    // The shell mounts the host lazily; a removed import would make the check above pass for nothing.
+    // Without the shell's import() of the host, the check above would pass for nothing.
     expect(graph.get('src/shell/ShellLayout')).toContainEqual({ target: HOST, dynamic: true });
   });
 });

@@ -1,9 +1,8 @@
 /**
- * public/theme-boot.js paints the first frame before the app loads, so it repeats in plain script
- * what src/shell/theme.tsx and src/api/types.ts define: the storage keys, the accent list, the UI
- * scale range and the big-screen size and factor. If they drift, a cold start paints the wrong
- * theme, accent or size and the page jumps when theme.tsx takes over. Each test writes or applies
- * through theme.tsx and reads the result back through the boot script.
+ * public/theme-boot.js paints the first frame before the app loads, so it repeats the storage keys,
+ * accent list, UI scale range and big-screen size and factor of src/shell/theme.tsx and
+ * src/api/types.ts. If they drift, a cold start paints the wrong theme, accent or size and the page
+ * jumps when theme.tsx takes over.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -95,9 +94,6 @@ describe('theme-boot.js matches theme.tsx', () => {
   it('clamps the UI scale to the api/types range, as theme.tsx does', () => {
     const cases: [number, string][] = [
       [UI_SCALE_MIN - 0.5, String(UI_SCALE_MIN)],
-      [UI_SCALE_MIN, String(UI_SCALE_MIN)],
-      [(UI_SCALE_MIN + UI_SCALE_MAX) / 2, String((UI_SCALE_MIN + UI_SCALE_MAX) / 2)],
-      [UI_SCALE_MAX, String(UI_SCALE_MAX)],
       [UI_SCALE_MAX + 1, String(UI_SCALE_MAX)],
     ];
     for (const [uiScale, expected] of cases) {

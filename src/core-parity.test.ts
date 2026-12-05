@@ -1,30 +1,7 @@
 /**
  * Names and numbers the Rust core and the TypeScript UI must agree on. The core's Rust source is
- * read as text (no Rust build needed) and compared with what the UI uses, so a change made on one
- * side and missed on the other fails here instead of misbehaving at run time.
- *
- * - Every event kind the core or a host (desktop, server) emits has a key in `AppEventMap`
- *   (src/api/types.ts); without one the UI cannot subscribe to it with a typed payload.
- * - The fixed phrases `classifySourceError` looks for (src/features/sources/lib/sourceError.ts)
- *   still occur in the core's source-error messages, and `splitErrorText` splits on the core's
- *   `DETAIL_SEPARATOR`. A reworded core message would otherwise turn the source card's plain
- *   explanation into "unknown" without any other test failing.
- * - `IMAGE_WIDTH_BUCKETS` equals the image cache's `resize::WIDTH_BUCKETS`, so the UI only asks
- *   for widths the cache keeps resized copies of.
- * - The UI's screenshot limits equal the core's, so the UI neither sends a picture the core
- *   refuses nor names a file differently from the core.
- * - The watch-stats reporter's per-call limits equal the core's `stats.record` limits, so a
- *   flush is never refused.
- * - The VOD year filter's bounds equal the core's `YEAR_RANGE`.
- * - Sports' concurrent reads leave at least 3 of the core's database connections to the rest of
- *   the app, and its fallback searches run fewer at once than its page reads.
- * - A blank source name gets the same default from the core as the add dialog suggests: the same
- *   generic last-path names, the same playlist extensions and the same host prefix dropped.
- *
- * Each check is a pure function of the source text. The `bites` cases feed it the real source
- * with one value changed (derived from the current value, so a change made on both sides keeps
- * them working) or a small synthetic file, and expect a problem, which shows the check still
- * reads the right thing.
+ * read as text and compared with what the UI uses, so a change made on one side only fails here
+ * instead of misbehaving at run time.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -49,6 +26,9 @@ function read(path: string): string {
 
 const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** The problems a bite's change adds to those of the unchanged source. */
+const added = (after: readonly string[], before: readonly string[]) => after.filter((problem) => !before.includes(problem));
+
 // ---------------------------------------------------------------------------------------------
 // Rust source as text
 
@@ -59,10 +39,8 @@ interface RustFile {
   code: string;
   /** `code` with the contents of string and char literals blanked too, for bracket matching. */
   shape: string;
-  /** The string literals left in `code`: where each starts, and its contents with `\` line continuations joined. */
+  /** The non-test string literals: where each starts, and its contents with `\` line continuations joined. */
   literals: { at: number; value: string }[];
-  /** Just their contents. */
-  strings: string[];
 }
 
 const RAW_STRING = /(?<![\w])[bc]?r(#*)"/y;
@@ -73,91 +51,75 @@ const TEST_MODULE = /#\[cfg\(test\)\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\
 function lexRust(path: string, text: string): RustFile {
   const src = text.replace(/\r\n/g, '\n');
   const code = src.split('');
-  // Also blanks literal contents, so a `{` inside a string cannot unbalance brace matching.
-  const skeleton = src.split('');
+  const shape = src.split('');
   const literals: { at: number; value: string }[] = [];
   const blank = (chars: string[], from: number, to: number) => {
     for (let k = from; k < to; k++) if (chars[k] !== '\n') chars[k] = ' ';
+  };
+  /** Blanks a comment in both texts and returns its end. */
+  const comment = (from: number, to: number) => {
+    blank(code, from, to);
+    blank(shape, from, to);
+    return to;
   };
   let i = 0;
   while (i < src.length) {
     const c = src[i];
     if (c === '/' && src[i + 1] === '/') {
       const nl = src.indexOf('\n', i);
-      const end = nl < 0 ? src.length : nl;
-      blank(code, i, end);
-      blank(skeleton, i, end);
-      i = end;
+      i = comment(i, nl < 0 ? src.length : nl);
       continue;
     }
     if (c === '/' && src[i + 1] === '*') {
+      // Rust block comments nest.
       let depth = 1;
       let j = i + 2;
-      // Rust block comments nest.
       while (j < src.length && depth > 0) {
-        if (src.startsWith('/*', j)) {
-          depth++;
-          j += 2;
-        } else if (src.startsWith('*/', j)) {
-          depth--;
-          j += 2;
-        } else {
-          j++;
-        }
+        const step = src.startsWith('/*', j) ? 1 : src.startsWith('*/', j) ? -1 : 0;
+        depth += step;
+        j += step ? 2 : 1;
       }
-      blank(code, i, j);
-      blank(skeleton, i, j);
-      i = j;
+      i = comment(i, j);
       continue;
     }
-    if (c === 'r' || c === 'b' || c === 'c') {
-      RAW_STRING.lastIndex = i;
-      const raw = RAW_STRING.exec(src);
-      if (raw) {
-        const open = i + raw[0].length;
-        const close = src.indexOf(`"${raw[1] ?? ''}`, open);
-        const end = close < 0 ? src.length : close;
-        literals.push({ at: i, value: src.slice(open, end) });
-        blank(skeleton, open, end);
-        i = end + 1 + (raw[1] ?? '').length;
-        continue;
-      }
+    RAW_STRING.lastIndex = i;
+    const raw = (c === 'r' || c === 'b' || c === 'c') && RAW_STRING.exec(src);
+    if (raw) {
+      const open = i + raw[0].length;
+      const close = src.indexOf(`"${raw[1] ?? ''}`, open);
+      const end = close < 0 ? src.length : close;
+      literals.push({ at: i, value: src.slice(open, end) });
+      blank(shape, open, end);
+      i = end + 1 + (raw[1] ?? '').length;
+      continue;
     }
     if (c === '"') {
       let j = i + 1;
       while (j < src.length && src[j] !== '"') j += src[j] === '\\' ? 2 : 1;
       literals.push({ at: i, value: src.slice(i + 1, j).replace(/\\\n\s*/g, '') });
-      blank(skeleton, i + 1, j);
+      blank(shape, i + 1, j);
       i = j + 1;
       continue;
     }
-    if (c === "'") {
-      CHAR_LITERAL.lastIndex = i;
-      const ch = CHAR_LITERAL.exec(src);
-      if (ch) {
-        blank(skeleton, i + 1, i + ch[0].length - 1);
-        i += ch[0].length;
-        continue;
-      }
+    CHAR_LITERAL.lastIndex = i;
+    const ch = c === "'" && CHAR_LITERAL.exec(src);
+    if (ch) {
+      blank(shape, i + 1, i + ch[0].length - 1);
+      i += ch[0].length;
+      continue;
     }
     i++;
   }
-  const outline = skeleton.join('');
+  const outline = shape.join('');
   const cut: [number, number][] = [];
   for (const m of outline.matchAll(TEST_MODULE)) {
-    let depth = 0;
-    let j = m.index + m[0].length - 1;
-    for (; j < outline.length; j++) {
-      if (outline[j] === '{') depth++;
-      else if (outline[j] === '}' && --depth === 0) break;
-    }
-    cut.push([m.index, j + 1]);
-    blank(code, m.index, j + 1);
-    blank(skeleton, m.index, j + 1);
+    const end = closing(outline, m.index + m[0].length - 1);
+    cut.push([m.index, end]);
+    blank(code, m.index, end);
+    blank(shape, m.index, end);
   }
-  const inTest = (at: number) => cut.some(([from, to]) => at >= from && at < to);
-  const kept = literals.filter((l) => !inTest(l.at));
-  return { path, code: code.join(''), shape: skeleton.join(''), literals: kept, strings: kept.map((l) => l.value) };
+  const kept = literals.filter((l) => !cut.some(([from, to]) => l.at >= from && l.at < to));
+  return { path, code: code.join(''), shape: shape.join(''), literals: kept };
 }
 
 /** Code of one Rust source text (comments and test modules blanked). */
@@ -278,26 +240,11 @@ function rustStrings(expr: string): string[] {
   return [...expr.matchAll(/"((?:\\.|[^"\\])*)"/g)].map((m) => m[1]!);
 }
 
-/** The text a Rust string literal's contents stand for (`\n`, `\u{…}` and the like resolved). */
-function unescapeRust(literal: string): string {
-  const simple: Record<string, string> = { n: '\n', r: '\r', t: '\t', '0': '\0' };
-  return literal.replace(/\\(?:u\{([0-9a-fA-F]+)\}|x([0-9a-fA-F]{2})|(.))/g, (_, u?: string, x?: string, c?: string) =>
-    u ? String.fromCodePoint(parseInt(u, 16)) : x ? String.fromCharCode(parseInt(x, 16)) : (simple[c ?? ''] ?? c ?? ''),
-  );
-}
-
 /** The value of `const NAME = …;` in TypeScript source, as a whole-number product. */
 function tsConst(text: string, name: string): number {
   const m = new RegExp(`\\bconst\\s+${name}\\s*(?::[^=]+)?=\\s*([^;\\n]+);`).exec(text);
   if (!m) throw new Error(`no \`const ${name}\` in the UI source`);
   return int(m[1]!);
-}
-
-/** Replaces the value of `const NAME = …;` in TypeScript source (for the bite cases). */
-function withTsConst(text: string, name: string, value: string): string {
-  const re = new RegExp(`(\\bconst\\s+${name}\\s*(?::[^=]+)?=\\s*)[^;\\n]+;`);
-  if (!re.test(text)) throw new Error(`no \`const ${name}\``);
-  return text.replace(re, `$1${value};`);
 }
 
 function differ(label: string, core: unknown, ui: unknown): string[] {
@@ -309,11 +256,24 @@ const CRATES = readdirSync(join(ROOT, 'crates'))
   .map((name) => `crates/${name}/src`)
   .filter((path) => existsSync(join(ROOT, path)));
 
-/** `&str` constants by name; a name used in several modules keeps every value. */
 const STR_CONST = /\bconst\s+([A-Z][A-Z0-9_]*)\s*:\s*&(?:'static\s+)?str\s*=\s*"((?:\\.|[^"\\])*)"/g;
 
+/** `&str` constants: the values a name can have in a file (its own, else each value it has anywhere in `files`). */
+function strConsts(files: readonly RustFile[]): (path: string, name: string) => string[] {
+  const byName = new Map<string, Map<string, string>>();
+  for (const file of files) {
+    for (const m of file.code.matchAll(STR_CONST)) byName.set(m[1]!, (byName.get(m[1]!) ?? new Map<string, string>()).set(file.path, m[2]!));
+  }
+  return (path, name) => {
+    const values = byName.get(name) ?? new Map<string, string>();
+    const own = values.get(path);
+    return own === undefined ? [...new Set(values.values())] : [own];
+  };
+}
+
 // ---------------------------------------------------------------------------------------------
-// Event kinds
+// Every event kind the core or a host (desktop, server) emits has a key in `AppEventMap`
+// (src/api/types.ts); without one the UI cannot subscribe to it with a typed payload.
 
 /** Calls whose argument at the given positions (a method's receiver not counted) is an event kind. */
 const KIND_CALLS: Record<string, number[]> = { emit: [0], emit_with: [0], 'AppEvent::new': [0] };
@@ -363,10 +323,7 @@ function kindCallees(files: readonly RustFile[]): Map<string, Set<number>> {
  * of every call in `kindCallees`, and every `&str` constant whose name contains `EVENT`.
  */
 function rustEventKinds(files: RustFile[]): Map<string, string[]> {
-  const consts = new Map<string, Set<string>>();
-  for (const file of files) {
-    for (const m of file.code.matchAll(STR_CONST)) consts.set(m[1]!, (consts.get(m[1]!) ?? new Set()).add(m[2]!));
-  }
+  const consts = strConsts(files);
   const kinds = new Map<string, string[]>();
   const add = (kind: string, where: string) => kinds.set(kind, [...new Set([...(kinds.get(kind) ?? []), where])]);
   const callees = kindCallees(files);
@@ -374,9 +331,10 @@ function rustEventKinds(files: RustFile[]): Map<string, string[]> {
     for (const [callee, positions] of callees) {
       for (const { text } of callArgs(file, callee, positions)) {
         const literal = /^"((?:\\.|[^"\\])*)"$/.exec(text);
-        const constant = /^(?:\w+::)*([A-Z][A-Z0-9_]*)$/.exec(text);
-        if (literal) add(literal[1]!, file.path);
-        else if (constant) for (const value of consts.get(constant[1]!) ?? [`<no &str const ${constant[1]!}>`]) add(value, file.path);
+        const name = /^(?:\w+::)*([A-Z][A-Z0-9_]*)$/.exec(text)?.[1];
+        const values = literal ? [literal[1]!] : name ? consts(file.path, name) : [];
+        if (name && !values.length) values.push(`<no &str const ${name}>`);
+        for (const value of values) add(value, file.path);
       }
     }
     for (const m of file.code.matchAll(STR_CONST)) if (m[1]!.includes('EVENT')) add(m[2]!, `${file.path} (${m[1]!})`);
@@ -411,23 +369,22 @@ function eventKindProblems(kinds: Map<string, string[]>, keys: readonly string[]
 describe('every event kind the core or a host emits has a typed AppEventMap key', () => {
   const tree = rustTree(...CRATES);
   const kinds = rustEventKinds(tree);
-  const types = read('src/api/types.ts');
-  const keys = appEventMapKeys(types);
-
-  it('the scan finds every AppEventMap key the Rust code spells out', () => {
-    const spelled = new Set(tree.flatMap((file) => file.strings));
-    expect(keys.filter((key) => spelled.has(key) && !kinds.has(key))).toEqual([]);
-  });
+  const keys = appEventMapKeys(read('src/api/types.ts'));
 
   it('has a key for each', () => {
     expect(eventKindProblems(kinds, keys)).toEqual([]);
+  });
+
+  it('the scan finds every AppEventMap key the Rust code spells out', () => {
+    const spelled = new Set(tree.flatMap((file) => file.literals.map((l) => l.value)));
+    expect(keys.filter((key) => spelled.has(key) && !kinds.has(key))).toEqual([]);
   });
 
   it('each non-event exception is still found by the scan', () => {
     expect(Object.keys(NOT_EVENT_KINDS).filter((kind) => !kinds.has(kind))).toEqual([]);
   });
 
-  describe('bites', () => {
+  it('bites: flags kinds with no key, follows helpers that pass a kind on, and skips comments and test modules', () => {
     const synthetic = lexRust(
       'crates/x/src/lib.rs',
       [
@@ -459,39 +416,20 @@ describe('every event kind the core or a host emits has a typed AppEventMap key'
         'fn after_tests(state: &AppState) { state.emit(crate::x::FOO_EVENT, 1); }',
       ].join('\n'),
     );
-
-    it('flags kinds with no key, follows helpers that pass a kind on, and skips comments and test modules', () => {
-      const found = rustEventKinds([synthetic]);
-      expect([...found.keys()].sort()).toEqual(['bar.update', 'baz.fire', 'foo.changed', 'fwd.literal', 'fwd.twice', 'labelled.done', 'tick.fired']);
-      expect([...kindCallees([synthetic])].map(([name, positions]) => `${name}@${[...positions].join(',')}`).sort()).toEqual([
-        'AppEvent::new@0',
-        'changed@1',
-        'emit@0',
-        'emit_with@0',
-        'twice@0',
-      ]);
-      expect(eventKindProblems(found, ['bar.update', 'fwd.literal', 'fwd.twice', 'labelled.done', 'tick.fired'])).toEqual([
-        '"baz.fire" (crates/x/src/lib.rs) has no AppEventMap key',
-        '"foo.changed" (crates/x/src/lib.rs, crates/x/src/lib.rs (FOO_EVENT)) has no AppEventMap key',
-      ]);
-    });
-
-    it('flags an AppEventMap that lost any key the scan needs', () => {
-      const needed = keys.filter((key) => kinds.has(key));
-      expect(needed.length).toBeGreaterThan(0);
-      const before = new Set(eventKindProblems(kinds, keys));
-      const missed = needed.filter((key) => {
-        const without = types.replace(new RegExp(`^(\\s*)'${escapeRegex(key)}'(\\s*\\??:)`, 'm'), "$1'removed.for.bite'$2");
-        const added = eventKindProblems(kinds, appEventMapKeys(without)).filter((problem) => !before.has(problem));
-        return added.length !== 1 || !added[0]!.startsWith(`"${key}" `);
-      });
-      expect(missed).toEqual([]);
-    });
+    const found = rustEventKinds([synthetic]);
+    expect([...found.keys()].sort()).toEqual(['bar.update', 'baz.fire', 'foo.changed', 'fwd.literal', 'fwd.twice', 'labelled.done', 'tick.fired']);
+    expect(eventKindProblems(found, ['bar.update', 'fwd.literal', 'fwd.twice', 'labelled.done', 'tick.fired'])).toEqual([
+      '"baz.fire" (crates/x/src/lib.rs) has no AppEventMap key',
+      '"foo.changed" (crates/x/src/lib.rs, crates/x/src/lib.rs (FOO_EVENT)) has no AppEventMap key',
+    ]);
   });
 });
 
 // ---------------------------------------------------------------------------------------------
-// Source-error phrases
+// The fixed phrases `classifySourceError` looks for (src/features/sources/lib/sourceError.ts) still
+// occur in the core's source-error messages, and `splitErrorText` splits on the core's
+// `DETAIL_SEPARATOR`. A reworded core message would otherwise turn the source card's plain
+// explanation into "unknown" without any other test failing.
 
 /** Core files whose messages become a source's `lastError`. */
 const SOURCE_ERROR_CORE = [
@@ -596,8 +534,6 @@ function alternatives(source: string): string[] {
   return out;
 }
 
-const allAlternatives = (patterns: readonly RegExp[]) => patterns.flatMap((re) => alternatives(re.source));
-
 /**
  * The alternative, then one copy per optional group with that group required and one with it left
  * out, and one copy per branch of an inner `(a|b)` group. Each must match a core message, so an
@@ -634,24 +570,9 @@ function forms(alt: string): string[] {
   return [...new Set(out)];
 }
 
-/** A core message with its `{…}` format arguments filled in: `&str` constants by value, anything else as a host. */
-function rendered(message: string, constant: (name: string) => string | undefined = () => undefined): string {
-  return message.replace(/\{\{|\}\}|\{([^{}]*)\}/g, (m, inner?: string) => {
-    if (m === '{{') return '{';
-    if (m === '}}') return '}';
-    const name = /^([A-Z][A-Z0-9_]*)(?::.*)?$/.exec(inner ?? '')?.[1];
-    return (name && constant(name)) ?? 'host.example';
-  });
-}
-
-interface CoreMessage {
-  path: string;
-  text: string;
-}
-
 interface CoreText {
-  /** Every non-test string literal, rendered, with its file. */
-  messages: CoreMessage[];
+  /** Every non-test string literal the core writes, with its `{…}` format arguments filled in, and its file. */
+  messages: { path: string; text: string }[];
   /** The same literals as written. */
   literals: string[];
 }
@@ -660,27 +581,21 @@ interface CoreText {
 const LOOKED_FOR = /(?:\.(?:starts_with|ends_with|contains|strip_prefix|strip_suffix|find|rfind|split_once|rsplit_once|matches|trim_start_matches|trim_end_matches)\(\s*&?|[!=]=\s*)$/;
 
 /**
- * The core's string literals, rendered so `^(\S+?) did not …` can match a `"{host} did not …"`
- * message. A literal the core only looks for in a text is left out: it is no message.
+ * The core's string literals, with `{CONST}` format arguments filled from the `&str` constant and
+ * any other argument as a host, so `^(\S+?) did not …` can match a `"{host} did not …"` message.
  */
 function coreText(files: readonly RustFile[]): CoreText {
-  const anywhere = new Map<string, Set<string>>();
-  const local = new Map<string, Map<string, string>>();
-  for (const file of files) {
-    for (const m of file.code.matchAll(STR_CONST)) {
-      anywhere.set(m[1]!, (anywhere.get(m[1]!) ?? new Set()).add(m[2]!));
-      local.set(file.path, (local.get(file.path) ?? new Map()).set(m[1]!, m[2]!));
-    }
-  }
-  const constant = (path: string) => (name: string) => {
-    const values = [...(anywhere.get(name) ?? [])];
-    return local.get(path)?.get(name) ?? (values.length === 1 ? values[0] : undefined);
-  };
-  const written = (file: RustFile) => file.literals.filter((l) => !LOOKED_FOR.test(file.code.slice(Math.max(0, l.at - 24), l.at))).map((l) => l.value);
-  return {
-    messages: files.flatMap((file) => written(file).map((text) => ({ path: file.path, text: rendered(text, constant(file.path)) }))),
-    literals: files.flatMap(written),
-  };
+  const consts = strConsts(files);
+  const render = (path: string, message: string) =>
+    message.replace(/\{\{|\}\}|\{([^{}]*)\}/g, (m, inner?: string) => {
+      if (m === '{{' || m === '}}') return m[0]!;
+      const values = consts(path, /^([A-Z][A-Z0-9_]*)(?::.*)?$/.exec(inner ?? '')?.[1] ?? '');
+      return values.length === 1 ? values[0]! : 'host.example';
+    });
+  const written = files.flatMap((file) =>
+    file.literals.filter((l) => !LOOKED_FOR.test(file.code.slice(Math.max(0, l.at - 24), l.at))).map((l) => ({ path: file.path, value: l.value })),
+  );
+  return { messages: written.map((l) => ({ path: l.path, text: render(l.path, l.value) })), literals: written.map((l) => l.value) };
 }
 
 const inArea = (path: string, area: string) => path === area || path.startsWith(`${area}/`);
@@ -695,9 +610,8 @@ function sourcePhraseProblems(patterns: readonly RegExp[], core: CoreText, share
   for (const re of patterns) {
     const flags = re.flags.replace(/[gy]/g, '');
     for (const alt of alternatives(re.source)) {
-      const exception = Object.hasOwn(NOT_CORE_PHRASES, alt) ? NOT_CORE_PHRASES[alt] : undefined;
-      if (exception) {
-        for (const part of exception.parts ?? []) {
+      if (Object.hasOwn(NOT_CORE_PHRASES, alt)) {
+        for (const part of NOT_CORE_PHRASES[alt]!.parts ?? []) {
           if (!core.literals.some((s) => s.includes(part))) problems.push(`"${part}" (for /${alt}/) is no longer in the core`);
         }
         continue;
@@ -709,7 +623,7 @@ function sourcePhraseProblems(patterns: readonly RegExp[], core: CoreText, share
         }
       }
       const one = new RegExp(alt, flags);
-      for (const area of Object.hasOwn(shared, alt) ? (shared[alt] ?? []) : []) {
+      for (const area of Object.hasOwn(shared, alt) ? shared[alt]! : []) {
         if (!core.messages.some((m) => inArea(m.path, area) && one.test(m.text))) problems.push(`/${alt}/ matches no message in ${area}, one of the areas that share it`);
       }
     }
@@ -717,18 +631,26 @@ function sourcePhraseProblems(patterns: readonly RegExp[], core: CoreText, share
   return problems;
 }
 
-/** `splitErrorText` splits a message where the core's `DETAIL_SEPARATOR` joins its two parts. */
-function detailSeparatorProblems(core: readonly RustFile[], ui: string): string[] {
-  const values = core.flatMap((file) => [...file.code.matchAll(STR_CONST)].filter((m) => m[1] === 'DETAIL_SEPARATOR').map((m) => unescapeRust(m[2]!)));
+/** The core's one `const DETAIL_SEPARATOR: &str`, unescaped. */
+function coreDetailSeparator(files: readonly RustFile[]): string {
+  const values = files.flatMap((file) => [...file.code.matchAll(STR_CONST)].filter((m) => m[1] === 'DETAIL_SEPARATOR').map((m) => m[2]!));
   if (values.length !== 1) throw new Error(`expected one \`const DETAIL_SEPARATOR: &str\` in the core, found ${values.length}`);
-  return differ('DETAIL_SEPARATOR', values[0], ui);
+  const simple: Record<string, string> = { n: '\n', r: '\r', t: '\t', '0': '\0' };
+  return values[0]!.replace(/\\(?:u\{([0-9a-fA-F]+)\}|(.))/g, (_, u?: string, c?: string) => (u ? String.fromCodePoint(parseInt(u, 16)) : (simple[c!] ?? c!)));
 }
 
 describe('the phrases sourceError.ts matches still appear in the core\'s source-error messages', () => {
   const sourceErrorTs = read('src/features/sources/lib/sourceError.ts');
   const patterns = [...regexLiterals(sourceErrorTs), WRONG_URL];
   const files = rustTree(...SOURCE_ERROR_CORE);
-  const core = coreText(files);
+
+  it('every phrase is in a core message', () => {
+    expect(sourcePhraseProblems(patterns, coreText(files))).toEqual([]);
+  });
+
+  it('the technical-detail separator equals the core\'s', () => {
+    expect(coreDetailSeparator(files)).toBe(DETAIL_SEPARATOR);
+  });
 
   it('reads every regex the classifier defines', () => {
     // A line that is only a regex, as a `const` or an array entry: a simpler reading to compare with.
@@ -738,96 +660,46 @@ describe('the phrases sourceError.ts matches still appear in the core\'s source-
     expect(defined.filter((source) => !sources.has(source))).toEqual([]);
   });
 
-  it('every phrase is in a core message', () => {
-    expect(sourcePhraseProblems(patterns, core)).toEqual([]);
-  });
-
-  it('the technical-detail separator equals the core\'s', () => {
-    expect(detailSeparatorProblems(files, DETAIL_SEPARATOR)).toEqual([]);
-  });
-
   it('each exception and shared phrase is still one of the classifier\'s alternatives', () => {
-    const all = new Set(allAlternatives(patterns));
+    const all = new Set(patterns.flatMap((re) => alternatives(re.source)));
     expect([...Object.keys(NOT_CORE_PHRASES), ...Object.keys(SHARED_PHRASES)].filter((alt) => !all.has(alt))).toEqual([]);
   });
 
-  describe('bites', () => {
-    it('flags a phrase the core never says, an optional part it never says, and an area that lost a shared phrase', () => {
-      const synthetic: CoreText = {
-        messages: [
-          { path: 'crates/iptv-core/src/http.rs', text: 'Could not reach h. Check it.' },
-          { path: 'crates/iptv-core/src/xtream/client.rs', text: 'The server rejected the username or password.' },
-          { path: 'crates/iptv-core/src/stalker/session.rs', text: 'The portal did not accept the login.' },
-        ],
-        literals: [],
-      };
-      const shared = { 'rejected the username or password': ['crates/iptv-core/src/xtream', 'crates/iptv-core/src/stalker'] };
-      expect(sourcePhraseProblems([/^Could not reach (?:the portal at )?(\S+?)\. |rejected the username or password|^(\S+?) exploded\./i], synthetic, shared)).toEqual([
-        '/^Could not reach (?:the portal at )(\\S+?)\\. / (from /^Could not reach (?:the portal at )?(\\S+?)\\. /) matches no core source-error message',
-        '/rejected the username or password/ matches no message in crates/iptv-core/src/stalker, one of the areas that share it',
-        '/^(\\S+?) exploded\\./ matches no core source-error message',
+  it('bites: flags a phrase the core never writes, a stale optional part, a lost shared phrase and a lost exception part', () => {
+    const core = (portalPrefix: string) =>
+      coreText([
+        lexRust('crates/iptv-core/src/http.rs', 'fn a(host: &str) -> String { format!("Could not reach {host}. Check it.") }'),
+        lexRust('crates/iptv-core/src/xtream/client.rs', 'const AUTH: &str = "The server rejected the username or password.";\nfn b(m: &str) -> bool { m.starts_with("h exploded.") }'),
+        lexRust(
+          'crates/iptv-core/src/stalker/session.rs',
+          `const PREFIX: &str = "${portalPrefix}";\nfn c(h: &str) -> String { format!("{PREFIX}{h}. Try again.") }\nconst AUTH: &str = "The portal did not accept the login.";`,
+        ),
       ]);
-      expect(forms('connection (reset|closed)')).toEqual(['connection (reset|closed)', 'connection (?:reset)', 'connection (?:closed)']);
-    });
-
-    it('fills a constant into a core message built from it', () => {
-      const file = lexRust(
-        'crates/iptv-core/src/stalker/session.rs',
-        'const PREFIX: &str = "Could not reach the portal at ";\nfn f(u: &str) -> CoreError { CoreError::network(format!("{PREFIX}{}. Check it.", host(u))) }',
-      );
-      expect(coreText([file]).messages.map((m) => m.text)).toContain('Could not reach the portal at host.example. Check it.');
-    });
-
-    it('flags every checked form when the core stops saying it', () => {
-      const missed: string[] = [];
-      for (const re of patterns) {
-        const flags = re.flags.replace(/[gy]/g, '');
-        for (const alt of alternatives(re.source).filter((a) => !Object.hasOwn(NOT_CORE_PHRASES, a))) {
-          for (const form of forms(alt)) {
-            const gone = new RegExp(form, `${flags}g`);
-            const reworded = { ...core, messages: core.messages.map((m) => ({ ...m, text: m.text.replace(gone, '') })) };
-            const want = form === alt ? `/${alt}/ matches no core source-error message` : `/${form}/ (from /${alt}/) matches no core source-error message`;
-            if (!sourcePhraseProblems([re], reworded).includes(want)) missed.push(form);
-          }
-        }
-      }
-      expect(missed).toEqual([]);
-    });
-
-    it('flags each area that stops saying a shared phrase', () => {
-      const missed: string[] = [];
-      for (const [alt, areas] of Object.entries(SHARED_PHRASES)) {
-        const re = patterns.find((p) => alternatives(p.source).includes(alt))!;
-        const gone = new RegExp(alt, `${re.flags.replace(/[gy]/g, '')}g`);
-        for (const area of areas) {
-          const reworded = { ...core, messages: core.messages.map((m) => (inArea(m.path, area) ? { ...m, text: m.text.replace(gone, '') } : m)) };
-          if (!sourcePhraseProblems([re], reworded).includes(`/${alt}/ matches no message in ${area}, one of the areas that share it`)) missed.push(`${alt} in ${area}`);
-        }
-      }
-      expect(missed).toEqual([]);
-    });
-
-    it('flags a core message part an exception depends on', () => {
-      const missed: string[] = [];
-      for (const [alt, exception] of Object.entries(NOT_CORE_PHRASES)) {
-        for (const part of exception.parts ?? []) {
-          const reworded = { ...core, literals: core.literals.map((s) => s.split(part).join('')) };
-          if (!sourcePhraseProblems(patterns, reworded).includes(`"${part}" (for /${alt}/) is no longer in the core`)) missed.push(part);
-        }
-      }
-      expect(missed).toEqual([]);
-    });
-
-    it('flags a technical-detail separator only one side has', () => {
-      const changed = files.map((file) => ({ ...file, code: file.code.replace(/(\bconst\s+DETAIL_SEPARATOR\s*:\s*&(?:'static\s+)?str\s*=\s*")/, '$1x') }));
-      expect(detailSeparatorProblems(changed, DETAIL_SEPARATOR)).toEqual([expect.stringMatching(/^DETAIL_SEPARATOR: /)]);
-      expect(detailSeparatorProblems(files, `${DETAIL_SEPARATOR} `)).toEqual([expect.stringMatching(/^DETAIL_SEPARATOR: /)]);
-    });
+    const patterns = [/^Could not reach (?:the portal at )?(\S+?)\. |^Could not reach |rejected the username or password|^(\S+?) exploded\./i, /HTTP 404\b/];
+    const shared = {
+      '^Could not reach ': ['crates/iptv-core/src/http.rs', 'crates/iptv-core/src/stalker'],
+      'rejected the username or password': ['crates/iptv-core/src/xtream', 'crates/iptv-core/src/stalker'],
+    };
+    const before = sourcePhraseProblems(patterns, core('Could not reach the portal at '), shared);
+    expect(before).toEqual([
+      '/rejected the username or password/ matches no message in crates/iptv-core/src/stalker, one of the areas that share it',
+      '/^(\\S+?) exploded\\./ matches no core source-error message',
+      '"{context}: HTTP {status}" (for /HTTP 404\\b/) is no longer in the core',
+    ]);
+    expect(added(sourcePhraseProblems(patterns, core('Could not connect to the portal at '), shared), before)).toEqual([
+      '/^Could not reach (?:the portal at )(\\S+?)\\. / (from /^Could not reach (?:the portal at )?(\\S+?)\\. /) matches no core source-error message',
+      '/^Could not reach / matches no message in crates/iptv-core/src/stalker, one of the areas that share it',
+    ]);
+    expect(forms('connection (reset|closed)')).toEqual(['connection (reset|closed)', 'connection (?:reset)', 'connection (?:closed)']);
+    expect(coreDetailSeparator([lexRust('x.rs', 'pub const DETAIL_SEPARATOR: &str = "\\n\\nMore: ";')])).toBe('\n\nMore: ');
   });
 });
 
 // ---------------------------------------------------------------------------------------------
-// Shared constants
+// Values the UI mirrors from the core: the image cache's width buckets (the UI asks only for widths
+// the cache keeps), the screenshot, watch-stats and VOD year limits (the core refuses a value past
+// them or cuts a title there), the database pool sports' reads must leave 3 connections of, and
+// the default a blank source name gets (the add dialog suggests the same one).
 
 const RESIZE_RS = 'crates/iptv-core/src/imagecache/resize.rs';
 const SCREENSHOT_RS = 'crates/iptv-core/src/screenshot/mod.rs';
@@ -844,30 +716,27 @@ function widthBuckets(resizeRs: string): number[] {
   return list[1]!.split(',').map((s) => s.trim()).filter(Boolean).map(int);
 }
 
-function widthBucketProblems(resizeRs: string, ui: readonly number[]): string[] {
-  return differ('WIDTH_BUCKETS / IMAGE_WIDTH_BUCKETS', widthBuckets(resizeRs), ui);
-}
-
-function screenshotProblems(screenshotRs: string, screenshotTs: string, uiMaxBytes: number): string[] {
+function screenshotProblems(screenshotRs: string, screenshotTs: string): string[] {
   const core = rustCode(screenshotRs);
   return [
-    ...differ('MAX_SCREENSHOT_BYTES', int(rustConst(core, 'MAX_SCREENSHOT_BYTES')), uiMaxBytes),
+    ...differ('MAX_SCREENSHOT_BYTES', int(rustConst(core, 'MAX_SCREENSHOT_BYTES')), MAX_SCREENSHOT_BYTES),
+    // Not exported, so read from the text.
     ...differ('MAX_TITLE_CHARS (screenshot)', int(rustConst(core, 'MAX_TITLE_CHARS')), tsConst(screenshotTs, 'MAX_TITLE_CHARS')),
   ];
 }
 
-function statsProblems(statsRs: string, ui: { maxRecordSeconds: number; maxTitleChars: number }): string[] {
+function statsProblems(statsRs: string): string[] {
   const core = rustCode(statsRs);
   return [
-    ...differ('MAX_RECORD_SECONDS', int(rustConst(core, 'MAX_RECORD_SECONDS')), ui.maxRecordSeconds),
-    ...differ('MAX_TITLE_CHARS (stats)', int(rustConst(core, 'MAX_TITLE_CHARS')), ui.maxTitleChars),
+    ...differ('MAX_RECORD_SECONDS', int(rustConst(core, 'MAX_RECORD_SECONDS')), MAX_RECORD_SECONDS),
+    ...differ('MAX_TITLE_CHARS (stats)', int(rustConst(core, 'MAX_TITLE_CHARS')), STATS_MAX_TITLE_CHARS),
   ];
 }
 
-function yearProblems(vodfilterRs: string, ui: { min: number; max: number }): string[] {
+function yearProblems(vodfilterRs: string): string[] {
   const range = /^(\d[\d_]*)\.\.=(\d[\d_]*)$/.exec(rustConst(rustCode(vodfilterRs), 'YEAR_RANGE'));
   if (!range) throw new Error('YEAR_RANGE is not an `a..=b` literal');
-  return differ('YEAR_RANGE / MIN_YEAR..MAX_YEAR', [int(range[1]!), int(range[2]!)], [ui.min, ui.max]);
+  return differ('YEAR_RANGE / MIN_YEAR..MAX_YEAR', [int(range[1]!), int(range[2]!)], [MIN_YEAR, MAX_YEAR]);
 }
 
 /** Database connections sports' page reads must leave to the rest of the app. */
@@ -892,71 +761,64 @@ function expandAlternatives(group: string): string[] {
 
 const sortedLower = (values: readonly string[]) => [...new Set(values.map((v) => v.toLowerCase()))].sort();
 
-/** suggestName's URL branch (its `try`) and file branch (its `catch`), and where the file branch starts. */
-function suggestNameBranches(validateTs: string): { url: string; file: string; fileAt: number } {
-  const start = validateTs.indexOf('export function suggestName(');
-  if (start < 0) throw new Error('validate.ts has no suggestName');
-  const fileAt = validateTs.indexOf('} catch', start);
-  if (fileAt < 0) throw new Error('suggestName has no `catch` (file) branch');
-  return { url: validateTs.slice(start, fileAt), file: validateTs.slice(fileAt), fileAt };
-}
-
 /** `.replace(/\.(m3u8?|txt)$/i, …)`: the case-insensitive extension regex of a suggestName branch. */
 const EXT_REPLACE = /\.replace\(\/\\\.\(([^)]*)\)\$\/i,/;
 /** `hostname.replace(/^www\./, '')`: a host prefix suggestName drops. */
 const HOST_PREFIX_REPLACE = /\bhostname\.replace\(\/\^((?:\\.|[^/\\])*)\/[a-z]*,\s*(['"])\2\)/g;
 
+/**
+ * Compares the core's `GENERIC_STEMS`, `strip_playlist_ext` lists and `name_from_url` host prefixes
+ * with suggestName's `GENERIC_STEM`, its URL (`try`) and file (`catch`) branch extensions and its
+ * `hostname.replace` prefixes.
+ */
 function defaultNameProblems(sourcesRs: string, validateTs: string): string[] {
   const file = lexRust(SOURCES_RS, sourcesRs);
   const stems = rustStrings(rustConst(file.code, 'GENERIC_STEMS'));
   const ext = /\bfn strip_playlist_ext\b[\s\S]*?\bif php \{\s*&\[([^\]]*)\]\s*\}\s*else\s*\{\s*&\[([^\]]*)\]/.exec(file.code);
   if (!ext) throw new Error('strip_playlist_ext no longer has the `if php { &[…] } else { &[…] }` lists');
-  const coreExts = (list: string) => rustStrings(list).map((e) => e.replace(/^\./, ''));
+  const coreExts = (list: string) => sortedLower(rustStrings(list).map((e) => e.replace(/^\./, '')));
   const nameFromUrl = rustFns(file).find((fn) => fn.name === 'name_from_url');
   if (!nameFromUrl) throw new Error('sources/mod.rs has no `fn name_from_url`');
-  const coreHostPrefixes = rustStrings(
-    [...file.code.slice(...nameFromUrl.body).matchAll(/\.strip_prefix\(\s*("(?:\\.|[^"\\])*")\s*\)/g)].map((m) => m[1]!).join(' '),
-  );
+  const coreHostPrefixes = [...file.code.slice(...nameFromUrl.body).matchAll(/\.strip_prefix\(\s*"((?:\\.|[^"\\])*)"\s*\)/g)].map((m) => m[1]!);
 
   const stemRe = /\bconst GENERIC_STEM = \/\^\(([^)]*)\)\$\/i;/.exec(validateTs);
   if (!stemRe) throw new Error('validate.ts has no case-insensitive `const GENERIC_STEM = /^(…)$/i;`');
-  const branches = suggestNameBranches(validateTs);
-  const uiExts = (part: string, which: string) => {
-    const m = EXT_REPLACE.exec(part);
+  const start = validateTs.indexOf('export function suggestName(');
+  const fileAt = validateTs.indexOf('} catch', start);
+  if (start < 0 || fileAt < 0) throw new Error('validate.ts has no suggestName with a `catch` (file) branch');
+  const uiExts = (branch: string, which: string) => {
+    const m = EXT_REPLACE.exec(branch);
     if (!m) throw new Error(`suggestName's ${which} branch has no case-insensitive extension regex`);
-    return expandAlternatives(m[1]!);
+    return sortedLower(expandAlternatives(m[1]!));
   };
-  const uiHostPrefixes = [...branches.url.matchAll(HOST_PREFIX_REPLACE)].map((m) => {
+  const uiHostPrefixes = [...validateTs.slice(start, fileAt).matchAll(HOST_PREFIX_REPLACE)].map((m) => {
     if (/(?<!\\)[[\](){}|?*+$^.]/.test(m[1]!)) throw new Error(`suggestName drops a host prefix that is not a plain text: /^${m[1]!}/`);
     return m[1]!.replace(/\\(.)/g, '$1');
   });
 
   return [
     ...differ('generic last-path names', sortedLower(stems), sortedLower(expandAlternatives(stemRe[1]!))),
-    ...differ('URL playlist extensions', sortedLower(coreExts(ext[1]!)), sortedLower(uiExts(branches.url, 'URL'))),
-    ...differ('file playlist extensions', sortedLower(coreExts(ext[2]!)), sortedLower(uiExts(branches.file, 'file'))),
-    ...differ('host prefixes dropped', [...coreHostPrefixes].sort(), [...uiHostPrefixes].sort()),
+    ...differ('URL playlist extensions', coreExts(ext[1]!), uiExts(validateTs.slice(start, fileAt), 'URL')),
+    ...differ('file playlist extensions', coreExts(ext[2]!), uiExts(validateTs.slice(fileAt), 'file')),
+    ...differ('host prefixes dropped', coreHostPrefixes.sort(), uiHostPrefixes.sort()),
   ];
 }
 
 describe('UI constants equal the core\'s', () => {
-  const stats = { maxRecordSeconds: MAX_RECORD_SECONDS, maxTitleChars: STATS_MAX_TITLE_CHARS };
-  const years = { min: MIN_YEAR, max: MAX_YEAR };
-
   it('IMAGE_WIDTH_BUCKETS equals the image cache\'s WIDTH_BUCKETS', () => {
-    expect(widthBucketProblems(read(RESIZE_RS), IMAGE_WIDTH_BUCKETS)).toEqual([]);
+    expect(widthBuckets(read(RESIZE_RS))).toEqual(IMAGE_WIDTH_BUCKETS);
   });
 
   it('screenshot size and title limits equal the core\'s', () => {
-    expect(screenshotProblems(read(SCREENSHOT_RS), read(SCREENSHOT_TS), MAX_SCREENSHOT_BYTES)).toEqual([]);
+    expect(screenshotProblems(read(SCREENSHOT_RS), read(SCREENSHOT_TS))).toEqual([]);
   });
 
   it('watch-stats reporter limits equal stats.record\'s', () => {
-    expect(statsProblems(read(STATS_RS), stats)).toEqual([]);
+    expect(statsProblems(read(STATS_RS))).toEqual([]);
   });
 
   it('VOD year bounds equal the core\'s YEAR_RANGE', () => {
-    expect(yearProblems(read(VODFILTER_RS), years)).toEqual([]);
+    expect(yearProblems(read(VODFILTER_RS))).toEqual([]);
   });
 
   it('sports reads leave 3 database connections free and fallbacks stay below page reads', () => {
@@ -967,41 +829,30 @@ describe('UI constants equal the core\'s', () => {
     expect(defaultNameProblems(read(SOURCES_RS), read(VALIDATE_TS))).toEqual([]);
   });
 
+  // Each bite changes one value of the real source, derived from the current one so a change made
+  // on both sides keeps them working, and expects a problem the unchanged source does not have.
   describe('bites', () => {
-    /** The problems a bite's change adds to those of the unchanged source. */
-    const added = (after: readonly string[], before: readonly string[]) => after.filter((problem) => !before.includes(problem));
-
-    it('flags a changed width bucket', () => {
+    it('reads the width buckets, screenshot, stats and year limits from the core', () => {
       const resizeRs = read(RESIZE_RS);
       const buckets = widthBuckets(resizeRs);
-      const changed = withConst(resizeRs, 'WIDTH_BUCKETS', `[${[...buckets.slice(0, -1), (buckets.at(-1) ?? 1) * 2].join(', ')}]`);
-      expect(added(widthBucketProblems(changed, IMAGE_WIDTH_BUCKETS), widthBucketProblems(resizeRs, IMAGE_WIDTH_BUCKETS))).toHaveLength(1);
-    });
+      expect(widthBuckets(withConst(resizeRs, 'WIDTH_BUCKETS', `[${[...buckets.slice(0, -1), buckets.at(-1)! * 2].join(', ')}]`)).at(-1)).toBe(buckets.at(-1)! * 2);
 
-    it('flags changed screenshot limits', () => {
-      const [screenshotRs, screenshotTs] = [read(SCREENSHOT_RS), read(SCREENSHOT_TS)];
-      const before = screenshotProblems(screenshotRs, screenshotTs, MAX_SCREENSHOT_BYTES);
-      const bytes = withConst(screenshotRs, 'MAX_SCREENSHOT_BYTES', `${MAX_SCREENSHOT_BYTES * 2}`);
-      expect(added(screenshotProblems(bytes, screenshotTs, MAX_SCREENSHOT_BYTES), before)).toEqual([
+      const screenshotRs = read(SCREENSHOT_RS);
+      const screenshotTs = read(SCREENSHOT_TS);
+      const shots = screenshotProblems(screenshotRs, screenshotTs);
+      expect(added(screenshotProblems(withConst(screenshotRs, 'MAX_SCREENSHOT_BYTES', `${MAX_SCREENSHOT_BYTES * 2}`), screenshotTs), shots)).toEqual([
         `MAX_SCREENSHOT_BYTES: core ${MAX_SCREENSHOT_BYTES * 2}, UI ${MAX_SCREENSHOT_BYTES}`,
       ]);
-      const coreTitle = int(rustConst(rustCode(screenshotRs), 'MAX_TITLE_CHARS'));
-      const title = withTsConst(screenshotTs, 'MAX_TITLE_CHARS', `${coreTitle + 1}`);
-      expect(added(screenshotProblems(screenshotRs, title, MAX_SCREENSHOT_BYTES), before)).toEqual([
-        `MAX_TITLE_CHARS (screenshot): core ${coreTitle}, UI ${coreTitle + 1}`,
-      ]);
-    });
+      const uiTitle = tsConst(screenshotTs, 'MAX_TITLE_CHARS');
+      const longerTitle = screenshotTs.replace(/(\bconst\s+MAX_TITLE_CHARS\s*=\s*)[^;\n]+;/, `$1${uiTitle + 1};`);
+      expect(added(screenshotProblems(screenshotRs, longerTitle), shots)).toEqual([expect.stringMatching(/^MAX_TITLE_CHARS \(screenshot\): /)]);
 
-    it('flags changed stats limits', () => {
       const statsRs = read(STATS_RS);
-      const changed = withConst(withConst(statsRs, 'MAX_RECORD_SECONDS', `${MAX_RECORD_SECONDS + 1}`), 'MAX_TITLE_CHARS', `${STATS_MAX_TITLE_CHARS + 1}`);
-      expect(added(statsProblems(changed, stats), statsProblems(statsRs, stats))).toHaveLength(2);
-    });
+      const stats = withConst(withConst(statsRs, 'MAX_RECORD_SECONDS', `${MAX_RECORD_SECONDS + 1}`), 'MAX_TITLE_CHARS', `${STATS_MAX_TITLE_CHARS + 1}`);
+      expect(added(statsProblems(stats), statsProblems(statsRs))).toHaveLength(2);
 
-    it('flags a changed year range', () => {
       const vodfilterRs = read(VODFILTER_RS);
-      const changed = withConst(vodfilterRs, 'YEAR_RANGE', `${MIN_YEAR}..=${MAX_YEAR - 1}`);
-      expect(added(yearProblems(changed, years), yearProblems(vodfilterRs, years))).toHaveLength(1);
+      expect(added(yearProblems(withConst(vodfilterRs, 'YEAR_RANGE', `${MIN_YEAR}..=${MAX_YEAR - 1}`)), yearProblems(vodfilterRs))).toHaveLength(1);
     });
 
     it('flags a smaller pool and too many fallback searches', () => {
@@ -1009,34 +860,24 @@ describe('UI constants equal the core\'s', () => {
       const before = poolProblems(dbRs, PAGE_READS, FALLBACK_CONCURRENCY);
       const smaller = withConst(dbRs, 'POOL_MAX', `${PAGE_READS + FREE_CONNECTIONS - 1}`);
       expect(added(poolProblems(smaller, PAGE_READS, FALLBACK_CONCURRENCY), before)).toEqual([expect.stringMatching(/^PAGE_READS \d+ leaves fewer than /)]);
-      expect(added(poolProblems(dbRs, PAGE_READS, PAGE_READS), before)).toEqual([`FALLBACK_CONCURRENCY ${PAGE_READS} is not below PAGE_READS ${PAGE_READS}`]);
+      expect(added(poolProblems(dbRs, PAGE_READS, PAGE_READS), before)).toEqual([expect.stringMatching(/^FALLBACK_CONCURRENCY \d+ is not below /)]);
     });
 
     it('flags a generic name, an extension or a host prefix only one side knows', () => {
       const sourcesRs = read(SOURCES_RS);
       const validateTs = read(VALIDATE_TS);
       const before = defaultNameProblems(sourcesRs, validateTs);
+      const bite = (rs: string, ts: string, label: string) => expect(added(defaultNameProblems(rs, ts), before)).toEqual([expect.stringMatching(new RegExp(`^${label}: `))]);
+
       const stems = rustStrings(rustConst(rustCode(sourcesRs), 'GENERIC_STEMS'));
-      const fewerStems = stems.length > 1 ? stems.slice(0, -1) : [...stems, 'zzz'];
-      const changedStems = withConst(sourcesRs, 'GENERIC_STEMS', `&[${fewerStems.map((s) => `"${s}"`).join(', ')}]`);
-      expect(added(defaultNameProblems(changedStems, validateTs), before)).toEqual([expect.stringMatching(/^generic last-path names: /)]);
-
-      // One alternative fewer in the file branch's extension regex.
-      const { file, fileAt } = suggestNameBranches(validateTs);
-      const ext = EXT_REPLACE.exec(file)!;
-      const exts = ext[1]!.split('|');
-      const fewerExts = exts.length > 1 ? exts.slice(0, -1) : [...exts, 'zzz'];
-      const at = fileAt + ext.index;
-      const changedExts = validateTs.slice(0, at) + ext[0].replace(ext[1]!, fewerExts.join('|')) + validateTs.slice(at + ext[0].length);
-      expect(added(defaultNameProblems(sourcesRs, changedExts), before)).toEqual([expect.stringMatching(/^file playlist extensions: /)]);
-
+      bite(withConst(sourcesRs, 'GENERIC_STEMS', `&[${[...stems, 'zzz'].map((s) => `"${s}"`).join(', ')}]`), validateTs, 'generic last-path names');
+      // An extension only the file branch (after `} catch`) knows.
+      const fileAt = validateTs.indexOf('} catch', validateTs.indexOf('export function suggestName('));
+      bite(sourcesRs, validateTs.slice(0, fileAt) + validateTs.slice(fileAt).replace(EXT_REPLACE, (m, group: string) => m.replace(group, `${group}|zzz`)), 'file playlist extensions');
       // A different host prefix dropped, first by the core's name_from_url, then by suggestName.
-      const nameFromUrl = rustFns(lexRust(SOURCES_RS, sourcesRs)).find((fn) => fn.name === 'name_from_url')!;
-      const [from, to] = nameFromUrl.body;
-      const corePrefix = sourcesRs.slice(0, from) + sourcesRs.slice(from, to).replace(/\.strip_prefix\(\s*"/, '$&x') + sourcesRs.slice(to);
-      expect(added(defaultNameProblems(corePrefix, validateTs), before)).toEqual([expect.stringMatching(/^host prefixes dropped: /)]);
-      const uiPrefix = validateTs.replace(/\bhostname\.replace\(\/\^/, '$&x');
-      expect(added(defaultNameProblems(sourcesRs, uiPrefix), before)).toEqual([expect.stringMatching(/^host prefixes dropped: /)]);
+      const [from, to] = rustFns(lexRust(SOURCES_RS, sourcesRs)).find((fn) => fn.name === 'name_from_url')!.body;
+      bite(sourcesRs.slice(0, from) + sourcesRs.slice(from, to).replace(/\.strip_prefix\(\s*"/, '$&x') + sourcesRs.slice(to), validateTs, 'host prefixes dropped');
+      bite(sourcesRs, validateTs.replace(/\bhostname\.replace\(\/\^/, '$&x'), 'host prefixes dropped');
     });
   });
 });

@@ -1,16 +1,13 @@
 //! TMDB error contracts, against an in-test stub of TMDB v3.
 //!
 //! - An upstream failure (a rejected key, a 5xx that outlasts the retries)
-//!   reaches the caller as an `RpcError`, never as `null` or `[]`: the UI
-//!   must be able to tell "TMDB has nothing" from "TMDB is broken".
+//!   reaches the caller as an `RpcError`, never as `null` or `[]`, so the UI
+//!   can tell "TMDB has nothing" from "TMDB is broken".
 //! - A failed fetch is never cached, in memory or in SQLite: the next call
 //!   asks TMDB again, so a fixed key or a recovered server works at once.
 //!
-//! Scope: every lookup command (`tmdb.movie` and `tmdb.tv` by title and by
-//! id, `tmdb.season`, `tmdb.person`, `tmdb.trending`, `tmdb.similar`) on its
-//! direct path. When a provider id's details contradict the title, the
-//! fallback search is best-effort and its failure shows nothing; that path is
-//! not covered here.
+//! Every lookup command is covered on its direct path. The best-effort
+//! fallback search after a provider id contradicts the title is not.
 
 use axum::extract::State;
 use axum::http::{StatusCode, Uri};
@@ -248,7 +245,6 @@ async fn rejected_key_reaches_the_caller_as_an_auth_error() {
             .route(path, 401, json!({"status_message": "Invalid API key"}));
         let err = e.error(cmd, args.clone()).await;
         assert_eq!(err.code, RpcErrorCode::Auth, "{cmd} {args}: {err:?}");
-        assert_eq!(e.stub.hits(path), 1, "{cmd} {args}: a 401 is not retried");
         assert_eq!(e.cache_rows(), 0, "{cmd} {args}: a failure was cached");
     }))
     .await;

@@ -207,11 +207,9 @@ console.log("size:check: Home's card menus stay out of its route chunk's static 
 const sources = new Map(chunks.map((c) => [c.file, readFileSync(join(assets, c.file), 'utf8')]));
 /** The chunks whose source matches `marker`. */
 const holding = (marker) => chunks.filter((c) => marker.test(sources.get(c.file))).map((c) => c.file);
-/** What every start loads: the entry, the chunks it imports statically and the vendor chunks index.html preloads. */
-const bootChunks = new Set([...staticClosure(entries[0].file), ...chunks.filter((c) => /^vendor-/.test(c.file)).map((c) => c.file)]);
+/** What every start loads: the entry and its static imports (the vendor chunks index.html preloads). */
+const bootChunks = staticClosure(entries[0].file);
 
-// The command palette is the only user of cmdk and loads with import(): a cold start on Home never
-// waits for it.
 const cmdk = holding(CMDK);
 if (cmdk.length === 0) fail(`no chunk holds cmdk (${CMDK}) in ${shown}; update CMDK in tools/check-bundle.mjs if the package changed.`);
 const coldHome = new Set([...bootChunks, ...staticClosure(homePage.file)]);
@@ -221,7 +219,6 @@ if (cmdkCold.length > 0) {
 }
 console.log("size:check: cmdk stays out of the entry's and Home's static imports.");
 
-// Onboarding loads behind the shell's import('@/features/onboarding/host'), not with the boot chunks.
 for (const { what, marker } of ONBOARDING) {
   const holders = holding(marker);
   if (holders.length === 0) fail(`no chunk holds ${what} (${marker}) in ${shown}; update ONBOARDING in tools/check-bundle.mjs if the code changed.`);

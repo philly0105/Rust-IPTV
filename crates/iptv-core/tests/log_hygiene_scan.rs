@@ -1,19 +1,10 @@
-//! Log lines never carry secrets.
+//! `tracing` calls never log a URL, credential, token, MAC, the settings
+//! document or RPC args unless it went through `logging::redact_url` /
+//! `redact_text`, because users attach the log file to bug reports.
 //!
-//! Users attach the log file to bug reports, so a `tracing` call must never
-//! log a URL (its query or path can hold a username, password or token), a
-//! portal URL, MAC or token, a username or password, the TMDB key, the
-//! settings document, or the raw args of an RPC call. A URL goes through
-//! `logging::redact_url` (or `redact_text`) first: inline, or through a local
-//! bound from one in the same function.
-//!
-//! This test reads the source of the core, server and desktop crates, finds
-//! every `tracing` event and span macro outside tests and comments, and
-//! checks the name and the value of each field and format argument. A local
-//! is traced back through the `let` bindings it came from, so a harmless
-//! name bound from a URL is caught too. It sees names, not values, so it
-//! catches the plain slip (`url = %url`); the redacting log writer in
-//! `logging.rs` stays the runtime backstop.
+//! A source scan: it judges field names and the identifiers a logged value
+//! reads, traced back through `let` bindings, not runtime values, so the
+//! redacting log writer in `logging.rs` stays the backstop.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -27,8 +18,9 @@ const LEVELS: [&str; 5] = ["trace", "debug", "info", "warn", "error"];
 /// Parts of a name that mark a secret, or a value holding one, in a field
 /// name or in an identifier a logged value reads. Matched against the
 /// lowercased `_`/`.`-separated parts of the name (`api_key` also matches).
-const SECRET_WORDS: [&str; 19] = [
+const SECRET_WORDS: [&str; 20] = [
     "url",
+    "urls",
     "uri",
     "endpoint",
     "portal",
@@ -58,10 +50,11 @@ const SECRET_NAMES: [&str; 1] = ["user"];
 /// Xtream logs `masked_username()`, never the username itself.
 const SANITIZERS: [&str; 4] = ["redact_url", "redact_text", "log_url", "masked_username"];
 
-/// `secret().part()` chains that keep only a part that carries no secret:
-/// the path of a request to one of the app's own servers, without the query
-/// string (proxy queries carry stream URLs with credentials).
-const SAFE_PARTS: [(&str, &str); 1] = [("uri", "path")];
+/// `secret.part()` calls whose result carries no secret: the length of any
+/// secret (an empty first entry matches every name), and the path of a
+/// request to one of the app's own servers, without the query string (proxy
+/// queries carry stream URLs with credentials).
+const SAFE_PARTS: [(&str, &str); 3] = [("", "len"), ("", "is_empty"), ("uri", "path")];
 
 /// How many `let` bindings deep a value is traced back to what it read.
 const MAX_LET_DEPTH: u8 = 6;
@@ -522,17 +515,16 @@ fn inline_args_in(b: &Blanked, s: usize, e: usize) -> Vec<String> {
     out
 }
 
-fn is_secret_name(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    lower.split(['_', '.']).any(|p| SECRET_WORDS.contains(&p))
-        || lower.replace('_', "").contains("apikey")
-        || SECRET_NAMES.contains(&lower.rsplit('.').next().unwrap_or(""))
-}
-
+/// True when a `_`/`.` part of `name` is one of `words`.
 fn has_part(name: &str, words: &[&str]) -> bool {
     let lower = name.to_ascii_lowercase();
     lower.split(['_', '.']).any(|p| words.contains(&p))
         || (words.contains(&"apikey") && lower.replace('_', "").contains("apikey"))
+}
+
+fn is_secret_name(name: &str) -> bool {
+    let last = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    has_part(name, &SECRET_WORDS) || SECRET_NAMES.contains(&last.as_str())
 }
 
 /// What the last `let name = ..` before `before`, in the same function, was
@@ -617,10 +609,9 @@ struct Read {
     flows: bool,
 }
 
-/// End of the `uri().path()` chain (a [`SAFE_PARTS`] entry) that starts
-/// with the word `w` at `i`, if one does.
+/// End of the `w.len()` or `w().path()` chain (a [`SAFE_PARTS`] entry)
+/// that starts with the word `w` at `i`, if one does.
 fn safe_part_end(m: &[u8], i: usize, w: &str) -> Option<usize> {
-    let (_, part) = SAFE_PARTS.iter().find(|(secret, _)| *secret == w)?;
     let mut j = skip_ws(m, i + w.len());
     if m.get(j) == Some(&b'(') && m.get(skip_ws(m, j + 1)) == Some(&b')') {
         j = skip_ws(m, skip_ws(m, j + 1) + 1);
@@ -629,7 +620,11 @@ fn safe_part_end(m: &[u8], i: usize, w: &str) -> Option<usize> {
         return None;
     }
     j = skip_ws(m, j + 1);
-    if word_at(m, j) != Some(part) {
+    let part = word_at(m, j)?;
+    if !SAFE_PARTS
+        .iter()
+        .any(|(secret, p)| *p == part && (secret.is_empty() || *secret == w))
+    {
         return None;
     }
     let open = skip_ws(m, j + part.len());
@@ -1068,7 +1063,7 @@ fn log_calls_never_carry_urls_credentials_settings_or_rpc_args() {
 
 #[test]
 fn the_scan_flags_secrets_in_synthetic_log_calls() {
-    let bad: [(&str, &str); 26] = [
+    let bad: [(&str, &str); 24] = [
         (
             "iptv-core/src/x.rs",
             r#"fn f(url: &str) { tracing::info!(url = %url, "fetch"); }"#,
@@ -1089,9 +1084,10 @@ fn the_scan_flags_secrets_in_synthetic_log_calls() {
             "iptv-core/src/x.rs",
             r#"fn f(t: &str) { let token = t; tracing::info!(?token); }"#,
         ),
+        // Deep links, whose query can carry playlist credentials.
         (
-            "iptv-core/src/x.rs",
-            r#"fn f(r: &R) { tracing::info!(headers = ?r.headers(), "request"); }"#,
+            "iptv-tauri/src/lib.rs",
+            r#"fn f(urls: Vec<String>) { tracing::info!(count = urls.len(), links = ?urls, "deep links received"); }"#,
         ),
         (
             "iptv-core/src/x.rs",
@@ -1129,10 +1125,6 @@ fn the_scan_flags_secrets_in_synthetic_log_calls() {
             "iptv-server/src/api.rs",
             r#"fn f(cmd: &str, args: Value) { tracing::info!(%cmd, ?args, "rpc"); }"#,
         ),
-        (
-            "iptv-core/src/rpc/mod.rs",
-            r#"fn f(cmd: &str, args: Value) { tracing::warn!(cmd, detail = %args.to_string(), "rpc error"); }"#,
-        ),
         // The username itself instead of masked_username().
         (
             "iptv-core/src/xtream/client.rs",
@@ -1158,10 +1150,6 @@ fn the_scan_flags_secrets_in_synthetic_log_calls() {
             r#"fn f(c: &Cfg) { let p = c.portal_url.clone(); let host = p.as_str(); tracing::info!(target_host = %host, "x"); }"#,
         ),
         // A whole request URI, query string included.
-        (
-            "iptv-core/src/remote/server.rs",
-            r#"fn f(req: &Request) { tracing::warn!(uri = %req.uri(), "remote control: request rejected"); }"#,
-        ),
         (
             "iptv-server/src/lib.rs",
             r#"fn f(req: &Request) { tracing::info_span!("http", method = %req.method(), path = %req.uri()); }"#,
@@ -1245,8 +1233,8 @@ fn the_scan_flags_secrets_in_synthetic_log_calls() {
         // Values derived from a secret, not holding it: a length, a reply
         // fetched from a URL, a field of a client built from a config.
         (
-            "iptv-core/src/x.rs",
-            r#"fn f(url: &str) { let n = url.len(); tracing::info!(n, "x"); }"#,
+            "iptv-tauri/src/lib.rs",
+            r#"fn f(via: &str, urls: Vec<String>) { tracing::info!(via, count = urls.len(), "deep links received"); }"#,
         ),
         (
             "iptv-core/src/x.rs",

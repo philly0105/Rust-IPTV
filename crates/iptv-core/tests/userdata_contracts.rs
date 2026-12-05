@@ -232,7 +232,7 @@ async fn failing_list_calls_write_nothing_and_announce_nothing() {
     let evening = a
         .call(
             "lists.create",
-            json!({ "name": "Evening", "items": [list_item("s1", "1")] }),
+            json!({ "name": "Evening", "items": [list_item("s1", "1"), list_item("s1", "2")] }),
         )
         .await;
     let evening = evening["id"].as_str().unwrap().to_string();
@@ -265,7 +265,7 @@ async fn failing_list_calls_write_nothing_and_announce_nothing() {
         ),
         (
             "lists.addItems",
-            json!({ "id": evening, "items": [list_item("s1", "2"), list_item("missing", "1")] }),
+            json!({ "id": evening, "items": [list_item("s1", "3"), list_item("missing", "1")] }),
             RpcErrorCode::NotFound,
         ),
         // Also turns the dashboard rail off, so writing it before the name
@@ -282,9 +282,10 @@ async fn failing_list_calls_write_nothing_and_announce_nothing() {
             json!({ "ids": [morning] }),
             RpcErrorCode::Invalid,
         ),
+        // Swaps Evening's two channels before naming one it does not hold.
         (
             "lists.reorderItems",
-            json!({ "id": evening, "refs": [live_ref("s1", "3")] }),
+            json!({ "id": evening, "refs": [live_ref("s1", "2"), live_ref("s1", "1"), live_ref("s1", "3")] }),
             RpcErrorCode::Invalid,
         ),
     ];
@@ -414,22 +415,8 @@ async fn concurrent_settings_updates_keep_every_field() {
 
 /// `YYYY-MM-DDTHH:MM:SS.mmmZ`: 24 characters, so timestamps sort as text.
 fn assert_ts_form(ts: &str) {
-    assert_eq!(ts.len(), 24, "{ts}");
-    let b = ts.as_bytes();
-    for (i, c) in b.iter().enumerate() {
-        let want = match i {
-            4 | 7 => b'-',
-            10 => b'T',
-            13 | 16 => b':',
-            19 => b'.',
-            23 => b'Z',
-            _ => {
-                assert!(c.is_ascii_digit(), "{ts}");
-                continue;
-            }
-        };
-        assert_eq!(*c, want, "{ts}");
-    }
+    let parsed = chrono::NaiveDateTime::parse_from_str(ts, "%Y-%m-%dT%H:%M:%S%.3fZ");
+    assert!(ts.len() == 24 && parsed.is_ok(), "{ts}");
 }
 
 fn stamps(n: usize) -> Vec<String> {

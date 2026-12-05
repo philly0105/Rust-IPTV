@@ -1,25 +1,8 @@
 // @vitest-environment node
 /**
- * Every Intl formatter takes its locale from intlLocale(), never the raw i18next language. The
- * app's language codes are its translation folder names, and some are not tags Intl knows:
- * Moroccan Arabic is `ary`, Belarusian `by`, traditional Chinese `zhtw`. Given one of those, Intl
- * quietly falls back to the machine's locale, so dates and numbers come out in English on one PC
- * and in French on another while the rest of the screen is in the language picked in Settings.
- *
- * The scan reads the non-test TypeScript under src/ for `new Intl.<Formatter>(locale, ...)`,
- * `x.toLocaleString / toLocaleDateString / toLocaleTimeString(locale, ...)` and the cached
- * helpers numberFormat, dateTimeFormat and relativeTimeFormat. The locale argument passes when it
- * is one of these:
- * - an intlLocale(...) call, or a const in scope initialised from one;
- * - a tag literal that intlLocale leaves as it is ('en', 'en-US');
- * - an array or a ?: whose every value passes;
- * - a parameter of a function private to its file, when every call to it in the file passes;
- * - a parameter of an exported function, when every call to it passes, in its own file and in
- *   every file that imports it (renamed, through a namespace or a re-export). Any other use of
- *   it there (passed as a value, a dynamic import) is reported, since the locale can't be followed;
- * - missing or `undefined` inside the catch block of a try that builds a formatter from
- *   intlLocale(): the last resort after the mapped tag threw.
- * Anything else is reported, unless ALLOWLIST names it with a reason.
+ * Every Intl formatter takes its locale from intlLocale(), never the raw i18next language: some app
+ * language codes (`ary`, `by`, `zhtw`) are folder names Intl does not know, and it then quietly
+ * formats in the machine's locale instead of the one picked in Settings.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, posix, relative, sep } from 'node:path';
@@ -149,7 +132,13 @@ function inFallbackCatch(node: ts.Node, ctx: FileContext, depth: number): boolea
   return false;
 }
 
-/** Why a locale argument does not come from intlLocale(), or null when it does. `site`: the call, for a missing argument. */
+/**
+ * Why a locale argument does not come from intlLocale(), or null when it does. It passes as an
+ * intlLocale(...) call or a const from one, a tag intlLocale keeps as it is ('en'), an array or ?:
+ * of passing values, or a parameter whose every caller passes one (callers in other files too, for
+ * an exported function). Missing or `undefined` passes only in the catch of a try that builds a
+ * formatter from intlLocale(). `site`: the call, for a missing argument.
+ */
 function localeProblem(arg: ts.Expression | undefined, site: ts.Node, ctx: FileContext, depth = 0): string | null {
   if (depth > 6) return 'too many hops back to the locale';
   if (!arg || isUndefined(arg)) return inFallbackCatch(site, ctx, depth) ? null : "no locale: Intl takes the machine's, not the app's";
@@ -325,13 +314,11 @@ describe('Intl locales', () => {
     // The app formats in well over a hundred places; far fewer means the scan stopped seeing them.
     expect(seen.sites).toBeGreaterThan(100);
     expect(findings.filter((f) => !allowed(f))).toEqual([]);
-  });
-
-  it('every allowlist entry still matches, so a fixed call drops off the list', () => {
+    // Every allowlist entry still matches, so a fixed call drops off the list.
     expect(ALLOWLIST.filter((a) => !findings.some((f) => f.file === a.file && f.arg === a.arg))).toEqual([]);
   });
 
-  it('the scan catches raw language tags and follows consts, private helpers and catch fallbacks', () => {
+  it('the scan catches raw language tags, follows consts, helpers and catch fallbacks, and follows exports into other files', () => {
     const code = `
       import i18n from 'i18next';
       const { language } = i18n;
@@ -354,9 +341,7 @@ describe('Intl locales', () => {
     expect(brief(scanFiles([{ file: 'src/fake.ts', text: code }]))).toEqual(
       ['5 i18n.language', '6 <none>', "7 'ary'", '8 [language]', '9 lng', '16 <none>', '17 i18n.language', '17 undefined'].map((s) => `src/fake.ts:${s}`).sort(),
     );
-  });
 
-  it('the scan follows an exported helper into every file that calls it', () => {
     const lib = 'src/features/live/lib/groupRegion.ts';
     const files = [
       { file: lib, text: `export function regionLabel(tag: string, language: string) { return new Intl.DisplayNames([language], { type: 'region' }).of(tag); }` },

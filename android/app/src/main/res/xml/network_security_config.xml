@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The app only ever loads the one server set up on its first screen. That server is usually on the
+  home network over plain http (http://192.168.1.20:7180), so cleartext is allowed. Over https,
+  certificates from the system's authorities work (Tailscale Serve, Let's Encrypt), and so do
+  authorities the user installed on a device that lets them.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

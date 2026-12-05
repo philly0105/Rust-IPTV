@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The 320 x 180 home screen banner: a screen with a play mark and three channel bars. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <path android:fillColor="#FF0B0E14" android:pathData="M0,0h320v180h-320z" />
+    <path android:fillColor="#FF161B24" android:pathData="M40,40h120a12,12 0 0 1 12,12v76a12,12 0 0 1 -12,12h-120a12,12 0 0 1 -12,-12v-76a12,12 0 0 1 12,-12z" />
+    <path android:fillColor="#FF4F8CFF" android:pathData="M86,66l38,24l-38,24z" />
+    <path android:fillColor="#FFF2F4F8" android:pathData="M196,58h96a6,6 0 0 1 0,12h-96a6,6 0 0 1 0,-12z" />
+    <path android:fillColor="#FFA4ADBD" android:pathData="M196,84h72a6,6 0 0 1 0,12h-72a6,6 0 0 1 0,-12z" />
+    <path android:fillColor="#FFA4ADBD" android:pathData="M196,110h84a6,6 0 0 1 0,12h-84a6,6 0 0 1 0,-12z" />
+</vector>

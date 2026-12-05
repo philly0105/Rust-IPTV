@@ -2,7 +2,7 @@
  * Loads a source's guide without a manual step. `sources.add` and
  * `sources.refresh` import channels only; the core fills
  * `source.epg.detectedUrls` (playlist `url-tvg`, Xtream `xmltv.php`) but does
- * not fetch them. The UI then calls `epg.refresh { url }` (SPEC C4) for each
+ * not fetch them. The UI then calls `epg.refresh { url }` for each
  * enabled URL that is new, and follows `epg.progress` per URL.
  */
 

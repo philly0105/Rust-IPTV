@@ -1713,7 +1713,7 @@ const QUERY_BUDGET: Duration = Duration::from_millis(300);
 #[cfg(not(debug_assertions))]
 const QUERY_BUDGET: Duration = Duration::from_millis(100);
 /// The 1001-row search (the UI's "show up to 1000" step) has its own
-/// budget, recorded in docs/architecture/channel-edits.md. "channel"
+/// budget. "channel"
 /// matches 49k titles here (34k left after English-only), and ranking every
 /// match costs nearly the same at limit 30 as at 1001: about 90 ms in
 /// release on a quiet

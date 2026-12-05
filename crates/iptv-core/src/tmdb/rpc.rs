@@ -1,4 +1,4 @@
-//! `tmdb.*` RPC commands (SPEC C4 tmdb).
+//! `tmdb.*` RPC commands.
 //!
 //! Every command except `tmdb.testKey` and `tmdb.clearCache` returns `null`
 //! / `[]` without touching the network while `settings.tmdb.enabled` is

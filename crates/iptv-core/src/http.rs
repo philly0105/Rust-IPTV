@@ -1,4 +1,4 @@
-//! Shared HTTP client, retry helper and SSRF guard (SPEC C1).
+//! Shared HTTP client, retry helper and SSRF guard.
 //!
 //! Every network call in the core goes through a client built here (timeouts,
 //! gzip/brotli, bounded redirects) and, for idempotent requests, through

@@ -1,5 +1,5 @@
 /**
- * Shared model types (SPEC C2). Mirrors `crates/iptv-core/src/model.rs` 1:1.
+ * Shared model types. Mirrors `crates/iptv-core/src/model.rs` 1:1.
  *
  * JSON is camelCase; string enums are kebab-case; `?` fields are omitted by the
  * Rust side when absent. Timestamps are RFC 3339 strings in UTC. IDs are
@@ -557,7 +557,7 @@ export interface PlayerSource {
   durationSeconds?: number;
   /**
    * Xtream catch-up (UI only): the programme's start (RFC 3339) and length, so the built-in player
-   * can ask for the archive again from a later minute to seek (players.md, Seeking in MPEG-TS).
+   * can ask for the archive again from a later minute to seek (see tsSeek.ts).
    */
   catchup?: { start: string; durationMinutes: number };
 }

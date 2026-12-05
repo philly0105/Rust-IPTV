@@ -1,4 +1,4 @@
-//! `backup` module (B2): IPTVnator playlist backup manifest v1 (SPEC C15).
+//! `backup` module: IPTVnator playlist backup manifest v1.
 //!
 //! The format is exactly the old app's `PlaylistBackupManifestV1`
 //! (`libs/shared/interfaces/src/lib/playlist-backup.interface.ts`), so a file
@@ -17,8 +17,6 @@
 //! `lastError` and its user state is parked in `app_state` under
 //! `backup_pending:<sourceId>`; [`apply_pending_restore`] applies it after the
 //! first successful refresh (and [`init`] retries at boot).
-//!
-//! See `docs/architecture/backup.md` for the field-by-field mapping.
 
 mod export;
 mod import;

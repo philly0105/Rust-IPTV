@@ -1,4 +1,4 @@
-//! Mapping catalog items to XMLTV channel ids (SPEC C4 resolution order):
+//! Mapping catalog items to XMLTV channel ids (resolution order):
 //! manual map row (NULL = explicitly none) > `items.epg_channel_id` known to
 //! the EPG > normalized title match against channel display names (exact,
 //! then strsim >= 0.9 among channels with the same numbers, timeshift and

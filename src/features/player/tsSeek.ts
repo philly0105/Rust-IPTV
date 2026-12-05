@@ -1,12 +1,12 @@
 /**
- * Seeking in MPEG-TS played by mpegts.js (players.md, Seeking in MPEG-TS). mpegts.js can't seek in
+ * Seeking in MPEG-TS played by mpegts.js. mpegts.js can't seek in
  * MPEG-TS: a seek past what it holds waited while it loaded everything before the target, and a
  * resume started at 0 and did the same. So the engine restarts its pipeline where a `TsSeeker` says
  * the target is:
  * - Xtream catch-up: the archive link, asked for again from the target minute;
  * - a recording or a download (the app's own file routes), and a remote file through the proxy:
  *   the byte where the target time is, found from the PTS in small Range probes and loaded with
- *   `?from=<byte>` (server.md), which the routes and the proxy serve as if the file began there.
+ *   `?from=<byte>`, which the routes and the proxy serve as if the file began there.
  */
 
 import { proxiedUrl, rpc } from '@/api/transport';
@@ -111,7 +111,7 @@ function fileRoute(url: string): 'files' | 'recordings' | null {
   }
 }
 
-/** `url` loaded from byte `byte` on (`?from=`, server.md). */
+/** `url` loaded from byte `byte` on (`?from=`). */
 export function withByteStart(url: string, byte: number): string {
   const u = new URL(url, window.location.href);
   u.searchParams.set('from', String(byte));

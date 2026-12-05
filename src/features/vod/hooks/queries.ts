@@ -264,7 +264,7 @@ export function useRecentlyAdded(
 function detailCommand(sourceKind: SourceKind, kind: 'movie' | 'series'): string {
   if (sourceKind === 'stalker') return kind === 'movie' ? 'stalker.vodDetail' : 'stalker.seriesDetail';
   if (sourceKind === 'xtream') return kind === 'movie' ? 'xtream.vodDetail' : 'xtream.seriesDetail';
-  // m3u series rows carry the episodes the importer grouped (m3u.md, Series).
+  // m3u series rows carry the episodes the importer grouped.
   return kind === 'movie' ? 'catalog.item' : 'm3u.seriesDetail';
 }
 

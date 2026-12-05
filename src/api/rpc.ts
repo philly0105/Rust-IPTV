@@ -1,5 +1,5 @@
 /**
- * RPC command catalog (SPEC C4). Every Rust module registers exactly these
+ * RPC command catalog. Every Rust module registers exactly these
  * names; `transport.ts` derives `rpc()` argument and result types from here.
  *
  * Conventions:

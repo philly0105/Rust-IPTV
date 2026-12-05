@@ -1,5 +1,5 @@
 /**
- * Shortcut registry (SPEC C16). One window keydown listener dispatches to the
+ * Shortcut registry. One window keydown listener dispatches to the
  * most recently registered enabled handler for a combo. Every `useShortcut`
  * call is listed by `shortcutRegistry.list()`, which powers the `?` overlay.
  *

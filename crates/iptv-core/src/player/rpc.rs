@@ -1,4 +1,4 @@
-//! `player.*` and `mpv.*` RPC commands (SPEC C4).
+//! `player.*` and `mpv.*` RPC commands.
 
 use super::external::{open_external, stop_external, ExternalPlayer};
 use super::{capabilities, detect, embedded, Bounds, DetectedPlayers, PlayerCapabilities};

@@ -6,7 +6,7 @@
  * While parental controls are set (a PIN), nothing is remembered and nothing remembered before is
  * offered: the core filters what Hide mode hides from every list, but these chips are the UI's
  * own, and a parent's query for a locked title would wait there for the next person on the device
- * once the unlock ran out (docs/architecture/parental.md). Turning the pause on clears the list.
+ * once the unlock ran out. Turning the pause on clears the list.
  *
  * Other tabs of the app share the stored list: their writes (a clear above all) reach this one
  * through the `storage` event, and every change here starts from what is stored now, so a tab

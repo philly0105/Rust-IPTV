@@ -1,4 +1,4 @@
-//! `favorites.*`, `recent.*` and `positions.*` RPC commands (SPEC C4).
+//! `favorites.*`, `recent.*` and `positions.*` RPC commands.
 
 use super::PositionInput;
 use crate::error::RpcError;

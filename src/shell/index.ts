@@ -1,5 +1,5 @@
 /**
- * Shell hooks (SPEC C16) and the layout route component (C7).
+ * Shell hooks and the layout route component.
  */
 
 export { useHeaderTitleAnchor, useShell, useShellHeader, useShellStore } from './store';

@@ -1,5 +1,5 @@
 /**
- * Import progress (SPEC C6). One shared subscription to `import.progress`
+ * Import progress. One shared subscription to `import.progress`
  * keeps the latest event per source while any component listens.
  *
  * Cancelling (C8): `cancelImport` asks the core to stop a running import or

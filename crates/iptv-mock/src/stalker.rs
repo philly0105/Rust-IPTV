@@ -1,4 +1,4 @@
-//! Mock Stalker / Ministra portal under `/stalker` (SPEC C13).
+//! Mock Stalker / Ministra portal under `/stalker`.
 //!
 //! Endpoints (all GET or POST form, identical behaviour):
 //! `/stalker/portal.php`, `/stalker/c/portal.php`, `/stalker/server/load.php`,

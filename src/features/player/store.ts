@@ -1,5 +1,5 @@
 /**
- * Player store (SPEC C8). One playback session per window.
+ * Player store. One playback session per window.
  *
  * The store owns *what* plays and its observable state. Media elements (hls.js,
  * shaka, <video>, embedded mpv) register a `PlaybackController` so store actions
@@ -1409,7 +1409,7 @@ async function otherLookup(args: PlayItemArgs): Promise<PlayerSource> {
   if (args.sourceKind === 'stalker') {
     resolved = await rpc('stalker.streamUrl', episodeId ? { ref, episodeId } : { ref });
   } else if (episodeId) {
-    // An m3u episode: its URL is stored in the series row (m3u.md, Series).
+    // An m3u episode: its URL is stored in the series row.
     resolved = await rpc('m3u.streamUrl', { ref, episodeId });
   } else {
     const known = args.channel && itemKey(args.channel.ref) === itemKey(ref) && args.channel.url ? args.channel : undefined;

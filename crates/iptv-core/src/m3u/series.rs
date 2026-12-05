@@ -4,7 +4,7 @@
 //! ([`SeriesGrouper`]) and writes one series row per show and group when the
 //! playlist ends, with the episodes in the row's `extra.episodes`
 //! ([`StoredEpisode`]). `m3u.seriesDetail` and `m3u.streamUrl` read them
-//! back. See docs/architecture/m3u.md ("Series").
+//! back.
 
 use super::importer::{hash16, url_path_lower};
 use super::parser::{url_extension, M3uEntry};

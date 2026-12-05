@@ -1,4 +1,4 @@
-/** Library routes (SPEC C7). Children of the shell layout route `/`. Pages load lazily. */
+/** Library routes. Children of the shell layout route `/`. Pages load lazily. */
 
 import type { RouteObject } from 'react-router';
 

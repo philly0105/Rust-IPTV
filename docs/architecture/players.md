@@ -19,20 +19,12 @@
 ## Built-in engines
 
 - Both CSPs (`tauri.conf.json` and the server's `SITE_CSP`) must allow `worker-src 'self' blob:`: hls.js loads its transmux worker from a same-origin script URL, and mpegts.js builds its worker from a blob URL.
-- `patches/mpegts.js@1.8.2.patch` must change `dist/mpegts.js` as well as the package source, because the app loads that bundle, not the source.
 - To change the mpegts.js patch: run `node tools/prepare-mpegts.mjs` to get a patched checkout in the gitignored `vendor/mpegts.js`, edit it, rebuild its bundle, regenerate the source and bundle hunks in the patch, update the patch hash in `pnpm-lock.yaml`, and reinstall so `node_modules/mpegts.js/dist/mpegts.js` matches.
 - When upgrading mpegts.js, rebase the fork changes and regenerate the patch against the new package version.
 - Keep mpegts.js lazy loading on for non-live MPEG-TS: without it mpegts.js loads until the SourceBuffer is full (about 150 MB in Chromium) and suspends on BUFFER_FULL with nothing to resume it, so playback stalls.
-- The development timeshift trace (`scratch/timeshift-debug.log`, written through a local Vite endpoint) must never record stream URLs, which can carry Xtream credentials.
 - Player components read what they lay out from the store as primitives, not the whole item, so a zap re-renders only the parts whose values changed.
 - Keep the zap's early stream lookup (`startEarlyLookup`) even though the loopback mock shows no first-frame gain: it pays off when the provider's lookup is slower than the press's render, as a Stalker portal's `create_link` often is.
 
-## Sleep timer and zap banner
-
-- The `Z` shortcut's readout lives in `sleepReadout.ts`, not `components/SleepTimer.tsx`, so the shortcut works without loading the timer's UI.
-- `ZapBanner` and the sleep timer components stay out of the main chunk: they load through `lazyPart` (`components/lazyParts.tsx`) or from a module that is itself a lazy part.
-
 ## Parental gate
 
-- `ensurePlaybackAllowed` in `parentalHook.ts` is the player's one parental gate point.
 - In Hide mode a zap onto a hidden channel never names it: no number or name on the tuner OSD or the banner.

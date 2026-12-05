@@ -1,4 +1,4 @@
-//! Raw TMDB payloads -> SPEC C4 result types, plus the original-language
+//! Raw TMDB payloads -> RPC result types, plus the original-language
 //! fallback. Ported from the old app's `tmdb-merge.ts`, `tmdb-credits.ts`,
 //! `tmdb-person.ts`, and `tmdb-language-fallback.ts`.
 

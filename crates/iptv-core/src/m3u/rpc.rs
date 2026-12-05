@@ -1,4 +1,4 @@
-//! `m3u.*` RPC commands (SPEC C4).
+//! `m3u.*` RPC commands.
 
 use super::parser::M3uReader;
 use crate::error::RpcError;

@@ -1,4 +1,4 @@
-//! `sources.*` RPC commands (SPEC C4).
+//! `sources.*` RPC commands.
 
 use super::{AddSourceArgs, RefreshAllResult, SourceCounts, SourcePatch};
 use crate::error::RpcError;

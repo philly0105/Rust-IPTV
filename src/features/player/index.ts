@@ -1,4 +1,4 @@
-/** Public surface of the player feature (SPEC C8). */
+/** Public surface of the player feature. */
 export {
   usePlayerStore,
   playItem,

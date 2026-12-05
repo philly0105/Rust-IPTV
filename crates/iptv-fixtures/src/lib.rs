@@ -1,4 +1,4 @@
-//! Fixture generators and the in-process mock spawner (SPEC C14).
+//! Fixture generators and the in-process mock spawner.
 //!
 //! - [`spawn_mock`] starts the `iptv-mock` router on a free loopback port.
 //! - [`m3u_text`] / [`write_m3u`] and [`write_xmltv`] produce large inputs for

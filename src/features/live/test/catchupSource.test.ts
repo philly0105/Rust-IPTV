@@ -2,9 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Channel, EpgProgram } from '@/api/types';
 
-// What `catchupSource` hands the built-in player for seeking an archive (players.md, Seeking in
-// MPEG-TS): the programme's length only where the archive ends with it, and the window to ask
-// for again from a later minute only where the portal can do that (Xtream).
+// What `catchupSource` hands the built-in player for seeking an archive (see tsSeek.ts): the
+// programme's length only where the archive ends with it, and the window to ask for again from a
+// later minute only where the portal can do that (Xtream).
 
 const calls = vi.hoisted(() => [] as { cmd: string; args: unknown }[]);
 vi.mock('@/api/transport', () => ({

@@ -1,5 +1,5 @@
 /**
- * UI primitives (SPEC C11). Hand-rolled, Radix-free, styled with C10 tokens.
+ * UI primitives. Hand-rolled, Radix-free, styled with the design tokens.
  * Import from `@/ui` only; file layout inside this folder may change.
  */
 

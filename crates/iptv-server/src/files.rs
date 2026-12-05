@@ -147,7 +147,7 @@ pub fn is_inline_type(ct: &str) -> bool {
 /// The byte a body starts at, from a `?from=<byte>` query (`/api/files`,
 /// `/api/recordings`, `/api/proxy`). mpegts.js can't seek in MPEG-TS and
 /// always asks for a URL from its byte 0, so the player seeks by loading the
-/// same URL with `from` (players.md); the Range requests it sends later (a
+/// same URL with `from`; the Range requests it sends later (a
 /// resume after its lazy-load pause) count from that byte too. `None` when
 /// absent, 0 or not a number.
 pub fn byte_start(query: Option<&str>) -> Option<u64> {

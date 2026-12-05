@@ -1,7 +1,6 @@
 //! File naming and destination reservation.
 //!
-//! Policy (old app `docs/architecture/download-manager.md`, "Destination
-//! collision policy"):
+//! Destination collision policy:
 //! - existing files are never overwritten, inspected, or deleted;
 //! - a new transfer atomically reserves a free numbered `<name>.part`
 //!   (`create_new`) while the final path stays absent;

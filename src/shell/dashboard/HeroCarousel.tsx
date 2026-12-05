@@ -1,6 +1,6 @@
 /**
  * The dashboard hero: a rotating carousel of continue-watching entries and new
- * arrivals over their backdrops (docs/architecture/appearance.md).
+ * arrivals over their backdrops.
  *
  * Pattern: the WAI-ARIA "auto-rotating carousel with tabs for slide control".
  * A small on-screen-display pill holds the rotation toggle, previous/next and

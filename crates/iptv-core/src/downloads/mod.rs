@@ -1,4 +1,4 @@
-//! Download manager and My Videos (SPEC C4 `downloads.*` / `myvideos.*`, C3
+//! Download manager and My Videos (`downloads.*` / `myvideos.*` commands,
 //! `downloads` table). Design notes: `docs/architecture/downloads.md`.
 //!
 //! - [`manager`]: FIFO queue runtime in `state.extensions["downloads"]`,

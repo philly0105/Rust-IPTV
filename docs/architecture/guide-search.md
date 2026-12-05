@@ -4,7 +4,6 @@
 
 - Do not use the grid's fuzzy name match (`ChannelDirectory::find_name`) in search. Search maps channels by exact normalized name so it never shows programmes from a guessed channel.
 - Every code path that deletes or swaps `epg_programs` rows calls `search::invalidate_index`, in the same transaction where it has one. Without it a search reads a stale index, and a rowid reused by a later insert can point a hit at the wrong programme.
-- Query the title index (`epg_programs_fts`, `epg_programs_fts_b`) only with `MATCH` and its rowids, never for column values, `bm25`/rank, `highlight` or `snippet`: its rowids are search-row ids, not programme rowids, and it keeps no column sizes.
 
 ## Known gap: channel shifts and the window
 

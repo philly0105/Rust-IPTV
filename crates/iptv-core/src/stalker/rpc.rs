@@ -1,4 +1,4 @@
-//! `stalker.*` RPC commands (SPEC C4 stalker).
+//! `stalker.*` RPC commands.
 
 use super::playback::{self, ConnectionTestResult, StalkerAccountInfo};
 use super::session::StalkerClient;

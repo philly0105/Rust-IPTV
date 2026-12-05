@@ -1,4 +1,4 @@
-//! Error types (SPEC C1).
+//! Error types.
 //!
 //! `CoreError` is the internal error used across modules (`CoreResult<T>`).
 //! `RpcError` is what crosses the IPC / HTTP boundary as JSON

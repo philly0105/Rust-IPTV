@@ -340,7 +340,7 @@ Settings > Backup and storage exports and imports the IPTVnator playlist backup 
 
 A backup made here also keeps My List, your custom channel lists, channel renames and hidden channels, series recording rules, the watch history behind the Stats page, the subtitle style and the Hide watched setting of the movie and series grids, parental locks and the parental options, never the PIN. While parental controls are locked, a "Replace" import is refused until you unlock them with the PIN.
 
-By default, exports omit the separate Xtream and Stalker password fields, Xtream request headers and Stalker signature keys (turn on "Include Xtream and Stalker passwords and keys" to keep them). Playlist and guide URLs, playlist contents, and Stalker MAC addresses remain and may contain credentials. Treat every backup as private. Xtream and Stalker entries are re-synced on import. If a portal cannot be reached, the source is still added, and its favorites and history are applied once the portal has synced (at the latest on the next app start after a successful refresh). See [backup.md](architecture/backup.md).
+By default, exports omit the separate Xtream and Stalker password fields, Xtream request headers and Stalker signature keys (turn on "Include Xtream and Stalker passwords and keys" to keep them). Playlist and guide URLs, playlist contents, and Stalker MAC addresses remain and may contain credentials. Treat every backup as private. Xtream and Stalker entries are re-synced on import. If a portal cannot be reached, the source is still added, and its favorites and history are applied once the portal has synced (at the latest on the next app start after a successful refresh).
 
 ## Using it in a browser (server mode)
 

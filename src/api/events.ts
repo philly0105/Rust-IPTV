@@ -1,5 +1,5 @@
 /**
- * App events (SPEC C1). One shared upstream subscription per page:
+ * App events. One shared upstream subscription per page:
  * desktop listens to Tauri `app-event`; web opens a WebSocket to `/api/events`
  * and reconnects with jittered exponential backoff while anyone is subscribed.
  */

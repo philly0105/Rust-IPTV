@@ -1,4 +1,4 @@
-//! `epg.*` RPC commands (SPEC C4).
+//! `epg.*` RPC commands.
 
 use crate::error::RpcError;
 use crate::model::ItemRef;

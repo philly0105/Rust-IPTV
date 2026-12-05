@@ -1,5 +1,5 @@
 /**
- * Command registry (SPEC C16) feeding the command palette. Features register
+ * Command registry feeding the command palette. Features register
  * commands for as long as they are relevant:
  *
  *   useEffect(() => registerCommands([{ id: 'live.refresh', title, group: 'Live', run }]), [deps]);

@@ -1,4 +1,4 @@
-//! `settings.*` and `window.*` RPC commands (SPEC C4).
+//! `settings.*` and `window.*` RPC commands.
 
 use crate::error::RpcError;
 use crate::model::{Settings, WindowState};

@@ -1,4 +1,4 @@
-//! SQLite storage (SPEC C3): r2d2 pool, embedded migrations, corrupt-db recovery.
+//! SQLite storage: r2d2 pool, embedded migrations, corrupt-db recovery.
 //!
 //! Written by W0; owned and extended by B1. Every pooled connection runs with
 //! `journal_mode=WAL`, `synchronous=NORMAL`, `foreign_keys=ON`,

@@ -1,5 +1,5 @@
 /**
- * Per-source rail links (SPEC C7). m3u: live, radio when it has any, movies
+ * Per-source rail links. m3u: live, radio when it has any, movies
  * when movieCount > 0, series when seriesCount > 0, favorites, recent. xtream/stalker: everything until the
  * first import finished; then radio, movies and series only when they hold
  * something (stalker keeps movies and series: their totals come from the portal,
@@ -71,7 +71,7 @@ export function railLinkIds(source: RailLinkSource, opts: RailLinkOptions = {}):
   const ids: RailLinkId[] = ['live'];
   if (opts.hasRadio) ids.push('radio');
   if (source.movieCount > 0) ids.push('movies');
-  // Series grouped from playlist episodes (m3u.md, Series).
+  // Series grouped from playlist episodes.
   if ((source.seriesCount ?? 0) > 0) ids.push('series');
   ids.push('favorites', 'recent');
   return ids;

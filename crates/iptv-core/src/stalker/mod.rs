@@ -1,4 +1,4 @@
-//! `stalker` module (SPEC C4 stalker): Stalker/Ministra portal support.
+//! `stalker` module: Stalker/Ministra portal support.
 //!
 //! - [`protocol`]: pure helpers (endpoint candidates, encoding, response
 //!   classification, playback command resolution, lenient field readers).
@@ -12,7 +12,7 @@
 //!
 //! Listed VOD/series rows are remembered in a small LRU in memory and in the
 //! `stalker_items` table, so details and playback survive resyncs and
-//! restarts. See `docs/architecture/stalker.md`.
+//! restarts. The module's logging rule is in `docs/architecture/stalker.md`.
 
 pub mod mapping;
 pub mod playback;

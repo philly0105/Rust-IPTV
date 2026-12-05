@@ -5,8 +5,6 @@
 //! (`iptv-tauri`) and the web server (`iptv-server`) are thin hosts that build
 //! an [`state::AppState`], call [`rpc::init_all`], and forward
 //! `rpc(cmd, args)` calls to [`rpc::RpcRouter::dispatch`].
-//!
-//! Contracts live in `docs/SPEC.md` section 4.
 
 pub mod db;
 pub mod error;

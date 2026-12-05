@@ -1,4 +1,4 @@
-//! Tsrust IPTV server mode (SPEC C12).
+//! Tsrust IPTV server mode.
 //!
 //! Hosts the same core as the desktop shell behind HTTP so the UI runs as a
 //! self-hosted PWA:

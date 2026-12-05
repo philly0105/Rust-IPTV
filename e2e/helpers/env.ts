@@ -7,7 +7,7 @@ export const MOCK_PORT = Number(process.env['E2E_MOCK_PORT'] ?? 7290);
 export const SERVER = `http://127.0.0.1:${SERVER_PORT}`;
 export const MOCK = `http://127.0.0.1:${MOCK_PORT}`;
 
-/** Mock portal coordinates (SPEC C13; crates/iptv-mock/src/lib.rs). */
+/** Mock portal coordinates (crates/iptv-mock/src/lib.rs). */
 export const XTREAM = {
   serverUrl: `${MOCK}/xtream`,
   username: 'demo',

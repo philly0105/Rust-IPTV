@@ -1,4 +1,4 @@
-//! Mock Xtream Codes panel under `/xtream` (SPEC C13).
+//! Mock Xtream Codes panel under `/xtream`.
 //!
 //! Credentials: `demo` / `secret`. Server URL for clients: `{base}/xtream`.
 //!

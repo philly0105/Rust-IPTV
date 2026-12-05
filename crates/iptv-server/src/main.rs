@@ -1,4 +1,4 @@
-//! `iptv-server --port 7180 --data-dir <dir> --static <dist>` (SPEC C12).
+//! `iptv-server --port 7180 --data-dir <dir> --static <dist>`.
 //!
 //! `iptv-server --health` checks a running server on the same port
 //! (`GET /api/health`) and exits 0 when it is healthy; the Docker

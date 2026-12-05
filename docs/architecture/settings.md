@@ -2,9 +2,8 @@
 
 ## Writing settings
 
-- Only the settings module writes the `settings` row. Other modules call `settings::update` or `settings::save`; a direct write would skip validation, the `state.settings` refresh and `settings.changed`.
-- Every settings writer takes the settings write lock, so two concurrent patches cannot lose each other's fields.
-- Never log the settings document: it holds `tmdb.apiKey`.
+- `settings::save` and `settings::reset` take the settings write lock as `settings::update` does, so concurrent writes cannot lose each other's fields.
+- Code outside `settings/` and `state.rs` must not log the settings document either: it holds `tmdb.apiKey`.
 
 ## Changing a default
 

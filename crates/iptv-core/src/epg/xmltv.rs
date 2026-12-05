@@ -1,4 +1,4 @@
-//! Streaming XMLTV parser (SPEC C4 epg).
+//! Streaming XMLTV parser.
 //!
 //! Reads `<channel>` and `<programme>` elements from any [`BufRead`] with
 //! quick-xml, one event at a time, reusing a single buffer, so memory stays

@@ -1071,7 +1071,7 @@ function throttleCleanupCheck(player: unknown): void {
 }
 
 /**
- * The proxy keeps the provider's connection for mpegts.js's next lazy-load resume (server.md):
+ * The proxy keeps the provider's connection for mpegts.js's next lazy-load resume:
  * a torn-down player tells it to let go, so a stop or an Open in MPV frees a one-connection account.
  * `keepalive`: a teardown or a pagehide during a navigation still gets the request out.
  */

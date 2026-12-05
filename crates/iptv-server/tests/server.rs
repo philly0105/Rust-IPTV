@@ -1,4 +1,4 @@
-//! End-to-end tests of the server router over real sockets (SPEC check 17).
+//! End-to-end tests of the server router over real sockets.
 
 use axum::extract::Request;
 use axum::http::{header, HeaderMap, StatusCode};
@@ -535,7 +535,7 @@ async fn proxy_passes_range_through() {
 }
 
 /// `from` starts the body at that byte: the client's Range counts from it
-/// (the player's MPEG-TS restart, players.md), and an upstream that ignores
+/// (the player's MPEG-TS restart), and an upstream that ignores
 /// Range is refused rather than played from its start.
 #[tokio::test]
 async fn proxy_starts_a_body_at_from() {

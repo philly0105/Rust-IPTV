@@ -1,4 +1,4 @@
-//! Shared model types (SPEC C2). Every type here mirrors `src/api/types.ts` 1:1.
+//! Shared model types. Every type here mirrors `src/api/types.ts` 1:1.
 //!
 //! Rules: JSON is camelCase, string enums are kebab-case, `?` fields in TS are
 //! `Option<T>` here and are omitted from JSON when `None`. Timestamps are RFC 3339
@@ -1789,7 +1789,7 @@ pub struct ImportSummary {
 }
 
 // ---------------------------------------------------------------------------
-// Remote control (SPEC C4 remote section; TS `RemoteStatus`)
+// Remote control (TS `RemoteStatus`)
 // ---------------------------------------------------------------------------
 
 /// Player status published to the remote control UI.
@@ -1815,7 +1815,7 @@ pub struct RemoteStatus {
 }
 
 // ---------------------------------------------------------------------------
-// TMDB (SPEC C4 tmdb section). Shared so tmdb, catalog and detail code agree.
+// TMDB. Shared so tmdb, catalog and detail code agree.
 // ---------------------------------------------------------------------------
 
 /// TMDB media type.

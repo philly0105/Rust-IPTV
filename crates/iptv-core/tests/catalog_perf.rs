@@ -163,7 +163,7 @@ async fn queries_on_50k_channels_stay_fast() {
             "all live channels (zap list)",
             "catalog.allLiveChannels",
             json!({"sourceId": sid}),
-            // Capped by design (remote-control publication, see SPEC).
+            // Capped by design (remote-control publication).
             |v| {
                 assert_eq!(
                     v.as_array().unwrap().len(),

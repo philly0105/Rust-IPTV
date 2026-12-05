@@ -1,5 +1,5 @@
 /**
- * The language table (SPEC C9), kept apart from `index.ts` so modules that only
+ * The language table, kept apart from `index.ts` so modules that only
  * need it (the `Intl` locale helper) don't initialize i18next on import.
  */
 

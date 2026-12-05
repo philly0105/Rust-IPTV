@@ -1,4 +1,4 @@
-//! `catalog` module (SPEC C5): the items/categories store every source kind
+//! `catalog` module: the items/categories store every source kind
 //! writes into, the paged readers the UI pages through, and `catalog.*` rpc.
 //!
 //! Writers: [`replace_catalog`] (one content type) and [`CatalogWriter`] (any

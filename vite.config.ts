@@ -81,7 +81,7 @@ function vendorChunk(id: string): string | undefined {
  * Lazy chunks are named after their first module, so a feature barrel loaded with
  * `import('@/features/player')` would also come out as `index-*.js`, next to the entry.
  * Prefix those with their folder instead (`player-index-*.js`), so `dist/assets/index-*.js` is
- * only the entry chunk that `pnpm size:check` budgets (C4, docs/architecture/performance.md).
+ * only the entry chunk that `pnpm size:check` budgets.
  */
 function chunkFileName(chunk: { name: string; facadeModuleId: string | null; moduleIds: readonly string[] }): string {
   if (chunk.name !== 'index') return 'assets/[name]-[hash].js';

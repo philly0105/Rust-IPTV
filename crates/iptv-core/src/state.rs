@@ -1,4 +1,4 @@
-//! Process-wide application state (SPEC C1).
+//! Process-wide application state.
 //!
 //! One `Arc<AppState>` is created at boot by the Tauri shell or the server
 //! binary and passed to every RPC handler.

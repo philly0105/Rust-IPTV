@@ -1,5 +1,5 @@
 /**
- * RPC transport (SPEC C1). Desktop: Tauri `invoke('rpc')`. Web: `POST /api/rpc/{cmd}`.
+ * RPC transport. Desktop: Tauri `invoke('rpc')`. Web: `POST /api/rpc/{cmd}`.
  * This layer never retries; TanStack Query decides (see query.ts).
  */
 

@@ -1,6 +1,6 @@
 [package]
 name = "iptv-server"
-description = "Tsrust IPTV web server: serves the SPA plus /api for PWA mode (SPEC C12)."
+description = "Tsrust IPTV web server: serves the SPA plus /api for PWA mode."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

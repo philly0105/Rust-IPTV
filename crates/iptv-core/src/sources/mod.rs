@@ -1,7 +1,7 @@
 //! `sources` module (B1): the sources table, importer registry, `sources.*`
 //! rpc, and the startup refresh of auto-refresh sources.
 //!
-//! Importer contract (SPEC C4, amendment A1): each source kind registers an
+//! Importer contract: each source kind registers an
 //! [`Importer`] from its module `init` (m3u from `crate::m3u::init`, xtream
 //! from B3, stalker from B4). [`run_import`] wraps every import: it serializes
 //! imports per source, records `lastRefreshAt` / `lastError`, refreshes the

@@ -179,7 +179,7 @@ describe('Backup and storage', () => {
     expect(zone.className).toContain('border-edge');
     expect(zone.className).toContain('hover:border-border');
     expect(zone.className).toMatch(/(^|\s)rounded-md(\s|$)/);
-    // The control border is for controls (design-system.md).
+    // The control border is for controls.
     expect(zone.className.split(/\s+/)).not.toContain('border-border');
   });
 });

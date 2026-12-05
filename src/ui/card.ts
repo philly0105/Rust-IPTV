@@ -1,6 +1,6 @@
 /**
  * Interaction states shared by every artwork card: VOD posters, dashboard
- * posters, channel and source tiles (docs/architecture/appearance.md). One
+ * posters, channel and source tiles. One
  * language everywhere, drawn on the artwork rather than around the caption:
  *
  *   rest      hairline ring, resting shadow

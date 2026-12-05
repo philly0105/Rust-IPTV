@@ -1,5 +1,5 @@
 /**
- * The `Intl` locale for the app's language (SPEC C9). Every `Intl` constructor
+ * The `Intl` locale for the app's language. Every `Intl` constructor
  * takes its locale from `intlLocale`, so dates, numbers, lists and language
  * names follow the language picked in Settings on every machine.
  *

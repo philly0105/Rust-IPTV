@@ -62,7 +62,7 @@ pub const MAX_TEXT_CHARS: usize = 500;
 pub const MAX_URL_CHARS: usize = 4_096;
 
 /// One My List row in a backup file (the Tsrust extension block of the
-/// backup format, see `docs/architecture/backup.md`).
+/// backup format).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WatchlistBackupEntry {

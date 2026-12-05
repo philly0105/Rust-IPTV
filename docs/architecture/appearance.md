@@ -1,13 +1,5 @@
 # Appearance
 
-## First paint
-
-- `public/theme-boot.js` runs before the app's module script and keeps its own copies of values from `src/shell/theme.tsx` and `src/api/types.ts`: the storage keys (`tsrust.theme`, `tsrust.appearance`), the accent names (`ACCENTS`), the scale range (`UI_SCALE_MIN`, `UI_SCALE_MAX`) and `BIG_SCREEN`. A change to any of them has to be made in `theme-boot.js` too.
-
-## Desktop title bar
-
-- `crates/iptv-tauri/capabilities/default.json` must keep `core:window:allow-set-theme`. `syncWindowTheme` needs it for the native title bar to follow the theme, and a refusal fails silently, leaving the bar in the OS colours.
-
 ## Light theme
 
 - Filled accent controls on a panel (the on switch, a checked checkbox, the slider thumb) take an `accent-mark` outline so they keep 3:1 contrast on white.

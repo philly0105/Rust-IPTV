@@ -2,7 +2,6 @@
 
 ## Storage and refresh
 
-- Every query that serves guide data through a join on `epg_sources` must filter `enabled = 1 AND origin <> STAGING_ORIGIN`, so disabled feeds and a running refresh's staged rows never reach a reader. The search index build is exempt: it indexes every feed, and searches filter feeds when they run (`search_feeds`).
 - Programmes are keyed by feed URL text, so each refresh deletes and rewrites the feed's rows in one IMMEDIATE transaction, then rebuilds the search index for every feed. The planned fix is an integer feed id: swap a refresh in by repointing the URL, and keep the search index per feed.
 
 ## Guide shift
@@ -15,7 +14,6 @@
 
 ## /epg grid
 
-- No CSS rule or class selector may depend on the scroller's `data-guide-scrolling` gesture marker. An ancestor-dependent hover selector on it made every tile restyle at the start and end of each gesture.
 - Don't show per-feed match counts. Matching includes the fuzzy name match, so counting would mean resolving every channel of every source.
 - Per-frame title transforms and making more titles natively sticky both raised frame cost; don't retry them.
 

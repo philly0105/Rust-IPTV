@@ -1,6 +1,6 @@
 /**
  * Form model for the Add / Edit source dialogs and the pure conversion into
- * the exact `sources.add` / `sources.update` payloads (SPEC C4).
+ * the exact `sources.add` / `sources.update` payloads.
  */
 
 import type { SourcePatch, SourcesAddArgs, M3uAddInput } from '@/api/rpc';

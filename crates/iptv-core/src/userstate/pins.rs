@@ -1,6 +1,6 @@
-//! `sourcePins.*` (SPEC C4): the preferred copy of a VOD title that several
+//! `sourcePins.*`: the preferred copy of a VOD title that several
 //! sources carry ("Other sources" on a detail page), stored in
-//! `vod_source_pins` (C3). A pin is keyed by the title's match key (the
+//! `vod_source_pins`. A pin is keyed by the title's match key (the
 //! normalized title base plus the year, built by `src/features/vod/lib/pins.ts`),
 //! so there is one pin per title across every source. Backups export and
 //! import the table (`backup::export`, `backup::import`).

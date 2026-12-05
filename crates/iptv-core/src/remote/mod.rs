@@ -1,4 +1,4 @@
-//! Remote control (SPEC C4 remote section, check 10 / SC8).
+//! Remote control.
 //!
 //! A small axum server bound to `127.0.0.1:{settings.remoteControl.port}` serves
 //! the embedded remote web UI (`remote-ui/index.html`) and a JSON API under

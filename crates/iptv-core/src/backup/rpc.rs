@@ -1,4 +1,4 @@
-//! `backup.export` and `backup.import` RPC commands (SPEC C4/C15).
+//! `backup.export` and `backup.import` RPC commands.
 
 use super::{ExportResult, ImportMode, ImportReport};
 use crate::error::RpcError;

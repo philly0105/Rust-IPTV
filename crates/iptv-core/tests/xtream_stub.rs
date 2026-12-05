@@ -1,8 +1,8 @@
 //! Shared harness for the `xtream_*` integration tests.
 //!
-//! [`server`] prefers `iptv_fixtures::spawn_mock()` (B11, SPEC C13) and falls
+//! [`server`] prefers `iptv_fixtures::spawn_mock()` and falls
 //! back to the embedded axum stub below when that mock does not serve Xtream
-//! yet. The stub mirrors C13's shapes (user `demo` / pass `secret`, 3 live
+//! yet. The stub mirrors the mock's shapes (user `demo` / pass `secret`, 3 live
 //! categories / 40 channels 101..140 with archive on 101..105, 2 vod
 //! categories / 30 movies 201..230, 2 series categories / 10 series 301..310
 //! with 2 seasons x 3 episodes from 3001) and adds quirks real panels have:

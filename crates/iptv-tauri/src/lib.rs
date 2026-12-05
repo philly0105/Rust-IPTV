@@ -1,4 +1,4 @@
-//! Tsrust IPTV desktop shell (SPEC C1, Tauri side).
+//! Tsrust IPTV desktop shell (Tauri side of the RPC transport).
 //!
 //! The shell is thin: it builds `AppState` under the platform app-data dir,
 //! exposes one `rpc` command that forwards to `iptv_core::rpc::RpcRouter`, and

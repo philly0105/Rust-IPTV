@@ -1,4 +1,4 @@
-//! Mock IPTV servers for tests and e2e (SPEC C13).
+//! Mock IPTV servers for tests and e2e.
 //!
 //! One axum router serves every provider the app talks to:
 //! - `/xtream/...`  Xtream Codes (`player_api.php`, `xmltv.php`, HLS, VOD,

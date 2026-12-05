@@ -2,17 +2,10 @@
 
 ## Writing items
 
-- In production code only `CatalogWriter`, `language::backfill_pending` and `quality::backfill` write `items` directly; `sources::store::delete` removes a source's rows by cascade.
-- A new `items` writer must keep `items.non_english` right: go through `CatalogWriter`, set it from the `language.rs` rule, or insert an `english_pending` row for the (source, content type) pair so readers fall back to the per-row rule and the next boot backfills it.
-- Code that changes an item's title or a category's name must recompute `items.non_english`; the stored verdict does not follow the change.
+- Code in an `ITEMS_WRITERS` file (listed in `crates/iptv-core/tests/source_rules.rs`) that writes `items` or renames a category must keep `items.non_english` right: set it from the `language.rs` rule, or insert an `english_pending` row for the (source, content type) so readers use the per-row rule until the next boot backfills it.
+- Code in an `ITEMS_WRITERS` file that inserts live rows must store `items.quality`; a row left at -1 reads as untagged until the next boot's backfill.
 - A writer that calls `CatalogWriter::declare_categories` must pass `finish` the same categories, or the verdicts stored on insert disagree with the stored category names.
-- Code that writes live rows outside `CatalogWriter` must store `items.quality` itself; a row left at -1 reads as untagged until the next boot's backfill.
-- Code that writes `items` while its source is in `fts_suspend` must move `guide_catalog_stamp` in the same transaction so the guide search rereads that catalog: call `epg::search::touch_catalog_stamp` for each changed type, or delete the source's stamp rows as `sources::store::delete` does. The `items_ai` and `items_ad` triggers that normally move it skip suspended sources.
-
-## Rules mirrored in the UI
-
-- `title_base` in `catalog/title.rs` and `baseTitle` in `src/lib/title.ts` must match rule for rule; change both together.
-- The English-only tag and category tables in `catalog/language.rs` and `src/features/vod/lib/language.ts` must stay the same; change both together.
+- When `fts_suspend` is lifted, move `guide_catalog_stamp` for every content type written during the suspension, in the same transaction.
 
 ## SQLite settings and bulk rewrites
 

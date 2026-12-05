@@ -5,7 +5,6 @@
 - [SPEC.md](SPEC.md): cross-cutting rules (wire contract, database access, backups, parental gate)
 - [account.md](architecture/account.md): Xtream and Stalker subscription status
 - [appearance.md](architecture/appearance.md): accent, OLED black, density, UI scale, glass
-- [backup.md](architecture/backup.md): IPTVnator playlist backup import and export
 - [catalog.md](architecture/catalog.md): items, categories, paged queries, search
 - [channel-edits.md](architecture/channel-edits.md): hiding and renaming channels
 - [design-system.md](architecture/design-system.md): the kit in `src/ui` and the tokens in `src/styles`

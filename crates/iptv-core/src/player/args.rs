@@ -108,7 +108,7 @@ fn non_blank(v: &Option<String>) -> Option<&str> {
 
 /// The value of mpv's `http-header-fields` for these headers, or `None`.
 /// User-Agent and Referer have dedicated mpv options, so only Origin goes
-/// here, written `Origin:<value>` as in SPEC C4.
+/// here, as one `Origin:<value>` field.
 pub fn mpv_header_fields(headers: Option<&RequestHeaders>) -> Option<String> {
     let origin = non_blank(&headers?.origin)?;
     Some(format!("Origin:{}", escape_mpv_list_value(origin)))
@@ -172,7 +172,7 @@ fn is_local_absolute_path(s: &str) -> bool {
     !network && (drive || (cfg!(unix) && s.starts_with('/')))
 }
 
-/// Arguments for an external mpv (SPEC C4):
+/// Arguments for an external mpv:
 /// `--title=<title> --user-agent=<ua> --referrer=<ref>
 /// --http-header-fields=Origin:<o> --force-media-title=<title>`, then
 /// `--demuxer-lavf-analyzeduration` for a live source ([`LIVE_PROBE_OPTIONS`]),
@@ -217,7 +217,7 @@ pub fn mpv_external_args(source: &PlayerSource, user_args: &str) -> Vec<String> 
     args
 }
 
-/// Arguments for an external VLC (SPEC C4):
+/// Arguments for an external VLC:
 /// `--meta-title=<t> --http-user-agent=<ua> --http-referrer=<ref>`, then
 /// `--one-instance --playlist-enqueue` when `reuse_instance`, then the
 /// user's `vlcArgs`, then `--` and the URL. VLC has no Origin option.
@@ -265,7 +265,7 @@ pub fn mpv_pipe_name(pid: u32) -> String {
 }
 
 /// Arguments for the embedded mpv process. The user's `mpvArgs` go first so
-/// the embedding flags (SPEC C4) always win (mpv lets later options
+/// the embedding flags always win (mpv lets later options
 /// override earlier ones). The one exception is `--hwdec`: a decoder the user
 /// picked (`--hwdec=d3d11va`, `--hwdec=nvdec`, `--hwdec=no`) is kept, and
 /// `auto-safe` is only the default. `volume` and `muted` are the UI's saved

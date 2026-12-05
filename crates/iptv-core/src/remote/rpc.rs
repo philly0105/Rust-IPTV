@@ -1,4 +1,4 @@
-//! `remote.*` RPC commands (SPEC C4 remote section).
+//! `remote.*` RPC commands.
 
 use super::pairing::DeviceInfo;
 use super::{PairingInfo, RemoteChannel, ServerStatus};

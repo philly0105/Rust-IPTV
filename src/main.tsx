@@ -120,9 +120,8 @@ function RevealWindow() {
 // Render only once the remembered language is loaded and active, so a
 // non-English user never sees an English first frame. initI18n never rejects:
 // a failed locale load falls back to English. In parallel, desktop waits for
-// the image cache base (at most 1.5 s, docs/architecture/performance.md), so
-// the first artwork on screen already loads through the cache; on the web it
-// is settled at once.
+// the image cache base (at most 1.5 s), so the first artwork on screen already
+// loads through the cache; on the web it is settled at once.
 void Promise.all([initI18n(), imageBaseReady()]).then(() => {
   createRoot(root).render(
     <StrictMode>

@@ -1,5 +1,5 @@
 /**
- * TanStack Query bindings (SPEC C1). Query keys are `[cmd, args]`.
+ * TanStack Query bindings. Query keys are `[cmd, args]`.
  * Only errors with `retryable` are retried, at most twice.
  */
 

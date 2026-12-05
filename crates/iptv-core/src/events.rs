@@ -1,4 +1,4 @@
-//! App events pushed from the core to the UI (SPEC C1).
+//! App events pushed from the core to the UI.
 //!
 //! Desktop: the Tauri sink emits `app-event`. Server: `BroadcastSink` feeds the
 //! `/api/events` WebSocket. Tests use `BroadcastSink` or `NoopSink`.

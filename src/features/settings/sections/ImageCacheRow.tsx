@@ -1,6 +1,5 @@
 /**
- * Settings row for the disk image cache (Run 3 contracts C1 and C3,
- * docs/architecture/image-cache.md): how much the cache holds against its
+ * Settings row for the disk image cache: how much the cache holds against its
  * cap, a cap select and Clear. Settings > Backup and storage shows it.
  *
  * Sizes use the cap's own units: the core counts `imageCacheMaxMb` in MiB

@@ -1,4 +1,4 @@
-//! Xtream Codes portals (SPEC C4 xtream): `player_api.php` client with lenient
+//! Xtream Codes portals: `player_api.php` client with lenient
 //! JSON, catalog sync into `crate::catalog`, detail pages, stream / catch-up
 //! URLs, short EPG, account info and connection test.
 //!

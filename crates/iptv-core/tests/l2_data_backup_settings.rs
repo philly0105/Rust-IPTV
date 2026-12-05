@@ -54,7 +54,7 @@ fn every_settings_field_is_exported_or_explicitly_excluded() {
     for (k, why) in APP_SETTING_EXCLUDED {
         assert!(!why.trim().is_empty(), "{k} has no reason");
     }
-    // docs/architecture/backup.md: these never travel.
+    // These settings never travel in a backup.
     for k in [
         "liveFailover",
         "streamReconnect",

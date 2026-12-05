@@ -1,6 +1,6 @@
 [package]
 name = "iptv-fixtures"
-description = "Test fixture generators and in-process mock spawner (SPEC C14)."
+description = "Test fixture generators and in-process mock spawner."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

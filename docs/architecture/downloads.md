@@ -7,8 +7,7 @@
 
 ## Queue and stop commands
 
-- `resume` and `retry` claim the row with a conditional `paused|failed|canceled -> queued` update, and the queue rejects duplicate ids, so two rapid clicks never start two transfers.
-- A `remove` whose stop wait times out leaves the row and its files alone, so nothing is deleted under a live task.
+- `retry` claims the row with the same conditional update as `resume`, so two rapid retry clicks also start one transfer.
 - The queue claim and the per-download speed override both write through the serialized database write gate, so a starting task never overwrites a newly saved override with a stale value.
 - An attempt's final progress write waits for any periodic write still in flight, so an older byte count never lands last.
 
@@ -16,22 +15,11 @@
 
 - Open a `.part` only after `symlink_metadata` confirms a regular file, so a symlink planted while the download was paused is never followed.
 - A single-stream resume appends to a non-empty `.part` only when a stored validator or recorded total exists and the `206` has a `Content-Range` that starts at the offset with the recorded total. A mismatch discards the `.part`, because a tail cannot be rewritten in place.
-- The `.part.ranges` sidecar never stores a URL, since Xtream URLs embed the source's credentials; a resume resolves every copy again.
-- A stored `errorMessage` never contains the URL.
 
 ## Server mode
 
 - A pinned redirect target gets its client from `http::source_client`, so server mode's trust check applies to the edge host.
-- `http::pinned_client` returns `None` in server mode, so every connection there goes through the normal client and DNS spreading is off.
-
-## Settings
-
-- `downloadAllowEquivalent` has no effect while `downloadUseMirrors` is off: no queued row is spread to an equivalent copy.
-
-## What the UI queues
-
-- A catch-up download passes the parental gate before it is queued, like playback (`catchupDownloadArgs` in `src/features/live/lib/playback.ts`).
-- HLS and DASH catch-up archives are refused instead of queued.
+- Server mode gives up DNS spreading so the guarded resolver sees every connection.
 
 ## Scope
 

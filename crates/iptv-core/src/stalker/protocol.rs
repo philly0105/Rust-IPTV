@@ -16,7 +16,7 @@ use url::Url;
 /// Shared overflow-safe converters for provider numbers.
 pub use crate::xtream::meta::{archive_days_to_hours, clamp_archive_hours, minutes_to_seconds};
 
-/// User-Agent of a MAG set-top box (SPEC C4 stalker protocol).
+/// User-Agent of a MAG set-top box.
 pub const MAG_USER_AGENT: &str = "Mozilla/5.0 (QtEmbedded; U; Linux; C) AppleWebKit/533.3 (KHTML, like Gecko) MAG200 stbapp ver: 2 rev: 250 Safari/533.3";
 /// `X-User-Agent` header sent with every portal request.
 pub const MAG_X_USER_AGENT: &str = "Model: MAG250; Link: WiFi";

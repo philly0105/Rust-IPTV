@@ -1,6 +1,6 @@
 [package]
 name = "iptv-mock"
-description = "Mock Xtream / Stalker / M3U / XMLTV / range servers for tests (SPEC C13)."
+description = "Mock Xtream / Stalker / M3U / XMLTV / range servers for tests."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

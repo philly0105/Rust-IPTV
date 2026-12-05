@@ -13,21 +13,14 @@ Rules for building screens with the kit in `src/ui` and the tokens in `src/style
 
 ## Colour
 
-- `border-border`, the 3:1 control border, goes on form controls only, never on a container (card, panel, dialog, menu, chip): it turns the dark theme into a wireframe.
-- Selection is the neutral `bg-selected` fill plus `tuning-tick`, never an amber wash such as `bg-accent/10`.
-- Bars, ticks and dots use the mark tone (`bg-accent-mark`), because the deep text tone drawn as a bar reads as brown in light. One still written `bg-accent` moves to the mark tone when its file is next touched.
-- Focus styles use `ring-focus` or `outline-focus`, never `ring-accent`.
+- Selection is the neutral `bg-selected` fill plus `tuning-tick`.
+- Bars, ticks and dots use the mark tone, `bg-accent-mark`.
+- Focus styles use `ring-focus` or `outline-focus`.
 
 ## Glass
 
 - Glass stays dark in every theme, so nothing on it uses theme text or accent colours (`text-fg*`, `text-accent`, `bg-accent-mark`). Use `text-on-glass*`, `bg-glass-accent` and `GLASS_FOCUS`.
 - Buttons over the picture use the player's `glassButton`, because the kit `Button` has no glass variants.
-
-## Type and motion
-
-- A new `@theme` text size must also be registered in `src/ui/cn.ts`, or `cn()` treats it as a colour.
-- Every `animate-*` utility goes behind `motion-safe:`.
-- Never put `maximum-scale` in the viewport meta: it blocks pinch zoom on Android.
 
 ## Pages and headers
 

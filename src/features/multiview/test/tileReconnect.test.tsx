@@ -1,7 +1,7 @@
 /**
  * A tile on the player's real engines, mpegts.js faked: who decides when a live stream ends.
  * A live MPEG-TS connection the panel closes ends the element, and the mpegts.js engine
- * reconnects it (players.md); the tile fails only when the engine reports its restarts ran out.
+ * reconnects it; the tile fails only when the engine reports its restarts ran out.
  * Under Auto, every Xtream channel on an MSE browser plays this way (seam-1).
  */
 

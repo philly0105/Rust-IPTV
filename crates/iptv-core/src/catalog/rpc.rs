@@ -1,4 +1,4 @@
-//! `catalog.*` RPC commands (SPEC C4).
+//! `catalog.*` RPC commands.
 
 use super::quality::QualityFilter;
 use super::{CatalogQuery, NamedRow, VodFilter};

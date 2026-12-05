@@ -1,5 +1,5 @@
 /*
- * Design tokens (SPEC C10). Visual direction: "Night Tuner 2".
+ * Design tokens. Visual direction: "Night Tuner 2".
  * Deep ink-navy surfaces, one amber accent borrowed from a backlit radio dial, Inter for the
  * interface and Barlow Semi Condensed for the dial numerals (fonts.css). Every text colour meets
  * WCAG AA (4.5:1) on bg and all surfaces; src/ui/test/contrast.test.ts computes every pair from

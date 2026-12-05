@@ -16,7 +16,6 @@
 - Dialogs and hosts that show on demand load behind `import()`, as `CommandPalette`, `ShortcutOverlay`, `ParentalGateHost` and `RecordingWatcher` do.
 - Do not import the `@/features/player` barrel, or anything that reaches `@/features/player/store`, from a module the shell loads statically. Load it with `import()`, as `ShellLayout` and `effects.ts` do.
 - `src/api/bootPrefetch.ts` is in the entry chunk, so it must not import page code. A page whose logic the boot prefetch needs registers it as its module loads, as the guide does with `setGuideGridPrefetch`.
-- Only the entry chunk may be named `index-*.js`, because `pnpm size:check` budgets every chunk with that name. `chunkFileName` in `vite.config.ts` names lazy barrel chunks after their folder (`player-index-*.js`) for this reason.
 - To find out why a module is in the entry, build with a small Rollup plugin that records `getModuleInfo(id).importers` for the entry's modules, then follow the importers back to `src/main.tsx`.
 
 ## Rendering

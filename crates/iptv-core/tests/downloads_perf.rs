@@ -1,5 +1,4 @@
-//! Download timings against the C13 mock, for the performance notes in
-//! `docs/architecture/downloads.md`. Every test here is `#[ignore]`d: run
+//! Download timings against the C13 mock. Every test here is `#[ignore]`d: run
 //! them with `cargo test -p iptv-core --test downloads_perf -- --ignored
 //! --nocapture` and read the printed numbers. They only use what the shipped
 //! code exposes, so the same file measures a build before a change.

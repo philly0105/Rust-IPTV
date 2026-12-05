@@ -1,6 +1,5 @@
 /**
- * Image URLs through the core's disk image cache (Run 3 contract C3,
- * docs/architecture/image-cache.md).
+ * Image URLs through the core's disk image cache (docs/architecture/image-cache.md).
  *
  * Posters, logos and backdrops load from `GET <base>/img?url=<absolute url>&sourceId=<id>`:
  * - server mode: `/api/img` on the app's own origin;

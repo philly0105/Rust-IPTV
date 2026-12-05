@@ -1,6 +1,6 @@
 //! Title matching for TMDB search results, and cache lookup keys.
 //!
-//! Ported from the old app's `tmdb-matcher.ts`, plus the SPEC C4 fuzzy tier.
+//! Ported from the old app's `tmdb-matcher.ts`, plus a fuzzy tier.
 //! A result is accepted only with high confidence, because enrichment must
 //! never attach the wrong movie's metadata:
 //!
@@ -24,7 +24,7 @@ use crate::model::TmdbMediaType;
 use once_cell::sync::Lazy;
 use regex::Regex;
 
-/// Minimum normalized Levenshtein similarity for the fuzzy tier (SPEC C4).
+/// Minimum normalized Levenshtein similarity for the fuzzy tier.
 pub const FUZZY_THRESHOLD: f64 = 0.85;
 
 /// Version suffix of every lookup key. Bump it when payload shapes or match

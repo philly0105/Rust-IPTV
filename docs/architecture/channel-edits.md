@@ -9,7 +9,3 @@
 ## Names
 
 - Custom names are not normalised to NFC on purpose: it would need a Unicode normalisation crate.
-
-## UI refresh
-
-- `EDIT_INVALIDATES` in `src/features/channeledit/edits.ts` must list the same prefixes as `channels.changed` in `DEFAULT_EVENT_INVALIDATION` (`src/api/query.ts`), because a write that sees the event skips its own refresh.

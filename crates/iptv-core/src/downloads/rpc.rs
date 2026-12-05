@@ -1,4 +1,4 @@
-//! `downloads.*` and `myvideos.*` RPC commands (SPEC C4).
+//! `downloads.*` and `myvideos.*` RPC commands.
 
 use super::StartRequest;
 use crate::error::RpcError;

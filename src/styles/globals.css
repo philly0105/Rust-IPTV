@@ -8,7 +8,7 @@
 @custom-variant light (&:where([data-theme='light'], [data-theme='light'] *));
 
 /*
- * Tailwind 4 theme mapping (SPEC C10). Values here are the dark defaults so
+ * Tailwind 4 theme mapping. Values here are the dark defaults so
  * utilities exist; tokens.css re-declares the same properties per
  * [data-theme] (unlayered, higher specificity), so every utility resolves to
  * the active theme: bg-surface, bg-surface-2, text-fg, text-fg-muted,

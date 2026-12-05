@@ -1,19 +1,9 @@
 # Xtream Codes
 
-## Wire format
-
-- Every field of the `player_api.php` wire structs in `crates/iptv-core/src/xtream/raw.rs` goes through a lenient helper (`deserialize_with = "de_*"` or `LenientVec`). Panels disagree about field types, so a plain serde field lets one quirky panel fail a decode.
-
 ## Sync
 
-- An Auth, Network, Server or Timeout error in any content type aborts the whole sync and writes nothing, even when an earlier type succeeded.
-- A type whose list fails with any other error keeps its previous rows. Unless the error is `NotFound` or `Unsupported` (the panel does not serve the type), the run notes a kept-rows warning for `lastError`, so the source says what is stale.
+- A list that fails with `Unsupported` keeps its previous rows without a `lastError` warning, like `NotFound`, because the panel does not serve that type.
 - The `xtream_fp:<sourceId>` fingerprints are written inside the catalog write transaction, so they commit or roll back with the rows.
-- Bump `SYNC_VERSION` in `sync.rs` whenever a change alters the rows a sync writes. It is hashed into every fingerprint; without a bump, panels whose answers did not change keep rows mapped by the old rules.
-
-## Logging
-
-- Xtream log events never contain the password or a request URL. Where they name the account, they use the server and a masked username (first character and `***`).
 
 ## Live stream format
 

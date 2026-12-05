@@ -1,4 +1,4 @@
-//! `xtream.*` RPC commands (SPEC C4).
+//! `xtream.*` RPC commands.
 
 use super::service::{self, ConnectionTestResult, XtreamAccountInfo};
 use super::sync::{load_source, sync_source, SyncPlan};

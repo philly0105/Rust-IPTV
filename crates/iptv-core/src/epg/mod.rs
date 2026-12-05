@@ -1,4 +1,4 @@
-//! EPG: XMLTV ingestion, storage, channel resolution and guide queries (SPEC C4 epg, C3 epg tables).
+//! EPG: XMLTV ingestion, storage, channel resolution and guide queries.
 //!
 //! - [`xmltv`]: streaming quick-xml parser (gzip, entities, CDATA, offsets, missing stop).
 //! - [`fetch`]: remote download to a temp file (source headers, ETag), local paths, gzip sniffing.

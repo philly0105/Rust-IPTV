@@ -1,4 +1,4 @@
-//! RPC router (SPEC C1).
+//! RPC router.
 //!
 //! Every command is `"<module>.<verb>"` (C4). Modules expose
 //! `pub fn register(r: &mut RpcRouter)` at `crate::<module>::rpc::register` and,

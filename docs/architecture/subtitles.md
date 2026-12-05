@@ -10,7 +10,3 @@
 ## Menus
 
 - VideoContextMenu's subtitle style view is a dialog labelled "Subtitle style", not a menu, because a menu may hold only menu items.
-
-## Lazy loading
-
-- Eagerly loaded player code reaches `SubtitleMenu.tsx` (menu and style view), `subtitles/load.ts` (file loader) and `subtitles/inline.ts` (overlay) only through `lazyPart` or `import()`, never a static import.

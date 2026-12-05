@@ -1,5 +1,5 @@
 //! Download manager and My Videos (`downloads.*` / `myvideos.*` commands,
-//! `downloads` table). Design notes: `docs/architecture/downloads.md`.
+//! `downloads` table).
 //!
 //! - [`manager`]: FIFO queue runtime in `state.extensions["downloads"]`,
 //!   per-source connection budgets, per-task stop tokens.

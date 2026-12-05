@@ -282,3 +282,28 @@ async fn clearing_the_cache_asks_a_skipped_host_again() {
     poster(&state, &up, "/ok/g.png").await.unwrap();
     assert_eq!(up.hits("/ok/g.png"), 1);
 }
+
+#[tokio::test]
+async fn a_skipped_host_still_serves_its_cached_posters_and_their_new_sizes() {
+    let up = spawn_upstream().await;
+    let (_dir, state) = new_state().await;
+    let url = up.url("/ok/x.png");
+    // A grid cached this poster before the host stopped answering. Its body
+    // does not decode, so the original is stored and serves the 192 px size.
+    assert!(!poster(&state, &up, "/ok/x.png").await.unwrap().hit);
+    trip(&state, &up).await;
+    // The host is skipped: a poster that is not on disk fails at once.
+    let err = poster(&state, &up, "/ok/y.png").await.unwrap_err();
+    assert_eq!(err.kind, ImageErrorKind::HostDown, "{err:?}");
+    assert_eq!(up.hits("/ok/y.png"), 0);
+    // The breaker is asked only once the cache missed, so what is on disk
+    // still shows: the original, its 192 px poster (the original serves it)
+    // and a new 96 px size, which the fetch task makes from the original.
+    for width in [None, Some(192), Some(96)] {
+        let image = imagecache::fetch_sized(&state, &url, None, width)
+            .await
+            .unwrap_or_else(|e| panic!("width {width:?} refused while skipped: {e:?}"));
+        assert!(image.hit, "width {width:?} was fetched again");
+    }
+    assert_eq!(up.hits("/ok/x.png"), 1);
+}

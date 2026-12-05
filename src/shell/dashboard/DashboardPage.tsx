@@ -1325,7 +1325,7 @@ const RecentlyAddedRail = memo(function RecentlyAddedRail({
           const rating = formatRating(v.rating, i18n.language);
           // The title the detail page and the hero show: no trailing year or provider tag.
           const title = v.titleBase || v.title;
-          // The source only when there are several (design-system.md): one name on every card says nothing.
+          // The source only when there are several: one name on every card says nothing.
           const sourceName = manySources ? sourceById.get(v.ref.sourceId)?.name : undefined;
           const year = !titleEndsWithYear(title, v.year) ? v.year : undefined;
           return (

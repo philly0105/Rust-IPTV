@@ -465,7 +465,7 @@ fn is_token_byte(b: u8) -> bool {
 /// Cookie path: only the API needs the session, so the browser does not send
 /// it for other paths on this host. Cookies ignore the port, so another
 /// service on the same IP that also serves `/api/remote-control` would still
-/// get it; that residual is documented in `docs/architecture/remote-control.md`.
+/// get it; SECURITY.md lists that residual risk.
 pub const COOKIE_PATH: &str = "/api/remote-control";
 
 /// `Set-Cookie` value for a new session.

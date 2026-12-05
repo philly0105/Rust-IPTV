@@ -41,7 +41,7 @@ import { dayOfMonthLabel, formatAxisHours, formatAxisMinutes, formatWatchTime, l
  */
 export const VOD_FILL = 'bg-fg-muted forced-colors:bg-[repeating-linear-gradient(135deg,CanvasText_0_1.5px,transparent_1.5px_5px)]';
 /**
- * Live: the accent's mark tone (design-system.md), the amber of the progress bars in both themes.
+ * Live: the accent's mark tone, the amber of the progress bars in both themes.
  * `bg-accent` is the text tone, deep brown in light, which made the light chart read as another brand.
  */
 export const LIVE_FILL = 'bg-accent-mark forced-colors:bg-[CanvasText]';

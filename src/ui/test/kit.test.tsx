@@ -1,4 +1,4 @@
-// The component kit of the SaaS polish pass (docs/architecture/design-system.md): the form
+// The component kit of the SaaS polish pass: the form
 // controls every feature shares (DS-DUPLICATE-CONTROLS), tooltips instead of native titles
 // (DS-TOOLTIP-UNUSED), the page scaffold, LivePill and MetaLine, overlay exits
 // (DS-MOTION-EXIT) and touch sizes (DS-TOUCH-TARGETS).

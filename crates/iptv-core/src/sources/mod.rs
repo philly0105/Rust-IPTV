@@ -6,7 +6,7 @@
 //! from B3, stalker from B4). [`run_import`] wraps every import: it serializes
 //! imports per source, records `lastRefreshAt` / `lastError`, refreshes the
 //! cached counts, and emits `import.progress` (`done` / `error`) and
-//! `sources.changed`. See `docs/architecture/sources.md`.
+//! `sources.changed`.
 
 pub mod rpc;
 // account:

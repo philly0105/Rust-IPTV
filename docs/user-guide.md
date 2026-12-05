@@ -36,7 +36,7 @@ No channels or other content come with the app. Add a source first:
 - An Xtream Codes account: server URL, username and password. Pasting a full `get.php` link fills in the fields for you.
 - A Stalker (Ministra) portal: the portal address ending in `/c/` and the MAC address registered with your provider.
 
-On first start, Home shows the three kinds side by side; pick one to open its form. Once the first source has imported, the app opens its live channels (or its movies or series if it has no channels), and a card points out search and the command palette. Got it closes it; Show me around turns it into a three-step tour of Live TV, movies and series (or My List when no source has movies) and search (Next, Back, Skip; Esc skips). After an update, What's new lists what changed since the version you last used. Both show once; "Take the tour" and "What's new" in the command palette (Ctrl+K) and Settings > About open them again. See [onboarding.md](architecture/onboarding.md).
+On first start, Home shows the three kinds side by side; pick one to open its form. Once the first source has imported, the app opens its live channels (or its movies or series if it has no channels), and a card points out search and the command palette. Got it closes it; Show me around turns it into a three-step tour of Live TV, movies and series (or My List when no source has movies) and search (Next, Back, Skip; Esc skips). After an update, What's new lists what changed since the version you last used. Both show once; "Take the tour" and "What's new" in the command palette (Ctrl+K) and Settings > About open them again.
 
 ## Sources
 
@@ -125,8 +125,6 @@ Things to know:
 - The page lists the same channels Live TV does: the quality filter, parental controls, English only and hidden channels and groups apply here too.
 - The page asks ESPN for the day you pick in every league (so the league tabs can count the games), plus today and yesterday for "Live now". It refreshes every 30 seconds while a game is live, less often otherwise, and not at all while the app's window is hidden. In the browser the requests go from your browser to ESPN, not through the server.
 
-See [sports.md](architecture/sports.md).
-
 ## Movies and series
 
 - Movies and episodes remember where you stopped. The detail page offers "Resume from m:ss" and "Start over".
@@ -144,11 +142,11 @@ See [sports.md](architecture/sports.md).
 - Stream info (I, or the settings and right-click menus) shows the engine, codecs, resolution, frame rate, bitrates, channels, hardware decoding, dropped frames, buffer, container and server host. It never shows the full URL or credentials.
 - Subtitle files: in the player's options menu (Shift+C), Subtitles > "Load subtitle file…" takes SRT, WebVTT or ASS/SSA files, and Off turns them off. Settings > Playback sets the subtitle size, colour, background and position with a live preview; the player menu changes the same look in place.
 - Sleep timer (player settings menu, or Z to cycle off, 15, 30, 45, 60 and 90 minutes): stop after a number of minutes, at the end of the programme (live TV, from the guide), or at the end of the episode or movie. A minute before the end a notice offers "Keep watching" or "Cancel timer"; then the sound fades out over the last 30 seconds and live TV stops or a video pauses.
-- Screenshots: the camera button in the player controls, "Take screenshot" in the embedded MPV right-click menu, or S while a video plays saves the current frame as a PNG in `Pictures\Tsrust IPTV` on Windows or `~/Pictures/Tsrust IPTV` on macOS (in `screenshots` in the app data folder when there is no Pictures folder), with an Open button in the toast. In the browser the picture goes to your downloads. A stream whose server forbids copying its picture (no CORS) says so. With an external player or radio the button stays but is disabled and says why. See [screenshot.md](architecture/screenshot.md).
+- Screenshots: the camera button in the player controls, "Take screenshot" in the embedded MPV right-click menu, or S while a video plays saves the current frame as a PNG in `Pictures\Tsrust IPTV` on Windows or `~/Pictures/Tsrust IPTV` on macOS (in `screenshots` in the app data folder when there is no Pictures folder), with an Open button in the toast. In the browser the picture goes to your downloads. A stream whose server forbids copying its picture (no CORS) says so. With an external player or radio the button stays but is disabled and says why.
 
 ### mpv and VLC
 
-The built-in player is the default. To play inside the window with mpv in the desktop app, make mpv available (on Windows, put `mpv.exe` in `vendor/mpv/` beside the app, or install it with WinGet, Scoop or Chocolatey; on macOS, install it with Homebrew: `brew install mpv`), then choose Embedded mpv under Settings > Playback > Player. That setting has a row for each kind of content (Live TV, Catch-up TV, and Movies and series), so each can use its own player; a row you have not set uses the player chosen before. On Windows, if the app can't find mpv, set its path in Settings > External players; on macOS, embedded mpv loads Homebrew's `libmpv` and ignores that setting. The same rows offer mpv and VLC as external players, in their own window. See [players.md](architecture/players.md) and [mpv not found](#mpv-not-found).
+The built-in player is the default. To play inside the window with mpv in the desktop app, make mpv available (on Windows, put `mpv.exe` in `vendor/mpv/` beside the app, or install it with WinGet, Scoop or Chocolatey; on macOS, install it with Homebrew: `brew install mpv`), then choose Embedded mpv under Settings > Playback > Player. That setting has a row for each kind of content (Live TV, Catch-up TV, and Movies and series), so each can use its own player; a row you have not set uses the player chosen before. On Windows, if the app can't find mpv, set its path in Settings > External players; on macOS, embedded mpv loads Homebrew's `libmpv` and ignores that setting. The same rows offer mpv and VLC as external players, in their own window. See [mpv not found](#mpv-not-found).
 
 ## Picture-in-picture
 
@@ -174,8 +172,6 @@ Scheduled recordings and reminders:
 - Library > Scheduled lists what is recording now, what is coming up, and recent results. My videos > Recordings plays, shows and deletes the files. A delete waits eight seconds for Undo; closing the app or the page in that time carries it out. On Windows the file goes to the Recycle Bin; on macOS and on Linux, as in the Docker image, it is deleted for good. Show in folder is in the desktop app only.
 - Series recording rules come from the guide search; see [TV guide](#tv-guide).
 - In the browser (server mode), recording needs mpv on the server. The Docker image includes it; elsewhere, install mpv on the server's `PATH`. Without it Record is hidden. The server records only plain MPEG-TS streams and Xtream live channels; it refuses HLS, DASH and other streams when you schedule them, so record those in the desktop app. Reminders show in the app with "Watch now". The app never asks for permission to show browser notifications. If you allowed notifications for the site in the browser's site settings, a browser notification appears as well; browsers allow that only over HTTPS or on localhost.
-
-See [recording.md](architecture/recording.md).
 
 ## Downloads
 
@@ -241,7 +237,7 @@ Settings > Parental controls: set a 4 to 8 digit PIN, then lock whole groups the
 
 Settings > Remote turns on a small web remote served at `http://127.0.0.1:7310/` (the port is configurable). Open it in another browser tab or window on the same machine to change channels, type a number, set volume, seek back 10 s or forward 30 s, and play, pause or stop. It lists the channels of the source you last opened in Live TV, also right after the app starts. The remote page is in English only. By default it binds to 127.0.0.1 only and rejects requests whose `Host` or `Origin` is not loopback, so other devices on the network cannot use it.
 
-To use a phone, turn on "Allow phones on this network" under Settings > Remote (desktop app only, off by default). The app then also listens on this computer's private network addresses (home Wi-Fi or Ethernet, never public ones). Click Show pairing code and scan the QR code with the phone's camera; the code works once, expires after 5 minutes, and is hidden again after use. Each paired phone appears in the list below the code, where you can revoke it, and Reset pairing signs out every phone. Unpaired devices on the network see a "Not paired" page and cannot control playback. Windows may ask to allow access on private networks the first time; choose Allow. In server mode this option is hidden. See [remote-control.md](architecture/remote-control.md).
+To use a phone, turn on "Allow phones on this network" under Settings > Remote (desktop app only, off by default). The app then also listens on this computer's private network addresses (home Wi-Fi or Ethernet, never public ones). Click Show pairing code and scan the QR code with the phone's camera; the code works once, expires after 5 minutes, and is hidden again after use. Each paired phone appears in the list below the code, where you can revoke it, and Reset pairing signs out every phone. Unpaired devices on the network see a "Not paired" page and cannot control playback. Windows may ask to allow access on private networks the first time; choose Allow. In server mode this option is hidden.
 
 ## Phones and touch screens
 
@@ -254,7 +250,7 @@ Below 640 px a tab bar at the bottom replaces the side rail: Home, Live TV (the 
 - Settings > General > English only hides channels, movies and series whose name or category marks another language. Anything without a clear language still shows.
 - By default the app returns to the screen you last used (Settings > General > On startup). A fresh install opens the dashboard.
 - The window reopens at its last size and position. If that spot is no longer on any monitor (for example, a screen was unplugged), it is moved back onto one. To always open maximized or fullscreen instead, use Settings > General > Window at startup (desktop app). F11 leaves a fullscreen start.
-- Posters, channel logos and backdrops are cached on disk the first time they show, so pages you have seen fill in at once, also offline. Settings > Backup and storage > Image cache shows how much it holds, clears it, and sets its limit (250 MB to 5 GB, default 500 MB); past the limit the pictures used longest ago are dropped. In the browser the server keeps the cache. See [image-cache.md](architecture/image-cache.md).
+- Posters, channel logos and backdrops are cached on disk the first time they show, so pages you have seen fill in at once, also offline. Settings > Backup and storage > Image cache shows how much it holds, clears it, and sets its limit (250 MB to 5 GB, default 500 MB); past the limit the pictures used longest ago are dropped. In the browser the server keeps the cache.
 - Settings > Backup and storage > "Reset settings" puts every setting back to its default, including language, theme, player paths and the image cache limit. Sources, favorites, history, downloads, the added guide addresses and the TMDB API key stay, and the tour and What's new do not show again. In the browser the player and folder paths also stay, because only the desktop app can change them.
 
 ## Keyboard shortcuts
@@ -353,7 +349,7 @@ The same interface runs in a browser against `iptv-server`, the app's core behin
 - The web build can be installed as an app (PWA manifest and service worker). Browsers allow that only on a secure origin: `localhost`, or HTTPS. Copy buttons and ClearKey channels have the same limit; see [deploy/README.md](../deploy/README.md#why-https).
 - `iptv-server --health` checks a running server; the Docker image uses it as its HEALTHCHECK.
 
-Server flags: `iptv-server --port 7180 --data-dir ./.data --static ./dist`. It binds 127.0.0.1 unless you pass `--host`. Details are in [server.md](architecture/server.md).
+Server flags: `iptv-server --port 7180 --data-dir ./.data --static ./dist`. It binds 127.0.0.1 unless you pass `--host`.
 
 ## Your data
 

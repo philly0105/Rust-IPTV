@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { IMAGE_WIDTH_BUCKETS } from '@/api/images';
+import { k } from '@/features/library/lib/keys';
 import { MAX_SCREENSHOT_BYTES } from '@/features/player/screenshot';
 import { WRONG_URL } from '@/features/sources/lib/errors';
 import { DETAIL_SEPARATOR } from '@/features/sources/lib/sourceError';
@@ -879,5 +880,138 @@ describe('UI constants equal the core\'s', () => {
       bite(sourcesRs.slice(0, from) + sourcesRs.slice(from, to).replace(/\.strip_prefix\(\s*"/, '$&x') + sourcesRs.slice(to), validateTs, 'host prefixes dropped');
       bite(sourcesRs, validateTs.replace(/\bhostname\.replace\(\/\^/, '$&x'), 'host prefixes dropped');
     });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Every code `recording::error_code` returns has a `RecordingErrorCode` member (src/api/types.ts),
+// so the union does not drift from what the core sends, and a `library:recError<Code>` string in
+// English. recordingNote shows the core's English note for a code with no string, so a missing one
+// stays English in every locale; i18n-parity compares the other locales with English, so it cannot
+// see a key English lacks.
+
+const RECORDING_RS = 'crates/iptv-core/src/recording/mod.rs';
+const TYPES_TS = 'src/api/types.ts';
+const LIBRARY_EN = 'src/i18n/en/library.json';
+const RECORDING_NOTE_TS = 'src/features/library/lib/recordingNote.ts';
+
+/** Codes recordingNote shows another `library:` string for instead of `recError<Code>`, with that key. */
+const SHOWN_INSTEAD: Record<string, string> = { reconnecting: 'scheduledReconnecting' };
+
+/**
+ * Problems the code has today, each with the bug it leaves. Fix one, then delete its entry: an entry
+ * that no longer occurs fails too, so the list can only shrink.
+ */
+const RECORDING_CODE_GAPS: Record<string, string> = {
+  '"serverHttpOnly" has no RecordingErrorCode member': 'the server\'s refusal to record an HLS or DASH stream reaches the UI as an untyped code',
+  '"serverHttpOnly" has no library:recErrorServerHttpOnly string': 'that refusal shows the core\'s English note in every locale',
+};
+
+/** A string literal that is a match pattern (`"a" =>`, `"a" | "b"`), not a value. */
+const PATTERN_LITERAL = /"(?:\\.|[^"\\])*"\s*(?:=>|\|)/y;
+
+/** The string literals `fn error_code` returns, leaving out those it compares the message with. */
+function recordingErrorCodes(recordingRs: string): string[] {
+  const file = lexRust(RECORDING_RS, recordingRs);
+  const fns = rustFns(file).filter((fn) => fn.name === 'error_code');
+  if (fns.length !== 1) throw new Error(`expected one \`fn error_code\` in ${RECORDING_RS}, found ${fns.length}`);
+  const [from, to] = fns[0]!.body;
+  return file.literals
+    .filter((l) => l.at > from && l.at < to && !LOOKED_FOR.test(file.code.slice(Math.max(0, l.at - 24), l.at)))
+    .filter((l) => {
+      PATTERN_LITERAL.lastIndex = l.at;
+      return !PATTERN_LITERAL.test(file.code);
+    })
+    .map((l) => l.value);
+}
+
+/** Members of `type RecordingErrorCode`; anything but quoted members throws, so a new form gets noticed. */
+function recordingErrorCodeMembers(typesTs: string): string[] {
+  const union = /\bexport type RecordingErrorCode =([^;]*);/.exec(typesTs);
+  if (!union) throw new Error('no `export type RecordingErrorCode = …;` in src/api/types.ts');
+  if (union[1]!.replace(/'[^']*'|\|/g, '').trim()) throw new Error(`RecordingErrorCode is not a union of quoted codes: ${union[1]!.trim()}`);
+  return [...union[1]!.matchAll(/'([^']*)'/g)].map((m) => m[1]!);
+}
+
+function recordingCodeProblems(recordingRs: string, typesTs: string, libraryEn: string, noteTs: string): string[] {
+  const codes = recordingErrorCodes(recordingRs);
+  const members = recordingErrorCodeMembers(typesTs);
+  const strings = JSON.parse(libraryEn) as Record<string, unknown>;
+  const has = (key: string) => typeof strings[key] === 'string';
+  const problems: string[] = [];
+  for (const code of codes) {
+    if (!members.includes(code)) problems.push(`"${code}" has no RecordingErrorCode member`);
+    if (!Object.hasOwn(SHOWN_INSTEAD, code) && !has(k('recError', code))) problems.push(`"${code}" has no library:${k('recError', code)} string`);
+  }
+  // The other way round too, so a renamed code, or a scan that stops finding codes, fails here.
+  for (const member of members) if (!codes.includes(member)) problems.push(`RecordingErrorCode member "${member}" is no code error_code returns`);
+  for (const key of Object.keys(strings)) {
+    if (/^recError[A-Z]/.test(key) && !codes.some((code) => k('recError', code) === key)) problems.push(`library:${key} is the string of no code error_code returns`);
+  }
+  for (const [code, key] of Object.entries(SHOWN_INSTEAD)) {
+    if (!codes.includes(code)) problems.push(`SHOWN_INSTEAD lists "${code}", which error_code no longer returns`);
+    if (!has(key)) problems.push(`library:${key}, shown for "${code}", is not in English`);
+    if (!noteTs.includes(`'${code}'`) || !noteTs.includes(`'${key}'`)) problems.push(`recordingNote.ts no longer shows library:${key} for "${code}"`);
+  }
+  return problems;
+}
+
+describe('every code recording::error_code returns is typed and has an English string', () => {
+  const recordingRs = read(RECORDING_RS);
+  const typesTs = read(TYPES_TS);
+  const libraryEn = read(LIBRARY_EN);
+  const noteTs = read(RECORDING_NOTE_TS);
+  const before = recordingCodeProblems(recordingRs, typesTs, libraryEn, noteTs);
+
+  it('has a RecordingErrorCode member and a library:recError<Code> string for each', () => {
+    expect(before.filter((problem) => !Object.hasOwn(RECORDING_CODE_GAPS, problem))).toEqual([]);
+  });
+
+  it('keeps RECORDING_CODE_GAPS current (delete an entry once it is fixed)', () => {
+    expect(Object.keys(RECORDING_CODE_GAPS).filter((gap) => !before.includes(gap))).toEqual([]);
+  });
+
+  it('bites: flags a new code, a lost or stale member or string, and a lost substitute', () => {
+    const bite = (problems: string[], expected: string[]) => expect(added(problems, before)).toEqual(expected);
+    const editStrings = (edit: (strings: Record<string, unknown>) => void) => {
+      const strings = JSON.parse(libraryEn) as Record<string, unknown>;
+      edit(strings);
+      return JSON.stringify(strings);
+    };
+
+    // New codes, behind literals the function only compares the message with.
+    const open = rustFns(lexRust(RECORDING_RS, recordingRs)).find((fn) => fn.name === 'error_code')!.body[0] + 1;
+    const newCodes = [
+      '    match message {',
+      '        "zz" | "zy" => return Some("zzArm"),',
+      '        _ => {}',
+      '    }',
+      '    if message.ends_with("zz.") {',
+      '        return Some("zzNew");',
+      '    }',
+    ].join('\n');
+    bite(recordingCodeProblems(`${recordingRs.slice(0, open)}\n${newCodes}${recordingRs.slice(open)}`, typesTs, libraryEn, noteTs), [
+      '"zzArm" has no RecordingErrorCode member',
+      '"zzArm" has no library:recErrorZzArm string',
+      '"zzNew" has no RecordingErrorCode member',
+      '"zzNew" has no library:recErrorZzNew string',
+    ]);
+
+    // A code with no problem today loses its member, then its string.
+    const code = recordingErrorCodes(recordingRs).find((c) => !Object.hasOwn(SHOWN_INSTEAD, c) && !before.some((p) => p.startsWith(`"${c}" `)))!;
+    bite(recordingCodeProblems(recordingRs, typesTs.replace(new RegExp(`\\s*\\|\\s*'${code}'`), ''), libraryEn, noteTs), [`"${code}" has no RecordingErrorCode member`]);
+    const lostString = editStrings((strings) => delete strings[k('recError', code)]);
+    bite(recordingCodeProblems(recordingRs, typesTs, lostString, noteTs), [`"${code}" has no library:${k('recError', code)} string`]);
+
+    // A member and a string for a code the core never sends.
+    const staleMember = typesTs.replace('export type RecordingErrorCode =', "$& | 'zzGone'");
+    bite(recordingCodeProblems(recordingRs, staleMember, libraryEn, noteTs), ['RecordingErrorCode member "zzGone" is no code error_code returns']);
+    const staleString = editStrings((strings) => (strings.recErrorZzGone = 'Gone.'));
+    bite(recordingCodeProblems(recordingRs, typesTs, staleString, noteTs), ['library:recErrorZzGone is the string of no code error_code returns']);
+
+    // The string shown instead of recError<Code> goes missing, or recordingNote stops showing it.
+    const [exempt, instead] = Object.entries(SHOWN_INSTEAD)[0]!;
+    bite(recordingCodeProblems(recordingRs, typesTs, editStrings((strings) => delete strings[instead]), noteTs), [`library:${instead}, shown for "${exempt}", is not in English`]);
+    bite(recordingCodeProblems(recordingRs, typesTs, libraryEn, noteTs.replaceAll(`'${instead}'`, "'zz'")), [`recordingNote.ts no longer shows library:${instead} for "${exempt}"`]);
   });
 });

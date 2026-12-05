@@ -1,5 +1,4 @@
-//! TMDB v3 enrichment (cached in the `tmdb_cache` table). See
-//! `docs/architecture/tmdb.md`.
+//! TMDB v3 enrichment (cached in the `tmdb_cache` table).
 //!
 //! This product uses the TMDB API but is not endorsed or certified by TMDB.
 

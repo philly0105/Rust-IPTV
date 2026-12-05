@@ -7,7 +7,7 @@
  * is prefetched at most once per session; Data Saver and touch screens skip
  * it. Posters that scroll under a still pointer are not intent: a scroll or
  * wheel cancels pending pointer rests, and only real pointer movement starts
- * new ones. See docs/architecture/performance.md.
+ * new ones.
  */
 
 import { QueryClientContext, type QueryClient } from '@tanstack/react-query';

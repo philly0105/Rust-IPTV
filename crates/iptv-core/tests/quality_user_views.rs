@@ -6,7 +6,9 @@
 //! untagged toggle on and off. A live entry whose catalog row the filter
 //! hides is left out; one whose channel is gone from the catalog stays (it
 //! shows as unavailable); radio and movie entries are never filtered, and
-//! the channel being played still gets its alternates.
+//! the channel being played still gets its alternates. Single lookups
+//! (`catalog.item`, `catalog.items`), channel edits, the stored counts and
+//! watch stats are left alone.
 
 use iptv_core::catalog::quality::{code, QualityFilter, UNSET, UNTAGGED};
 use iptv_core::live::matcher::{self, Quality};
@@ -443,4 +445,100 @@ async fn reordering_favorites_keeps_hidden_ones_in_place() {
     a.set(None, false).await;
     let all = a.call("favorites.list", Value::Null).await;
     assert_eq!(ids(&all), words("101 999 105 103 501"));
+}
+
+/// The filter only takes rows out of lists. `catalog.item` and
+/// `catalog.items` still resolve every channel it hides, since favorites,
+/// recents, the player and recordings open saved channels through them; a
+/// filtered row would look like a channel the provider dropped. Channel
+/// edits, the stored counts and watch stats ignore it too.
+#[tokio::test]
+async fn lookups_edits_counts_and_stats_ignore_the_filter() {
+    let a = app().await;
+    // A row for s1's live group, so the count a recount stores can be read.
+    a.state
+        .db_call(|c| {
+            c.execute(
+                "INSERT INTO categories(source_id, content_type, category_id, name, hidden, position, item_count)
+                 VALUES ('s1', 'live', 'g', 'G', 0, 0, 6)",
+                [],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    // 4K only, untagged hidden: the live list keeps just 104.
+    a.set(Some("uhd"), true).await;
+    let listed = a.call("catalog.channels", json!({"sourceId": "s1"})).await;
+    assert_eq!(ids(&listed["items"]), words("104"));
+
+    // Edits and a play of channels the filter hides, made while it is on.
+    let hidden = json!({"refs": [rf("s1", "live", "101")], "hidden": true});
+    a.call("channels.setHidden", hidden).await;
+    let renamed = json!({"ref": rf("s1", "live", "105"), "name": "CNN US"});
+    a.call("channels.rename", renamed).await;
+    let today = chrono::Utc::now().date_naive().to_string();
+    a.call(
+        "stats.record",
+        json!({"ref": rf("s1", "live", "103"), "title": "Sky Sports FHD", "seconds": 300, "day": today}),
+    )
+    .await;
+
+    // Every channel resolves, alone and in one batch in ref order: below
+    // the minimum (101 to 103), untagged (105) and not yet backfilled (106).
+    let names: Vec<&str> = S1_LIVE
+        .iter()
+        .map(|&(id, t)| if id == "105" { "CNN US" } else { t })
+        .collect();
+    for (&(id, _), name) in S1_LIVE.iter().zip(&names) {
+        let one = a
+            .call("catalog.item", json!({"ref": rf("s1", "live", id)}))
+            .await;
+        assert_eq!(one["name"], *name, "catalog.item {id}");
+    }
+    let refs: Vec<Value> = S1_LIVE.iter().map(|(id, _)| rf("s1", "live", id)).collect();
+    let many = a.call("catalog.items", json!({"refs": refs})).await;
+    let got: Vec<&str> = many
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            e["item"]["name"]
+                .as_str()
+                .unwrap_or_else(|| panic!("catalog.items answered {e}"))
+        })
+        .collect();
+    assert_eq!(got, names, "catalog.items");
+
+    // The channel-edits dialog shows both edits.
+    let edits = a.call("channels.edits", json!({"sourceId": "s1"})).await;
+    assert_eq!(sorted(ids(&edits)), words("101 105"), "channels.edits");
+
+    // The counts leave out the hidden channel and nothing else.
+    let sources = a.call("sources.list", Value::Null).await;
+    let s1 = sources
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == "s1")
+        .unwrap();
+    assert_eq!(s1["channelCount"], json!(5), "s1 channel count");
+    let stored: i64 = a
+        .state
+        .db_call(|c| {
+            Ok(c.query_row(
+                "SELECT item_count FROM categories WHERE source_id = 's1' AND content_type = 'live'",
+                [],
+                |r| r.get(0),
+            )?)
+        })
+        .await
+        .unwrap();
+    assert_eq!(stored, 5, "stored item_count");
+
+    // Watch stats keep the channel that was watched.
+    let stats = a
+        .call("stats.summary", json!({"days": 7, "today": today}))
+        .await;
+    assert_eq!(ids(&stats["topChannels"]), words("103"), "stats top");
 }

@@ -5,7 +5,7 @@
 //! Layout: [`url`] (normalization + URL builders), [`raw`] (wire types),
 //! [`client`] (HTTP + retry + auth check), [`meta`] (server clock / formats
 //! cache, time helpers), [`sync`] (importer), [`service`] (everything else),
-//! [`rpc`] (command registration). See `docs/architecture/xtream.md`.
+//! [`rpc`] (command registration).
 //!
 //! Secrets: the password only ever appears in request queries and in stream
 //! URLs handed to the player. Logs carry server, a masked username (`a***`)

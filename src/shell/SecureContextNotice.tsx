@@ -13,8 +13,8 @@ import { isDesktop } from '@/api/transport';
 import { toast } from '@/ui';
 
 const SHOWN_KEY = 'tsrust.insecureNoticeShown';
-/** The HTTPS and secure-context section of the server docs. */
-export const SECURE_CONTEXT_DOCS = 'https://github.com/philly0105/Rust-IPTV/blob/master/docs/architecture/server.md#https-and-secure-context';
+/** The "Why HTTPS" section of deploy/README.md. */
+export const SECURE_CONTEXT_DOCS = 'https://github.com/philly0105/Rust-IPTV/blob/master/deploy/README.md#why-https';
 /** Lets the first screen settle before the notice slides in. */
 export const SECURE_NOTICE_DELAY_MS = 1500;
 

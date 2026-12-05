@@ -1,8 +1,9 @@
 // @vitest-environment node
 /**
- * Pointers into the documentation must resolve: a `docs/….md` path named in code, a relative link
- * in a Markdown file, and the heading anchor either one names. Docs get pruned and split, and a
- * pointer left behind sends the reader (or an in-app link) nowhere.
+ * Pointers into the documentation must resolve: a `docs/….md` path, a GitHub link to one of the
+ * repository's Markdown files or a bare `name.md` named in code, a relative link in a Markdown
+ * file, and the heading anchor any of them names. Docs get pruned and split, and a pointer left
+ * behind sends the reader (or an in-app link) nowhere.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, posix } from 'node:path';
@@ -11,7 +12,7 @@ import { describe, expect, it } from 'vitest';
 
 const ROOT = join(__dirname, '..');
 const SKIP_DIRS = new Set(['node_modules', 'target', 'dist', 'vendor', '.git', '.claude', 'test-results', 'playwright-report']);
-const CODE_EXT = /\.(rs|ts|tsx|mjs|js|css|toml|json|html)$|(^|\/)Dockerfile$/;
+const CODE_EXT = /\.(rs|ts|tsx|mjs|js|css|toml|json|html|sql)$|(^|\/)Dockerfile$/;
 
 function walk(rel: string, out: string[] = []): string[] {
   for (const name of readdirSync(join(ROOT, rel))) {
@@ -51,10 +52,26 @@ function brokenTarget(target: string, anchor: string | undefined, exists: (p: st
   return null;
 }
 
-/** `docs/….md[#anchor]` pointers in a code file. */
+const REPO = 'philly0105/Rust-IPTV';
+
+/**
+ * `docs/….md[#anchor]` pointers in a code file, and GitHub links to this repository's Markdown
+ * files: the app opens some of those for the user, so renaming their heading breaks it. Links to
+ * other repositories are skipped.
+ */
 function codePointers(src: string): { target: string; anchor?: string }[] {
-  return [...src.matchAll(/\bdocs\/[\w./-]+?\.md(?:#([\w-]+))?/g)].map((m) => ({ target: m[0].split('#')[0]!, anchor: m[1] }));
+  const out: { target: string; anchor?: string }[] = [];
+  for (const m of src.matchAll(/github\.com\/([\w.-]+\/[\w.-]+)\/blob\/[\w.-]+\/([\w./-]+?\.md)(?:#([\w-]+))?|\bdocs\/[\w./-]+?\.md(?:#([\w-]+))?/g)) {
+    if (!m[1]) out.push({ target: m[0].split('#')[0]!, anchor: m[4] });
+    else if (m[1] === REPO) out.push({ target: m[2]!, anchor: m[3] });
+  }
+  return out;
 }
+
+/** Markdown files code names without a path: they must exist somewhere in the repository. */
+const bareMarkdownNames = (src: string): string[] => [...src.matchAll(/\b[\w.-]+\.md\b/g)].map((m) => m[0]);
+/** Names code writes or looks for, not pointers to a doc. */
+const NOT_POINTERS = new Set(['THIRD_PARTY_NOTICES.md', 'notices-rust.md', 'LICENCE.md']);
 
 /** Relative links in a Markdown file, resolved against its folder (code spans and fences ignored). */
 function markdownLinks(file: string, markdown: string): { target: string; anchor?: string }[] {
@@ -84,6 +101,13 @@ describe('documentation pointers', () => {
       'docs/old.md does not exist',
       'docs/a.md has no heading #gone',
     ]);
+    const blob = `https://github.com/${REPO}/blob/master/`;
+    expect(check(codePointers(`'${blob}docs/a.md#kept-section' '${blob}docs/a.md#gone' '${blob}deploy/a.md' 'https://github.com/o/r/blob/main/docs/x.md'`))).toEqual([
+      null,
+      'docs/a.md has no heading #gone',
+      'deploy/a.md does not exist',
+    ]);
+    expect(bareMarkdownNames('// see design-system.md (or docs/a.md), not page.mdx')).toEqual(['design-system.md', 'a.md']);
     expect(check(markdownLinks('docs/b/c.md', files['docs/b/c.md']!))).toEqual([null, 'docs/x.md does not exist', 'docs/a.md has no heading #gone']);
     expect(markdownLinks('README.md', 'Run `[x](nope.md)` or see [site](https://example.com) and [here](#top).')).toEqual([{ target: 'README.md', anchor: 'top' }]);
     expect(slug('HTTPS and secure context')).toBe('https-and-secure-context');
@@ -101,6 +125,18 @@ describe('documentation pointers', () => {
       }
     }
     expect(problems, 'Point at a doc and heading that exist, or drop the pointer.').toEqual([]);
+  });
+
+  it('every Markdown file named in code exists', () => {
+    const files = walk('').filter((f) => f !== 'src/doc-references.test.ts');
+    const existing = new Set(files.filter((f) => f.endsWith('.md')).map((f) => posix.basename(f)));
+    const problems: string[] = [];
+    for (const file of files.filter((f) => CODE_EXT.test(f))) {
+      for (const name of bareMarkdownNames(read(file))) {
+        if (!existing.has(name) && !NOT_POINTERS.has(name)) problems.push(`${file}: ${name}`);
+      }
+    }
+    expect(problems, 'No Markdown file in the repository has this name; drop the pointer.').toEqual([]);
   });
 });
 

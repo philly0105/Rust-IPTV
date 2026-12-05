@@ -103,5 +103,3 @@ Any reverse proxy that serves HTTPS and asks for a login works the same way: Tra
 - Send `X-Forwarded-Proto`, and pass the `Host` header on as the browser sent it, with the port when the proxy listens on a port other than 443. The app compares the page's scheme, host and port with them, and refuses changes and the live updates at `/api/events` (403) when they differ. Caddy and Traefik do both by default. In nginx, add `proxy_set_header Host $http_host;` and `proxy_set_header X-Forwarded-Proto $scheme;`.
 
 The browser fetches `/manifest.webmanifest` and the icons under `/icons/` without sending the login, so leave those two paths open if you want the install button. They contain nothing private.
-
-[docs/architecture/server.md](../docs/architecture/server.md) has the server's flags and its security model in detail.

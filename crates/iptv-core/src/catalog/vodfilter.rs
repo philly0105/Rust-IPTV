@@ -1,6 +1,6 @@
 //! VOD browsing filters (Run 2 contract C4): year range and "Hide watched"
 //! for `catalog.movies` / `catalog.series`, and the year facets behind the
-//! decade chips (`catalog.yearFacets`). See `docs/architecture/vod-browsing.md`.
+//! decade chips (`catalog.yearFacets`).
 //!
 //! [`vod_filter_sql_on`] is appended by [`super::query_named`] to both the
 //! count and the page statement, so `total` always counts the filtered set.

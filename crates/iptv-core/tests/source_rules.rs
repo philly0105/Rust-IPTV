@@ -1556,3 +1556,170 @@ fn the_remote_control_never_drives_the_player() {
         found.join("\n")
     );
 }
+
+// ---------------------------------------------------------------------------
+// The M3U catch-up override
+// ---------------------------------------------------------------------------
+
+/// Functions that return channels straight from catalog rows and leave the
+/// override to their callers: `(file, fn, why)`. A use of one turns rows into
+/// channels just as `Channel::from` does, so its callers are checked instead.
+const RAW_CHANNEL_HELPERS: [(&str, &str, &str); 3] = [
+    (
+        "src/catalog/mod.rs",
+        "into_channel",
+        "NamedRow's conversion itself; each reader applies the override after it",
+    ),
+    (
+        "src/catalog/rpc.rs",
+        "to_any",
+        "lookup applies the override to the AnyItem::Channel it returns",
+    ),
+    (
+        "src/live/mod.rs",
+        "alternates",
+        "live/rpc.rs alternates applies it after the parental filter",
+    ),
+];
+
+/// Readers whose output keeps none of the catch-up fields: `(file, fn, why)`.
+const CATCHUP_FREE_CHANNEL_READERS: [(&str, &str, &str); 1] = [(
+    "src/remote/mod.rs",
+    "refresh_channels",
+    "RemoteChannel carries no catch-up fields",
+)];
+
+/// A row-to-channel conversion: `Channel::from`, or a use of a
+/// [`RAW_CHANNEL_HELPERS`] function, called, named as a path
+/// (`NamedRow::into_channel`) or passed by name (`.map(to_any)`).
+fn channel_conversion() -> Regex {
+    let names: Vec<&str> = RAW_CHANNEL_HELPERS.iter().map(|(_, n, _)| *n).collect();
+    let names = names.join("|");
+    re(&format!(
+        r"\bChannel\s*::\s*from\b|::\s*(?:{names})\b|\b(?:{names})\s*\(|\(\s*(?:{names})\s*\)"
+    ))
+}
+
+/// A source's catch-up override is applied on read, so changing it needs no
+/// re-import: every function that turns catalog rows into channels calls
+/// `catchup::m3u::apply_overrides` at least once per conversion (a reader
+/// with two lists, like `catalog.neighbors`, applies it to both). The UI reads
+/// `catchup` and `archive` straight off the channel and never re-applies it.
+fn channels_without_catchup_override(files: &[Source]) -> Vec<String> {
+    let conversion = channel_conversion();
+    let apply = re(r"\bapply_overrides\s*\(");
+    let exempt = |path: &str, name: &str| {
+        RAW_CHANNEL_HELPERS
+            .iter()
+            .chain(&CATCHUP_FREE_CHANNEL_READERS)
+            .any(|(p, n, _)| *p == path && *n == name)
+    };
+    let mut out = Vec::new();
+    for f in files {
+        for (name, open, close) in f.fn_bodies() {
+            let body = &f.code[open..close];
+            let converts = conversion.find_iter(body).count();
+            let applies = apply.find_iter(body).count();
+            if converts > applies && !exempt(&f.path, &name) {
+                out.push(format!(
+                    "{}: fn {name} turns rows into channels in {converts} places but calls \
+                     catchup::m3u::apply_overrides in {applies}",
+                    f.at(open)
+                ));
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn the_m3u_catchup_override_is_applied_on_every_channel_read_check_bites() {
+    let files = one(
+        "src/catalog/rpc.rs",
+        "fn to_any(n: NamedRow) -> AnyItem { AnyItem::Channel(n.into_channel()) }\n\
+         fn good(c: &Connection) { let mut v = rows.map(NamedRow::into_channel); crate::catchup::m3u::apply_overrides(c, &mut v)?; }\n\
+         fn names_only(c: &Connection) { let mut v: Vec<_> = rows.map(|n| n.into_channel()).collect(); crate::channeledit::apply_names(c, &mut v)?; }\n\
+         fn caller(c: &Connection) { let item = to_any(named); }\n\
+         fn by_name(c: &Connection) { let items: Vec<_> = rows.map(to_any).collect(); }\n\
+         fn direct(c: &Connection) { let ch = Channel::from(named.row); }\n\
+         fn half(c: &Connection) {\n\
+             let mut prev = prev.map(NamedRow::into_channel);\n\
+             let mut next = next.map(NamedRow::into_channel);\n\
+             crate::catchup::m3u::apply_overrides(c, prev.as_mut_slice())?;\n\
+         }\n\
+         fn noted(c: &Connection) {\n\
+             // guide: M3U catch-up overrides are applied on read.\n\
+             let alt = super::alternates(c, r, q)?; let _ = \"apply_overrides(c, &mut v)\";\n\
+         }\n\
+         fn fields(alt: Alternates) -> usize { alt.alternates.len() + rows.map(NamedRow::into_vod).count() }\n\
+         #[cfg(test)] mod tests { fn t() { let _ = rows.map(NamedRow::into_channel); } }",
+    );
+    let found = channels_without_catchup_override(&files);
+    let names: Vec<&str> = found
+        .iter()
+        .map(|s| s.split_whitespace().nth(2).unwrap_or(""))
+        .collect();
+    assert_eq!(
+        names,
+        ["names_only", "caller", "by_name", "direct", "half", "noted"],
+        "{found:?}"
+    );
+    assert!(
+        found[4].starts_with("src/catalog/rpc.rs:7:") && found[4].contains("in 2 places"),
+        "{found:?}"
+    );
+    // An exemption names one function in one file.
+    let elsewhere = one(
+        "src/lists/mod.rs",
+        "fn to_any(n: NamedRow) -> Channel { n.into_channel() }",
+    );
+    assert_eq!(channels_without_catchup_override(&elsewhere).len(), 1);
+}
+
+#[test]
+fn the_m3u_catchup_override_is_applied_on_every_channel_read() {
+    let found = channels_without_catchup_override(repo());
+    assert!(
+        found.is_empty(),
+        "channels made from catalog rows go through catchup::m3u::apply_overrides, or the \
+         source's catch-up override is lost on that read:\n{}",
+        found.join("\n")
+    );
+    let conversion = channel_conversion();
+    let converts = |path: &str, name: &str| {
+        let f = file(repo(), path);
+        f.fn_bodies()
+            .iter()
+            .any(|(n, a, b)| n == name && conversion.is_match(&f.code[*a..*b]))
+    };
+    for (path, name, _) in RAW_CHANNEL_HELPERS
+        .iter()
+        .chain(&CATCHUP_FREE_CHANNEL_READERS)
+    {
+        assert!(
+            converts(path, name),
+            "{path}: fn {name} no longer turns rows into channels; drop its exemption"
+        );
+    }
+    for (path, name) in [
+        ("src/catalog/rpc.rs", "channels"),
+        ("src/catalog/rpc.rs", "lookup"),
+        ("src/lists/mod.rs", "catalog_channels"),
+        ("src/live/rpc.rs", "alternates"),
+    ] {
+        assert!(
+            converts(path, name),
+            "the scan no longer sees fn {name} in {path} turn rows into channels"
+        );
+    }
+    let defined: Vec<&str> = repo()
+        .iter()
+        .filter(|f| f.fn_bodies().iter().any(|(n, ..)| n == "apply_overrides"))
+        .map(|f| f.path.as_str())
+        .collect();
+    assert_eq!(
+        defined,
+        ["src/catchup/m3u.rs"],
+        "the scan counts apply_overrides calls by name, so only catchup::m3u may define one"
+    );
+}

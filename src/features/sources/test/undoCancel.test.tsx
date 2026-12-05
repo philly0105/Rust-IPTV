@@ -1,6 +1,6 @@
 /**
  * B5 run 2026-10-12: undoable remove (C9), cancellable import (C8), error codes first (C10),
- * redaction and the big-file guard. Ledger: audit/B5-sources.md.
+ * redaction and the big-file guard.
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';

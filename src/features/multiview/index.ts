@@ -9,7 +9,7 @@
  *   a channel can go up at all (live TV only).
  *
  * Tiles play through the built-in web engines, each on its own, never through the main
- * player or mpv. See docs/architecture/multiview.md.
+ * player or mpv.
  */
 
 export type { MultiviewAddResult, MultiviewChannelInput, MultiviewLayout, MultiviewState, MultiviewTile } from './types';

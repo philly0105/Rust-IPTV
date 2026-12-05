@@ -18,7 +18,7 @@ export type TmdbPatch = { enabled: boolean; apiKey?: string | null; language?: s
 export type SettingsPatch = Omit<Partial<Settings>, 'tmdb'> & { tmdb?: TmdbPatch } & Partial<ParitySettings>;
 
 /**
- * Settings fields added in fix wave 1 (fixwave1-common.md). Typed here so the UI
+ * Settings fields added in fix wave 1. Typed here so the UI
  * compiles before and after they land in `Settings`; `parity()` fills defaults.
  */
 export interface ParitySettings {

@@ -1,18 +1,5 @@
-# Server mode (`crates/iptv-server`)
-
-## Security
-
-- HTTP request tracing records method and path only. Proxy query strings carry stream URLs with credentials, so they are never logged.
-- Every `/api/proxy` response, errors included, carries `Content-Security-Policy: sandbox; default-src 'none'` and `nosniff`, so upstream content never runs as a page on the app's origin.
-- `/api/files` answers 404 when the row's path is not a regular file, including a directory or a symlink.
-
-## Compression
-
-- Only `POST /api/rpc/{cmd}` and the UI fallback go through the compression layer. `/api/events`, `/api/proxy`, `/api/img`, `/api/files` and `/api/recordings` stay outside it: they are streams, byte ranges or media that is already compressed.
+# Server mode
 
 ## HTTPS and secure context
 
-What plain HTTP turns off in the browser is explained in [deploy/README.md](../../deploy/README.md#why-https).
-
-- Keep this heading's text: the insecure-context toast (`src/shell/SecureContextNotice.tsx`) links to its slug, `https-and-secure-context`.
-- Do not exempt `/api/events` from the reverse proxy's password to work around Safari's reported missing credentials on WebSocket upgrades behind basic auth. A non-browser client can send any `Origin`, so the event stream would be open to anyone who can reach the proxy. Use a cookie login, such as Caddy's `forward_auth`, instead.
+Moved to [deploy/README.md](../../deploy/README.md#why-https). The app's secure-context notice in release 0.3.0 still links here, so keep this heading.

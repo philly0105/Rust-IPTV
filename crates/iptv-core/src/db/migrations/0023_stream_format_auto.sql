@@ -1,4 +1,4 @@
--- 0023: settings.streamFormat gains "auto", the new default (xtream.md).
+-- 0023: settings.streamFormat gains "auto", the new default.
 --
 -- The settings document stores every field, so an install that never touched
 -- the stream format has the old default "m3u8" saved, and nothing tells it

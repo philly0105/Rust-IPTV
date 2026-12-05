@@ -10,14 +10,12 @@
 // player's controls (see ROUTES). Plain Node, no dependencies.
 //
 //   node tools/check-bundle.mjs [distDir]    (default: dist)
-//
-// See docs/architecture/performance.md for what lives in the entry and how to keep it small.
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
-/** About 10 % over the 243,927-byte entry measured before Run 1 (run.md SC10). */
+/** About 10 % over the 243,927-byte entry measured before Run 1. */
 const BUDGET = 268_000;
 const ENTRY = /^index-[\w-]+\.js$/;
 /**
@@ -147,7 +145,7 @@ for (const c of entries) {
   if (left < 0) over = true;
 }
 if (over) {
-  fail(`entry chunk over the ${bytes(BUDGET)}-byte budget. Load the new code lazily (route chunks, dialogs behind import()); see docs/architecture/performance.md.`);
+  fail(`entry chunk over the ${bytes(BUDGET)}-byte budget. Load the new code lazily (route chunks, dialogs behind import()).`);
 }
 console.log('size:check: entry chunk within budget.');
 console.log('');
@@ -199,7 +197,7 @@ if (staticClosure(homePage.file).has(menuBody.file)) {
 }
 for (const note of notes) console.log(`size:check: note: ${note}`);
 if (leaks.length > 0) {
-  fail(`${leaks.join(' ')} Load the player inside the click handler with import('@/features/player'), and import the store from '@/features/player/store' where a page reads it; see docs/architecture/performance.md.`);
+  fail(`${leaks.join(' ')} Load the player inside the click handler with import('@/features/player'), and import the store from '@/features/player/store' where a page reads it.`);
 }
 console.log("size:check: no player code in the Home or Settings route chunks' static imports, and none of the player's UI in Search's, the category grid's or Sports'.");
 console.log("size:check: Home's card menus stay out of its route chunk's static imports.");

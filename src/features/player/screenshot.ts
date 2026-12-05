@@ -1,5 +1,5 @@
 /**
- * Screenshots of the playing video (Run 3 C6, docs/architecture/screenshot.md).
+ * Screenshots of the playing video (Run 3 C6).
  *
  * Loaded on demand by the camera button, the video context menu and the `s` shortcut, so none
  * of this is in the entry chunk.

@@ -17,8 +17,6 @@
 //!   filters nothing here; the UI asks for the PIN.
 //! - [`is_adult_category`] drives the `autoAdult` option, in Rust and as the
 //!   `adult_category(name)` SQL function ([`register_sql`]).
-//!
-//! See `docs/architecture/parental.md`.
 
 pub mod filter;
 mod pin;

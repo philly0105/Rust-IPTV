@@ -12,7 +12,7 @@
 //!
 //! Listed VOD/series rows are remembered in a small LRU in memory and in the
 //! `stalker_items` table, so details and playback survive resyncs and
-//! restarts. The module's logging rule is in `docs/architecture/stalker.md`.
+//! restarts. Log a request only by its `type/action` label.
 
 pub mod mapping;
 pub mod playback;
@@ -332,8 +332,9 @@ fn write_items(
         }
     }
     // Rows of titles the user saved (favorites, history, continue
-    // watching, My List) are kept past the cap: parental controls
-    // read their category from here.
+    // watching, My List, the watch stats) are kept past the cap: parental
+    // controls read their category from here. Custom lists hold only
+    // channels, which are never stored here.
     for sid in &sources {
         tx.execute(
             "DELETE FROM stalker_items WHERE source_id = ?1 AND touched_at < (
@@ -342,7 +343,8 @@ fn write_items(
              AND NOT EXISTS (SELECT 1 FROM favorites u WHERE u.source_id = stalker_items.source_id AND u.content_type = stalker_items.content_type AND u.item_id = stalker_items.item_id)
              AND NOT EXISTS (SELECT 1 FROM recent u WHERE u.source_id = stalker_items.source_id AND u.content_type = stalker_items.content_type AND u.item_id = stalker_items.item_id)
              AND NOT EXISTS (SELECT 1 FROM playback_positions u WHERE u.source_id = stalker_items.source_id AND u.content_type = stalker_items.content_type AND u.item_id = stalker_items.item_id)
-             AND NOT EXISTS (SELECT 1 FROM watchlist u WHERE u.source_id = stalker_items.source_id AND u.content_type = stalker_items.content_type AND u.item_id = stalker_items.item_id)",
+             AND NOT EXISTS (SELECT 1 FROM watchlist u WHERE u.source_id = stalker_items.source_id AND u.content_type = stalker_items.content_type AND u.item_id = stalker_items.item_id)
+             AND NOT EXISTS (SELECT 1 FROM watch_log u WHERE u.source_id = stalker_items.source_id AND u.content_type = stalker_items.content_type AND u.item_id = stalker_items.item_id)",
             rusqlite::params![sid, PERSISTED_ROWS_CAP],
         )?;
     }

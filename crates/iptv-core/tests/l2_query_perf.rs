@@ -1,4 +1,4 @@
-//! Loop 2 / run.md budgets: on a 170k-item library (100k movies, 20k series
+//! Loop 2 budgets: on a 170k-item library (100k movies, 20k series
 //! on one source, 50k live channels on another) every catalog RPC the movie,
 //! series, live and search screens send answers in under 50 ms at p95
 //! ([`RPC_BUDGET`]), and `catalog.search` across every source in under

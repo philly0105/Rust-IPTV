@@ -7,7 +7,7 @@
 #
 # The API has no login. Publish the port on loopback (as above) or put an
 # authenticating reverse proxy in front: deploy/ has a Compose setup with Caddy
-# (HTTPS and a password). See also docs/architecture/server.md.
+# (HTTPS and a password).
 #
 # Build arg VERSION sets the image's version label (the release workflow passes
 # the tag). LICENSE (this project's MIT licence) and NOTICE (IPTVnator's

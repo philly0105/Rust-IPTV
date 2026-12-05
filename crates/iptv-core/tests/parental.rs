@@ -1731,6 +1731,412 @@ async fn hide_mode_refuses_stream_and_catchup_urls_of_hidden_items() {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Hide mode across the router
+// ---------------------------------------------------------------------------
+
+/// Readers: commands that return catalog rows or the user's saved titles (or
+/// count or reorder them), so they must drop what hide mode hides through
+/// `parental::hide_filter`. Each with args that reach the filter over
+/// `hidden_app`.
+fn hide_filtered() -> Vec<(&'static str, Value)> {
+    let n1 = rf("s1", "live", "n1");
+    vec![
+        (
+            "catalog.categories",
+            json!({"sourceId": "s1", "contentType": "live"}),
+        ),
+        ("catalog.channels", json!({"sourceId": "s1"})),
+        ("catalog.movies", json!({"sourceId": "s1"})),
+        ("catalog.series", json!({"sourceId": "s1"})),
+        ("catalog.item", json!({ "ref": n1 })),
+        ("catalog.items", json!({ "refs": [n1] })),
+        (
+            "catalog.channelByNumber",
+            json!({"sourceId": "s1", "number": 1}),
+        ),
+        ("catalog.neighbors", json!({ "ref": n1 })),
+        ("catalog.search", json!({"query": "Black Harbor"})),
+        ("catalog.recentlyAdded", json!({"contentType": "movie"})),
+        ("catalog.sameTitle", json!({"ref": rf("s1", "movie", "m1")})),
+        ("catalog.allLiveChannels", json!({"sourceId": "s1"})),
+        (
+            "catalog.yearFacets",
+            json!({"sourceId": "s1", "contentType": "movie"}),
+        ),
+        ("favorites.list", json!({})),
+        // Moves the shown entries among themselves; hidden ones keep their place.
+        ("favorites.reorder", json!({"refs": []})),
+        ("recent.list", json!({})),
+        ("positions.continueWatching", json!({})),
+        ("watchlist.list", json!({})),
+        ("lists.list", json!({})),
+        // These two answer with the list and the count of what it shows.
+        ("lists.create", json!({"name": "Probe"})),
+        ("lists.update", json!({"id": "none", "name": "Probe"})),
+        ("lists.items", json!({"id": "none"})),
+        ("lists.neighbors", json!({"id": "none", "ref": n1})),
+        ("stats.summary", json!({"days": 7, "today": "2026-10-14"})),
+        ("epg.search", json!({"sourceId": "s1", "query": "News"})),
+        ("live.alternates", json!({ "ref": n1 })),
+    ]
+}
+
+/// Readers of Stalker portal pages, filtered with `parental::hidden`. They
+/// reach it only after a portal answers, so the probe below skips them;
+/// stalker_flow.rs `hide_mode_drops_locked_portal_titles_from_pages_and_search`
+/// checks them against a mock portal.
+const HIDE_FILTERED_PORTAL: &[&str] = &["stalker.movies", "stalker.series", "stalker.search"];
+
+/// Openers: commands that take a ref to open or play it, so they must refuse
+/// a hidden one with `parental::refuse_hidden`. With the content type of the
+/// ref each takes.
+const HIDE_REFUSING: &[(&str, &str)] = &[
+    ("xtream.vodDetail", "movie"),
+    ("xtream.seriesDetail", "series"),
+    ("xtream.streamUrl", "live"),
+    ("xtream.catchupUrl", "live"),
+    ("stalker.vodDetail", "movie"),
+    ("stalker.seriesDetail", "series"),
+    ("stalker.streamUrl", "live"),
+    ("stalker.catchupUrl", "live"),
+    ("m3u.seriesDetail", "series"),
+    ("m3u.streamUrl", "series"),
+];
+
+/// Namespaces with no reader and no opener. Mixed namespaces are listed
+/// command by command instead, so a new reader there must be classified.
+const HIDE_EXEMPT_NAMESPACES: &[(&str, &str)] = &[
+    ("app.", "app shell: version, logs, paths, queued deep links"),
+    ("window.", "window placement"),
+    ("settings.", "app settings"),
+    (
+        "sources.",
+        "source records, imports and per-source totals; no item rows",
+    ),
+    (
+        "parental.",
+        "parental controls' own PIN, options, locks and lock checks",
+    ),
+    (
+        "backup.",
+        "a backup holds everything; restoring follows the PIN rules",
+    ),
+    ("account.", "provider account status"),
+    (
+        "mpv.",
+        "the embedded player plays a URL a refusing command returned",
+    ),
+    (
+        "player.",
+        "external players get a URL a refusing command returned",
+    ),
+    ("screenshot.", "player frames"),
+    ("images.", "image cache size and clearing"),
+    ("tmdb.", "TMDB metadata by TMDB id, not catalog rows"),
+    (
+        "remote.",
+        "phone remote server and pairing; remote::refresh_channels filters its channel list",
+    ),
+    (
+        "sourcePins.",
+        "a title's preferred source; the catalog readers resolve the ref",
+    ),
+    (
+        "channels.",
+        "channel edit settings; the hidden-channels panel keeps a locked channel listed on purpose",
+    ),
+    (
+        "catchup.",
+        "archive programmes of a channel ref the caller holds",
+    ),
+];
+
+/// The other commands of mixed namespaces, grouped by why they neither list
+/// nor open anything hide mode hides.
+const HIDE_EXEMPT: &[(&str, &[&str])] = &[
+    (
+        "writes and returns no rows",
+        &[
+            "catalog.setCategoryHidden",
+            "catalog.setCategoriesHidden",
+            "favorites.toggle",
+            "favorites.remove",
+            "recent.add",
+            "recent.remove",
+            "recent.clear",
+            "positions.set",
+            "positions.remove",
+            "userstate.setWatched",
+            "watchlist.toggle",
+            "watchlist.remove",
+            "watchlist.reorder",
+            "lists.remove",
+            "lists.reorder",
+            "lists.addItems",
+            "lists.removeItems",
+            "lists.reorderItems",
+            "stats.record",
+            "stats.clear",
+            "epg.setMapping",
+            "epg.clearMapping",
+            "epg.setChannelShift",
+            "reminders.add",
+            "reminders.remove",
+            "reminders.ack",
+            "recordings.schedule",
+            "recordings.cancel",
+            "recordings.remove",
+            "recordings.delete",
+            "recordings.addRule",
+            "recordings.setRuleEnabled",
+            "recordings.removeRule",
+        ],
+    ),
+    (
+        "answers about refs the caller names: saved or not, in which lists, how far watched",
+        &[
+            "favorites.contains",
+            "watchlist.contains",
+            "positions.watchedContains",
+            "positions.get",
+            "positions.forSeries",
+            "lists.containing",
+        ],
+    ),
+    (
+        "programme data for channel refs the caller passes; lists no channel of its own",
+        &[
+            "epg.nowNext",
+            "epg.programs",
+            "epg.grid",
+            "epg.resolve",
+            "epg.shortEpg",
+            "xtream.shortEpg",
+            "stalker.epg",
+        ],
+    ),
+    (
+        "guide feed setup; epg.channelsSearch searches the feeds' channel ids for mapping",
+        &[
+            "epg.sources",
+            "epg.refresh",
+            "epg.setEnabled",
+            "epg.clearAll",
+            "epg.channelsSearch",
+        ],
+    ),
+    (
+        "provider source setup and account info",
+        &[
+            "xtream.sync",
+            "xtream.test",
+            "xtream.accountInfo",
+            "stalker.sync",
+            "stalker.test",
+            "stalker.accountInfo",
+        ],
+    ),
+    (
+        "playlist text, to edit a source or preview one before import",
+        &["m3u.raw", "m3u.parsePreview"],
+    ),
+    (
+        "download jobs by id and settings; downloads.start takes a refusing streamUrl's URL",
+        &[
+            "downloads.start",
+            "downloads.get",
+            "downloads.pause",
+            "downloads.resume",
+            "downloads.cancel",
+            "downloads.retry",
+            "downloads.remove",
+            "downloads.reveal",
+            "downloads.prioritize",
+            "downloads.setPosition",
+            "downloads.setRateLimit",
+            "downloads.setDir",
+            "downloads.dir",
+            "downloads.stats",
+            "downloads.connectionLimits",
+            "downloads.resetConnectionLimit",
+            "downloads.playback",
+        ],
+    ),
+    (
+        "plays a saved file by the id its listing gave; hide mode belongs in the listing",
+        &[
+            "downloads.playSource",
+            "myvideos.playSource",
+            "recordings.playSource",
+        ],
+    ),
+    (
+        "recording support and file actions by id",
+        &["recordings.capabilities", "recordings.reveal"],
+    ),
+];
+
+/// Readers that ignore hide mode today, with what they show. A new entry
+/// needs a reason as good; one that starts asking for the hide filter fails
+/// the probe below until it moves to `hide_filtered`.
+const HIDE_GAPS: &[(&str, &str)] = &[
+    (
+        "downloads.list",
+        "downloads of a title locked after it was saved",
+    ),
+    (
+        "myvideos.list",
+        "finished downloads of a locked title, playable",
+    ),
+    (
+        "recordings.list",
+        "scheduled recordings name a locked channel",
+    ),
+    (
+        "recordings.library",
+        "recordings of a locked channel, playable",
+    ),
+    ("recordings.rules", "series rules name a locked channel"),
+    (
+        "reminders.list",
+        "reminders name a locked channel and its programme",
+    ),
+    (
+        "reminders.unhandled",
+        "a due reminder on a locked channel still pops up",
+    ),
+];
+
+/// Every command of the full router is classified for hide mode exactly
+/// once, so a new reader or opener cannot be registered without deciding how
+/// it keeps locked titles out.
+#[test]
+fn every_command_is_classified_for_hide_mode() {
+    let names = build_router().names();
+    let mut listed: Vec<&str> = hide_filtered().iter().map(|(c, _)| *c).collect();
+    listed.extend(HIDE_FILTERED_PORTAL);
+    listed.extend(HIDE_REFUSING.iter().map(|(c, _)| *c));
+    listed.extend(HIDE_EXEMPT.iter().flat_map(|(_, cs)| cs.iter().copied()));
+    listed.extend(HIDE_GAPS.iter().map(|(c, _)| *c));
+    let mut problems = Vec::new();
+    for n in &names {
+        let explicit = listed.iter().filter(|c| *c == n).count();
+        let by_namespace = HIDE_EXEMPT_NAMESPACES
+            .iter()
+            .filter(|(p, _)| n.starts_with(p))
+            .count();
+        match explicit + by_namespace {
+            0 => problems.push(format!("{n} is not classified")),
+            1 => {}
+            k => problems.push(format!("{n} is classified {k} times")),
+        }
+    }
+    for c in &listed {
+        if !names.contains(c) {
+            problems.push(format!("{c} is classified but not registered"));
+        }
+    }
+    for (p, _) in HIDE_EXEMPT_NAMESPACES {
+        if !names.iter().any(|n| n.starts_with(p)) {
+            problems.push(format!("no command is left in namespace {p}"));
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "{}\nA reader of catalog rows or saved titles goes in hide_filtered and calls \
+         parental::hide_filter; a command that opens or plays a ref goes in HIDE_REFUSING \
+         and calls parental::refuse_hidden; anything else goes in HIDE_EXEMPT with the reason.",
+        problems.join("\n")
+    );
+}
+
+/// The labels above match what each command does: every opener refuses a
+/// hidden ref and lets a visible one past the check, every reader asks for
+/// the hide filter, and no known gap does yet.
+#[tokio::test]
+async fn hide_mode_labels_match_what_each_command_does() {
+    let mut a = hidden_app().await;
+    // Item locks from `fixture_locks`, and a visible title of each type.
+    let hidden = |ct: &str| match ct {
+        "live" => "n2",
+        "movie" => "m2",
+        _ => "r3",
+    };
+    let visible = |ct: &str| match ct {
+        "live" => "n1",
+        "movie" => "m1",
+        _ => "r1",
+    };
+    // One set of args fits every opener; each ignores the fields it lacks.
+    let open = |ct: &str, id: &str| {
+        let start = "2026-10-14T08:00:00Z";
+        json!({"ref": rf("s1", ct, id), "start": start, "durationMinutes": 30})
+    };
+    for (cmd, ct) in HIDE_REFUSING {
+        let res = a
+            .router
+            .dispatch(a.state.clone(), cmd, open(ct, hidden(ct)))
+            .await;
+        assert!(
+            matches!(&res, Err(e) if e.code == RpcErrorCode::NotFound
+                && e.message.contains("parental")),
+            "{cmd} must refuse a hidden {ct} with parental::refuse_hidden, got {res:?}"
+        );
+        let res = a
+            .router
+            .dispatch(a.state.clone(), cmd, open(ct, visible(ct)))
+            .await;
+        if let Err(e) = res {
+            assert!(
+                !e.message.contains("parental"),
+                "{cmd} refused a visible {ct}: {}",
+                e.message
+            );
+        }
+    }
+
+    a.call(
+        "parental.configure",
+        json!({"pin": PIN, "unlockMinutes": 1}),
+    )
+    .await;
+    for (cmd, args) in hide_filtered() {
+        let (asked, _) = asks_for_hide_filter(&mut a, cmd, args).await;
+        assert!(
+            asked,
+            "{cmd} never asks parental::hide_filter, so hide mode shows locked titles there"
+        );
+    }
+    for (cmd, why) in HIDE_GAPS {
+        let (asked, res) = asks_for_hide_filter(&mut a, cmd, Value::Null).await;
+        if let Err(e) = res {
+            panic!("{cmd} failed, so the probe proves nothing: {}", e.message);
+        }
+        assert!(
+            !asked,
+            "{cmd} asks for the hide filter now: move it from HIDE_GAPS ({why}) to hide_filtered"
+        );
+    }
+}
+
+/// Whether `cmd` asks parental controls for the hide filter, and its answer.
+/// `parental::hide_filter` is also the lazy check for an unlock that ran out:
+/// the first call after the expiry announces it, whatever the reader does
+/// with the filter afterwards.
+async fn asks_for_hide_filter(
+    a: &mut App,
+    cmd: &str,
+    args: Value,
+) -> (bool, Result<Value, RpcError>) {
+    a.call("parental.unlock", json!({ "pin": PIN })).await;
+    a.changes();
+    parental::advance_clock(&a.state, Duration::from_secs(61));
+    let res = a.router.dispatch(a.state.clone(), cmd, args).await;
+    a.state.flush_background_writes().await;
+    (!a.changes().is_empty(), res)
+}
+
 /// Stalker movies and series never reach `items` (the portal pages them
 /// live); their category is known only from the remembered portal row. Hide
 /// mode must still apply category and adult-category locks to them in every
@@ -1901,6 +2307,97 @@ async fn an_old_stalker_row_cache_gets_its_categories_at_start_up() {
             ("p2".to_string(), Some("km".to_string())),
             ("p3".to_string(), None),
         ]
+    );
+}
+
+/// The `stalker_items` row cap keeps the row of every title the user saved.
+/// A Stalker title's category is known only from that row, so once it is
+/// gone a category-locked or adult title shows again in hide mode, in
+/// favorites, history, continue watching, My List or the watch stats.
+#[tokio::test]
+async fn stalker_row_cap_keeps_rows_of_saved_titles() {
+    use iptv_core::model::{ContentType, ItemRef};
+    use iptv_core::stalker::{persist_items, CachedItem};
+    let a = app().await;
+    support::bare_source(&a.state, "stk").await;
+    let fresh = || {
+        vec![(
+            ItemRef::new("stk", ContentType::Movie, "fresh"),
+            CachedItem {
+                raw: json!({"id": "fresh"}),
+                category_name: None,
+                category_id: Some("ok".to_string()),
+            },
+        )]
+    };
+    // The first write creates the table.
+    persist_items(&a.state, fresh()).await;
+    a.state
+        .db_call(|c| {
+            // Older than every other row, so all of them are past the cap
+            // once 20,000 newer rows exist; "drop" is saved nowhere.
+            for id in ["fav", "rec", "pos", "wl", "log", "drop"] {
+                c.execute(
+                    "INSERT INTO stalker_items VALUES ('stk', 'movie', ?1, '{}', NULL, 1, 'km')",
+                    [id],
+                )?;
+            }
+            c.execute_batch(
+                "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 20000)
+                 INSERT INTO stalker_items SELECT 'stk', 'movie', 'f' || x, '{}', NULL, 2, NULL FROM n;",
+            )?;
+            // stats.record takes only days near today; the cap ignores the day.
+            c.execute(
+                "INSERT INTO watch_log(day, source_id, content_type, item_id, title, seconds, last_at)
+                 VALUES ('2026-10-14', 'stk', 'movie', 'log', 'log', 600, '2026-10-14T20:00:00Z')",
+                [],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let saved = |id: &str| {
+        let snapshot = json!({"title": id, "contentType": "movie"});
+        json!({"ref": rf("stk", "movie", id), "snapshot": snapshot})
+    };
+    a.call("favorites.toggle", saved("fav")).await;
+    a.call("recent.add", saved("rec")).await;
+    let mut pos = saved("pos");
+    pos["positionSeconds"] = json!(600);
+    a.call("positions.set", pos).await;
+    a.call("watchlist.toggle", saved("wl")).await;
+    // Custom lists hold only live and radio channels, which never get a
+    // row here (Stalker channels are in `items`).
+    let e = a
+        .err(
+            "lists.create",
+            json!({"name": "Mine", "items": [saved("drop")]}),
+        )
+        .await;
+    assert_eq!(
+        e.code,
+        RpcErrorCode::Invalid,
+        "custom lists now take movies or series: keep their rows past the cap too ({})",
+        e.message
+    );
+
+    persist_items(&a.state, fresh()).await;
+    let kept: Vec<String> = a
+        .state
+        .db_call(|c| {
+            let mut s = c.prepare(
+                "SELECT item_id FROM stalker_items
+                 WHERE source_id = 'stk' AND touched_at = 1 AND category_id = 'km' ORDER BY item_id",
+            )?;
+            let rows = s.query_map([], |r| r.get(0))?;
+            Ok(rows.collect::<Result<_, _>>()?)
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        kept,
+        ["fav", "log", "pos", "rec", "wl"],
+        "the 20,000-row cap must keep the rows of saved titles and evict the unsaved \"drop\""
     );
 }
 

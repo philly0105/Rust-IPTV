@@ -6,8 +6,6 @@
 //! - [`ingest`]: refresh of one url, background runtime (per-url lock, 2 at once), scheduler.
 //! - [`resolve`]: item -> XMLTV channel id (manual > item id > name).
 //! - [`query`]: now/next, programme ranges, grid, channel search.
-//!
-//! See `docs/architecture/epg.md`.
 
 pub mod fetch;
 pub mod ingest;

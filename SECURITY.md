@@ -45,12 +45,12 @@ Server mode has no login and no TLS of its own. Its defaults keep it local, and 
 - Clients cannot make the server read or write its own files: file sources, `file://` URLs and a custom downloads folder are refused.
 - The interface is served with a restrictive Content-Security-Policy, `X-Frame-Options: SAMEORIGIN` and `nosniff`.
 
-Anyone who can reach the API can use every source and setting, so the proxy's password is the access control. Details: [docs/architecture/server.md](docs/architecture/server.md#security).
+Anyone who can reach the API can use every source and setting, so the proxy's password is the access control.
 
 ### Desktop app
 
-- The loopback media proxy listens on 127.0.0.1 under a random per-launch token, and only the app's own webview origin may read its responses. See [docs/architecture/desktop.md](docs/architecture/desktop.md).
-- The remote control listens on 127.0.0.1 only. "Allow phones on this network" (off by default) adds the computer's private addresses; a phone must pair with a one-time QR code that expires after 5 minutes, and paired phones can be revoked. See [docs/architecture/remote-control.md](docs/architecture/remote-control.md).
+- The loopback media proxy listens on 127.0.0.1 under a random per-launch token, and only the app's own webview origin may read its responses. Accepted risk: the proxy may fetch LAN addresses, so streams on a tvheadend box or a NAS play; a local process or web page holding the port and the token can make it send a `GET` to a LAN address, but cannot read the response or run the app's commands (RPC).
+- The remote control listens on 127.0.0.1 only. "Allow phones on this network" (off by default) adds the computer's private addresses; a phone must pair with a one-time QR code that expires after 5 minutes, and paired phones can be revoked. Accepted risk: the session cookie is scoped by host, not port, and the page is plain HTTP. A phone on another network where the same private IP belongs to a different machine sends the token to that machine, and a peer sniffing the home Wi-Fi can read it. The token only works on this app's listener, and Revoke or Reset pairing cuts it off.
 - Provider logins (Xtream passwords, Stalker MACs, playlist URLs with tokens) are stored unencrypted in the app's SQLite database in the app data folder (`%APPDATA%\com.philly.tsrustiptv` on Windows, `~/Library/Application Support/com.philly.tsrustiptv` on macOS). Logs redact them. By default, exports omit the separate Xtream and Stalker password fields and Stalker signature keys. Playlist and guide URLs, playlist contents, and Stalker MAC addresses remain and may contain credentials. Treat every backup as private.
 - The parental PIN is stored as a PBKDF2 hash, with a lockout after wrong entries. It keeps content away from children; it is not protection against someone with access to the computer's files.
 

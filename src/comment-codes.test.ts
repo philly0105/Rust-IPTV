@@ -10,7 +10,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-const MAX_CODES = 1672;
+const MAX_CODES = 1671;
 
 const ROOT = join(__dirname, '..');
 const SCAN = ['src', 'crates', 'e2e', 'tools'];

@@ -1,5 +1,5 @@
 //! `m3u` module (B1): streaming M3U parser, the m3u [`Importer`](crate::sources::Importer),
-//! series grouping, and `m3u.*` rpc. See `docs/architecture/m3u.md`.
+//! series grouping, and `m3u.*` rpc.
 
 pub mod body;
 pub mod importer;

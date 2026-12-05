@@ -1,4 +1,4 @@
-//! Loop 3 / run.md budgets on a 215k-item library (100k movies and 20k
+//! Loop 3 budgets on a 215k-item library (100k movies and 20k
 //! series on one source, 95k live channels on another), the size of a
 //! large Xtream account next to a 50k M3U:
 //!
@@ -56,11 +56,11 @@ const DEBUG_SCALE: u32 = 6;
 #[cfg(not(debug_assertions))]
 const DEBUG_SCALE: u32 = 1;
 
-/// `catalog.search`, p95 (run.md: under 100 ms for every 2+ letter query).
+/// `catalog.search`, p95 (under 100 ms for every 2+ letter query).
 const SEARCH_BUDGET: Duration = Duration::from_millis(100 * DEBUG_SCALE as u64);
 /// The substring scan, p95: see the module doc.
 const WIDE_BUDGET: Duration = Duration::from_millis(250 * DEBUG_SCALE as u64);
-/// Any other catalog RPC, p95 (run.md: 50 ms).
+/// Any other catalog RPC, p95 (50 ms).
 const RPC_BUDGET: Duration = Duration::from_millis(50 * DEBUG_SCALE as u64);
 
 /// Movie and series title words. "The" opens a third of the titles.

@@ -142,7 +142,6 @@ Everything else stays on your computer or your server: sources and their logins,
 
 - [User guide](docs/user-guide.md): every feature, keyboard shortcuts, backups, troubleshooting
 - [Deploying the server](deploy/README.md)
-- [Architecture](docs/README.md): one document per subsystem
 - [Changelog](CHANGELOG.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security policy](SECURITY.md)

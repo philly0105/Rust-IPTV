@@ -6,11 +6,9 @@
 //! uses it to write live, radio and movies in one streaming pass).
 //! Readers: [`categories`], [`query`], [`get`], [`search`] plus the helpers
 //! behind the rpc commands (neighbors, channel by number, recently added,
-//! same title). The rpc readers take an optional parental [`Hide`] filter
-//! (`docs/architecture/parental.md`). Channels hidden by a channel edit
-//! leave every reader and count, and custom names are applied by the rpc
-//! layer (`docs/architecture/channel-edits.md`). See
-//! `docs/architecture/catalog.md`.
+//! same title). The rpc readers take an optional parental [`Hide`] filter.
+//! Channels hidden by a channel edit leave every reader and count, and custom
+//! names are applied by the rpc layer.
 
 pub mod language;
 // Live TV quality filter: stored channel quality and its clauses.

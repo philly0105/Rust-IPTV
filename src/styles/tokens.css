@@ -48,7 +48,7 @@
  * values: Tailwind 4 inlines literal @theme shadows into the utility, which froze every theme on
  * the dark values (DS-ELEVATION-THEMES; the contrast test guards the mapping).
  *
- * Appearance (C1, docs/architecture/appearance.md): theme.tsx sets these
+ * Appearance (C1): theme.tsx sets these
  * attributes on <html>, and the blocks below key off them.
  *   data-theme   dark | light (the two base blocks, amber accent)
  *   data-accent  amber | teal | violet | rose | lime | sky | coral; each non-amber

@@ -34,7 +34,7 @@ import { SHELL_BOTTOM_INSET, TabBar, TAB_BAR_HEIGHT } from './TabBar';
 
 // player: the dock and the external-playback footer carry the whole playback UI (surfaces,
 // controls, engines, the store), about a third of the app's code, in their own chunk, out of the
-// entry (docs/architecture/performance.md). The shell renders only once the router has loaded
+// entry. The shell renders only once the router has loaded
 // the first route's chunks, and the player request waits for that and then for the browser's
 // first idle moment, so it never competes with the page being opened. It starts at once when
 // there is playback to restore, and on the first pointer or key press (the start of any play

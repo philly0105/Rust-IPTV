@@ -6,7 +6,7 @@
  * property that html font-size follows. Both are mirrored to localStorage and
  * applied when this module loads, so a cold start paints in the right colours
  * and size before settings arrive. Also mirrors prefers-reduced-motion to
- * html[data-reduced-motion]. See docs/architecture/appearance.md.
+ * html[data-reduced-motion].
  */
 
 import { useCallback, useEffect, useSyncExternalStore } from 'react';

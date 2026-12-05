@@ -22,7 +22,6 @@
 //! nothing per row. Renames are applied on read ([`apply_names`],
 //! [`apply_snapshot_names`]); the provider name stays in `items.title`, so
 //! EPG matching, the FTS index and sorting by name keep using it.
-//! See `docs/architecture/channel-edits.md`.
 
 pub mod rpc;
 

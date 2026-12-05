@@ -67,6 +67,84 @@ describe('shortcut overlay accuracy', () => {
     for (const key of ["'PageDown'", "'Home'", "'End'", 'e.ctrlKey || e.metaKey', "'ContextMenu'"]) expect(grid).toContain(key);
   });
 
+  it('documents every key the multi-view wall handles on a focused tile, saying what each does', () => {
+    // The wall reads keys in its own onKeyDown switch and the tile is a native button, so none of
+    // these reach useShortcut: the registry walk above never sees them, and a key added there
+    // would work but be missing from the ? overlay. Keys are grouped by the code that runs them.
+    const wall = read('src/features/multiview/useWallKeyboard.ts');
+    // e.key is ' ' for Space, which normalizeCombo trims away to an empty name.
+    const keyName = (key: string) => (key === ' ' ? 'space' : normalizeCombo(key));
+    const handled = new Map<string, { group: string; action?: string }>();
+    const cases = wall.slice(wall.indexOf('switch (e.key) {'));
+    for (const [i, m] of [...cases.matchAll(/((?:case '[^']+':\s*)+)([\s\S]*?)(?=case '|default:|$)/g)].entries()) {
+      const action = m[2]!.includes('.focus()') ? 'focus' : /\b(on[A-Z]\w*)\(/.exec(m[2]!)?.[1];
+      for (const k of m[1]!.matchAll(/case '([^']+)'/g)) handled.set(keyName(k[1]!), { group: `case ${i}`, action });
+    }
+    for (const m of wall.matchAll(/e\.key === '([^']+)'/g)) {
+      const k = keyName(m[1]!);
+      if (!handled.has(k)) handled.set(k, { group: k });
+    }
+    // Arrows go through directionOf, and the wall moves focus to the neighbouring tile that lies
+    // that way. That is a different job from Home and End, which also move focus.
+    expect(wall).toContain('directionOf(e.key)');
+    const layout = read('src/features/multiview/layout.ts');
+    const directionOf = layout.slice(layout.indexOf('export function directionOf'));
+    for (const m of directionOf.slice(0, directionOf.indexOf('\n}\n')).matchAll(/case '([^']+)'/g)) {
+      handled.set(normalizeCombo(m[1]!), { group: 'arrows', action: 'neighbour' });
+    }
+    // The tile's focus target is a native button, so Enter and Space run its click handler, unless
+    // the wall handles the key itself: its keydown calls preventDefault, which cancels the click.
+    const tile = read('src/features/multiview/components/Tile.tsx');
+    const main = /<button\b(?:(?!<button\b|\/>)[\s\S])*?data-slot-focus(?:(?!\/>)[\s\S])*?onClick=\{(\w+)\}/.exec(tile);
+    if (main) {
+      for (const k of ['enter', 'space']) if (!handled.has(k)) handled.set(k, { group: 'tile button', action: main[1] });
+    }
+    const named = ['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'home', 'end', 'enter', 'space', 'delete', 'backspace', 'r', 's', 'z'];
+    const lost = named.filter((k) => !handled.has(k));
+    expect(lost, `keys a focused tile should handle that this scan no longer finds: ${lost.join(', ')}`).toEqual([]);
+
+    const entries = new Map(DOCUMENTED_SHORTCUTS.filter((d) => d.area === 'Multi-view').map((d) => [normalizeCombo(d.combo), d.descKey]));
+    const missing = [...handled.keys()].filter((k) => !entries.has(k));
+    expect(missing, `wall keys with no Multi-view entry in DOCUMENTED_SHORTCUTS: ${missing.join(', ')}`).toEqual([]);
+
+    // Keys that run the same code share one line of help, and one line of help never covers keys
+    // that do different things. Separate cases that call the same handler may share it.
+    const en = JSON.parse(read('src/i18n/en/multiview.json')) as Record<string, string>;
+    const says: Record<string, RegExp> = {
+      neighbour: /\bmove focus\b/i,
+      focus: /\bfocus\b/i,
+      onClose: /\bclose\b/i,
+      onReplace: /\breplace\b/i,
+      onSwapStart: /\bmove\b/i,
+      onSwapCancel: /\bcancel\b/i,
+      onEnlarge: /\blarge\b/i,
+      onMainClick: /\bsound\b/i,
+    };
+    const descOfGroup = new Map<string, string>();
+    // What each help line covers: the handler each key runs, or its case group when the scan
+    // cannot tell which handler that is.
+    const jobsOfDesc = new Map<string, Set<string>>();
+    for (const [k, { group, action }] of handled) {
+      const desc = entries.get(k)!;
+      expect(desc, `${k}: help text lives in the multiview namespace`).toMatch(/^multiview:\w+$/);
+      const shared = descOfGroup.get(group);
+      expect(shared ?? desc, `${k} runs the same code as other ${group} keys but has its own help text`).toBe(desc);
+      descOfGroup.set(group, desc);
+      jobsOfDesc.set(desc, (jobsOfDesc.get(desc) ?? new Set<string>()).add(action ?? group));
+      if (!action) continue;
+      expect(says[action], `${k} calls ${action}: list the word its help text must contain`).toBeDefined();
+      const text = en[desc.slice('multiview:'.length)] ?? '';
+      expect(text, `${k} calls ${action}, so its help (${desc}) should say so`).toMatch(says[action]!);
+    }
+    const mixed = [...jobsOfDesc].filter(([, jobs]) => jobs.size > 1).map(([d, jobs]) => `${d} (${[...jobs].join(', ')})`);
+    expect(mixed, `help text shared by keys that do different things: ${mixed.join('; ')}`).toEqual([]);
+
+    // And the other way: every Multi-view entry is a key the wall or the page really handles.
+    const page = combosIn(read('src/features/multiview/components/MultiviewPage.tsx'));
+    const stale = [...entries.keys()].filter((c) => !handled.has(c) && !page.includes(c));
+    expect(stale, `Multi-view entries for keys neither the wall nor the page handles: ${stale.join(', ')}`).toEqual([]);
+  });
+
   it('says list reordering keys work in the dialogs that bind them (wiring-r1 F3)', () => {
     // SortableList (the Alt+arrow handler) is only used by these two dialogs, not by the list page.
     const users = ['ManageListsDialog.tsx', 'EditItemsDialog.tsx'];

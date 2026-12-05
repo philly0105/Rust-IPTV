@@ -2,7 +2,7 @@
  * Appearance (contract C1): the html attributes and --ui-scale that theme.tsx
  * applies, the localStorage mirror, the scale state components read, the
  * Appearance settings section, and the settings palettes staying in step with
- * tokens.css. See docs/architecture/appearance.md.
+ * tokens.css.
  */
 
 import { QueryClientProvider } from '@tanstack/react-query';

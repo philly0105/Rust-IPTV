@@ -641,11 +641,13 @@ async fn a_queue_spreads_over_sources_with_identical_copies() {
     let c = ctx().await;
     const SIZE: u64 = 2 * MIB;
     let files: Vec<u32> = (1..=6).collect();
-    // The rows are all on A. Until the engine downloads a spread run's own
-    // copy, it reads the row's URL, so A takes every connection.
+    // The rows are all on A. A spread run downloads its copy from that
+    // copy's source, so B to D stay up for the whole test (a dropped panel
+    // stops listening).
     let a = c.panel("sa", 1, 0, &files, SIZE, 256).await;
+    let mut _others = Vec::new();
     for id in ["sb", "sc", "sd"] {
-        c.panel(id, 1, 1, &files, SIZE, 256).await;
+        _others.push(c.panel(id, 1, 1, &files, SIZE, 256).await);
     }
     for f in &files {
         let copies = ["sb", "sc", "sd"]
@@ -702,7 +704,8 @@ async fn equivalent_copies_take_only_fresh_rows_and_only_when_allowed() {
     const SIZE: u64 = 4 * MIB;
     let files = [1, 2, 3];
     let a = c.panel("ea", 1, 0, &files, SIZE, 256).await;
-    c.panel("eb", 1, 1, &files, SIZE, 256).await;
+    // Held: the spread run downloads from this panel.
+    let _b = c.panel("eb", 1, 1, &files, SIZE, 256).await;
     for f in [2, 3] {
         c.verdicts(
             CopyRef::new(movie_ref("ea", f), None),
@@ -849,7 +852,7 @@ async fn spreading_takes_only_rows_that_may_move_onto_copies_that_still_stand() 
     c.state.settings.write().download_probe_disabled = vec!["ra".into(), "rb".into()];
     // Row 1 keeps A busy; B has rows 2 to 4 only, so nothing mirrors row 1.
     let a = c.panel("ra", 1, 0, &[1, 2, 3, 4], SIZE, 64).await;
-    c.panel("rb", 1, 1, &[2, 3, 4], SIZE, 256).await;
+    let _b = c.panel("rb", 1, 1, &[2, 3, 4], SIZE, 256).await;
     for f in [2, 3, 4] {
         let copy = CopyRef::new(movie_ref("rb", f), None);
         c.verdicts(

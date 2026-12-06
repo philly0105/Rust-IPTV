@@ -119,10 +119,15 @@ test.describe.serial('keyboard shortcuts', () => {
     await playMovieOnDetail(page);
     await blurFocus(page);
     const media = async () => (await mediaState(page))!;
+    // Space and k toggle by the player's play state, which follows the media's events and so trails
+    // `paused` by an event. The play control's label shows that state: a key pressed before it
+    // changes would toggle the same way again.
+    const playControl = page.getByRole('region', { name: 'Now playing' }).locator('[data-ctl="play"]');
 
     // space and k toggle play/pause.
     await page.keyboard.press('Space');
     await expect.poll(async () => (await media()).paused).toBe(true);
+    await expect(playControl).toHaveAttribute('aria-label', 'Play');
     await page.keyboard.press('k');
     await expect.poll(async () => (await media()).paused).toBe(false);
     // The player counts as playing from the media's 'playing' event, which can trail play();

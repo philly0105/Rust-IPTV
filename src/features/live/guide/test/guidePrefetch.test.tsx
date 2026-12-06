@@ -10,7 +10,7 @@ import { prefetchScreenData } from '@/api/bootPrefetch';
 import { queryClient } from '@/api/query';
 import type { Channel, EpgProgram, ItemRef, Page, PageQuery } from '@/api/types';
 
-import { defaultStart, EpgGridPage } from '../../components/EpgGridPage';
+import { defaultStart, EpgGridPage, GRID_DATA_STEP } from '../../components/EpgGridPage';
 import { HOUR } from '../../lib/epgTime';
 import { createRpcMock, installDomStubs, makeChannel, program, renderGuide, settings } from './harness';
 
@@ -39,6 +39,12 @@ beforeAll(() => {
   vi.setConfig({ testTimeout: 20_000 });
 });
 beforeEach(() => {
+  // The page first asks for the data block holding its default start, half an hour before now, then
+  // scrolls to now. Up to half an hour into a block (00:00, 06:00, 12:00 and 18:00 UTC) that view is
+  // in the next block, so the page asks again on every visit and the test failed then. A clock in
+  // the middle of a block keeps both visits in one.
+  vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['Date'] });
+  vi.setSystemTime(Math.floor(Date.now() / GRID_DATA_STEP) * GRID_DATA_STEP + GRID_DATA_STEP / 2);
   rpc.reset();
   queryClient.clear();
   const h = rpc.handlers;
@@ -68,7 +74,10 @@ beforeEach(() => {
   h['recordings.capabilities'] = () => ({ supported: true });
   h['channels.edits'] = () => [];
 });
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe('the guide asked for ahead (NAV-1)', () => {
   it('a return to the guide gets its channels and first grid chunk before the page renders, and the page asks for neither', async () => {

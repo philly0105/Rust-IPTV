@@ -36,10 +36,10 @@ const CHANNELS = Array.from({ length: 40 }, (_, i) => makeChannel(i));
 const cat = (id: string, name: string, itemCount: number): Category => ({ id, sourceId: 'src1', contentType: 'live', name, hidden: false, itemCount, position: 0 });
 const key = (r: ItemRef) => `${r.sourceId}|${r.contentType}|${r.itemId}`;
 
+vi.setConfig({ testTimeout: 20_000 });
 beforeAll(async () => {
   installDomStubs();
   configure({ asyncUtilTimeout: 4000 });
-  vi.setConfig({ testTimeout: 20_000 });
   // The pickers' popover list is its own chunk (SH-10): in before the tests open one.
   await preloadScopePickerList();
 });

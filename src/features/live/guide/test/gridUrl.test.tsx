@@ -37,10 +37,10 @@ const CHANNELS = Array.from({ length: 200 }, (_, i) => ({ ...makeChannel(i), cat
 const cat = (id: string, name: string, itemCount: number): Category => ({ id, sourceId: 'src1', contentType: 'live', name, hidden: false, itemCount, position: 0 });
 
 let progs: (ref: Channel['ref']) => EpgProgram[] = () => [];
+vi.setConfig({ testTimeout: 20_000 });
 beforeAll(() => {
   installDomStubs();
   configure({ asyncUtilTimeout: 4000 });
-  vi.setConfig({ testTimeout: 20_000 });
 });
 beforeEach(() => {
   rpc.reset();

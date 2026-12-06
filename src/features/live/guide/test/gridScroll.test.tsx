@@ -50,10 +50,10 @@ function hourly(at: number) {
 const scrollLefts = new WeakMap<Element, number>();
 const originalScrollLeft = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollLeft');
 
+vi.setConfig({ testTimeout: 20_000 });
 beforeAll(() => {
   installDomStubs();
   configure({ asyncUtilTimeout: 4000 });
-  vi.setConfig({ testTimeout: 20_000 });
   Object.defineProperty(Element.prototype, 'scrollLeft', {
     configurable: true,
     get(this: Element) {

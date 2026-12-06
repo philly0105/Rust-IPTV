@@ -91,11 +91,11 @@ function scrollListTo(top: number) {
   fireEvent.scroll(el);
 }
 
+vi.setConfig({ testTimeout: 15_000 });
 beforeAll(() => {
   installDomStubs();
   // Builders share the machine; findBy/waitFor get room beyond the 1 s default.
   configure({ asyncUtilTimeout: 4000 });
-  vi.setConfig({ testTimeout: 15_000 });
 });
 beforeEach(() => {
   baseHandlers();

@@ -74,10 +74,10 @@ const originals = {
   scrollTop: Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop'),
 };
 
+vi.setConfig({ testTimeout: 20_000 });
 beforeAll(() => {
   installDomStubs();
   configure({ asyncUtilTimeout: 4000 });
-  vi.setConfig({ testTimeout: 20_000 });
   for (const [prop, map] of [
     ['scrollLeft', scrolls.left],
     ['scrollTop', scrolls.top],

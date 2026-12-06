@@ -30,10 +30,10 @@ const rpc = rpcMock.current;
 const TOTAL = 50_000;
 const key = (r: Channel['ref']) => `${r.sourceId}|${r.contentType}|${r.itemId}`;
 
+vi.setConfig({ testTimeout: 20_000 });
 beforeAll(() => {
   installDomStubs();
   configure({ asyncUtilTimeout: 8000 });
-  vi.setConfig({ testTimeout: 20_000 });
 });
 beforeEach(() => {
   rpc.reset();

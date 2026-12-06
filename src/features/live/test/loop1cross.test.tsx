@@ -74,11 +74,11 @@ function baseHandlers() {
     [{ sourceId: 'src1', contentType: 'live', kind: 'category', targetId: 'g1', name: 'News', createdAt: '2026-10-15T00:00:00Z' }] satisfies ParentalLock[];
 }
 
+vi.setConfig({ testTimeout: 20_000 });
 beforeAll(() => {
   // The harness loads only the live strings; the lock entries come from the parental ones.
   i18n.addResourceBundle('en', 'parental', parental, true, true);
   configure({ asyncUtilTimeout: 4000 });
-  vi.setConfig({ testTimeout: 20_000 });
   installDomStubs();
 });
 beforeEach(() => {

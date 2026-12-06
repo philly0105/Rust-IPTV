@@ -33,10 +33,10 @@ const CHANNELS = Array.from({ length: 30 }, (_, i) => makeChannel(i));
 const key = (r: ItemRef) => `${r.sourceId}|${r.contentType}|${r.itemId}`;
 const GRID = [{ path: '/epg', element: <EpgGridPage /> }];
 
+vi.setConfig({ testTimeout: 20_000 });
 beforeAll(() => {
   installDomStubs();
   configure({ asyncUtilTimeout: 8000 });
-  vi.setConfig({ testTimeout: 20_000 });
 });
 beforeEach(() => {
   // The page first asks for the data block holding its default start, half an hour before now, then

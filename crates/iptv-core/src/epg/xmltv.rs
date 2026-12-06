@@ -779,15 +779,101 @@ enum Mode {
     /// Inside an element or end tag, up to the next `>` outside quotes;
     /// `quote` is the open quote byte, 0 when outside quotes.
     Tag { quote: u8 },
-    /// Inside `<!DOCTYPE ...>`: `<` and `>` nest, the `>` at depth 0 ends it.
-    DocType { depth: u32 },
+    /// Inside `<!DOCTYPE ...>`, which ends where quick-xml's DTD grammar ends it.
+    DocType(Dtd),
     /// Inside CDATA, a comment or a processing instruction, up to `end`;
     /// `m` bytes of `end` matched.
     Delim { end: &'static [u8], m: usize },
 }
 
+/// The DOCTYPE states of quick-xml 0.41's `DtdParser`, which is crate-private.
+/// Its comment, PI and quoted-declaration parsers are public and used as they
+/// are. A quoted `>` before the internal subset, and any `>` inside it, do not
+/// end the declaration: only `>` outside a literal before `[`, or the first
+/// `>` after `]`, does.
+#[derive(Clone, Copy)]
+enum Dtd {
+    /// Before the internal subset; `quote` is the open quote byte of a
+    /// literal, 0 outside one.
+    Before {
+        quote: u8,
+    },
+    /// Inside `[...]`, between declarations.
+    Subset,
+    /// Just after `<` in the subset: the first `k` bytes of `name` are read
+    /// and still begin one of [`DTD_KEYWORDS`].
+    Markup {
+        name: [u8; 9],
+        k: usize,
+    },
+    Comment(quick_xml::parser::CommentParser),
+    Pi(quick_xml::parser::PiParser),
+    /// `<!ENTITY`, `<!ATTLIST` or `<!NOTATION`, whose quoted strings may hold `>`.
+    Quoted(quick_xml::parser::ElementParser),
+    /// `<!ELEMENT` or unknown markup, up to the next `>`.
+    ToClose,
+    /// After `]`, up to the next `>`.
+    After,
+}
+
+const DTD_KEYWORDS: [&[u8]; 5] = [b"!--", b"!ELEMENT", b"!ENTITY", b"!ATTLIST", b"!NOTATION"];
+
+impl Dtd {
+    /// The state after byte `b`, or `None` when `b` is the `>` that ends the
+    /// declaration.
+    fn next(self, b: u8) -> Option<Self> {
+        use quick_xml::parser::{CommentParser, ElementParser, Parser, PiParser};
+        Some(match self {
+            Self::Before { quote: 0 } => match b {
+                b'>' => return None,
+                b'[' => Self::Subset,
+                b'"' | b'\'' => Self::Before { quote: b },
+                _ => self,
+            },
+            Self::Before { quote } if b == quote => Self::Before { quote: 0 },
+            Self::Before { .. } => self,
+            Self::Subset => match b {
+                b']' => Self::After,
+                b'<' => Self::Markup { name: [0; 9], k: 0 },
+                _ => self,
+            },
+            Self::Markup { k: 0, .. } if b == b'?' => Self::Pi(PiParser(false)),
+            Self::Markup { mut name, k } => {
+                name[k] = b;
+                match &name[..=k] {
+                    b"!--" => Self::Comment(CommentParser::Seen0),
+                    b"!ELEMENT" => Self::ToClose,
+                    b"!ENTITY" | b"!ATTLIST" | b"!NOTATION" => Self::Quoted(ElementParser::Outside),
+                    _ if b == b'>' => Self::Subset,
+                    read if DTD_KEYWORDS.iter().any(|kw| kw.starts_with(read)) => {
+                        Self::Markup { name, k: k + 1 }
+                    }
+                    _ => Self::ToClose,
+                }
+            }
+            // A nested parser ends at the byte it reports an end in.
+            Self::Comment(mut p) => match p.feed(&[b]) {
+                Some(_) => Self::Subset,
+                None => Self::Comment(p),
+            },
+            Self::Pi(mut p) => match p.feed(&[b]) {
+                Some(_) => Self::Subset,
+                None => Self::Pi(p),
+            },
+            Self::Quoted(mut p) => match p.feed(&[b]) {
+                Some(_) => Self::Subset,
+                None => Self::Quoted(p),
+            },
+            Self::ToClose if b == b'>' => Self::Subset,
+            Self::ToClose => self,
+            Self::After if b == b'>' => return None,
+            Self::After => self,
+        })
+    }
+}
+
 /// Byte-level state of [`Guard`]: a coarse XML lexer that splits the input
-/// into nodes exactly where quick-xml 0.37 splits it into events (quoted
+/// into nodes exactly where quick-xml 0.41 splits it into events (quoted
 /// attribute values, `<?...?>`, `<!DOCTYPE [...]>`, CDATA and comments are one
 /// node each), enough to cut oversized nodes before quick-xml buffers them.
 struct Filter {
@@ -899,7 +985,7 @@ impl Filter {
                         b'-' => self.mode = Mode::CommentOpen,
                         _ => {
                             self.run += 1;
-                            self.mode = Mode::DocType { depth: 0 };
+                            self.mode = Mode::DocType(Dtd::Before { quote: 0 });
                         }
                     }
                 }
@@ -946,24 +1032,13 @@ impl Filter {
                         };
                     }
                 }
-                Mode::DocType { depth } => {
-                    const WHAT: &str = "a DOCTYPE declaration";
-                    let rest = &input[i..];
-                    let stop = rest
-                        .iter()
-                        .position(|&c| c == b'<' || c == b'>')
-                        .unwrap_or(rest.len());
-                    if stop > 0 {
-                        let n = self.tag_bytes(&rest[..stop], &mut out[w..], WHAT)?;
-                        (i, w) = (i + n, w + n);
-                    } else {
-                        self.tag_bytes(&rest[..1], &mut out[w..], WHAT)?;
-                        (i, w) = (i + 1, w + 1);
-                        match (b, depth) {
-                            (b'>', 0) => self.start_node(Mode::Text),
-                            (b'>', d) => self.mode = Mode::DocType { depth: d - 1 },
-                            (_, d) => self.mode = Mode::DocType { depth: d + 1 },
-                        }
+                // A byte at a time: DOCTYPEs are short, and the cap bounds a long one.
+                Mode::DocType(dtd) => {
+                    self.tag_bytes(&input[i..=i], &mut out[w..], "a DOCTYPE declaration")?;
+                    (i, w) = (i + 1, w + 1);
+                    match dtd.next(b) {
+                        Some(next) => self.mode = Mode::DocType(next),
+                        None => self.start_node(Mode::Text),
                     }
                 }
                 Mode::Delim { end, m: 0 } if b != end[0] => {
@@ -1769,6 +1844,77 @@ mod tests {
         let xml = br#"<!DOCTYPE tv [<!ELEMENT tv ANY><!ATTLIST tv x CDATA "a>b">]><tv><channel id="a"/></tv>"#;
         assert_eq!(filtered(xml, 4096).unwrap(), xml.to_vec());
         assert_eq!(collect_limited(xml, u64::MAX, 4096).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn doctype_with_a_stray_or_quoted_angle_is_still_one_capped_node() {
+        // A `>` inside the internal subset or inside a literal does not end
+        // the DOCTYPE for quick-xml, so what follows it is DOCTYPE bytes too.
+        for head in ["<!DOCTYPE tv [", "<!DOCTYPE tv \"x", "<!DOCTYPE tv 'x"] {
+            let xml = angle_bomb(head, 100, "");
+            let err = filtered(&xml, 4096).unwrap_err();
+            assert!(err.to_string().contains("DOCTYPE"), "{head}: {err}");
+            let err = collect_limited(&xml, u64::MAX, 4096).unwrap_err();
+            assert!(matches!(err, CoreError::Invalid(_)), "{head}: {err}");
+        }
+    }
+
+    /// Where the filter ends the DOCTYPE that opens `xml`, and where quick-xml
+    /// ends its DocType event reading through a buffer of `cap` bytes.
+    fn doctype_ends(xml: &[u8], cap: usize) -> (Option<u64>, Option<u64>) {
+        let mut f = Filter::new(u64::MAX, usize::MAX);
+        let mut out = [0u8; 8];
+        let filter = (0..xml.len()).find(|&i| {
+            let inside = matches!(f.mode, Mode::DocType(_));
+            f.step(&xml[i..=i], &mut out).unwrap();
+            inside && matches!(f.mode, Mode::Text)
+        });
+        let mut r = Reader::from_reader(BufReader::with_capacity(cap, xml));
+        let mut buf = Vec::new();
+        let quick_xml = loop {
+            match r.read_event_into(&mut buf) {
+                Ok(Event::DocType(_)) => break Some(r.buffer_position()),
+                Ok(Event::Eof) | Err(_) => break None,
+                Ok(_) => buf.clear(),
+            }
+        };
+        (filter.map(|i| i as u64 + 1), quick_xml)
+    }
+
+    #[test]
+    fn doctype_ends_where_quick_xml_ends_it() {
+        let cases: &[&[u8]] = &[
+            b"<!DOCTYPE tv SYSTEM \"xmltv.dtd\"><tv/>",
+            b"<!doctype tv><tv/>",
+            b"<!DOCTYPE tv PUBLIC \"a>b\" 'c>d'><tv/>",
+            b"<!DOCTYPE tv [>]><tv/>",
+            b"<!DOCTYPE tv [<!ELEMENT tv ANY><!ATTLIST tv x CDATA \"a>b\">]><tv/>",
+            b"<!DOCTYPE tv [<!ENTITY e ']>'><!NOTATION n SYSTEM \"x>\"><!ELEMENTX>]><tv/>",
+            // `<!-->` and `<?>` do not end a comment or PI.
+            b"<!DOCTYPE tv [<!-->]-->]><tv/>",
+            b"<!DOCTYPE tv [<?>]?>]><tv/>",
+            // Unknown markup ends at its first `>`, a `]` in it included.
+            b"<!DOCTYPE tv [<!FOO a>b]><tv/>",
+            b"<!DOCTYPE tv [<]>]><tv/>",
+            b"<!DOCTYPE tv [<>]><tv/>",
+            b"<!DOCTYPE tv [<!-x>]><tv/>",
+            // After `]` the first `>` ends it, quoted or not.
+            b"<!DOCTYPE tv [ ] \"q>\"><tv/>",
+            // Never ended.
+            b"<!DOCTYPE tv [>",
+            b"<!DOCTYPE tv \"x>",
+        ];
+        for xml in cases {
+            for cap in [1, 2, 3, 5, 8, 8192] {
+                let (filter, quick_xml) = doctype_ends(xml, cap);
+                assert_eq!(
+                    filter,
+                    quick_xml,
+                    "{} read {cap} bytes at a time",
+                    String::from_utf8_lossy(xml)
+                );
+            }
+        }
     }
 
     #[test]

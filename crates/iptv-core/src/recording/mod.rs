@@ -812,8 +812,10 @@ pub async fn list_recordings(state: &Arc<AppState>) -> CoreResult<Vec<Recording>
     let hide = crate::parental::hide_filter(state).await?;
     let rows = state
         .db_call(move |c| {
-            let hidden = store::hidden_ids(c, hide)?;
+            // Rows before the hidden set: a row added between the two reads
+            // is then in the hidden set too, so a hidden one cannot slip through.
             let mut rows = store::recordings(c)?;
+            let hidden = store::hidden_ids(c, hide)?;
             rows.retain(|r| !hidden.contains(&r.id));
             Ok(rows)
         })

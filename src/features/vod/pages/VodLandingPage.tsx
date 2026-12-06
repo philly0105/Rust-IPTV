@@ -122,6 +122,10 @@ export function VodLandingPage({ kind }: { kind: VodKind }) {
   const allCats = useRpcQuery('catalog.categories', categoriesArgs(sourceId, contentType), { enabled: !!sourceId });
   const shownCats = useMemo(() => allCats.data?.filter((c) => !c.hidden), [allCats.data]);
   const catsLoaded = shownCats !== undefined;
+  const locks = useVodLocks(sourceId, kind);
+  // The category rails mount once the lock state is in too (see railCats), so the page has its
+  // length only then: the scroll restore and the All categories reveal wait for it.
+  const railsReady = catsLoaded && !locks.pending;
   // Providers file their categories under language tags ("EN | ACTION", "FR | CINÉMA"), as Live's
   // groups are filed under countries: the same picker narrows them to one, kept per source and
   // section. Untagged categories ("NETFLIX MOVIES") stay under every pick, after the tag's own.
@@ -159,7 +163,7 @@ export function VodLandingPage({ kind }: { kind: VodKind }) {
   useScrollMemory({
     key: pathname,
     getScroller: () => scrollRef.current,
-    ready: catsLoaded && !indexFiltered,
+    ready: railsReady && !indexFiltered,
     restore: !indexAsked,
     onRestored: (spot) => {
       if (spot.index === undefined) return;
@@ -180,21 +184,20 @@ export function VodLandingPage({ kind }: { kind: VodKind }) {
     // goes on to the filter and the list.
     toggle.scrollIntoView({ block: 'start' });
     toggle.focus({ preventScroll: true });
-    // Pressed while the categories load (IDX-M1): their rails go in above the index when they
-    // arrive, so the heading is taken to the top once more then.
-    if (!catsLoaded) return;
+    // Pressed while the categories or the lock state load (IDX-M1): the rails go in above the
+    // index when both are in, so the heading is taken to the top once more then.
+    if (!railsReady) return;
     revealPending.current = false;
     // The rails the jump passed mount as it lands (or go away when empty), and a mounted rail is
     // a little shorter or taller than its placeholder, so the heading drifts under the header.
     // For a moment it is held at the top, until the page settles or the user scrolls or types.
     const scroller = scrollRef.current;
     if (scroller) return holdAtTop(scroller, toggle);
-  }, [indexAsked, catsLoaded]);
+  }, [indexAsked, railsReady]);
   const recent = useRecentlyAdded(source.data, kind);
   const resume = useResumeMap(sourceId, kind);
   const continuing = useSectionContinue(sourceId, kind);
   const watched = useWatchedKeys(recent.data);
-  const locks = useVodLocks(sourceId, kind);
 
   const title = kind === 'movie' ? t('movies') : t('series');
   const sourceCount = source.data ? (kind === 'movie' ? source.data.movieCount : source.data.seriesCount) : undefined;
@@ -274,20 +277,23 @@ export function VodLandingPage({ kind }: { kind: VodKind }) {
     [sourceKind, kind, sourceId, minRating, hideWatched],
   );
   // Categories with titles (a Stalker portal may not count them), in the provider's order. Locked
-  // categories stay out of the rails: their posters would show before the PIN is asked. A category
-  // that holds every title shown here gets none either when Recently added shows them already (an
-  // m3u playlist without dates has no Recently added, and then the category's rail is the one).
+  // categories stay out of the rails: their posters would show before the PIN is asked. Until the
+  // lock state is in, any category may be locked, so no category rail mounts and asks for titles.
+  // A category that holds every title shown here gets none either when Recently added shows them
+  // already (an m3u playlist without dates has no Recently added, and then its rail is the one).
   const recentShown = (recent.data?.length ?? 0) > 0;
   const railCats = useMemo(
     () =>
-      (regionCats ?? [])
-        .filter(
-          (c) =>
-            (c.itemCount > 0 || sourceKind === 'stalker') &&
-            !locks.categoryLocked(c.id) &&
-            !(recentShown && c.itemCount > 0 && c.itemCount === visibleCount),
-        )
-        .slice(0, CATEGORY_RAIL_LIMIT),
+      locks.pending
+        ? []
+        : (regionCats ?? [])
+            .filter(
+              (c) =>
+                (c.itemCount > 0 || sourceKind === 'stalker') &&
+                !locks.categoryLocked(c.id) &&
+                !(recentShown && c.itemCount > 0 && c.itemCount === visibleCount),
+            )
+            .slice(0, CATEGORY_RAIL_LIMIT),
     [regionCats, sourceKind, locks, visibleCount, recentShown],
   );
 

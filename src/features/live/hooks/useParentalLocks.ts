@@ -36,6 +36,15 @@ export function buildLocks(locks: readonly ParentalLock[], adult: readonly strin
   };
 }
 
+export interface ParentalLocksState {
+  locks: ParentalLocks;
+  /**
+   * The parental status, or in Ask mode the lock list or the adult groups, has not answered yet,
+   * so `locks` marks nothing although something may be locked.
+   */
+  pending: boolean;
+}
+
 /**
  * What the parental gate will ask the PIN for in one source's live or radio list (C2), so rows,
  * groups and the guide ribbon can mark it and keep its programme titles back before the prompt.
@@ -44,17 +53,29 @@ export function buildLocks(locks: readonly ParentalLock[], adult: readonly strin
  * leaves locked things out of the lists altogether, and a session unlock lets everything play.
  */
 export function useParentalLocks(sourceId: string | undefined, contentType: ContentType): ParentalLocks {
-  const status = useParentalStatus().data;
+  return useParentalLocksState(sourceId, contentType).locks;
+}
+
+/** `useParentalLocks`, and whether its answer is still loading. */
+export function useParentalLocksState(sourceId: string | undefined, contentType: ContentType): ParentalLocksState {
+  const statusQuery = useParentalStatus();
+  const status = statusQuery.data;
+  // Read during a session unlock too, so the marks are there at once when it ends.
+  const ask = !!sourceId && !!status?.enabled && status.mode === 'ask';
   const on = !!sourceId && locksShown(status);
-  const locks = useRpcQuery('parental.locks', { sourceId: sourceId ?? '' }, { enabled: on, staleTime: LOCKS_STALE_MS });
+  const adultOn = on && status?.autoAdult === true;
+  const locks = useRpcQuery('parental.locks', { sourceId: sourceId ?? '' }, { enabled: ask, staleTime: LOCKS_STALE_MS });
   const adult = useRpcQuery(
     'parental.adultCategories',
     { sourceId: sourceId ?? '', contentType },
-    { enabled: on && status?.autoAdult === true, staleTime: LOCKS_STALE_MS },
+    { enabled: ask && status?.autoAdult === true, staleTime: LOCKS_STALE_MS },
   );
-  const adultIds = on && status?.autoAdult ? adult.data : undefined;
-  return useMemo(
+  const adultIds = adultOn ? adult.data : undefined;
+  const built = useMemo(
     () => (on && sourceId ? buildLocks(locks.data ?? [], adultIds ?? [], sourceId, contentType) : NONE),
     [on, sourceId, contentType, locks.data, adultIds],
   );
+  // A failed read is not pending: the lists show as they did before the lock state existed.
+  const pending = statusQuery.isPending || (on && locks.isPending) || (adultOn && adult.isPending);
+  return useMemo(() => ({ locks: built, pending }), [built, pending]);
 }

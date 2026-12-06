@@ -227,7 +227,8 @@ jobs:
       # tauri::generate_context! needs dist/; the bundle step below builds it again.
       - run: pnpm build
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
+      # A run takes about 40 minutes, so it reports every failing test binary, not only the first.
+      - run: cargo test --workspace --no-fail-fast
       - run: pnpm tauri build --target universal-apple-darwin
       # What a Mac user gets from the disk image: both architectures, a valid ad-hoc signature,
       # macOS 11 as the minimum, App Transport Security off (Info.plist), and the licences.

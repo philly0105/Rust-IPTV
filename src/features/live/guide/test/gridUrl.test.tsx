@@ -120,9 +120,11 @@ describe('the window in the URL', () => {
     await waitFor(() => expect(label.textContent).not.toBe(before));
     await act(async () => new Promise((resolve) => setTimeout(resolve, 500)));
     expect(announce.textContent).toBe('');
-    // A day button is a jump: the new window is read out.
+    // A day button is a jump: the new window is read out. It steps from the slot the scroll left,
+    // which is the day before `base` when `base` is within the scroll's 40 minutes of midnight.
+    const from = floorLocal(Number(grid.dataset.viewAt), GRID_SLOT_MIN);
     fireEvent.click(screen.getByRole('button', { name: 'Next day' }));
-    await waitFor(() => expect(announce.textContent).toContain(formatDay(addLocalDays(base, 1), 'en')));
+    await waitFor(() => expect(announce.textContent).toContain(formatDay(addLocalDays(from, 1), 'en')));
     expect(label.textContent).toContain(announce.textContent);
   });
 

@@ -27,6 +27,7 @@ use super::{
 };
 use crate::error::{CoreError, CoreResult};
 use crate::model::{ContentType, ItemRef};
+use crate::parental::Hide;
 use crate::state::AppState;
 use chrono::DateTime;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
@@ -128,8 +129,19 @@ fn rule_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<RuleRow> {
 
 /// Every rule, oldest first.
 pub fn rule_rows(c: &Connection) -> CoreResult<Vec<RuleRow>> {
+    shown_rule_rows(c, None)
+}
+
+/// [`rule_rows`] without the rules hide mode hides: their channel is locked,
+/// or sits in a locked or adult group (`parental::filter::by_ref`). A hidden
+/// rule stays and keeps scheduling its airings.
+fn shown_rule_rows(c: &Connection, hide: Option<Hide>) -> CoreResult<Vec<RuleRow>> {
+    let shown = match hide {
+        Some(h) => crate::parental::filter::by_ref(c, "rr", h)?,
+        None => String::new(),
+    };
     let mut s = c.prepare(&format!(
-        "SELECT {RULE_COLS} FROM recording_rules ORDER BY created_at, rowid"
+        "SELECT {RULE_COLS} FROM recording_rules rr WHERE 1{shown} ORDER BY created_at, rowid"
     ))?;
     let rows = s.query_map([], rule_row)?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -329,11 +341,12 @@ fn one(c: &Connection, id: &str) -> CoreResult<RecordingRule> {
 // Commands
 // ---------------------------------------------------------------------------
 
-/// `recordings.rules`: every rule, oldest first.
+/// `recordings.rules`: every rule hide mode shows, oldest first.
 pub async fn list(state: &Arc<AppState>) -> CoreResult<Vec<RecordingRule>> {
+    let hide = crate::parental::hide_filter(state).await?;
     state
-        .db_call(|c| {
-            let rows = rule_rows(c)?;
+        .db_call(move |c| {
+            let rows = shown_rule_rows(c, hide)?;
             with_upcoming(c, rows)
         })
         .await

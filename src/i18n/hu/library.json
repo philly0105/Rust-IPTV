@@ -338,6 +338,7 @@
   "recPlayFailed": "Nem sikerült lejátszani a felvételt",
   "recRevealFailed": "Nem sikerült megnyitni a mappát",
   "recErrorEngineMissing": "Ennek az adásnak a felvételéhez mpv kell. Telepítse az mpv-t, vagy adja meg az elérési útját a lejátszó beállításaiban.",
+  "recErrorServerHttpOnly": "A kiszolgáló csak egyszerű HTTP-adásokat vesz fel, ennek a csatornának az adása viszont HLS, DASH vagy más protokoll. Vegye fel inkább az asztali alkalmazásban.",
   "recErrorMissedNotRunning": "Az alkalmazás nem futott, amikor ennek a felvételnek el kellett volna indulnia.",
   "recErrorStoppedShutdown": "Korábban leállt, mert az alkalmazás bezárult.",
   "recErrorClosedEarly": "Korábban leállt, mert az alkalmazás felvétel közben bezárult.",

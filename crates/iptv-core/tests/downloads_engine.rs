@@ -1133,11 +1133,14 @@ async fn a_transfer_that_ends_before_its_probe_proved_anything_backs_off() {
 async fn extra_connections_that_never_open_leave_the_stream_running() {
     let c = ctx().await;
     c.limit(3).await;
-    iptv_core::downloads::set_idle_timeout(&c.state, Some(Duration::from_secs(1)));
+    // Each unanswered request waits 2 s, longer than the once-a-second
+    // breakdown, so a breakdown always lands while one waits. 48 MiB at
+    // 2 MiB/s outlasts the four tries and the 1 + 2 + 4 s between them.
+    iptv_core::downloads::set_idle_timeout(&c.state, Some(Duration::from_secs(2)));
     let panel = Panel::spawn(64).await;
     panel.set_enforced(1);
     panel.set_limit_mode(dl_panel::LimitMode::Hang);
-    let size = 32 * MIB;
+    let size = 48 * MIB;
     panel.file(1, size, 2048);
     let d = c.start(&panel.url(1)).await;
     let stats = stats_until_done(&c, d.id).await;
@@ -1805,8 +1808,9 @@ async fn a_probe_waits_until_every_connection_has_its_answer() {
 /// One trial: a learned limit of 3 on a panel that takes exactly 3, its
 /// retest falling due about a second before the transfer's third segment
 /// ends; `k` moves that end against the engine's once-a-second tick.
-/// Returns what the source's record says after the round.
-async fn retest_near_a_segment_end(k: u64) -> Option<i64> {
+/// Returns what the source's record says after the round, and whether the
+/// round wrote it.
+async fn retest_near_a_segment_end(k: u64) -> (Option<i64>, bool) {
     let c = xctx().await;
     let kbps = 2048 + 10 * k;
     let panel = Panel::spawn(93 + k).await;
@@ -1840,8 +1844,24 @@ async fn retest_near_a_segment_end(k: u64) -> Option<i64> {
     let aged = limit_of(&c, &s).await;
     let after = round_after(&c, &s, &aged, Duration::from_secs(40)).await;
     assert!(panel.peak() <= 3);
-    c.ok("downloads.cancel", json!({"id": d.id})).await;
-    after.learned
+    // A trial whose round records nothing (a segment ended before the round
+    // proved anything, which counts as aborted, or the transfer was still
+    // splitting its segments when too little of the file was left for a
+    // round to start) waits out the 40 s above, and the download can finish
+    // meanwhile: a completed row cannot be canceled, and needs no stopping.
+    if let Err(e) = c
+        .router
+        .dispatch(c.state.clone(), "downloads.cancel", json!({"id": d.id}))
+        .await
+    {
+        let status = c.get(d.id).await.status;
+        assert_eq!(
+            status,
+            DownloadStatus::Completed,
+            "downloads.cancel failed: {e}"
+        );
+    }
+    (after.learned, after.probed_at != aged.probed_at)
 }
 
 /// Retests that start around a segment's end, where the transfer closes a
@@ -1855,8 +1875,17 @@ async fn a_retest_near_a_segment_end_never_records_more_than_the_panel_holds() {
         all.push(t.await.unwrap());
     }
     assert!(
-        all.iter().all(|l| l.is_some_and(|l| l <= 3)),
+        all.iter().all(|(l, _)| l.is_some_and(|l| l <= 3)),
         "a round recorded more than the panel's 3: {all:?}"
+    );
+    // A trial whose round recorded nothing returns the aged record's 3,
+    // which passes the check above whether or not a round ran. About one
+    // trial in 150 records nothing by design; more than two of eight means
+    // retests near a segment end stopped working.
+    let recorded = all.iter().filter(|(_, wrote)| *wrote).count();
+    assert!(
+        recorded >= 6,
+        "only {recorded} of 8 retests recorded anything: {all:?}"
     );
 }
 

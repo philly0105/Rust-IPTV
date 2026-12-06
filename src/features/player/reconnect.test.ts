@@ -470,7 +470,7 @@ describe('smart reconnect', () => {
 
   it('checks the account before retrying, and stops retrying a full one', async () => {
     handlers['account.status'] = () => ({ maxConnections: 2, activeCons: 3, checkedAt: new Date().toISOString() });
-    handlers['recordings.list'] = () => [];
+    handlers['downloads.connectionLimits'] = () => [];
     start(live);
     fail('HTTP 503');
     expect(phase()).toBe('retrying');
@@ -483,7 +483,7 @@ describe('smart reconnect', () => {
 
   it('keeps retrying when the account has room', async () => {
     handlers['account.status'] = () => ({ maxConnections: 2, activeCons: 0, checkedAt: new Date().toISOString() });
-    handlers['recordings.list'] = () => [];
+    handlers['downloads.connectionLimits'] = () => [];
     start(live);
     fail('HTTP 503');
     for (let i = 0; i < 20; i++) await Promise.resolve();

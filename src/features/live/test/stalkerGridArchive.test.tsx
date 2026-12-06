@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Channel, ItemRef, Page, PageQuery } from '@/api/types';
@@ -6,7 +6,7 @@ import type { Channel, ItemRef, Page, PageQuery } from '@/api/types';
 import { EpgGridPage, GRID_ROW, stalkerArchiveQuery } from '../components/EpgGridPage';
 import { DAY, HOUR, MINUTE } from '../lib/epgTime';
 import { StalkerPreviewQueue } from '../lib/stalkerPreviewQueue';
-import { installDomStubs, makeChannel, program, renderAt, settings } from './harness';
+import { findCell, installDomStubs, makeChannel, program, renderAt, settings } from './harness';
 
 // The multi-channel guide on a Stalker portal without XMLTV: archive channels get the archived
 // past of the grid window from `stalker.epg` (`from`), so earlier rows and catch-up work.
@@ -94,10 +94,12 @@ afterEach(() => {
 });
 
 describe('EpgGridPage on a Stalker portal without XMLTV', () => {
+  // The grid, the portal's spaced requests, a move back in time and the dialog take half a second
+  // alone, and ran past 5 s with three runs of the live tests beside it.
   it('asks for the archived past of the window on archive channels and starts catch-up from it', async () => {
     renderAt('/epg?source=src1', [{ path: '/epg', element: <EpgGridPage /> }]);
     // The default window starts 30-60 min back, so the programme that ended minutes ago shows.
-    expect(await screen.findByRole('button', { name: /^Noon c0,/ })).toBeTruthy();
+    expect(await findCell('Noon c0')).toBeTruthy();
     const first = epgCalls('c0')[0]!;
     expect(first.from).toBeDefined();
     const start0 = Date.parse(first.from!);
@@ -108,35 +110,35 @@ describe('EpgGridPage on a Stalker portal without XMLTV', () => {
     // The data window keeps six hours buffered before the view, so moving back needs no refetch.
     expect(start0).toBeLessThanOrEqual(Date.now() - 6 * HOUR);
     fireEvent.click(screen.getByRole('button', { name: '3 hours earlier' }));
-    const morning = await screen.findByRole('button', { name: /^Morning c0,/ });
+    const morning = await findCell('Morning c0');
 
     // The past programme offers catch-up, through the portal.
     fireEvent.click(morning);
-    fireEvent.click(await screen.findByRole('button', { name: 'Play from catch-up' }));
+    // Looked for in the programme's dialog: a role query over the whole grid cost a busy machine
+    // over a second.
+    fireEvent.click(within(await screen.findByTestId('program-popover')).getByRole('button', { name: 'Play from catch-up' }));
     await waitFor(() => expect(fakes.recorded.playSource.length).toBe(1));
     expect(rpcMock.calls.find((c) => c.cmd === 'stalker.catchupUrl')?.args).toMatchObject({ ref: makeChannel(0).ref });
     expect(fakes.recorded.playSource[0]).toMatchObject({ url: 'http://portal/archive.ts', isLive: false });
-  });
+  }, 10_000);
 
   it('keeps the plain airing-onwards request for channels without an archive', async () => {
     renderAt('/epg?source=src1', [{ path: '/epg', element: <EpgGridPage /> }]);
     // makeChannel gives c0..c2 an archive; c5 has none.
-    expect(await screen.findByRole('button', { name: /^Now c5,/ })).toBeTruthy();
+    expect(await findCell('Now c5')).toBeTruthy();
     expect(epgCalls('c5')[0]).toMatchObject({ ref: makeChannel(5).ref, limit: expect.any(Number) });
     expect(epgCalls('c5')[0]!.limit).toBe(epgCalls('c0')[0]!.limit);
     expect(screen.queryByRole('button', { name: /^Noon c5,/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '3 hours earlier' }));
-    await screen.findByRole('button', { name: /^Morning c0,/ });
+    await findCell('Morning c0');
     expect(epgCalls('c5').every((c) => c.from === undefined)).toBe(true);
   });
 
   it('asks the portal about the rows a fling stops on, not the rows it passes (LV-4)', async () => {
     TOTAL = 600;
     renderAt('/epg?source=src1', [{ path: '/epg', element: <EpgGridPage /> }]);
-    // The first screen only sets the fling up. Finding a cell by its name walks every row, and
-    // jsdom works out each channel name's dir="auto" on the way, which on a loaded machine ran
-    // past the default second; the fling's own checks below keep their timing.
-    expect(await screen.findByRole('button', { name: /^Now c5,/ }, { timeout: 5000 })).toBeTruthy();
+    // The first screen only sets the fling up; the fling's own checks below keep their timing.
+    expect(await findCell('Now c5')).toBeTruthy();
     const rows = () => rpcMock.calls.filter((c) => c.cmd === 'stalker.epg').map((c) => Number((c.args as EpgArgs).ref.itemId.slice(1)));
     // Let the first screen's queue drain, so its workers are free when the fling starts.
     for (let seen = -1; seen !== rows().length; ) {

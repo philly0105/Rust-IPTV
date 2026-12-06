@@ -147,6 +147,17 @@ async fn queries_on_50k_channels_stay_fast() {
             json!({"sourceId": sid, "query": {"search": "c"}}),
             |v| assert!(v["total"].as_i64().unwrap() > 0, "{v}"),
         ),
+        // The fullscreen channel panel's order, on a page past the first:
+        // 11,111 matches, most of them in the last fifth of the list.
+        (
+            "in-list search by number, deep page",
+            "catalog.channels",
+            json!({"sourceId": sid, "query": {"search": "channel 4", "sort": "number", "offset": 11_000}}),
+            |v| {
+                assert_eq!(v["total"], 11_111, "{v}");
+                assert_eq!(v["items"][0]["name"], "Channel 49889", "{v}");
+            },
+        ),
         (
             "global search",
             "catalog.search",
@@ -378,14 +389,16 @@ async fn english_only_queries_on_50k_channels_stay_fast() {
         .unwrap();
     let locked_groups = [12usize, 13];
 
-    // What each mode must show, from the Rust rules.
-    let expect = |hide: bool| -> (usize, usize) {
+    // What each mode must show, from the Rust rules, and how many of those
+    // titles a search for "c" finds (a word starting with it).
+    let expect = |hide: bool| -> (usize, usize, usize) {
         let mut groups_seen = HashSet::new();
-        let mut visible = 0;
+        let (mut visible, mut c_words) = (0, 0);
         for i in 0..CHANNELS {
             let g = i % GROUPS;
             let name = mixed_group(g);
-            if is_non_english(&mixed_title(i), Some(&name)) {
+            let title = mixed_title(i);
+            if is_non_english(&title, Some(&name)) {
                 continue;
             }
             if hide
@@ -397,8 +410,14 @@ async fn english_only_queries_on_50k_channels_stay_fast() {
             }
             visible += 1;
             groups_seen.insert(g);
+            if title
+                .split(|ch: char| !ch.is_alphanumeric())
+                .any(|w| w.starts_with(['c', 'C']))
+            {
+                c_words += 1;
+            }
         }
-        (visible, groups_seen.len())
+        (visible, groups_seen.len(), c_words)
     };
 
     for hide in [false, true] {
@@ -425,7 +444,7 @@ async fn english_only_queries_on_50k_channels_stay_fast() {
         } else {
             "englishOnly"
         };
-        let (visible, group_count) = expect(hide);
+        let (visible, group_count, c_words) = expect(hide);
         assert!(visible > CHANNELS / 2 && visible < CHANNELS, "{visible}");
         let open_group = cat_id(&mixed_group(GROUPS / 2 + 2));
 
@@ -471,7 +490,7 @@ async fn english_only_queries_on_50k_channels_stay_fast() {
                 "in-list search, one letter",
                 "catalog.channels",
                 json!({"sourceId": sid, "query": {"search": "c"}}),
-                Box::new(|v: &Value| assert!(v["total"].as_i64().unwrap() > 0, "{v}")),
+                Box::new(move |v: &Value| assert_eq!(v["total"], c_words as i64)),
             ),
             (
                 "global search",
@@ -755,7 +774,8 @@ async fn quality_filter_queries_on_50k_channels_stay_fast() {
                 "in-list search, one letter",
                 "catalog.channels",
                 json!({"sourceId": sid, "query": {"search": "c"}}),
-                Box::new(|v: &Value| assert!(v["total"].as_i64().unwrap() > 0, "{v}")),
+                // Every title has the word "Channel".
+                Box::new(move |v: &Value| assert_eq!(v["total"], visible as i64)),
             ),
             (
                 "global search",

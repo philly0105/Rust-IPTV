@@ -386,6 +386,12 @@ pub async fn list(state: &Arc<AppState>) -> CoreResult<Vec<SourceConnectionLimit
         .map(|(source_id, reported, record)| SourceConnectionLimit {
             probing: mgr.is_probing(&source_id),
             disabled: disabled.contains(&source_id),
+            // From the manager, not the rows: a download Hide mode leaves
+            // out of `downloads.list` still holds its connections.
+            download_connections: Some(mgr.download_connections(&source_id)).filter(|n| *n > 0),
+            // Likewise a recording of a channel it leaves out of
+            // `recordings.list`.
+            recording_connections: Some(mgr.recording_connections(&source_id)).filter(|n| *n > 0),
             reported,
             learned: record.as_ref().map(|r| r.limit),
             mode: record.as_ref().map(|r| r.mode),

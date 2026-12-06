@@ -12,7 +12,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { I18nextProvider } from 'react-i18next';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Download, Recording, Reminder } from '@/api/types';
+import { queryClient } from '@/api/query';
+import type { Download, ParentalStatus, Recording, Reminder } from '@/api/types';
+import { applyStatus, resetStatusEventsForTests, STATUS_KEY } from '@/features/parental/status';
 import { useToastStore } from '@/ui';
 
 import { DownloadWatcher, downloadTransitions } from '../components/DownloadWatcher';
@@ -112,6 +114,83 @@ describe('VL-download-feedback: a download says when it finishes or fails', () =
     expect(failed.description).toBe('HTTP 503');
     act(() => failed.action!.onClick());
     await waitFor(() => expect(rpc.callsOf('downloads.retry')).toEqual([{ id: 2 }]));
+  });
+
+  const hiding: ParentalStatus = { enabled: true, mode: 'hide', autoAdult: true, unlockMinutes: 15, unlocked: false, failedAttempts: 0 };
+  const renderWatcher = () =>
+    render(
+      <QueryClientProvider client={queryClient}>
+        <I18nextProvider i18n={i18n}>
+          <DownloadWatcher />
+        </I18nextProvider>
+      </QueryClientProvider>,
+    );
+  const listed = () => queryClient.getQueryData<Download[]>(['downloads.list', null])?.map((d) => d.id);
+
+  it('says nothing about old downloads an unlock brings back into the list', async () => {
+    resetStatusEventsForTests();
+    queryClient.clear();
+    queryClient.setQueryData(STATUS_KEY, hiding);
+    let list = [dl({ id: 1 })];
+    rpc.handlers['downloads.list'] = () => list;
+    renderWatcher();
+    await waitFor(() => expect(listed()).toEqual([1]));
+
+    // Hide mode stops filtering: a locked title's download that finished weeks ago is listed again.
+    const old = dl({ id: 2, title: 'Locked Movie', status: 'completed', completedAt: '2026-10-10T00:00:00Z' });
+    list = [dl({ id: 1 }), old];
+    act(() => applyStatus({ ...hiding, unlocked: true }));
+    await waitFor(() => expect(listed()).toEqual([1, 2]));
+    expect(toasts().map((x) => x.title)).toEqual([]);
+
+    // A download the watcher already knew still says it finished.
+    list = [dl({ id: 1, status: 'completed' }), old];
+    await act(() => queryClient.invalidateQueries({ queryKey: ['downloads.list'] }));
+    await waitFor(() => expect(toasts().map((x) => x.title)).toEqual(['Downloaded Heat']));
+    cleanup();
+    queryClient.clear();
+  });
+
+  it('reports a new download that failed before the list showed it running', async () => {
+    resetStatusEventsForTests();
+    queryClient.clear();
+    let list = [dl({ id: 1 })];
+    rpc.handlers['downloads.list'] = () => list;
+    renderWatcher();
+    await waitFor(() => expect(listed()).toEqual([1]));
+
+    // A 404 fails a download at once, often before the refetch its start triggered.
+    list = [dl({ id: 1 }), dl({ id: 2, title: 'Ronin', status: 'failed' })];
+    await act(() => queryClient.invalidateQueries({ queryKey: ['downloads.list'] }));
+    await waitFor(() => expect(toasts().map((x) => x.title)).toEqual(["Couldn't download Ronin"]));
+    cleanup();
+    queryClient.clear();
+  });
+
+  it('reports a new download that fails long after a filter change that left the list as it was', async () => {
+    resetStatusEventsForTests();
+    queryClient.clear();
+    queryClient.setQueryData(STATUS_KEY, { ...hiding, unlocked: true });
+    let list = [dl({ id: 1 })];
+    // Fresh objects on every answer, as from the transport: only structural sharing keeps an equal answer's reference.
+    rpc.handlers['downloads.list'] = () => list.map((d) => ({ ...d }));
+    renderWatcher();
+    await waitFor(() => expect(listed()).toEqual([1]));
+
+    // The unlock runs out, but no download is of a locked title: the refetch answers the same list.
+    act(() => applyStatus(hiding));
+    await waitFor(() => expect(queryClient.getQueryState(['downloads.list', null])?.dataUpdateCount).toBe(2));
+    // TanStack hands the answer to its readers on a zero-delay timer.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+    // A minute later a new download fails at once (a 404), before any answer showed it running.
+    const realNow = performance.now.bind(performance);
+    vi.spyOn(performance, 'now').mockImplementation(() => realNow() + 60_000);
+    list = [dl({ id: 1 }), dl({ id: 2, title: 'Ronin', status: 'failed' })];
+    await act(() => queryClient.invalidateQueries({ queryKey: ['downloads.list'] }));
+    await waitFor(() => expect(toasts().map((x) => x.title)).toEqual(["Couldn't download Ronin"]));
+    cleanup();
+    queryClient.clear();
   });
 });
 

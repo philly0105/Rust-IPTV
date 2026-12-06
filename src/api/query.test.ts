@@ -190,7 +190,7 @@ describe('event invalidation', () => {
       'epg.search',
     ]);
     // `recordings.rules` shares the prefix.
-    expect(invalidationPrefixes({ type: 'recordings.update' })).toEqual(['recordings.']);
+    expect(invalidationPrefixes({ type: 'recordings.update' })).toEqual(['recordings.', 'downloads.connectionLimits']);
   });
 
   it('narrows sources.changed by its reason (L3-perf-core-5), and an older core\'s {} keeps the full set', () => {

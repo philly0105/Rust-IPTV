@@ -362,6 +362,7 @@
   "recPlayFailed": "No se pudo reproducir la grabación",
   "recRevealFailed": "No se pudo abrir la carpeta",
   "recErrorEngineMissing": "Para grabar este stream hace falta mpv. Instala mpv o indica su ruta en los ajustes del reproductor.",
+  "recErrorServerHttpOnly": "El servidor solo graba streams HTTP simples, y el stream de este canal es HLS, DASH u otro protocolo. Grábalo en la app de escritorio.",
   "recErrorMissedNotRunning": "La aplicación no estaba abierta cuando tocaba esta grabación.",
   "recErrorStoppedShutdown": "Se detuvo antes de tiempo porque la aplicación se estaba cerrando.",
   "recErrorClosedEarly": "Se detuvo antes de tiempo porque la aplicación se cerró mientras grababa.",

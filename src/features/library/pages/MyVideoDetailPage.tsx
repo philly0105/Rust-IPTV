@@ -32,14 +32,15 @@ import {
   SectionHeader,
   Toggle,
   useDetailPageHeader,
+  useRowHeight,
   useShortcut,
   useToast,
   usePlayerStore,
   errorDescription,
   type DetailModel,
 } from '../deps';
-import { ConfirmDialog, PageTitle, SectionHeading, SourceBadge } from '../components/bits';
-import { EPISODE_ROW_HEIGHT, EpisodeRow, episodeActions, episodeCode, type EpisodeAction } from '../components/EpisodeRow';
+import { ConfirmDialog, PageTitle, SectionHeading, SourceBadge, useHeadingRowHeight } from '../components/bits';
+import { EPISODE_ROW_HEIGHT, EPISODE_ROW_SPACING, EpisodeRow, episodeActions, episodeCode, type EpisodeAction } from '../components/EpisodeRow';
 import { VirtualRows } from '../components/VirtualRows';
 import { useDownloadActions } from '../hooks/useDownloadActions';
 import { useMyVideos, useSourcesById } from '../hooks/useLibraryData';
@@ -109,6 +110,9 @@ export function MyVideoDetailPage() {
   const library = useMemo(() => buildLibrary(query.data ?? []), [query.data]);
   const entry = useMemo(() => (Number.isFinite(id) ? findEntry(library, id) : undefined), [library, id]);
   const rows = useMemo(() => episodeRows(entry), [entry]);
+  // The rows' heights at the current UI scale and density: their text grows with the scale, and compact tightens the room around it.
+  const seasonHeaderHeight = useHeadingRowHeight(SEASON_HEADER_HEIGHT);
+  const episodeRowHeight = useRowHeight(EPISODE_ROW_HEIGHT, EPISODE_ROW_SPACING);
   // The title's row in the catalogue, while its source is there (a Stalker portal's VOD is not in
   // the local catalogue and has none): the plot and the length for the hero and its resume bar.
   const catalogueRef = entry ? (entry.kind === 'movie' ? entry.download.ref : entry.latest.ref) : undefined;
@@ -411,7 +415,7 @@ export function MyVideoDetailPage() {
       className={watching ? '-mx-2 px-2' : '-mx-2 flex-none overflow-visible px-2 pb-0'}
       rows={rows}
       label={t('downloadedEpisodes')}
-      rowHeight={(r) => (r.kind === 'header' ? SEASON_HEADER_HEIGHT : EPISODE_ROW_HEIGHT)}
+      rowHeight={(r) => (r.kind === 'header' ? seasonHeaderHeight : episodeRowHeight)}
       isFocusable={(r) => r.kind === 'item'}
       testId="episode-list"
       renderRow={(r, info) =>

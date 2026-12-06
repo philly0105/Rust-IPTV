@@ -50,7 +50,7 @@ pub fn register(r: &mut RpcRouter) {
         Ok::<_, RpcError>(super::remove_reminder(&s, &a.id).await?)
     });
     r.add("reminders.unhandled", |s: S, _: ()| async move {
-        Ok::<_, RpcError>(super::unhandled_reminders(&s))
+        Ok::<_, RpcError>(super::unhandled_reminders(&s).await?)
     });
     r.add("reminders.ack", |s: S, a: IdArgs| async move {
         super::ack_reminder(&s, &a.id);

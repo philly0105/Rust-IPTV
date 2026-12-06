@@ -272,15 +272,18 @@ async fn present_all(
     Ok(list)
 }
 
-/// Every download, newest first.
+/// Every download, newest first, without the titles parental hide mode hides.
 pub async fn list(state: &Arc<AppState>) -> CoreResult<Vec<Download>> {
-    let rows = state.db_call(|c| store::list(c, false)).await?;
+    let hide = crate::parental::hide_filter(state).await?;
+    let rows = state.db_call(move |c| store::list(c, false, hide)).await?;
     present_all(state, rows).await
 }
 
-/// Completed downloads (My Videos), most recently completed first.
+/// Completed downloads (My Videos), most recently completed first, without
+/// the titles parental hide mode hides.
 pub async fn list_completed(state: &Arc<AppState>) -> CoreResult<Vec<Download>> {
-    let rows = state.db_call(|c| store::list(c, true)).await?;
+    let hide = crate::parental::hide_filter(state).await?;
+    let rows = state.db_call(move |c| store::list(c, true, hide)).await?;
     present_all(state, rows).await
 }
 
@@ -752,7 +755,7 @@ pub const SERVER_DIR_MESSAGE: &str = "The downloads folder cannot be changed fro
 
 /// Refuses in server mode (the folder is fixed to the data dir). Otherwise
 /// validates that `path` is an absolute, existing, writable directory, then
-/// stores it as `settings.downloadsDir` through [`crate::settings::save`]
+/// stores it as `settings.downloadsDir` through [`crate::settings::modify`]
 /// (an empty path resets to the default folder inside the data dir).
 pub async fn set_dir(state: &Arc<AppState>, path: &str) -> CoreResult<()> {
     if crate::http::is_server_mode(state) {
@@ -772,11 +775,10 @@ pub async fn set_dir(state: &Arc<AppState>, path: &str) -> CoreResult<()> {
         tokio::task::spawn_blocking(move || check_writable_dir(&probe_dir)).await??;
         Some(trimmed)
     };
-    // B2's writer validates, persists, refreshes the cache, and emits
-    // `settings.changed` (no write and no event when nothing changed).
-    let mut next = state.settings_snapshot();
-    next.downloads_dir = value;
-    crate::settings::save(state, next).await?;
+    // Set on the settings as they are under the writer lock, so a
+    // `settings.update` that lands while this call waits keeps its change.
+    // No write and no event when nothing changed.
+    crate::settings::modify(state, |s| s.downloads_dir = value).await?;
     Ok(())
 }
 

@@ -362,6 +362,7 @@
   "recPlayFailed": "Impossibile riprodurre la registrazione",
   "recRevealFailed": "Impossibile aprire la cartella",
   "recErrorEngineMissing": "Per registrare questo stream serve mpv. Installa mpv o indica il suo percorso nelle impostazioni del lettore.",
+  "recErrorServerHttpOnly": "Il server registra solo stream HTTP semplici, e lo stream di questo canale è HLS, DASH o un altro protocollo. Registralo invece nell'app desktop.",
   "recErrorMissedNotRunning": "L'app non era aperta all'ora di questa registrazione.",
   "recErrorStoppedShutdown": "Interrotta prima perché l'app si stava chiudendo.",
   "recErrorClosedEarly": "Interrotta prima perché l'app si è chiusa durante la registrazione.",

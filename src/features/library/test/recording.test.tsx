@@ -206,12 +206,15 @@ describe('ScheduledPage', () => {
     rpc.handlers['recordings.list'] = () => [
       rec({ id: 'gone', status: 'cancelled', error: 'core text A', errorCode: 'sourceRemoved', end: at(-100) }),
       rec({ id: 'missed', status: 'missed', error: 'core text B', errorCode: 'missedNotRunning', end: at(-200) }),
+      rec({ id: 'server', status: 'failed', error: 'core text C', errorCode: 'serverHttpOnly', end: at(-300) }),
     ];
     renderAt('/scheduled', [{ path: '/scheduled', element: <ScheduledPage /> }]);
     const done = await screen.findByTestId('scheduled-finished');
     expect(within(done).getByText('The source of this channel was removed.')).toBeTruthy();
     expect(within(done).getByText('The app was not running when this recording was due.')).toBeTruthy();
+    expect(within(done).getByText(/^The server records only plain HTTP streams/)).toBeTruthy();
     expect(within(done).queryByText('core text A')).toBeNull();
+    expect(within(done).queryByText('core text C')).toBeNull();
   });
 
   it('asks before stopping a running recording, then stops it once (L1-guide-library-4)', async () => {

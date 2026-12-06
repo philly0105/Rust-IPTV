@@ -879,11 +879,11 @@ fn only_the_image_cache_store_writes_its_table() {
 
 const SETTINGS_WRITERS: [(&str, &str); 1] = [(
     "src/settings/mod.rs",
-    "settings::update and settings::save validate and persist the whole document",
+    "settings::update and settings::modify validate and persist the whole document",
 )];
 
 /// Only the settings module writes the settings row; other code goes through
-/// `settings::update` or `settings::save`.
+/// `settings::update` or `settings::modify`.
 fn settings_written_elsewhere(files: &[Source]) -> Vec<String> {
     outside(sql_hits(files, &writes("settings")), &SETTINGS_WRITERS)
 }
@@ -906,13 +906,137 @@ fn only_the_settings_module_writes_settings() {
     let found = settings_written_elsewhere(repo());
     assert!(
         found.is_empty(),
-        "go through settings::update or settings::save instead of writing the settings row:\n{}",
+        "go through settings::update or settings::modify instead of writing the settings row:\n{}",
         found.join("\n")
     );
     let seen = sql_hits(repo(), &writes("settings"));
     assert!(
         seen.iter().any(|(p, _)| p == "src/settings/mod.rs"),
         "the scan no longer sees the settings module's write"
+    );
+}
+
+/// The paths a `use` tree imports, one per name, with brace groups
+/// expanded: `crate::{events, settings::{self, save}}` gives `crate::events`,
+/// `crate::settings::self` and `crate::settings::save`.
+fn use_paths(tree: &str) -> Vec<String> {
+    let Some(open) = tree.find('{') else {
+        return vec![tree.to_string()];
+    };
+    let close = close_of(tree.as_bytes(), open);
+    let (prefix, inner) = (&tree[..open], &tree[open + 1..close - 1]);
+    split_top_level(inner)
+        .into_iter()
+        .flat_map(|r| use_paths(&format!("{prefix}{}", &inner[r])))
+        .collect()
+}
+
+/// Whether an imported path lets `settings::save` be called under a name
+/// without `settings::` in front: `save` itself (renamed or not), a
+/// `settings::*` glob, or the settings module renamed with `as`.
+fn hides_settings_save(path: &str) -> bool {
+    let segments: Vec<Vec<&str>> = path
+        .split("::")
+        .map(|s| s.split_whitespace().collect())
+        .collect();
+    (0..segments.len()).any(|i| {
+        let next = segments.get(i + 1).map_or(&[][..], |s| &s[..]);
+        match segments[i][..] {
+            ["settings"] => matches!(next, ["save" | "*", ..] | ["self", "as", ..]),
+            ["settings", "as", ..] => true,
+            _ => false,
+        }
+    })
+}
+
+/// Code outside the settings module never calls `settings::save`: it
+/// replaces the whole document, and a document copied before the writer
+/// lock is held undoes a `settings.update` that landed in between. Modules
+/// use `settings::modify`, which edits the settings under the lock. `save`
+/// stays `pub` for the integration tests, so the compiler cannot stop an
+/// import such as `use crate::settings::{self, save};` that makes the call
+/// read `save(...)`; imports are checked too.
+fn whole_settings_saved_elsewhere(files: &[Source]) -> Vec<String> {
+    let save = re(r"\bsettings\s*::\s*save\b");
+    let import = re(r"\buse\b([^;]*);");
+    let mut out = Vec::new();
+    for f in files
+        .iter()
+        .filter(|f| !f.path.starts_with("src/settings/"))
+    {
+        let mut hits: Vec<usize> = save.find_iter(&f.code).map(|m| m.start()).collect();
+        for c in import.captures_iter(&f.code) {
+            let tree = &c[1];
+            // A spelled-out `settings::save` in the import is already a hit.
+            if !save.is_match(tree) && use_paths(tree).iter().any(|p| hides_settings_save(p)) {
+                hits.push(c.get(0).expect("whole match").start());
+            }
+        }
+        hits.sort_unstable();
+        out.extend(hits.into_iter().map(|at| f.at(at)));
+    }
+    out
+}
+
+#[test]
+fn only_the_settings_module_saves_the_whole_settings_document_check_bites() {
+    let files = [
+        Source::parse(
+            "src/downloads/mod.rs",
+            "async fn a(s: &AppState) { let mut n = s.settings_snapshot(); n.downloads_dir = None; crate::settings::save(s, n).await; }\n\
+             use crate::settings::save;\n\
+             use crate::settings::{self, save};\n\
+             use crate::{events, settings::{modify, save as replace_all}};\n\
+             use crate::settings::*;\n\
+             use crate::settings as cfg;\n\
+             pub(crate) use crate::settings::{self as cfg, modify};\n\
+             async fn d(s: &AppState, n: Settings) { settings :: save(s, n).await; }\n\
+             use crate::settings::{\n\
+                 modify,\n\
+                 save,\n\
+             };\n\
+             async fn b(s: &AppState) { crate::settings::modify(s, |n| n.downloads_dir = None).await; }\n\
+             use crate::settings::{self, modify};\n\
+             use crate::{events, settings};\n\
+             use crate::settings::modify as change;\n\
+             use crate::downloads::{save, settings_dir};\n\
+             // settings::save(s, n)\n\
+             // use crate::settings::*;\n\
+             fn c() { let _ = \"settings::save\"; let _ = \"use crate::settings::{self, save};\"; }",
+        ),
+        Source::parse(
+            "src/settings/mod.rs",
+            "pub async fn save(state: &AppState, next: Settings) { crate::settings::save(state, next).await }",
+        ),
+    ];
+    let found = whole_settings_saved_elsewhere(&files);
+    assert_eq!(
+        found,
+        [
+            "src/downloads/mod.rs:1",
+            "src/downloads/mod.rs:2",
+            "src/downloads/mod.rs:3",
+            "src/downloads/mod.rs:4",
+            "src/downloads/mod.rs:5",
+            "src/downloads/mod.rs:6",
+            "src/downloads/mod.rs:7",
+            "src/downloads/mod.rs:8",
+            "src/downloads/mod.rs:9",
+        ]
+    );
+}
+
+#[test]
+fn only_the_settings_module_saves_the_whole_settings_document() {
+    let found = whole_settings_saved_elsewhere(repo());
+    assert!(
+        found.is_empty(),
+        "change settings fields with settings::modify, which reads the settings under the writer lock:\n{}",
+        found.join("\n")
+    );
+    assert!(
+        re(r"\bsettings::modify\b").is_match(&file(repo(), "src/downloads/mod.rs").code),
+        "the scan no longer sees downloads.setDir's settings write"
     );
 }
 

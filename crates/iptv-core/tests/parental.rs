@@ -796,6 +796,13 @@ async fn wrong_pins_lock_out_for_30_seconds_doubling_to_300() {
     assert_eq!(e.details, Some(json!({"retryAfterSeconds": 30})));
     let s = a.status().await;
     assert_eq!((s.failed_attempts, s.retry_after_seconds), (5, Some(30)));
+    // The UI counts down from the event, so it must agree with the error.
+    let emitted: Vec<_> = a
+        .changes()
+        .iter()
+        .map(|s| (s.failed_attempts, s.retry_after_seconds))
+        .collect();
+    assert_eq!(emitted, [(5, Some(30))], "the lockout's event");
 
     // During the lockout even the right PIN is refused, everywhere.
     for (cmd, args) in [
@@ -825,6 +832,11 @@ async fn wrong_pins_lock_out_for_30_seconds_doubling_to_300() {
         let e = a.err("parental.unlock", json!({"pin": "0000"})).await;
         assert_eq!(e.code, RpcErrorCode::Conflict);
         assert_eq!(e.details, Some(json!({"retryAfterSeconds": want})));
+        assert_eq!(
+            a.changes().last().map(|s| s.retry_after_seconds),
+            Some(Some(want)),
+            "the event of the lockout of {want} s"
+        );
     }
     assert_eq!(a.status().await.failed_attempts, 10);
 
@@ -1770,6 +1782,8 @@ fn hide_filtered() -> Vec<(&'static str, Value)> {
         ("recent.list", json!({})),
         ("positions.continueWatching", json!({})),
         ("watchlist.list", json!({})),
+        ("downloads.list", Value::Null),
+        ("myvideos.list", Value::Null),
         ("lists.list", json!({})),
         // These two answer with the list and the count of what it shows.
         ("lists.create", json!({"name": "Probe"})),
@@ -1779,6 +1793,11 @@ fn hide_filtered() -> Vec<(&'static str, Value)> {
         ("stats.summary", json!({"days": 7, "today": "2026-10-14"})),
         ("epg.search", json!({"sourceId": "s1", "query": "News"})),
         ("live.alternates", json!({ "ref": n1 })),
+        ("recordings.list", Value::Null),
+        ("recordings.library", Value::Null),
+        ("recordings.rules", Value::Null),
+        ("reminders.list", Value::Null),
+        ("reminders.unhandled", Value::Null),
     ]
 }
 
@@ -1980,33 +1999,7 @@ const HIDE_EXEMPT: &[(&str, &[&str])] = &[
 /// Readers that ignore hide mode today, with what they show. A new entry
 /// needs a reason as good; one that starts asking for the hide filter fails
 /// the probe below until it moves to `hide_filtered`.
-const HIDE_GAPS: &[(&str, &str)] = &[
-    (
-        "downloads.list",
-        "downloads of a title locked after it was saved",
-    ),
-    (
-        "myvideos.list",
-        "finished downloads of a locked title, playable",
-    ),
-    (
-        "recordings.list",
-        "scheduled recordings name a locked channel",
-    ),
-    (
-        "recordings.library",
-        "recordings of a locked channel, playable",
-    ),
-    ("recordings.rules", "series rules name a locked channel"),
-    (
-        "reminders.list",
-        "reminders name a locked channel and its programme",
-    ),
-    (
-        "reminders.unhandled",
-        "a due reminder on a locked channel still pops up",
-    ),
-];
+const HIDE_GAPS: &[(&str, &str)] = &[];
 
 /// Every command of the full router is classified for hide mode exactly
 /// once, so a new reader or opener cannot be registered without deciding how
@@ -2919,4 +2912,521 @@ async fn a_locked_restore_of_matching_options_does_not_warn() {
     assert!(warnings[0].contains("not applied"), "{warnings:?}");
     let after = a.call("parental.status", Value::Null).await;
     assert_eq!(after["autoAdult"], status["autoAdult"]);
+}
+
+// ---------------------------------------------------------------------------
+// Hide mode in guide reminders
+// ---------------------------------------------------------------------------
+
+/// The recording scheduler's "now" in the reminder tests.
+const REMINDER_T0: i64 = 1_800_000_000;
+
+/// Puts the recording scheduler on a manual clock at [`REMINDER_T0`].
+fn reminder_clock(a: &App) -> Arc<iptv_core::recording::scheduler::ManualClock> {
+    let clock = Arc::new(iptv_core::recording::scheduler::ManualClock::new(
+        REMINDER_T0,
+    ));
+    iptv_core::recording::set_clock(&a.state, clock.clone());
+    clock
+}
+
+/// A reminder on fixture channel `id` of s1, for a programme from `start` to
+/// `end` seconds after [`REMINDER_T0`].
+async fn remind(a: &App, id: &str, start: i64, end: i64) {
+    let at = |s: i64| {
+        chrono::DateTime::from_timestamp(REMINDER_T0 + s, 0)
+            .unwrap()
+            .to_rfc3339()
+    };
+    a.call(
+        "reminders.add",
+        json!({"ref": rf("s1", "live", id), "channelName": format!("Channel {id}"),
+               "title": format!("Show on {id}"), "start": at(start), "end": at(end)}),
+    )
+    .await;
+}
+
+/// Channel ids in what `reminders.list` or `reminders.unhandled` returns.
+async fn reminder_channels(a: &App, cmd: &str) -> BTreeSet<String> {
+    a.call(cmd, Value::Null)
+        .await
+        .as_array()
+        .unwrap_or_else(|| panic!("{cmd} is not a list"))
+        .iter()
+        .map(|e| {
+            let r = e.get("reminder").unwrap_or(e);
+            r["ref"]["itemId"].as_str().unwrap().to_string()
+        })
+        .collect()
+}
+
+/// Drains the events so far, checking that none names a `hidden` channel;
+/// returns their kinds and the channel ids of the `reminders.fire` events.
+fn reminder_events(a: &mut App, hidden: &[&str]) -> (Vec<String>, BTreeSet<String>) {
+    let mut kinds = Vec::new();
+    let mut fired = BTreeSet::new();
+    while let Ok(e) = a.events.try_recv() {
+        let text = e.payload.to_string();
+        for id in hidden {
+            assert!(
+                !text.contains(&format!("\"{id}\"")) && !text.contains(&format!("Channel {id}")),
+                "{} names hidden channel {id}: {text}",
+                e.kind
+            );
+        }
+        if e.kind == "reminders.fire" {
+            let id = e.payload["reminder"]["ref"]["itemId"].as_str().unwrap();
+            fired.insert(id.to_string());
+        }
+        kinds.push(e.kind);
+    }
+    (kinds, fired)
+}
+
+/// Hide mode leaves reminders on hidden channels out of `reminders.list`, as
+/// every saved-title reader does: an item lock, a locked group, and with
+/// `autoAdult` an adult group. The rows stay, so an unlock or Ask mode lists
+/// them again.
+#[tokio::test]
+async fn hide_mode_leaves_reminders_on_hidden_channels_out_of_the_list() {
+    let a = hidden_app().await;
+    reminder_clock(&a);
+    // n1 is visible; n2 has an item lock, p1 is in the locked Sports group
+    // and x1 in the adult "[XXX] After Dark" group.
+    for id in ["n1", "n2", "p1", "x1"] {
+        remind(&a, id, 600, 3600).await;
+    }
+    let all = set(&["n1", "n2", "p1", "x1"]);
+    assert_eq!(reminder_channels(&a, "reminders.list").await, set(&["n1"]));
+
+    a.call(
+        "parental.configure",
+        json!({"pin": PIN, "autoAdult": false}),
+    )
+    .await;
+    assert_eq!(
+        reminder_channels(&a, "reminders.list").await,
+        set(&["n1", "x1"])
+    );
+
+    a.call("parental.unlock", json!({ "pin": PIN })).await;
+    assert_eq!(reminder_channels(&a, "reminders.list").await, all);
+
+    a.call("parental.lockNow", Value::Null).await;
+    a.call("parental.configure", json!({"pin": PIN, "mode": "ask"}))
+        .await;
+    assert_eq!(reminder_channels(&a, "reminders.list").await, all);
+}
+
+/// A due reminder on a channel hide mode hides does not pop up: no
+/// `reminders.fire` (the desktop notification, the switch to the channel and
+/// the window raise all follow it), no `reminders.unhandled` entry, and no
+/// event naming the channel. It stays pending, so it fires if the controls
+/// are unlocked in time, and is missed like any late reminder otherwise. One
+/// that fired while unlocked drops out of `reminders.unhandled` while hidden.
+#[tokio::test]
+async fn a_due_reminder_on_a_hidden_channel_does_not_pop_up() {
+    let mut a = hidden_app().await;
+    let clock = reminder_clock(&a);
+    // n1 is visible, n2 (item lock) and p1 (locked group) hidden; p1's
+    // programme starts first.
+    remind(&a, "n1", 600, 3600).await;
+    remind(&a, "n2", 600, 3600).await;
+    remind(&a, "p1", 300, 3600).await;
+    reminder_events(&mut a, &[]);
+
+    // The default lead is two minutes: all three are due.
+    clock.set(REMINDER_T0 + 480);
+    iptv_core::recording::tick(&a.state).await.unwrap();
+    let (_, fired) = reminder_events(&mut a, &["n2", "p1"]);
+    assert_eq!(fired, set(&["n1"]));
+    assert_eq!(
+        reminder_channels(&a, "reminders.unhandled").await,
+        set(&["n1"])
+    );
+    // The held ones are not announced again on every pass.
+    clock.set(REMINDER_T0 + 490);
+    iptv_core::recording::tick(&a.state).await.unwrap();
+    let (kinds, _) = reminder_events(&mut a, &["n2", "p1"]);
+    assert!(
+        kinds.iter().all(|k| !k.starts_with("reminders.")),
+        "{kinds:?}"
+    );
+
+    // Over five minutes into its programme, p1 is missed, not fired late.
+    clock.set(REMINDER_T0 + 700);
+    iptv_core::recording::tick(&a.state).await.unwrap();
+    assert!(reminder_events(&mut a, &["n2", "p1"]).1.is_empty());
+
+    // Unlocked in time, n2 fires on the next pass.
+    a.call("parental.unlock", json!({ "pin": PIN })).await;
+    iptv_core::recording::tick(&a.state).await.unwrap();
+    assert_eq!(reminder_events(&mut a, &[]).1, set(&["n2"]));
+    let statuses: BTreeSet<(String, String)> = a
+        .call("reminders.list", Value::Null)
+        .await
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            (
+                r["ref"]["itemId"].as_str().unwrap().to_string(),
+                r["status"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    let want = [("n1", "fired"), ("n2", "fired"), ("p1", "missed")];
+    assert_eq!(
+        statuses,
+        want.iter()
+            .map(|(i, s)| (i.to_string(), s.to_string()))
+            .collect()
+    );
+
+    // Locked again: n2's unhandled firing is left out, and kept for the
+    // next unlock.
+    a.call("parental.lockNow", Value::Null).await;
+    assert_eq!(
+        reminder_channels(&a, "reminders.unhandled").await,
+        set(&["n1"])
+    );
+    a.call("parental.unlock", json!({ "pin": PIN })).await;
+    assert_eq!(
+        reminder_channels(&a, "reminders.unhandled").await,
+        set(&["n1", "n2"])
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Hide mode in Downloads and My Videos
+// ---------------------------------------------------------------------------
+
+/// Stores a download of `r` as `downloads.start` does (`episode`: an episode
+/// of a series, or a catch-up programme of a channel). A finished one is
+/// completed into a real file, so its listing reports the file available.
+async fn save_download(a: &App, r: Value, episode: Option<&str>, finished: bool) {
+    use iptv_core::downloads::store;
+    let item_ref: iptv_core::model::ItemRef = serde_json::from_value(r).unwrap();
+    let episode = episode.map(str::to_string);
+    let name = format!(
+        "{}-{}-{}.mkv",
+        item_ref.source_id,
+        item_ref.item_id,
+        episode.as_deref().unwrap_or("").replace(':', "_")
+    );
+    let path = a.dir.path().join(&name);
+    std::fs::write(&path, b"saved video").unwrap();
+    let path = path.to_string_lossy().into_owned();
+    a.state
+        .db_call(move |c| {
+            let headers = iptv_core::model::RequestHeaders::default();
+            let id = store::insert(
+                c,
+                &store::NewDownload {
+                    item_ref: &item_ref,
+                    episode_id: episode.as_deref(),
+                    title: &item_ref.item_id,
+                    subtitle: None,
+                    url: "http://stream.example/saved",
+                    poster_url: None,
+                    headers: &headers,
+                    duration_seconds: None,
+                },
+            )?;
+            if finished {
+                store::complete(c, id, &name, &path, 11)?;
+            }
+            Ok(())
+        })
+        .await
+        .unwrap();
+}
+
+/// Item ids that `downloads.list` and `myvideos.list` show right now.
+async fn saved_lists(a: &App) -> (BTreeSet<String>, BTreeSet<String>) {
+    let downloads = a.call("downloads.list", Value::Null).await;
+    let videos = a.call("myvideos.list", Value::Null).await;
+    for d in videos.as_array().unwrap() {
+        assert_eq!(
+            d["fileAvailable"], true,
+            "a listed video lost its file: {d}"
+        );
+    }
+    (ids(&downloads), ids(&videos))
+}
+
+/// Titles locked after they were downloaded: hide mode leaves their
+/// downloads out of the Downloads list and My Videos, whether the title, its
+/// category or (with `autoAdult`) an adult category hides it. The rows and
+/// files stay, so whatever stops the filter brings them back as they were.
+#[tokio::test]
+async fn hide_mode_leaves_downloads_of_locked_titles_out_of_both_lists() {
+    let a = app().await;
+    fixture(&a).await;
+    let catchup = Some("catchup:2026-10-14T08:00:00Z");
+    for (source, ct, id, episode) in [
+        ("s1", "movie", "m1", None),
+        ("s1", "movie", "m2", None),
+        ("s1", "movie", "m3", None),
+        ("s1", "series", "r1", Some("e1")),
+        ("s1", "series", "r3", Some("e1")),
+        ("s1", "live", "p1", catchup),
+    ] {
+        save_download(&a, rf(source, ct, id), episode, true).await;
+    }
+    // Still downloading: only the Downloads list has them.
+    save_download(&a, rf("s1", "live", "n1"), catchup, false).await;
+    save_download(&a, rf("s2", "movie", "t1"), None, false).await;
+    let everything = (
+        set(&["m1", "m2", "m3", "r1", "r3", "p1", "n1", "t1"]),
+        set(&["m1", "m2", "m3", "r1", "r3", "p1"]),
+    );
+    assert_eq!(saved_lists(&a).await, everything);
+
+    // Item locks on m2 and the series r3, a category lock on the live
+    // group of p1 and on the s2 movie group of t1; m3 is in "Movies 18+".
+    fixture_locks(&a).await;
+    a.lock("s2", "movie", "category", "act2").await;
+    assert_eq!(saved_lists(&a).await, everything, "no PIN, so no hide mode");
+
+    a.set_pin().await;
+    let hidden = (set(&["m1", "r1", "n1"]), set(&["m1", "r1"]));
+    let shown_locked = "hide mode still lists downloads of locked titles";
+    assert_eq!(saved_lists(&a).await, hidden, "{shown_locked}");
+
+    a.call(
+        "parental.configure",
+        json!({"pin": PIN, "autoAdult": false}),
+    )
+    .await;
+    assert_eq!(
+        saved_lists(&a).await,
+        (set(&["m1", "m3", "r1", "n1"]), set(&["m1", "m3", "r1"])),
+        "without autoAdult only the locks hide downloads"
+    );
+    a.call("parental.configure", json!({"pin": PIN, "autoAdult": true}))
+        .await;
+
+    a.call("parental.unlock", json!({ "pin": PIN })).await;
+    assert_eq!(saved_lists(&a).await, everything, "an unlock shows them");
+    a.call("parental.lockNow", Value::Null).await;
+    assert_eq!(saved_lists(&a).await, hidden, "{shown_locked}");
+    a.call("parental.configure", json!({"pin": PIN, "mode": "ask"}))
+        .await;
+    assert_eq!(saved_lists(&a).await, everything, "ask mode hides nothing");
+}
+
+// ---------------------------------------------------------------------------
+// Hide mode in recordings
+// ---------------------------------------------------------------------------
+
+/// Stores a recording of fixture channel `id` of s1 as the scheduler does:
+/// a finished one with its file `<id>.ts` in the recordings folder, or one
+/// that starts in an hour, made by the series rule `rule-<id>`.
+async fn save_recording(a: &App, id: &str, finished: bool) {
+    use iptv_core::recording::{store, RecordingKind, RecordingStatus};
+    let now = chrono::Utc::now().timestamp();
+    let mut parts = Vec::new();
+    if finished {
+        let dir = iptv_core::recording::dir(&a.state);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(format!("{id}.ts"));
+        std::fs::write(&path, b"recorded").unwrap();
+        parts.push(path.to_string_lossy().into_owned());
+    }
+    let start = if finished { now - 7200 } else { now + 3600 };
+    let row = store::RecordingRow {
+        id: format!("{}-{id}", if finished { "done" } else { "next" }),
+        item_ref: serde_json::from_value(rf("s1", "live", id)).unwrap(),
+        channel_name: format!("Channel {id}"),
+        title: Some(format!("Show on {id}")),
+        kind: RecordingKind::Programme,
+        start_at: start,
+        end_at: start + 3600,
+        padding_before: 0,
+        padding_after: 0,
+        status: if finished {
+            RecordingStatus::Completed
+        } else {
+            RecordingStatus::Scheduled
+        },
+        error_message: None,
+        bytes: if finished { 8 } else { 0 },
+        parts,
+        started_at: finished.then_some(start),
+        ended_at: finished.then_some(start + 3600),
+        engine: None,
+        created_at: now,
+        rule_id: (!finished).then(|| format!("rule-{id}")),
+    };
+    a.state
+        .db_call(move |c| store::insert_recording(c, &row))
+        .await
+        .unwrap();
+}
+
+/// A series rule `rule-<id>` on fixture channel `id` of s1.
+async fn save_rule(a: &App, id: &str) {
+    let id = id.to_string();
+    a.state
+        .db_call(move |c| {
+            c.execute(
+                "INSERT INTO recording_rules (id, source_id, content_type, item_id, channel_name,
+                   title, title_key, enabled, created_at)
+                 VALUES (?1, 's1', 'live', ?2, ?3, 'Evening Show', 'evening show', 1,
+                   '2026-10-14T08:00:00Z')",
+                params![format!("rule-{id}"), id, format!("Channel {id}")],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+}
+
+/// What the recordings readers show: the channels of `recordings.list` and
+/// `recordings.rules`, and the file names of `recordings.library`.
+async fn recording_lists(a: &App) -> [BTreeSet<String>; 3] {
+    let library = a.call("recordings.library", Value::Null).await;
+    let files = library
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["fileName"].as_str().unwrap().to_string())
+        .collect();
+    [
+        ids(&a.call("recordings.list", Value::Null).await),
+        ids(&a.call("recordings.rules", Value::Null).await),
+        files,
+    ]
+}
+
+/// Channels locked after they were recorded or given a series rule: hide
+/// mode leaves their recordings, recorded files and rules out of the
+/// recordings readers, whether an item lock, a locked group or (with
+/// `autoAdult`) an adult group hides the channel. Nothing is deleted or
+/// cancelled, so an unlock or Ask mode lists them again, still scheduled.
+#[tokio::test]
+async fn hide_mode_leaves_recordings_of_hidden_channels_out() {
+    let a = hidden_app().await;
+    // n1 is visible; n2 has an item lock, p1 is in the locked Sports group
+    // and x1 in the adult "[XXX] After Dark" group.
+    let all = ["n1", "n2", "p1", "x1"];
+    for id in all {
+        save_rule(&a, id).await;
+        save_recording(&a, id, true).await;
+        save_recording(&a, id, false).await;
+    }
+    // A file no scheduled recording wrote (a manual mpv recording) is no
+    // channel's, so hide mode keeps it.
+    let dir = iptv_core::recording::dir(&a.state);
+    std::fs::write(dir.join("manual.ts"), b"recorded").unwrap();
+    let shown = |channels: &[&str]| {
+        let mut files: BTreeSet<String> = channels.iter().map(|i| format!("{i}.ts")).collect();
+        files.insert("manual.ts".into());
+        [set(channels), set(channels), files]
+    };
+    assert_eq!(recording_lists(&a).await, shown(&["n1"]));
+
+    a.call(
+        "parental.configure",
+        json!({"pin": PIN, "autoAdult": false}),
+    )
+    .await;
+    assert_eq!(
+        recording_lists(&a).await,
+        shown(&["n1", "x1"]),
+        "without autoAdult only the locks hide recordings"
+    );
+    a.call("parental.configure", json!({"pin": PIN, "autoAdult": true}))
+        .await;
+
+    a.call("parental.unlock", json!({ "pin": PIN })).await;
+    assert_eq!(
+        recording_lists(&a).await,
+        shown(&all),
+        "an unlock shows them"
+    );
+    // Hidden, they kept their schedule: every rule still has its airing to
+    // record, and every recording to come is still scheduled.
+    let rules = a.call("recordings.rules", Value::Null).await;
+    for r in rules.as_array().unwrap() {
+        assert_eq!(r["upcoming"], 1, "{r}");
+    }
+    let recordings = a.call("recordings.list", Value::Null).await;
+    let scheduled = recordings
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["status"] == "scheduled")
+        .count();
+    assert_eq!(scheduled, all.len(), "{recordings}");
+
+    a.call("parental.lockNow", Value::Null).await;
+    assert_eq!(recording_lists(&a).await, shown(&["n1"]));
+    a.call("parental.configure", json!({"pin": PIN, "mode": "ask"}))
+        .await;
+    assert_eq!(
+        recording_lists(&a).await,
+        shown(&all),
+        "ask mode hides nothing"
+    );
+}
+
+/// A finished recording removed from the schedule (the X on its row) leaves
+/// its files in My Videos, now as loose files of the folder. They are still
+/// the channel's recordings, so hide mode leaves them out while it hides the
+/// channel, whatever hides it.
+#[tokio::test]
+async fn hide_mode_leaves_out_the_files_of_removed_recordings() {
+    let a = hidden_app().await;
+    // n1 is visible; n2 has an item lock, p1 is in the locked Sports group
+    // and x1 in the adult "[XXX] After Dark" group.
+    let all = ["n1", "n2", "p1", "x1"];
+    for id in all {
+        save_recording(&a, id, true).await;
+    }
+    a.call("parental.unlock", json!({ "pin": PIN })).await;
+    for id in all {
+        a.call("recordings.remove", json!({ "id": format!("done-{id}") }))
+            .await;
+    }
+    let files = |channels: &[&str]| -> BTreeSet<String> {
+        channels.iter().map(|i| format!("{i}.ts")).collect()
+    };
+    assert_eq!(
+        recording_lists(&a).await,
+        [set(&[]), set(&[]), files(&all)],
+        "the rows leave the schedule and their files stay"
+    );
+    let library = a.call("recordings.library", Value::Null).await;
+    for f in library.as_array().unwrap() {
+        assert!(
+            f["id"].as_str().unwrap().starts_with("f.") && f.get("recordingId").is_none(),
+            "no row owns a removed recording's file any more: {f}"
+        );
+    }
+
+    a.call("parental.lockNow", Value::Null).await;
+    assert_eq!(
+        recording_lists(&a).await[2],
+        files(&["n1"]),
+        "hide mode lists the files of removed recordings of hidden channels"
+    );
+    a.call(
+        "parental.configure",
+        json!({"pin": PIN, "autoAdult": false}),
+    )
+    .await;
+    assert_eq!(
+        recording_lists(&a).await[2],
+        files(&["n1", "x1"]),
+        "without autoAdult only the locks hide them"
+    );
+    a.call("parental.configure", json!({"pin": PIN, "mode": "ask"}))
+        .await;
+    assert_eq!(
+        recording_lists(&a).await[2],
+        files(&all),
+        "ask mode hides nothing"
+    );
 }

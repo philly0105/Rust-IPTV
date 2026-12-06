@@ -5,12 +5,15 @@ import { invalidate, useRpcQuery } from '@/api/query';
 import { rpc } from '@/api/transport';
 import type { ContentType } from '@/api/types';
 
-import { Button, Checkbox, Dialog, ErrorState, SearchInput, Select, Skeleton, useListVirtualizer, useToast, errorDescription } from '@/ui';
+import { Button, Checkbox, Dialog, ErrorState, SearchInput, Select, Skeleton, useListVirtualizer, useRowHeight, useToast, errorDescription } from '@/ui';
 import { intlLocale } from '@/lib/intl';
 import { groupRegion, groupRegions, regionLabel } from '../lib/groupRegion';
 import { foldForFilter } from './CategorySidebar';
 
+/** A group row's slot at 100 %. */
 const ROW = 36;
+/** The slot's breathing room around its text-sm line (20 px), which compact density tightens. */
+const ROW_SPACING = 16;
 
 export function ManageCategoriesDialog({
   open,
@@ -34,6 +37,7 @@ export function ManageCategoriesDialog({
   const [region, setRegion] = useState('');
   const [saving, setSaving] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const rowHeight = useRowHeight(ROW, ROW_SPACING);
 
   // Seed the checkboxes once per opening: a background refetch (an import finishing) must not wipe
   // the choices made so far. Groups that appear meanwhile start visible, as the core shows them.
@@ -74,10 +78,12 @@ export function ManageCategoriesDialog({
   const virtualizer = useListVirtualizer({
     count: shown.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => ROW,
+    estimateSize: () => rowHeight,
     overscan: 10,
     initialRect: { width: 480, height: 360 },
   });
+  // A new UI scale or density changes the row height: drop the sizes laid out for the old one.
+  useEffect(() => virtualizer.measure(), [rowHeight, virtualizer]);
 
   const setMany = (on: boolean) =>
     setVisibleIds((prev) => {
@@ -171,7 +177,7 @@ export function ManageCategoriesDialog({
               return (
                 <label
                   key={c.id}
-                  style={{ position: 'absolute', top: 0, left: 0, right: 0, height: ROW, transform: `translateY(${v.start}px)` }}
+                  style={{ position: 'absolute', top: 0, left: 0, right: 0, height: rowHeight, transform: `translateY(${v.start}px)` }}
                   className="flex cursor-pointer items-center gap-3 px-3 text-sm hover:bg-hover"
                 >
                   <Checkbox

@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import '@/i18n';
 import { DEFAULT_SETTINGS, type Channel, type ItemRef } from '@/api/types';
 import { MAX_ACTIVE, resetImageGate } from '@/ui/imageGate';
+import { scaleRowPx, setUiScaleState } from '@/ui/scale';
 
 // L3-player-6: the fullscreen channel panel opens on the playing channel and walks by keyboard.
 
@@ -339,5 +340,36 @@ describe('fullscreen channel panel names (round 5)', () => {
     await waitFor(() => expect(screen.getAllByRole('option').length).toBeGreaterThan(0));
     expect(screen.queryAllByTestId('channel-name-tag')).toEqual([]);
     expect(screen.getAllByRole('option')[0]!.textContent).not.toContain('US|');
+  });
+});
+
+describe('fullscreen channel panel rows and the UI scale', () => {
+  afterEach(() => setUiScaleState(1, 'comfortable'));
+
+  /** The row slots in index order: each has the height `h` and starts h below the one before it. */
+  function expectSlots(h: number) {
+    const slots = [...document.querySelectorAll<HTMLElement>('[data-index]')].sort((a, b) => Number(a.dataset.index) - Number(b.dataset.index));
+    expect(slots.length).toBeGreaterThan(1);
+    slots.forEach((slot) => {
+      expect(slot.style.height, `row ${slot.dataset.index} height`).toBe(`${h}px`);
+      expect(slot.style.top, `row ${slot.dataset.index} top`).toBe(`${Number(slot.dataset.index) * h}px`);
+    });
+  }
+
+  it('follow a new scale or density while the panel stays open, so the rem-sized rows never overlap', async () => {
+    play(5);
+    mount();
+    await waitFor(() => expect(focusedName()).toContain('Channel 5'));
+    expectSlots(52);
+
+    act(() => setUiScaleState(1.25, 'comfortable'));
+    const large = scaleRowPx(52, 16, 1.25, 'comfortable');
+    expect(large).toBeGreaterThan(52);
+    expectSlots(large);
+
+    act(() => setUiScaleState(1, 'compact'));
+    const compact = scaleRowPx(52, 16, 1, 'compact');
+    expect(compact).toBeLessThan(52);
+    expectSlots(compact);
   });
 });

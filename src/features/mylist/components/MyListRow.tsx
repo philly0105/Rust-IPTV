@@ -24,13 +24,19 @@ import type { Source, WatchlistEntry } from '@/api/types';
 import { snapshotTitle } from '@/lib/title';
 import { joinList } from '@/shell/dashboard/cards';
 
-import { IconButton, Poster, PosterCellWidthContext, ProgressBar, cn, useBusyButtons, useMediaQuery, usePosterWidthBox, useScaledPx } from '../deps';
+import { IconButton, Poster, PosterCellWidthContext, ProgressBar, cn, useBusyButtons, useMediaQuery, usePosterWidthBox, useRowHeight, useScaledPx } from '../deps';
 
 /**
- * Fixed row height for the virtual list: a 48 x 72 poster plus breathing room,
+ * The virtual list's row height at 100 % scale: a 48 x 72 poster plus breathing room,
  * and room below `sm` for a two-line title, its facts and the actions line.
  */
 export const ROW_HEIGHT = 104;
+/**
+ * The part of {@link ROW_HEIGHT} made of Tailwind spacing at 100 %, which compact density tightens:
+ * all of it but the three lines of small text the row holds from sm up (its facts, the progress and
+ * the source with the date: 50 px).
+ */
+export const ROW_SPACING = 54;
 
 /**
  * The page's reorder handlers. One object serves every row and stays the same
@@ -362,11 +368,12 @@ export const MyListRow = memo(MyListRowImpl);
 
 /** Placeholder rows with the real geometry, so nothing jumps when the list arrives. */
 export function MyListSkeleton({ rows = 7, label }: { rows?: number; label: string }) {
+  const rowHeight = useRowHeight(ROW_HEIGHT, ROW_SPACING);
   return (
     <div role="status" aria-busy="true" className="flex flex-col" data-testid="mylist-loading">
       <span className="sr-only">{label}</span>
       {Array.from({ length: rows }, (_, i) => (
-        <div key={i} aria-hidden className="flex items-center gap-3 px-1.5 sm:gap-4 sm:px-3" style={{ height: ROW_HEIGHT }}>
+        <div key={i} aria-hidden className="flex items-center gap-3 px-1.5 sm:gap-4 sm:px-3" style={{ height: rowHeight }}>
           <div className="hidden w-6 shrink-0 sm:block" />
           <div className="skeleton-surface h-[72px] w-12 shrink-0 rounded-md motion-safe:animate-shimmer sm:h-[84px] sm:w-14" />
           <div className="flex min-w-0 flex-1 flex-col gap-2">

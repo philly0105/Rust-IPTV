@@ -30,12 +30,17 @@ import { ContextMenu } from '@/features/live/components/ContextMenu';
 import { snapshotTitle } from '@/lib/title';
 import { cn } from '@/ui/cn';
 
-import { ChannelLogo, IconButton, Menu, Poster, PosterCellWidthContext, ProgressBar, Skeleton, useBusyButtons, usePosterWidthBox, useScaledPx, type MenuItem } from '../deps';
+import { ChannelLogo, IconButton, Menu, Poster, PosterCellWidthContext, ProgressBar, Skeleton, useBusyButtons, usePosterWidthBox, useRowHeight, useScaledPx, type MenuItem } from '../deps';
 import type { NowOn } from '../hooks/useNowOn';
 import { ContentIcon, SourceBadge } from './bits';
 
 /** Live TV's channel row height (CHANNEL_ROW_HEIGHT): the two lists read as one design. */
 export const ENTRY_ROW_HEIGHT = 60;
+/**
+ * The part of {@link ENTRY_ROW_HEIGHT} that is not the row's two text lines (text-body-sm and
+ * text-caption, 36 px at 100 %): the room around them, which compact density tightens.
+ */
+export const ENTRY_ROW_SPACING = 24;
 
 export interface EntryRowProps {
   entryRef: ItemRef;
@@ -477,6 +482,8 @@ export const EntryRow = memo(EntryRowImpl);
  */
 export function EntryRowsSkeleton({ rows = 8 }: { rows?: number }) {
   const { t } = useTranslation('common');
+  // As tall as the rows that replace it, so the list does not jump when they load.
+  const rowHeight = useRowHeight(ENTRY_ROW_HEIGHT, ENTRY_ROW_SPACING);
   return (
     <div role="status" aria-busy="true" className="-mx-2 flex max-w-4xl flex-col" data-testid="entry-rows-skeleton">
       <span className="sr-only">{t('loading')}</span>
@@ -484,7 +491,7 @@ export function EntryRowsSkeleton({ rows = 8 }: { rows?: number }) {
         <Skeleton className="h-4 w-32" />
       </div>
       {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="flex items-center gap-3 px-2" style={{ height: ENTRY_ROW_HEIGHT }} aria-hidden>
+        <div key={i} className="flex items-center gap-3 px-2" style={{ height: rowHeight }} aria-hidden>
           <Skeleton className="size-10 shrink-0 rounded-md" />
           <div className="flex min-w-0 flex-1 flex-col gap-2">
             <Skeleton className="h-3.5 w-2/5" />

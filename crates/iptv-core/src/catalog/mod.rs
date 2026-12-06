@@ -1563,13 +1563,14 @@ pub fn query_named(
     // the count and again for the page (21-24 ms for a 37-title search on
     // 182k movies). `+` on the scope's columns leaves the list as the only
     // way in: at most FTS_DRIVEN_MAX rows read, then sorted. A broad term
-    // keeps the walk, which finds a page's rows early.
+    // reads its matches once instead ([`matched_rowids`], [`matched_page`]).
     let few_matches = match search.and_then(fts_query) {
         Some(fts) => fts_matches_at_most(conn, &fts, FTS_DRIVEN_MAX)?,
         None => false,
     };
     for (i, m) in attempts.iter().enumerate() {
         let driven = *m == Match::Fts && few_matches;
+        let broad = search.filter(|_| *m == Match::Fts && !few_matches);
         let col = if driven { "+i." } else { "i." };
         // The scope of the count and of the page; both take the same `args`.
         let mut scope = format!("{col}source_id = ?1 AND {col}content_type = ?2");
@@ -1593,7 +1594,8 @@ pub fn query_named(
         // The rest is shared.
         let mut where_sql = String::from(english);
         where_sql.push_str(&quality_sql);
-        if let Some(s) = search {
+        // A broad search adds its match to its own statements.
+        if let Some(s) = search.filter(|_| broad.is_none()) {
             match m {
                 Match::Fts => {
                     args.push(fts_query(s).unwrap_or_default().into());
@@ -1630,10 +1632,27 @@ pub fn query_named(
         // so the few FTS matches are found before the hidden-rowid probe.
         where_sql.push_str(&locked);
         where_sql.push_str(&edited);
+        // A broad search reads its matches and then its page by those rowids
+        // alone, so both read one snapshot: a refresh committed in between
+        // gives the old rowids to new rows, which need not match or be
+        // visible. Rolled back when the attempt ends; reads only.
+        let _snapshot = match broad {
+            Some(_) if conn.is_autocommit() => Some(conn.unchecked_transaction()?),
+            _ => None,
+        };
         // No join: it only adds the category name, which cannot change the
         // count (categories' key is unique), and the English-only clause
         // reads categories through its own sets.
-        let total: i64 = if summed {
+        let matched = match broad {
+            Some(s) => {
+                let list = format!("{count_where}{where_sql}");
+                Some(matched_rowids(conn, s, named, &list, &args)?)
+            }
+            None => None,
+        };
+        let total: i64 = if let Some(rowids) = &matched {
+            rowids.len() as i64
+        } else if summed {
             stored_total(conn, &q.source_id, q.content_type, q.include_hidden)?
         } else {
             let count_sql = format!("SELECT count(*) FROM items i WHERE {count_where}{where_sql}");
@@ -1682,6 +1701,27 @@ pub fn query_named(
         // statement; LIMIT stays literal, as SQLite uses it in the row
         // estimate (DB-3).
         let order = order_clause(&q.page);
+        if let Some(rowids) = matched {
+            // A long list in an order an index holds may walk that index.
+            let walk = (rowids.len() as i64 > SORTED_READ_MAX && index_ordered(&q.page)).then(
+                || format!("SELECT i.rowid FROM items i WHERE {page_where}{where_sql} ORDER BY {order}"),
+            );
+            let items = matched_page(
+                conn,
+                rowids,
+                walk.as_deref(),
+                &page_args,
+                &order,
+                offset,
+                limit,
+            )?;
+            return Ok(Page {
+                items,
+                total,
+                offset,
+                limit,
+            });
+        }
         args.push(offset.into());
         let sql = format!(
             "{SELECT_NAMED} WHERE i.rowid IN (SELECT i.rowid FROM items i{indexed} WHERE {page_where}{where_sql} ORDER BY {order} LIMIT {limit} OFFSET ?{}) ORDER BY {order}",
@@ -1714,6 +1754,125 @@ fn fts_matches_at_most(conn: &Connection, fts: &str, max: i64) -> CoreResult<boo
         )?
         .query_row(params![fts, max + 1], |r| r.get(0))?;
     Ok(n <= max)
+}
+
+/// The rows of one list that a broad word-prefix search `s` matches, as
+/// ascending rowids. Tested against `rowid IN (<every match>)`, the list
+/// cost a count and a page that each built that set of matches again and
+/// probed it: for "c" over 50k channels that all match, 18 ms for the count
+/// and 6 ms for the page in a debug build. Reading the matches once, each
+/// row by its rowid, takes about 7 ms. `list` holds every other condition
+/// of the list, on `items i` only, bound to `args`.
+fn matched_rowids(
+    conn: &Connection,
+    s: &str,
+    named: bool,
+    list: &str,
+    args: &[SqlValue],
+) -> CoreResult<Vec<i64>> {
+    let mut args = args.to_vec();
+    args.push(fts_query(s).unwrap_or_default().into());
+    let mut sql = format!(
+        "SELECT i.rowid FROM items_fts f CROSS JOIN items i ON i.rowid = f.rowid WHERE f.items_fts MATCH ?{} AND {list}",
+        args.len()
+    );
+    if named {
+        // Custom names by substring: a few rows from `channel_edits`.
+        args.push(like_pattern(s).into());
+        let names = channeledit::named_rowids("?1", "?2", &format!("?{}", args.len()));
+        sql.push_str(&format!(
+            " UNION ALL SELECT i.rowid FROM ({names}) n CROSS JOIN items i ON i.rowid = n.rowid WHERE {list}"
+        ));
+    }
+    // A plain loop: collecting through `query_map` cost 2-3 ms more for 50k
+    // rows in a debug build.
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let mut rows = stmt.query(rusqlite::params_from_iter(args.iter()))?;
+    let mut rowids: Vec<i64> = Vec::new();
+    while let Some(r) = rows.next()? {
+        rowids.push(r.get(0)?);
+    }
+    rowids.sort_unstable();
+    rowids.dedup();
+    Ok(rowids)
+}
+
+/// The page at `offset` of a broad search's `matched` rowids (ascending)
+/// in the list's `order`, read by rowid and sorted. `walk`, when given, is
+/// the list's rows without the search in `order` along an index (bound to
+/// `walk_args`). It is tried first and keeps the matched rows until the
+/// page is full: a search matching most of a list finds an early page
+/// within a few hundred rows. It gives up after as many rows as there are
+/// matches, about what the sorted read costs, as matches late in the order
+/// would have it read most of the list: 28 ms in a debug build for a
+/// first page of 10,000 matches at the end of 200k channels, 5 ms now.
+fn matched_page(
+    conn: &Connection,
+    matched: Vec<i64>,
+    walk: Option<&str>,
+    walk_args: &[SqlValue],
+    order: &str,
+    offset: i64,
+    limit: i64,
+) -> CoreResult<Vec<NamedRow>> {
+    let (mut rowids, mut skip) = (matched, offset);
+    if let Some(walk) = walk {
+        let mut stmt = conn.prepare_cached(walk)?;
+        let mut rows = stmt.query(rusqlite::params_from_iter(walk_args.iter()))?;
+        let (mut page, mut to_skip, mut left) = (Vec::new(), offset, rowids.len());
+        let complete = loop {
+            // At the end of the list the page holds the matches left in it.
+            let Some(r) = rows.next()? else { break true };
+            if left == 0 {
+                break false;
+            }
+            left -= 1;
+            let rowid: i64 = r.get(0)?;
+            if rowids.binary_search(&rowid).is_err() {
+                continue;
+            }
+            if to_skip > 0 {
+                to_skip -= 1;
+                continue;
+            }
+            page.push(rowid);
+            if page.len() as i64 == limit {
+                break true;
+            }
+        };
+        if complete {
+            (rowids, skip) = (page, 0);
+        }
+    }
+    // Driven from the rowids, each row read by its key: `rowid IN` the list
+    // built a temporary index of it first, 5-6 ms more for 50k matches in a
+    // debug build.
+    let sql = format!(
+        "{SELECT_NAMED} WHERE i.rowid IN (SELECT i.rowid FROM json_each(?1) j CROSS JOIN items i ON i.rowid = j.value ORDER BY {order} LIMIT {limit} OFFSET ?2) ORDER BY {order}"
+    );
+    let items = conn
+        .prepare_cached(&sql)?
+        .query_map(params![serde_json::to_string(&rowids)?, skip], read_named)?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(items)
+}
+
+/// True when an index holds `page`'s order ([`order_clause`]) exactly
+/// (migration 0019), so a walk along it returns rows without a sort: by
+/// position either way, by name A to Z, and newest, best rated or latest
+/// year first. In the other orders the walk sorts each run of equal keys
+/// before it returns one (idx_items_number has no position, and the other
+/// indexes hold the position ascending after a descending key), so a long
+/// run is sorted whole first: a first page of a search on 200k channels
+/// with no numbers, sorted by number, took 54-70 ms in a debug build, and
+/// 9 ms sorted from its matches.
+fn index_ordered(page: &PageQuery) -> bool {
+    match page.sort {
+        None => true,
+        Some(SortKey::Name) => page.dir != Some(SortDir::Desc),
+        Some(SortKey::Added | SortKey::Rating | SortKey::Year) => page.dir != Some(SortDir::Asc),
+        Some(SortKey::Number) => false,
+    }
 }
 
 /// Lists of at most this many rows may be read from the index of their
@@ -2829,5 +2988,41 @@ mod tests {
         assert_eq!(page(&c, ContentType::Radio, true).0, 40 + 4);
         crate::channeledit::set_hidden(&mut c, &hidden[..1], true).unwrap();
         assert_eq!(page(&c, ContentType::Live, false).0, 29);
+    }
+
+    /// A broad search walks its list for a page only in an order an index
+    /// holds exactly. In the others the walk sorts each run of equal keys
+    /// first, and a run can be the whole list: sorted by number, a first page
+    /// of a search on 200k channels with no numbers took 54-70 ms in a debug
+    /// build walking and 9 ms sorted from its matches. The fullscreen channel
+    /// panel sends number order on every keystroke, and every channel of the
+    /// timed lists has its own number, so no time budget catches a walk here.
+    #[test]
+    fn broad_search_walks_only_orders_an_index_holds() {
+        use SortDir::{Asc, Desc};
+        let walks = |sort, dir| {
+            index_ordered(&PageQuery {
+                offset: 0,
+                limit: 50,
+                search: Some("c".into()),
+                sort,
+                dir,
+            })
+        };
+        // No direction is the sort's own default.
+        for dir in [None, Some(Asc), Some(Desc)] {
+            assert!(walks(None, dir), "position {dir:?}");
+            assert!(!walks(Some(SortKey::Number), dir), "number {dir:?}");
+        }
+        for dir in [None, Some(Asc)] {
+            assert!(walks(Some(SortKey::Name), dir), "name {dir:?}");
+        }
+        assert!(!walks(Some(SortKey::Name), Some(Desc)), "name desc");
+        for key in [SortKey::Added, SortKey::Rating, SortKey::Year] {
+            for dir in [None, Some(Desc)] {
+                assert!(walks(Some(key), dir), "{key:?} {dir:?}");
+            }
+            assert!(!walks(Some(key), Some(Asc)), "{key:?} asc");
+        }
     }
 }

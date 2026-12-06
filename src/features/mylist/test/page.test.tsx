@@ -7,6 +7,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { KeyboardEvent } from 'react';
 
 import type { ItemRef, WatchlistEntry } from '@/api/types';
+import { scalePx, scaleRowPx, setUiScaleState } from '@/ui/scale';
 
 const rpcMock = vi.hoisted(() => ({ current: null as null | { call: (cmd: string, args?: unknown) => Promise<unknown> } }));
 vi.mock('@/api/transport', async (importOriginal) => ({
@@ -532,5 +533,45 @@ describe('MyListPage: remove and watched', () => {
     ]);
     fireEvent.change(screen.getByTestId('mylist-sort'), { target: { value: 'title' } });
     await waitFor(() => expect(mine().map(([combo]) => combo)).toEqual(['delete', 'w', 'shift+f10', 'contextmenu']));
+  });
+});
+
+describe('MyListPage: rows and gaps at the UI scale', () => {
+  afterEach(() => {
+    cleanup();
+    setUiScaleState(1, 'comfortable');
+  });
+
+  it('reserves each list row at the UI scale and density, and follows a change while the page is open', async () => {
+    setUiScaleState(1.25, 'comfortable');
+    await loaded();
+    const slots = () => screen.getAllByTestId('mylist-row').map((r) => r.closest<HTMLElement>('[role="listitem"]')!);
+    // Each row starts where the one above it ends, so the rem-sized poster and text never overlap.
+    const expectSlots = (h: number) =>
+      slots().forEach((slot, i) => {
+        expect(slot.style.height, `row ${i} height`).toBe(`${h}px`);
+        expect(slot.style.transform, `row ${i} offset`).toBe(`translateY(${i * h}px)`);
+      });
+    // 104 px at 100 %; compact keeps the three small text lines (50 px) and tightens the rest.
+    const large = scaleRowPx(104, 54, 1.25, 'comfortable');
+    expect(large).toBeGreaterThan(104);
+    expectSlots(large);
+
+    act(() => setUiScaleState(1, 'compact'));
+    const compact = scaleRowPx(104, 54, 1, 'compact');
+    expect(compact).toBeLessThan(104);
+    expectSlots(compact);
+  });
+
+  it("scales the poster grid's gap with the UI scale and density", async () => {
+    localStorage.removeItem('mylist.view');
+    setUiScaleState(1.25, 'compact');
+    h.installCore(rpc, LIST);
+    open();
+    const grid = await screen.findByTestId('mylist-list');
+    await waitFor(() => expect(within(grid).getAllByTestId('mylist-card').length).toBeGreaterThan(0));
+    const row = within(grid).getAllByRole('listitem')[0]!.parentElement!;
+    // The 16 px gap at 125 % and compact's 0.875, as VirtualGrid spaces the VOD poster grids.
+    expect(row.style.columnGap).toBe(`${scalePx(16, 1.25, 'compact', true)}px`);
   });
 });

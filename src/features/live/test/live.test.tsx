@@ -7,7 +7,7 @@ import { EpgGridPage } from '../components/EpgGridPage';
 import { EpgRibbon } from '../components/EpgRibbon';
 import { LivePage } from '../components/LivePage';
 import { HOUR, MINUTE } from '../lib/epgTime';
-import { installDomStubs, makeChannel, program, renderAt, settings } from './harness';
+import { findCell, installDomStubs, makeChannel, program, renderAt, settings } from './harness';
 
 const rpcMock = vi.hoisted(() => {
   const handlers: Record<string, (args: unknown) => unknown> = {};
@@ -288,7 +288,7 @@ describe('EpgGridPage', () => {
       return Object.fromEntries(refs.map((r) => [`${r.sourceId}|${r.contentType}|${r.itemId}`, [program(`Show ${r.itemId}`, now - 10 * MINUTE, now + 50 * MINUTE)]]));
     };
     renderAt('/epg?source=src1', [{ path: '/epg', element: <EpgGridPage /> }]);
-    expect(await screen.findByRole('button', { name: /Show c0/ })).toBeTruthy();
+    expect(await findCell('Show c0')).toBeTruthy();
     const rows = document.querySelectorAll('[data-testid="epg-grid"] [role="row"]');
     expect(rows.length).toBeLessThan(60);
     const gridCalls = rpcMock.calls.filter((c) => c.cmd === 'epg.grid');

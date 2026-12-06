@@ -28,7 +28,7 @@ import { snapshotTitle } from '@/lib/title';
 
 import { CARD_CAPTION_HEIGHT, MyListCard } from '../components/MyListCard';
 import { MyListEmpty } from '../components/MyListEmpty';
-import { MyListRow, MyListSkeleton, ROW_HEIGHT, type RowReorder } from '../components/MyListRow';
+import { MyListRow, MyListSkeleton, ROW_HEIGHT, ROW_SPACING, type RowReorder } from '../components/MyListRow';
 import { MyListToolbar } from '../components/MyListToolbar';
 import {
   Button,
@@ -41,6 +41,7 @@ import {
   POSTER_GAP,
   useCoverColumn,
   usePendingRemovals,
+  useRowHeight,
   useScaledPx,
   useShell,
   useShortcut,
@@ -136,6 +137,10 @@ export function MyListPage() {
   const column = useCoverColumn();
   // The caption is text, so the row the grid reserves for it grows with the UI scale as the card's caption box does.
   const captionHeight = useScaledPx(CARD_CAPTION_HEIGHT);
+  // The gap follows the UI scale and density, as VirtualGrid's does on the VOD poster grids.
+  const posterGap = useScaledPx(POSTER_GAP, true);
+  // The list rows hold rem-sized art and text, so their slots grow with the UI scale as well.
+  const rowHeight = useRowHeight(ROW_HEIGHT, ROW_SPACING);
   const language = i18n.language;
 
   const all = query.data;
@@ -482,7 +487,7 @@ export function MyListPage() {
         postersFillCells
         captionHeight={captionHeight}
         minColumnWidth={column}
-        gap={POSTER_GAP}
+        gap={posterGap}
         className="-mx-2 px-2 pt-1"
         testId="mylist-list"
       />
@@ -492,7 +497,7 @@ export function MyListPage() {
       <VirtualRows
         rows={rows}
         label={title}
-        rowHeight={() => ROW_HEIGHT}
+        rowHeight={() => rowHeight}
         isFocusable={() => true}
         renderRow={renderRow}
         testId="mylist-list"

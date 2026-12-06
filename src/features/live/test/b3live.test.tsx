@@ -16,6 +16,7 @@ import { CHANNEL_ROW_HEIGHT, CHANNEL_ROW_SPACING } from '../components/ChannelRo
 import { EpgGridPage } from '../components/EpgGridPage';
 import { EpgRibbon } from '../components/EpgRibbon';
 import { LivePage } from '../components/LivePage';
+import { ManageCategoriesDialog } from '../components/ManageCategoriesDialog';
 import { HOUR, MINUTE } from '../lib/epgTime';
 import { installDomStubs, makeChannel, program, renderAt, settings } from './harness';
 
@@ -658,6 +659,66 @@ describe('Live list: density and UI scale', () => {
     act(() => setUiScaleState(1.25, 'comfortable'));
     await waitFor(() => expect(rowSlot(0)?.style.height).toBe(`${scaleRowPx(CHANNEL_ROW_HEIGHT, CHANNEL_ROW_SPACING, 1.25, 'comfortable')}px`));
     expect(groupSlot(0)?.style.height).toBe('45px');
+  });
+});
+
+describe('Ribbon list and group manager: density and UI scale', () => {
+  afterEach(() => {
+    cleanup();
+    setUiScaleState(1, 'comfortable');
+  });
+
+  /** Each slot has the height `h` and starts h below the one before it, so the rem-sized text in it never overlaps the next. */
+  function expectSlots(slots: HTMLElement[], h: number) {
+    expect(slots.length).toBeGreaterThan(1);
+    slots.forEach((slot, i) => {
+      expect(slot.style.height, `row ${i} height`).toBe(`${h}px`);
+      expect(slot.style.transform, `row ${i} offset`).toBe(`translateY(${i * h}px)`);
+    });
+  }
+
+  it("the ribbon's list rows follow a density or scale change without a remount", async () => {
+    const now = Date.now();
+    rpcMock.handlers['settings.get'] = () => settings({ epgViewMode: 'list' });
+    rpcMock.handlers['epg.programs'] = () => [
+      program('Morning News', now - 30 * MINUTE, now + 30 * MINUTE),
+      program('Midday Report', now + 30 * MINUTE, now + 90 * MINUTE),
+      program('Evening Film', now + 90 * MINUTE, now + 3 * HOUR),
+    ];
+    renderAt('/', [{ path: '/', element: <EpgRibbon channel={makeChannel(1)} sourceKind="xtream" watchingLive onPlayLive={() => undefined} onMapEpg={() => undefined} /> }]);
+    const list = await screen.findByRole('list', { name: 'List' }, { timeout: 10_000 });
+    await within(list).findByText('Evening Film');
+    const slots = () => within(list).getAllByRole('listitem');
+    // 52 px at 100 %: a text-sm title over a text-xs line, with 16 px of room around them.
+    expectSlots(slots(), 52);
+
+    act(() => setUiScaleState(1.25, 'comfortable'));
+    const large = scaleRowPx(52, 16, 1.25, 'comfortable');
+    expect(large).toBeGreaterThan(52);
+    expectSlots(slots(), large);
+
+    act(() => setUiScaleState(1, 'compact'));
+    const compact = scaleRowPx(52, 16, 1, 'compact');
+    expect(compact).toBeLessThan(52);
+    expectSlots(slots(), compact);
+  });
+
+  it("the group manager's rows follow the UI scale, and a density change while it is open", async () => {
+    rpcMock.handlers['catalog.categories'] = () =>
+      [1, 2, 3].map((i): Category => ({ id: `g${i}`, sourceId: 'src1', contentType: 'live', name: `Group ${i}`, hidden: false, itemCount: 10, position: i }));
+    setUiScaleState(1.25, 'comfortable');
+    renderAt('/', [{ path: '/', element: <ManageCategoriesDialog open onClose={() => undefined} sourceId="src1" contentType="live" /> }]);
+    await screen.findByText('Group 3');
+    const slots = () => ['Group 1', 'Group 2', 'Group 3'].map((name) => screen.getByText(name).closest('label')!);
+    // 36 px at 100 %: a text-sm line with 16 px of room around it.
+    const large = scaleRowPx(36, 16, 1.25, 'comfortable');
+    expect(large).toBeGreaterThan(36);
+    expectSlots(slots(), large);
+
+    act(() => setUiScaleState(1, 'compact'));
+    const compact = scaleRowPx(36, 16, 1, 'compact');
+    expect(compact).toBeLessThan(36);
+    expectSlots(slots(), compact);
   });
 });
 

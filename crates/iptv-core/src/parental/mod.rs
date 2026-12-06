@@ -299,7 +299,10 @@ async fn verify(state: &AppState, rt: &Runtime, pin: &str) -> Result<(), RpcErro
         store::Verdict::LockedOut { retry_after } => lockout_error(retry_after),
     };
     // The counter or the lockout changed (or a refused try during a lockout,
-    // which re-sends the same status; harmless).
+    // which re-sends the same status; harmless). A new lockout starts once
+    // the slow hash has answered, so the clock read before it would put a
+    // second more in the event than in the error.
+    let now = rt.now();
     let (unlock, _) = rt.session(now);
     emit(state, &status_of(&cfg, unlock, now));
     Err(err)

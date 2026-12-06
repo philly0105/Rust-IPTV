@@ -6,10 +6,12 @@
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo } from 'react';
 
+import { nowNextArgs } from '@/api/bootPrefetch';
 import { onAppEvent } from '@/api/events';
 import { invalidate, rpcKey, useRpcQuery } from '@/api/query';
 import { rpcRaw, type RpcResult } from '@/api/transport';
 import { itemKey, type EpgNowNext, type ItemKey, type ParentalMode, type Source } from '@/api/types';
+import { useDisplayPrefs } from '@/features/live/hooks/useDisplayPrefs';
 
 import { accountStatusQuery } from './accountStatus';
 import { gateItem } from './addChannel';
@@ -68,15 +70,18 @@ export function useStreamingTiles(
  * started it again on purpose; never twice.
  */
 export function useOwnStreams(): ReadonlyMap<string, number> {
-  const recordings = useRpcQuery('recordings.list', undefined, { staleTime: 30_000 });
+  // The core's count of recordings writing, not `recordings.list`: Hide mode leaves a locked
+  // channel's recording out of the list while it still holds its connection. `recordings.update`
+  // refreshes it (`DEFAULT_EVENT_INVALIDATION`).
+  const limits = useRpcQuery('downloads.connectionLimits', undefined, { staleTime: 30_000 });
   const mainSource = usePlayerStore((s) => (s.source && s.status !== 'idle' && s.status !== 'error' ? s.source.ref?.sourceId : undefined));
   return useMemo(() => {
     const m = new Map<string, number>();
-    const bump = (id: string): void => void m.set(id, (m.get(id) ?? 0) + 1);
-    for (const r of recordings.data ?? []) if (r.status === 'recording') bump(r.ref.sourceId);
+    const bump = (id: string, n = 1): void => void m.set(id, (m.get(id) ?? 0) + n);
+    for (const l of limits.data ?? []) if (l.recordingConnections) bump(l.sourceId, l.recordingConnections);
     if (mainSource) bump(mainSource);
     return m;
-  }, [recordings.data, mainSource]);
+  }, [limits.data, mainSource]);
 }
 
 /**
@@ -145,8 +150,11 @@ export function useTileLogoBackfill(tiles: readonly MultiviewTile[]): void {
 /** The programme on air per tile (guide data), refreshed every minute. */
 export function useNowPlaying(tiles: readonly MultiviewTile[]): Map<ItemKey, string> {
   const refs = useMemo(() => tiles.map((t) => t.ref), [tiles]);
+  // On the user's EPG offset, as the ribbon and the guide pick "on now": a tile titled without it
+  // names another programme than they do. The offset is in the key, so an offset change asks again.
+  const { epgOffsetMinutes } = useDisplayPrefs();
   // Titles only: the descriptions would be about half the bytes (L3-serve-ui-5).
-  const args = { refs, withDescription: false };
+  const args = nowNextArgs(refs, epgOffsetMinutes);
   const q = useQuery({
     queryKey: rpcKey('epg.nowNext', args),
     queryFn: async ({ signal }) => (await rpcRaw('epg.nowNext', args, { signal })) as Record<ItemKey, EpgNowNext>,

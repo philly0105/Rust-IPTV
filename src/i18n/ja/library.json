@@ -338,6 +338,7 @@
   "recPlayFailed": "録画を再生できませんでした",
   "recRevealFailed": "フォルダーを開けませんでした",
   "recErrorEngineMissing": "このストリームの録画には mpv が必要です。mpv をインストールするか、プレーヤー設定でパスを指定してください。",
+  "recErrorServerHttpOnly": "サーバーで録画できるのは通常の HTTP ストリームだけですが、このチャンネルのストリームは HLS、DASH などのプロトコルです。デスクトップアプリで録画してください。",
   "recErrorMissedNotRunning": "この録画の予定時刻にアプリが起動していませんでした。",
   "recErrorStoppedShutdown": "アプリが終了したため、途中で停止しました。",
   "recErrorClosedEarly": "録画中にアプリが終了したため、途中で停止しました。",

@@ -434,6 +434,7 @@
   "recPlayFailed": "ما قدرناش نشغلو التسجيل",
   "recRevealFailed": "ما قدرناش نحلو الدوسي",
   "recErrorEngineMissing": "باش تسجل هاد البث خاصك mpv. ثبت mpv ولا حط الطريق ديالو فإعدادات المشغل.",
+  "recErrorServerHttpOnly": "السيرفر كيسجل غير البث العادي ديال HTTP، والبث ديال هاد القناة HLS ولا DASH ولا شي بروتوكول آخر. سجلو فتطبيق الكمبيوتر.",
   "recErrorMissedNotRunning": "التطبيق ما كانش خدام ملي جا الوقت ديال هاد التسجيل.",
   "recErrorStoppedShutdown": "حبس بكري حيت التطبيق كان كيتسد.",
   "recErrorClosedEarly": "حبس بكري حيت التطبيق تسد وهو كيسجل.",

@@ -16,9 +16,9 @@ import { itemKey, type PlaybackPosition, type RecentEntry } from '@/api/types';
 import { useDisplayPrefs } from '@/features/live/hooks/useDisplayPrefs';
 import { snapshotTitle } from '@/lib/title';
 
-import { Button, EmptyState, ErrorState, Page, QualityFilterNote, clearSearches, recentSearchList, rememberSearch, useLiveQuality, useMediaQuery, useNoSourcesAdding, usePlayerStore, useToast, errorDescription } from '../deps';
-import { BrowseAction, ConfirmDialog, PageTitle, SectionHeading, useFocusWhenEmptied } from '../components/bits';
-import { ENTRY_ROW_HEIGHT, EntryRow, EntryRowsSkeleton, type EntryResume } from '../components/EntryRow';
+import { Button, EmptyState, ErrorState, Page, QualityFilterNote, clearSearches, recentSearchList, rememberSearch, useLiveQuality, useMediaQuery, useNoSourcesAdding, usePlayerStore, useRowHeight, useToast, errorDescription } from '../deps';
+import { BrowseAction, ConfirmDialog, PageTitle, SectionHeading, useFocusWhenEmptied, useHeadingRowHeight } from '../components/bits';
+import { ENTRY_ROW_HEIGHT, ENTRY_ROW_SPACING, EntryRow, EntryRowsSkeleton, type EntryResume } from '../components/EntryRow';
 import { VirtualRows } from '../components/VirtualRows';
 import { useNamesSources, usePending, useSourcesById } from '../hooks/useLibraryData';
 import { useNowOn } from '../hooks/useNowOn';
@@ -317,6 +317,11 @@ export function RecentPage() {
 
   useFocusWhenEmptied(query.isSuccess && count === 0);
 
+  // The rows' heights at the current UI scale and density: their text grows with the scale, and compact tightens the room around it.
+  const firstHeaderHeight = useHeadingRowHeight(FIRST_HEADER_HEIGHT);
+  const headerHeight = useHeadingRowHeight(HEADER_HEIGHT);
+  const entryRowHeight = useRowHeight(ENTRY_ROW_HEIGHT, ENTRY_ROW_SPACING);
+
   let body;
   if (query.isLoading) body = <EntryRowsSkeleton />;
   else if (query.isError) body = <ErrorState error={query.error} title={t('recentLoadFailed')} onRetry={() => void query.refetch()} />;
@@ -351,7 +356,7 @@ export function RecentPage() {
         rows={rows}
         label={title}
         // The first day's heading row is only as tall as the heading (as on Favorites).
-        rowHeight={(r) => (r.kind === 'header' ? (r === rows[0] ? FIRST_HEADER_HEIGHT : HEADER_HEIGHT) : ENTRY_ROW_HEIGHT)}
+        rowHeight={(r) => (r.kind === 'header' ? (r === rows[0] ? firstHeaderHeight : headerHeight) : entryRowHeight)}
         isFocusable={(r) => r.kind === 'item'}
         renderRow={renderRow}
         testId="recent-list"

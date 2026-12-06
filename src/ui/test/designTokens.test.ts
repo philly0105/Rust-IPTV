@@ -7,7 +7,9 @@
  *   bg-glass-accent/20): amber already means "act here" and "playing".
  * - Focus styles use the focus token, never the accent, also when the accent colour and the focus
  *   width sit apart in one class string or cn() call: the focus outline and GLASS_FOCUS work through
- *   --color-focus.
+ *   --color-focus. A ring, outline or border drawn under focus takes the token itself, and so does a
+ *   ring that only a focus width turns on; a glass control gets the glass accent by pointing the
+ *   token at it (GLASS_FOCUS), and the few that name another colour are pinned with their reasons.
  * - Every animate-* utility sits behind motion-safe:, so nothing moves when the system asks for
  *   reduced motion.
  * - The kit (src/ui) and the shell (src/shell) use logical direction utilities (ms-, ps-, start-,
@@ -117,7 +119,12 @@ function isAccentWash(word: string): boolean {
   return colour!.startsWith('bg-') && opacity.length > 0 && ACCENT_COLOUR.test(colour!.slice(3));
 }
 
-const isFocusVariant = (variants: readonly string[]) => variants.some((v) => v.includes('focus'));
+/**
+ * A variant that shows the class under focus. A negated one shows it without: not-focus,
+ * group-not-focus-within/x, not-[:focus], [&:not(:focus-within)>input].
+ */
+const isUnderFocus = (variant: string) => variant.includes('focus') && !/:not\([^)]*focus|(?:^|-)not-.*focus/.test(variant);
+const isFocusVariant = (variants: readonly string[]) => variants.some(isUnderFocus);
 
 /** What a ring, inset-ring or outline utility sets: its width (outline-dashed too), or its colour. Offsets, insets and none are neither. */
 function ringPart(base: string): { prop: string; part: 'width' | 'colour'; value: string } | undefined {
@@ -162,11 +169,13 @@ function classGroups(sf: ts.SourceFile): ts.Node[] {
 }
 
 /**
- * The split form: an accent ring or outline colour without a focus variant, in a group that turns
- * that ring on under focus (focus-visible:ring-2) and gives it no focus colour of its own.
+ * The split form: a ring or outline colour without a focus variant, in a group that turns that ring
+ * on under focus (focus-visible:ring-2) and gives it no focus colour of its own. Returns the colour
+ * words whose colour `isBad` flags.
  */
-function splitAccentFocus(sf: ts.SourceFile): string[] {
-  if (!/(?:ring|outline)-accent|--color-accent\b/.test(sf.text)) return [];
+function splitFocusColours(sf: ts.SourceFile, isBad: (colour: string) => boolean): string[] {
+  // Only a word that sets a ring or outline under a focus variant turns one on, so a file without one has nothing to find.
+  if (!/focus\S*:!?(?:inset-)?(?:ring|outline)/.test(sf.text)) return [];
   const found = new Map<string, string>();
   for (const group of classGroups(sf)) {
     const words = literalNodes(group).flatMap((n) => splitWords(n.text).map((word, i) => ({ word, key: `${n.pos}:${i}`, ...utility(word) })));
@@ -175,11 +184,32 @@ function splitAccentFocus(sf: ts.SourceFile): string[] {
       if (!underFocus.some((w) => ringPart(w.base)?.part === 'width') || underFocus.some((w) => ringPart(w.base)?.part === 'colour')) continue;
       for (const w of words) {
         const ring = ringPart(w.base);
-        if (!isFocusVariant(w.variants) && ring?.prop === prop && ring.part === 'colour' && isAccentRingColour(ring.value)) found.set(w.key, w.word);
+        if (!isFocusVariant(w.variants) && ring?.prop === prop && ring.part === 'colour' && isBad(ring.value)) found.set(w.key, w.word);
       }
     }
   }
   return [...found.values()];
+}
+
+/** The colour a ring, inset ring, outline or border utility sets. Widths, styles, offsets and none set none. */
+function edgeColour(base: string): string | undefined {
+  const ring = ringPart(base);
+  if (ring) return ring.part === 'colour' ? ring.value : undefined;
+  // A bare side (border-t, border-bs) is that side's width, not a colour named t or bs.
+  const value = /^border(?:-(?:bs|be|[xytrblse]))?(?:-(.+))?$/.exec(base)?.[1];
+  if (value === undefined || /^(?:\d|\[\d|\(length:|(?:solid|dashed|dotted|double|hidden|none|collapse|separate)$|spacing)/.test(value)) return undefined;
+  return value;
+}
+
+/** The focus token as a colour: by name, with an opacity, or by its variable. */
+const isFocusToken = (colour: string) => /^focus(?:\/.+)?$|--color-focus(?![\w-])/.test(colour);
+const isOffToken = (colour: string) => !isFocusToken(colour);
+
+/** A ring, outline or border under focus in a colour of its own rather than the focus token. */
+function isOffTokenFocus(word: string): boolean {
+  const { variants, base } = utility(word);
+  const colour = edgeColour(base);
+  return colour !== undefined && isFocusVariant(variants) && isOffToken(colour);
 }
 
 function isUnguardedAnimation(word: string): boolean {
@@ -256,6 +286,22 @@ const BARE_ACCENT_FILLS: Record<string, number> = {
   'src/features/sources/components/SourceCard.tsx': 1, // the drop-target line while reordering
 };
 
+/**
+ * Focus drawn in a colour other than the focus token, each for a reason. A new glass control takes
+ * GLASS_FOCUS (src/ui/focus.ts), which points the token at the glass accent, instead of a pin here.
+ */
+const OFF_TOKEN_FOCUS: Record<string, number> = {
+  // The wall's own buttons over video ring in the glass accent, the colour GLASS_FOCUS gives the kit's
+  // glass controls beside them (the layout picker, the panels' buttons). Glass stays dark in every
+  // theme, and the theme's focus colour is a deep shade in light that does not read on it.
+  'src/features/multiview/styles.ts: focus-visible:ring-glass-accent': 1, // GLASS_BUTTON: the tile tools and the floating toolbar
+  'src/features/multiview/components/WallToolbar.tsx: focus-visible:ring-glass-accent': 1, // the volume slider over the wall
+  'src/features/multiview/components/Tile.tsx: focus-visible:ring-[color:var(--color-glass-accent,#f5b544)]': 1, // the sound-blocked pill
+  // The tile itself: a white ring inside a dark band, so its focus never reads as the amber tally of
+  // the tile with sound, and a tile with both shows both.
+  'src/features/multiview/components/Tile.tsx: focus-visible:outline-[color:var(--color-on-glass,#f4f6fa)]': 1,
+};
+
 const KIT_ONLY: Record<string, readonly string[]> = { type: ['checkbox', 'radio'], role: ['switch', 'checkbox', 'radio'] };
 
 /** Choice controls drawn outside the kit: roving grids of radio cards, which the kit's dot-and-label RadioGroup does not draw. */
@@ -318,12 +364,43 @@ describe('focus styles use the focus token', () => {
        const ok4 = 'ring-glass-accent focus-visible:ring-2';
        const ok5 = cn('focus-visible:ring-2', BASE); const ok6 = 'ring-accent';`,
     );
-    expect(splitAccentFocus(s.sf!)).toEqual(['ring-accent', 'inset-ring-accent-mark/50', 'ring-accent', 'light:outline-accent-solid']);
+    expect(splitFocusColours(s.sf!, isAccentRingColour)).toEqual(['ring-accent', 'inset-ring-accent-mark/50', 'ring-accent', 'light:outline-accent-solid']);
   });
 
   it('no source file draws focus in the accent', () => {
     expect(offenders(SOURCES, isAccentFocus)).toEqual([]);
-    expect(SCRIPTS.flatMap((s) => splitAccentFocus(s.sf!).map((w) => `${s.path}: ${w}`))).toEqual([]);
+    expect(SCRIPTS.flatMap((s) => splitFocusColours(s.sf!, isAccentRingColour).map((w) => `${s.path}: ${w}`))).toEqual([]);
+  });
+
+  it('flags a ring, outline or border colour under focus other than the focus token, also when only the width is under focus', () => {
+    const bad =
+      'focus-visible:ring-glass-accent focus:outline-white group-focus-within:border-s-danger focus-within:border-be-white ' +
+      'focus-visible:inset-ring-[color:var(--color-on-glass)] has-[:focus-visible]:ring-fg/50';
+    // Widths and styles on any side, and negated variants, which show the class without focus.
+    const ok =
+      'focus-visible:ring-focus focus-visible:ring-focus/60 focus-visible:ring-(--color-focus) focus-visible:border-focus focus-visible:border-bs-focus focus-visible:ring-2 ' +
+      'focus-visible:outline-solid focus-visible:border-dashed focus-visible:border-b focus-visible:border-bs focus-visible:ring-offset-surface ring-white ' +
+      '[&:not(:focus-within)>input]:border-transparent not-focus-visible:ring-transparent group-not-focus-within/x:ring-white not-[:focus]:outline-white';
+    expect(flagged(`'${bad} ${ok}'`, isOffTokenFocus)).toEqual(bad.split(' '));
+
+    const s = source(
+      'src/x/X.tsx',
+      `const a = 'ring-white focus-visible:ring-2';
+       const b = cn('inset-ring-[color:var(--color-on-glass)]', on && 'focus:inset-ring-2');
+       const c = <i className="outline-glass-accent focus-visible:!outline-dashed" />;
+       // The token itself, a focus colour that repaints the ring, a focus width on another edge, a negated width.
+       const ok1 = 'ring-focus focus-visible:ring-2';
+       const ok2 = 'ring-white focus-visible:ring-2 focus-visible:ring-focus';
+       const ok3 = 'ring-white focus-visible:outline-2';
+       const ok4 = 'ring-white not-focus-visible:ring-2';`,
+    );
+    expect(splitFocusColours(s.sf!, isOffToken)).toEqual(['ring-white', 'inset-ring-[color:var(--color-on-glass)]', 'outline-glass-accent']);
+    expect(splitFocusColours(source('src/x/X.tsx', `'ring-white focus-visible:!ring-2'`).sf!, isOffToken)).toEqual(['ring-white']);
+  });
+
+  it('no source file draws focus in a colour of its own, past the pinned glass and tile rings', () => {
+    const split = SCRIPTS.flatMap((s) => splitFocusColours(s.sf!, isOffToken).map((w) => `${s.path}: ${w}`));
+    expect(checkPins(tally([...offenders(SOURCES, isOffTokenFocus), ...split]), OFF_TOKEN_FOCUS)).toEqual([]);
   });
 });
 

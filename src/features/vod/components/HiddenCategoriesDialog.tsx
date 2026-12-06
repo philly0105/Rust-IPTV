@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { invalidate, useRpcMutation, useRpcQuery } from '@/api/query';
 import type { ContentType } from '@/api/types';
 
-import { Button, Checkbox, Dialog, ErrorState, SearchInput, SkeletonGrid, cn, useListVirtualizer, useToast, errorDescription } from '@/ui';
+import { Button, Checkbox, Dialog, ErrorState, SearchInput, SkeletonGrid, cn, useListVirtualizer, useRowHeight, useToast, errorDescription } from '@/ui';
 
 export interface HiddenCategoriesDialogProps {
   open: boolean;
@@ -14,7 +14,10 @@ export interface HiddenCategoriesDialogProps {
   contentType: ContentType;
 }
 
+/** A category row's slot at 100 %. */
 const ROW_H = 44;
+/** The slot's breathing room around its text-sm line (20 px) and its 1 px divider, which compact density tightens. */
+const ROW_SPACING = 23;
 
 /** Choose which categories appear in the movies/series index (replaces the hidden set on save). */
 export function HiddenCategoriesDialog({ open, onClose, sourceId, contentType }: HiddenCategoriesDialogProps) {
@@ -25,6 +28,7 @@ export function HiddenCategoriesDialog({ open, onClose, sourceId, contentType }:
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
+  const rowH = useRowHeight(ROW_H, ROW_SPACING);
 
   useEffect(() => {
     if (open && cats.data) setHidden(new Set(cats.data.filter((c) => c.hidden).map((c) => c.id)));
@@ -39,9 +43,11 @@ export function HiddenCategoriesDialog({ open, onClose, sourceId, contentType }:
   const v = useListVirtualizer({
     count: visible.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => ROW_H,
+    estimateSize: () => rowH,
     overscan: 8,
   });
+  // A new UI scale or density changes the row height: drop the sizes laid out for the old one.
+  useEffect(() => v.measure(), [rowH, v]);
 
   const toggle = (id: string) =>
     setHidden((prev) => {
@@ -124,7 +130,7 @@ export function HiddenCategoriesDialog({ open, onClose, sourceId, contentType }:
                       'hover:bg-hover has-focus-visible:bg-hover',
                       isHidden ? 'text-fg-subtle' : 'text-fg',
                     )}
-                    style={{ top: row.start, height: ROW_H }}
+                    style={{ top: row.start, height: rowH }}
                   >
                     <Checkbox checked={!isHidden} onChange={() => toggle(c.id)} />
                     <span dir="auto" className="min-w-0 flex-1 truncate text-match-parent">{c.name}</span>

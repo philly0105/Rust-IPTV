@@ -17,13 +17,14 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
 /// Tables keyed by `(source_id, content_type, item_id)`.
-const REF_TABLES: [&str; 14] = [
+const REF_TABLES: [&str; 15] = [
     "favorites",
     "recent",
     "playback_positions",
     "downloads",
     "reminders",
     "recordings",
+    "removed_recording_parts",
     "watchlist",
     "channel_edits",
     "custom_list_items",

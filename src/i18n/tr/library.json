@@ -338,6 +338,7 @@
   "recPlayFailed": "Kayıt oynatılamadı",
   "recRevealFailed": "Klasör açılamadı",
   "recErrorEngineMissing": "Bu yayını kaydetmek için mpv gerekir. mpv'yi kurun veya yolunu oynatıcı ayarlarında belirtin.",
+  "recErrorServerHttpOnly": "Sunucu yalnızca düz HTTP yayınlarını kaydeder; bu kanalın yayını ise HLS, DASH veya başka bir protokol kullanıyor. Kaydı masaüstü uygulamasında yapın.",
   "recErrorMissedNotRunning": "Bu kaydın zamanı geldiğinde uygulama çalışmıyordu.",
   "recErrorStoppedShutdown": "Uygulama kapandığı için erken durdu.",
   "recErrorClosedEarly": "Kayıt sırasında uygulama kapandığı için erken durdu.",

@@ -32,9 +32,7 @@ const NOT_LUCIDE: Readonly<Record<string, string>> = {
  * excuses one element. Fix one by adding the rule to globals.css, then delete the entry here: the
  * last test fails while an entry no longer occurs, so the list can only shrink.
  */
-const KNOWN_GAPS: Readonly<Record<string, string>> = {
-  'src/features/library/components/LibraryCard.tsx: <Play size={10}>': "the card's play badge stays 10 px at every UI scale",
-};
+const KNOWN_GAPS: Readonly<Record<string, string>> = {};
 
 interface Source {
   /** Repo-relative, forward slashes. */

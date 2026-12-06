@@ -121,7 +121,22 @@ async fn records_real_bytes_with_playlist_headers_and_rejoins_after_a_drop() {
     let id = res.recording.id.clone();
     recording::tick(&env.state).await.unwrap();
     wait_status(&env, &id, RecordingStatus::Recording, 10).await;
+    // The run holds one of the source's connections, which the UI counts as
+    // this app's own whatever hide mode lists, and lets go of it before the
+    // row is finished.
+    let mgr = iptv_core::downloads::manager::manager(&env.state);
+    let source = &res.recording.item_ref.source_id;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while mgr.recording_connections(source) != 1 {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the running recording holds {} connections",
+            mgr.recording_connections(source)
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     let done = wait_status(&env, &id, RecordingStatus::Completed, 60).await;
+    assert_eq!(mgr.recording_connections(source), 0, "{done:?}");
 
     assert!(done.bytes > 0, "{done:?}");
     assert_eq!(
@@ -748,11 +763,14 @@ async fn fired_reminders_wait_for_a_window_and_can_be_rearmed() {
     // Fires "before any window listens" (nobody reads the event).
     clock.set(t + 600 - 120);
     recording::tick(&env.state).await.unwrap();
-    let waiting = recording::unhandled_reminders(&env.state);
+    let waiting = recording::unhandled_reminders(&env.state).await.unwrap();
     assert_eq!(waiting.len(), 1);
     assert_eq!(waiting[0].reminder.id, r.id);
     recording::ack_reminder(&env.state, &r.id);
-    assert!(recording::unhandled_reminders(&env.state).is_empty());
+    assert!(recording::unhandled_reminders(&env.state)
+        .await
+        .unwrap()
+        .is_empty());
 
     // "Remind me" again on the fired reminder: pending again, fires again.
     let again = recording::add_reminder(&env.state, req).await.unwrap();
@@ -769,7 +787,10 @@ async fn fired_reminders_wait_for_a_window_and_can_be_rearmed() {
     );
     // Unhandled ones are dropped once the programme is over.
     clock.set(t + 3600);
-    assert!(recording::unhandled_reminders(&env.state).is_empty());
+    assert!(recording::unhandled_reminders(&env.state)
+        .await
+        .unwrap()
+        .is_empty());
 }
 
 /// R-recording-F8 / R-integration-F3: removing a source deletes its

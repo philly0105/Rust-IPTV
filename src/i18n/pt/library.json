@@ -362,6 +362,7 @@
   "recPlayFailed": "Não foi possível reproduzir a gravação",
   "recRevealFailed": "Não foi possível abrir a pasta",
   "recErrorEngineMissing": "Para gravar este stream é preciso o mpv. Instale o mpv ou informe o caminho dele nas configurações do player.",
+  "recErrorServerHttpOnly": "O servidor grava apenas streams HTTP simples, e o stream deste canal é HLS, DASH ou outro protocolo. Faça a gravação no aplicativo para computador.",
   "recErrorMissedNotRunning": "O app não estava aberto na hora desta gravação.",
   "recErrorStoppedShutdown": "Parou antes do fim porque o app estava fechando.",
   "recErrorClosedEarly": "Parou antes do fim porque o app fechou durante a gravação.",

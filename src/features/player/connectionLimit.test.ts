@@ -98,7 +98,7 @@ describe('useConnectionCounts', () => {
 
   it('asks account.status once per failure and returns the counts', async () => {
     rpcMock.mockImplementation((cmd: string) =>
-      Promise.resolve(cmd === 'recordings.list' ? [] : { sourceId: 'src', kind: 'xtream', isTrial: false, checkedAt: new Date().toISOString(), activeCons: 2, maxConnections: 2 }),
+      Promise.resolve(cmd === 'downloads.connectionLimits' ? [] : { sourceId: 'src', kind: 'xtream', isTrial: false, checkedAt: new Date().toISOString(), activeCons: 2, maxConnections: 2 }),
     );
     const { result, rerender } = renderHook(({ message }) => useConnectionCounts({ message }, 'src'), { initialProps: { message: 'HTTP 403' } });
     await waitFor(() => expect(result.current).toEqual({ active: 2, max: 2, own: 0 }));
@@ -109,7 +109,7 @@ describe('useConnectionCounts', () => {
   });
 
   it('a failed or unlimited check reads as unknown', async () => {
-    rpcMock.mockImplementation((cmd: string) => (cmd === 'recordings.list' ? Promise.resolve([]) : Promise.reject(new Error('offline'))));
+    rpcMock.mockImplementation((cmd: string) => (cmd === 'downloads.connectionLimits' ? Promise.resolve([]) : Promise.reject(new Error('offline'))));
     const failed = renderHook(() => useConnectionCounts({ message: 'HTTP 403' }, 'a'));
     await waitFor(() => expect(rpcMock).toHaveBeenCalledWith('account.status', { sourceId: 'a', refresh: true }));
     expect(failed.result.current).toBeNull();
@@ -122,7 +122,7 @@ describe('useConnectionCounts', () => {
   it('a check that failed upstream never yields counts, even with stale full ones', async () => {
     let settled = false;
     rpcMock.mockImplementation((cmd: string) => {
-      if (cmd === 'recordings.list') return Promise.resolve([]);
+      if (cmd === 'downloads.connectionLimits') return Promise.resolve([]);
       settled = true;
       return Promise.resolve({ sourceId: 'c', kind: 'xtream', isTrial: false, checkedAt: new Date().toISOString(), activeCons: 1, maxConnections: 1, error: 'panel down' });
     });
@@ -133,46 +133,49 @@ describe('useConnectionCounts', () => {
     expect(classifyStreamError({ message: 'HTTP 503', connections: result.current })).toBe('server');
   });
 
-  it("counts the stream that just played and running recordings as the app's own", async () => {
+  it("counts the stream that just played and the recordings writing from the source as the app's own", async () => {
     resetOwnStreams();
     usePlayerStore.setState({ source: { url: 'http://x/1', kind: 'hls', title: 'One', isLive: true, isRadio: false, ref: { sourceId: 'd', contentType: 'live', itemId: '1' } }, status: 'playing' });
     usePlayerStore.setState({ status: 'error', error: 'HTTP 503' });
     rpcMock.mockImplementation((cmd: string) =>
       Promise.resolve(
+        // Hide mode leaves the running recording of a locked channel out of the list.
         cmd === 'recordings.list'
-          ? [
-              { status: 'recording', ref: { sourceId: 'd', contentType: 'live', itemId: '2' } },
-              { status: 'scheduled', ref: { sourceId: 'd', contentType: 'live', itemId: '3' } },
-              { status: 'recording', ref: { sourceId: 'other', contentType: 'live', itemId: '4' } },
-            ]
-          : { sourceId: 'd', kind: 'xtream', isTrial: false, checkedAt: new Date().toISOString(), activeCons: 2, maxConnections: 2 },
+          ? []
+          : cmd === 'downloads.connectionLimits'
+            ? [
+                // Two recordings: each one holds a connection, not just "some recording runs".
+                { sourceId: 'd', reported: 3, probing: false, disabled: false, recordingConnections: 2 },
+                { sourceId: 'other', reported: 2, probing: false, disabled: false, recordingConnections: 1 },
+              ]
+            : { sourceId: 'd', kind: 'xtream', isTrial: false, checkedAt: new Date().toISOString(), activeCons: 3, maxConnections: 3 },
       ),
     );
     const { result } = renderHook(() => useConnectionCounts({ message: 'HTTP 503' }, 'd'));
-    await waitFor(() => expect(result.current).toEqual({ active: 2, max: 2, own: 2 }));
+    await waitFor(() => expect(result.current).toEqual({ active: 3, max: 3, own: 3 }));
+    // The three connections in use are this app's: a server failure, not someone else's streams.
     expect(classifyStreamError({ message: 'HTTP 503', connections: result.current })).toBe('server');
     usePlayerStore.setState({ source: undefined, status: 'idle', error: undefined });
   });
 
-  it("counts downloads running from the source as the app's own", async () => {
+  it("counts the connections the app's downloads hold on the source as its own", async () => {
     resetOwnStreams();
     rpcMock.mockImplementation((cmd: string) =>
       Promise.resolve(
-        cmd === 'recordings.list'
-          ? []
-          : cmd === 'downloads.list'
-            ? [
-                { status: 'downloading', ref: { sourceId: 'e', contentType: 'movie', itemId: '1' } },
-                { status: 'queued', ref: { sourceId: 'e', contentType: 'movie', itemId: '2' } },
-                { status: 'downloading', ref: { sourceId: 'other', contentType: 'movie', itemId: '3' } },
-              ]
-            : { sourceId: 'e', kind: 'xtream', isTrial: false, checkedAt: new Date().toISOString(), activeCons: 1, maxConnections: 1 },
+        cmd === 'downloads.connectionLimits'
+          ? [
+              { sourceId: 'e', reported: 1, probing: false, disabled: false, downloadConnections: 1 },
+              { sourceId: 'other', reported: 4, probing: false, disabled: false, downloadConnections: 3 },
+            ]
+          : { sourceId: 'e', kind: 'xtream', isTrial: false, checkedAt: new Date().toISOString(), activeCons: 1, maxConnections: 1 },
       ),
     );
     const { result } = renderHook(() => useConnectionCounts({ message: 'HTTP 503' }, 'e'));
     await waitFor(() => expect(result.current).toEqual({ active: 1, max: 1, own: 1 }));
     // The download holds the one connection: not someone else's stream.
     expect(classifyStreamError({ message: 'HTTP 503', connections: result.current })).toBe('server');
+    // Hide mode leaves a locked title's download out of the list, but not its connection.
+    expect(rpcMock.mock.calls.map(([cmd]) => cmd)).not.toContain('downloads.list');
   });
 
   it('asks nothing while there is no error', () => {

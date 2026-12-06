@@ -304,8 +304,10 @@ export const DEFAULT_EVENT_INVALIDATION: Readonly<Record<string, readonly string
   // Run 2 C10: custom list writes, and channel renames/hides (which every channel reader shows).
   'lists.changed': ['lists.'],
   'channels.changed': ['catalog.', 'channels.', 'lists.', 'favorites.', 'recent.', 'epg.search'],
-  // Also covers `recordings.rules` (same prefix).
-  'recordings.update': ['recordings.'],
+  // Also covers `recordings.rules` (same prefix). downloads.connectionLimits counts the recordings
+  // writing per source, which the wall adds to its streams; the core holds a recording's connection
+  // before it announces the start, and has let go of it before it announces the end.
+  'recordings.update': ['recordings.', 'downloads.connectionLimits'],
 };
 
 /** Events after which no cached query can be trusted. */

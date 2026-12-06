@@ -4,7 +4,7 @@
 
 use iptv_core::epg::fetch::open_reader;
 use iptv_core::epg::xmltv::{
-    parse, parse_xmltv_date, ParseStats, Window, XmltvItem, XmltvProgramme,
+    parse, parse_xmltv_date, unescape_lenient, ParseStats, Window, XmltvItem, XmltvProgramme,
 };
 use std::io::Write;
 
@@ -54,6 +54,61 @@ fn entities_cdata_and_bare_ampersands() {
     assert_eq!(
         p.description.as_deref(),
         Some("<p>Raw & unescaped</p> plus <text>")
+    );
+}
+
+/// quick-xml hands entities over apart from the text around them, and reads a
+/// bare `&` up to the next `;` as one reference, even across words ("AT&T
+/// News; Weather"). A title must still come out as if its whole text were
+/// unescaped at once, in UTF-8 and in Latin-1 feeds.
+#[test]
+fn title_entities_and_bare_ampersands_read_as_whole_text() {
+    let titles = [
+        ("Tom & Jerry", "Tom & Jerry"),
+        ("AT&T News; Weather", "AT&T News; Weather"),
+        ("Rock & Roll &amp; Blues", "Rock & Roll & Blues"),
+        (
+            "R&B &#8211; Hits &#x2014; Live",
+            "R&B \u{2013} Hits \u{2014} Live",
+        ),
+        (
+            "Fish &chips; &unknown; &; &#0;",
+            "Fish &chips; &unknown; &; &#0;",
+        ),
+        ("&amp;lt;b&amp;gt; escaped twice", "&lt;b&gt; escaped twice"),
+        ("A && B &", "A && B &"),
+        ("caf&eacute; &Eacute;t&eacute;", "caf\u{e9} \u{c9}t\u{e9}"),
+    ];
+    let mut xml = String::from("<tv>");
+    for (i, (raw, _)) in titles.iter().enumerate() {
+        let (start, stop) = (i, i + 1);
+        xml.push_str(&format!(
+            "<programme start=\"2024010112{start:02}00 +0000\" stop=\"2024010112{stop:02}00 +0000\" \
+             channel=\"c\"><title>{raw}</title></programme>"
+        ));
+    }
+    xml.push_str("</tv>");
+    let (items, _) = run(xml.as_bytes(), Window::unbounded());
+    let got: Vec<&str> = programmes(&items)
+        .iter()
+        .map(|p| p.title.as_str())
+        .collect();
+    let want: Vec<&str> = titles.iter().map(|(_, title)| *title).collect();
+    assert_eq!(got, want);
+    // The expected titles are what unescaping each whole text node gives.
+    for (raw, title) in titles {
+        assert_eq!(unescape_lenient(raw), title, "{raw}");
+    }
+
+    // Latin-1: byte 0xE9 is 'é', also inside what quick-xml takes for a
+    // reference ("&T Caf\xe9;").
+    let latin = b"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><tv>\
+<programme start=\"20240101120000 +0000\" stop=\"20240101130000 +0000\" channel=\"l\">\
+<title>Caf\xe9 & Th\xe9 &amp; &eacute;t\xe9 &#233; AT&T Caf\xe9;</title></programme></tv>";
+    let (items, _) = run(latin, Window::unbounded());
+    assert_eq!(
+        programmes(&items)[0].title,
+        "Caf\u{e9} & Th\u{e9} & \u{e9}t\u{e9} \u{e9} AT&T Caf\u{e9};"
     );
 }
 

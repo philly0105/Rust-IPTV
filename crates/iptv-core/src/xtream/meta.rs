@@ -82,19 +82,24 @@ fn meta_key(source_id: &str) -> String {
     format!("xtream_meta:{source_id}")
 }
 
-/// Remembers `meta` for `source_id` (memory + `app_state`).
+/// Remembers `meta` for `source_id` (memory + `app_state`). Skipped when the
+/// source no longer exists, so an account call that finishes after a remove
+/// leaves nothing behind.
 pub fn store_meta(
     conn: &Connection,
     rt: &Runtime,
     source_id: &str,
     meta: &ServerMeta,
 ) -> CoreResult<()> {
-    rt.meta.insert(source_id.to_string(), meta.clone());
-    conn.execute(
-        "INSERT INTO app_state(key, value, updated_at) VALUES (?1, ?2, CURRENT_TIMESTAMP)
+    let n = conn.execute(
+        "INSERT INTO app_state(key, value, updated_at)
+         SELECT ?1, ?2, CURRENT_TIMESTAMP WHERE EXISTS (SELECT 1 FROM sources WHERE id = ?3)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
-        rusqlite::params![meta_key(source_id), serde_json::to_string(meta)?],
+        rusqlite::params![meta_key(source_id), serde_json::to_string(meta)?, source_id],
     )?;
+    if n > 0 {
+        rt.meta.insert(source_id.to_string(), meta.clone());
+    }
     Ok(())
 }
 
@@ -124,6 +129,16 @@ pub fn load_meta(
 /// Forgets cached data of a source (after a resync).
 pub fn invalidate_source(rt: &Runtime, source_id: &str) {
     rt.series.retain(|(sid, _), _| sid != source_id);
+}
+
+/// Drops everything kept in memory for a removed source. Its `app_state`
+/// record goes with the source (`sources::store::delete`); without this the
+/// meta read back from memory would outlive it until a restart.
+pub fn forget_source(state: &AppState, source_id: &str) {
+    if let Some(rt) = state.ext::<Runtime>(EXT_KEY) {
+        rt.meta.remove(source_id);
+        invalidate_source(&rt, source_id);
+    }
 }
 
 /// Drops the cached info of one series.

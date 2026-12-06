@@ -387,6 +387,9 @@ pub fn delete(conn: &mut Connection, id: &str) -> CoreResult<()> {
     // The guide search's catalog stamps (migration 0027): the items went
     // with the triggers suspended.
     tx.execute("DELETE FROM guide_catalog_stamp WHERE source_id = ?1", [id])?;
+    // VOD pins have no foreign key: a pin on one of the source's copies
+    // would keep pointing at a copy that is gone.
+    tx.execute("DELETE FROM vod_source_pins WHERE source_id = ?1", [id])?;
     forget_session(&tx, id)?;
     tx.execute(
         "DELETE FROM app_state WHERE key = 'backup_pending:' || ?1",
@@ -399,6 +402,11 @@ pub fn delete(conn: &mut Connection, id: &str) -> CoreResult<()> {
     )?;
     // xtream: per-type fingerprints of the last import (unchanged check).
     tx.execute("DELETE FROM app_state WHERE key = 'xtream_fp:' || ?1", [id])?;
+    // xtream: the server clock offset and output formats stream URLs use.
+    tx.execute(
+        "DELETE FROM app_state WHERE key = 'xtream_meta:' || ?1",
+        [id],
+    )?;
     // stalker: fingerprint of the last import (unchanged check).
     tx.execute(
         "DELETE FROM app_state WHERE key = 'stalker_fp:' || ?1",

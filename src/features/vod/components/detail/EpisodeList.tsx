@@ -9,10 +9,16 @@ import { useFormatRuntime } from '../../hooks/useFormatRuntime';
 import { episodeCode, isResumable, isWatched, progressFraction } from '../../lib/format';
 import { handleGridKeyDown } from '../../lib/gridNav';
 import { useMediaQuery } from '@/shell/useMediaQuery';
-import { IconButton, MetaLine, Poster, PosterCellWidthContext, ProgressBar, Select, Tabs, WatchedChip, cn, useListVirtualizer, usePosterWidthBox, useScaledPx } from '@/ui';
+import { IconButton, MetaLine, Poster, PosterCellWidthContext, ProgressBar, Select, Tabs, WatchedChip, cn, useListVirtualizer, usePosterWidthBox, useRowHeight, useScaledPx } from '@/ui';
 import { DownloadButton } from './actions';
 
+/** A row from sm up at 100 % scale: the w-40 thumbnail beside the text, with the row's py-1 and divider. */
 const ROW_H = 112;
+/**
+ * The part of ROW_H that is Tailwind spacing, which compact density tightens with the thumbnail: all
+ * of it but the text column's caption line and two lines of plot (56 px), so the text never clips.
+ */
+const ROW_SPACING = 56;
 /**
  * A phone's row at 100 % scale: the thumbnail, the text and the two actions on one line. The
  * actions on a line of their own under the text made each row 112 px with the space under the
@@ -126,7 +132,9 @@ export function EpisodeList({
   const thumbWidth = usePosterWidthBox(useScaledPx(sm ? THUMB_SM_PX : THUMB_PX, true));
   // The phone row holds two lines of title beside the thumbnail, so it grows with the UI scale.
   const phoneRowH = useScaledPx(ROW_H_PHONE);
-  const rowH = sm ? ROW_H : phoneRowH;
+  // From sm up the thumbnail sets the row's height, and it grows with the UI scale too.
+  const smRowH = useRowHeight(ROW_H, ROW_SPACING);
+  const rowH = sm ? smRowH : phoneRowH;
   const v = useListVirtualizer({
     count: episodes.length,
     getScrollElement: () => scrollRef.current,

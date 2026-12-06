@@ -25,10 +25,14 @@ export {
   Tabs,
   Toggle,
   errorDescription,
+  scaleRowPx,
   useBusyButtons,
+  useDensity,
   usePosterWidthBox,
+  useRowHeight,
   useScaledPx,
   useToast,
+  useUiScale,
   TEXT_LINK,
 } from '@/ui';
 export type { MenuItem, TabsProps } from '@/ui';
@@ -45,6 +49,8 @@ export { ChannelLogo } from '@/features/live/components/ChannelLogo';
 // live: the quality filter leaves out the live favorites and history entries it hides.
 export { QualityFilterNote, useLiveQuality } from '@/features/live/components/QualityFilterButton';
 export { PlayerStage, playItem, playSource, usePlayerStore } from '@/features/player';
+// parental: when Hide mode's filter last changed, so the download watcher does not announce the rows it let back in.
+export { hideFilterChangedAt } from '@/features/parental/status';
 // recording:
 export {
   clockDuration,

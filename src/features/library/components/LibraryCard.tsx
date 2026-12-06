@@ -11,7 +11,10 @@ import { Badge, Poster } from '../deps';
 import { formatBytes, formatClock } from '../lib/format';
 import type { LibraryEntry } from '../lib/myvideos';
 
+/** The caption under the artwork at 100 %, the gap-2 above it included; the grid scales it (useScaledPx). */
 export const CARD_CAPTION_HEIGHT = 60;
+/** The caption's own box, without that gap. Its text follows the UI scale, so the box does too. */
+const CAPTION_BOX_HEIGHT = `calc(${CARD_CAPTION_HEIGHT - 8}px * var(--ui-scale, 1))`;
 
 function LibraryCardImpl({ entry }: { entry: LibraryEntry }) {
   const { t, i18n } = useTranslation('library');
@@ -53,7 +56,7 @@ function LibraryCardImpl({ entry }: { entry: LibraryEntry }) {
           </span>
         )}
       </div>
-      <div className="flex min-w-0 flex-col" style={{ height: CARD_CAPTION_HEIGHT - 8 }}>
+      <div className="flex min-w-0 flex-col" style={{ height: CAPTION_BOX_HEIGHT }}>
         <span dir="auto" className="truncate text-match-parent text-body-sm font-medium text-fg" title={entry.title}>
           {entry.title}
         </span>

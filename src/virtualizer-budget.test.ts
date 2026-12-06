@@ -65,40 +65,7 @@ const PASS_THROUGH: Readonly<Record<string, readonly string[]>> = {
  * Raw row heights in the code today, each with the bug it causes. Scale one and remove its entry:
  * the list may only shrink.
  */
-const KNOWN_RAW_ROWS: Readonly<Record<string, string>> = {
-  'src/features/library/pages/DownloadsPage.tsx: VirtualRows rowHeight takes raw HEADER_HEIGHT, DOWNLOAD_ROW_HEIGHT, 84, 72, 16, 112, 96':
-    'the 52 px section headers and the 72 to 112 px transfer rows from downloadRowHeight and finishedRowHeight stay fixed while the rem text inside grows',
-  'src/features/library/pages/FavoritesPage.tsx: VirtualRows rowHeight takes raw FIRST_HEADER_HEIGHT, HEADER_HEIGHT, ENTRY_ROW_HEIGHT':
-    'the 36 and 56 px headers and 60 px EntryRow slots stay fixed while the rem-sized art and text inside grow with the UI scale',
-  'src/features/library/pages/MyVideoDetailPage.tsx: VirtualRows rowHeight takes raw SEASON_HEADER_HEIGHT, EPISODE_ROW_HEIGHT':
-    'the 44 px season headers and 64 px EpisodeRow slots stay fixed while the rem text inside grows with the UI scale',
-  'src/features/library/pages/MyVideosPage.tsx: VirtualCardGrid captionHeight takes raw CARD_CAPTION_HEIGHT':
-    "the cards' 60 px caption slot stays fixed while its rem text grows; My List scales its caption with useScaledPx",
-  'src/features/library/pages/MyVideosPage.tsx: VirtualCardGrid gap takes raw POSTER_GAP':
-    'the 16 px poster gap ignores the UI scale and density, which VirtualGrid applies to the VOD poster grids',
-  'src/features/library/pages/RecentPage.tsx: VirtualRows rowHeight takes raw FIRST_HEADER_HEIGHT, HEADER_HEIGHT, ENTRY_ROW_HEIGHT':
-    'the 36 and 56 px headers and 60 px EntryRow slots stay fixed while the rem-sized art and text inside grow with the UI scale',
-  'src/features/live/components/EpgRibbon.tsx: estimateSize takes raw LIST_ROW':
-    'programme list rows stay 52 px while the rem-sized time and title inside grow with the UI scale',
-  'src/features/live/components/ManageCategoriesDialog.tsx: estimateSize takes raw ROW':
-    'rows stay 36 px at every scale and density while the checkbox and rem text inside grow',
-  'src/features/mylist/pages/MyListPage.tsx: VirtualCardGrid gap takes raw POSTER_GAP':
-    'the 16 px poster gap ignores the UI scale and density, which VirtualGrid applies to the VOD poster grids',
-  'src/features/mylist/pages/MyListPage.tsx: VirtualRows rowHeight takes raw ROW_HEIGHT':
-    'list rows stay 104 px while the rem-sized poster, two-line title, facts and actions inside grow with the UI scale',
-  'src/features/parental/LockGroupsDialog.tsx: estimateSize takes raw ROW':
-    'rows stay 40 px at every scale and density while the checkbox, rem text and badges inside grow',
-  'src/features/player/components/FullscreenChannelPanel.tsx: estimateSize takes raw ROW':
-    'rows stay 52 px (their buttons h-[48px]) while the logo and rem text inside grow with the UI scale',
-  'src/features/vod/components/CategoryIndex.tsx: estimateSize takes raw ROW_H':
-    'rows stay 48 px while the rem-sized h-11 link and its divider grow: rows overlap above about 110 % UI scale',
-  'src/features/vod/components/CategoryPickerDialog.tsx: estimateSize takes raw ROW_H':
-    'rows stay 44 px while the rem-sized h-11 link inside grows: links overlap above about 105 % UI scale',
-  'src/features/vod/components/HiddenCategoriesDialog.tsx: estimateSize takes raw ROW_H':
-    'rows stay 44 px at every scale and density while the checkbox and rem text inside grow',
-  'src/features/vod/components/detail/EpisodeList.tsx: estimateSize takes raw ROW_H':
-    'from sm up rows stay 112 px while the rem-sized w-40 thumbnail grows: with its padding about 115 px at 125 %',
-};
+const KNOWN_RAW_ROWS: Readonly<Record<string, string>> = {};
 
 /** A shared px constant, as EntryRow's `export const ENTRY_ROW_HEIGHT = 60;`. */
 const EXPORTED_NUMBER = /^export const ([A-Za-z_$][\w$]*)\s*=\s*\d[\d_.]*\s*;/gm;

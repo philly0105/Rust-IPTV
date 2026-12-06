@@ -16,6 +16,7 @@ import {
   currentStatus,
   EVENT_COALESCE_MS,
   FILTERED_PREFIXES,
+  hideFilterChangedAt,
   hidesContent,
   resetStatusEventsForTests,
   STATUS_KEY,
@@ -54,6 +55,12 @@ function seedLists() {
     ['recent.list', null],
     ['positions.continueWatching', null],
     ['watchlist.list', null],
+    ['downloads.list', null],
+    ['myvideos.list', null],
+    ['recordings.list', null],
+    ['recordings.library', null],
+    ['recordings.rules', null],
+    ['reminders.list', null],
     ['lists.list', null],
     ['lists.items', { id: 'l1' }],
     ['epg.search', { sourceId: 'src1', query: 'news' }],
@@ -65,7 +72,10 @@ function seedLists() {
     ['xtream.vodDetail', { ref: { sourceId: 'src1', contentType: 'movie', itemId: 'm1' } }],
     ['parental.locks', {}],
   ] as const;
-  const unrelated = [['epg.nowNext', null]] as const;
+  const unrelated = [
+    ['epg.nowNext', null],
+    ['recordings.capabilities', null],
+  ] as const;
   for (const k of [...keys, ...unrelated]) queryClient.setQueryData(k, []);
   const invalidated = (k: readonly unknown[]) => queryClient.getQueryState(k)?.isInvalidated ?? false;
   return { keys, unrelated, invalidated };
@@ -166,6 +176,26 @@ describe('useParentalEvents', () => {
     act(() => emitEvent('parental.changed', s({ enabled: false })));
     await settle();
     for (const k of keys) expect(invalidated(k), String(k[0])).toBe(true);
+  });
+
+  it('marks when what Hide mode filters changed, as soon as the event arrives', async () => {
+    queryClient.setQueryData(STATUS_KEY, s());
+    renderHook(() => useParentalEvents(), { wrapper });
+    act(() => emitEvent('parental.changed', s({ failedAttempts: 1 })));
+    await settle();
+    expect(hideFilterChangedAt(), 'a wrong PIN hides and shows nothing new').toBe(Number.NEGATIVE_INFINITY);
+
+    // An unlock in another window: the core answers unfiltered before the coalesced refresh runs.
+    const unlockedAt = performance.now();
+    act(() => emitEvent('parental.changed', s({ failedAttempts: 1, unlocked: true })));
+    expect(hideFilterChangedAt()).toBeGreaterThanOrEqual(unlockedAt);
+    await settle();
+
+    // A lock removed in this window while Hide mode filters.
+    queryClient.setQueryData(STATUS_KEY, s());
+    const removedAt = performance.now();
+    afterLockChange();
+    expect(hideFilterChangedAt()).toBeGreaterThanOrEqual(removedAt);
   });
 
   it('afterLockChange drops cached portal details only while Hide mode filters', () => {

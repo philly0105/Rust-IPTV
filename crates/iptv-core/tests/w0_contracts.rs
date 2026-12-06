@@ -73,7 +73,10 @@ async fn resolve_gives_an_xtream_movie_its_stream() {
     // Logs of an endpoint never carry the account.
     assert!(!format!("{ep:?}").contains(stub::PASS));
     // Nothing was stored: the source has no download rows.
-    let rows = state.db_call(|c| store::list(c, false)).await.unwrap();
+    let rows = state
+        .db_call(|c| store::list(c, false, None))
+        .await
+        .unwrap();
     assert!(rows.is_empty());
 }
 

@@ -1092,6 +1092,15 @@ pub struct SourceConnectionLimit {
     pub probing: bool,
     /// The source is in `downloadProbeDisabled`.
     pub disabled: bool,
+    /// Connections this app's downloads hold on the source now, when any:
+    /// transfers (a download of another source's copy reading here
+    /// included), fingerprint checks and probes; not playback or recordings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub download_connections: Option<usize>,
+    /// Recordings writing from the source now, when any, one connection
+    /// each. Counted whatever hide mode hides: it names no channel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recording_connections: Option<usize>,
 }
 
 // ---------------------------------------------------------------------------
@@ -2982,11 +2991,15 @@ mod tests {
             next_probe_at: Some("2026-11-24T08:00:00Z".into()),
             probing: false,
             disabled: true,
+            download_connections: Some(2),
+            recording_connections: Some(1),
         };
         let v = serde_json::to_value(&full).unwrap();
         assert_eq!(v["mode"], "kickOldest");
         assert_eq!(v["nextProbeAt"], "2026-11-24T08:00:00Z");
         assert_eq!(v["disabled"], true);
+        assert_eq!(v["downloadConnections"], 2);
+        assert_eq!(v["recordingConnections"], 1);
         assert_eq!(
             serde_json::from_value::<SourceConnectionLimit>(v).unwrap(),
             full
@@ -3000,6 +3013,8 @@ mod tests {
             next_probe_at: None,
             probing: true,
             disabled: false,
+            download_connections: None,
+            recording_connections: None,
         };
         let v = serde_json::to_value(&bare).unwrap();
         assert_eq!(
@@ -3153,6 +3168,8 @@ mod tests {
             next_probe_at: Some("y".into()),
             probing: false,
             disabled: false,
+            download_connections: Some(1),
+            recording_connections: Some(1),
         };
         assert_eq!(
             ts_interface_keys(&text, "SourceConnectionLimit"),

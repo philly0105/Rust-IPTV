@@ -1519,6 +1519,25 @@ impl DownloadManager {
         self.inner.lock().probing(source)
     }
 
+    /// Connections the app's downloads hold on `source` now: transfers
+    /// (mirror connections included), holds and probe rounds.
+    pub(super) fn download_connections(&self, source: &str) -> usize {
+        self.inner.lock().used(source)
+    }
+
+    /// Recordings writing from `source` now, each holding a
+    /// [`RecordingHold`] for its run. Not the grace after one ended, which
+    /// the budget counts: readers refresh this on `recordings.update`, and
+    /// nothing announces the end of the grace.
+    pub fn recording_connections(&self, source: &str) -> usize {
+        self.inner
+            .lock()
+            .recordings
+            .get(source)
+            .copied()
+            .unwrap_or(0)
+    }
+
     /// Pumps the queue of the bound state, when a runtime runs.
     pub(super) fn repump(&self) {
         if let Some(state) = self.state.get().and_then(Weak::upgrade) {

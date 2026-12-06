@@ -6,7 +6,9 @@
 use super::{RecordingKind, RecordingStatus, ReminderStatus};
 use crate::error::{CoreError, CoreResult};
 use crate::model::{ContentType, ItemRef};
+use crate::parental::Hide;
 use rusqlite::{params, Connection, OptionalExtension, Row};
+use std::collections::HashSet;
 
 /// One `reminders` row.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -124,8 +126,19 @@ pub fn insert_reminder(c: &Connection, r: &ReminderRow) -> CoreResult<()> {
 }
 
 pub fn reminders(c: &Connection) -> CoreResult<Vec<ReminderRow>> {
+    reminders_shown(c, None)
+}
+
+/// Every reminder but, while `hide` is `Some`, those whose channel hide mode
+/// hides (`reminders.list`), the way favorites are filtered. The rows stay,
+/// so they are listed again once hide mode stops applying.
+pub fn reminders_shown(c: &Connection, hide: Option<Hide>) -> CoreResult<Vec<ReminderRow>> {
+    let locked = match hide {
+        Some(h) => crate::parental::filter::by_ref(c, "rm", h)?,
+        None => String::new(),
+    };
     let mut s = c.prepare(&format!(
-        "SELECT {REMINDER_COLS} FROM reminders ORDER BY start_at, created_at"
+        "SELECT {REMINDER_COLS} FROM reminders rm WHERE 1{locked} ORDER BY start_at, created_at"
     ))?;
     let rows = s.query_map([], reminder)?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -260,6 +273,64 @@ pub fn recordings(c: &Connection) -> CoreResult<Vec<RecordingRow>> {
         "SELECT {RECORDING_COLS} FROM recordings ORDER BY start_at, created_at"
     ))?;
     let rows = s.query_map([], recording)?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Ids of the recordings hide mode hides: their channel is locked, or sits
+/// in a locked or (with `autoAdult`) adult group, as `parental::filter::by_ref`
+/// decides for favorites. Empty while hide mode is off. Readers leave these
+/// out; the rows stay and the scheduler still runs them, so turning hide mode
+/// off brings them back.
+pub fn hidden_ids(c: &Connection, hide: Option<Hide>) -> CoreResult<HashSet<String>> {
+    let Some(hide) = hide else {
+        return Ok(HashSet::new());
+    };
+    let shown = crate::parental::filter::by_ref(c, "rc", hide)?;
+    if shown.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let mut s = c.prepare(&format!(
+        "SELECT rc.id FROM recordings rc WHERE NOT (1{shown})"
+    ))?;
+    let rows = s.query_map([], |r| r.get(0))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Keeps the channel of each file of `row`, which is about to be removed
+/// from the schedule while its files stay. My Videos then lists them as
+/// loose files, which no row owns, so [`hidden_removed_parts`] needs this to
+/// keep them out of hide mode.
+pub fn keep_removed_parts(c: &Connection, row: &RecordingRow) -> CoreResult<()> {
+    let mut s = c.prepare_cached(
+        "INSERT OR REPLACE INTO removed_recording_parts (path, source_id, content_type, item_id)
+         VALUES (?1, ?2, ?3, ?4)",
+    )?;
+    for part in &row.parts {
+        s.execute(params![
+            part,
+            row.item_ref.source_id,
+            row.item_ref.content_type.as_str(),
+            row.item_ref.item_id
+        ])?;
+    }
+    Ok(())
+}
+
+/// Paths of the files of removed recordings ([`keep_removed_parts`]) whose
+/// channel hide mode hides, decided as in [`hidden_ids`]. Empty while hide
+/// mode is off.
+pub fn hidden_removed_parts(c: &Connection, hide: Option<Hide>) -> CoreResult<HashSet<String>> {
+    let Some(hide) = hide else {
+        return Ok(HashSet::new());
+    };
+    let shown = crate::parental::filter::by_ref(c, "rp", hide)?;
+    if shown.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let mut s = c.prepare(&format!(
+        "SELECT rp.path FROM removed_recording_parts rp WHERE NOT (1{shown})"
+    ))?;
+    let rows = s.query_map([], |r| r.get(0))?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 

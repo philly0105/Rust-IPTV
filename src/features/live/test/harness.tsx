@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import i18next from 'i18next';
 import type { ReactNode } from 'react';
 import { I18nextProvider, initReactI18next } from 'react-i18next';
@@ -68,6 +68,24 @@ export function renderAt(path: string, routes: { path: string; element: ReactNod
       </I18nextProvider>
     </QueryClientProvider>,
   );
+}
+
+/**
+ * The guide grid's cell for the programme `title`: a button in the row that shows the title, named
+ * after it. The wait polls the title text, not the role. A role query works out the accessible
+ * name of every button in the grid, tens of ms in jsdom and far more on a busy machine, and
+ * findByRole repeats it on every DOM change and every 50 ms: that held up the very render it waited
+ * for until the 1 s default ran out. The role and name are checked once the title is there, within
+ * its row, so the check stays cheap. The cell itself comes after the grid's timers, animation frames
+ * and, on a portal, its spaced requests, which took up to 2 s with three test runs in parallel. The
+ * wait allows 4 s: under the 5 s a test gets, so a missing cell fails with its own message rather
+ * than the test's timeout.
+ */
+export async function findCell(title: string): Promise<HTMLElement> {
+  const text = await screen.findByText(title, undefined, { timeout: 4000 });
+  const row = text.closest<HTMLElement>('[role="row"]');
+  if (!row) throw new Error(`"${title}" is not in a guide row`);
+  return within(row).getByRole('button', { name: new RegExp(`^${title},`) });
 }
 
 export function makeChannel(i: number, sourceId = 'src1'): Channel {

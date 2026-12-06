@@ -5,13 +5,14 @@
 // text (a 112 px row with an empty strip under the thumbnail); they end the row's one
 // line, and a phone row is 84 px. In that row the facts above the title keep to one line
 // (code, runtime, Now playing, the downloaded icon), so a long title still fits.
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useEffect, useRef, useState } from 'react';
 import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { Download, Episode, PlaybackPosition } from '@/api/types';
+import { scaleRowPx, setUiScaleState } from '@/ui/scale';
 
 import { EpisodeList, SeasonTabs } from '../components/detail/EpisodeList';
 import { i18n, installDomStubs } from './harness';
@@ -148,6 +149,33 @@ describe('episode rows on a phone (L3-visual-7)', () => {
       renderList();
       const item = (await screen.findAllByRole('listitem'))[0]!;
       expect(item.style.height).toBe('112px');
+    });
+  });
+
+  it('grows the row from sm up with the UI scale, as its rem-sized thumbnail grows, and follows a density change', async () => {
+    await atSm(async () => {
+      setUiScaleState(1.25, 'comfortable');
+      try {
+        renderList();
+        await screen.findAllByRole('listitem');
+        const expectRows = (h: number) =>
+          screen.getAllByRole('listitem').forEach((item, i) => {
+            expect(item.style.height, `row ${i} height`).toBe(`${h}px`);
+            expect(item.style.top, `row ${i} top`).toBe(`${i * h}px`);
+          });
+        // 112 px at 100 %; compact tightens all of it but the caption line and the two lines of plot (56 px).
+        const large = scaleRowPx(112, 56, 1.25, 'comfortable');
+        expect(large).toBeGreaterThan(112);
+        expectRows(large);
+
+        act(() => setUiScaleState(1, 'compact'));
+        const compact = scaleRowPx(112, 56, 1, 'compact');
+        expect(compact).toBeLessThan(112);
+        expectRows(compact);
+      } finally {
+        cleanup();
+        setUiScaleState(1, 'comfortable');
+      }
     });
   });
 

@@ -144,13 +144,38 @@ pub fn build(rows: &[RecordingRow], dir: &Path) -> Vec<RecordingFile> {
     out
 }
 
-/// `recordings.library`.
+/// `recordings.library`, without the files of recordings hide mode hides
+/// ([`store::hidden_ids`]), including those of recordings removed from the
+/// schedule ([`store::hidden_removed_parts`]).
 pub async fn list(state: &Arc<AppState>) -> CoreResult<Vec<RecordingFile>> {
-    let rows = state.db_call(|c| store::recordings(c)).await?;
+    let hide = crate::parental::hide_filter(state).await?;
+    let (rows, hidden, hidden_parts) = state
+        .db_call(move |c| {
+            Ok((
+                store::recordings(c)?,
+                store::hidden_ids(c, hide)?,
+                store::hidden_removed_parts(c, hide)?,
+            ))
+        })
+        .await?;
     let dir = super::dir(state);
-    tokio::task::spawn_blocking(move || build(&rows, &dir))
-        .await
-        .map_err(|e| CoreError::Other(anyhow::anyhow!(e.to_string())))
+    tokio::task::spawn_blocking(move || {
+        // Hidden rows still go through `build`, so their files are known and
+        // do not come back as loose files of the folder. The files of a
+        // removed row do, so they are matched by path.
+        let hidden_parts: HashSet<String> = hidden_parts
+            .iter()
+            .map(|p| path_key(Path::new(p)))
+            .collect();
+        let mut files = build(&rows, &dir);
+        files.retain(|f| match &f.recording_id {
+            Some(id) => !hidden.contains(id),
+            None => !hidden_parts.contains(&path_key(&dir.join(&f.file_name))),
+        });
+        files
+    })
+    .await
+    .map_err(|e| CoreError::Other(anyhow::anyhow!(e.to_string())))
 }
 
 /// What an entry id points at.

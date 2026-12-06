@@ -1,13 +1,14 @@
 // Settings section (C2): first PIN, mode and options behind the PIN, Lock
 // now, the lock list by source with adult badges, removals behind the PIN,
 // turning controls off, and its loading, error and unsupported states.
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { queryClient } from '@/api/query';
 import type { Category, ContentType, ParentalLockTarget } from '@/api/types';
 import type { SectionProps } from '@/features/settings/sections/types';
 import { useToastStore } from '@/ui';
+import { scaleRowPx, setUiScaleState } from '@/ui/scale';
 
 import { ParentalSection, useParentalEvents } from '..';
 import { core, installDomStubs, makeSource, renderUi, type CoreState } from './harness';
@@ -442,5 +443,38 @@ describe('ParentalSection', () => {
     core.handle('sources.list', () => []);
     renderUi(<Section />, queryClient);
     expect(await screen.findByText('No sources yet')).toBeTruthy();
+  });
+});
+
+describe('"Choose groups" rows and the UI scale', () => {
+  afterEach(() => {
+    cleanup();
+    setUiScaleState(1, 'comfortable');
+  });
+
+  it('reserve each row at the UI scale and density, and follow a change while the dialog is open', async () => {
+    setUiScaleState(1.25, 'comfortable');
+    given({ pin: PIN });
+    renderUi(<Section />, queryClient);
+    await waitFor(() => expect(screen.getAllByTestId('parental-choose-groups')).toHaveLength(2));
+    fireEvent.click(screen.getAllByTestId('parental-choose-groups')[0]!);
+    const dialog = await screen.findByRole('dialog', { name: 'Lock groups in Home IPTV' });
+    const rows = () => within(dialog).getAllByTestId('lock-group-row');
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    // Each row starts where the one above it ends, so the rem-sized text and badges never overlap.
+    const expectRows = (h: number) =>
+      rows().forEach((row, i) => {
+        expect(row.style.height, `row ${i} height`).toBe(`${h}px`);
+        expect(row.style.transform, `row ${i} offset`).toBe(`translateY(${i * h}px)`);
+      });
+    // A 40 px row at 100 %, 20 px of it the room around the text line.
+    const large = scaleRowPx(40, 20, 1.25, 'comfortable');
+    expect(large).toBeGreaterThan(40);
+    expectRows(large);
+
+    act(() => setUiScaleState(1, 'compact'));
+    const compact = scaleRowPx(40, 20, 1, 'compact');
+    expect(compact).toBeLessThan(40);
+    expectRows(compact);
   });
 });

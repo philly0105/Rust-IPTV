@@ -9,8 +9,9 @@
 //! answer every query in under 45 ms except the capped 20k-row zap list, and
 //! the regressions this guards (a missing index: 129 ms for the deep page in
 //! release) must fail in a plain `cargo test` too.
-//! Each query budget is per call, measured after a warm-up call so it
-//! reflects scrolling and typing, not the first SQLite page-in.
+//! Each query budget is per call: the fastest of [`TIMED_RUNS`] calls made
+//! after a warm-up call, so it reflects scrolling and typing, not the first
+//! SQLite page-in or a stall on a busy CI machine.
 //!
 //! Run (the real bar): `cargo test --release -p iptv-core --test catalog_perf`
 //! Debug (scaled):      `cargo test -p iptv-core --test catalog_perf`
@@ -19,7 +20,10 @@
 mod support;
 
 use iptv_core::model::ContentType;
+use iptv_core::rpc::RpcRouter;
+use iptv_core::AppState;
 use serde_json::{json, Value};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use support::*;
 
@@ -37,6 +41,33 @@ const IMPORT_BUDGET: Duration = Duration::from_secs(5 * DEBUG_SCALE as u64);
 /// One RPC call (a list page, a search keystroke): under the 100 ms
 /// "instant" threshold, in both profiles.
 const QUERY_BUDGET: Duration = Duration::from_millis(100);
+
+/// Timed calls per query. A lost index slows every call; a stall on a busy
+/// CI machine slows one (on a macOS runner, once: 1.25 s for a search that
+/// took 17 ms in five other runs of the same build). The budget is checked
+/// against the fastest, so the first fails the test and the second does not.
+const TIMED_RUNS: usize = 3;
+
+/// Answers `method` [`TIMED_RUNS`] times. Returns the last answer and the
+/// fastest time.
+async fn timed(
+    r: &RpcRouter,
+    state: &Arc<AppState>,
+    method: &str,
+    args: &Value,
+) -> (Value, Duration) {
+    let mut best = Duration::MAX;
+    let mut last = Value::Null;
+    for _ in 0..TIMED_RUNS {
+        let started = Instant::now();
+        last = r
+            .dispatch(state.clone(), method, args.clone())
+            .await
+            .unwrap_or_else(|e| panic!("{method}: {e:?}"));
+        best = best.min(started.elapsed());
+    }
+    (last, best)
+}
 
 #[test]
 fn parse_50k_entries_within_budget() {
@@ -185,18 +216,13 @@ async fn queries_on_50k_channels_stay_fast() {
     ];
 
     for (label, method, args, check) in calls {
-        // Warm-up, then the timed call.
+        // Warm-up, then the timed calls.
         let first = r
             .dispatch(env.state.clone(), method, args.clone())
             .await
             .unwrap_or_else(|e| panic!("{label}: {e:?}"));
         check(&first);
-        let started = Instant::now();
-        let v = r
-            .dispatch(env.state.clone(), method, args)
-            .await
-            .unwrap_or_else(|e| panic!("{label}: {e:?}"));
-        let took = started.elapsed();
+        let (v, took) = timed(&r, &env.state, method, &args).await;
         check(&v);
         eprintln!("catalog_perf: {label} in {took:?}");
         // The zap list returns up to ALL_LIVE_CAP rows in one call (not a
@@ -228,16 +254,13 @@ async fn queries_on_50k_channels_stay_fast() {
         )
         .await
         .unwrap();
-    let started = Instant::now();
-    let n = r
-        .dispatch(
-            env.state.clone(),
-            "catalog.neighbors",
-            json!({"ref": reference}),
-        )
-        .await
-        .unwrap();
-    let took = started.elapsed();
+    let (n, took) = timed(
+        &r,
+        &env.state,
+        "catalog.neighbors",
+        &json!({"ref": reference}),
+    )
+    .await;
     eprintln!("catalog_perf: neighbors in {took:?}");
     assert!(n["next"].is_object() && n["prev"].is_object(), "{n}");
     assert!(took < QUERY_BUDGET, "neighbors took {took:?}");
@@ -263,12 +286,7 @@ async fn queries_on_50k_channels_stay_fast() {
             .dispatch(env.state.clone(), "catalog.channels", args.clone())
             .await
             .unwrap();
-        let started = Instant::now();
-        let v = r
-            .dispatch(env.state.clone(), "catalog.channels", args)
-            .await
-            .unwrap();
-        let took = started.elapsed();
+        let (v, took) = timed(&r, &env.state, "catalog.channels", &args).await;
         eprintln!("catalog_perf: {label} in {took:?}");
         assert_eq!(v["total"], visible as i64, "{label}");
         assert_eq!(v["items"].as_array().unwrap().len(), 100, "{label}");
@@ -513,9 +531,7 @@ async fn english_only_queries_on_50k_channels_stay_fast() {
         for (label, method, args, check) in calls {
             let first = call(method, args.clone()).await;
             check(&first);
-            let started = Instant::now();
-            let v = call(method, args).await;
-            let took = started.elapsed();
+            let (v, took) = timed(&r, &env.state, method, &args).await;
             check(&v);
             eprintln!("catalog_perf: {mode}: {label} in {took:?}");
             let budget = if method == "catalog.allLiveChannels" {
@@ -536,9 +552,13 @@ async fn english_only_queries_on_50k_channels_stay_fast() {
         .await;
         let reference = mid["items"][0]["ref"].clone();
         let _ = call("catalog.neighbors", json!({"ref": reference})).await;
-        let started = Instant::now();
-        let n = call("catalog.neighbors", json!({"ref": reference})).await;
-        let took = started.elapsed();
+        let (n, took) = timed(
+            &r,
+            &env.state,
+            "catalog.neighbors",
+            &json!({"ref": reference}),
+        )
+        .await;
         eprintln!("catalog_perf: {mode}: neighbors in {took:?}");
         assert!(n["next"].is_object() && n["prev"].is_object(), "{n}");
         assert!(took < QUERY_BUDGET, "{mode}: neighbors took {took:?}");
@@ -798,9 +818,7 @@ async fn quality_filter_queries_on_50k_channels_stay_fast() {
         for (label, method, args, check) in calls {
             let first = call(method, args.clone()).await;
             check(&first);
-            let started = Instant::now();
-            let v = call(method, args).await;
-            let took = started.elapsed();
+            let (v, took) = timed(&r, &env.state, method, &args).await;
             check(&v);
             eprintln!("catalog_perf: {mode}: {label} in {took:?}");
             let budget = if method == "catalog.allLiveChannels" {
@@ -821,9 +839,13 @@ async fn quality_filter_queries_on_50k_channels_stay_fast() {
         .await;
         let reference = mid["items"][0]["ref"].clone();
         let _ = call("catalog.neighbors", json!({"ref": reference})).await;
-        let started = Instant::now();
-        let n = call("catalog.neighbors", json!({"ref": reference})).await;
-        let took = started.elapsed();
+        let (n, took) = timed(
+            &r,
+            &env.state,
+            "catalog.neighbors",
+            &json!({"ref": reference}),
+        )
+        .await;
         eprintln!("catalog_perf: {mode}: neighbors in {took:?}");
         assert!(n["next"].is_object() && n["prev"].is_object(), "{n}");
         assert!(took < QUERY_BUDGET, "{mode}: neighbors took {took:?}");

@@ -876,6 +876,123 @@ async fn wrong_pins_lock_out_for_30_seconds_doubling_to_300() {
     assert_eq!((s.failed_attempts, s.retry_after_seconds), (0, None));
 }
 
+/// Holds `AppState::db_write`'s gate, as a user write in front would, until
+/// the returned sender is dropped.
+async fn hold_write_gate(state: &Arc<AppState>) -> std::sync::mpsc::Sender<()> {
+    let (holding, held) = tokio::sync::oneshot::channel::<()>();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let state = state.clone();
+    tokio::spawn(async move {
+        state
+            .db_write(move |_| {
+                let _ = holding.send(());
+                let _ = released.recv();
+                Ok(())
+            })
+            .await
+    });
+    held.await.expect("the write in front holds the gate");
+    release
+}
+
+/// Runs a command on a task of its own, so the test can watch it wait.
+fn spawn_dispatch(
+    a: &App,
+    cmd: &'static str,
+    args: Value,
+) -> tokio::task::JoinHandle<Result<Value, RpcError>> {
+    let (router, state) = (a.router.clone(), a.state.clone());
+    tokio::spawn(async move { router.dispatch(state, cmd, args).await })
+}
+
+#[tokio::test]
+async fn a_lockout_starts_when_it_is_told_even_after_a_wait_for_the_database() {
+    let mut a = app().await;
+    a.set_pin().await;
+    // The slowest wrong PIN so far: about how long the PIN hash takes on this
+    // machine right now.
+    let mut hash = Duration::ZERO;
+    for _ in 1..=4 {
+        let started = std::time::Instant::now();
+        a.err("parental.unlock", json!({"pin": "0000"})).await;
+        hash = hash.max(started.elapsed());
+    }
+    a.changes();
+
+    // Another connection holds SQLite's write lock (an import's save), and a
+    // user write holds the gate in front of the fifth wrong PIN.
+    let holder = rusqlite::Connection::open(a.state.db_path()).unwrap();
+    holder.busy_timeout(Duration::from_secs(5)).unwrap();
+    holder.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let gate = hold_write_gate(&a.state).await;
+    let fifth = spawn_dispatch(&a, "parental.unlock", json!({"pin": "0000"}));
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(!fifth.is_finished(), "the check waits at the gate");
+    drop(gate);
+    // The hash runs, then the write waits for the lock. Waiting out the hash
+    // plus 1.5 s keeps that wait over a second on a slow machine too, and
+    // the 4 s cap keeps it inside the five-second busy timeout.
+    tokio::time::sleep((hash + Duration::from_millis(1500)).min(Duration::from_secs(4))).await;
+    assert!(!fifth.is_finished(), "its write waits for the write lock");
+    holder.execute_batch("COMMIT").unwrap();
+    drop(holder);
+
+    let e = fifth
+        .await
+        .unwrap()
+        .expect_err("the fifth wrong PIN is refused");
+    assert_eq!(e.code, RpcErrorCode::Conflict);
+    assert_eq!(e.details, Some(json!({"retryAfterSeconds": 30})));
+    // The event and the status count from the answer, as the error does.
+    let emitted: Vec<_> = a
+        .changes()
+        .iter()
+        .map(|s| (s.failed_attempts, s.retry_after_seconds))
+        .collect();
+    assert_eq!(emitted, [(5, Some(30))], "the lockout's event");
+    let s = a.status().await;
+    assert_eq!((s.failed_attempts, s.retry_after_seconds), (5, Some(30)));
+
+    // The lockout ends 30 s after the answer, not before.
+    parental::advance_clock(&a.state, Duration::from_secs(29));
+    assert_eq!(a.status().await.retry_after_seconds, Some(1));
+    let e = a.err("parental.unlock", json!({"pin": PIN})).await;
+    assert_eq!(e.code, RpcErrorCode::Conflict);
+    assert_eq!(e.details, Some(json!({"retryAfterSeconds": 1})));
+    parental::advance_clock(&a.state, Duration::from_secs(1));
+    let s: ParentalStatus =
+        serde_json::from_value(a.call("parental.unlock", json!({"pin": PIN})).await).unwrap();
+    assert!(s.unlocked);
+}
+
+#[tokio::test]
+async fn a_pin_that_waits_out_a_lockout_at_the_database_is_checked() {
+    let a = app().await;
+    a.set_pin().await;
+    for _ in 1..=5 {
+        a.err("parental.unlock", json!({"pin": "0000"})).await;
+    }
+    parental::advance_clock(&a.state, Duration::from_secs(29));
+    assert_eq!(a.status().await.retry_after_seconds, Some(1));
+
+    // A write in front holds the gate past the lockout's end, so the PIN is
+    // checked after it.
+    let gate = hold_write_gate(&a.state).await;
+    let unlock = spawn_dispatch(&a, "parental.unlock", json!({"pin": PIN}));
+    tokio::time::sleep(Duration::from_millis(2000)).await;
+    assert!(!unlock.is_finished(), "the check waits at the gate");
+    drop(gate);
+    let s: ParentalStatus = serde_json::from_value(
+        unlock
+            .await
+            .unwrap()
+            .expect("the lockout is over when the PIN is checked"),
+    )
+    .unwrap();
+    assert!(s.unlocked);
+    assert_eq!((s.failed_attempts, s.retry_after_seconds), (0, None));
+}
+
 // ---------------------------------------------------------------------------
 // Session unlock
 // ---------------------------------------------------------------------------

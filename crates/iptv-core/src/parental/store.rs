@@ -8,7 +8,7 @@ use super::{ParentalLock, ParentalLockKind, ParentalLockTarget, ParentalMode};
 use crate::error::{CoreError, CoreResult};
 use crate::model::{ContentType, ItemRef, DEFAULT_PARENTAL_UNLOCK_MINUTES};
 use chrono::{DateTime, Utc};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use std::collections::{HashMap, HashSet};
 
 /// Consecutive wrong PINs that start the lockout.
@@ -134,9 +134,15 @@ pub fn lockout_secs(failed: u32) -> u64 {
 /// Checks `pin` against the stored hash and records the outcome: a correct
 /// PIN clears the wrong-PIN count, a wrong one raises it and starts or
 /// extends the lockout. While a lockout runs the PIN is not checked at all.
-pub fn check_pin(conn: &Connection, pin: &str, now: DateTime<Utc>) -> CoreResult<Verdict> {
+/// `now` is the clock, read when each decision is made: whether a lockout
+/// still runs, and when a new one starts.
+pub fn check_pin(
+    conn: &mut Connection,
+    pin: &str,
+    now: impl Fn() -> DateTime<Utc>,
+) -> CoreResult<Verdict> {
     let cfg = load_config(conn)?;
-    if let Some(retry_after) = cfg.retry_after(now) {
+    if let Some(retry_after) = cfg.retry_after(now()) {
         return Ok(Verdict::LockedOut { retry_after });
     }
     let stored: Option<(Option<String>, Option<String>)> = conn
@@ -149,7 +155,6 @@ pub fn check_pin(conn: &Connection, pin: &str, now: DateTime<Utc>) -> CoreResult
     let Some((Some(hash), Some(salt))) = stored else {
         return Ok(Verdict::NoPin);
     };
-    let checking = std::time::Instant::now();
     // A malformed PIN can never match; it is still a wrong attempt.
     if pin::is_valid(pin) && pin::verify(pin, &hash, &salt) {
         if cfg.failed_attempts != 0 || cfg.lockout_until.is_some() {
@@ -160,18 +165,21 @@ pub fn check_pin(conn: &Connection, pin: &str, now: DateTime<Utc>) -> CoreResult
         }
         return Ok(Verdict::Correct);
     }
-    // The hash is slow on purpose (a quarter of a second in a debug build,
-    // more on a slow machine), so the lockout starts once it has answered.
-    // Counted from before it, the lockout is shorter than the "try again in
-    // 30 seconds" the caller is told, and the status can already say 29.
-    let now = now + chrono::Duration::from_std(checking.elapsed()).unwrap_or_default();
+    // The lockout starts when the caller is told. The hash is slow on purpose
+    // (a quarter of a second in a debug build, more on a slow machine), and
+    // the write can wait seconds for SQLite's write lock while an import
+    // holds it, so the clock is read only once the lock is taken. Counted
+    // from earlier, the lockout is shorter than the "try again in 30
+    // seconds" the caller is told.
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let failed = cfg.failed_attempts.saturating_add(1);
     let secs = lockout_secs(failed);
-    let until = (secs > 0).then(|| now + chrono::Duration::seconds(secs as i64));
-    conn.execute(
+    let until = (secs > 0).then(|| now() + chrono::Duration::seconds(secs as i64));
+    tx.execute(
         "UPDATE parental_config SET failed_attempts = ?1, lockout_until = ?2 WHERE id = 1",
         params![failed, until.map(fmt_time)],
     )?;
+    tx.commit()?;
     Ok(if secs > 0 {
         Verdict::LockedOut { retry_after: secs }
     } else {
@@ -494,21 +502,22 @@ mod tests {
         let mut conn = Connection::open_in_memory().unwrap();
         crate::db::migrate(&mut conn).unwrap();
         set_pin(&conn, &pin::hash_new("1234")).unwrap();
-        // A whole second, so the stored lockout end is exact to the
-        // millisecond. The same `now` every time: the hash's own time is
-        // all that separates the lockout end from now + 30 s.
+        // A clock that runs from a whole second, read when the check needs
+        // it: the stored lockout end is exact to the millisecond, and only
+        // a read after the hash puts it past now + 30 s.
         let now = DateTime::parse_from_rfc3339("2026-01-01T00:00:00Z")
             .unwrap()
             .with_timezone(&Utc);
         for failed in 1..LOCKOUT_AFTER {
             assert_eq!(
-                check_pin(&conn, "0000", now).unwrap(),
+                check_pin(&mut conn, "0000", || now).unwrap(),
                 Verdict::Wrong { failed }
             );
         }
         let started = std::time::Instant::now();
+        let clock = || now + chrono::Duration::from_std(started.elapsed()).unwrap();
         assert_eq!(
-            check_pin(&conn, "0000", now).unwrap(),
+            check_pin(&mut conn, "0000", clock).unwrap(),
             Verdict::LockedOut {
                 retry_after: LOCKOUT_BASE_SECS
             }

@@ -161,7 +161,13 @@ impl Default for Runtime {
 
 impl Runtime {
     fn now(&self) -> DateTime<Utc> {
-        Utc::now() + chrono::Duration::milliseconds(self.offset_ms.load(Ordering::SeqCst))
+        Utc::now() + self.offset()
+    }
+
+    /// The test clock offset ([`advance_clock`]), for a clock read inside a
+    /// database call.
+    fn offset(&self) -> chrono::Duration {
+        chrono::Duration::milliseconds(self.offset_ms.load(Ordering::SeqCst))
     }
 
     /// The unlock active at `now`. An expired one is cleared; the flag says
@@ -277,9 +283,14 @@ pub async fn hide_filter(state: &AppState) -> CoreResult<Option<Hide>> {
 /// cached config is refreshed, and a wrong PIN emits the new status.
 async fn verify(state: &AppState, rt: &Runtime, pin: &str) -> Result<(), RpcError> {
     let pin = pin.to_string();
-    let now = rt.now();
+    let offset = rt.offset();
     let (verdict, cfg) = state
-        .db_write(move |c| Ok((store::check_pin(c, &pin, now)?, store::load_config(c)?)))
+        .db_write(move |c| {
+            // The check reads the clock when it runs, not when it was queued
+            // at the gate or behind an import's write lock.
+            let verdict = store::check_pin(c, &pin, || Utc::now() + offset)?;
+            Ok((verdict, store::load_config(c)?))
+        })
         .await?;
     rt.cache(&cfg);
     let err = match verdict {
@@ -299,9 +310,9 @@ async fn verify(state: &AppState, rt: &Runtime, pin: &str) -> Result<(), RpcErro
         store::Verdict::LockedOut { retry_after } => lockout_error(retry_after),
     };
     // The counter or the lockout changed (or a refused try during a lockout,
-    // which re-sends the same status; harmless). A new lockout starts once
-    // the slow hash has answered, so the clock read before it would put a
-    // second more in the event than in the error.
+    // which re-sends the same status; harmless). A new lockout starts when
+    // check_pin writes it, after the hash and any wait for the database, so
+    // the clock is read again here for the event to agree with the error.
     let now = rt.now();
     let (unlock, _) = rt.session(now);
     emit(state, &status_of(&cfg, unlock, now));

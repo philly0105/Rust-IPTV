@@ -3,7 +3,8 @@
 //! - Removing a source deletes every `app_state` record kept for it, and
 //!   none kept for another source whose id starts the same way. The list of
 //!   those records is checked against the key prefixes the code writes.
-//!   Its VOD pins and the server meta held in memory go too.
+//!   Its VOD pins, the channels kept for its removed recordings' files and
+//!   the server meta held in memory go too.
 //! - A `lists.*` call that fails changes nothing and announces nothing.
 //! - Hiding a channel does not erase it from the watch statistics.
 //! - `settings.update` calls that race never drop each other's changes,
@@ -377,6 +378,39 @@ async fn removing_a_source_drops_its_vod_pins() {
         .call("sourcePins.get", json!({ "matchKey": "ronin|1998" }))
         .await;
     assert_eq!(other["sourceId"], kept, "{other}");
+}
+
+/// The channel kept for each file of a removed recording (so hide mode can
+/// leave the file out) has no foreign key to cascade. Removing the source
+/// drops its rows, which hide nothing once its locks and catalog are gone;
+/// another source's rows stay.
+#[tokio::test]
+async fn removing_a_source_drops_its_removed_recording_parts() {
+    let (removed, kept) = ("src_1", "src_10");
+    let a = app(&[removed, kept]).await;
+    a.query(move |c| {
+        for (path, source) in [("/rec/a.ts", removed), ("/rec/b.ts", kept)] {
+            c.execute(
+                "INSERT INTO removed_recording_parts (path, source_id, content_type, item_id)
+                 VALUES (?1, ?2, 'live', '1')",
+                params![path, source],
+            )?;
+        }
+        Ok(())
+    })
+    .await;
+
+    a.call("sources.remove", json!({ "id": removed })).await;
+
+    let left: Vec<String> = a
+        .query(|c| {
+            let mut stmt =
+                c.prepare("SELECT source_id FROM removed_recording_parts ORDER BY path")?;
+            let rows = stmt.query_map([], |r| r.get(0))?;
+            rows.collect()
+        })
+        .await;
+    assert_eq!(left, [kept], "the rows outlived their source");
 }
 
 // ---------------------------------------------------------------------------

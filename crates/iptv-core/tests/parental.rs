@@ -3547,3 +3547,170 @@ async fn hide_mode_leaves_out_the_files_of_removed_recordings() {
         "ask mode hides nothing"
     );
 }
+
+/// The channel kept for a removed recording's file lasts as long as the
+/// file. Once a listing finds the file gone from a folder it can read, a
+/// new file at that path (a manual recording, a copy) is no longer that
+/// channel's. While the folder cannot be read (an unplugged drive) nothing
+/// is forgotten, so its files come back hidden. The listing forgets them
+/// whether or not hide mode is on.
+#[tokio::test]
+async fn hide_mode_forgets_removed_recording_files_that_went() {
+    let a = hidden_app().await;
+    // n1 is visible; n2 has an item lock and p1 is in the locked Sports group.
+    for id in ["n1", "n2", "p1"] {
+        save_recording(&a, id, true).await;
+    }
+    a.call("parental.unlock", json!({ "pin": PIN })).await;
+    for id in ["n1", "n2", "p1"] {
+        a.call("recordings.remove", json!({ "id": format!("done-{id}") }))
+            .await;
+    }
+    let dir = iptv_core::recording::dir(&a.state);
+
+    // The drive is away: every file is missing, and none is forgotten.
+    let away = dir.with_file_name("recordings-away");
+    std::fs::rename(&dir, &away).unwrap();
+    a.call("recordings.library", Value::Null).await;
+    std::fs::rename(&away, &dir).unwrap();
+
+    // n2.ts is deleted outside the app and the folder is listed.
+    std::fs::remove_file(dir.join("n2.ts")).unwrap();
+    a.call("recordings.library", Value::Null).await;
+
+    // Another file takes the name.
+    std::fs::write(dir.join("n2.ts"), b"another").unwrap();
+    a.call("parental.lockNow", Value::Null).await;
+    let files: BTreeSet<String> = ["n1.ts", "n2.ts"].map(String::from).into();
+    assert_eq!(
+        recording_lists(&a).await[2],
+        files,
+        "the new n2.ts is listed and p1.ts, back from the drive, stays hidden"
+    );
+}
+
+/// A finished recording outlives its source's removal. Removing it from the
+/// schedule afterwards keeps no channel for its file: the source's locks and
+/// catalog are gone, so the channel would hide nothing, and nothing would
+/// ever drop it while the file stays.
+#[tokio::test]
+async fn removing_a_recording_of_a_removed_source_keeps_nothing() {
+    let a = hidden_app().await;
+    // n2 has an item lock.
+    save_recording(&a, "n2", true).await;
+    a.call("parental.unlock", json!({ "pin": PIN })).await;
+    a.call("sources.remove", json!({ "id": "s1" })).await;
+    a.call("recordings.remove", json!({ "id": "done-n2" }))
+        .await;
+
+    assert_eq!(
+        recording_lists(&a).await[2],
+        ["n2.ts".to_string()].into(),
+        "the file stays in My Videos"
+    );
+    let kept: i64 = a
+        .state
+        .db_call(|c| {
+            Ok(
+                c.query_row("SELECT COUNT(*) FROM removed_recording_parts", [], |r| {
+                    r.get(0)
+                })?,
+            )
+        })
+        .await
+        .unwrap();
+    assert_eq!(kept, 0, "a channel was kept for a source that is gone");
+}
+
+/// Deleting a file in My Videos forgets the channel kept at its path too,
+/// even when the entry deleted is another recording's part: a later
+/// recording took the free name. The kept path is matched as the listing
+/// matches it, so another spelling of the same path counts.
+#[tokio::test]
+async fn deleting_a_file_forgets_the_removed_recording_kept_at_its_path() {
+    use iptv_core::recording::{library, store, RecordingKind, RecordingStatus};
+    let a = hidden_app().await;
+    // n2 has an item lock.
+    save_recording(&a, "n2", true).await;
+    a.call("parental.unlock", json!({ "pin": PIN })).await;
+    a.call("recordings.remove", json!({ "id": "done-n2" }))
+        .await;
+    let path = iptv_core::recording::dir(&a.state).join("n2.ts");
+    std::fs::remove_file(&path).unwrap();
+
+    // A recording of visible n1 whose only part is the same path, written
+    // with forward slashes. Its file is gone too, so the delete below never
+    // reaches the Recycle Bin.
+    let now = chrono::Utc::now().timestamp();
+    let row = store::RecordingRow {
+        id: "again-n1".into(),
+        item_ref: serde_json::from_value(rf("s1", "live", "n1")).unwrap(),
+        channel_name: "Channel n1".into(),
+        title: Some("Show on n1".into()),
+        kind: RecordingKind::Programme,
+        start_at: now - 3600,
+        end_at: now,
+        padding_before: 0,
+        padding_after: 0,
+        status: RecordingStatus::Completed,
+        error_message: None,
+        parts: vec![path.to_string_lossy().replace('\\', "/")],
+        bytes: 8,
+        started_at: Some(now - 3600),
+        ended_at: Some(now),
+        engine: None,
+        created_at: now,
+        rule_id: None,
+    };
+    a.state
+        .db_call(move |c| store::insert_recording(c, &row))
+        .await
+        .unwrap();
+    a.call(
+        "recordings.delete",
+        json!({ "id": library::part_id("again-n1", "n2.ts") }),
+    )
+    .await;
+
+    std::fs::write(&path, b"another").unwrap();
+    a.call("parental.lockNow", Value::Null).await;
+    assert_eq!(
+        recording_lists(&a).await[2],
+        BTreeSet::from(["n2.ts".to_string()]),
+        "the new n2.ts is no longer the removed recording of n2"
+    );
+}
+
+/// Deleting the loose file a removed recording left in My Videos forgets its
+/// channel, so a new file at that path is listed in hide mode. Off Windows
+/// only: there the file would go to the real Recycle Bin.
+#[cfg(not(all(windows, target_pointer_width = "64")))]
+#[tokio::test]
+async fn deleting_a_removed_recordings_loose_file_forgets_its_channel() {
+    let a = hidden_app().await;
+    // n2 has an item lock.
+    save_recording(&a, "n2", true).await;
+    a.call("parental.unlock", json!({ "pin": PIN })).await;
+    a.call("recordings.remove", json!({ "id": "done-n2" }))
+        .await;
+    let library = a.call("recordings.library", Value::Null).await;
+    let id = library
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["fileName"] == "n2.ts")
+        .and_then(|f| f["id"].as_str())
+        .unwrap()
+        .to_string();
+    assert!(id.starts_with("f."), "{library}");
+    a.call("recordings.delete", json!({ "id": id })).await;
+
+    let dir = iptv_core::recording::dir(&a.state);
+    std::fs::write(dir.join("n2.ts"), b"another").unwrap();
+    a.call("parental.lockNow", Value::Null).await;
+    assert_eq!(
+        recording_lists(&a).await[2],
+        BTreeSet::from(["n2.ts".to_string()]),
+        "the new n2.ts is no longer the removed recording of n2"
+    );
+}

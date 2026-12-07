@@ -299,11 +299,16 @@ pub fn hidden_ids(c: &Connection, hide: Option<Hide>) -> CoreResult<HashSet<Stri
 /// Keeps the channel of each file of `row`, which is about to be removed
 /// from the schedule while its files stay. My Videos then lists them as
 /// loose files, which no row owns, so [`hidden_removed_parts`] needs this to
-/// keep them out of hide mode.
+/// keep them out of hide mode. A row lasts until its file goes (deleted in My
+/// Videos, or found gone by the listing, [`forget_removed_parts`]) or its
+/// source is removed ([`delete_removed_parts_for_source`]). Nothing is kept
+/// for a recording whose source is already gone: that source's locks and
+/// catalog went with it, so the row would hide nothing and outlive the
+/// source's removal.
 pub fn keep_removed_parts(c: &Connection, row: &RecordingRow) -> CoreResult<()> {
     let mut s = c.prepare_cached(
         "INSERT OR REPLACE INTO removed_recording_parts (path, source_id, content_type, item_id)
-         VALUES (?1, ?2, ?3, ?4)",
+         SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM sources WHERE id = ?2)",
     )?;
     for part in &row.parts {
         s.execute(params![
@@ -332,6 +337,35 @@ pub fn hidden_removed_parts(c: &Connection, hide: Option<Hide>) -> CoreResult<Ha
     ))?;
     let rows = s.query_map([], |r| r.get(0))?;
     Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Paths of every file kept by [`keep_removed_parts`].
+pub fn removed_parts(c: &Connection) -> CoreResult<Vec<String>> {
+    let mut s = c.prepare("SELECT path FROM removed_recording_parts")?;
+    let rows = s.query_map([], |r| r.get(0))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Forgets the channels kept for `paths`, whose files are gone. Writes
+/// nothing when `paths` is empty.
+pub fn forget_removed_parts(c: &Connection, paths: &[String]) -> CoreResult<()> {
+    if paths.is_empty() {
+        return Ok(());
+    }
+    c.execute(
+        "DELETE FROM removed_recording_parts WHERE path IN (SELECT value FROM json_each(?1))",
+        [serde_json::to_string(paths)?],
+    )?;
+    Ok(())
+}
+
+/// Forgets the channels kept for the files of a removed source's recordings.
+pub fn delete_removed_parts_for_source(c: &Connection, source_id: &str) -> CoreResult<()> {
+    c.execute(
+        "DELETE FROM removed_recording_parts WHERE source_id = ?1",
+        [source_id],
+    )?;
+    Ok(())
 }
 
 pub fn recording_by_id(c: &Connection, id: &str) -> CoreResult<Option<RecordingRow>> {

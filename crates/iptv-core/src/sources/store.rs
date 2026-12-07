@@ -390,6 +390,9 @@ pub fn delete(conn: &mut Connection, id: &str) -> CoreResult<()> {
     // VOD pins have no foreign key: a pin on one of the source's copies
     // would keep pointing at a copy that is gone.
     tx.execute("DELETE FROM vod_source_pins WHERE source_id = ?1", [id])?;
+    // Nor do the channels kept for removed recordings' files (migration
+    // 0031). The source's locks and catalog went, so they hide nothing now.
+    crate::recording::store::delete_removed_parts_for_source(&tx, id)?;
     forget_session(&tx, id)?;
     tx.execute(
         "DELETE FROM app_state WHERE key = 'backup_pending:' || ?1",

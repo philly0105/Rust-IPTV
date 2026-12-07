@@ -327,6 +327,13 @@ describe('cell text of a clipped cell (L2-guide-library-2, L3-perf-ui-4)', () =>
 });
 
 describe('memoised rows (L2-perf-ui-1)', () => {
+  // These tests count row renders. The page's real clock ticks on every 30 s boundary, and a tick that
+  // lands mid-test re-renders rows for its own reasons (covered by LV-8 below), so the clock holds still.
+  beforeEach(() => {
+    const now = Date.now();
+    vi.spyOn(guideClock, 'useNow').mockReturnValue(now);
+  });
+
   it('reads each native horizontal offset once before writes and reuses the latest delivered position in the frame', async () => {
     const at = Date.UTC(2026, 9, 23, 12, 30);
     rpc.handlers['epg.grid'] = hourly(at);
@@ -406,8 +413,6 @@ describe('memoised rows (L2-perf-ui-1)', () => {
     rpc.handlers['epg.grid'] = answer;
     const { client } = renderGuide({ path: `/epg?source=src1&at=${at}`, routes: GRID });
     const cell = await screen.findByRole('button', { name: /^c1 P0,/ });
-    // Let every first answer land before counting layouts: on a slow runner one can still be in flight here.
-    await waitFor(() => expect(client.isFetching()).toBe(0));
     const originalArgs = rpc.of('epg.grid')[0] as { refs: Channel['ref'][]; from: string; to: string; withDescription: false };
     const args = {
       ...originalArgs,

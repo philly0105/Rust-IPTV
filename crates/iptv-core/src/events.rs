@@ -52,11 +52,6 @@ impl BroadcastSink {
         let (tx, rx) = tokio::sync::broadcast::channel(capacity);
         (Self(tx), rx)
     }
-
-    /// New receiver for a WebSocket client or test.
-    pub fn subscribe(&self) -> tokio::sync::broadcast::Receiver<AppEvent> {
-        self.0.subscribe()
-    }
 }
 
 impl EventSink for BroadcastSink {

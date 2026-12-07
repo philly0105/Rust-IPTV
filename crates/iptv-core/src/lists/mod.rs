@@ -41,11 +41,10 @@ use crate::error::{CoreError, CoreResult};
 use crate::model::{Channel, ContentType, ItemRef, ItemSnapshot};
 use crate::parental::Hide;
 use crate::state::AppState;
-use crate::userstate::{normalize_ts_str, now_ts};
+use crate::userstate::{cut, map_fk, normalize_ts_str, now_ts, parse_ref};
 use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::str::FromStr;
 use std::sync::Arc;
 
 /// Event emitted after every write and when a source removal cascades items
@@ -238,13 +237,6 @@ fn name_key(name: &str) -> String {
     name.to_uppercase().to_lowercase()
 }
 
-fn cut(s: &str, max: usize) -> String {
-    match s.char_indices().nth(max) {
-        Some((end, _)) => s[..end].trim_end().to_string(),
-        None => s.to_string(),
-    }
-}
-
 fn clean_title(title: &str) -> Option<String> {
     let t = title.trim();
     (!t.is_empty()).then(|| cut(t, MAX_TEXT_CHARS))
@@ -285,37 +277,6 @@ fn clean_items(items: &[NewItem]) -> CoreResult<Vec<Clean>> {
         });
     }
     Ok(out)
-}
-
-/// Maps a foreign-key failure (unknown source) to `NotFound`.
-fn map_fk(err: rusqlite::Error, source_id: &str) -> CoreError {
-    if let rusqlite::Error::SqliteFailure(e, _) = &err {
-        if e.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY {
-            return CoreError::not_found(format!("source {source_id} does not exist"));
-        }
-    }
-    CoreError::Db(err)
-}
-
-fn parse_ref(row: &Row<'_>, base: usize) -> rusqlite::Result<ItemRef> {
-    let source_id: String = row.get(base)?;
-    let ct: String = row.get(base + 1)?;
-    let item_id: String = row.get(base + 2)?;
-    let content_type = ContentType::from_str(&ct).map_err(|e| {
-        rusqlite::Error::FromSqlConversionFailure(
-            base + 1,
-            rusqlite::types::Type::Text,
-            Box::new(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                e.to_string(),
-            )),
-        )
-    })?;
-    Ok(ItemRef {
-        source_id,
-        content_type,
-        item_id,
-    })
 }
 
 fn no_list(id: &str) -> CoreError {

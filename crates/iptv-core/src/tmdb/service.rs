@@ -137,11 +137,6 @@ impl Tmdb {
         })
     }
 
-    /// True when TMDB calls would hit the network (enabled + key present).
-    pub fn is_active(&self, state: &AppState) -> bool {
-        self.ctx(state).is_some()
-    }
-
     // ---- public operations ------------------------------------------------
 
     pub async fn movie(

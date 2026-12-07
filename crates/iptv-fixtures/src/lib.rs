@@ -1,8 +1,8 @@
 //! Fixture generators and the in-process mock spawner.
 //!
 //! - [`spawn_mock`] starts the `iptv-mock` router on a free loopback port.
-//! - [`m3u_text`] / [`write_m3u`] and [`write_xmltv`] produce large inputs for
-//!   parser and performance tests; the writers stream, so memory stays flat.
+//! - [`m3u_text`] and [`write_xmltv`] produce large inputs for parser and
+//!   performance tests; the writer streams, so memory stays flat.
 //! - [`sample_m3u`] / [`sample_xmltv`] are `fixtures/sample.m3u` and
 //!   `fixtures/sample.xml` (URLs rooted at `http://127.0.0.1:7290`).
 //! - [`backup_manifest_v1`] is a C15 manifest with `{mock}` placeholders;
@@ -19,11 +19,9 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
-pub use iptv_mock::files::{video_byte, video_bytes, FLAKY_DROP_AFTER, NOLEN_LEN, VIDEO_BIN_LEN};
+pub use iptv_mock::files::{video_bytes, FLAKY_DROP_AFTER, NOLEN_LEN, VIDEO_BIN_LEN};
 pub use iptv_mock::gen::DEFAULT_BASE;
-pub use iptv_mock::stalker::{
-    MAC as STALKER_MAC, TOKEN as STALKER_TOKEN, VOD_SERIES_ID as STALKER_VOD_SERIES_ID,
-};
+pub use iptv_mock::stalker::MAC as STALKER_MAC;
 pub use iptv_mock::xtream::{PASSWORD as XTREAM_PASSWORD, USERNAME as XTREAM_USERNAME};
 
 /// Placeholder for the mock base URL inside [`backup_manifest_v1`].
@@ -90,15 +88,6 @@ pub async fn spawn_mock() -> MockHandle {
 /// URLs are rooted at [`DEFAULT_BASE`].
 pub fn m3u_text(channels: usize, groups: usize) -> String {
     iptv_mock::gen::M3uGen::new(DEFAULT_BASE, channels, groups).collect()
-}
-
-/// Streams the [`m3u_text`] playlist to `path`.
-pub fn write_m3u(path: &Path, channels: usize, groups: usize) -> io::Result<()> {
-    let mut w = BufWriter::new(File::create(path)?);
-    for chunk in iptv_mock::gen::M3uGen::new(DEFAULT_BASE, channels, groups) {
-        w.write_all(chunk.as_bytes())?;
-    }
-    w.flush()
 }
 
 /// Streams an XMLTV file of at least `megabytes` MiB to `path`: 400 channels
@@ -334,17 +323,6 @@ mod tests {
         assert!(t.contains("radio=\"true\""));
         assert!(t.contains(".mp4"));
         assert!(t.contains("catchup="));
-    }
-
-    #[test]
-    fn write_m3u_streams_50k() {
-        let dir = std::env::temp_dir().join(format!("iptv-fixtures-m3u-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("large.m3u");
-        write_m3u(&path, 50_000, 20).unwrap();
-        let text = std::fs::read_to_string(&path).unwrap();
-        assert_eq!(text.matches("#EXTINF").count(), 50_000);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -47,11 +47,6 @@ pub fn current_log_file(logs_dir: &Path) -> PathBuf {
     logs_dir.join(format!("{LOG_PREFIX}.{date}.{LOG_SUFFIX}"))
 }
 
-/// The logs dir passed to the first successful [`init`], if any.
-pub fn active_logs_dir() -> Option<&'static Path> {
-    LOGS_DIR.get().map(PathBuf::as_path)
-}
-
 /// Installs the global subscriber. Safe to call more than once: later calls
 /// (and calls after another subscriber was installed, e.g. in tests) return a
 /// no-op guard.

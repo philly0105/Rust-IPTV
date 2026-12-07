@@ -76,14 +76,6 @@ pub struct AccountStatus {
     pub error: Option<String>,
 }
 
-impl AccountStatus {
-    /// True when the last check succeeded and every connection is in use.
-    pub fn connections_full(&self) -> bool {
-        self.error.is_none()
-            && matches!((self.active_cons, self.max_connections), (Some(a), Some(m)) if m > 0 && a >= m)
-    }
-}
-
 fn now_rfc3339(now: DateTime<Utc>) -> String {
     now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
@@ -404,28 +396,6 @@ mod tests {
     }
 
     #[test]
-    fn connections_full_needs_a_limit() {
-        let mut s = status("2026-10-12T00:00:00Z", None);
-        assert!(!s.connections_full());
-        s.active_cons = Some(2);
-        assert!(s.connections_full());
-        s.max_connections = Some(0);
-        assert!(!s.connections_full(), "0 = unlimited");
-        s.max_connections = None;
-        assert!(!s.connections_full());
-    }
-
-    #[test]
-    fn a_failed_check_is_never_full() {
-        let mut s = status("2026-10-12T00:00:00Z", Some("panel down"));
-        s.active_cons = Some(2);
-        assert!(
-            !s.connections_full(),
-            "counts kept from the last good check are not evidence"
-        );
-    }
-
-    #[test]
     fn maps_provider_replies() {
         let now = at("2026-10-12T10:00:00Z");
         let x = XtreamAccountInfo {
@@ -442,7 +412,8 @@ mod tests {
         let s = from_xtream("x1", &x, now);
         assert_eq!(s.kind, SourceKind::Xtream);
         assert_eq!(s.checked_at, "2026-10-12T10:00:00Z");
-        assert!(s.is_trial && s.connections_full());
+        assert!(s.is_trial);
+        assert_eq!((s.active_cons, s.max_connections), (Some(2), Some(2)));
         let st = StalkerAccountInfo {
             mac: "00:1A:79:00:00:01".into(),
             status: Some("active".into()),

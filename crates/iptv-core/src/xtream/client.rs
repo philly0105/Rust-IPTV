@@ -224,9 +224,9 @@ impl XtreamClient {
         let tried = Instant::now();
         match kind {
             BodyKind::Metadata | BodyKind::Account => {
-                // `http::send_metadata`, with the deadline shortened in unit
-                // tests. The account check also gets a short head deadline,
-                // and a timeout that used it up is final.
+                // A whole-request deadline, shortened in unit tests. The
+                // account check also gets a short head deadline, and a
+                // timeout that used it up is final.
                 let (head, budget) = match kind {
                     BodyKind::Account => {
                         let head = account_header_timeout();

@@ -36,9 +36,9 @@ const resolved = new Map<string, string>();
 // Every screen formats a number, so skipping the check for the LANGUAGES tags would move the cost,
 // not save it (P2-BOOT-5).
 function resolve(lang: string): string {
-  const tag = INTL_TAGS[lang] ?? LANGUAGES.find((l) => l.code === lang)?.bcp47 ?? lang;
+  const tag = (Object.hasOwn(INTL_TAGS, lang) ? INTL_TAGS[lang] : undefined) ?? LANGUAGES.find((l) => l.code === lang)?.bcp47 ?? lang;
   const base = tag.split('-')[0] ?? '';
-  for (const c of [tag, base, FALLBACK_TAGS[base]]) {
+  for (const c of [tag, base, Object.hasOwn(FALLBACK_TAGS, base) ? FALLBACK_TAGS[base] : undefined]) {
     if (!c) continue;
     try {
       if (Intl.NumberFormat.supportedLocalesOf(c).length > 0) return c;

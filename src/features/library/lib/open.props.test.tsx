@@ -72,9 +72,13 @@ async function checkRow(title: string, tag: string, removeName: (s: string) => s
   const remove = await screen.findByRole('button', { name: removeName(spoken) });
   const row = remove.closest<HTMLElement>('[role="listitem"]')!;
   expect(within(row).getByRole('button', { name: `Play ${spoken}` })).toBeTruthy();
-  for (const b of within(row).getAllByRole('button')) {
-    const label = b.getAttribute('aria-label');
-    if (label) expect(label.startsWith(tag) || label.includes(`${tag}|`) || label.includes(`${tag}:`)).toBe(false);
+  // A prefix the name rules take for a place moves behind the name; one they keep ("EX-YU: …" is
+  // not read as a place) is part of the name, in the labels as on screen.
+  if (spoken !== title) {
+    for (const b of within(row).getAllByRole('button')) {
+      const label = b.getAttribute('aria-label');
+      if (label) expect(label.startsWith(tag) || label.includes(`${tag}|`) || label.includes(`${tag}:`)).toBe(false);
+    }
   }
   fireEvent.click(remove);
   await waitFor(() => expect(lastToast()).toBe(toast(spoken)));

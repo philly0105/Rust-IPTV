@@ -21,6 +21,8 @@
 //! source is full may start on another source with an identical copy
 //! (queue spreading, `spread.rs`).
 
+#[cfg(test)]
+mod proptests;
 mod spread;
 
 use super::segments::MAX_CONNECTIONS;

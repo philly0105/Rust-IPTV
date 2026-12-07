@@ -15,13 +15,13 @@ describe('focusSearchWhenReady props (d07ef712: the poll threw once the document
     const run = (pollsBefore: number, after: number, deadline: number | undefined) => {
       document.body.innerHTML = '';
       // No search field yet: it polls every 50 ms.
-      focusSearchWhenReady(deadline === undefined ? {} : { deadline: Date.now() + deadline });
+      focusSearchWhenReady(deadline === undefined ? undefined : Date.now() + deadline);
       vi.advanceTimersByTime(pollsBefore * 50);
       // A test file's jsdom is torn down under the timer.
       vi.stubGlobal('document', undefined);
       try {
         expect(() => vi.advanceTimersByTime(after)).not.toThrow();
-        expect(() => focusSearchWhenReady({ deadline })).not.toThrow();
+        expect(() => focusSearchWhenReady(deadline)).not.toThrow();
       } finally {
         vi.unstubAllGlobals();
         vi.clearAllTimers();

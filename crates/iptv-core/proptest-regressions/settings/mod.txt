@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc dde4ad244e727171f8327f91948a1a3c8ff268fb2c8dbfc4d9aaa8cb67fad804 # shrinks to x = Some(-2147483648), y = None, width = 1, height = 1
+cc eb0c3c4ebfbb02d9f7c08a9c436520d80db793b335b7c2264a582b7a11ae62fc # shrinks to v = 318027481756.42737

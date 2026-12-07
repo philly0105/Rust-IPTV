@@ -14,7 +14,7 @@ import { isValidProgram as valid, ms } from './epgTime';
  */
 export function mergePrograms(primary: readonly EpgProgram[], secondary: readonly EpgProgram[]): EpgProgram[] {
   const main = primary.filter(valid);
-  if (main.length === 0) return [...secondary].filter(valid).sort((a, b) => ms(a.start) - ms(b.start));
+  if (main.length === 0) return startOrdered(secondary.filter(valid));
   const spans = main.map((p) => [ms(p.start), ms(p.end)] as const);
   const extra: EpgProgram[] = [];
   for (const p of secondary) {
@@ -35,8 +35,13 @@ export function mergePrograms(primary: readonly EpgProgram[], secondary: readonl
     if (e - s < (e0 - s0) / 2) continue;
     extra.push(s === s0 && e === e0 ? p : { ...p, start: new Date(s).toISOString(), end: new Date(e).toISOString() });
   }
-  const out = [...main, ...extra].sort((a, b) => ms(a.start) - ms(b.start));
-  return out.filter((p, i) => i === 0 || p.start !== out[i - 1]!.start);
+  return startOrdered([...main, ...extra]);
+}
+
+/** Sorted by start, the first of any programmes starting at the same instant kept (a guide row keys its cells by start). */
+function startOrdered(list: EpgProgram[]): EpgProgram[] {
+  const out = list.sort((a, b) => ms(a.start) - ms(b.start));
+  return out.filter((p, i) => i === 0 || ms(p.start) !== ms(out[i - 1]!.start));
 }
 
 /** The last answer of {@link nowNextFrom} per programme list, for the `now` it was asked at. */

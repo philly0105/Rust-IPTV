@@ -73,7 +73,9 @@ function cleanMarkup(text: string): string {
       .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, name: string) => {
         if (name[0] === '#') {
           const code = name[1] === 'x' || name[1] === 'X' ? parseInt(name.slice(2), 16) : Number(name.slice(1));
-          return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+          // A surrogate code alone is half a character: left as written, like any other unusable code.
+          const usable = Number.isFinite(code) && code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff);
+          return usable ? String.fromCodePoint(code) : whole;
         }
         return ENTITIES[name.toLowerCase()] ?? whole;
       }),

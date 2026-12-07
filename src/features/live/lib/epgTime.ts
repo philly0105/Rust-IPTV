@@ -57,12 +57,19 @@ export function isValidProgram(p: Pick<EpgProgram, 'start' | 'end'>): boolean {
 
 /** Latest local `step`-minute boundary at or before `t` (10:52 -> 10:30 for 30; Nepal stays on its own :00/:30). */
 export function floorLocal(t: number, stepMinutes: number): number {
-  const d = new Date(t);
-  const minutes = d.getHours() * 60 + d.getMinutes();
   // Step back by the wall-clock distance, not by rebuilding the wall time: in the repeated hour
-  // of a DST fall-back, "01:30" names two instants and setHours may pick the wrong one.
-  const into = (minutes % stepMinutes) * MINUTE + d.getSeconds() * 1000 + d.getMilliseconds();
-  return t - into;
+  // of a DST fall-back, "01:30" names two instants and setHours may pick the wrong one. A change
+  // smaller than the step (Lord Howe's half hour against a whole hour) can land that step on
+  // 01:30, off the grid: step again from there.
+  let out = t;
+  for (let guard = 0; guard < 4; guard++) {
+    const d = new Date(out);
+    const minutes = d.getHours() * 60 + d.getMinutes();
+    const into = (minutes % stepMinutes) * MINUTE + d.getSeconds() * 1000 + d.getMilliseconds();
+    if (into === 0) break;
+    out -= into;
+  }
+  return out;
 }
 
 /** Same local wall time `days` calendar days later (a DST day is 23 or 25 h long). */
@@ -155,7 +162,11 @@ export function localHourTicks(from: number, to: number): number[] {
   let t = floorLocal(from + HOUR, 60);
   for (let guard = 0; t < to && guard < 24 * 32; guard++) {
     if (t > from) out.push(t);
-    t = floorLocal(t + HOUR + MINUTE, 60);
+    // Where a half-hour change moves the clock, the next whole hour can be 90 real minutes away.
+    let ahead = HOUR + MINUTE;
+    let next = floorLocal(t + ahead, 60);
+    while (next <= t && ahead < 3 * HOUR) next = floorLocal(t + (ahead += 30 * MINUTE), 60);
+    t = next;
   }
   return out;
 }

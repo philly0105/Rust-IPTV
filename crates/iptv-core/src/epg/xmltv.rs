@@ -1972,3 +1972,93 @@ mod tests {
         assert!(err.to_string().contains("no channels"));
     }
 }
+
+/// Property test for a fixed bug (31eadcad): the guide filter ended a
+/// DOCTYPE by nesting `<` and `>`, while quick-xml 0.41 follows the DTD
+/// grammar, so a `>` in the internal subset or in a literal let the rest of
+/// the guide past the node cap as one buffered DocType event.
+#[cfg(test)]
+mod regression_props {
+    use super::*;
+    use proptest::prelude::*;
+
+    /// Where the filter ends the DOCTYPE that opens `xml`, and where quick-xml
+    /// ends its DocType event reading through a buffer of `cap` bytes.
+    fn ends(xml: &[u8], cap: usize) -> (Option<u64>, Option<u64>) {
+        let mut f = Filter::new(u64::MAX, usize::MAX);
+        let mut out = [0u8; 8];
+        let filter = (0..xml.len()).find(|&i| {
+            let inside = matches!(f.mode, Mode::DocType { .. });
+            f.step(&xml[i..=i], &mut out).unwrap();
+            inside && matches!(f.mode, Mode::Text)
+        });
+        let mut r = Reader::from_reader(BufReader::with_capacity(cap, xml));
+        let mut buf = Vec::new();
+        let quick_xml = loop {
+            match r.read_event_into(&mut buf) {
+                Ok(Event::DocType(_)) => break Some(r.buffer_position()),
+                Ok(Event::Eof) | Err(_) => break None,
+                Ok(_) => buf.clear(),
+            }
+        };
+        (filter.map(|i| i as u64 + 1), quick_xml)
+    }
+
+    const TOKENS: &[&str] = &[
+        " ",
+        "tv",
+        "SYSTEM",
+        "[",
+        "]",
+        ">",
+        "<",
+        "\"",
+        "'",
+        "<!--",
+        "-->",
+        "--",
+        "<?",
+        "?>",
+        "<!ENTITY",
+        "<!ELEMENT",
+        "<!ATTLIST",
+        "<!NOTATION",
+        "<!FOO",
+        "<!",
+        "-",
+    ];
+
+    fn check(body: &str) -> Result<(), TestCaseError> {
+        let xml = format!("<!DOCTYPE{body}><tv/>");
+        for cap in [1, 3, 8, 8192] {
+            let (filter, quick_xml) = ends(xml.as_bytes(), cap);
+            prop_assert_eq!(filter, quick_xml, "{} read {} bytes at a time", xml, cap);
+        }
+        Ok(())
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig {
+            cases: 512,
+            failure_persistence: None,
+            ..ProptestConfig::default()
+        })]
+
+        /// For any DOCTYPE built from DTD markup, literals and stray angle
+        /// brackets, the filter ends the node where quick-xml ends its event.
+        #[test]
+        fn doctype_node_ends_where_quick_xml_ends_it_for_any_dtd(
+            parts in proptest::collection::vec(proptest::sample::select(TOKENS), 0..16),
+        ) {
+            check(&format!(" tv {}", parts.concat()))?;
+        }
+    }
+
+    /// The concrete cases from the fix: a `>` inside the internal subset and
+    /// a `>` inside a literal before it.
+    #[test]
+    fn doctype_with_a_subset_or_quoted_angle_ends_where_quick_xml_ends_it() {
+        check(" tv [>]").unwrap();
+        check(" tv \"x>\"").unwrap();
+    }
+}

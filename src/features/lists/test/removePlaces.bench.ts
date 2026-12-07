@@ -7,6 +7,8 @@ import { bench, describe } from 'vitest';
 
 import { sameRef, type CustomListEntry } from '@/api/types';
 
+import { placesIn } from '../lib/cache';
+
 function entry(i: number): CustomListEntry {
   return {
     ref: { sourceId: `src${i % 3}`, contentType: 'live', itemId: `c${i}` },
@@ -25,8 +27,11 @@ for (const [size, removed] of [
   // Every other row, from the end: the rows a filtered select-all picks.
   const entries = all.filter((_, i) => i % Math.max(1, Math.floor(size / removed)) === 0).reverse();
   describe(`places of ${removed.toLocaleString('en')} entries in a ${size.toLocaleString('en')}-entry list`, () => {
-    bench('removeEntries places', () => {
+    bench('removeEntries places, findIndex per entry (before)', () => {
       entries.map((e) => ({ entry: e, index: all.findIndex((x) => sameRef(x.ref, e.ref)) }));
+    });
+    bench('removeEntries places, placesIn', () => {
+      placesIn(all, entries);
     });
   });
 }

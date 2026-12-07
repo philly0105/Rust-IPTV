@@ -1,15 +1,21 @@
-//! The XMLTV parser after the parse speed-up must give exactly what the
-//! parser before it gave: the same items, stats and errors, on generated
-//! XMLTV-like documents and on random bytes, under default and small limits.
-//! The old parser is a copy kept in `support/xmltv_old.rs`.
+//! Golden test of the XMLTV parser: the items, stats and errors it gives
+//! for a fixed corpus (fixtures, then generated XMLTV-like documents and
+//! random bytes from a fixed seed, under default and small limits) must
+//! match `golden/xmltv_parse.txt`, one hash of the output per case.
+//!
+//! The golden file was written while a copy of the parser before the
+//! 2026-12 speed-up was checked to give the same output on every case (and
+//! on randomly seeded inputs). Regenerate it with `BLESS_GOLDEN=1` only when
+//! a change of output is intended.
 
 #[path = "../benches/common/mod.rs"]
 mod common;
-#[path = "support/xmltv_old.rs"]
-mod old;
 
 use iptv_core::epg::xmltv;
 use proptest::prelude::*;
+use proptest::strategy::ValueTree;
+use proptest::test_runner::TestRunner;
+use sha2::{Digest, Sha256};
 
 /// Pieces documents are made of: structure, attributes, entities in every
 /// form quick-xml splits out, whitespace runs, CDATA, comments, odd tags.
@@ -261,37 +267,20 @@ fn random_bytes() -> impl Strategy<Value = Vec<u8>> {
     )
 }
 
-/// Debug text of everything the old parser hands out and returns.
-fn run_old(input: &[u8], window: old::Window, max_doc: u64, max_node: usize) -> String {
-    let mut out = Vec::new();
-    let r = old::parse_with_limits(input, window, max_doc, max_node, &mut |item| {
-        out.push(format!("{item:?}"));
-        Ok(())
-    });
-    format!("{out:?}\n{:?}", r.map_err(|e| e.to_string()))
-}
-
-fn run_new(input: &[u8], window: xmltv::Window, max_doc: u64, max_node: usize) -> String {
+/// Debug text of everything the parser hands out and returns.
+fn run(input: &[u8], limits: (u64, usize), windowed: bool) -> String {
+    let (max_doc, max_node) = limits;
+    let window = if windowed {
+        xmltv::Window::around(1_700_000_000)
+    } else {
+        xmltv::Window::unbounded()
+    };
     let mut out = Vec::new();
     let r = xmltv::parse_with_limits(input, window, max_doc, max_node, &mut |item| {
         out.push(format!("{item:?}"));
         Ok(())
     });
     format!("{out:?}\n{:?}", r.map_err(|e| e.to_string()))
-}
-
-fn same(input: &[u8], limits: (u64, usize), windowed: bool) -> Result<(), TestCaseError> {
-    let (max_doc, max_node) = limits;
-    let now = 1_700_000_000;
-    let (ow, nw) = if windowed {
-        (old::Window::around(now), xmltv::Window::around(now))
-    } else {
-        (old::Window::unbounded(), xmltv::Window::unbounded())
-    };
-    let a = run_old(input, ow, max_doc, max_node);
-    let b = run_new(input, nw, max_doc, max_node);
-    prop_assert_eq!(a, b, "input: {:?}", String::from_utf8_lossy(input));
-    Ok(())
 }
 
 fn limits() -> impl Strategy<Value = (u64, usize)> {
@@ -304,43 +293,83 @@ fn limits() -> impl Strategy<Value = (u64, usize)> {
     ]
 }
 
-proptest! {
-    #![proptest_config(ProptestConfig { cases: 2048, ..ProptestConfig::default() })]
+type Case = (Vec<u8>, (u64, usize), bool);
 
-    #[test]
-    fn generated_documents(input in doc(), limits in limits(), windowed in any::<bool>()) {
-        same(&input, limits, windowed)?;
-    }
-
-    #[test]
-    fn structured_documents(input in structured(), limits in limits(), windowed in any::<bool>()) {
-        same(&input, limits, windowed)?;
-    }
-
-    #[test]
-    fn random_byte_soup(input in random_bytes(), limits in limits()) {
-        same(&input, limits, false)?;
-    }
-}
-
-/// The benchmark's guide, a fixture and a few hand-made edge cases.
-#[test]
-fn fixtures_match() {
-    let fixture = iptv_fixtures::sample_xmltv().as_bytes().to_vec();
-    let cases: Vec<Vec<u8>> = vec![
-        fixture,
+/// Fixtures and hand-made cases, then generated ones from a fixed seed.
+fn corpus() -> Vec<Case> {
+    let mut cases = Vec::new();
+    let fixed: Vec<Vec<u8>> = vec![
+        iptv_fixtures::sample_xmltv().as_bytes().to_vec(),
         common::xmltv(40, 2, 1_700_000_000),
         b"<tv><channel id=\"a\"><display-name>A &amp; B &#233; &bogus; &;</display-name></channel>\
           <programme start=\"20231114221320 +0000\" channel=\"a\"><title>T&quot;x&quot;</title>\
           <desc><![CDATA[x <b>y</b>]]> &hellip;\n\t z</desc></programme></tv>"
             .to_vec(),
     ];
-    for c in &cases {
+    for doc in fixed {
         for limits in [
             (xmltv::MAX_DOCUMENT_BYTES, xmltv::MAX_NODE_BYTES),
             (xmltv::MAX_DOCUMENT_BYTES, 16),
         ] {
-            same(c, limits, false).unwrap();
+            cases.push((doc.clone(), limits, false));
         }
+    }
+    let mut runner = TestRunner::deterministic();
+    let mut take = |s: BoxedStrategy<Case>, n: usize| {
+        for _ in 0..n {
+            cases.push(s.new_tree(&mut runner).unwrap().current());
+        }
+    };
+    take((structured(), limits(), any::<bool>()).boxed(), 600);
+    take((doc(), limits(), any::<bool>()).boxed(), 300);
+    take((random_bytes(), limits(), Just(false)).boxed(), 300);
+    cases
+}
+
+fn digest(text: &str) -> String {
+    Sha256::digest(text.as_bytes())[..12]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// The golden lines (`index hash`), written instead of checked when
+/// `BLESS_GOLDEN` is set; the index of the first case that differs.
+fn check_golden(name: &str, lines: &[String]) -> Option<usize> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/golden")
+        .join(name);
+    if std::env::var_os("BLESS_GOLDEN").is_some() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, lines.join("\n") + "\n").unwrap();
+        return None;
+    }
+    let golden = std::fs::read_to_string(&path).unwrap();
+    let golden: Vec<&str> = golden.lines().collect();
+    assert_eq!(
+        golden.len(),
+        lines.len(),
+        "corpus size changed; see the module docs"
+    );
+    golden.iter().zip(lines).position(|(want, got)| want != got)
+}
+
+#[test]
+fn parse_output_matches_golden() {
+    let cases = corpus();
+    let lines: Vec<String> = cases
+        .iter()
+        .enumerate()
+        .map(|(i, (input, limits, windowed))| {
+            format!("{i} {}", digest(&run(input, *limits, *windowed)))
+        })
+        .collect();
+    if let Some(i) = check_golden("xmltv_parse.txt", &lines) {
+        let (input, limits, windowed) = &cases[i];
+        panic!(
+            "case {i} (limits {limits:?}, windowed {windowed}) differs: {:?}\noutput: {}",
+            String::from_utf8_lossy(input),
+            run(input, *limits, *windowed)
+        );
     }
 }

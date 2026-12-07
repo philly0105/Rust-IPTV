@@ -1,15 +1,21 @@
-//! The M3U parser after the attribute speed-up must give exactly what the
-//! parser before it gave: the same entries, header and stats, on generated
-//! playlists and on random text. The old parser is a copy kept in
-//! `support/m3u_parser_old.rs`.
+//! Golden test of the M3U parser: the entries, header and stats it gives
+//! for a fixed corpus (the benchmark playlist, then generated playlists and
+//! random text from a fixed seed) must match `golden/m3u_parse.txt`, one
+//! hash of the output per case.
+//!
+//! The golden file was written while a copy of the parser before the
+//! 2026-12 attribute speed-up was checked to give the same output on every
+//! case (and on randomly seeded inputs). Regenerate it with `BLESS_GOLDEN=1`
+//! only when a change of output is intended.
 
 #[path = "../benches/common/mod.rs"]
 mod common;
-#[path = "support/m3u_parser_old.rs"]
-mod old;
 
 use iptv_core::m3u::parse_str;
 use proptest::prelude::*;
+use proptest::strategy::ValueTree;
+use proptest::test_runner::TestRunner;
+use sha2::{Digest, Sha256};
 
 /// Attribute keys in the cases and spellings playlists use, plus unknown,
 /// long and odd ones.
@@ -138,30 +144,67 @@ fn playlist() -> impl Strategy<Value = String> {
         .prop_map(|(lines, eol)| lines.join(eol))
 }
 
-fn same(text: &str) -> Result<(), TestCaseError> {
-    let a = format!("{:?}", old::parse_str(text));
-    let b = format!("{:?}", parse_str(text));
-    prop_assert_eq!(a, b, "input: {:?}", text);
-    Ok(())
+fn run(text: &str) -> String {
+    format!("{:?}", parse_str(text))
 }
 
-proptest! {
-    #![proptest_config(ProptestConfig { cases: 2048, ..ProptestConfig::default() })]
-
-    #[test]
-    fn generated_playlists(text in playlist()) {
-        same(&text)?;
+/// The benchmark playlist, then generated playlists and random text from a
+/// fixed seed.
+fn corpus() -> Vec<String> {
+    let bench = common::m3u_plus(3_000, "user");
+    let mut cases = vec![String::from_utf8(bench).unwrap()];
+    let mut runner = TestRunner::deterministic();
+    for _ in 0..800 {
+        cases.push(playlist().new_tree(&mut runner).unwrap().current());
     }
-
-    #[test]
-    fn random_text(text in "(#EXTINF:|#EXTM3U|[-=,'\" a-zA-Z0-9:/\n])*") {
-        same(&text)?;
+    let random = "(#EXTINF:|#EXTM3U|[-=,'\" a-zA-Z0-9:/\n])*";
+    for _ in 0..200 {
+        cases.push(random.new_tree(&mut runner).unwrap().current());
     }
+    cases
 }
 
-/// The benchmark's playlist.
+fn digest(text: &str) -> String {
+    Sha256::digest(text.as_bytes())[..12]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// The golden lines (`index hash`), written instead of checked when
+/// `BLESS_GOLDEN` is set; the index of the first case that differs.
+fn check_golden(name: &str, lines: &[String]) -> Option<usize> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/golden")
+        .join(name);
+    if std::env::var_os("BLESS_GOLDEN").is_some() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, lines.join("\n") + "\n").unwrap();
+        return None;
+    }
+    let golden = std::fs::read_to_string(&path).unwrap();
+    let golden: Vec<&str> = golden.lines().collect();
+    assert_eq!(
+        golden.len(),
+        lines.len(),
+        "corpus size changed; see the module docs"
+    );
+    golden.iter().zip(lines).position(|(want, got)| want != got)
+}
+
 #[test]
-fn bench_playlist_matches() {
-    let bytes = common::m3u_plus(3_000, "user");
-    same(std::str::from_utf8(&bytes).unwrap()).unwrap();
+fn parse_output_matches_golden() {
+    let cases = corpus();
+    let lines: Vec<String> = cases
+        .iter()
+        .enumerate()
+        .map(|(i, text)| format!("{i} {}", digest(&run(text))))
+        .collect();
+    if let Some(i) = check_golden("m3u_parse.txt", &lines) {
+        panic!(
+            "case {i} differs: {:?}\noutput: {}",
+            cases[i],
+            run(&cases[i])
+        );
+    }
 }

@@ -2423,3 +2423,89 @@ mod tests {
         assert!(!usable_id("a b"));
     }
 }
+
+/// Property tests for the backup merge bug fixed in b11ae185 (L2-settings-7).
+#[cfg(test)]
+mod regression_props_b2 {
+    use super::*;
+    use proptest::collection::btree_map;
+    use proptest::prelude::*;
+    use serde_json::{json, Map};
+
+    const KEYS: &[&str] = &[
+        "serverUrl",
+        "username",
+        "password",
+        "headers",
+        "catchup",
+        "url",
+        "macAddress",
+    ];
+
+    fn value() -> impl Strategy<Value = Value> {
+        prop_oneof![
+            Just(Value::Null),
+            Just(json!("")),
+            Just(json!({})),
+            "[a-z0-9:/.]{1,12}".prop_map(Value::from),
+            any::<i32>().prop_map(Value::from),
+            "[a-z]{1,6}".prop_map(|v| json!({ "User-Agent": v })),
+        ]
+    }
+
+    fn config() -> impl Strategy<Value = Map<String, Value>> {
+        btree_map(prop::sample::select(KEYS.to_vec()), value(), 0..KEYS.len())
+            .prop_map(|m| m.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
+    }
+
+    fn blank(v: Option<&Value>) -> bool {
+        match v {
+            None | Some(Value::Null) => true,
+            Some(Value::String(s)) => s.is_empty(),
+            Some(Value::Object(o)) => o.is_empty(),
+            Some(_) => false,
+        }
+    }
+
+    proptest! {
+        /// Merging a backup into an existing source replaced the saved config
+        /// with the backup's (only secrets were kept), so an older backup
+        /// undid later edits. Saved non-blank keys must survive; the backup
+        /// only fills blanks, and only the keys it may fill.
+        #[test]
+        fn backup_merge_never_overwrites_saved_config(
+            saved in config(),
+            backup in config(),
+            m3u in any::<bool>(),
+        ) {
+            let keys = m3u.then_some(M3U_FILL_KEYS);
+            let merged = fill_blanks(
+                &Value::Object(saved.clone()).to_string(),
+                &Value::Object(backup.clone()).to_string(),
+                keys,
+            );
+            let Value::Object(merged) = serde_json::from_str::<Value>(&merged).unwrap() else {
+                panic!("not an object: {merged}");
+            };
+            for key in KEYS {
+                let (s, b, m) = (saved.get(*key), backup.get(*key), merged.get(*key));
+                let fillable = keys.is_none_or(|k| k.contains(key));
+                let want = if blank(s) && !blank(b) && fillable { b } else { s };
+                prop_assert_eq!(m, want, "{}", key);
+            }
+        }
+    }
+
+    /// The concrete case: an older backup must not undo a later URL edit.
+    #[test]
+    fn backup_merge_regression_seed() {
+        let merged = fill_blanks(
+            r#"{"serverUrl":"http://new","username":"u","password":"p"}"#,
+            r#"{"serverUrl":"http://old","username":"u","password":""}"#,
+            None,
+        );
+        let merged: Value = serde_json::from_str(&merged).unwrap();
+        assert_eq!(merged["serverUrl"], "http://new");
+        assert_eq!(merged["password"], "p");
+    }
+}

@@ -607,4 +607,108 @@ mod tests {
         c.set(5);
         assert_eq!(c.now(), 5);
     }
+
+    use proptest::prelude::*;
+
+    fn reminder_status() -> impl Strategy<Value = ReminderStatus> {
+        prop_oneof![
+            Just(ReminderStatus::Pending),
+            Just(ReminderStatus::Fired),
+            Just(ReminderStatus::Missed),
+        ]
+    }
+
+    fn recording_status() -> impl Strategy<Value = RecordingStatus> {
+        prop_oneof![
+            3 => Just(RecordingStatus::Scheduled),
+            3 => Just(RecordingStatus::Recording),
+            1 => Just(RecordingStatus::Completed),
+            1 => Just(RecordingStatus::Missed),
+        ]
+    }
+
+    /// Reminders and recordings within a few hours of `T0`; a recording's
+    /// flag says whether its engine runs.
+    #[allow(clippy::type_complexity)]
+    fn rows() -> impl Strategy<Value = (Vec<ReminderRow>, Vec<(RecordingRow, bool)>)> {
+        let hours = -4 * 3600i64..4 * 3600;
+        let reminders =
+            prop::collection::vec((hours.clone(), 1i64..3 * 3600, reminder_status()), 0..5)
+                .prop_map(|v| {
+                    v.into_iter()
+                        .enumerate()
+                        .map(|(i, (at, len, st))| {
+                            reminder(&format!("m{i}"), T0 + at, T0 + at + len, st)
+                        })
+                        .collect()
+                });
+        let recordings = prop::collection::vec(
+            (
+                hours,
+                1i64..3 * 3600,
+                0i64..=60,
+                0i64..=120,
+                recording_status(),
+                any::<bool>(),
+            ),
+            0..5,
+        )
+        .prop_map(|v| {
+            v.into_iter()
+                .enumerate()
+                .map(|(i, (at, len, before, after, st, running))| {
+                    let mut r = recording(&format!("r{i}"), T0 + at, T0 + at + len, st);
+                    r.padding_before = before;
+                    r.padding_after = after;
+                    (r, running)
+                })
+                .collect()
+        });
+        (reminders, recordings)
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(2048))]
+
+        /// The scheduler sleeps until [`next_wake`]: [`plan`] must decide
+        /// nothing new at any moment before it, and the wake is in the
+        /// future.
+        #[test]
+        fn nothing_changes_before_the_next_wake(
+            (reminders, recordings) in rows(),
+            now in -5 * 3600i64..5 * 3600,
+            enabled in any::<bool>(),
+            lead in 0i64..=60,
+            picks in prop::collection::vec(0.0f64..1.0, 3),
+        ) {
+            let now = T0 + now;
+            let active: HashSet<String> = recordings
+                .iter()
+                .filter(|(_, running)| *running)
+                .map(|(r, _)| r.id.clone())
+                .collect();
+            let recordings: Vec<RecordingRow> = recordings.into_iter().map(|(r, _)| r).collect();
+            let at = |now| PlanInput {
+                now,
+                reminders_enabled: enabled,
+                lead_minutes: lead,
+                reminders: &reminders,
+                recordings: &recordings,
+                active: &active,
+            };
+            let first = plan(&at(now));
+            let wake = next_wake(&at(now));
+            if let Some(w) = wake {
+                prop_assert!(w > now);
+            }
+            // Past every row's last threshold when there is no wake.
+            let until = wake.unwrap_or(now + 12 * 3600);
+            let mut times = vec![now, until - 1];
+            #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+            times.extend(picks.iter().map(|f| now + ((until - now) as f64 * f) as i64));
+            for t in times {
+                prop_assert_eq!(&plan(&at(t)), &first, "at now + {}", t - now);
+            }
+        }
+    }
 }

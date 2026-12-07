@@ -6,6 +6,7 @@
 #[path = "m3u_support.rs"]
 mod support;
 
+use iptv_core::error::RpcErrorCode;
 use iptv_core::recording::engine::{force_engine, Engine};
 use iptv_core::recording::scheduler::ManualClock;
 use iptv_core::recording::{
@@ -589,6 +590,58 @@ async fn server_mode_refuses_private_and_non_http_recordings() {
         );
         assert!(row.file_names.is_empty());
     }
+}
+
+/// The server's refusal of a stream it cannot copy keeps the `unsupported`
+/// code for older callers and carries `details.errorCode`, the code a
+/// recording that fails the same way gets, so the UI can say why in its own
+/// language. A refusal the core does not code carries no details.
+#[tokio::test]
+async fn server_mode_refusal_carries_its_error_code() {
+    let env = env().await;
+    let hls = channel(&env, "http://example.com/live/a.m3u8").await;
+    let plain = channel(&env, "http://example.com/live/a.ts").await;
+    iptv_core::http::ServerMode::install(&env.state, false).expect("server mode");
+    // A forced mpv makes the capability check pass, as on a server with mpv.
+    force_engine(
+        &env.state,
+        Some(Engine::Mpv(env.dir.path().join("no-mpv.exe"))),
+    );
+    let mut r = RpcRouter::new();
+    recording::rpc::register(&mut r);
+    for (cmd, args) in [
+        (
+            "recordings.schedule",
+            json!({"ref": hls, "channelName": "Alpha", "durationMinutes": 1}),
+        ),
+        (
+            "recordings.addRule",
+            json!({"ref": hls, "channelName": "Alpha", "title": "News"}),
+        ),
+    ] {
+        let err = r.dispatch(env.state.clone(), cmd, args).await.unwrap_err();
+        assert_eq!(err.code, RpcErrorCode::Unsupported, "{cmd}: {err:?}");
+        assert_eq!(
+            err.details,
+            Some(json!({"errorCode": "serverHttpOnly"})),
+            "{cmd}: {err:?}"
+        );
+    }
+    let err = r
+        .dispatch(
+            env.state.clone(),
+            "recordings.schedule",
+            json!({"ref": plain, "channelName": "Alpha", "durationMinutes": 0}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, RpcErrorCode::Invalid, "{err:?}");
+    assert_eq!(err.details, None, "{err:?}");
+    assert!(recording::list_recordings(&env.state)
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(recording::rules::list(&env.state).await.unwrap().is_empty());
 }
 
 /// In server mode a plain stream is copied over HTTP even when mpv is

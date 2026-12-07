@@ -682,6 +682,11 @@ export interface RpcMap {
   'reminders.ack': Cmd<{ id: string }, void>;
   'recordings.capabilities': Cmd<void, RecordingCapabilities>;
   'recordings.list': Cmd<void, Recording[]>;
+  /**
+   * A refusal the core words itself keeps its code and carries `details.errorCode` (a
+   * `RecordingErrorCode`): `serverHttpOnly` (unsupported) when the server cannot copy the
+   * channel's HLS, DASH or other stream.
+   */
   'recordings.schedule': Cmd<ScheduleRecordingArgs, ScheduleRecordingResult>;
   /** Cancels a scheduled recording, or stops a running one (keeping what was recorded). */
   'recordings.cancel': Cmd<{ id: string }, void>;
@@ -695,7 +700,11 @@ export interface RpcMap {
   'recordings.delete': Cmd<{ id: string }, void>;
   // Run 2 C5: series recording rules. Rule changes emit `recordings.update`.
   'recordings.rules': Cmd<void, RecordingRule[]>;
-  /** Same capability/live-only checks as recordings.schedule (unsupported/invalid). Duplicate -> conflict. title 1..200. Max 100 rules -> invalid. */
+  /**
+   * Same capability/live-only checks as recordings.schedule (unsupported/invalid), with the same
+   * `details.errorCode` on a refusal the core words itself. Duplicate -> conflict. title 1..200.
+   * Max 100 rules -> invalid.
+   */
   'recordings.addRule': Cmd<{ ref: ItemRef; channelName: string; title: string }, RecordingRule>;
   'recordings.setRuleEnabled': Cmd<{ id: string; enabled: boolean }, RecordingRule>;
   /** Cancels the rule's still-scheduled recordings unless keepScheduled; running ones continue. */

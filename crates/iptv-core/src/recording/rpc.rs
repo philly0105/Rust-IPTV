@@ -1,7 +1,7 @@
 //! `reminders.*` and `recordings.*` RPC commands.
 
 use super::{library, rules, ReminderRequest, ScheduleRequest};
-use crate::error::RpcError;
+use crate::error::{CoreError, RpcError};
 use crate::rpc::RpcRouter;
 use crate::state::AppState;
 use serde::Deserialize;
@@ -64,7 +64,7 @@ pub fn register(r: &mut RpcRouter) {
     });
     r.add(
         "recordings.schedule",
-        |s: S, a: ScheduleRequest| async move { Ok::<_, RpcError>(super::schedule(&s, a).await?) },
+        |s: S, a: ScheduleRequest| async move { super::schedule(&s, a).await.map_err(refusal) },
     );
     r.add("recordings.cancel", |s: S, a: IdArgs| async move {
         Ok::<_, RpcError>(super::cancel(&s, &a.id).await?)
@@ -90,7 +90,7 @@ pub fn register(r: &mut RpcRouter) {
     });
     r.add(
         "recordings.addRule",
-        |s: S, a: rules::AddRuleRequest| async move { Ok::<_, RpcError>(rules::add(&s, a).await?) },
+        |s: S, a: rules::AddRuleRequest| async move { rules::add(&s, a).await.map_err(refusal) },
     );
     r.add(
         "recordings.setRuleEnabled",
@@ -104,6 +104,19 @@ pub fn register(r: &mut RpcRouter) {
             Ok::<_, RpcError>(rules::remove(&s, &a.id, a.keep_scheduled.unwrap_or(false)).await?)
         },
     );
+}
+
+/// A refused `recordings.schedule` or `recordings.addRule`. The RPC code
+/// stays as it was for older callers. A reason the core words itself also
+/// carries `details.errorCode`, the code [`super::error_code`] gives the same
+/// note on a recording (`serverHttpOnly` when the server cannot copy the
+/// stream), so the UI can translate it.
+fn refusal(err: CoreError) -> RpcError {
+    let rpc = RpcError::from(err);
+    match super::error_code(&rpc.message) {
+        Some(code) => rpc.with_details(serde_json::json!({ "errorCode": code })),
+        None => rpc,
+    }
 }
 
 #[cfg(test)]

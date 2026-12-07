@@ -63,9 +63,17 @@ describe('ribbon header and the pointer (property)', () => {
   it('keeps a previewed programme while the pointer is on the header, and a press there picks it', async () => {
     await fc.assert(
       fc.asyncProperty(
-        fc.array(fc.integer({ min: 2, max: 8 }).map((q) => q * 15), { minLength: 3, maxLength: 6 }).chain((lengths) =>
-          fc.tuple(fc.constant(lengths), fc.integer({ min: 1, max: lengths.length - 1 })),
-        ),
+        fc.array(fc.integer({ min: 2, max: 8 }).map((q) => q * 15), { minLength: 3, maxLength: 6 }).chain((lengths) => {
+          // Only blocks near the viewport are in the DOM (jsdom's 1200 px fallback width, about seven
+          // hours from now), so the previewed programme starts within six hours of now.
+          let last = 1;
+          let start = lengths[0]! - 10;
+          for (let i = 1; i < lengths.length - 1 && start + lengths[i]! <= 6 * 60; i++) {
+            start += lengths[i]!;
+            last = i + 1;
+          }
+          return fc.tuple(fc.constant(lengths), fc.integer({ min: 1, max: last }));
+        }),
         fc.integer({ min: 2, max: 10 }),
         fc.boolean(),
         async ([lengths, target], wait, press) => {

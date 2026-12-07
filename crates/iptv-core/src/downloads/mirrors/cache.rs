@@ -211,21 +211,22 @@ pub(super) fn drop_verdict(
 }
 
 /// Drops every Identical and Equivalent verdict between `copy` and another
-/// copy, under both records (a match is recorded on both sides). Differs
-/// and Unavailable verdicts stay.
+/// copy, under both records. Every record is read: a match is recorded on
+/// both sides, but a later one-sided verdict (a busy source) can replace
+/// `copy`'s side and leave the other. Differs and Unavailable verdicts stay.
 pub(super) fn drop_matches(conn: &Connection, copy: &CopyRef) -> CoreResult<()> {
-    let Some(rec) = load(conn, copy)? else {
-        return Ok(());
-    };
-    let matched = rec
-        .verdicts
-        .iter()
-        .filter(|e| matches!(e.verdict, Verdict::Identical | Verdict::Equivalent))
-        .map(|e| e.copy.clone());
-    for other in matched {
-        for verdict in [Verdict::Identical, Verdict::Equivalent] {
-            drop_verdict(conn, &other, copy, verdict)?;
-            drop_verdict(conn, copy, &other, verdict)?;
+    for key in keys(conn)? {
+        let Some(mut rec) = read_record::<MirrorRecord>(conn, &key)? else {
+            continue;
+        };
+        let own = rec.copy == *copy;
+        let before = rec.verdicts.len();
+        rec.verdicts.retain(|e| {
+            !(matches!(e.verdict, Verdict::Identical | Verdict::Equivalent)
+                && (own || e.copy == *copy))
+        });
+        if rec.verdicts.len() != before {
+            save(conn, &rec)?;
         }
     }
     Ok(())

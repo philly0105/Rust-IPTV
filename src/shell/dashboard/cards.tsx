@@ -502,16 +502,18 @@ const FOLLOW_UP_CLICK_MS = 500;
  * listeners.
  */
 function swallowFollowUpClicks(): void {
+  // The timer keeps the window it listened on: a test environment can be gone by the time it fires.
+  const win = window;
   const swallow = (e: Event) => {
     e.stopPropagation();
     e.preventDefault();
-    window.removeEventListener(e.type, swallow, true);
+    win.removeEventListener(e.type, swallow, true);
   };
-  window.addEventListener('click', swallow, true);
-  window.addEventListener('dblclick', swallow, true);
-  window.setTimeout(() => {
-    window.removeEventListener('click', swallow, true);
-    window.removeEventListener('dblclick', swallow, true);
+  win.addEventListener('click', swallow, true);
+  win.addEventListener('dblclick', swallow, true);
+  win.setTimeout(() => {
+    win.removeEventListener('click', swallow, true);
+    win.removeEventListener('dblclick', swallow, true);
   }, FOLLOW_UP_CLICK_MS);
 }
 

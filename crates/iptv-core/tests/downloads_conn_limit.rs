@@ -479,8 +479,12 @@ async fn a_stream_kept_for_a_split_is_let_go_when_playback_asks_meanwhile() {
     let panel = dl_panel::Panel::spawn(4).await;
     panel.file(1, 64 * 1024 * 1024, 4096);
     // Playback on the source keeps the file on one connection until its
-    // report lapses, half a second in.
-    iptv_core::downloads::set_playback_lease(&c.state, Duration::from_millis(500));
+    // report lapses, a second and a half in: room for a slow runner to see
+    // progress and take the lock first (with half a second, Windows CI
+    // split the file before the lock was held).
+    let lease = Duration::from_millis(1500);
+    iptv_core::downloads::set_playback_lease(&c.state, lease);
+    let lapses = Instant::now() + lease;
     c.playback("player-1", &["src"]).await;
     let d = c.start_url("src", 1, &panel.url(1)).await;
     c.wait_until(d.id, "made progress", |d| {
@@ -488,9 +492,13 @@ async fn a_stream_kept_for_a_split_is_let_go_when_playback_asks_meanwhile() {
     })
     .await;
     let lock = hold_write_lock(&c.state, Duration::from_secs(8));
+    assert!(
+        Instant::now() < lapses,
+        "the lock came after the playback report lapsed"
+    );
     // Within a second of the lapse the stream is kept for the split while
     // the attempt's progress waits for the database.
-    tokio::time::sleep(Duration::from_secs(2)).await;
+    tokio::time::sleep_until((lapses + Duration::from_secs(2)).into()).await;
     assert_eq!(panel.open(), 1, "still on its one stream");
     assert_eq!(panel.log().len(), 1, "no segment asked for yet");
     // Three players on the account: downloads get none of its connections.

@@ -13,7 +13,9 @@
 //! an add of that formula where Rust does not, so every build checks its
 //! scorer against `items_fts.rank` on two queries of the catalog and keeps
 //! the variant (plain or fused) that matches every row; when neither does,
-//! the catalog is searched in SQL.
+//! the catalog is searched in SQL. It tries first the variant a small
+//! in-memory probe shows SQLite was compiled to (`sqlite_fuses`), because
+//! a small catalog can rank its calibration matches the same either way.
 //!
 //! The index describes one catalog state: the stamps of
 //! `guide_catalog_stamp` (moved by every write that adds, removes or
@@ -209,6 +211,89 @@ fn totals(averages: &[u8]) -> Option<(i64, i64)> {
     let rows = varint(averages, &mut at)?;
     let tokens = varint(averages, &mut at)?;
     Some((i64::try_from(rows).ok()?, i64::try_from(tokens).ok()?))
+}
+
+/// Whether this build's SQLite scores bm25 with fused multiply-adds: the
+/// variant a catalog's calibration tries first. A small catalog can rank
+/// every calibration match the same either way, and then the first variant
+/// tried is kept, so it has to be the one SQLite was compiled to.
+fn sqlite_fuses() -> bool {
+    static FUSES: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *FUSES.get_or_init(|| probe_fusion().ok().flatten().unwrap_or(false))
+}
+
+/// Ranks a two-word query on an in-memory FTS5 table whose documents have
+/// many lengths and term counts, and says which scorer variant reproduces
+/// every rank: `Some(true)` fused, `Some(false)` plain, `None` when both or
+/// neither do.
+fn probe_fusion() -> rusqlite::Result<Option<bool>> {
+    let conn = Connection::open_in_memory()?;
+    conn.execute_batch("CREATE VIRTUAL TABLE p USING fts5(t)")?;
+    // (a count, b count, tokens) per rowid.
+    let mut docs: Vec<(u32, u32, u32)> = Vec::new();
+    for i in 0..96u32 {
+        let (a, b, c) = (1 + i % 5, if i % 4 == 0 { 0 } else { 1 + i % 3 }, i % 17);
+        let text = [("a", a), ("b", b), ("c", c)]
+            .iter()
+            .flat_map(|&(w, n)| std::iter::repeat_n(w, n as usize))
+            .collect::<Vec<_>>()
+            .join(" ");
+        conn.execute(
+            "INSERT INTO p (rowid, t) VALUES (?1, ?2)",
+            rusqlite::params![i + 1, text],
+        )?;
+        docs.push((a, b, a + b + c));
+    }
+    let n_row = docs.len() as f64;
+    let avgdl = f64::from(docs.iter().map(|d| d.2).sum::<u32>()) / n_row;
+    let idf = |hits: usize| {
+        let x = ((n_row - hits as f64 + 0.5) / (hits as f64 + 0.5)).ln();
+        if x <= 0.0 {
+            1e-6
+        } else {
+            x
+        }
+    };
+    let idfs = [
+        idf(docs.len()),
+        idf(docs.iter().filter(|d| d.1 > 0).count()),
+    ];
+    let score = |fused: bool, (a, b, tokens): (u32, u32, u32)| {
+        let norm = 1.0 - B + B * f64::from(tokens) / avgdl;
+        let mut score = 0.0f64;
+        for (f, idf) in [a, b].into_iter().zip(idfs) {
+            let f = f64::from(f);
+            if fused {
+                let term = (f * (K1 + 1.0)) / K1.mul_add(norm, f);
+                score = idf.mul_add(term, score);
+            } else {
+                score += idf * ((f * (K1 + 1.0)) / (f + K1 * norm));
+            }
+        }
+        -score
+    };
+    let ranks: Vec<(i64, f64)> = conn
+        .prepare("SELECT rowid, rank FROM p WHERE p MATCH 'a AND b' ORDER BY rowid")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    let matches = |fused: bool| {
+        let mine: Vec<(i64, f64)> = docs
+            .iter()
+            .enumerate()
+            .filter(|(_, d)| d.1 > 0)
+            .map(|(i, d)| (i as i64 + 1, score(fused, *d)))
+            .collect();
+        mine.len() == ranks.len()
+            && mine
+                .iter()
+                .zip(&ranks)
+                .all(|(m, r)| m.0 == r.0 && m.1.to_bits() == r.1.to_bits())
+    };
+    Ok(match (matches(false), matches(true)) {
+        (true, false) => Some(false),
+        (false, true) => Some(true),
+        _ => None,
+    })
 }
 
 fn read_averages(conn: &Connection) -> CoreResult<Option<Vec<u8>>> {
@@ -538,7 +623,8 @@ impl SearchIndex {
                 vec![top_term.clone().into_bytes(), s.into_bytes()],
             ));
         }
-        for fused in [false, true] {
+        let first = sqlite_fuses();
+        for fused in [first, !first] {
             let mut all = true;
             for (fts, prefixes) in &queries {
                 if !self.agrees(conn, fts, prefixes, fused)? {
@@ -1101,6 +1187,16 @@ mod tests {
         }
         drop(conn);
         (dir, pool)
+    }
+
+    /// The probe tells the scorer variants apart, so a small catalog whose
+    /// calibration cannot still gets the variant SQLite was compiled to.
+    #[test]
+    fn the_fusion_probe_tells_the_variants_apart() {
+        assert!(
+            probe_fusion().unwrap().is_some(),
+            "neither or both scorer variants reproduce the probe's ranks"
+        );
     }
 
     proptest! {

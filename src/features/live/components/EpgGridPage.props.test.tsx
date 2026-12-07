@@ -2,6 +2,9 @@
  * A guide opened on now starts half an hour back and then scrolls to now. In the half hour after a
  * 6-hour data block line (00:00, 06:00, 12:00, 18:00 UTC) those two times fall in different blocks,
  * and the page asked for one block and then the other. It asks once, for the block it lands in.
+ *
+ * The header's subtitle repeated the only source's name; it names the source only when there are
+ * several to tell apart, as Movies, Series and Live TV do.
  */
 import { cleanup, configure, screen } from '@testing-library/react';
 import fc from 'fast-check';
@@ -9,6 +12,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import type { Channel, EpgProgram, Page, PageQuery } from '@/api/types';
 
+import * as fakes from '../test/fakes';
 import { createRpcMock, installDomStubs, makeChannel, program, renderGuide, settings } from '../guide/test/harness';
 import { floorLocal, HOUR, MINUTE } from '../lib/epgTime';
 import { defaultStart, EpgGridPage, GRID_DATA_STEP, guideDataLength, guideDataStart } from './EpgGridPage';
@@ -97,6 +101,29 @@ describe('guide data around a block line (property)', () => {
         expect(asked, label).toEqual([new Date(from).toISOString()]);
       }),
       { numRuns: 8, examples: [[10, 0], [25, 30]] },
+    );
+  });
+
+  it('the header names the source only when there are several', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.uniqueArray(fc.stringMatching(/^[A-Z][a-z]{2,8} (IPTV|TV|portal)$/), { minLength: 1, maxLength: 4 }),
+        fc.nat(),
+        async (names, pick) => {
+          cleanup();
+          rpc.calls.length = 0;
+          const sources = names.map((name, i) => ({ id: `src${i + 1}`, kind: 'm3u', name, epg: { detectedUrls: [], manualUrls: [], disabledUrls: [] } }));
+          const shown = sources[pick % sources.length]!;
+          rpc.handlers['sources.list'] = () => sources;
+          rpc.handlers['epg.grid'] = hourlyWindow(defaultStart(Date.now()));
+          renderGuide({ path: `/epg?source=${shown.id}`, routes: GRID });
+          await screen.findByRole('button', { name: /^c1 P0,/ });
+          await new Promise((r) => setTimeout(r, 100));
+          expect(fakes.lastHeader()?.title).toBe('TV guide');
+          expect(fakes.lastHeader()?.subtitle, `${names.length} sources`).toBe(names.length > 1 ? shown.name : undefined);
+        },
+      ),
+      { numRuns: 8, examples: [[['Demo portal'], 0]] },
     );
   });
 });

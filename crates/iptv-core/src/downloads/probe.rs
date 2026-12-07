@@ -258,10 +258,12 @@ pub async fn probe_until(
     };
     let (sid, saved) = (source.clone(), record.clone());
     match state
-        .db_write(move |c| write_record(c, &limit_key(&sid), &saved))
+        .db_write(move |c| write_record(c, &sid, &limit_key(&sid), &saved))
         .await
     {
-        Ok(()) => mgr.set_record(&source, Some(record)),
+        Ok(true) => mgr.set_record(&source, Some(record)),
+        // The source was removed while the probe ran: nothing to remember.
+        Ok(false) => {}
         Err(err) => {
             tracing::warn!(source, error = %err, "could not save the probed connection limit")
         }
@@ -331,10 +333,10 @@ pub(crate) fn refused(state: &Arc<AppState>, mgr: &DownloadManager, source: &str
     mgr.probe_aborted(source);
     let (state, sid) = (Arc::clone(state), source.to_string());
     tokio::spawn(async move {
-        let key = limit_key(&sid);
+        let (key, owner) = (limit_key(&sid), sid.clone());
         let saved = state
             .db_write(move |c| match &record {
-                Some(r) => write_record(c, &key, r),
+                Some(r) => write_record(c, &owner, &key, r).map(drop),
                 None => delete_record(c, &key),
             })
             .await;
@@ -435,8 +437,7 @@ pub async fn age(state: &Arc<AppState>, source_id: &str, by: Duration) -> CoreRe
             };
             record.probed_at = shift(&record.probed_at);
             record.next_probe_at = shift(&record.next_probe_at);
-            write_record(c, &key, &record)?;
-            Ok(Some(record))
+            Ok(write_record(c, &sid, &key, &record)?.then_some(record))
         })
         .await?;
     if let Some(record) = aged {

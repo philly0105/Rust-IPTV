@@ -1598,12 +1598,15 @@ async fn run_importer(
     }
 }
 
+/// Parks `user_state` for source `id`. Skipped when the source is gone (a
+/// removal that took the source's lock first), so nothing is left behind.
 fn park(conn: &Connection, id: &str, kind: SourceKind, user_state: &Value) -> CoreResult<()> {
     let value = json!({ "portalType": kind.as_str(), "userState": user_state }).to_string();
     conn.execute(
-        "INSERT INTO app_state(key, value, updated_at) VALUES (?1, ?2, CURRENT_TIMESTAMP)
+        "INSERT INTO app_state(key, value, updated_at)
+         SELECT ?1, ?2, CURRENT_TIMESTAMP WHERE EXISTS (SELECT 1 FROM sources WHERE id = ?3)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
-        params![format!("{PENDING_PREFIX}{id}"), value],
+        params![format!("{PENDING_PREFIX}{id}"), value, id],
     )?;
     Ok(())
 }

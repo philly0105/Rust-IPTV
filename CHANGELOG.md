@@ -48,6 +48,7 @@ Notable changes to Tsrust IPTV. The format follows [Keep a Changelog](https://ke
 - Live tiles in Multiview freeze less: an MPEG-TS tile waits for about 3 seconds of stream before it starts and after a stall, and each stall is written to the app log.
 - The search box no longer drops letters typed quickly on a slow machine.
 - A wrong-PIN lockout counts from the moment the app answers, also when the check waited behind a database write, so it no longer ends early by that wait. A PIN that waited past the end of a lockout is checked instead of refused.
+- A source removed while a Stalker portal login, a download connection test, an import or a download check was finishing no longer gets its saved session, connection limit or other data written back.
 - My Videos no longer keeps the channel of a removed recording's file forever: it is forgotten when the file is deleted or found gone, or when its source is removed, so a later file at the same path is no longer hidden in Hide mode.
 - Adding a table no longer locks earlier builds out of your data. A migration that only adds a table is recorded apart from the others, so a build that predates it still opens the database; until now, the table for removed recordings' channels made earlier builds refuse it as data from a newer version.
 

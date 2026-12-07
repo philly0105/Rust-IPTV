@@ -186,10 +186,16 @@ impl Ctx {
                 .collect(),
             copy,
         };
-        self.state
-            .db_write(move |c| write_record(c, &mirror_key(&record.copy), &record))
+        assert!(self
+            .state
+            .db_write(move |c| write_record(
+                c,
+                record.copy.source_id(),
+                &mirror_key(&record.copy),
+                &record
+            ))
             .await
-            .unwrap();
+            .unwrap());
     }
 
     /// Asks the queue to look again (an empty playback report pumps it).
@@ -345,6 +351,40 @@ async fn a_panel_allowing_three_is_learned_and_used_in_full() {
     assert_eq!((l.learned, l.mode, l.probed_at), (None, None, None));
     assert_eq!(c.mgr.effective_limit("xa"), (Some(1), LimitKind::Reported));
     assert!(probe::probe_due(&c.state, &c.mgr, &ctl, "xa"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_probe_finishing_after_removal_records_no_limit() {
+    let c = ctx().await;
+    let panel = c.panel("xa", 1, 3, &[1], BIG, 512).await;
+    let ctl = TaskCtl::detached("xa");
+    let main = hold_stream(&panel.movie_url(1), ctl.clone(), "xa").await;
+    let ep = c.endpoint("xa", 1).await;
+    // The probe's first connection waits at the panel until the source is
+    // gone, so the round always ends, and records its limit, after the
+    // removal.
+    let head = panel.hold_next_head();
+    let round = {
+        let (state, mgr, ctl) = (c.state.clone(), c.mgr.clone(), ctl.clone());
+        tokio::spawn(async move { probe::probe(&state, &mgr, &ctl, &ep, BIG as i64).await })
+    };
+    head.held().await;
+    iptv_core::sources::remove(&c.state, "xa").await.unwrap();
+    head.release();
+    assert_eq!(round.await.unwrap(), Some(ProbeOutcome::Refused));
+    let left: i64 = c
+        .state
+        .db_call(|conn| {
+            Ok(conn.query_row(
+                "SELECT COUNT(*) FROM app_state WHERE key = 'dl_conn_limit:xa'",
+                [],
+                |r| r.get(0),
+            )?)
+        })
+        .await
+        .unwrap();
+    assert_eq!(left, 0, "a removed source keeps no learned limit");
+    main.abort();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

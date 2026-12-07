@@ -643,6 +643,20 @@ async fn stale_cached_token_is_replaced() {
 }
 
 #[tokio::test]
+async fn a_handshake_finishing_after_removal_caches_no_session() {
+    let e = env().await;
+    // A client built before the remove keeps its config, so its handshake
+    // still succeeds afterwards. The token it gets must not be written back
+    // for a source that no longer exists.
+    let client = iptv_core::stalker::session::StalkerClient::for_source(&e.state, SID)
+        .await
+        .unwrap();
+    iptv_core::sources::remove(&e.state, SID).await.unwrap();
+    let _ = client.endpoint().await;
+    assert_eq!(e.cached_token().await, None);
+}
+
+#[tokio::test]
 async fn token_free_panel_setting_still_connects() {
     // isFullPortal=false: probes without a token, and repairs with a handshake
     // when the portal turns out to require one (the C13 mock always does).

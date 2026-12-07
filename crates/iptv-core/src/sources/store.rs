@@ -359,8 +359,14 @@ fn renumber(conn: &Connection, ids: &[String]) -> CoreResult<()> {
 }
 
 /// Deletes a source; catalog, raw playlist, favorites, recent, positions and
-/// EPG mappings cascade. Also drops per-source keys in `app_state` (cached
-/// stalker session, user state parked by a backup import).
+/// EPG mappings cascade. Also drops the source's keys in `app_state`: the
+/// cached stalker session, user state parked by a backup import, the account
+/// status, the xtream and stalker import fingerprints, xtream's server
+/// details, the m3u download validators, import version and staged text, the
+/// learned download connection limit, and the download fingerprints and
+/// mirror verdicts. Every writer of those keys checks that the source exists
+/// in the same statement, so a write that finishes after this commits does
+/// not bring one back.
 ///
 /// The search index and `items_rank` rows go in bulk, as
 /// `catalog::CatalogWriter::begin` deletes them: the per-row triggers are

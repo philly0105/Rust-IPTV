@@ -997,11 +997,12 @@ async fn learned_limit(c: &Ctx, source: &str, limit: i64, reported: i64) {
         next_probe_at: at(now + chrono::Duration::days(7)),
         history: Vec::new(),
     };
-    let key = shared::limit_key(source);
-    c.state
-        .db_write(move |conn| shared::write_record(conn, &key, &rec))
+    let (key, owner) = (shared::limit_key(source), source.to_string());
+    assert!(c
+        .state
+        .db_write(move |conn| shared::write_record(conn, &owner, &key, &rec))
         .await
-        .unwrap();
+        .unwrap());
 }
 
 /// The connection limits entry of `source`.

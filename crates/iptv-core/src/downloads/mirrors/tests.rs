@@ -488,16 +488,39 @@ fn records_of_another_version_or_copy_read_as_absent() {
         fingerprint: Some(fp(MIN_MIRROR_TOTAL, None, "x")),
         verdicts: vec![],
     };
-    crate::downloads::shared::write_record(&conn, &mirror_key(&a), &rec).unwrap();
+    crate::downloads::shared::write_record(&conn, "a", &mirror_key(&a), &rec).unwrap();
     assert_eq!(cached_fingerprint(&conn, &a).unwrap(), None);
     rec.version = 1;
     rec.copy = movie("b");
-    crate::downloads::shared::write_record(&conn, &mirror_key(&a), &rec).unwrap();
+    crate::downloads::shared::write_record(&conn, "a", &mirror_key(&a), &rec).unwrap();
     assert_eq!(cached_fingerprint(&conn, &a).unwrap(), None);
     // Writing over it starts a clean record.
     let new = fp(MIN_MIRROR_TOTAL, None, "n");
     store_fingerprint(&conn, &a, &new).unwrap();
     assert_eq!(cached_fingerprint(&conn, &a).unwrap(), Some(new));
+}
+
+#[test]
+fn a_fingerprint_stored_after_its_source_is_removed_writes_nothing() {
+    // A download that sampled a copy can finish after the copy's source was
+    // removed; its fingerprint must not bring back a record for that source.
+    let conn = db();
+    let (a, b) = (movie("a"), movie("b"));
+    conn.execute("DELETE FROM sources WHERE id = 'a'", [])
+        .unwrap();
+    store_fingerprint(&conn, &a, &fp(MIN_MIRROR_TOTAL, None, "x")).unwrap();
+    assert_eq!(cache::load(&conn, &a).unwrap(), None);
+    let left: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM app_state WHERE substr(key, 1, length('dl_mirror:a:')) = 'dl_mirror:a:'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(left, 0);
+    // A copy whose source still exists is cached as before.
+    store_fingerprint(&conn, &b, &fp(MIN_MIRROR_TOTAL, None, "y")).unwrap();
+    assert!(cached_fingerprint(&conn, &b).unwrap().is_some());
 }
 
 #[test]

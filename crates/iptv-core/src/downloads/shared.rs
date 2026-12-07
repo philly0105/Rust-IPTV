@@ -65,14 +65,23 @@ pub fn read_record<T: DeserializeOwned>(conn: &Connection, key: &str) -> CoreRes
     Ok(value.and_then(|v| serde_json::from_str(&v).ok()))
 }
 
-/// Writes (or replaces) the `app_state` record under `key`.
-pub fn write_record<T: Serialize>(conn: &Connection, key: &str, record: &T) -> CoreResult<()> {
-    conn.execute(
-        "INSERT INTO app_state(key, value, updated_at) VALUES (?1, ?2, CURRENT_TIMESTAMP) \
+/// Writes (or replaces) the `app_state` record under `key`, which belongs to
+/// source `source_id`, only while that source exists. Returns whether it
+/// wrote. The check is part of the write, so a write that finishes after
+/// the source's removal leaves nothing behind.
+pub fn write_record<T: Serialize>(
+    conn: &Connection,
+    source_id: &str,
+    key: &str,
+    record: &T,
+) -> CoreResult<bool> {
+    let n = conn.execute(
+        "INSERT INTO app_state(key, value, updated_at) \
+         SELECT ?1, ?2, CURRENT_TIMESTAMP WHERE EXISTS (SELECT 1 FROM sources WHERE id = ?3) \
          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
-        params![key, serde_json::to_string(record)?],
+        params![key, serde_json::to_string(record)?, source_id],
     )?;
-    Ok(())
+    Ok(n > 0)
 }
 
 /// Drops the `app_state` record under `key`, if any.
@@ -386,27 +395,38 @@ mod tests {
         assert_eq!(serde_json::from_value::<LimitRecord>(v).unwrap(), lim);
     }
 
-    #[test]
-    fn records_store_in_app_state() {
+    fn records_db() -> Connection {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(
-            "CREATE TABLE app_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT)",
+            "CREATE TABLE app_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT);
+             CREATE TABLE sources (id TEXT PRIMARY KEY);
+             INSERT INTO sources VALUES ('s');",
         )
         .unwrap();
-        let key = limit_key("s");
-        assert_eq!(read_record::<LimitRecord>(&conn, &key).unwrap(), None);
-        let mut rec = LimitRecord {
+        conn
+    }
+
+    fn limit_record(limit: i64) -> LimitRecord {
+        LimitRecord {
             version: 1,
-            limit: 2,
+            limit,
             reported: None,
             mode: ConnectionLimitMode::Refuse,
             probed_at: "x".into(),
             next_probe_at: "y".into(),
             history: vec![],
-        };
-        write_record(&conn, &key, &rec).unwrap();
+        }
+    }
+
+    #[test]
+    fn records_store_in_app_state() {
+        let conn = records_db();
+        let key = limit_key("s");
+        assert_eq!(read_record::<LimitRecord>(&conn, &key).unwrap(), None);
+        let mut rec = limit_record(2);
+        assert!(write_record(&conn, "s", &key, &rec).unwrap());
         rec.limit = 3;
-        write_record(&conn, &key, &rec).unwrap();
+        assert!(write_record(&conn, "s", &key, &rec).unwrap());
         assert_eq!(read_record::<LimitRecord>(&conn, &key).unwrap(), Some(rec));
         conn.execute("UPDATE app_state SET value = '{' WHERE key = ?1", [&key])
             .unwrap();
@@ -416,6 +436,23 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM app_state", [], |r| r.get(0))
             .unwrap();
         assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn records_of_a_removed_source_are_not_written() {
+        let conn = records_db();
+        let key = limit_key("s");
+        let rec = limit_record(2);
+        assert!(write_record(&conn, "s", &key, &rec).unwrap());
+        assert_eq!(
+            read_record::<LimitRecord>(&conn, &key).unwrap(),
+            Some(rec.clone())
+        );
+        // What a removal does: the source goes, and its keys with it.
+        conn.execute_batch("DELETE FROM sources WHERE id = 's'; DELETE FROM app_state;")
+            .unwrap();
+        assert!(!write_record(&conn, "s", &key, &rec).unwrap());
+        assert_eq!(read_record::<LimitRecord>(&conn, &key).unwrap(), None);
     }
 
     #[test]

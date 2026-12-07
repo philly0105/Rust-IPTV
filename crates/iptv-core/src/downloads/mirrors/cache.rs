@@ -16,6 +16,9 @@
 //!
 //! Every write is a read-modify-write of one record; callers on the
 //! serialized write connection (`db_write`) never lose each other's updates.
+//! A write for a copy whose source is gone is dropped: the source check is
+//! part of the write statement, so callers on `db_call` too (a download
+//! storing a fingerprint) cannot bring back a record a removal dropped.
 //! A record that no longer parses, or has another version, reads as absent:
 //! a format change costs a re-check, never an error.
 
@@ -90,7 +93,8 @@ fn load_or_new(conn: &Connection, copy: &CopyRef) -> CoreResult<MirrorRecord> {
 }
 
 fn save(conn: &Connection, rec: &MirrorRecord) -> CoreResult<()> {
-    write_record(conn, &mirror_key(&rec.copy), rec)
+    write_record(conn, rec.copy.source_id(), &mirror_key(&rec.copy), rec)?;
+    Ok(())
 }
 
 /// Whether `fp`, cached for its copy, may still be used without asking the
@@ -333,7 +337,7 @@ pub(super) fn forget_source(conn: &Connection, source_id: &str) -> CoreResult<us
         let before = rec.verdicts.len();
         rec.verdicts.retain(|e| e.copy.source_id() != source_id);
         if rec.verdicts.len() != before {
-            write_record(conn, &key, &rec)?;
+            write_record(conn, rec.copy.source_id(), &key, &rec)?;
             changed += 1;
         }
     }
@@ -360,7 +364,7 @@ pub(super) fn age(conn: &Connection, by: Duration) -> CoreResult<usize> {
         for e in &mut rec.verdicts {
             shift(&mut e.checked_at);
         }
-        write_record(conn, &key, &rec)?;
+        write_record(conn, rec.copy.source_id(), &key, &rec)?;
         aged += 1;
     }
     Ok(aged)

@@ -1041,6 +1041,116 @@ fn only_the_settings_module_saves_the_whole_settings_document() {
 }
 
 // ---------------------------------------------------------------------------
+// Per-source app_state rows
+// ---------------------------------------------------------------------------
+
+/// Files whose `app_state` inserts write only global keys, which no source owns.
+const APP_STATE_GLOBAL_WRITERS: [(&str, &str); 4] = [
+    (
+        "src/downloads/store.rs",
+        "the download queue order (downloads_queue) covers every source",
+    ),
+    (
+        "src/epg/search.rs",
+        "the guide search index marker, longest title and catalog stamp cover the whole guide",
+    ),
+    (
+        "src/remote/mod.rs",
+        "the remote's chosen source (remote_source) and the paired devices are app-wide",
+    ),
+    (
+        "src/settings/mod.rs",
+        "the window position and size (window_state)",
+    ),
+];
+
+/// A pattern for SQL that inserts or replaces `app_state` rows. UPDATE and
+/// DELETE are left out: neither can bring back a row a removal dropped.
+fn inserts_app_state() -> Regex {
+    re(r"(?i)\b(?:INSERT(?:\s+OR\s+\w+)?|REPLACE)\s+INTO\s+(?:main\.)?app_state\b")
+}
+
+/// `app_state` inserts outside [`APP_STATE_GLOBAL_WRITERS`] whose statement
+/// does not check that the key's source exists. `sources.remove` drops a
+/// source's keys in one transaction; a writer already running when it
+/// started (a portal handshake, a connection-limit probe, a download's
+/// fingerprint) commits afterwards and writes its key back for a source
+/// that is gone, unless the check is in the same statement. The check counts
+/// only before `ON CONFLICT`: a check on the update branch alone still lets
+/// the insert branch bring a dropped key back.
+fn unguarded_app_state_upserts(files: &[Source]) -> Vec<String> {
+    let inserts = inserts_app_state();
+    let guard = re(r"(?i)\bFROM\s+sources\s+WHERE\s+id\s*=\s*\?\d+");
+    let inverted = re(r"(?i)\bNOT\s+EXISTS\s*\(\s*SELECT\s+1\s+FROM\s+sources\b");
+    let on_conflict = re(r"(?i)\bON\s+CONFLICT\b");
+    let mut out = Vec::new();
+    for f in files {
+        if APP_STATE_GLOBAL_WRITERS.iter().any(|(p, _)| *p == f.path) {
+            continue;
+        }
+        for l in &f.literals {
+            let sql = squash(&l.body);
+            let head = on_conflict.split(&sql).next().unwrap_or_default();
+            if inserts.is_match(&sql) && (!guard.is_match(head) || inverted.is_match(head)) {
+                out.push(f.at(l.start));
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn per_source_app_state_upserts_check_the_source_check_bites() {
+    let files = one(
+        "src/stalker/session.rs",
+        "fn a() { c.execute(\"INSERT INTO app_state (key, value, updated_at) VALUES (?1, ?2, CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value = excluded.value\", p); }\n\
+         fn b() { c.execute(\"INSERT INTO app_state(key, value, updated_at) SELECT ?1, ?2, CURRENT_TIMESTAMP WHERE EXISTS (SELECT 1 FROM sources WHERE id = ?3) ON CONFLICT(key) DO UPDATE SET value = excluded.value\", p); }\n\
+         fn c() { c.execute(\"INSERT OR REPLACE INTO app_state(key, value) VALUES (?1, ?2)\", p); }\n\
+         fn d() { c.execute(\"DELETE FROM app_state WHERE key = ?1\", p); }\n\
+         fn e() { c.execute(\"INSERT INTO app_state(key, value, updated_at) VALUES (?1, ?2, CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE EXISTS (SELECT 1 FROM sources WHERE id = ?3)\", p); }\n\
+         fn f() { c.execute(\"INSERT INTO app_state(key, value, updated_at) SELECT ?1, ?2, CURRENT_TIMESTAMP WHERE NOT EXISTS (SELECT 1 FROM sources WHERE id = ?3) ON CONFLICT(key) DO UPDATE SET value = excluded.value\", p); }\n\
+         fn g() { c.execute(\"INSERT INTO app_state(key, value, updated_at) SELECT ?1, ?2, CURRENT_TIMESTAMP FROM sources WHERE id = ?3 ON CONFLICT(key) DO UPDATE SET value = excluded.value\", p); }",
+    );
+    assert_eq!(
+        unguarded_app_state_upserts(&files),
+        [
+            "src/stalker/session.rs:1",
+            "src/stalker/session.rs:3",
+            "src/stalker/session.rs:5",
+            "src/stalker/session.rs:6"
+        ]
+    );
+    let global = one(
+        "src/settings/mod.rs",
+        "fn a() { c.execute(\"INSERT INTO app_state(key, value) VALUES (?1, ?2)\", p); }",
+    );
+    assert!(unguarded_app_state_upserts(&global).is_empty());
+}
+
+#[test]
+fn per_source_app_state_upserts_check_the_source() {
+    let found = unguarded_app_state_upserts(repo());
+    assert!(
+        found.is_empty(),
+        "check that the source exists in the same statement that writes its app_state key, \
+         as xtream::meta::store_meta does (INSERT ... SELECT ... WHERE EXISTS (SELECT 1 FROM \
+         sources WHERE id = ?n)), or a write that finishes after a removal brings the key back:\n{}",
+        found.join("\n")
+    );
+    let seen = sql_hits(repo(), &inserts_app_state());
+    for (path, _) in &APP_STATE_GLOBAL_WRITERS {
+        assert!(
+            seen.iter().any(|(p, _)| p == path),
+            "{path} no longer writes app_state; drop its exemption"
+        );
+    }
+    assert!(
+        seen.iter().any(|(p, _)| p == "src/xtream/meta.rs"),
+        "the scan no longer sees xtream::meta::store_meta"
+    );
+}
+
+// ---------------------------------------------------------------------------
 // Stored playlist text
 // ---------------------------------------------------------------------------
 

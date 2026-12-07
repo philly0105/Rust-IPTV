@@ -69,9 +69,10 @@ fn staged_key(source_id: &str) -> String {
 /// commits.
 pub fn mark_staged(conn: &Connection, source_id: &str) -> CoreResult<()> {
     conn.execute(
-        "INSERT INTO app_state(key, value, updated_at) VALUES (?1, '1', CURRENT_TIMESTAMP)
+        "INSERT INTO app_state(key, value, updated_at)
+         SELECT ?1, '1', CURRENT_TIMESTAMP WHERE EXISTS (SELECT 1 FROM sources WHERE id = ?2)
          ON CONFLICT(key) DO UPDATE SET updated_at = excluded.updated_at",
-        [staged_key(source_id)],
+        params![staged_key(source_id), source_id],
     )?;
     Ok(())
 }
@@ -967,7 +968,7 @@ fn stored_validators(conn: &Connection, source_id: &str) -> CoreResult<Option<Va
 
 /// Stores the validators of a body that is now the imported one, or drops
 /// them when its server sent none. A failure only costs a full download on
-/// the next refresh.
+/// the next refresh. Nothing is stored for a source removed meanwhile.
 async fn save_validators(state: &Arc<AppState>, source_id: &str, validators: Option<Validators>) {
     let sid = source_id.to_string();
     let result = state
@@ -975,9 +976,10 @@ async fn save_validators(state: &Arc<AppState>, source_id: &str, validators: Opt
             match validators {
                 Some(v) => {
                     c.execute(
-                        "INSERT INTO app_state(key, value, updated_at) VALUES (?1, ?2, CURRENT_TIMESTAMP)
+                        "INSERT INTO app_state(key, value, updated_at)
+                         SELECT ?1, ?2, CURRENT_TIMESTAMP WHERE EXISTS (SELECT 1 FROM sources WHERE id = ?3)
                          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
-                        params![validators_key(&sid), serde_json::to_string(&v)?],
+                        params![validators_key(&sid), serde_json::to_string(&v)?, sid],
                     )?;
                 }
                 None => {

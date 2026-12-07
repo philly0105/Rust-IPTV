@@ -79,7 +79,8 @@ pub struct PlanInput<'a> {
 
 /// When a reminder fires.
 pub fn fire_at(r: &ReminderRow, lead_minutes: i64) -> i64 {
-    r.start_at - lead_minutes.max(0) * 60
+    r.start_at
+        .saturating_sub(lead_minutes.max(0).saturating_mul(60))
 }
 
 /// Decisions for `input.now`.
@@ -94,7 +95,7 @@ pub fn plan(input: &PlanInput<'_>) -> Vec<Action> {
         if r.status != ReminderStatus::Pending {
             continue;
         }
-        let late = now > r.start_at + REMINDER_LATE_GRACE;
+        let late = now > r.start_at.saturating_add(REMINDER_LATE_GRACE);
         if !input.reminders_enabled {
             if late {
                 out.push(Action::MissReminder(r.id.clone()));
@@ -156,7 +157,7 @@ pub fn next_wake(input: &PlanInput<'_>) -> Option<i64> {
             if input.reminders_enabled {
                 times.push(fire_at(r, input.lead_minutes));
             }
-            times.push(r.start_at + REMINDER_LATE_GRACE + 1);
+            times.push(r.start_at.saturating_add(REMINDER_LATE_GRACE + 1));
         }
     }
     for r in input.recordings {
@@ -709,6 +710,63 @@ mod tests {
             for t in times {
                 prop_assert_eq!(&plan(&at(t)), &first, "at now + {}", t - now);
             }
+        }
+
+        /// Rows read back from a damaged database can hold any value:
+        /// planning around them never overflows.
+        #[test]
+        fn any_stored_times_plan_without_overflow(
+            start in any::<i64>(),
+            end in any::<i64>(),
+            before in any::<i64>(),
+            after in any::<i64>(),
+            now in any::<i64>(),
+            lead in any::<i64>(),
+            status in recording_status(),
+        ) {
+            let mut r = recording("r", start, end, status);
+            r.padding_before = before;
+            r.padding_after = after;
+            let m = reminder("m", start, end, ReminderStatus::Pending);
+            let active = HashSet::new();
+            let input = PlanInput {
+                now,
+                reminders_enabled: true,
+                lead_minutes: lead,
+                reminders: std::slice::from_ref(&m),
+                recordings: std::slice::from_ref(&r),
+                active: &active,
+            };
+            let _ = plan(&input);
+            let _ = next_wake(&input);
+            let _ = launch_plan(now, std::slice::from_ref(&r));
+        }
+
+        /// The edges of those values, which the generator above rarely hits.
+        #[test]
+        fn extreme_stored_times_plan_without_overflow(
+            start in prop::sample::select(vec![i64::MIN, i64::MIN + 1, -1, 0, T0, i64::MAX - 1, i64::MAX]),
+            end in prop::sample::select(vec![i64::MIN, 0, T0, i64::MAX]),
+            before in prop::sample::select(vec![i64::MIN, -1, 0, 60, i64::MAX]),
+            after in prop::sample::select(vec![i64::MIN, -1, 0, 120, i64::MAX]),
+            now in prop::sample::select(vec![i64::MIN, 0, T0, i64::MAX]),
+            lead in prop::sample::select(vec![i64::MIN, 0, 60, i64::MAX]),
+        ) {
+            let mut r = recording("r", start, end, RecordingStatus::Scheduled);
+            r.padding_before = before;
+            r.padding_after = after;
+            let m = reminder("m", start, end, ReminderStatus::Pending);
+            let active = HashSet::new();
+            let input = PlanInput {
+                now,
+                reminders_enabled: true,
+                lead_minutes: lead,
+                reminders: std::slice::from_ref(&m),
+                recordings: std::slice::from_ref(&r),
+                active: &active,
+            };
+            let _ = plan(&input);
+            let _ = next_wake(&input);
         }
     }
 }

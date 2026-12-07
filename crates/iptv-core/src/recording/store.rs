@@ -55,12 +55,14 @@ pub struct RecordingRow {
 impl RecordingRow {
     /// When the engine starts: the programme start minus the padding.
     pub fn effective_start(&self) -> i64 {
-        self.start_at - self.padding_before * 60
+        self.start_at
+            .saturating_sub(self.padding_before.saturating_mul(60))
     }
 
     /// When the engine stops: the programme end plus the padding.
     pub fn effective_end(&self) -> i64 {
-        self.end_at + self.padding_after * 60
+        self.end_at
+            .saturating_add(self.padding_after.saturating_mul(60))
     }
 }
 

@@ -68,3 +68,11 @@ tokio = { workspace = true, features = ["test-util"] }
 
 [target.'cfg(target_os = "macos")'.build-dependencies]
 cc = "1"
+
+[[bench]]
+name = "search"
+harness = false
+
+[[bench]]
+name = "stream_start"
+harness = false

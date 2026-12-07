@@ -302,6 +302,13 @@ impl<R: BufRead> M3uReader<R> {
     /// Name fallback, the header `tvg-shift` as default, and the count.
     fn finish_entry(&mut self, entry: &mut M3uEntry) {
         finalize_name(entry);
+        // Callers store both as-is; neither may be empty. No values in the
+        // message: the url can carry credentials.
+        debug_assert!(
+            !entry.name.is_empty() && !entry.url.is_empty(),
+            "m3u entry at line {} has an empty name or url",
+            entry.line
+        );
         if entry.tvg_shift.is_none() {
             entry.tvg_shift.clone_from(&self.header_shift);
         }

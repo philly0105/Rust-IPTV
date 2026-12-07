@@ -726,6 +726,12 @@ describe('clock ticks (LV-8)', () => {
     renderGuide({ path: `/epg?source=src1&at=${at}`, routes: GRID });
     await screen.findByRole('button', { name: /^c1 P0,/ });
     const grid = screen.getByTestId('epg-grid');
+    // Work the first render started (the measured render window, the data the guide prefetches
+    // around it) keeps adding cells for a while, and an update still pending when the tick renders
+    // lands with it. Let what is under way land, then read the grid and tick with nothing between.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
     const cells = [...grid.querySelectorAll<HTMLElement>('button[data-start]')];
     const markers = [...grid.querySelectorAll<HTMLElement>('[data-guide-clock]')];
     expect(markers.length).toBeGreaterThan(0);

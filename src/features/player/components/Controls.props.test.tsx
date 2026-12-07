@@ -11,8 +11,11 @@ vi.mock('@/api/transport', () => ({
 }));
 
 const { usePlayerStore, __resetPlayerForTests } = await import('../store');
-const { resetMedia } = await import('../media');
+const { resetMedia, useMediaStore } = await import('../media');
 const { Controls } = await import('./Controls');
+
+// The Sync property renders the whole bar and opens its menu each run.
+vi.setConfig({ testTimeout: 60_000 });
 
 afterEach(() => {
   cleanup();
@@ -70,5 +73,43 @@ describe('VolumeControl props (b124daba: the volume slider folded away mid-drag 
     // The concrete case: press, the slider loses focus and the pointer leaves, then release outside.
     run([{ kind: 'blur' }, { kind: 'leave' }, { kind: 'change', value: 62 }], 'pointerup');
     fc.assert(fc.property(fc.array(during, { maxLength: 6 }), end, run), { numRuns: 50 });
+  });
+});
+
+describe('Controls Sync row props (fccbf5c9: the options menu offered Sync with nothing in it to change, and the browser showed an audio row it cannot use)', () => {
+  it('in the browser, the Sync row is there exactly while the stream has subtitle tracks, and opens on the subtitle row only', () => {
+    const run = (counts: number[]) => {
+      cleanup();
+      __resetPlayerForTests();
+      resetMedia();
+      act(() => {
+        usePlayerStore.setState({
+          source: { url: 'http://v/movie.mp4', kind: 'direct', title: 'Movie', isLive: false, isRadio: false },
+          status: 'playing',
+          positionSeconds: 10,
+          durationSeconds: 600,
+        });
+        useMediaStore.setState({ commands: { setQuality: vi.fn(), setAudio: vi.fn(), setText: vi.fn(), setRate: vi.fn(), togglePip: vi.fn(), retry: vi.fn() } });
+      });
+      render(<Controls variant="dock" visible />);
+      fireEvent.click(screen.getByRole('button', { name: 'Playback options' }));
+      for (const n of counts) {
+        act(() => {
+          const text = Array.from({ length: n }, (_, i) => ({ id: String(i), label: `Track ${i}`, selected: i === 0 }));
+          useMediaStore.setState({ tracks: { ...useMediaStore.getState().tracks, text } });
+        });
+        const row = screen.queryByRole('menuitem', { name: /^sync/i });
+        expect(row !== null, `${n} subtitle tracks`).toBe(n > 0);
+      }
+      if (counts.at(-1)! > 0) {
+        fireEvent.click(screen.getByRole('menuitem', { name: /^sync/i }));
+        expect(screen.getByTestId('sync-sub')).toBeTruthy();
+        expect(screen.queryByTestId('sync-audio')).toBeNull();
+      }
+      useMediaStore.setState({ commands: null });
+    };
+    // The concrete case: a movie with no subtitles, then a subtitle file loaded.
+    run([0, 1]);
+    fc.assert(fc.property(fc.array(fc.integer({ min: 0, max: 3 }), { minLength: 1, maxLength: 5 }), run), { numRuns: 20 });
   });
 });

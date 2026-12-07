@@ -135,3 +135,52 @@ describe('store props (34692ad6: PL-IOS-FULLSCREEN, without element fullscreen t
     fc.assert(fc.property(fc.boolean(), fc.boolean(), fc.boolean(), run), { numRuns: 30 });
   });
 });
+
+type BarStep = 'enterBar' | 'leaveBar' | 'fill' | 'unfill';
+
+describe('PlayerSurface props (71f11953: in Fill window, a pointer resting on the bar held the controls open for good)', () => {
+  it('after the idle wait the controls are hidden unless the pointer rests on the bar outside Fill window', async () => {
+    const hidden = (): boolean => document.querySelector('[data-player-controls]')!.className.includes('opacity-0');
+    // The bar's toggle; the bar may be faded out (and out of the accessibility tree) when it is pressed.
+    const fillButton = (filled: boolean): HTMLElement => screen.getByRole('button', { name: filled ? 'Exit window fill' : 'Fill window', hidden: true });
+    const run = async (steps: BarStep[]) => {
+      reset();
+      vi.useFakeTimers();
+      try {
+        render(
+          <div data-player-host="">
+            <PlayerSurface compact={false} channelPanelAvailable={false} />
+          </div>,
+        );
+        let onBar = false;
+        let fill = false;
+        for (const step of steps) {
+          const bar = screen.getByTestId('overlay-chrome');
+          if (step === 'enterBar') {
+            fireEvent.pointerEnter(bar);
+            onBar = true;
+          } else if (step === 'leaveBar') {
+            fireEvent.pointerLeave(bar);
+            onBar = false;
+          } else if (step === 'fill' && !fill) {
+            fireEvent.click(fillButton(false));
+            fill = true;
+          } else if (step === 'unfill' && fill) {
+            fireEvent.click(fillButton(true));
+            fill = false;
+          }
+          expect(usePlayerStore.getState().isWindowFilled).toBe(fill);
+          await act(async () => {
+            await vi.advanceTimersByTimeAsync(3000);
+          });
+          expect(hidden(), `${steps.join(',')} at ${step}`).toBe(!(onBar && !fill));
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+    };
+    // The concrete case: the pointer on the bar, then a click on Fill window.
+    await run(['enterBar', 'fill']);
+    await fc.assert(fc.asyncProperty(fc.array(fc.constantFrom<BarStep>('enterBar', 'leaveBar', 'fill', 'unfill'), { minLength: 1, maxLength: 6 }), run), { numRuns: 30 });
+  });
+});

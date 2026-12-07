@@ -298,3 +298,148 @@ proptest! {
         }
     }
 }
+
+async fn test_state() -> (tempfile::TempDir, Arc<AppState>) {
+    let dir = tempfile::tempdir().unwrap();
+    let state = AppState::new(
+        dir.path().to_path_buf(),
+        Arc::new(crate::events::NoopSink),
+        false,
+    )
+    .await
+    .unwrap();
+    (dir, state)
+}
+
+/// A one-connection source with a download on it: opening a stream there
+/// asks the download to yield and waits for it to let go.
+fn busy(mgr: &DownloadManager, source: &str, id: i64) {
+    if !mgr.inner.lock().limits.contains_key(source) {
+        known_limit(mgr, source, Some(1));
+    }
+    mgr.inner
+        .lock()
+        .active
+        .insert(id, TaskCtl::detached(source));
+}
+
+/// Regression: the media proxy's request future is dropped when the client
+/// goes away, often while [`open_stream`] still waits for a download to
+/// yield. The stream it counted must not stay counted.
+#[tokio::test(start_paused = true)]
+async fn a_cancelled_open_stream_counts_nothing() {
+    let (_dir, state) = test_state().await;
+    let mgr = manager(&state);
+    busy(&mgr, "s", 1);
+    let open = tokio::time::timeout(Duration::from_millis(100), open_stream(&state, "s")).await;
+    assert!(open.is_err(), "still waiting for the download to yield");
+    assert_eq!(mgr.inner.lock().streams.get("s"), None);
+}
+
+/// Regression: a recording task aborted while [`hold_recording`] waits must
+/// not leave its recording counted against the source.
+#[tokio::test(start_paused = true)]
+async fn a_cancelled_hold_recording_counts_nothing() {
+    let (_dir, state) = test_state().await;
+    let mgr = manager(&state);
+    busy(&mgr, "s", 1);
+    let hold = tokio::time::timeout(Duration::from_millis(100), hold_recording(&state, "s")).await;
+    assert!(hold.is_err(), "still waiting for the download to yield");
+    assert_eq!(mgr.inner.lock().recordings.get("s"), None);
+}
+
+#[derive(Debug, Clone)]
+enum HoldOp {
+    OpenStream,
+    /// [`open_stream`] dropped while it waits.
+    CancelStream,
+    DropStream(usize),
+    HoldRecording,
+    /// [`hold_recording`] dropped while it waits.
+    CancelRecording,
+    DropRecording(usize),
+}
+
+fn hold_op() -> impl Strategy<Value = HoldOp> {
+    prop_oneof![
+        Just(HoldOp::OpenStream),
+        Just(HoldOp::CancelStream),
+        any::<usize>().prop_map(HoldOp::DropStream),
+        Just(HoldOp::HoldRecording),
+        Just(HoldOp::CancelRecording),
+        any::<usize>().prop_map(HoldOp::DropRecording),
+    ]
+}
+
+/// The proxy's stream count and the recording count of a source always
+/// equal the holds alive, whichever calls finished, were dropped while
+/// waiting, or were dropped later; a zero count leaves no entry.
+#[test]
+fn stream_and_recording_counts_follow_live_holds() {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .start_paused(true)
+        .build()
+        .unwrap();
+    let (_dir, state) = rt.block_on(test_state());
+    let mgr = manager(&state);
+    let case = std::sync::atomic::AtomicUsize::new(0);
+    let mut runner = proptest::test_runner::TestRunner::new(ProptestConfig {
+        failure_persistence: None,
+        ..ProptestConfig::with_cases(256)
+    });
+    let ops = prop::collection::vec(hold_op(), 1..24);
+    let result = runner.run(&ops, |ops| {
+        // A source of its own per run, shrinking runs included.
+        let source = format!("s{}", case.fetch_add(1, Ordering::Relaxed));
+        rt.block_on(async {
+            let mut streams: Vec<StreamHold> = Vec::new();
+            let mut recordings: Vec<RecordingHold> = Vec::new();
+            for (step, op) in ops.into_iter().enumerate() {
+                let id = i64::try_from(step).unwrap();
+                match op {
+                    HoldOp::OpenStream => streams.push(open_stream(&state, &source).await),
+                    HoldOp::HoldRecording => {
+                        recordings.push(hold_recording(&state, &source).await);
+                    }
+                    HoldOp::CancelStream => {
+                        busy(&mgr, &source, id);
+                        let open = open_stream(&state, &source);
+                        let _ = tokio::time::timeout(Duration::from_millis(100), open).await;
+                    }
+                    HoldOp::CancelRecording => {
+                        busy(&mgr, &source, id);
+                        let hold = hold_recording(&state, &source);
+                        let _ = tokio::time::timeout(Duration::from_millis(100), hold).await;
+                    }
+                    HoldOp::DropStream(i) => {
+                        if !streams.is_empty() {
+                            streams.swap_remove(i % streams.len());
+                        }
+                    }
+                    HoldOp::DropRecording(i) => {
+                        if !recordings.is_empty() {
+                            recordings.swap_remove(i % recordings.len());
+                        }
+                    }
+                }
+                mgr.inner.lock().active.clear();
+                let inner = mgr.inner.lock();
+                prop_assert_eq!(
+                    inner.streams.get(&source).copied().unwrap_or(0),
+                    streams.len()
+                );
+                prop_assert_eq!(
+                    inner.recordings.get(&source).copied().unwrap_or(0),
+                    recordings.len()
+                );
+                prop_assert_ne!(inner.streams.get(&source), Some(&0));
+                prop_assert_ne!(inner.recordings.get(&source), Some(&0));
+            }
+            Ok(())
+        })
+    });
+    if let Err(e) = result {
+        panic!("{e}");
+    }
+}

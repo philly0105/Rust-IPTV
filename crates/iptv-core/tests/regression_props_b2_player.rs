@@ -1,5 +1,6 @@
 //! Property tests for embedded mpv bugs fixed in 4a51a430 (the user's
-//! `--hwdec`) and 2c69730e (the settable property allowlist).
+//! `--hwdec`), 2c69730e (the settable property allowlist) and 3dc88ff2 (the
+//! command allowlist).
 
 use iptv_core::player::args::{embedded_mpv_args, mpv_pipe_name};
 use iptv_core::player::embedded::{validate_command, validate_property, SETTABLE_PROPERTIES};
@@ -74,6 +75,41 @@ proptest! {
     }
 }
 
+/// Every command `mpv.command` accepted after 3dc88ff2.
+const ACCEPTED: &[&str] = &[
+    "seek",
+    "get_property",
+    "get_property_string",
+    "osd-overlay",
+    "set",
+    "set_property",
+    "set_property_string",
+    "add",
+    "multiply",
+    "cycle",
+    "cycle-values",
+];
+
+proptest! {
+    /// 3dc88ff2: `mpv.command` refused only a blocklist, so `loadfile`,
+    /// `keybind` and prefixes such as `no-osd` / `async` (which carry any
+    /// command as an argument) went through. Only the allowlist passes now.
+    #[test]
+    fn mpv_command_accepts_only_the_allowlist(
+        name in prop_oneof![
+            "[a-z][a-z_-]{0,16}",
+            prop::sample::select(vec![
+                "loadfile", "keybind", "no-osd", "async", "raw", "sync", "expand-properties",
+                "script-message", "load-config-file", "sub-add", "screenshot", "playlist-next",
+            ]).prop_map(str::to_string),
+        ].prop_filter("not accepted", |n| !ACCEPTED.contains(&n.as_str())),
+        arg in prop::sample::select(vec!["run", "C:/Windows/System32/cmd.exe", "x", "1"]),
+    ) {
+        let cmd = vec![json!(name), json!(arg)];
+        prop_assert!(validate_command(&cmd).is_err(), "{:?}", cmd);
+    }
+}
+
 /// The concrete cases from the fixes.
 #[test]
 fn player_regression_seeds() {
@@ -86,4 +122,5 @@ fn player_regression_seeds() {
         json!("C:/x.ts")
     ])
     .is_err());
+    assert!(validate_command(&[json!("no-osd"), json!("run"), json!("calc")]).is_err());
 }

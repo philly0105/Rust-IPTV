@@ -2296,3 +2296,46 @@ mod tests {
         );
     }
 }
+
+/// Property tests for the default source name bug fixed in ad3742f3.
+#[cfg(test)]
+mod regression_props_b2 {
+    use super::*;
+    use proptest::prelude::*;
+
+    proptest! {
+        /// A source added without a name was called after the URL's last
+        /// path part even when that is a generic endpoint ("get.php", "c",
+        /// "player_api.php"), so every provider got the same name; the host
+        /// (without `www.`) names it instead, as the UI does.
+        #[test]
+        fn generic_endpoints_are_named_after_the_host(
+            www in any::<bool>(),
+            host in r"[a-z]{3,10}\.(com|tv|net)",
+            port in prop::option::of(1024u16..65535),
+            dir in prop::sample::select(vec!["", "/stalker_portal", "/x/y"]),
+            stem in prop::sample::select(GENERIC_STEMS.to_vec()),
+            ext in prop::sample::select(vec!["", ".php", ".m3u", ".M3U8"]),
+            upper in any::<bool>(),
+            slash in any::<bool>(),
+        ) {
+            let stem = if upper { stem.to_ascii_uppercase() } else { stem.to_string() };
+            let port = port.map(|p| format!(":{p}")).unwrap_or_default();
+            let www = if www { "www." } else { "" };
+            let tail = if slash { "/" } else { "" };
+            let url = format!("http://{www}{host}{port}{dir}/{stem}{ext}{tail}?username=u&password=p");
+            prop_assert_eq!(name_from_url(&url), Some(host.clone()), "{}", url);
+        }
+
+        /// A specific playlist file keeps its own name, without extension.
+        #[test]
+        fn playlist_files_keep_their_stem(
+            stem in "[A-Za-z][A-Za-z0-9_-]{2,12}",
+            ext in prop::sample::select(vec![".m3u", ".m3u8", ".txt", ""]),
+        ) {
+            prop_assume!(!GENERIC_STEMS.iter().any(|g| g.eq_ignore_ascii_case(&stem)));
+            let url = format!("https://cdn.example.com/lists/{stem}{ext}");
+            prop_assert_eq!(name_from_url(&url), Some(stem.clone()), "{}", url);
+        }
+    }
+}

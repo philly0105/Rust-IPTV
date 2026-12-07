@@ -1388,3 +1388,51 @@ mod tests {
         assert!(!is_key(&format!("{}.tmp", "a".repeat(60))));
     }
 }
+
+/// Property tests for the shared image flight bug fixed in 14bda104.
+#[cfg(test)]
+mod regression_props_b2 {
+    use super::*;
+    use proptest::prelude::*;
+
+    fn headers(ua: &str, referrer: &str, origin: &str) -> RequestHeaders {
+        let opt = |s: &str| (!s.is_empty()).then(|| s.to_string());
+        RequestHeaders {
+            user_agent: opt(ua),
+            referrer: opt(referrer),
+            origin: opt(origin),
+        }
+    }
+
+    fn value() -> impl Strategy<Value = String> {
+        prop_oneof![Just(String::new()), "[A-Za-z0-9/.:]{1,12}"]
+    }
+
+    proptest! {
+        /// Image fetches of sources that send different User-Agent, Referer
+        /// or Origin headers shared one flight and one remembered failure,
+        /// so a host refusing the header-less request failed the source that
+        /// sends the headers it wants.
+        #[test]
+        fn image_flights_split_on_the_headers_sent(
+            a in (value(), value(), value()),
+            b in (value(), value(), value()),
+            guarded in any::<bool>(),
+            pad in prop::sample::select(vec!["", " ", "\t"]),
+        ) {
+            prop_assume!(a != b);
+            let ha = headers(&a.0, &a.1, &a.2);
+            let hb = headers(&b.0, &b.1, &b.2);
+            let sa = flight_scope(guarded, None, &ha);
+            prop_assert_ne!(&sa, &flight_scope(guarded, None, &hb), "{:?} vs {:?}", a, b);
+            prop_assert!(!sa.contains('|'), "the writer splits flight keys on '|'");
+            // Whitespace around a value is not sent, so it does not split.
+            let padded = headers(
+                &if a.0.is_empty() { String::new() } else { format!("{pad}{}{pad}", a.0) },
+                &a.1,
+                &a.2,
+            );
+            prop_assert_eq!(&sa, &flight_scope(guarded, None, &padded));
+        }
+    }
+}

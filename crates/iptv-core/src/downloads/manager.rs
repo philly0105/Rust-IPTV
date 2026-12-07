@@ -21,6 +21,8 @@
 //! source is full may start on another source with an identical copy
 //! (queue spreading, `spread.rs`).
 
+#[cfg(test)]
+mod proptests;
 mod spread;
 
 use super::segments::MAX_CONNECTIONS;
@@ -2224,12 +2226,15 @@ pub async fn open_stream(state: &Arc<AppState>, source: &str) -> StreamHold {
             .lingering
             .insert(source.to_string(), Instant::now() + STREAM_LINGER);
     }
-    let done = pump(state, &mgr);
-    wait_yielded(&mgr, Some(source), done).await;
-    StreamHold {
+    // Built before the wait: a caller dropped meanwhile (a client that
+    // went away) gives the count back.
+    let hold = StreamHold {
         state: Arc::downgrade(state),
         source: source.to_string(),
-    }
+    };
+    let done = pump(state, &mgr);
+    wait_yielded(&mgr, Some(source), done).await;
+    hold
 }
 
 /// A recording writing from a source; it takes one of the source's
@@ -2273,12 +2278,15 @@ pub async fn hold_recording(state: &Arc<AppState>, source: &str) -> RecordingHol
         .recordings
         .entry(source.to_string())
         .or_default() += 1;
-    let done = pump(state, &mgr);
-    wait_yielded(&mgr, Some(source), done).await;
-    RecordingHold {
+    // Built before the wait, so a caller dropped meanwhile gives the count
+    // back.
+    let hold = RecordingHold {
         state: Arc::downgrade(state),
         source: source.to_string(),
-    }
+    };
+    let done = pump(state, &mgr);
+    wait_yielded(&mgr, Some(source), done).await;
+    hold
 }
 
 /// Waits until a signalled transfer has persisted its final state. Returns

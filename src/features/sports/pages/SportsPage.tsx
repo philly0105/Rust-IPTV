@@ -580,5 +580,3 @@ export function SportsPage() {
     </Page>
   );
 }
-
-export default SportsPage;

@@ -584,5 +584,3 @@ function FinishedRow({ recording: r, file }: { recording: Recording; file: Recor
     </div>
   );
 }
-
-export default ScheduledPage;

@@ -654,10 +654,11 @@ impl SearchIndex {
             let mut rows = stmt.query([])?;
             let mut last_doc: i64 = i64::MIN;
             let mut d = 0usize;
+            // Where the current (last) term starts in `terms`.
+            let mut start = 0usize;
             while let Some(r) = rows.next()? {
                 let term = bytes_at(r, 0)?;
                 let doc: i64 = r.get(1)?;
-                let start = term_end.last().map_or(0, |e| *e as usize);
                 if term_end.is_empty() || &terms[start..] != term {
                     if !term_end.is_empty() {
                         // Terms come bytewise ascending; anything else is
@@ -667,6 +668,7 @@ impl SearchIndex {
                         }
                         post_end.push(post_doc.len() as u32);
                     }
+                    start = terms.len();
                     terms.extend_from_slice(term);
                     term_end.push(terms.len() as u32);
                     last_doc = i64::MIN;
@@ -1238,6 +1240,38 @@ mod tests {
         assert_ne!(key(&conn), ix.key);
         // Below the size floor there is no index.
         assert!(SearchIndex::build(&conn, 1_000).unwrap().is_none());
+    }
+
+    /// Each term is stored once, with one posting per document holding it
+    /// (a repeated word counts in the posting's frequency).
+    #[test]
+    fn terms_and_postings_are_distinct() {
+        let items: Vec<Item> = (0..6)
+            .map(|i| Item {
+                source: 0,
+                ct: 0,
+                cat: 0,
+                words: vec![(0, 0), (0, 0), (4 + i % 2, 0)],
+                position: i as i64,
+            })
+            .collect();
+        let (_dir, pool) = catalog(&items);
+        let conn = pool.get().unwrap();
+        let ix = SearchIndex::build(&conn, 0).unwrap().unwrap();
+        conn.execute_batch(
+            "CREATE VIRTUAL TABLE temp.vocab_rows USING fts5vocab(main, items_fts, row)",
+        )
+        .unwrap();
+        let (terms, postings, hits): (usize, usize, u32) = conn
+            .query_row(
+                "SELECT count(*), sum(doc), sum(cnt) FROM temp.vocab_rows",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(ix.term_end.len(), terms);
+        assert_eq!(ix.post_doc.len(), postings);
+        assert_eq!(ix.post_tf.iter().sum::<u32>(), hits);
     }
 
     #[test]

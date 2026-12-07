@@ -328,13 +328,18 @@ proptest! {
             .await
             .into_iter()
             .collect();
-            let want: BTreeSet<[String; 3]> = marks
+            let mut want: BTreeSet<[String; 3]> = marks
                 .iter()
                 .enumerate()
                 .filter_map(|(i, m)| {
                     m.1.map(|w| [format!("series/{series}"), ids[&(i as i64 + 1)].clone(), (w as i64).to_string()])
                 })
                 .collect();
+            // Episodes that all arrive watched complete their series, which
+            // gets the series-level mark (episode id '') as well.
+            if marks.iter().all(|m| m.1 == Some(true)) {
+                want.insert([format!("series/{series}"), String::new(), "1".to_string()]);
+            }
             prop_assert_eq!(positions, want, "token {}", token);
             Ok(())
         })?;

@@ -6,10 +6,10 @@
 import fc from 'fast-check';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { EpgProgram } from '@/api/types';
+import type { Channel, EpgProgram } from '@/api/types';
 
-import { archiveDays, dayRange, programsInDay } from './archive';
-import { HOUR, localDayDiff, localDayStart, MINUTE, ms } from './epgTime';
+import { archiveDays, archiveHourSlots, dayRange, programsInDay } from './archive';
+import { HOUR, localDayDiff, localDayStart, MINUTE, ms, wallMinutes } from './epgTime';
 
 const ORIGINAL_TZ = process.env.TZ;
 afterEach(() => {
@@ -70,6 +70,44 @@ describe('programsInDay', () => {
         for (let i = 1; i < out.length; i++) expect(ms(out[i]!.start)).toBeGreaterThan(ms(out[i - 1]!.start));
         const wanted = new Set(list.filter((p) => ms(p.end) > ms(p.start) && ms(p.end) > start && ms(p.start) < end).map((p) => ms(p.start)));
         expect(new Set(out.map((p) => ms(p.start)))).toEqual(wanted);
+      }),
+      { numRuns: 1000 },
+    );
+  });
+});
+
+describe('archiveHourSlots', () => {
+  it('Lord Howe, the day its clocks go back half an hour: 24 slots on whole hours (the shrunk counterexample)', () => {
+    process.env.TZ = 'Australia/Lord_Howe';
+    const now = Date.UTC(2026, 3, 5, 13, 30); // 00:00 on 6 April
+    const { start, end } = dayRange(archiveDays(now, 1)[1]!);
+    const channel: Pick<Channel, 'archive' | 'ref'> = { ref: { sourceId: 's', contentType: 'live', itemId: 'i' }, archive: { enabled: true, durationHours: 48 } };
+    const slots = archiveHourSlots(start, end, now, channel, (s) => String(wallMinutes(s) / 60));
+    expect(slots.map((s) => s.title)).toEqual(Array.from({ length: 24 }, (_, h) => String(h)));
+    // 01:00 daylight time to 02:00 standard time is 90 minutes.
+    expect(ms(slots[1]!.end) - ms(slots[1]!.start)).toBe(90 * MINUTE);
+  });
+
+  it('gives back-to-back slots on whole local hours, inside the day, the archive window and the past', () => {
+    fc.assert(
+      fc.property(fc.constantFrom(...ZONES), instant, fc.integer({ min: 0, max: 3 }), fc.integer({ min: 0, max: 96 }), (tz, now, back, hours) => {
+        process.env.TZ = tz;
+        const { start, end } = dayRange(archiveDays(now, back)[back]!);
+        const channel: Pick<Channel, 'archive' | 'ref'> = { ref: { sourceId: 's', contentType: 'live', itemId: 'i' }, archive: { enabled: true, durationHours: hours } };
+        const slots = archiveHourSlots(start, end, now, channel, (s) => String(s));
+        const oldest = now - (hours > 0 ? hours : 24) * HOUR;
+        slots.forEach((slot, i) => {
+          const s = ms(slot.start);
+          const e = ms(slot.end);
+          expect(slot.title).toBe(String(s));
+          expect(wallMinutes(s) % 60, `${tz} ${slot.start}`).toBe(0);
+          expect(s).toBeGreaterThanOrEqual(Math.max(start, oldest));
+          expect(s).toBeLessThan(Math.min(end, now));
+          expect(e).toBeGreaterThan(s);
+          expect(e).toBeLessThanOrEqual(end);
+          expect(e === end || wallMinutes(e) % 60 === 0, `${tz} ${slot.end}`).toBe(true);
+          if (i > 0) expect(slot.start).toBe(slots[i - 1]!.end);
+        });
       }),
       { numRuns: 1000 },
     );

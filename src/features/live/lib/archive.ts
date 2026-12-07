@@ -1,6 +1,6 @@
 import type { Channel, EpgProgram, ItemRef, SourceKind } from '@/api/types';
 
-import { addLocalDays, canCatchUp, hasUsableArchive, HOUR, localDayStart, ms, programWhen } from './epgTime';
+import { addLocalDays, canCatchUp, hasUsableArchive, HOUR, localDayStart, localHourTicks, ms, programWhen } from './epgTime';
 
 /** Days the archive browser offers when the channel does not say how long its archive is. */
 export const DEFAULT_ARCHIVE_DAYS = 1;
@@ -99,11 +99,14 @@ export function archiveHourSlots(
   const hours = channel.archive?.durationHours ?? 0;
   const oldest = now - (hours > 0 ? hours : archiveDayCount(channel) * 24) * HOUR;
   const out: EpgProgram[] = [];
-  // Whole local hours: the day starts at local midnight, and a DST day just has 23 or 25 of them.
-  for (let s = start; s < end && s < now; s += HOUR) {
+  // Whole local hours: the day starts at local midnight, a DST day just has 23 or 25 of them, and
+  // where DST moves the clock half an hour (Lord Howe) one of them is 30 or 90 minutes long.
+  const bounds = [start, ...localHourTicks(start, end), end];
+  for (let i = 0; i + 1 < bounds.length && bounds[i]! < now; i++) {
+    const s = bounds[i]!;
     // A slot that starts before the window would be refused (canCatchUp): left out.
     if (s < oldest) continue;
-    out.push({ channelId: channel.ref.itemId, start: new Date(s).toISOString(), end: new Date(Math.min(s + HOUR, end)).toISOString(), title: title(s) });
+    out.push({ channelId: channel.ref.itemId, start: new Date(s).toISOString(), end: new Date(bounds[i + 1]!).toISOString(), title: title(s) });
   }
   return out;
 }

@@ -810,11 +810,6 @@ impl<'c> CatalogWriter<'c> {
         self.inserted.get(&ct).copied().unwrap_or(0)
     }
 
-    /// Rows skipped because their `(content_type, item_id)` was already written.
-    pub fn duplicates(&self) -> u64 {
-        self.duplicates
-    }
-
     /// Writes categories, restores hidden flags, recomputes counts. Returns the
     /// number of items written. Does not commit.
     pub fn finish(self, categories: &[(ContentType, Vec<CategoryRow>)]) -> CoreResult<u64> {

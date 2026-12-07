@@ -220,16 +220,7 @@ pub async fn programs(
 }
 
 /// `epg.grid`: programmes per ref overlapping `[from, to)`.
-pub async fn grid(
-    state: &AppState,
-    refs: Vec<ItemRef>,
-    from: &str,
-    to: &str,
-) -> CoreResult<HashMap<String, Vec<EpgProgram>>> {
-    grid_opts(state, refs, from, to, true).await
-}
-
-/// [`grid`]; `with_description: false` leaves programme descriptions out
+/// `with_description: false` leaves programme descriptions out
 /// (`epg.grid {withDescription: false}`: the guide shows one description, the
 /// selected programme's, and fetches it with `epg.programs`).
 pub async fn grid_opts(

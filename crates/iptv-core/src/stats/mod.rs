@@ -157,11 +157,6 @@ pub fn oldest_kept(today_utc: NaiveDate) -> NaiveDate {
         .unwrap_or(NaiveDate::MIN)
 }
 
-/// Content types counted as live time (the rest is VOD).
-pub fn is_live(ct: ContentType) -> bool {
-    matches!(ct, ContentType::Live | ContentType::Radio)
-}
-
 fn validate_ref(r: &ItemRef) -> CoreResult<()> {
     if r.source_id.trim().is_empty() || r.item_id.trim().is_empty() {
         return Err(CoreError::invalid(

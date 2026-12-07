@@ -729,6 +729,14 @@ impl Parser<'_> {
     }
 
     fn emit(&mut self, p: XmltvProgramme) -> CoreResult<()> {
+        // Every path here infers or checks the stop; the store and now/next
+        // queries rely on non-empty slots.
+        debug_assert!(
+            p.stop > p.start,
+            "programme stop {} <= start {}",
+            p.stop,
+            p.start
+        );
         if !self.window.contains(p.start, p.stop) {
             self.stats.skipped_window += 1;
             return Ok(());

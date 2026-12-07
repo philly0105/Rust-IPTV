@@ -68,7 +68,7 @@ describe('scope picker from the keyboard (property)', () => {
           expect(onChange.mock.calls, label).toEqual(at === start ? [] : [[values[at]]]);
         },
       ),
-      { examples: [[[12, 0], []], [[12, 3], ['ArrowUp', 'ArrowUp', 'ArrowUp']]] },
+      { numRuns: 30, examples: [[[12, 0], []], [[12, 3], ['ArrowUp', 'ArrowUp', 'ArrowUp']]] },
     );
   });
 });

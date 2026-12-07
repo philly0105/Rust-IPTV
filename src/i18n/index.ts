@@ -48,7 +48,6 @@ export const NAMESPACES = [
   // NFL, college football, NBA and MLB games with the channels that carry them.
   'sports',
 ] as const;
-export type Namespace = (typeof NAMESPACES)[number];
 
 export { LANGUAGES, type LanguageInfo } from './languages';
 

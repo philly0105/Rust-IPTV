@@ -27,6 +27,8 @@ export interface StageIdleProps {
    * the programme again when an unlock runs out.
    */
   locked?: boolean;
+  /** The lock state is still loading: show no programme, as for a locked channel, but no lock note yet. */
+  locksPending?: boolean;
   /**
    * The channel last watched is still being looked up (w-realdata-09): only the backdrop, no
    * "Nothing playing" prompt that a Resume replaces a moment later.
@@ -67,11 +69,12 @@ const TINY_STAGE = 'md:[@container_(max-height:8rem)]:hidden';
  * stage gets shorter (a laptop's or tablet's stage column is 170 to 230 px tall): the hint first,
  * then the logo, so the name and Resume are never cut off.
  */
-export function StageIdle({ kind, last, resumeProgram, highlighted = false, locked = false, pending = false, now, stripPrefix, epgOffsetMinutes = 0, onResume, hint, recent, onPlayRef }: StageIdleProps) {
+export function StageIdle({ kind, last, resumeProgram, highlighted = false, locked = false, locksPending = false, pending = false, now, stripPrefix, epgOffsetMinutes = 0, onResume, hint, recent, onPlayRef }: StageIdleProps) {
   const { t } = useTranslation('live');
   const channel = last?.channel;
   const name = channel ? displayChannelName(channel.name, stripPrefix) : '';
-  const shifted = channel && !locked ? shiftNowNext(last?.nowNext, epgOffsetMinutes) : undefined;
+  const held = locked || locksPending;
+  const shifted = channel && !held ? shiftNowNext(last?.nowNext, epgOffsetMinutes) : undefined;
   const cur = shifted?.now && isValidProgram(shifted.now) && programWhen(shifted.now, now) === 'now' ? shifted.now : undefined;
   // A soft glow in the hue of the tile above it: the logo's own colour once it has loaded (the
   // monogram's for a channel without one), slate while it loads, for a logo with no colour to
@@ -111,7 +114,7 @@ export function StageIdle({ kind, last, resumeProgram, highlighted = false, lock
                 <Lock aria-hidden className="size-3.5 shrink-0" />
                 {t('locked')}
               </p>
-            ) : resumeProgram ? (
+            ) : resumeProgram && !locksPending ? (
               <p dir="auto" className="mt-1 max-w-full truncate text-body-sm text-on-glass-muted max-md:mt-0 max-md:text-caption max-md:text-fg-muted" data-testid="stage-idle-catchup">
                 {t('idleCatchupAt', { title: resumeProgram.title, count: Math.floor(resumeProgram.positionSeconds / 60) })}
               </p>
@@ -134,7 +137,7 @@ export function StageIdle({ kind, last, resumeProgram, highlighted = false, lock
             icon={<Play size={16} className="fill-current" />}
             className="mt-2 max-w-full max-md:mt-0 max-md:shrink-0"
             onClick={() => onResume?.(channel)}
-            aria-label={t(highlighted ? 'playChannel' : 'resumeChannel', { name: resumeProgram && !locked ? resumeProgram.title : plainChannelName(channel.name, stripPrefix) })}
+            aria-label={t(highlighted ? 'playChannel' : 'resumeChannel', { name: resumeProgram && !held ? resumeProgram.title : plainChannelName(channel.name, stripPrefix) })}
             data-testid="stage-resume"
           >
             {t(highlighted ? 'play' : 'resume')}

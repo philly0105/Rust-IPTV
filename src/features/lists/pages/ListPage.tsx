@@ -99,8 +99,9 @@ export function ListPage() {
   const lists = useLists();
   const list = lists.data?.find((l) => l.id === listId);
   const paged = useListChannels(listId, { now, epgOffsetMinutes: prefs.epgOffsetMinutes });
-  // C2: Ask mode marks locked channels and keeps their programme titles back, as on Live.
-  const locks = useListLocks(paged.channels);
+  // C2: Ask mode marks locked channels and keeps their programme titles back, as on Live, and every
+  // channel's while the lock state loads.
+  const { locks, pending: locksPending } = useListLocks(paged.channels);
   const actions = useListActions();
   const settings = useRpcQuery('settings.get', undefined);
   // The Live TV quality filter leaves out the channels it hides: an empty list may be its doing.
@@ -261,9 +262,9 @@ export function ListPage() {
     if (!menu) return undefined;
     const ch = menu.channel;
     // C2: a locked channel's programme stays back until the PIN, in the menu as in its row.
-    const nowTitle = locks.channelLocked(ch) ? undefined : paged.getNowNext(paged.channels.indexOf(ch))?.now?.title;
+    const nowTitle = locksPending || locks.channelLocked(ch) ? undefined : paged.getNowNext(paged.channels.indexOf(ch))?.now?.title;
     return channelMenuHeader(ch, displayChannelName(ch.name, prefs.stripCountryPrefix), nowTitle);
-  }, [menu, locks, paged, prefs.stripCountryPrefix]);
+  }, [menu, locks, locksPending, paged, prefs.stripCountryPrefix]);
 
   // ---- sidebar ------------------------------------------------------------
   // The lists are a column only where the page has room for it beside the channels and the stage;
@@ -486,6 +487,7 @@ export function ListPage() {
         favoriteOverrides={favOverrides}
         onActiveChange={onActiveChange}
         locks={locks}
+        locksPending={locksPending}
         zapKeys={zapKeys}
       />
     );
@@ -620,6 +622,7 @@ export function ListPage() {
             resumeProgram={resumeCatchup?.program && { title: resumeCatchup.program.title, positionSeconds: resumeCatchup.positionSeconds }}
             highlighted={!!cursorChannel}
             locked={locks.channelLocked(idleCard?.channel)}
+            locksPending={locksPending}
             pending={!!last?.pending}
             now={now}
             stripPrefix={prefs.stripCountryPrefix}

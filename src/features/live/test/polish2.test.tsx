@@ -141,10 +141,10 @@ const toasts = () => [
   ...useToastStore.getState().toasts.map((t) => String(t.title)),
 ];
 
+vi.setConfig({ testTimeout: 20_000 });
 beforeAll(() => {
   installDomStubs();
   configure({ asyncUtilTimeout: 4000 });
-  vi.setConfig({ testTimeout: 20_000 });
 });
 beforeEach(() => {
   baseHandlers();

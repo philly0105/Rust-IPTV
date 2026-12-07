@@ -434,6 +434,7 @@
   "recPlayFailed": "تعذر تشغيل التسجيل",
   "recRevealFailed": "تعذر فتح المجلد",
   "recErrorEngineMissing": "يتطلب تسجيل هذا البث وجود mpv. ثبّت mpv أو حدّد مساره في إعدادات المشغّل.",
+  "recErrorServerHttpOnly": "لا يسجّل الخادم إلا البث عبر HTTP العادي، وبث هذه القناة يستخدم HLS أو DASH أو بروتوكولًا آخر. سجّله في تطبيق سطح المكتب بدلًا من ذلك.",
   "recErrorMissedNotRunning": "لم يكن التطبيق يعمل عندما حان موعد هذا التسجيل.",
   "recErrorStoppedShutdown": "توقف مبكرًا لأن التطبيق كان يُغلق.",
   "recErrorClosedEarly": "توقف مبكرًا لأن التطبيق أُغلق أثناء التسجيل.",

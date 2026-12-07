@@ -12,8 +12,8 @@ import { buttonClass } from '@/ui/Button';
 import { errorDescription, toast } from '@/ui';
 import { formatList } from '@/lib/intl';
 
-import { Button, EmptyState, ErrorState, Page, SkeletonList, Toggle, useMediaQuery, useSettings, useShortcut } from '../deps';
-import { BrowseMoviesAction, ConfirmDialog, PageTitle, SectionHeading } from '../components/bits';
+import { Button, EmptyState, ErrorState, Page, SkeletonList, Toggle, useDensity, useMediaQuery, useSettings, useShortcut, useUiScale } from '../deps';
+import { BrowseMoviesAction, ConfirmDialog, PageTitle, SectionHeading, useHeadingRowHeight } from '../components/bits';
 import { DownloadRow, FinishedRow, SM_QUERY, downloadRowHeight, finishedRowHeight } from '../components/DownloadRow';
 import { DownloadDetailsPopover } from '../components/DownloadDetailsPopover';
 import { DownloadSpeedDialog } from '../components/DownloadSpeedDialog';
@@ -68,6 +68,10 @@ export function DownloadsPage() {
   const wide = useMediaQuery(SM_QUERY);
   // `wide`: a new array when the breakpoint flips, so the list measures its rows again (downloadRowHeight).
   const rows = useMemo(() => buildQueueRows(all), [all, wide]);
+  // The rows' heights at the current UI scale and density: their text grows with the scale, and compact tightens the room around it.
+  const headerHeight = useHeadingRowHeight(HEADER_HEIGHT);
+  const uiScale = useUiScale();
+  const density = useDensity();
   const counts = useMemo(() => queueCounts(all), [all]);
   const completedCount = useMemo(() => all.filter((d) => d.status === 'completed').length, [all]);
   const attention = useMemo(() => all.filter((d) => d.status === 'failed' || d.status === 'canceled'), [all]);
@@ -285,7 +289,11 @@ export function DownloadsPage() {
         rows={rows}
         label={t('queueListLabel')}
         rowHeight={(r) =>
-          r.kind === 'header' ? HEADER_HEIGHT : r.section === 'finished' ? finishedRowHeight(r.download, wide) : downloadRowHeight(r.download, wide)
+          r.kind === 'header'
+            ? headerHeight
+            : r.section === 'finished'
+              ? finishedRowHeight(r.download, wide, uiScale, density)
+              : downloadRowHeight(r.download, wide, uiScale, density)
         }
         isFocusable={(r) => r.kind === 'item'}
         renderRow={renderRow}

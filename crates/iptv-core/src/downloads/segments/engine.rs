@@ -1533,10 +1533,15 @@ fn breakdown(
     {
         // An account limit explains the speed only while the source runs
         // as many connections as it gives this transfer (a reported limit
-        // keeps one free).
+        // keeps one free). A request still waiting for its answer does not
+        // run yet: a panel that never answers it is not the account.
         let allowed = mgr.allowance_on(ctl, &s.id());
+        let open = running
+            .iter()
+            .filter(|r| r.src == i && r.meter.bytes() > 0)
+            .count();
         found.extend(mgr.limit_reason(ctl, &s.id()).filter(|l| match l {
-            Limiting::AccountLimit { .. } => count(running, i) >= allowed,
+            Limiting::AccountLimit { .. } => open >= allowed,
             _ => true,
         }));
     }

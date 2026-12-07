@@ -55,10 +55,10 @@ function handlers(kind: 'm3u' | 'xtream', grid: (ref: Channel['ref']) => EpgProg
   h['channels.edits'] = () => [];
 }
 
+vi.setConfig({ testTimeout: 20_000 });
 beforeAll(() => {
   installDomStubs();
   configure({ asyncUtilTimeout: 4000 });
-  vi.setConfig({ testTimeout: 20_000 });
 });
 beforeEach(() => {
   channels = Array.from({ length: 6 }, (_, i) => makeChannel(i));

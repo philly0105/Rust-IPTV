@@ -186,10 +186,16 @@ impl Ctx {
                 .collect(),
             copy,
         };
-        self.state
-            .db_write(move |c| write_record(c, &mirror_key(&record.copy), &record))
+        assert!(self
+            .state
+            .db_write(move |c| write_record(
+                c,
+                record.copy.source_id(),
+                &mirror_key(&record.copy),
+                &record
+            ))
             .await
-            .unwrap();
+            .unwrap());
     }
 
     /// Asks the queue to look again (an empty playback report pumps it).
@@ -348,6 +354,40 @@ async fn a_panel_allowing_three_is_learned_and_used_in_full() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_probe_finishing_after_removal_records_no_limit() {
+    let c = ctx().await;
+    let panel = c.panel("xa", 1, 3, &[1], BIG, 512).await;
+    let ctl = TaskCtl::detached("xa");
+    let main = hold_stream(&panel.movie_url(1), ctl.clone(), "xa").await;
+    let ep = c.endpoint("xa", 1).await;
+    // The probe's first connection waits at the panel until the source is
+    // gone, so the round always ends, and records its limit, after the
+    // removal.
+    let head = panel.hold_next_head();
+    let round = {
+        let (state, mgr, ctl) = (c.state.clone(), c.mgr.clone(), ctl.clone());
+        tokio::spawn(async move { probe::probe(&state, &mgr, &ctl, &ep, BIG as i64).await })
+    };
+    head.held().await;
+    iptv_core::sources::remove(&c.state, "xa").await.unwrap();
+    head.release();
+    assert_eq!(round.await.unwrap(), Some(ProbeOutcome::Refused));
+    let left: i64 = c
+        .state
+        .db_call(|conn| {
+            Ok(conn.query_row(
+                "SELECT COUNT(*) FROM app_state WHERE key = 'dl_conn_limit:xa'",
+                [],
+                |r| r.get(0),
+            )?)
+        })
+        .await
+        .unwrap();
+    assert_eq!(left, 0, "a removed source keeps no learned limit");
+    main.abort();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_panel_ending_the_oldest_connection_is_learned_as_kick_oldest() {
     let c = ctx().await;
     let panel = c.panel("xk", 1, 1, &[1], BIG, 512).await;
@@ -473,6 +513,93 @@ async fn connection_limits_list_every_xtream_source_in_camel_case() {
     );
 }
 
+/// `downloads.connectionLimits` says how many connections the app's
+/// downloads hold on each source, so a player whose stream fails on a full
+/// account can tell its own transfers from other devices. It counts from the
+/// manager, so a download Hide mode leaves out of `downloads.list` counts too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn connection_limits_count_the_connections_downloads_hold() {
+    let c = ctx().await;
+    let panel = c.panel("xc", 3, 0, &[1], BIG, 512).await;
+    {
+        // One connection and no probe round, so the count stays put.
+        let mut s = c.state.settings.write();
+        s.download_single_connection = vec!["xc".into()];
+        s.download_probe_disabled = vec!["xc".into()];
+    }
+    let held = || async { c.limit("xc").await.download_connections };
+    assert_eq!(held().await, None, "nothing runs yet");
+
+    let d = c.start("xc", 1, &panel.movie_url(1)).await;
+    c.wait_until(d.id, "started", |d| d.status == DownloadStatus::Downloading)
+        .await;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while held().await != Some(1) {
+        assert!(
+            Instant::now() < deadline,
+            "connectionLimits never counts the running download"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    // A fingerprint check's hold is a connection the panel counts too.
+    let hold = c
+        .mgr
+        .try_hold("xc", HoldPurpose::Fingerprint)
+        .expect("one connection is spare");
+    assert_eq!(held().await, Some(2));
+    drop(hold);
+    assert_eq!(held().await, Some(1));
+
+    c.ok("downloads.cancel", json!({"id": d.id})).await;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while held().await.is_some() {
+        assert!(
+            Instant::now() < deadline,
+            "a canceled download still counts"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// `downloads.connectionLimits` also counts the recordings writing from each
+/// source, apart from the downloads: the player and the multi-view wall count
+/// this app's connections from it, as hide mode may leave a running
+/// recording out of `recordings.list`. One that ended stops counting at once,
+/// as nothing tells those readers when the panel lets go of it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn connection_limits_count_the_recordings_writing() {
+    let c = ctx().await;
+    let _xr = c.panel("xr", 3, 0, &[], BIG, 512).await;
+    let _xs = c.panel("xs", 3, 0, &[], BIG, 512).await;
+    let held = |l: SourceConnectionLimit| (l.recording_connections, l.download_connections);
+    assert_eq!(
+        held(c.limit("xr").await),
+        (None, None),
+        "nothing records yet"
+    );
+
+    let first = iptv_core::downloads::hold_recording(&c.state, "xr").await;
+    let second = iptv_core::downloads::hold_recording(&c.state, "xr").await;
+    assert_eq!(
+        held(c.limit("xr").await),
+        (Some(2), None),
+        "two recordings write from xr, and no download"
+    );
+    assert_eq!(
+        held(c.limit("xs").await),
+        (None, None),
+        "nothing records from xs"
+    );
+    drop(first);
+    assert_eq!(held(c.limit("xr").await), (Some(1), None));
+    drop(second);
+    assert_eq!(
+        held(c.limit("xr").await),
+        (None, None),
+        "a recording that ended still counts"
+    );
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn mirror_allowance_follows_each_source() {
     let c = ctx().await;
@@ -554,11 +681,13 @@ async fn a_queue_spreads_over_sources_with_identical_copies() {
     let c = ctx().await;
     const SIZE: u64 = 2 * MIB;
     let files: Vec<u32> = (1..=6).collect();
-    // The rows are all on A. Until the engine downloads a spread run's own
-    // copy, it reads the row's URL, so A takes every connection.
+    // The rows are all on A. A spread run downloads its copy from that
+    // copy's source, so B to D stay up for the whole test (a dropped panel
+    // stops listening).
     let a = c.panel("sa", 1, 0, &files, SIZE, 256).await;
+    let mut _others = Vec::new();
     for id in ["sb", "sc", "sd"] {
-        c.panel(id, 1, 1, &files, SIZE, 256).await;
+        _others.push(c.panel(id, 1, 1, &files, SIZE, 256).await);
     }
     for f in &files {
         let copies = ["sb", "sc", "sd"]
@@ -615,7 +744,8 @@ async fn equivalent_copies_take_only_fresh_rows_and_only_when_allowed() {
     const SIZE: u64 = 4 * MIB;
     let files = [1, 2, 3];
     let a = c.panel("ea", 1, 0, &files, SIZE, 256).await;
-    c.panel("eb", 1, 1, &files, SIZE, 256).await;
+    // Held: the spread run downloads from this panel.
+    let _b = c.panel("eb", 1, 1, &files, SIZE, 256).await;
     for f in [2, 3] {
         c.verdicts(
             CopyRef::new(movie_ref("ea", f), None),
@@ -762,7 +892,7 @@ async fn spreading_takes_only_rows_that_may_move_onto_copies_that_still_stand() 
     c.state.settings.write().download_probe_disabled = vec!["ra".into(), "rb".into()];
     // Row 1 keeps A busy; B has rows 2 to 4 only, so nothing mirrors row 1.
     let a = c.panel("ra", 1, 0, &[1, 2, 3, 4], SIZE, 64).await;
-    c.panel("rb", 1, 1, &[2, 3, 4], SIZE, 256).await;
+    let _b = c.panel("rb", 1, 1, &[2, 3, 4], SIZE, 256).await;
     for f in [2, 3, 4] {
         let copy = CopyRef::new(movie_ref("rb", f), None);
         c.verdicts(

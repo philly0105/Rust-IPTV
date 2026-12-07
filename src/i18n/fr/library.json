@@ -362,6 +362,7 @@
   "recPlayFailed": "Impossible de lire l'enregistrement",
   "recRevealFailed": "Impossible d'ouvrir le dossier",
   "recErrorEngineMissing": "L'enregistrement de ce flux nécessite mpv. Installez mpv ou indiquez son chemin dans les réglages du lecteur.",
+  "recErrorServerHttpOnly": "Le serveur n'enregistre que les flux HTTP simples, et le flux de cette chaîne utilise HLS, DASH ou un autre protocole. Enregistrez-le plutôt dans l'application de bureau.",
   "recErrorMissedNotRunning": "L'application n'était pas ouverte à l'heure de cet enregistrement.",
   "recErrorStoppedShutdown": "Arrêté plus tôt car l'application se fermait.",
   "recErrorClosedEarly": "Arrêté plus tôt car l'application s'est fermée pendant l'enregistrement.",

@@ -14,6 +14,11 @@ import { formatBytes, formatClock } from '../lib/format';
 import type { EpisodeEntry } from '../lib/myvideos';
 
 export const EPISODE_ROW_HEIGHT = 64;
+/**
+ * The part of {@link EPISODE_ROW_HEIGHT} that is not the row's two text lines (text-sm and text-xs,
+ * 36 px at 100 %): the room around them, which compact density tightens.
+ */
+export const EPISODE_ROW_SPACING = 28;
 
 export type EpisodeAction = 'play' | 'redownload' | 'reveal' | 'remove';
 

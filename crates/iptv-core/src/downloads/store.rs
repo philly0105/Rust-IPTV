@@ -4,6 +4,7 @@
 use crate::db::{now_rfc3339, to_rfc3339};
 use crate::error::{CoreError, CoreResult};
 use crate::model::{ContentType, CopyRef, Download, DownloadStatus, ItemRef, RequestHeaders};
+use crate::parental::Hide;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use std::path::Path;
 use std::str::FromStr;
@@ -147,15 +148,29 @@ pub fn find_by_ref(
 }
 
 /// Every row, newest first. `completed_only` restricts to completed rows
-/// ordered by completion time.
-pub fn list(conn: &Connection, completed_only: bool) -> CoreResult<Vec<DownloadRow>> {
+/// ordered by completion time. With `hide` (parental hide mode) the rows of
+/// titles it hides are left out: locked themselves, in a locked category, or
+/// in an adult one while `autoAdult` is on.
+pub fn list(
+    conn: &Connection,
+    completed_only: bool,
+    hide: Option<Hide>,
+) -> CoreResult<Vec<DownloadRow>> {
+    // Only left out of the listing: the rows and their files stay, so they
+    // come back as soon as hide mode stops filtering.
+    let locked = match hide {
+        Some(h) => crate::parental::filter::by_ref(conn, "d", h)?,
+        None => String::new(),
+    };
     let sql = if completed_only {
         format!(
-            "SELECT {COLUMNS} FROM downloads WHERE status = 'completed' \
+            "SELECT {COLUMNS} FROM downloads d WHERE status = 'completed'{locked} \
              ORDER BY COALESCE(completed_at, updated_at) DESC, id DESC"
         )
     } else {
-        format!("SELECT {COLUMNS} FROM downloads ORDER BY created_at DESC, id DESC")
+        format!(
+            "SELECT {COLUMNS} FROM downloads d WHERE 1{locked} ORDER BY created_at DESC, id DESC"
+        )
     };
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map([], map_row)?;

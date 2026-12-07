@@ -97,6 +97,9 @@ export function MyVideosPage() {
   const visibleRecordings = useMemo(() => visible.filter((e): e is RecordingEntry => e.kind === 'recording'), [visible]);
   const visibleTitles = useMemo(() => visible.filter((e): e is LibraryEntry => e.kind !== 'recording'), [visible]);
   const column = useCoverColumn();
+  // The caption holds text, so it follows the UI scale; the gap is spacing, so density tightens it too.
+  const captionHeight = useScaledPx(CARD_CAPTION_HEIGHT);
+  const posterGap = useScaledPx(POSTER_GAP, true);
   const active = useActiveDownloads();
   const counts = useMemo(
     () => ({
@@ -273,9 +276,9 @@ export function MyVideosPage() {
         onActivate={openEntry}
         render={(e) => <LibraryCard entry={e} />}
         postersFillCells
-        captionHeight={CARD_CAPTION_HEIGHT}
+        captionHeight={captionHeight}
         minColumnWidth={column}
-        gap={POSTER_GAP}
+        gap={posterGap}
         header={header}
         testId="my-videos-grid"
         // Back from a detail page (in-page or the browser's) lands on the same scroll and card.

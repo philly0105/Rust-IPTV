@@ -1097,3 +1097,406 @@ async fn live_quality_filter_applies_to_every_live_reader() {
         assert_eq!(movies["total"], 3, "{label}");
     }
 }
+
+/// A word-prefix search with more than 2,000 matches in the library reads
+/// its matches once and pages them itself: by rowid and sorted for a list
+/// of up to 3,000, along the list's order beyond that. Under every sort, at
+/// any offset, in a category or not, with a hidden category, hidden
+/// channels and custom names, the total and the page are those of the
+/// plain statement: the list's rows with a title word starting with the
+/// text or a custom name containing it, in the sort's order, then by
+/// position.
+#[tokio::test]
+async fn broad_in_list_search_pages_like_the_plain_statement() {
+    let env = env().await;
+    // 6,000 channels on b1 and 2,000 on b2 in five groups. Three titles in
+    // four start with "Alpha" (6,000 matches), titles and numbers repeat,
+    // and one channel in nine has no number, so every sort has ties.
+    for (source, n) in [("b1", 6_000), ("b2", 2_000)] {
+        bare_source(&env.state, source).await;
+        env.state
+            .db_call(move |c| {
+                let cats: Vec<CategoryRow> = (0..5)
+                    .map(|g| cat(&format!("g{g}"), &format!("Group {g}"), g))
+                    .collect();
+                let mut items = (0..n).map(|i| ItemRow {
+                    source_id: source.into(),
+                    content_type: ContentType::Live,
+                    item_id: format!("{source}-{i}"),
+                    category_id: format!("g{}", i % 5),
+                    title: format!("{} {}", if i % 4 == 3 { "Beta" } else { "Alpha" }, i % 100),
+                    number: (i % 9 != 0).then_some((i % 50) as i64),
+                    position: i as i64,
+                    ..Default::default()
+                });
+                catalog::replace_catalog(c, source, ContentType::Live, &cats, &mut items)
+            })
+            .await
+            .unwrap();
+    }
+    let r = iptv_core::rpc::build_router();
+    let call = |method: &'static str, args: serde_json::Value| {
+        let (r, state) = (&r, env.state.clone());
+        async move { r.dispatch(state, method, args).await.unwrap() }
+    };
+    let b1 =
+        |i: usize| json!({"sourceId": "b1", "contentType": "live", "itemId": format!("b1-{i}")});
+    // b1-3 ("Beta 3") matches by its custom name only and b1-0 by both
+    // names; b1-11 is renamed in the hidden group g1; b1-4 and b1-8 are
+    // hidden.
+    for (i, name) in [(3, "Custom alpha"), (0, "Alpha zero"), (11, "Alpha hidden")] {
+        call("channels.rename", json!({"ref": b1(i), "name": name})).await;
+    }
+    call(
+        "channels.setHidden",
+        json!({"refs": [b1(4), b1(8)], "hidden": true}),
+    )
+    .await;
+    call(
+        "catalog.setCategoriesHidden",
+        json!({"sourceId": "b1", "contentType": "live", "hiddenIds": ["g1"]}),
+    )
+    .await;
+
+    let sorts = [
+        (None, SortDir::Asc, "i.position ASC"),
+        (None, SortDir::Desc, "i.position DESC"),
+        (
+            Some(SortKey::Name),
+            SortDir::Asc,
+            "i.title COLLATE NOCASE ASC, i.position",
+        ),
+        (
+            Some(SortKey::Name),
+            SortDir::Desc,
+            "i.title COLLATE NOCASE DESC, i.position",
+        ),
+        (
+            Some(SortKey::Number),
+            SortDir::Asc,
+            "i.number ASC NULLS LAST, i.position",
+        ),
+        (
+            Some(SortKey::Number),
+            SortDir::Desc,
+            "i.number DESC NULLS LAST, i.position",
+        ),
+    ];
+    for (source, category, want_total) in [
+        // Longer than 3,000: the page follows the list's order.
+        ("b1", None, 3_599),
+        ("b1", Some("g2"), 900),
+        ("b2", None, 1_500),
+        ("b2", Some("g2"), 300),
+    ] {
+        for (sort, dir, order) in sorts {
+            let list = env
+                .state
+                .db_call(move |c| {
+                    let scope = match category {
+                        Some(g) => format!("i.category_id = '{g}'"),
+                        None => "i.category_id NOT IN (SELECT category_id FROM categories WHERE source_id = ?1 AND content_type = 'live' AND hidden = 1)".into(),
+                    };
+                    let mut stmt = c.prepare(&format!(
+                        "SELECT i.item_id FROM items i WHERE i.source_id = ?1 AND i.content_type = 'live' AND {scope} \
+                         AND (i.rowid IN (SELECT rowid FROM items_fts WHERE items_fts MATCH '\"alpha\"*') \
+                              OR i.item_id IN (SELECT item_id FROM channel_edits WHERE source_id = ?1 AND name LIKE '%alpha%')) \
+                         AND i.item_id NOT IN (SELECT item_id FROM channel_edits WHERE source_id = ?1 AND hidden = 1) \
+                         ORDER BY {order}"
+                    ))?;
+                    let ids = stmt.query_map([source], |r| r.get::<_, String>(0))?;
+                    Ok(ids.collect::<Result<Vec<_>, _>>()?)
+                })
+                .await
+                .unwrap();
+            assert_eq!(list.len(), want_total, "{source} {category:?}");
+            for offset in [0, 37, want_total - 5, want_total + 10] {
+                let mut query = q(
+                    source,
+                    ContentType::Live,
+                    PageQuery {
+                        offset: offset as i64,
+                        limit: 50,
+                        sort,
+                        dir: Some(dir),
+                        search: Some("alpha".into()),
+                    },
+                );
+                query.category_id = category.map(str::to_owned);
+                let page = env
+                    .state
+                    .db_call(move |c| catalog::query(c, &query))
+                    .await
+                    .unwrap();
+                let at = format!("{source} {category:?} {order} offset {offset}");
+                assert_eq!(page.total, want_total as i64, "{at}");
+                let ids: Vec<&str> = page.items.iter().map(|i| i.item_id.as_str()).collect();
+                let want = &list[offset.min(want_total)..(offset + 50).min(want_total)];
+                assert_eq!(ids, want, "{at}");
+                if (source, category, sort, dir, offset) == ("b1", None, None, SortDir::Asc, 0) {
+                    // Renamed, hidden group, renamed, hidden, plain.
+                    assert_eq!(ids[..4], ["b1-0", "b1-2", "b1-3", "b1-5"], "{at}");
+                }
+            }
+        }
+    }
+}
+
+/// The same for a broad search on movies narrowed by the list's filters: a
+/// rating floor, a year range and "Hide watched", alone and in a category.
+/// The search reads its matches with those filters applied, so the total
+/// and every page count only the rows the list shows, along an index walk
+/// (more than 3,000 matches, sorted by date added) or a sorted read.
+#[tokio::test]
+async fn broad_vod_search_keeps_the_list_filters() {
+    use iptv_core::catalog::vodfilter::VodFilter;
+    let env = env().await;
+    bare_source(&env.state, "m1").await;
+    // 9,000 movies in six groups; two in three titles start with "The"
+    // (6,000 matches). Titles, ratings, years and dates repeat, and some
+    // of each are missing, so every sort has ties.
+    env.state
+        .db_call(|c| {
+            let cats: Vec<CategoryRow> = (0..6)
+                .map(|g| cat(&format!("g{g}"), &format!("Group {g}"), g))
+                .collect();
+            let mut items = (0..9_000i64).map(|i| ItemRow {
+                source_id: "m1".into(),
+                content_type: ContentType::Movie,
+                item_id: format!("m1-{i}"),
+                category_id: format!("g{}", i % 6),
+                title: if i % 3 == 2 {
+                    format!("Movie {i}")
+                } else {
+                    format!("The Film {}", i % 500)
+                },
+                rating: (i % 7 != 0).then_some((i % 100) as f64 / 10.0),
+                year: (i % 11 != 0).then_some(1950 + i % 70),
+                added: (i % 13 != 0).then(|| (1_600_000_000 + i * 7_919 % 4_000).to_string()),
+                position: i,
+                ..Default::default()
+            });
+            catalog::replace_catalog(c, "m1", ContentType::Movie, &cats, &mut items)?;
+            // One movie in ten is watched.
+            c.execute(
+                "INSERT INTO playback_positions (source_id, content_type, item_id, watched) \
+                 SELECT source_id, content_type, item_id, 1 FROM items WHERE source_id = 'm1' AND position % 10 = 0",
+                [],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+    let sorts = [
+        (
+            Some(SortKey::Added),
+            SortDir::Desc,
+            "i.added DESC NULLS LAST, i.position",
+        ),
+        (
+            Some(SortKey::Added),
+            SortDir::Asc,
+            "i.added ASC NULLS LAST, i.position",
+        ),
+        (
+            Some(SortKey::Rating),
+            SortDir::Desc,
+            "i.rating DESC NULLS LAST, i.position",
+        ),
+        (
+            Some(SortKey::Year),
+            SortDir::Asc,
+            "i.year ASC NULLS LAST, i.position",
+        ),
+        (
+            Some(SortKey::Name),
+            SortDir::Asc,
+            "i.title COLLATE NOCASE ASC, i.position",
+        ),
+        (None, SortDir::Asc, "i.position ASC"),
+    ];
+    // (category, rating floor, years, hide watched, more than 3,000 matches)
+    let lists = [
+        (None, Some(2.0), None, false, true),
+        (None, None, Some((1955, 2004)), true, true),
+        (None, Some(5.0), Some((1990, 1999)), false, false),
+        (Some("g3"), Some(2.0), None, false, false),
+        (Some("g3"), None, Some((1960, 1979)), true, false),
+    ];
+    for (category, min_rating, years, hide_watched, long) in lists {
+        let list_at = format!(
+            "{category:?} rating {min_rating:?} years {years:?} hide watched {hide_watched}"
+        );
+        for (sort, dir, order) in sorts {
+            let list = env
+                .state
+                .db_call(move |c| {
+                    let mut filters = String::new();
+                    if let Some(g) = category {
+                        filters.push_str(&format!(" AND i.category_id = '{g}'"));
+                    }
+                    if let Some(min) = min_rating {
+                        filters.push_str(&format!(" AND i.rating >= {min}"));
+                    }
+                    if let Some((from, to)) = years {
+                        filters.push_str(&format!(" AND i.year BETWEEN {from} AND {to}"));
+                    }
+                    if hide_watched {
+                        filters.push_str(" AND i.item_id NOT IN (SELECT item_id FROM playback_positions WHERE watched = 1)");
+                    }
+                    let mut stmt = c.prepare(&format!(
+                        "SELECT i.item_id FROM items i WHERE i.source_id = 'm1' AND i.content_type = 'movie'{filters} \
+                         AND i.rowid IN (SELECT rowid FROM items_fts WHERE items_fts MATCH '\"the\"*') \
+                         ORDER BY {order}"
+                    ))?;
+                    let ids = stmt.query_map([], |r| r.get::<_, String>(0))?;
+                    Ok(ids.collect::<Result<Vec<_>, _>>()?)
+                })
+                .await
+                .unwrap();
+            let want_total = list.len();
+            assert_eq!(want_total > 3_000, long, "{list_at}: {want_total} matches");
+            for offset in [0, 37, want_total - 5] {
+                let mut query = q(
+                    "m1",
+                    ContentType::Movie,
+                    PageQuery {
+                        offset: offset as i64,
+                        limit: 50,
+                        sort,
+                        dir: Some(dir),
+                        search: Some("the".into()),
+                    },
+                );
+                query.category_id = category.map(str::to_owned);
+                query.min_rating = min_rating;
+                query.vod = VodFilter {
+                    year_from: years.map(|y| y.0),
+                    year_to: years.map(|y| y.1),
+                    hide_watched,
+                };
+                let page = env
+                    .state
+                    .db_call(move |c| catalog::query(c, &query))
+                    .await
+                    .unwrap();
+                let at = format!("{list_at} {order} offset {offset}");
+                assert_eq!(page.total, want_total as i64, "{at}");
+                let ids: Vec<&str> = page.items.iter().map(|i| i.item_id.as_str()).collect();
+                assert_eq!(ids, list[offset..(offset + 50).min(want_total)], "{at}");
+            }
+        }
+    }
+}
+
+thread_local! {
+    /// Run once by [`before_page_rows`].
+    static AT_PAGE_ROWS: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// SQLite's statement trace: runs [`AT_PAGE_ROWS`] as a statement that reads
+/// a page's full rows starts, before it reads anything.
+unsafe extern "C" fn before_page_rows(
+    _: std::ffi::c_uint,
+    _: *mut std::ffi::c_void,
+    _: *mut std::ffi::c_void,
+    sql: *mut std::ffi::c_void,
+) -> std::ffi::c_int {
+    let sql = unsafe { std::ffi::CStr::from_ptr(sql.cast()) };
+    if sql
+        .to_bytes()
+        .starts_with(b"SELECT i.source_id, i.content_type, i.item_id,")
+    {
+        if let Some(run) = AT_PAGE_ROWS.with(|f| f.borrow_mut().take()) {
+            run();
+        }
+    }
+    0
+}
+
+/// A broad search reads its matches and its page from one snapshot, so a
+/// refresh that commits between the two leaves the page as it was. A
+/// refresh deletes the source's rows and inserts them again, and in a
+/// library of one source the new rows take the old rowids: a page read by
+/// those rowids after the commit showed the new rows whether they matched
+/// or not (in hide mode, locked ones too).
+#[tokio::test]
+async fn broad_search_page_reads_the_snapshot_of_its_matches() {
+    use rusqlite::ffi;
+    let env = env().await;
+    bare_source(&env.state, "r1").await;
+    // 4,000 matches: more than 2,000, so the search reads them first, and
+    // more than 3,000, so by position it walks the list for its page.
+    let rows = |word: &'static str| {
+        (0..4_000).map(move |i| live("r1", &format!("r{i}"), "g", &format!("{word} {i}"), i))
+    };
+    let reader = env.state.conn().unwrap();
+    let trace = |on: bool| unsafe {
+        let (mask, hook) = if on {
+            (ffi::SQLITE_TRACE_STMT, Some(before_page_rows as _))
+        } else {
+            (0, None)
+        };
+        ffi::sqlite3_trace_v2(reader.handle(), mask, hook, std::ptr::null_mut())
+    };
+    for sort in [None, Some(SortKey::Number)] {
+        let groups = [cat("g", "Group", 0)];
+        let mut writer = env.state.conn().unwrap();
+        catalog::replace_catalog(
+            &mut writer,
+            "r1",
+            ContentType::Live,
+            &groups,
+            &mut rows("Alpha"),
+        )
+        .unwrap();
+        // On another connection, the refresh renames every channel just
+        // before the page's rows are read.
+        let refreshed = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let outcome = refreshed.clone();
+        AT_PAGE_ROWS.with(|f| {
+            *f.borrow_mut() = Some(Box::new(move || {
+                let n = catalog::replace_catalog(
+                    &mut writer,
+                    "r1",
+                    ContentType::Live,
+                    &groups,
+                    &mut rows("Zulu"),
+                );
+                *outcome.borrow_mut() = Some(n.map_err(|e| e.to_string()));
+            }))
+        });
+        let search = q(
+            "r1",
+            ContentType::Live,
+            PageQuery {
+                offset: 0,
+                limit: 50,
+                sort,
+                dir: None,
+                search: Some("alpha".into()),
+            },
+        );
+        assert_eq!(trace(true), ffi::SQLITE_OK);
+        let page = catalog::query(&reader, &search);
+        trace(false);
+        assert_eq!(
+            refreshed.take(),
+            Some(Ok(4_000)),
+            "{sort:?}: the refresh ran mid-query"
+        );
+        let page = page.unwrap();
+        assert_eq!(page.total, 4_000, "{sort:?}");
+        let titles: Vec<&str> = page.items.iter().map(|i| i.title.as_str()).collect();
+        let want: Vec<String> = (0..50).map(|i| format!("Alpha {i}")).collect();
+        assert_eq!(
+            titles, want,
+            "{sort:?}: the page is read from the matches' snapshot"
+        );
+        // The snapshot ends with the call.
+        let after = catalog::query(&reader, &search).unwrap();
+        assert_eq!(after.total, 0, "{sort:?}: {:?}", after.items.first());
+    }
+}

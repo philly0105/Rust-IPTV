@@ -158,180 +158,230 @@ pub struct Migration {
     pub version: i64,
     pub name: &'static str,
     pub sql: &'static str,
+    /// The migration only creates tables or indexes that earlier builds
+    /// never read or write (`CREATE TABLE IF NOT EXISTS` or `CREATE INDEX IF
+    /// NOT EXISTS`, nothing else; an index only on a table an additive
+    /// migration creates, since an index on an older table runs on every
+    /// earlier build's writes to it), and the code that uses them copes with
+    /// rows such a build leaves out or leaves stale. It is recorded in
+    /// `schema_additions` instead of `schema_migrations`, so builds that
+    /// predate it still open the database. A foreign key in a new table must
+    /// cascade or set null on delete, or an earlier build's deletes fail.
+    pub additive: bool,
 }
 
 /// Every migration, in ascending version order. Add new files as
-/// `migrations/NNNN_name.sql` and append them here.
+/// `migrations/NNNN_name.sql` and append them here. Once applied, a
+/// migration that is not `additive` locks every earlier build out of the
+/// database: the highest such version in `schema_migrations` is what each
+/// build compares with its own last migration.
 pub const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 1,
         name: "0001_init",
         sql: include_str!("migrations/0001_init.sql"),
+        additive: false,
     },
     Migration {
         version: 2,
         name: "0002_catalog_support",
         sql: include_str!("migrations/0002_catalog_support.sql"),
+        additive: false,
     },
     Migration {
         version: 3,
         name: "0003_epg_program_url_index",
         sql: include_str!("migrations/0003_epg_program_url_index.sql"),
+        additive: false,
     },
     Migration {
         version: 4,
         name: "0004_position_watched",
         sql: include_str!("migrations/0004_position_watched.sql"),
+        additive: false,
     },
     Migration {
         version: 5,
         name: "0005_source_error_code",
         sql: include_str!("migrations/0005_source_error_code.sql"),
+        additive: false,
     },
     Migration {
         version: 6,
         name: "0006_items_position_index",
         sql: include_str!("migrations/0006_items_position_index.sql"),
+        additive: false,
     },
     Migration {
         version: 7,
         name: "0007_epg_programs_unique",
         sql: include_str!("migrations/0007_epg_programs_unique.sql"),
+        additive: false,
     },
     Migration {
         version: 8,
         name: "0008_drop_epg_url_index",
         sql: include_str!("migrations/0008_drop_epg_url_index.sql"),
+        additive: false,
     },
     // account:
     Migration {
         version: 9,
         name: "0009_source_error_at",
         sql: include_str!("migrations/0009_source_error_at.sql"),
+        additive: false,
     },
     // recording:
     Migration {
         version: 10,
         name: "0010_recordings",
         sql: include_str!("migrations/0010_recordings.sql"),
+        additive: false,
     },
     // parental: parental_config and parental_locks (contract C2).
     Migration {
         version: 11,
         name: "0011_parental",
         sql: include_str!("migrations/0011_parental.sql"),
+        additive: false,
     },
     // watchlist: My List rows (contract C3).
     Migration {
         version: 12,
         name: "0012_watchlist",
         sql: include_str!("migrations/0012_watchlist.sql"),
+        additive: false,
     },
     // channeledit: channel_edits and the items year index (Run 2 C2, C4).
     Migration {
         version: 13,
         name: "0013_catalog_edits",
         sql: include_str!("migrations/0013_catalog_edits.sql"),
+        additive: false,
     },
     // lists: custom_lists and custom_list_items (Run 2 C3).
     Migration {
         version: 14,
         name: "0014_custom_lists",
         sql: include_str!("migrations/0014_custom_lists.sql"),
+        additive: false,
     },
     // guide: epg_programs_fts, recording_rules and rule skips (Run 2 C5).
     Migration {
         version: 15,
         name: "0015_guide",
         sql: include_str!("migrations/0015_guide.sql"),
+        additive: false,
     },
     // stats: watch_log (Run 2 C7).
     Migration {
         version: 16,
         name: "0016_watch_log",
         sql: include_str!("migrations/0016_watch_log.sql"),
+        additive: false,
     },
     // imagecache: image_cache index of the on-disk image cache (Run 3 C2).
     Migration {
         version: 17,
         name: "0017_image_cache",
         sql: include_str!("migrations/0017_image_cache.sql"),
+        additive: false,
     },
     // catalog: stored English-only verdict and sort indexes (loop 2).
     Migration {
         version: 18,
         name: "0018_catalog_query_speed",
         sql: include_str!("migrations/0018_catalog_query_speed.sql"),
+        additive: false,
     },
     // guide search: epg_search_rows and the channel resolution index (loop 3).
     Migration {
         version: 19,
         name: "0019_guide_search_speed",
         sql: include_str!("migrations/0019_guide_search_speed.sql"),
+        additive: false,
     },
     // catalog search: items_rank, the narrow ranking rows (loop 4).
     Migration {
         version: 20,
         name: "0020_search_rank",
         sql: include_str!("migrations/0020_search_rank.sql"),
+        additive: false,
     },
     // guide: per-channel time shift (epg.setChannelShift).
     Migration {
         version: 21,
         name: "0021_epg_channel_shift",
         sql: include_str!("migrations/0021_epg_channel_shift.sql"),
+        additive: false,
     },
     // catalog: stored live channel quality (the Live TV quality filter).
     Migration {
         version: 22,
         name: "0022_channel_quality",
         sql: include_str!("migrations/0022_channel_quality.sql"),
+        additive: false,
     },
     // settings: the stored old default stream format becomes "auto".
     Migration {
         version: 23,
         name: "0023_stream_format_auto",
         sql: include_str!("migrations/0023_stream_format_auto.sql"),
+        additive: false,
     },
     // catalog: category pages in date-added order from their own range.
     Migration {
         version: 24,
         name: "0024_category_added_index",
         sql: include_str!("migrations/0024_category_added_index.sql"),
+        additive: false,
     },
     Migration {
         version: 25,
         name: "0025_download_duration",
         sql: include_str!("migrations/0025_download_duration.sql"),
+        additive: false,
     },
     Migration {
         version: 26,
         name: "0026_download_rate_limit",
         sql: include_str!("migrations/0026_download_rate_limit.sql"),
+        additive: false,
     },
     // guide search: a stamp of each catalog's channel keys.
     Migration {
         version: 27,
         name: "0027_guide_catalog_stamp",
         sql: include_str!("migrations/0027_guide_catalog_stamp.sql"),
+        additive: false,
     },
     // guide search: search rows and title index in start order.
     Migration {
         version: 28,
         name: "0028_guide_search_order",
         sql: include_str!("migrations/0028_guide_search_order.sql"),
+        additive: false,
     },
     // guide search: a second set of index tables, built while searches read the first.
     Migration {
         version: 29,
         name: "0029_guide_search_sets",
         sql: include_str!("migrations/0029_guide_search_sets.sql"),
+        additive: false,
     },
     // downloads: the equivalent copy a row's bytes came from.
     Migration {
         version: 30,
         name: "0030_download_origin",
         sql: include_str!("migrations/0030_download_origin.sql"),
+        additive: false,
+    },
+    // recordings: the channel of each file a removed recording left behind.
+    Migration {
+        version: 31,
+        name: "0031_removed_recording_parts",
+        sql: include_str!("migrations/0031_removed_recording_parts.sql"),
+        additive: true,
     },
 ];
 
@@ -530,8 +580,14 @@ pub fn open(path: &Path) -> CoreResult<DbPool> {
     Ok(pool)
 }
 
+/// The record of applied additive migrations (see [`Migration::additive`]),
+/// laid out like `schema_migrations` in `0001_init.sql`. Created here rather
+/// than by a numbered migration, which would itself have to be recorded
+/// somewhere.
+const ADDITIONS_DDL: &str = "CREATE TABLE IF NOT EXISTS schema_additions (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)";
+
 /// Applies pending migrations inside one IMMEDIATE transaction, tracked in
-/// `schema_migrations`. Idempotent.
+/// `schema_migrations` and `schema_additions`. Idempotent.
 pub fn migrate(conn: &mut Connection) -> CoreResult<()> {
     // Index builds over a large table (a unique index on a multi-million-row
     // table) sort through temp storage: on disk here, not in memory, so an
@@ -550,23 +606,7 @@ pub fn migrate(conn: &mut Connection) -> CoreResult<()> {
 
 fn migrate_in_tx(conn: &mut Connection) -> CoreResult<()> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let has_table: bool = tx
-        .query_row(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'",
-            [],
-            |_| Ok(true),
-        )
-        .optional()?
-        .unwrap_or(false);
-    let current: i64 = if has_table {
-        tx.query_row(
-            "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
-            [],
-            |r| r.get(0),
-        )?
-    } else {
-        0
-    };
+    let current = required_version(&tx)?;
     let latest = latest_version();
     if current > latest {
         // Never write to (or "fix") a database a newer build created: its
@@ -574,6 +614,33 @@ fn migrate_in_tx(conn: &mut Connection) -> CoreResult<()> {
         tracing::error!(current, latest, "database schema is newer than this build");
         return Err(newer_schema_error());
     }
+    tx.execute_batch(ADDITIONS_DDL)?;
+    if has_table(&tx, "schema_migrations")? {
+        // Builds from before schema_additions recorded additive migrations
+        // in schema_migrations, where builds that predate those migrations
+        // read them as a newer schema and refuse the database. Move them.
+        for m in MIGRATIONS.iter().filter(|m| m.additive) {
+            if tx.execute(
+                "DELETE FROM schema_migrations WHERE version = ?1",
+                [m.version],
+            )? > 0
+            {
+                tx.execute(
+                    "INSERT OR IGNORE INTO schema_additions(version) VALUES (?1)",
+                    [m.version],
+                )?;
+                tracing::info!(
+                    version = m.version,
+                    "additive migration moved to schema_additions"
+                );
+            }
+        }
+    }
+    let current = required_version(&tx)?;
+    let added: std::collections::HashSet<i64> = tx
+        .prepare("SELECT version FROM schema_additions")?
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
     // Local builds before the origin rebase used 22 for download duration and 23 for its
     // rate limit. Origin uses those numbers for channel quality and the stream-format default.
     // The old database records only numbers, so identify that path by its actual columns and
@@ -588,7 +655,15 @@ fn migrate_in_tx(conn: &mut Connection) -> CoreResult<()> {
             tx.execute_batch(MIGRATIONS[22].sql)?;
         }
     }
-    for m in MIGRATIONS.iter().filter(|m| m.version > current) {
+    for m in MIGRATIONS {
+        let applied = if m.additive {
+            added.contains(&m.version)
+        } else {
+            m.version <= current
+        };
+        if applied {
+            continue;
+        }
         tracing::info!(version = m.version, name = m.name, "applying migration");
         let already_present = match m.version {
             25 => has_column(&tx, "downloads", "duration_seconds")?,
@@ -598,10 +673,12 @@ fn migrate_in_tx(conn: &mut Connection) -> CoreResult<()> {
         if !already_present {
             tx.execute_batch(m.sql)?;
         }
-        tx.execute(
-            "INSERT OR IGNORE INTO schema_migrations(version) VALUES (?1)",
-            [m.version],
-        )?;
+        let record = if m.additive {
+            "INSERT OR IGNORE INTO schema_additions(version) VALUES (?1)"
+        } else {
+            "INSERT OR IGNORE INTO schema_migrations(version) VALUES (?1)"
+        };
+        tx.execute(record, [m.version])?;
     }
     tx.commit()?;
     Ok(())
@@ -618,17 +695,22 @@ fn has_column(conn: &Connection, table: &str, column: &str) -> CoreResult<bool> 
         .unwrap_or(false))
 }
 
-/// Current schema version (0 for an empty database).
-pub fn schema_version(conn: &Connection) -> CoreResult<i64> {
-    let has_table: bool = conn
+fn has_table(conn: &Connection, name: &str) -> CoreResult<bool> {
+    Ok(conn
         .query_row(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'",
-            [],
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1",
+            [name],
             |_| Ok(true),
         )
         .optional()?
-        .unwrap_or(false);
-    if !has_table {
+        .unwrap_or(false))
+}
+
+/// The highest migration in `schema_migrations` (0 for an empty database):
+/// the version every build compares with its own last migration, refusing
+/// the database when it is higher. Additive migrations are not in it.
+fn required_version(conn: &Connection) -> CoreResult<i64> {
+    if !has_table(conn, "schema_migrations")? {
         return Ok(0);
     }
     Ok(conn.query_row(
@@ -636,6 +718,22 @@ pub fn schema_version(conn: &Connection) -> CoreResult<i64> {
         [],
         |r| r.get(0),
     )?)
+}
+
+/// The latest migration applied, additive ones included (0 for an empty
+/// database). Whether a build may open the database depends on
+/// [`required_version`] alone.
+pub fn schema_version(conn: &Connection) -> CoreResult<i64> {
+    let required = required_version(conn)?;
+    if !has_table(conn, "schema_additions")? {
+        return Ok(required);
+    }
+    let added: i64 = conn.query_row(
+        "SELECT COALESCE(MAX(version), 0) FROM schema_additions",
+        [],
+        |r| r.get(0),
+    )?;
+    Ok(required.max(added))
 }
 
 fn newer_schema_error() -> CoreError {
@@ -687,7 +785,9 @@ fn try_open_and_migrate(
         if checked {
             check_integrity(&conn, full_check)?;
         }
-        if schema_version(&conn)? > latest_version() {
+        // An additive migration this build does not know adds only tables
+        // it never uses, so it does not count here.
+        if required_version(&conn)? > latest_version() {
             return Err(newer_schema_error());
         }
         migrate(&mut conn)?;
@@ -802,9 +902,10 @@ pub fn note_error(db_path: &Path, err: &CoreError) -> bool {
     }
 }
 
-/// Boot path: open, check integrity, refuse a schema newer than this build,
-/// and migrate. The check is `quick_check` at open for a database up to
-/// 32 MiB, and the full `integrity_check` at open when a previous run flagged
+/// Boot path: open, check integrity, refuse a database that needs a newer
+/// build (see [`required_version`]), and migrate. The check is
+/// `quick_check` at open for a database up to 32 MiB, and the full
+/// `integrity_check` at open when a previous run flagged
 /// corruption (see [`note_error`]). A larger database gets `quick_check` in a
 /// background thread once the app is quiet (see [`CheckSchedule::BOOT`]; a
 /// finding flags the next boot), unless the last run shut down cleanly (see
@@ -868,10 +969,10 @@ fn open_and_migrate_with(
 /// after a large write (a catalog import) grew it. Never blocks: when a
 /// reader or writer is busy the checkpoint does what it can and the WAL is
 /// truncated by a later one. Errors are logged, never returned.
-pub fn checkpoint_truncate(conn: &Connection) {
+pub fn checkpoint_truncate(conn: &mut Connection) {
     // Without a busy handler a busy reader or writer makes the checkpoint
     // fall back to a passive one (busy = 1) instead of waiting for it.
-    if conn.busy_handler(None).is_err() {
+    if conn.busy_handler(None::<fn(i32) -> bool>).is_err() {
         return;
     }
     match conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
@@ -1031,10 +1132,211 @@ mod tests {
             assert_eq!(schema_version(&conn).unwrap(), stop as i64);
             migrate(&mut conn).unwrap_or_else(|e| panic!("upgrade from v{stop}: {e}"));
             assert_eq!(schema_version(&conn).unwrap(), latest_version());
-            let recorded: i64 = conn
-                .query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0))
-                .unwrap();
-            assert_eq!(recorded, latest_version(), "every version is recorded once");
+            assert_eq!(
+                recorded_versions(&conn),
+                latest_version(),
+                "every version is recorded once, in one table"
+            );
+        }
+    }
+
+    /// Versions recorded in `schema_migrations` and `schema_additions`.
+    fn recorded_versions(conn: &Connection) -> i64 {
+        conn.query_row(
+            "SELECT (SELECT COUNT(*) FROM schema_migrations) + (SELECT COUNT(*) FROM schema_additions)",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    }
+
+    /// Each additive migration is recorded once in `schema_additions` and
+    /// not in `schema_migrations`.
+    fn assert_additions_recorded_apart(conn: &Connection) {
+        let recorded_in = |table: &str, version: i64| -> i64 {
+            conn.query_row(
+                &format!("SELECT COUNT(*) FROM {table} WHERE version = ?1"),
+                [version],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+        for m in MIGRATIONS.iter().filter(|m| m.additive) {
+            assert_eq!(recorded_in("schema_additions", m.version), 1, "{}", m.name);
+            assert_eq!(recorded_in("schema_migrations", m.version), 0, "{}", m.name);
+        }
+    }
+
+    /// The highest migration that is not additive.
+    fn last_breaking_version() -> i64 {
+        MIGRATIONS
+            .iter()
+            .filter(|m| !m.additive)
+            .map(|m| m.version)
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// Additive migrations are recorded in `schema_additions`, so the highest
+    /// version in `schema_migrations`, which every build compares with its
+    /// own last migration, stays at the last breaking one: a build that knows
+    /// only up to that one still opens the database.
+    #[test]
+    fn additive_migrations_leave_schema_migrations_at_the_last_breaking_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = open_and_migrate(&dir.path().join(DB_FILE)).unwrap();
+        let conn = pool.get().unwrap();
+        let removed_parts = MIGRATIONS
+            .iter()
+            .find(|m| m.name == "0031_removed_recording_parts")
+            .unwrap();
+        assert!(
+            removed_parts.additive,
+            "earlier builds never use removed_recording_parts"
+        );
+        assert_eq!(required_version(&conn).unwrap(), last_breaking_version());
+        assert_additions_recorded_apart(&conn);
+        assert_eq!(schema_version(&conn).unwrap(), latest_version());
+        assert!(has_table(&conn, "removed_recording_parts").unwrap());
+    }
+
+    /// Builds from before `schema_additions` recorded additive migrations in
+    /// `schema_migrations`, where a build that predates them reads them as a
+    /// newer schema. `migrate` moves them over and keeps their tables' rows,
+    /// and does it again after such a build records them there once more.
+    #[test]
+    fn additive_versions_recorded_by_earlier_builds_move_to_schema_additions() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        configure(&mut conn).unwrap();
+        // Every version in schema_migrations, as those builds left it.
+        for m in MIGRATIONS {
+            conn.execute_batch(m.sql).unwrap();
+            conn.execute(
+                "INSERT OR IGNORE INTO schema_migrations(version) VALUES (?1)",
+                [m.version],
+            )
+            .unwrap();
+        }
+        conn.execute(
+            "INSERT INTO removed_recording_parts(path, source_id, content_type, item_id) VALUES ('rec/a.ts', 's', 'live', '1')",
+            [],
+        )
+        .unwrap();
+        let parts = |conn: &Connection| -> i64 {
+            conn.query_row("SELECT COUNT(*) FROM removed_recording_parts", [], |r| {
+                r.get(0)
+            })
+            .unwrap()
+        };
+
+        migrate(&mut conn).unwrap();
+        assert_eq!(required_version(&conn).unwrap(), last_breaking_version());
+        assert_additions_recorded_apart(&conn);
+        assert_eq!(recorded_versions(&conn), latest_version());
+        assert_eq!(parts(&conn), 1, "the row stays");
+
+        // Such a build opens the database again: to it the additive
+        // migrations are newer than its last one, so it runs them and
+        // records them in schema_migrations.
+        for m in MIGRATIONS.iter().filter(|m| m.additive) {
+            conn.execute_batch(m.sql).unwrap();
+            conn.execute(
+                "INSERT INTO schema_migrations(version) VALUES (?1)",
+                [m.version],
+            )
+            .unwrap();
+        }
+        migrate(&mut conn).unwrap();
+        assert_eq!(required_version(&conn).unwrap(), last_breaking_version());
+        assert_eq!(
+            recorded_versions(&conn),
+            latest_version(),
+            "every version is recorded once, in one table"
+        );
+        assert_eq!(parts(&conn), 1, "the row still stays");
+    }
+
+    /// Builds that predate an additive migration use the database it leaves,
+    /// and builds from before `schema_additions` run it again on a database
+    /// that already has it. So it may only create missing tables and indexes:
+    /// a new column, a dropped or rewritten table, a trigger or a unique
+    /// index changes what earlier builds read or write, and must be a
+    /// breaking migration.
+    #[test]
+    fn additive_migrations_only_create_objects_and_rerun_cleanly() {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = open_and_migrate(&dir.path().join(DB_FILE)).unwrap();
+        let conn = pool.get().unwrap();
+        let schema = |conn: &Connection| -> Vec<(String, String, Option<String>)> {
+            conn.prepare("SELECT type, name, sql FROM sqlite_master ORDER BY type, name")
+                .unwrap()
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect()
+        };
+        // Each statement of an additive migration, as its upper-case words.
+        let statements = |m: &Migration| -> Vec<Vec<String>> {
+            let code: Vec<&str> = m
+                .sql
+                .lines()
+                .map(|line| line.split("--").next().unwrap_or(""))
+                .collect();
+            code.join("\n")
+                .split(';')
+                .map(|s| s.split_whitespace().map(str::to_ascii_uppercase).collect())
+                .filter(|words: &Vec<String>| !words.is_empty())
+                .collect()
+        };
+        let name = |word: &str| word.split('(').next().unwrap_or_default().to_string();
+        let new_tables: Vec<String> = MIGRATIONS
+            .iter()
+            .filter(|m| m.additive)
+            .flat_map(statements)
+            .filter(|words| words.join(" ").starts_with("CREATE TABLE IF NOT EXISTS "))
+            .map(|words| name(&words[5]))
+            .collect();
+        for m in MIGRATIONS.iter().filter(|m| m.additive) {
+            for words in statements(m) {
+                let text = words.join(" ");
+                assert!(
+                    text.starts_with("CREATE TABLE IF NOT EXISTS ")
+                        || text.starts_with("CREATE INDEX IF NOT EXISTS "),
+                    "{}: an additive migration only creates missing tables and indexes, not `{}`",
+                    m.name,
+                    text
+                );
+                if text.starts_with("CREATE INDEX ") {
+                    let table = words
+                        .iter()
+                        .position(|w| w == "ON")
+                        .and_then(|i| words.get(i + 1))
+                        .map(|w| name(w))
+                        .unwrap_or_default();
+                    assert!(
+                        new_tables.contains(&table),
+                        "{}: an additive index must be on a table an additive migration creates; \
+                         an index on {table} runs on every earlier build's writes to it",
+                        m.name
+                    );
+                }
+                assert_eq!(
+                    text.matches("REFERENCES ").count(),
+                    text.matches("ON DELETE CASCADE").count()
+                        + text.matches("ON DELETE SET NULL").count(),
+                    "{}: a foreign key must cascade or set null on delete, or deletes by earlier builds fail",
+                    m.name
+                );
+            }
+            let before = schema(&conn);
+            conn.execute_batch(m.sql)
+                .unwrap_or_else(|e| panic!("{} run again: {e}", m.name));
+            assert_eq!(
+                schema(&conn),
+                before,
+                "{} run again changes the schema",
+                m.name
+            );
         }
     }
 

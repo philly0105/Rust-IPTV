@@ -49,10 +49,10 @@ function handlers(xmltv: (ref: ItemRef) => EpgProgram[], table: (ref: ItemRef) =
   h['channels.edits'] = () => [];
 }
 
+vi.setConfig({ testTimeout: 20_000 });
 beforeAll(() => {
   installDomStubs();
   configure({ asyncUtilTimeout: 4000 });
-  vi.setConfig({ testTimeout: 20_000 });
 });
 beforeEach(() => {
   resetStalkerPreviewSources();

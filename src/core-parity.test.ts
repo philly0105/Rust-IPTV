@@ -902,10 +902,7 @@ const SHOWN_INSTEAD: Record<string, string> = { reconnecting: 'scheduledReconnec
  * Problems the code has today, each with the bug it leaves. Fix one, then delete its entry: an entry
  * that no longer occurs fails too, so the list can only shrink.
  */
-const RECORDING_CODE_GAPS: Record<string, string> = {
-  '"serverHttpOnly" has no RecordingErrorCode member': 'the server\'s refusal to record an HLS or DASH stream reaches the UI as an untyped code',
-  '"serverHttpOnly" has no library:recErrorServerHttpOnly string': 'that refusal shows the core\'s English note in every locale',
-};
+const RECORDING_CODE_GAPS: Record<string, string> = {};
 
 /** A string literal that is a match pattern (`"a" =>`, `"a" | "b"`), not a value. */
 const PATTERN_LITERAL = /"(?:\\.|[^"\\])*"\s*(?:=>|\|)/y;

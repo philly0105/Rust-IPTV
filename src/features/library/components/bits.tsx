@@ -11,7 +11,7 @@ import { buttonClass } from '@/ui/Button';
 import { cn } from '@/ui/cn';
 import { SourceMonogram as Monogram } from '@/ui/SourceMonogram';
 
-import { Badge, Button, Dialog, NoSourcesActions, SectionHeader, railLinkIds, useNoSourcesAdding } from '../deps';
+import { Badge, Button, Dialog, NoSourcesActions, SectionHeader, railLinkIds, useNoSourcesAdding, useRowHeight } from '../deps';
 
 /**
  * Source provenance: the rail's monogram (same hue, so a source is recognised at a glance) and
@@ -140,6 +140,18 @@ export function SectionHeading({ title, count, hint, action }: { title: string; 
       />
     </div>
   );
+}
+
+/** The heading's one line of text-title-sm at 100 %. */
+const HEADING_LINE_PX = 24;
+
+/**
+ * A SectionHeading row's height at the current UI scale and density, from its height at 100 %.
+ * The heading's text line follows the scale only; the rest of the row (the heading's min-h-8 box,
+ * its pb-2 and the room above it) is spacing, which compact density tightens.
+ */
+export function useHeadingRowHeight(px: number): number {
+  return useRowHeight(px, px - HEADING_LINE_PX);
 }
 
 /**

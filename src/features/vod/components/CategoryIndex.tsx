@@ -1,4 +1,4 @@
-import { useMemo, useRef, type RefObject } from 'react';
+import { useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Lock } from 'lucide-react';
 import { Link } from 'react-router';
@@ -8,7 +8,7 @@ import { ChannelName } from '@/features/live/components/ChannelLogo';
 
 import { columnsFor, useElementWidth, useScrollMargin } from '../hooks/useContainerColumns';
 import { handleGridKeyDown } from '../lib/gridNav';
-import { cn, useListVirtualizer } from '@/ui';
+import { cn, useListVirtualizer, useRowHeight } from '@/ui';
 import { intlLocale } from '@/lib/intl';
 
 export interface CategoryEntry {
@@ -35,7 +35,13 @@ export interface CategoryIndexProps {
 
 const MIN_COL = 260;
 const GAP = 8;
+/** A row's slot at 100 %. */
 const ROW_H = 48;
+/**
+ * The part of the slot that is Tailwind spacing, which compact density tightens: all of it but the
+ * 2 px hairline under the h-11 link (its pb-px and the border).
+ */
+const ROW_SPACING = 46;
 /** Location state on the landing's category links (the grid's Escape steps back through history). */
 export const FROM_LANDING = { fromLanding: true } as const;
 
@@ -51,16 +57,24 @@ export function CategoryIndex({ entries, hrefFor, scrollRef, label, lockedLabel 
   const columns = columnsFor(width || MIN_COL, MIN_COL, GAP);
   const rows = Math.ceil(entries.length / columns);
   const margin = useScrollMargin(listRef, scrollRef, [entries.length > 0]);
+  const rowH = useRowHeight(ROW_H, ROW_SPACING);
   const { i18n } = useTranslation();
   const fmt = useMemo(() => new Intl.NumberFormat(intlLocale(i18n.language)), [i18n.language]);
 
   const v = useListVirtualizer({
     count: rows,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => ROW_H,
+    estimateSize: () => rowH,
     overscan: 6,
     scrollMargin: margin,
   });
+  // A new UI scale or density: drop the cached sizes so every row takes the new height.
+  const measuredH = useRef(rowH);
+  useLayoutEffect(() => {
+    if (measuredH.current === rowH) return;
+    measuredH.current = rowH;
+    v.measure();
+  }, [rowH, v]);
 
   return (
     <div
@@ -76,7 +90,7 @@ export function CategoryIndex({ entries, hrefFor, scrollRef, label, lockedLabel 
           className="absolute start-0 grid w-full"
           style={{
             top: row.start - margin,
-            height: ROW_H,
+            height: rowH,
             gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
             columnGap: GAP,
           }}

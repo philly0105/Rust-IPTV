@@ -90,6 +90,8 @@ const started = (itemId: string, title: string): PlaybackPosition => ({
 const continuing = Array.from({ length: 5 }, (_, i) => started(`p${i}`, `Started ${i}`));
 const total = () => [...counts.cards.values()].reduce((a, b) => a + b, 0);
 
+// Opening a 444-category landing alone may take the 5 s its first find allows.
+vi.setConfig({ testTimeout: 20_000 });
 beforeAll(installDomStubs);
 beforeEach(() => {
   vi.stubGlobal('IntersectionObserver', EagerObserver);

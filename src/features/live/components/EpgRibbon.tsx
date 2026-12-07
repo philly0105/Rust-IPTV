@@ -12,9 +12,9 @@ import { isPendingZap, type PlayerState } from '@/features/player/store';
 
 // The gate module itself, not the parental barrel (which pulls in the settings section and dialogs).
 import { ensureUnlocked } from '@/features/parental/gate';
-import { Button, cn, IconButton, LivePill, SegmentedControl, Skeleton, TEXT_LINK, TOUCH_TARGET, Tooltip, useImageChain, useListVirtualizer, useToast, errorDescription } from '@/ui';
+import { Button, cn, IconButton, LivePill, SegmentedControl, Skeleton, TEXT_LINK, TOUCH_TARGET, Tooltip, useImageChain, useListVirtualizer, useRowHeight, useToast, errorDescription } from '@/ui';
 import { useChannelPrograms } from '../hooks/useChannelPrograms';
-import { useParentalLocks } from '../hooks/useParentalLocks';
+import { useParentalLocksState } from '../hooks/useParentalLocks';
 import { useShortEpgEnabled } from '../hooks/useShortEpg';
 import { useDisplayPrefs } from '../hooks/useDisplayPrefs';
 import { useNow } from '../hooks/useNow';
@@ -63,7 +63,10 @@ const CELL_TEXT_SHOWN_PX = 56;
  */
 export const RIBBON_NOW_LEAD_PX = 60;
 const AHEAD = 12 * HOUR;
+/** A list view row's slot at 100 %. */
 const LIST_ROW = 52;
+/** The slot's breathing room around its two lines (text-sm over text-xs, 36 px), which compact density tightens. */
+const LIST_ROW_SPACING = 16;
 const EMPTY_REF: ItemRef = { sourceId: '', contentType: 'live', itemId: '' };
 
 type Mode = 'timeline' | 'list';
@@ -72,7 +75,7 @@ type Mode = 'timeline' | 'list';
  * an error, no channel yet), so the video above never resizes on a zap or a source switch.
  */
 const BODY_HEIGHT: Record<Mode, string> = { timeline: 'h-[104px]', list: 'h-56' };
-/** The compact ribbon's body: one height for both views (the list shows two whole rows of 52 px). */
+/** The compact ribbon's body: one height for both views (the list shows two whole rows of 52 px at 100 %). */
 const COMPACT_BODY_HEIGHT = 'h-[104px]';
 
 export interface EpgRibbonProps {
@@ -252,14 +255,16 @@ export function EpgRibbon(props: EpgRibbonProps) {
     setPinned(p);
   }, []);
   // Ask mode: a locked channel's programmes stay back until the PIN, like its stream.
-  const locks = useParentalLocks(channel?.ref.sourceId, channel?.ref.contentType === 'radio' ? 'radio' : 'live');
+  const { locks, pending: locksPending } = useParentalLocksState(channel?.ref.sourceId, channel?.ref.contentType === 'radio' ? 'radio' : 'live');
   const locked = locks.channelLocked(channel);
+  /** Locked, or the lock state is still loading: no programme title shows. */
+  const held = locked || locksPending;
   const chosen = pinned && !(current && samePrograms(pinned, current)) ? pinned : undefined;
   // In a gap in the guide the card rests on what comes next, marked as such, rather than on the
   // channel's name over an empty card that read as a guide that failed to load (v-live-06).
   const upcoming = useMemo(() => (current || catchupProgram ? undefined : list.find((p) => programWhen(p, now) === 'future')), [current, catchupProgram, list, now]);
   const restingProgram = catchupProgram ?? current ?? upcoming;
-  const shown = locked ? undefined : (hovered ?? chosen ?? restingProgram);
+  const shown = held ? undefined : (hovered ?? chosen ?? restingProgram);
   const awayFromRest = !!shown && !!restingProgram && !samePrograms(shown, restingProgram);
   // LG-17: below md the ribbon is one line until it is opened, so a phone keeps room for the list.
   const [phoneOpen, setPhoneOpen] = useState(false);
@@ -521,6 +526,8 @@ export function EpgRibbon(props: EpgRibbonProps) {
       </div>
     ) : null;
 
+  // The loading rows stand in for the list view's, at its row height.
+  const listRow = useRowHeight(LIST_ROW, LIST_ROW_SPACING);
   let body;
   if (!channel) {
     // Also what shows for a moment after a source switch, before the list reports its first row.
@@ -551,13 +558,14 @@ export function EpgRibbon(props: EpgRibbonProps) {
         </Button>
       </RibbonNote>
     );
-  } else if (programs.isLoading && list.length === 0) {
-    // Shaped like what lands: programme blocks for the timeline, rows for the list.
+  } else if (locksPending || (programs.isLoading && list.length === 0)) {
+    // Shaped like what lands: programme blocks for the timeline, rows for the list. It also stands
+    // in while the lock state loads, since the channel may turn out to be locked.
     body =
       mode === 'list' ? (
         <div className="flex flex-col" aria-busy="true" aria-label={t('loadingGuide')}>
           {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="flex items-center gap-3 px-4" style={{ height: LIST_ROW }}>
+            <div key={i} className="flex items-center gap-3 px-4" style={{ height: listRow }}>
               <Skeleton className="h-3 w-24 shrink-0" />
               <Skeleton className="h-3 flex-1" />
             </div>
@@ -615,7 +623,7 @@ export function EpgRibbon(props: EpgRibbonProps) {
 
   // The list view already lists every programme, so Up next comes with the timeline only.
   // The compact ribbon leaves it out: the List view lists them.
-  const showUpNext = details && !compact && mode === 'timeline' && !!channel && !locked && list.length > 0;
+  const showUpNext = details && !compact && mode === 'timeline' && !!channel && !held && list.length > 0;
   // In a gap the Now card already shows what comes next: Up next starts after it, as after the
   // timeline (a gap past the timeline's end listed its "Off Air" twice).
   const upNextAfter = upcoming ? Math.max(timelineEnd ?? 0, ms(upcoming.end)) : timelineEnd;
@@ -1011,13 +1019,21 @@ function ProgramList(props: ViewProps) {
   const { t, i18n } = useTranslation('live');
   const { programs, now, channel, kind } = props;
   const scroller = useRef<HTMLDivElement>(null);
+  const rowHeight = useRowHeight(LIST_ROW, LIST_ROW_SPACING);
   const virtualizer = useListVirtualizer({
     count: programs.length,
     getScrollElement: () => scroller.current,
-    estimateSize: () => LIST_ROW,
+    estimateSize: () => rowHeight,
     overscan: 6,
     initialRect: { width: 600, height: 224 },
   });
+  // A new UI scale or density: drop the cached sizes so every row takes the new height.
+  const measuredHeight = useRef(rowHeight);
+  useLayoutEffect(() => {
+    if (measuredHeight.current === rowHeight) return;
+    measuredHeight.current = rowHeight;
+    virtualizer.measure();
+  }, [rowHeight, virtualizer]);
   const nowIndex = programs.findIndex((p) => programWhen(p, now) === 'now');
   const playingIndex = programs.findIndex((p) => p.start === props.playingProgramStart);
   const restIndex = playingIndex >= 0 ? playingIndex : nowIndex;
@@ -1047,7 +1063,7 @@ function ProgramList(props: ViewProps) {
           const prevDay = localDayKey(v.index > 0 ? ms(programs[v.index - 1]!.start) : now);
           const day = localDayKey(ms(p.start)) !== prevDay ? formatDay(ms(p.start), i18n.language) : null;
           return (
-            <div key={v.key} role="listitem" style={{ position: 'absolute', top: 0, left: 0, right: 0, height: LIST_ROW, transform: `translateY(${v.start}px)` }}>
+            <div key={v.key} role="listitem" style={{ position: 'absolute', top: 0, left: 0, right: 0, height: rowHeight, transform: `translateY(${v.start}px)` }}>
               <button
                 type="button"
                 data-index={v.index}

@@ -511,6 +511,17 @@ export interface SourceConnectionLimit {
   probing: boolean;
   /** The source is in `downloadProbeDisabled`. */
   disabled: boolean;
+  /**
+   * Connections this app's downloads hold on the source now, when any: transfers (a download of
+   * another source's copy reading here included), fingerprint checks and probes; not playback or
+   * recordings.
+   */
+  downloadConnections?: number;
+  /**
+   * Recordings writing from the source now, when any, one connection each. Counted whatever hide
+   * mode hides: it names no channel.
+   */
+  recordingConnections?: number;
 }
 
 /**
@@ -1328,6 +1339,7 @@ export type RecordingKind = 'programme' | 'channel';
 export type RecordingErrorCode =
   | 'reconnecting'
   | 'engineMissing'
+  | 'serverHttpOnly'
   | 'missedNotRunning'
   | 'stoppedShutdown'
   | 'closedEarly'

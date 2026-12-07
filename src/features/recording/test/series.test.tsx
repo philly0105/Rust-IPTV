@@ -10,7 +10,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { queryClient } from '@/api/query';
 import { RpcError } from '@/api/transport';
 import type { EpgProgram, ItemRef, Recording } from '@/api/types';
-import { createRpcMock, installDomStubs, LIVE_REF, renderGuide, rule, settings } from '@/features/live/guide/test/harness';
+import { createRpcMock, i18n, installDomStubs, LIVE_REF, renderGuide, rule, settings } from '@/features/live/guide/test/harness';
+import library from '@/i18n/en/library.json';
 import { useToastStore } from '@/ui';
 
 import { ProgramActions } from '../components/ProgramActions';
@@ -35,6 +36,8 @@ const REF = LIVE_REF('c1');
 const NOW = Date.now();
 const iso = (t: number) => new Date(t).toISOString();
 const PROGRAM: EpgProgram = { channelId: 'ch', title: 'Evening News', start: iso(NOW + 3_600_000), end: iso(NOW + 7_200_000) };
+/** English `library:recErrorServerHttpOnly`. */
+const SERVER_HTTP_ONLY = 'The server records only plain HTTP streams, and this channel\'s stream is HLS, DASH or another protocol. Record it in the desktop app instead.';
 
 function recording(over: Partial<Recording> = {}): Recording {
   return {
@@ -54,7 +57,11 @@ function recording(over: Partial<Recording> = {}): Recording {
   };
 }
 
-beforeAll(installDomStubs);
+beforeAll(() => {
+  installDomStubs();
+  // The app loads every namespace; a server refusal reads from library, as on My Videos.
+  i18n.addResourceBundle('en', 'library', library);
+});
 beforeEach(() => {
   // The actions invalidate through the app's client, so the tests render with it.
   queryClient.clear();
@@ -132,6 +139,21 @@ describe('Record series', () => {
     fireEvent.click(await screen.findByTestId('series-confirm-ok'));
     await waitFor(() => expect(toastTitles()).toContain('Couldn\'t add the series'));
     expect(render(<>{useToastStore.getState().toasts.at(-1)!.description}</>).container.querySelector('[data-error-message]')?.textContent).toBe('disk is full');
+  });
+
+  it("the server's refusal of a stream it cannot copy reads in the UI language", async () => {
+    rpc.handlers['recordings.addRule'] = () => {
+      throw new RpcError('unsupported', 'core text', false, { errorCode: 'serverHttpOnly' });
+    };
+    actions();
+    fireEvent.click(await seriesButton());
+    fireEvent.click(await screen.findByTestId('series-confirm-ok'));
+    const toast = await waitFor(() => {
+      const found = useToastStore.getState().toasts.at(-1);
+      expect(found?.title).toBe('Couldn\'t add the series');
+      return found!;
+    });
+    expect(toast.description).toBe(SERVER_HTTP_ONLY);
   });
 
   it('an existing rule shows as on, and pressing it asks to remove the series', async () => {
@@ -228,6 +250,37 @@ describe('Record toasts', () => {
     });
     expect(toast.variant).toBe('info');
     expect(toast.action?.label).toBe('See schedule');
+  });
+
+  it('a server refusal of a stream it cannot copy reads in the UI language', async () => {
+    rpc.handlers['recordings.schedule'] = () => {
+      throw new RpcError('unsupported', 'core text', false, { errorCode: 'serverHttpOnly' });
+    };
+    actions();
+    fireEvent.click(await screen.findByTestId('program-record'));
+    const toast = await waitFor(() => {
+      const found = useToastStore.getState().toasts.at(-1);
+      expect(found?.title).toBe('Couldn\'t schedule the recording');
+      return found!;
+    });
+    // The plain string, without the core's English text in small print.
+    expect(toast.description).toBe(SERVER_HTTP_ONLY);
+  });
+
+  it('another unsupported refusal keeps its own message', async () => {
+    // The server's refusal without mpv has the same RPC code and no error code.
+    rpc.handlers['recordings.schedule'] = () => {
+      throw new RpcError('unsupported', 'needs mpv on the server');
+    };
+    actions();
+    fireEvent.click(await screen.findByTestId('program-record'));
+    const toast = await waitFor(() => {
+      const found = useToastStore.getState().toasts.at(-1);
+      expect(found?.title).toBe('Couldn\'t schedule the recording');
+      return found!;
+    });
+    expect(toast.description).not.toBe(SERVER_HTTP_ONLY);
+    expect(render(<>{toast.description}</>).container.querySelector('[data-error-message]')?.textContent).toBe('needs mpv on the server');
   });
 
   it('Record series offers the schedule too', async () => {

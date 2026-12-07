@@ -1,10 +1,15 @@
 //! Promises about the user's own data outside the backup file:
 //!
 //! - Removing a source deletes every `app_state` record kept for it, and
-//!   none kept for another source whose id starts the same way.
+//!   none kept for another source whose id starts the same way. The list of
+//!   those records is checked against the key prefixes the code writes.
+//!   Its VOD pins, the channels kept for its removed recordings' files and
+//!   the server meta held in memory go too.
 //! - A `lists.*` call that fails changes nothing and announces nothing.
 //! - Hiding a channel does not erase it from the watch statistics.
-//! - `settings.update` calls that race never drop each other's changes.
+//! - `settings.update` calls that race never drop each other's changes,
+//!   and neither does a module that changes settings while one runs
+//!   (`downloads.setDir`, a backup merging guide addresses).
 //! - `userstate::now_ts()` never repeats or goes back within the process,
 //!   so "newest first" lists never tie on a live write.
 //! - My List stops growing at its limit during an import, while rows it
@@ -20,6 +25,7 @@ use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::broadcast::Receiver;
 
 struct App {
@@ -126,11 +132,13 @@ fn list_item(source: &str, id: &str) -> Value {
 
 /// `app_state` key prefixes of records kept per source (the source id
 /// follows the prefix). `dl_mirror:` records add `:<copy hash>` after it.
-const PER_SOURCE_PREFIXES: [&str; 10] = [
+/// `every_key_prefix_in_the_code_is_listed` keeps this complete.
+const PER_SOURCE_PREFIXES: [&str; 11] = [
     "stalker_token:",
     "backup_pending:",
     "account_status:",
     "xtream_fp:",
+    "xtream_meta:",
     "stalker_fp:",
     "m3u_validators:",
     "m3u_import_version:",
@@ -138,6 +146,111 @@ const PER_SOURCE_PREFIXES: [&str; 10] = [
     "dl_conn_limit:",
     "dl_mirror:",
 ];
+
+/// Literals in the core shaped like a key prefix that are not `app_state`
+/// keys: `(prefix, what it is)`.
+const NOT_APP_STATE_KEYS: [(&str, &str); 7] = [
+    ("catchup:", "episode id of a catch-up download"),
+    ("data:", "data URL scheme of a screenshot"),
+    ("epg_unreadable:", "guide import error code"),
+    ("extinf:", "M3U tag in a parser test"),
+    ("id:", "tmdb_cache lookup key"),
+    ("title:", "tmdb_cache lookup key"),
+    ("server:", "error text a test looks for"),
+];
+
+/// Every literal shaped like an `app_state` key prefix, with where it is: a
+/// lowercase name and a colon that open a Rust or SQL string and are
+/// followed by its end, a placeholder or a LIKE `%`. That covers each way
+/// the core writes one: `format!("m3u_staged:{source_id}")`, a
+/// `const KEY_PREFIX: &str = "account_status:"`, `'xtream_fp:' || ?1` and
+/// `LIKE 'backup_pending:%'`.
+fn key_prefix_literals(
+    files: &[(String, String)],
+) -> std::collections::BTreeMap<String, Vec<String>> {
+    let shape = regex::Regex::new(r#"["']([a-z][a-z0-9_]*:)["'{%]"#).unwrap();
+    let mut found = std::collections::BTreeMap::<String, Vec<String>>::new();
+    for (path, text) in files {
+        for m in shape.captures_iter(text) {
+            let at = m.get(1).unwrap();
+            let line = text[..at.start()].lines().count();
+            found
+                .entry(at.as_str().to_string())
+                .or_default()
+                .push(format!("{path}:{line}"));
+        }
+    }
+    found
+}
+
+/// The `.rs` files under `crates/iptv-core/src`, as `(src/..., text)`.
+fn core_sources() -> Vec<(String, String)> {
+    fn walk(dir: &Path, out: &mut Vec<(String, String)>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(&path, out);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                let rel = path.strip_prefix(env!("CARGO_MANIFEST_DIR")).unwrap();
+                let rel = rel.to_string_lossy().replace('\\', "/");
+                out.push((rel, std::fs::read_to_string(&path).unwrap()));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut out);
+    out
+}
+
+#[test]
+fn the_key_scan_sees_every_way_a_key_is_written() {
+    let made_up = r#"
+        pub const KEY_PREFIX: &str = "one_prefix:";
+        fn key(id: &str) -> String { format!("two:{id}") }
+        const DROP: &str = "DELETE FROM app_state WHERE key = 'three:' || ?1";
+        const PARKED: &str = "SELECT key FROM app_state WHERE key LIKE 'four:%'";
+        const NOT_KEYS: [&str; 3] = ["http://host/x", "Failed: {e}", "a:b"];
+    "#;
+    let found = key_prefix_literals(&[("src/made_up.rs".into(), made_up.into())]);
+    let prefixes: Vec<&str> = found.keys().map(String::as_str).collect();
+    assert_eq!(prefixes, ["four:", "one_prefix:", "three:", "two:"]);
+    assert_eq!(found["two:"], ["src/made_up.rs:3"]);
+}
+
+/// A per-source record left off [`PER_SOURCE_PREFIXES`] is one that
+/// `sources.remove` may leave behind unnoticed, as the server meta
+/// (`xtream_meta:`) once was. So every key-shaped literal in the core is
+/// either listed there, and dropped by `sources::store::delete`, or named in
+/// [`NOT_APP_STATE_KEYS`]; and neither list names what the code no longer
+/// writes.
+#[test]
+fn every_key_prefix_in_the_code_is_listed() {
+    let found = key_prefix_literals(&core_sources());
+    let unlisted: Vec<String> = found
+        .iter()
+        .filter(|(p, _)| {
+            !PER_SOURCE_PREFIXES.contains(&p.as_str())
+                && !NOT_APP_STATE_KEYS.iter().any(|(n, _)| n == p)
+        })
+        .map(|(p, at)| format!("{p} at {}", at.join(", ")))
+        .collect();
+    assert!(
+        unlisted.is_empty(),
+        "key prefixes on neither list: {unlisted:?}. A per-source app_state \
+         record goes in PER_SOURCE_PREFIXES and sources::store::delete drops \
+         it; any other literal goes in NOT_APP_STATE_KEYS"
+    );
+    let stale: Vec<&str> = PER_SOURCE_PREFIXES
+        .iter()
+        .copied()
+        .chain(NOT_APP_STATE_KEYS.iter().map(|(p, _)| *p))
+        .filter(|p| !found.contains_key(*p))
+        .collect();
+    assert!(
+        stale.is_empty(),
+        "listed prefixes no longer in the code: {stale:?}"
+    );
+}
 
 fn per_source_keys(id: &str) -> Vec<String> {
     PER_SOURCE_PREFIXES
@@ -193,6 +306,111 @@ async fn removing_a_source_drops_its_app_state_records_only() {
             assert!(left.contains(&key), "{key} went with another source");
         }
     }
+}
+
+/// The server meta (clock offset, output formats) behind a source's
+/// catch-up and stream URLs is read from memory first, then `app_state`.
+/// Removing the source drops both, and an account call that ends after the
+/// remove stores it again in neither.
+#[tokio::test]
+async fn removing_a_source_forgets_its_server_meta() {
+    use iptv_core::xtream::meta::{self, ServerMeta};
+    let (removed, kept) = ("src_1", "src_10");
+    let a = app(&[removed, kept]).await;
+    let server = ServerMeta {
+        offset_seconds: 3600,
+        allowed_output_formats: vec!["ts".into()],
+        timezone: Some("Europe/Berlin".into()),
+    };
+    let store = |id: &'static str| {
+        let (rt, m) = (meta::runtime(&a.state), server.clone());
+        a.state.db_call(move |c| meta::store_meta(c, &rt, id, &m))
+    };
+    let load = |id: &'static str| {
+        let rt = meta::runtime(&a.state);
+        a.state.db_call(move |c| meta::load_meta(c, &rt, id))
+    };
+    store(removed).await.unwrap();
+    store(kept).await.unwrap();
+    assert_eq!(load(removed).await.unwrap().as_ref(), Some(&server));
+
+    a.call("sources.remove", json!({ "id": removed })).await;
+    let of_removed = |keys: HashSet<String>| -> Vec<String> {
+        keys.into_iter()
+            .filter(|k| {
+                k.split_once(':').is_some_and(|(_, rest)| {
+                    rest == removed || rest.starts_with(&format!("{removed}:"))
+                })
+            })
+            .collect()
+    };
+    let left = of_removed(app_state_keys(&a).await);
+    assert!(left.is_empty(), "{left:?} outlived the source");
+    assert_eq!(load(removed).await.unwrap(), None, "meta kept in memory");
+    assert_eq!(load(kept).await.unwrap().as_ref(), Some(&server));
+
+    store(removed).await.unwrap();
+    let left = of_removed(app_state_keys(&a).await);
+    assert!(left.is_empty(), "{left:?} stored after the remove");
+    assert_eq!(load(removed).await.unwrap(), None, "meta kept in memory");
+}
+
+/// A VOD pin names one source's copy of a title, and `vod_source_pins` has
+/// no foreign key to cascade. Removing the source drops its pins, so Play
+/// stops picking a copy that is gone; another source's pin stays.
+#[tokio::test]
+async fn removing_a_source_drops_its_vod_pins() {
+    let (removed, kept) = ("src_1", "src_10");
+    let a = app(&[removed, kept]).await;
+    for (key, source) in [("heat|1995", removed), ("ronin|1998", kept)] {
+        let movie = json!({ "sourceId": source, "contentType": "movie", "itemId": "7" });
+        a.call("sourcePins.set", json!({ "matchKey": key, "ref": movie }))
+            .await;
+    }
+
+    a.call("sources.remove", json!({ "id": removed })).await;
+
+    let gone = a
+        .call("sourcePins.get", json!({ "matchKey": "heat|1995" }))
+        .await;
+    assert_eq!(gone, Value::Null, "the pin outlived its source");
+    let other = a
+        .call("sourcePins.get", json!({ "matchKey": "ronin|1998" }))
+        .await;
+    assert_eq!(other["sourceId"], kept, "{other}");
+}
+
+/// The channel kept for each file of a removed recording (so hide mode can
+/// leave the file out) has no foreign key to cascade. Removing the source
+/// drops its rows, which hide nothing once its locks and catalog are gone;
+/// another source's rows stay.
+#[tokio::test]
+async fn removing_a_source_drops_its_removed_recording_parts() {
+    let (removed, kept) = ("src_1", "src_10");
+    let a = app(&[removed, kept]).await;
+    a.query(move |c| {
+        for (path, source) in [("/rec/a.ts", removed), ("/rec/b.ts", kept)] {
+            c.execute(
+                "INSERT INTO removed_recording_parts (path, source_id, content_type, item_id)
+                 VALUES (?1, ?2, 'live', '1')",
+                params![path, source],
+            )?;
+        }
+        Ok(())
+    })
+    .await;
+
+    a.call("sources.remove", json!({ "id": removed })).await;
+
+    let left: Vec<String> = a
+        .query(|c| {
+            let mut stmt =
+                c.prepare("SELECT source_id FROM removed_recording_parts ORDER BY path")?;
+            let rows = stmt.query_map([], |r| r.get(0))?;
+            rows.collect()
+        })
+        .await;
+    assert_eq!(left, [kept], "the rows outlived their source");
 }
 
 // ---------------------------------------------------------------------------
@@ -407,6 +625,104 @@ async fn concurrent_settings_updates_keep_every_field() {
     for field in &fields {
         assert_eq!(reread[*field], expected[*field], "{field} lost on disk");
     }
+}
+
+/// Holds SQLite's write lock from a separate connection for `hold`. A
+/// settings write that starts meanwhile takes the settings writer lock and
+/// then waits on the database with it, its change not yet in the cached
+/// settings.
+fn hold_db_write_lock(state: &AppState, hold: Duration) -> std::thread::JoinHandle<()> {
+    let path = state.db_path();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let h = std::thread::spawn(move || {
+        let conn = Connection::open(path).unwrap();
+        conn.execute_batch("BEGIN IMMEDIATE").unwrap();
+        tx.send(()).unwrap();
+        std::thread::sleep(hold);
+        conn.execute_batch("COMMIT").unwrap();
+    });
+    rx.recv().unwrap();
+    h
+}
+
+/// Runs `cmd` on its own task; the task panics if the call fails.
+fn spawn_call(a: &App, cmd: &'static str, args: Value) -> tokio::task::JoinHandle<()> {
+    let (router, state) = (a.router.clone(), a.state.clone());
+    tokio::spawn(async move {
+        if let Err(e) = router.dispatch(state, cmd, args).await {
+            panic!("{cmd} failed: {:?} {}", e.code, e.message);
+        }
+    })
+}
+
+/// A module that sets one field starts from the settings as they are once
+/// it holds the writer lock: `downloads.setDir` called while a
+/// `settings.update` is still writing keeps that update's change.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn set_dir_during_a_settings_update_keeps_the_update() {
+    let a = app(&[]).await;
+    let folder = a._dir.path().join("library");
+    std::fs::create_dir_all(&folder).unwrap();
+    let english_only = a.state.settings_snapshot().english_only;
+
+    let held = hold_db_write_lock(&a.state, Duration::from_millis(1500));
+    let update = spawn_call(
+        &a,
+        "settings.update",
+        json!({ "patch": { "englishOnly": !english_only } }),
+    );
+    // Long enough for the update to reach the database; the folder change
+    // then starts well before the database lets the update finish.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let set_dir = spawn_call(
+        &a,
+        "downloads.setDir",
+        json!({ "path": folder.to_string_lossy() }),
+    );
+    update.await.unwrap();
+    set_dir.await.unwrap();
+    held.join().unwrap();
+
+    let now = a.state.settings_snapshot();
+    assert_eq!(
+        now.english_only, !english_only,
+        "downloads.setDir put back the settings it read before the update landed"
+    );
+    assert_eq!(now.downloads_dir.as_deref(), folder.to_str());
+}
+
+/// A backup merged while a `settings.update` saves a guide address keeps
+/// that address next to the backup's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn backup_merge_during_a_settings_update_keeps_its_guide_address() {
+    let a = app(&[]).await;
+    let saved = "http://127.0.0.1:9/saved.xml";
+    let restored = "http://127.0.0.1:9/restored.xml";
+    let backup = json!({ "kind": "iptvnator-playlist-backup", "version": 1,
+        "settings": { "epgUrls": [restored] }, "playlists": [] });
+
+    let held = hold_db_write_lock(&a.state, Duration::from_millis(1500));
+    let update = spawn_call(
+        &a,
+        "settings.update",
+        json!({ "patch": { "epgUrls": [saved] } }),
+    );
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let import = spawn_call(
+        &a,
+        "backup.import",
+        json!({ "json": backup.to_string(), "mode": "merge" }),
+    );
+    update.await.unwrap();
+    import.await.unwrap();
+    held.join().unwrap();
+
+    let urls = a.state.settings_snapshot().epg_urls;
+    assert!(
+        urls.iter().any(|u| u == saved),
+        "the backup merge dropped the guide address saved meanwhile: {urls:?}"
+    );
+    assert!(urls.iter().any(|u| u == restored), "{urls:?}");
 }
 
 // ---------------------------------------------------------------------------

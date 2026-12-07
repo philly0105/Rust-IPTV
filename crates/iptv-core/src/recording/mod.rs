@@ -435,23 +435,54 @@ pub async fn remove_reminder(state: &Arc<AppState>, id: &str) -> CoreResult<()> 
     Ok(())
 }
 
+/// `reminders.list`: every reminder but those hide mode hides
+/// ([`store::reminders_shown`]).
 pub async fn list_reminders(state: &Arc<AppState>) -> CoreResult<Vec<Reminder>> {
-    let rows = state.db_call(|c| store::reminders(c)).await?;
+    let hide = crate::parental::hide_filter(state).await?;
+    let rows = state
+        .db_call(move |c| store::reminders_shown(c, hide))
+        .await?;
     Ok(rows.iter().map(Reminder::from).collect())
 }
 
 /// `reminders.unhandled`: reminders fired in this run that no window has
 /// acknowledged yet and whose programme has not ended. A window calls it
 /// when it starts listening, so a reminder that fired before (at launch, or
-/// with no browser tab open) still reaches the user.
-pub fn unhandled_reminders(state: &AppState) -> Vec<ReminderFired> {
+/// with no browser tab open) still reaches the user. Those whose channel
+/// hide mode hides are left out but kept, so a window that opens after an
+/// unlock still gets them.
+pub async fn unhandled_reminders(state: &AppState) -> CoreResult<Vec<ReminderFired>> {
     let rt = runtime(state);
     let now = rt.now();
-    let mut list = rt.unhandled.lock();
-    list.retain(|f| {
-        DateTime::parse_from_rfc3339(&f.reminder.end).is_ok_and(|e| e.timestamp() > now)
-    });
-    list.clone()
+    let list = {
+        let mut list = rt.unhandled.lock();
+        list.retain(|f| {
+            DateTime::parse_from_rfc3339(&f.reminder.end).is_ok_and(|e| e.timestamp() > now)
+        });
+        list.clone()
+    };
+    let refs = list
+        .iter()
+        .map(|f| (f.reminder.item_ref.clone(), None))
+        .collect();
+    let hidden = crate::parental::hidden(state, refs).await?;
+    Ok(list
+        .into_iter()
+        .filter(|f| !hidden.contains(&f.reminder.item_ref))
+        .collect())
+}
+
+/// True while hide mode hides the channel of reminder `id`.
+async fn reminder_hidden(state: &AppState, id: &str) -> CoreResult<bool> {
+    let key = id.to_string();
+    let Some(row) = state
+        .db_call(move |c| store::reminder_by_id(c, &key))
+        .await?
+    else {
+        return Ok(false);
+    };
+    let hidden = crate::parental::hidden(state, vec![(row.item_ref, None)]).await?;
+    Ok(!hidden.is_empty())
 }
 
 /// `reminders.ack`: a window handled this fired reminder.
@@ -775,8 +806,20 @@ async fn connection_warning(
     })
 }
 
+/// `recordings.list`: every recording but those hide mode hides
+/// ([`store::hidden_ids`]).
 pub async fn list_recordings(state: &Arc<AppState>) -> CoreResult<Vec<Recording>> {
-    let rows = state.db_call(|c| store::recordings(c)).await?;
+    let hide = crate::parental::hide_filter(state).await?;
+    let rows = state
+        .db_call(move |c| {
+            // Rows before the hidden set: a row added between the two reads
+            // is then in the hidden set too, so a hidden one cannot slip through.
+            let mut rows = store::recordings(c)?;
+            let hidden = store::hidden_ids(c, hide)?;
+            rows.retain(|r| !hidden.contains(&r.id));
+            Ok(rows)
+        })
+        .await?;
     Ok(rows.iter().map(Recording::from).collect())
 }
 
@@ -841,9 +884,13 @@ pub async fn remove(state: &Arc<AppState>, id: &str) -> CoreResult<()> {
             "Cancel this recording before removing it.".into(),
         ));
     }
-    let id = id.to_string();
     state
-        .db_call(move |c| store::delete_recording(c, &id))
+        .db_call(move |c| {
+            // Kept first: once the row is gone, nothing else ties its files
+            // to the channel that hide mode may hide.
+            store::keep_removed_parts(c, &row)?;
+            store::delete_recording(c, &row.id)
+        })
         .await?;
     changed(state, EVENT_RECORDINGS_UPDATE);
     Ok(())
@@ -1049,6 +1096,14 @@ async fn apply(
     for action in actions {
         match action {
             Action::FireReminder(id) => {
+                // A reminder on a channel hide mode hides must not pop up:
+                // the desktop notification, the switch and the window raise
+                // all follow this event. It stays pending, so it fires if
+                // the controls are unlocked in time, and is missed like any
+                // late reminder otherwise.
+                if reminder_hidden(state, &id).await? {
+                    continue;
+                }
                 let key = id.clone();
                 let row = state
                     .db_call(move |c| {
@@ -1367,11 +1422,13 @@ async fn record(
                 "This recording is no longer scheduled.".into(),
             ));
         }
-        changed(state, EVENT_RECORDINGS_UPDATE);
     }
     // The recording takes one of the source's connections from downloads
-    // (which yield if they hold it) until it ends.
+    // (which yield if they hold it) until it ends. Taken before the start
+    // is announced: the UI counts this app's connections from the holds
+    // (`downloads.connectionLimits`) when it hears of it.
     let _connection = crate::downloads::hold_recording(state, &row.item_ref.source_id).await;
+    changed(state, EVENT_RECORDINGS_UPDATE);
     let until = tokio::time::Instant::now()
         + Duration::from_secs((row.effective_end() - rt.now()).max(0) as u64);
     let dir = dir(state);

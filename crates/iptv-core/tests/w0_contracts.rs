@@ -73,7 +73,10 @@ async fn resolve_gives_an_xtream_movie_its_stream() {
     // Logs of an endpoint never carry the account.
     assert!(!format!("{ep:?}").contains(stub::PASS));
     // Nothing was stored: the source has no download rows.
-    let rows = state.db_call(|c| store::list(c, false)).await.unwrap();
+    let rows = state
+        .db_call(|c| store::list(c, false, None))
+        .await
+        .unwrap();
     assert!(rows.is_empty());
 }
 
@@ -234,22 +237,21 @@ async fn source_delete_drops_its_download_records_only() {
         m3u::bare_source(&env.state, id).await;
     }
     let movie = |s: &str, item: &str| copy(s, ContentType::Movie, item, None);
+    // (source, key) pairs: each record is written for the source it belongs to.
     let mut written = Vec::new();
     for s in ["a_b", "aXb", "a_b2"] {
-        written.push(shared::limit_key(s));
-        written.push(shared::mirror_key(&movie(s, "1")));
-        written.push(shared::mirror_key(&copy(
+        written.push((s, shared::limit_key(s)));
+        written.push((s, shared::mirror_key(&movie(s, "1"))));
+        written.push((
             s,
-            ContentType::Series,
-            "9",
-            Some("901"),
-        )));
+            shared::mirror_key(&copy(s, ContentType::Series, "9", Some("901"))),
+        ));
     }
     let w = written.clone();
     env.state
         .db_call(move |c| {
-            for k in &w {
-                shared::write_record(c, k, &json!({ "version": 1 }))?;
+            for (s, k) in &w {
+                assert!(shared::write_record(c, s, k, &json!({ "version": 1 }))?);
             }
             Ok(())
         })
@@ -264,6 +266,7 @@ async fn source_delete_drops_its_download_records_only() {
     iptv_core::sources::remove(&env.state, "a_b").await.unwrap();
     let mut want: Vec<String> = written
         .iter()
+        .map(|(_, k)| k)
         .filter(|k| !k.starts_with("dl_conn_limit:a_b") || k.as_str() == "dl_conn_limit:a_b2")
         .filter(|k| !k.starts_with("dl_mirror:a_b:"))
         .cloned()
@@ -271,6 +274,31 @@ async fn source_delete_drops_its_download_records_only() {
     want.sort();
     assert_eq!(keys(&env.state, "dl_").await, want);
     assert_eq!(want.len(), 6);
+
+    // A probe or a download that finishes after the removal writes nothing
+    // back for the removed source.
+    let late = env
+        .state
+        .db_call(move |c| {
+            Ok([
+                shared::write_record(
+                    c,
+                    "a_b",
+                    &shared::limit_key("a_b"),
+                    &json!({ "version": 1 }),
+                )?,
+                shared::write_record(
+                    c,
+                    "a_b",
+                    &shared::mirror_key(&movie("a_b", "1")),
+                    &json!({ "version": 1 }),
+                )?,
+            ])
+        })
+        .await
+        .unwrap();
+    assert_eq!(late, [false, false]);
+    assert_eq!(keys(&env.state, "dl_").await, want);
 }
 
 #[tokio::test]

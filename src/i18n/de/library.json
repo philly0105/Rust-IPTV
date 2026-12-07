@@ -338,6 +338,7 @@
   "recPlayFailed": "Die Aufnahme konnte nicht abgespielt werden",
   "recRevealFailed": "Der Ordner konnte nicht geöffnet werden",
   "recErrorEngineMissing": "Für die Aufnahme dieses Streams wird mpv benötigt. Installieren Sie mpv oder geben Sie den Pfad in den Player-Einstellungen an.",
+  "recErrorServerHttpOnly": "Der Server nimmt nur einfache HTTP-Streams auf, und der Stream dieses Senders ist HLS, DASH oder ein anderes Protokoll. Nehmen Sie ihn stattdessen in der Desktop-App auf.",
   "recErrorMissedNotRunning": "Die App lief nicht, als diese Aufnahme fällig war.",
   "recErrorStoppedShutdown": "Vorzeitig beendet, weil die App geschlossen wurde.",
   "recErrorClosedEarly": "Vorzeitig beendet, weil die App während der Aufnahme geschlossen wurde.",

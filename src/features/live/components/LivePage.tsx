@@ -57,7 +57,7 @@ import { LIVE_VIEW_ID, liveViewOf, useLiveViewChannels } from '../hooks/useLiveV
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useNow } from '../hooks/useNow';
 import { usePagedChannels } from '../hooks/usePagedChannels';
-import { useParentalLocks } from '../hooks/useParentalLocks';
+import { useParentalLocksState } from '../hooks/useParentalLocks';
 import { STALKER_RIBBON_LIMIT } from '../hooks/useChannelPrograms';
 import { usePortalEpg } from '../hooks/usePortalEpg';
 import { useRemoteBridge } from '../hooks/useRemoteBridge';
@@ -725,10 +725,15 @@ export function LivePage({ mode = 'live' }: { mode?: 'live' | 'radio' }) {
       : null,
   );
   // Ask mode: what will ask for the PIN carries a lock in the groups and the list (C2).
-  const locks = useParentalLocks(sourceId, contentType);
-  // A locked channel's programme stays back until the PIN, in the menu as in its row (C2).
+  const { locks, pending: locksPending } = useParentalLocksState(sourceId, contentType);
+  // A locked channel's programme stays back until the PIN, in the menu as in its row (C2), and
+  // every channel's does while the lock state loads.
   const menuHeader = menu
-    ? channelMenuHeader(menu.channel, displayChannelName(menu.channel.name, prefs.stripCountryPrefix), locks.channelLocked(menu.channel) ? undefined : menu.nowTitle)
+    ? channelMenuHeader(
+        menu.channel,
+        displayChannelName(menu.channel.name, prefs.stripCountryPrefix),
+        locksPending || locks.channelLocked(menu.channel) ? undefined : menu.nowTitle,
+      )
     : undefined;
   const closeGroupMenu = useCallback(() => setGroupMenu(null), []);
   const openGroupMenu = useCallback((pos: { x: number; y: number }, category: Category) => setGroupMenu({ pos, category }), []);
@@ -870,6 +875,7 @@ export function LivePage({ mode = 'live' }: { mode?: 'live' | 'radio' }) {
       resumeProgram={resumeCatchup?.program && { title: resumeCatchup.program.title, positionSeconds: resumeCatchup.positionSeconds }}
       highlighted={!isRadio && !!cursorChannel}
       locked={locks.channelLocked(idleCard?.channel)}
+      locksPending={locksPending}
       pending={!!last?.pending}
       now={now}
       stripPrefix={prefs.stripCountryPrefix}
@@ -1246,6 +1252,7 @@ export function LivePage({ mode = 'live' }: { mode?: 'live' | 'radio' }) {
         favoriteOverrides={favOverrides}
         onActiveChange={onActiveChange}
         locks={locks}
+        locksPending={locksPending}
         showGroup={!!debouncedSearch && !categoryId && !liveView}
         leadCaption={hitLeads ? t('channelNumberHit', { number: searchNumber }) : undefined}
         groupId={categoryId}

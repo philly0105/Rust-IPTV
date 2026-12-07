@@ -114,7 +114,7 @@ fn dump(
     id: &str,
 ) -> rusqlite::Result<()> {
     let mut stmt = c.prepare(sql)?;
-    let names: Vec<String> = stmt.column_names().iter().map(|n| n.to_string()).collect();
+    let names: Vec<String> = stmt.column_names().map(|n| n.to_string()).collect();
     let mut rows = stmt.query([id])?;
     while let Some(row) = rows.next()? {
         out.push_str(table);

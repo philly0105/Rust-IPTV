@@ -394,10 +394,11 @@ async fn allowing_equivalent_copies_does_nothing_while_mirrors_are_off() {
         }],
         copy: CopyRef::new(movie_ref("ea", 2), None),
     };
-    c.state
-        .db_write(move |conn| write_record(conn, &mirror_key(&record.copy), &record))
+    assert!(c
+        .state
+        .db_write(move |conn| write_record(conn, "ea", &mirror_key(&record.copy), &record))
         .await
-        .unwrap();
+        .unwrap());
     {
         let mut s = c.state.settings.write();
         s.download_use_mirrors = false;

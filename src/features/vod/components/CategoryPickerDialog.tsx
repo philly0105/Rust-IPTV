@@ -1,17 +1,18 @@
 import { Lock } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
 import type { Category } from '@/api/types';
 import { ChannelName } from '@/features/live/components/ChannelLogo';
 import { intlLocale } from '@/lib/intl';
-import { Dialog, SearchInput, cn, useListVirtualizer } from '@/ui';
+import { Dialog, SearchInput, cn, useListVirtualizer, useRowHeight } from '@/ui';
 
 import { handleGridKeyDown } from '../lib/gridNav';
 import { sectionlessCategoryName } from '../lib/categoryName';
 import { ALL_CATEGORIES, type VodKind } from '../lib/paging';
 
+/** A row's slot at 100 % scale: its h-11 link, which is all Tailwind spacing, so density tightens all of it. */
 const ROW_H = 44;
 
 export interface CategoryPickerDialogProps {
@@ -36,6 +37,7 @@ export function CategoryPickerDialog({ open, onClose, kind, categories, currentI
   const { t, i18n } = useTranslation('vod');
   const [filter, setFilter] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
+  const rowH = useRowHeight(ROW_H, ROW_H);
   const fmt = useMemo(() => new Intl.NumberFormat(intlLocale(i18n.language)), [i18n.language]);
   const shown = useMemo(() => (categories ?? []).filter((c) => !c.hidden), [categories]);
   const entries = useMemo(() => {
@@ -50,11 +52,13 @@ export function CategoryPickerDialog({ open, onClose, kind, categories, currentI
   }, [shown, filter, kind, t]);
   // Sized to the whole list up to the cap, not to what the filter leaves, so the field holds still
   // while typing (the phone sheet is anchored at the bottom).
-  const listHeight = Math.min((shown.length + 1) * ROW_H, 480);
+  const listHeight = Math.min((shown.length + 1) * rowH, 480);
   // On touch the filter would raise the keyboard over the list the user came to tap (v-vod-06):
   // focus goes to the list there, and the filter is one tap away.
   const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
-  const v = useListVirtualizer({ count: entries.length, getScrollElement: () => scrollRef.current, estimateSize: () => ROW_H, overscan: 8 });
+  const v = useListVirtualizer({ count: entries.length, getScrollElement: () => scrollRef.current, estimateSize: () => rowH, overscan: 8 });
+  // A new UI scale or density changes the row height: drop the sizes laid out for the old one.
+  useEffect(() => v.measure(), [rowH, v]);
   const close = () => {
     setFilter('');
     onClose();
@@ -81,7 +85,7 @@ export function CategoryPickerDialog({ open, onClose, kind, categories, currentI
               const current = c.id === currentId;
               const isLocked = c.id !== ALL_CATEGORIES && locked(c.id);
               return (
-                <div key={c.id} role="listitem" className="absolute start-0 w-full" style={{ top: row.start, height: ROW_H }}>
+                <div key={c.id} role="listitem" className="absolute start-0 w-full" style={{ top: row.start, height: rowH }}>
                   <Link
                     to={hrefFor(c.id)}
                     replace

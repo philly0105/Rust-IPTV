@@ -46,10 +46,10 @@ const GRID = [
   },
 ];
 
+vi.setConfig({ testTimeout: 20_000 });
 beforeAll(() => {
   installDomStubs();
   configure({ asyncUtilTimeout: 8000 });
-  vi.setConfig({ testTimeout: 20_000 });
 });
 beforeEach(() => {
   rpc.reset();

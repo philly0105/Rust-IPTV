@@ -7,7 +7,7 @@ import { EpgGridPage, GRID_SLOT_MIN, GRID_SLOT_PX, GRID_TRACK_BEFORE } from '../
 import { EpgRibbon } from '../components/EpgRibbon';
 import { floorLocal, HOUR, MINUTE } from '../lib/epgTime';
 import { inlineStart, scrollLeftFor, scrollStart, timeStep } from '../lib/rtl';
-import { installDomStubs, makeChannel, program, renderAt, settings } from './harness';
+import { findCell, installDomStubs, makeChannel, program, renderAt, settings } from './harness';
 
 const rpcMock = vi.hoisted(() => {
   const handlers: Record<string, (args: unknown) => unknown> = {};
@@ -152,7 +152,7 @@ describe('EpgGridPage RTL (F2)', () => {
     rpcMock.handlers['epg.grid'] = gridHandler(now);
     renderAt('/epg?source=src1', [{ path: '/epg', element: <EpgGridPage /> }]);
 
-    const cell = await screen.findByRole('button', { name: /Now c0/ });
+    const cell = await findCell('Now c0');
     expect(cell.style.left).toBe('');
     expect(px(cell.style.right)).toBeGreaterThanOrEqual(1);
 
@@ -170,7 +170,7 @@ describe('EpgGridPage RTL (F2)', () => {
     const now = midSlotClock();
     rpcMock.handlers['epg.grid'] = gridHandler(now);
     renderAt('/epg?source=src1', [{ path: '/epg', element: <EpgGridPage /> }]);
-    const cell = await screen.findByRole('button', { name: /Now c0/ });
+    const cell = await findCell('Now c0');
     expect(cell.style.right).toBe('');
     expect(px(cell.style.left)).toBeGreaterThanOrEqual(1);
     expect(screen.getByTestId('epg-now-line').style.right).toBe('');
@@ -182,7 +182,7 @@ describe('EpgGridPage RTL (F2)', () => {
     const now = Date.now();
     rpcMock.handlers['epg.grid'] = gridHandler(now);
     renderAt('/epg?source=src1', [{ path: '/epg', element: <EpgGridPage /> }]);
-    const cell = await screen.findByRole('button', { name: /Now c1/ });
+    const cell = await findCell('Now c1');
     act(() => cell.focus());
     fireEvent.keyDown(cell, { key: 'ArrowLeft' });
     await waitFor(() => expect((document.activeElement as HTMLElement | null)?.getAttribute('aria-label')).toMatch(/^Next c1/));
@@ -196,7 +196,7 @@ describe('EpgGridPage End key (F4)', () => {
     const now = Date.now();
     rpcMock.handlers['epg.grid'] = gridHandler(now);
     renderAt('/epg?source=src1', [{ path: '/epg', element: <EpgGridPage /> }]);
-    const cell = await screen.findByRole('button', { name: /Now c2/ });
+    const cell = await findCell('Now c2');
     act(() => cell.focus());
     const ev = fireEvent.keyDown(cell, { key: 'End' });
     expect(ev).toBe(false); // default prevented: the browser must not scroll the grid to the bottom
@@ -211,7 +211,7 @@ describe('EpgGridPage End key (F4)', () => {
     const now = Date.now();
     rpcMock.handlers['epg.grid'] = gridHandler(now);
     renderAt('/epg?source=src1', [{ path: '/epg', element: <EpgGridPage /> }]);
-    const cell = await screen.findByRole('button', { name: /Now c1/ });
+    const cell = await findCell('Now c1');
     act(() => cell.focus());
     fireEvent.keyDown(cell, { key: 'End', ctrlKey: true });
     await waitFor(() => expect((document.activeElement as HTMLElement | null)?.getAttribute('aria-label')).toMatch(new RegExp(`^Late c${CHANNELS - 1}`)));
@@ -226,7 +226,7 @@ describe('EpgGridPage End key (F4)', () => {
       return Object.fromEntries(Object.entries(all).map(([k, v]) => [k, k.endsWith('|c0') ? [] : v]));
     };
     renderAt('/epg?source=src1', [{ path: '/epg', element: <EpgGridPage /> }]);
-    await screen.findByRole('button', { name: /Now c1/ });
+    await findCell('Now c1');
     const channelBtn = document.querySelector<HTMLElement>('[data-channel-row="0"]')!;
     act(() => channelBtn.focus());
     fireEvent.keyDown(channelBtn, { key: 'End' });
@@ -239,7 +239,7 @@ describe('EpgGridPage programme popover focus (F6)', () => {
     const now = Date.now();
     rpcMock.handlers['epg.grid'] = gridHandler(now);
     renderAt('/epg?source=src1', [{ path: '/epg', element: <EpgGridPage /> }]);
-    const cell = await screen.findByRole('button', { name: /Now c0/ });
+    const cell = await findCell('Now c0');
     act(() => cell.focus());
     fireEvent.click(cell);
     const pop = await screen.findByTestId('program-popover');

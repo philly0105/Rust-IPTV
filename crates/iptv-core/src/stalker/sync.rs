@@ -225,9 +225,14 @@ fn store_print(
         radio: count(ContentType::Radio),
     };
     conn.execute(
-        "INSERT INTO app_state(key, value, updated_at) VALUES (?1, ?2, CURRENT_TIMESTAMP)
+        "INSERT INTO app_state(key, value, updated_at)
+         SELECT ?1, ?2, CURRENT_TIMESTAMP WHERE EXISTS (SELECT 1 FROM sources WHERE id = ?3)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
-        rusqlite::params![print_key(source_id), serde_json::to_string(&print)?],
+        rusqlite::params![
+            print_key(source_id),
+            serde_json::to_string(&print)?,
+            source_id
+        ],
     )?;
     Ok(())
 }

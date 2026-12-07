@@ -1,19 +1,22 @@
 import { ShieldAlert } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
 import { useRpcQuery } from '@/api/query';
 import { rpc, RpcError } from '@/api/transport';
 import type { ContentType, ParentalLock, ParentalLockTarget, ParentalStatus, Source } from '@/api/types';
-import { Badge, Button, Checkbox, Dialog, EmptyState, ErrorState, SearchInput, Skeleton, Tabs, cn, toast, tabPanelProps, useListVirtualizer, errorDescription } from '@/ui';
+import { Badge, Button, Checkbox, Dialog, EmptyState, ErrorState, SearchInput, Skeleton, Tabs, cn, toast, tabPanelProps, useListVirtualizer, useRowHeight, errorDescription } from '@/ui';
 import { intlLocale } from '@/lib/intl';
 
 import { useContentTypeText } from './labels';
 import { PinDialog } from './PinDialog';
 import { trackLockChange } from './status';
 
+/** A group row's slot at 100 %. */
 const ROW = 40;
+/** The slot's breathing room around its text-sm line (20 px), which compact density tightens. */
+const ROW_SPACING = 20;
 const TYPES: readonly ContentType[] = ['live', 'radio', 'movie', 'series'];
 
 type Picks = Record<ContentType, Map<string, string>>;
@@ -272,6 +275,7 @@ function GroupList({
   const fmt = useMemo(() => new Intl.NumberFormat(intlLocale(i18n.language)), [i18n.language]);
   const [filter, setFilter] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
+  const rowHeight = useRowHeight(ROW, ROW_SPACING);
   // includeLocked: Hide mode while locked still lists locked groups here, in provider order with counts.
   const cats = useRpcQuery('catalog.categories', { sourceId, contentType, includeHidden: true, includeLocked: true });
   const adult = useRpcQuery('parental.adultCategories', { sourceId, contentType });
@@ -307,10 +311,12 @@ function GroupList({
   const virtualizer = useListVirtualizer({
     count: shown.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => ROW,
+    estimateSize: () => rowHeight,
     overscan: 10,
     initialRect: { width: 480, height: 360 },
   });
+  // A new UI scale or density changes the row height: drop the sizes laid out for the old one.
+  useEffect(() => virtualizer.measure(), [rowHeight, virtualizer]);
 
   if (cats.error) return <ErrorState size="inline" error={cats.error} onRetry={() => void cats.refetch()} />;
   if (!cats.data) {
@@ -358,7 +364,7 @@ function GroupList({
               return (
                 <label
                   key={r.id}
-                  style={{ position: 'absolute', top: 0, left: 0, right: 0, height: ROW, transform: `translateY(${v.start}px)` }}
+                  style={{ position: 'absolute', top: 0, left: 0, right: 0, height: rowHeight, transform: `translateY(${v.start}px)` }}
                   className={cn(
                     'flex items-center gap-3 px-3 text-sm ring-inset',
                     'has-[:focus-visible]:bg-surface-2 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus',

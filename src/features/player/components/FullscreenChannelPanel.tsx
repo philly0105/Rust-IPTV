@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { queryClient, rpcKey } from '@/api/query';
@@ -10,6 +10,7 @@ import { ChannelName } from '@/features/live/components/ChannelLogo';
 import { monogramFill, monogramText } from '@/features/live/lib/monogram';
 import { useImageChain } from '@/ui/image';
 import { gateImage } from '@/ui/imageGate';
+import { useRowHeight } from '@/ui/scale';
 import { useListVirtualizer } from '@/ui/virtualizer';
 import { Tooltip } from '@/ui/Tooltip';
 
@@ -74,7 +75,13 @@ function RowLogo({ url, name, sourceId, defer = false }: { url?: string | null; 
 }
 
 const PAGE = 100;
+/** A row's slot at 100 %: its button and the gap under it. */
 const ROW = 52;
+/**
+ * The slot's breathing room around the channel's name and now lines (36 px) and the gap under the
+ * button, which compact density tightens.
+ */
+const ROW_SPACING = 16;
 const OPEN_DWELL_MS = 160;
 const CLOSE_GRACE_MS = 420;
 /** Pages kept around the visible window; everything else is dropped. */
@@ -296,12 +303,20 @@ export function FullscreenChannelPanel({ available }: { available: boolean }) {
   );
 
   const total = cache.total ?? 0;
+  const rowHeight = useRowHeight(ROW, ROW_SPACING);
   const virtualizer = useListVirtualizer({
     count: total,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => ROW,
+    estimateSize: () => rowHeight,
     overscan: 8,
   });
+  // The panel stays mounted with the player: a new UI scale or density drops the sizes laid out for the old one.
+  const measuredHeight = useRef(rowHeight);
+  useLayoutEffect(() => {
+    if (measuredHeight.current === rowHeight) return;
+    measuredHeight.current = rowHeight;
+    virtualizer.measure();
+  }, [rowHeight, virtualizer]);
   const items = virtualizer.getVirtualItems();
   const first = items[0]?.index ?? 0;
   const last = items[items.length - 1]?.index ?? 0;
@@ -419,7 +434,7 @@ export function FullscreenChannelPanel({ available }: { available: boolean }) {
     if (e.altKey || e.ctrlKey || e.metaKey || total === 0) return;
     const lastRow = total - 1;
     const from = active ?? (target !== null && target >= 0 ? target : -1);
-    const pageRows = Math.max(1, Math.floor((scrollRef.current?.clientHeight ?? ROW) / ROW) - 1);
+    const pageRows = Math.max(1, Math.floor((scrollRef.current?.clientHeight ?? rowHeight) / rowHeight) - 1);
     let to: number;
     switch (e.key) {
       case 'ArrowDown':
@@ -472,7 +487,7 @@ export function FullscreenChannelPanel({ available }: { available: boolean }) {
       if (top) void playChannel(top, undefined, inList ? { keepList: true } : undefined).catch(() => undefined);
       return;
     }
-    const inView = Math.min(total - 1, Math.ceil((scrollRef.current?.scrollTop ?? 0) / ROW));
+    const inView = Math.min(total - 1, Math.ceil((scrollRef.current?.scrollTop ?? 0) / rowHeight));
     moveTo(active ?? (target !== null && target >= 0 ? target : inView));
   };
 
@@ -622,8 +637,8 @@ export function FullscreenChannelPanel({ available }: { available: boolean }) {
                   <div
                     key={v.key}
                     data-index={v.index}
-                    className="absolute inset-x-0 px-2"
-                    style={{ top: v.start, height: ROW }}
+                    className="absolute inset-x-0 px-2 pb-1"
+                    style={{ top: v.start, height: rowHeight }}
                   >
                     {c ? (
                       <button
@@ -636,7 +651,7 @@ export function FullscreenChannelPanel({ available }: { available: boolean }) {
                         }}
                         onClick={() => void playChannel(c, undefined, inList ? { keepList: true } : undefined).catch(() => undefined)}
                         className={cn(
-                          'flex h-[48px] w-full items-center gap-3 rounded-md px-2 text-start focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
+                          'flex h-full w-full items-center gap-3 rounded-md px-2 text-start focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
                           // The playing channel: the rail's tick on a neutral fill, never an amber wash.
                           isCurrent(c) ? 'tuning-tick bg-white/12' : 'hover:bg-white/8',
                         )}

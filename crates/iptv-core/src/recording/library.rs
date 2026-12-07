@@ -144,13 +144,73 @@ pub fn build(rows: &[RecordingRow], dir: &Path) -> Vec<RecordingFile> {
     out
 }
 
-/// `recordings.library`.
+/// `recordings.library`, without the files of recordings hide mode hides
+/// ([`store::hidden_ids`]), including those of recordings removed from the
+/// schedule ([`store::hidden_removed_parts`]). The channels kept for removed
+/// recordings' files that left the folder are forgotten ([`gone_parts`]).
 pub async fn list(state: &Arc<AppState>) -> CoreResult<Vec<RecordingFile>> {
-    let rows = state.db_call(|c| store::recordings(c)).await?;
+    let hide = crate::parental::hide_filter(state).await?;
+    let (rows, hidden, hidden_parts, kept) = state
+        .db_call(move |c| {
+            Ok((
+                store::recordings(c)?,
+                store::hidden_ids(c, hide)?,
+                store::hidden_removed_parts(c, hide)?,
+                store::removed_parts(c)?,
+            ))
+        })
+        .await?;
     let dir = super::dir(state);
-    tokio::task::spawn_blocking(move || build(&rows, &dir))
-        .await
-        .map_err(|e| CoreError::Other(anyhow::anyhow!(e.to_string())))
+    let (files, gone) = tokio::task::spawn_blocking(move || {
+        // Hidden rows still go through `build`, so their files are known and
+        // do not come back as loose files of the folder. The files of a
+        // removed row do, so they are matched by path.
+        let hidden_parts: HashSet<String> = hidden_parts
+            .iter()
+            .map(|p| path_key(Path::new(p)))
+            .collect();
+        let mut files = build(&rows, &dir);
+        files.retain(|f| match &f.recording_id {
+            Some(id) => !hidden.contains(id),
+            None => !hidden_parts.contains(&path_key(&dir.join(&f.file_name))),
+        });
+        (files, gone_parts(kept, &dir))
+    })
+    .await
+    .map_err(|e| CoreError::Other(anyhow::anyhow!(e.to_string())))?;
+    if !gone.is_empty() {
+        // In the background, so the listing never waits for an import's
+        // write lock.
+        state.writer().spawn("removed recording parts", move |c| {
+            store::forget_removed_parts(c, &gone)
+        });
+    }
+    Ok(files)
+}
+
+/// The paths of `kept` that are files of `dir`, matched as the listing
+/// matches loose files, and are gone. Nothing is forgotten while `dir`
+/// cannot be read (an unplugged drive, a folder not created yet): its files
+/// may come back and must come back hidden. Paths in other folders (an
+/// earlier recordings folder) are never looked at, so an offline network
+/// share cannot slow the listing down.
+fn gone_parts(kept: Vec<String>, dir: &Path) -> Vec<String> {
+    let gone: Vec<String> = kept
+        .into_iter()
+        .filter(|p| {
+            let path = Path::new(p);
+            path.file_name()
+                .is_some_and(|n| path_key(&dir.join(n)) == path_key(path))
+                && std::fs::symlink_metadata(path)
+                    .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        })
+        .collect();
+    // The folder is read after its files, so a drive pulled between the two
+    // forgets nothing.
+    if gone.is_empty() || std::fs::read_dir(dir).is_err() {
+        return Vec::new();
+    }
+    gone
 }
 
 /// What an entry id points at.
@@ -296,8 +356,9 @@ pub async fn reveal(state: &Arc<AppState>, id: &str) -> CoreResult<()> {
 }
 
 /// Moves an entry's file to the Recycle Bin (deletes it on a server that is
-/// not Windows) and forgets it. A recording still being written cannot be
-/// deleted.
+/// not Windows) and forgets it, along with the channel kept for it if a
+/// removed recording left it ([`store::keep_removed_parts`]). A recording
+/// still being written cannot be deleted.
 pub async fn delete(state: &Arc<AppState>, id: &str) -> CoreResult<()> {
     // A part whose file is already gone is only forgotten.
     let target = match locate(state, id).await? {
@@ -312,11 +373,23 @@ pub async fn delete(state: &Arc<AppState>, id: &str) -> CoreResult<()> {
         }
     }
     let path = target.path().to_path_buf();
+    let key = path_key(&path);
     if is_regular_file(&path) {
         tokio::task::spawn_blocking(move || recycle(&path))
             .await
             .map_err(|e| CoreError::Other(anyhow::anyhow!(e.to_string())))??;
     }
+    // The file is gone, so a new one at this path is not the removed
+    // recording that left it.
+    state
+        .db_call(move |c| {
+            let same: Vec<String> = store::removed_parts(c)?
+                .into_iter()
+                .filter(|p| path_key(Path::new(p)) == key)
+                .collect();
+            store::forget_removed_parts(c, &same)
+        })
+        .await?;
     if let Target::Part { row, path, .. } = target {
         let key = row.id.clone();
         let name = path.to_string_lossy().into_owned();
@@ -555,6 +628,39 @@ mod tests {
         std::fs::write(&f, b"x").unwrap();
         recycle(&f).unwrap();
         assert!(!f.exists());
+    }
+
+    #[test]
+    fn gone_parts_are_files_that_left_a_readable_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let rec = root.path().join("rec");
+        let old = root.path().join("old");
+        std::fs::create_dir(&rec).unwrap();
+        std::fs::create_dir(&old).unwrap();
+        std::fs::write(rec.join("here.ts"), b"x").unwrap();
+        let s = |p: PathBuf| p.to_string_lossy().into_owned();
+        let kept = vec![
+            s(rec.join("here.ts")),
+            s(rec.join("gone.ts")),
+            s(old.join("gone.ts")),
+        ];
+        assert_eq!(gone_parts(kept.clone(), &rec), [s(rec.join("gone.ts"))]);
+        // Every file is missing while the folder is away, and none is gone.
+        std::fs::rename(&rec, root.path().join("away")).unwrap();
+        assert!(gone_parts(kept, &rec).is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn gone_parts_match_paths_as_the_listing_does() {
+        let rec = tempfile::tempdir().unwrap();
+        let spelled = rec
+            .path()
+            .join("gone.ts")
+            .to_string_lossy()
+            .replace('\\', "/")
+            .to_uppercase();
+        assert_eq!(gone_parts(vec![spelled.clone()], rec.path()), [spelled]);
     }
 
     #[test]

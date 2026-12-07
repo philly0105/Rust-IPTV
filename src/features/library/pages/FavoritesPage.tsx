@@ -15,9 +15,9 @@ import { rpc } from '@/api/transport';
 import { itemKey, sameRef, type FavoriteEntry, type ItemRef } from '@/api/types';
 import { useDisplayPrefs } from '@/features/live/hooks/useDisplayPrefs';
 
-import { Button, EmptyState, ErrorState, Page, QualityFilterNote, TEXT_LINK, useLiveQuality, useNoSourcesAdding, useShortcut, useToast, errorDescription } from '../deps';
-import { BrowseAction, PageTitle, SectionHeading, useFocusWhenEmptied } from '../components/bits';
-import { ENTRY_ROW_HEIGHT, EntryRow, EntryRowsSkeleton } from '../components/EntryRow';
+import { Button, EmptyState, ErrorState, Page, QualityFilterNote, TEXT_LINK, useLiveQuality, useNoSourcesAdding, useRowHeight, useShortcut, useToast, errorDescription } from '../deps';
+import { BrowseAction, PageTitle, SectionHeading, useFocusWhenEmptied, useHeadingRowHeight } from '../components/bits';
+import { ENTRY_ROW_HEIGHT, ENTRY_ROW_SPACING, EntryRow, EntryRowsSkeleton } from '../components/EntryRow';
 import { VirtualRows } from '../components/VirtualRows';
 import { useNamesSources, usePending, useSourcesById } from '../hooks/useLibraryData';
 import { useNowOn } from '../hooks/useNowOn';
@@ -280,6 +280,11 @@ export function FavoritesPage() {
 
   useFocusWhenEmptied(query.isSuccess && entries.length === 0);
 
+  // The rows' heights at the current UI scale and density: their text grows with the scale, and compact tightens the room around it.
+  const firstHeaderHeight = useHeadingRowHeight(FIRST_HEADER_HEIGHT);
+  const headerHeight = useHeadingRowHeight(HEADER_HEIGHT);
+  const entryRowHeight = useRowHeight(ENTRY_ROW_HEIGHT, ENTRY_ROW_SPACING);
+
   let body;
   if (query.isLoading) body = <EntryRowsSkeleton />;
   else if (query.isError) body = <ErrorState error={query.error} title={t('favoritesLoadFailed')} onRetry={() => void query.refetch()} />;
@@ -323,7 +328,7 @@ export function FavoritesPage() {
       <VirtualRows
         rows={rows}
         label={title}
-        rowHeight={(r) => (r.kind === 'header' ? (r === rows[0] ? FIRST_HEADER_HEIGHT : HEADER_HEIGHT) : ENTRY_ROW_HEIGHT)}
+        rowHeight={(r) => (r.kind === 'header' ? (r === rows[0] ? firstHeaderHeight : headerHeight) : entryRowHeight)}
         isFocusable={(r) => r.kind === 'item'}
         renderRow={renderRow}
         testId="favorites-list"

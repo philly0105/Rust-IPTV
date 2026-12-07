@@ -359,8 +359,14 @@ fn renumber(conn: &Connection, ids: &[String]) -> CoreResult<()> {
 }
 
 /// Deletes a source; catalog, raw playlist, favorites, recent, positions and
-/// EPG mappings cascade. Also drops per-source keys in `app_state` (cached
-/// stalker session, user state parked by a backup import).
+/// EPG mappings cascade. Also drops the source's keys in `app_state`: the
+/// cached stalker session, user state parked by a backup import, the account
+/// status, the xtream and stalker import fingerprints, xtream's server
+/// details, the m3u download validators, import version and staged text, the
+/// learned download connection limit, and the download fingerprints and
+/// mirror verdicts. Every writer of those keys checks that the source exists
+/// in the same statement, so a write that finishes after this commits does
+/// not bring one back.
 ///
 /// The search index and `items_rank` rows go in bulk, as
 /// `catalog::CatalogWriter::begin` deletes them: the per-row triggers are
@@ -387,6 +393,12 @@ pub fn delete(conn: &mut Connection, id: &str) -> CoreResult<()> {
     // The guide search's catalog stamps (migration 0027): the items went
     // with the triggers suspended.
     tx.execute("DELETE FROM guide_catalog_stamp WHERE source_id = ?1", [id])?;
+    // VOD pins have no foreign key: a pin on one of the source's copies
+    // would keep pointing at a copy that is gone.
+    tx.execute("DELETE FROM vod_source_pins WHERE source_id = ?1", [id])?;
+    // Nor do the channels kept for removed recordings' files (migration
+    // 0031). The source's locks and catalog went, so they hide nothing now.
+    crate::recording::store::delete_removed_parts_for_source(&tx, id)?;
     forget_session(&tx, id)?;
     tx.execute(
         "DELETE FROM app_state WHERE key = 'backup_pending:' || ?1",
@@ -399,6 +411,11 @@ pub fn delete(conn: &mut Connection, id: &str) -> CoreResult<()> {
     )?;
     // xtream: per-type fingerprints of the last import (unchanged check).
     tx.execute("DELETE FROM app_state WHERE key = 'xtream_fp:' || ?1", [id])?;
+    // xtream: the server clock offset and output formats stream URLs use.
+    tx.execute(
+        "DELETE FROM app_state WHERE key = 'xtream_meta:' || ?1",
+        [id],
+    )?;
     // stalker: fingerprint of the last import (unchanged check).
     tx.execute(
         "DELETE FROM app_state WHERE key = 'stalker_fp:' || ?1",

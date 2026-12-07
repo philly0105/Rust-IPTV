@@ -20,6 +20,8 @@ function useActivityText(kind: ActivityKind): string | null {
   const { t } = useTranslation('shell');
   const { downloading, queued } = useActiveDownloads();
   // The Scheduled page's own query (recordings.update keeps it fresh); only the writing ones count.
+  // Hide mode leaves a locked channel's recording out of it, and so out of this mark too: the mark
+  // leads to that page, and like the downloads one it shows only what the page lists.
   const recordings = useRpcQuery('recordings.list', undefined, { staleTime: 30_000 });
   const recording = recordings.data?.some((r) => r.status === 'recording') ?? false;
   const parts: string[] = [];

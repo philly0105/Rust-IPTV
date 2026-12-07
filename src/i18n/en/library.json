@@ -338,6 +338,7 @@
   "recPlayFailed": "Couldn't play the recording",
   "recRevealFailed": "Couldn't open the folder",
   "recErrorEngineMissing": "Recording this stream needs mpv. Install mpv or set its path in the player settings.",
+  "recErrorServerHttpOnly": "The server records only plain HTTP streams, and this channel's stream is HLS, DASH or another protocol. Record it in the desktop app instead.",
   "recErrorMissedNotRunning": "The app was not running when this recording was due.",
   "recErrorStoppedShutdown": "Stopped early because the app was closing.",
   "recErrorClosedEarly": "Stopped early because the app closed while recording.",

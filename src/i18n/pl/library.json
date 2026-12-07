@@ -386,6 +386,7 @@
   "recPlayFailed": "Nie udało się odtworzyć nagrania",
   "recRevealFailed": "Nie udało się otworzyć folderu",
   "recErrorEngineMissing": "Nagrywanie tego strumienia wymaga mpv. Zainstaluj mpv albo podaj jego ścieżkę w ustawieniach odtwarzacza.",
+  "recErrorServerHttpOnly": "Serwer nagrywa tylko zwykłe strumienie HTTP, a strumień tego kanału to HLS, DASH lub inny protokół. Nagraj go w aplikacji na komputer.",
   "recErrorMissedNotRunning": "Aplikacja nie działała, gdy przyszła pora tego nagrania.",
   "recErrorStoppedShutdown": "Zatrzymano wcześniej, bo aplikacja się zamykała.",
   "recErrorClosedEarly": "Zatrzymano wcześniej, bo aplikacja zamknęła się podczas nagrywania.",

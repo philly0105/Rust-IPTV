@@ -34,6 +34,7 @@ Notable changes to Tsrust IPTV. The format follows [Keep a Changelog](https://ke
 - The web UI shows Home sooner on a cold load: the command palette, the shortcut overlay and Home's card menus load on first use, and the settings and sources are requested while the app's code downloads.
 - Typing in search stays responsive while results narrow, and Live's group list, the guide toolbar and Sports cards no longer redraw when nothing in them changed.
 - Release builds compile the core and its parsing, compression and image code for speed; the server binary grows from about 18.4 MB to 21.1 MB.
+- CI and release workflows use the Node 24 versions of their GitHub actions, so their runs no longer warn that Node 20 is deprecated.
 - A UI and UX pass over every screen (November 2026 audit, three rounds of fixes) covering desktop, touch tablets and phones, light and dark themes and all 19 languages:
   - Channel names read one way across the app: the name first and the provider's place tag after it, quiet ("ESPN HD US"), in Live TV, the guide, Home, Search, Sports, the player, Multi-view and the library. Screen readers hear "ESPN HD (US)" instead of spelling out "US| ESPN HD"; tooltips keep the provider's name. Group names in pickers follow the same rule, and a provider's "##### ALL CHANNELS #####" heading rows show as quiet captions you cannot play.
   - The TV guide wraps long channel names onto two lines, adds Live TV's region picker to its group menu, puts the phone zoom button in the ruler's corner and announces the time window only after a jump, not on every scroll.
@@ -47,6 +48,14 @@ Notable changes to Tsrust IPTV. The format follows [Keep a Changelog](https://ke
 - Live channels in mpv (embedded or external) freeze far less often. mpv now keeps about 3 seconds of the stream buffered, before it starts and after a stall, instead of playing right at the live edge, where every delivery hiccup froze the picture. A live stream that is refilling that buffer is no longer reloaded after 5 seconds, which threw away what had arrived.
 - Live tiles in Multiview freeze less: an MPEG-TS tile waits for about 3 seconds of stream before it starts and after a stall, and each stall is written to the app log.
 - The search box no longer drops letters typed quickly on a slow machine.
+- In parental Ask mode, locked channels' programme titles no longer show for a moment while the lock list loads, in the Live list, the guide ribbon, the channel menu header, the idle card and custom lists.
+- The TV guide no longer asks for its programme data twice when opened in the half hour after 00:00, 06:00, 12:00 or 18:00 UTC, and the data fetched ahead for a return to the guide covers the hours it opens on.
+- A wrong-PIN lockout counts from the moment the app answers, also when the check waited behind a database write, so it no longer ends early by that wait. A PIN that waited past the end of a lockout is checked instead of refused.
+- In server mode, scheduling an HLS or DASH channel or adding it as a series says that the server records only plain HTTP streams, in your language, instead of a generic "unsupported" error.
+- A source removed while a Stalker portal login, a download connection test, an import or a download check was finishing no longer gets its saved session, connection limit or other data written back.
+- My Videos no longer keeps the channel of a removed recording's file forever: it is forgotten when the file is deleted or found gone, or when its source is removed, so a later file at the same path is no longer hidden in Hide mode.
+- Adding a table no longer locks earlier builds out of your data. A migration that only adds a table is recorded apart from the others, so a build that predates it still opens the database; until now, the table for removed recordings' channels made earlier builds refuse it as data from a newer version.
+- serde_json is updated to 1.0.157 for RUSTSEC-2026-0649 and RUSTSEC-2026-0650, where crafted JSON could get past its nesting limit and overflow the stack, or come out of a RawValue as more than one value.
 
 ## [0.3.0] - 2026-10-29
 

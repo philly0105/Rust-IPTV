@@ -338,6 +338,7 @@
   "recPlayFailed": "无法播放录制",
   "recRevealFailed": "无法打开文件夹",
   "recErrorEngineMissing": "录制此直播流需要 mpv。请安装 mpv，或在播放器设置中指定其路径。",
+  "recErrorServerHttpOnly": "服务器只能录制普通 HTTP 直播流，而此频道的直播流是 HLS、DASH 或其他协议。请改用桌面应用录制。",
   "recErrorMissedNotRunning": "此录制到点时应用没有运行。",
   "recErrorStoppedShutdown": "应用正在关闭，录制提前停止。",
   "recErrorClosedEarly": "录制时应用关闭，录制提前停止。",

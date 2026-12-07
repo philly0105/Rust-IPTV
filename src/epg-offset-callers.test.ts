@@ -28,16 +28,7 @@ const RPC_MAP = 'src/api/rpc.ts';
  * Requests that leave out the offset today, as the scan reports them, and the bug each one is.
  * Fix the call, then delete its entry: a listed request that passes fails the last test.
  */
-const KNOWN_GAPS: Readonly<Record<string, string>> = {
-  "src/features/live/hooks/useChannelBrowse.tsx: useRpcQuery('epg.nowNext', nnArgs(refPages[0] ?? [])) leaves out offsetMinutes":
-    "nnArgs has no offset: the multi-view picker and the lists' Add channels dialog name the unshifted programme",
-  "src/features/live/hooks/useChannelBrowse.tsx: queryOf('epg.nowNext', nnArgs(r)) leaves out offsetMinutes":
-    'the same nnArgs for the pages after the first, so Show more rows disagree with the ribbon too',
-  "src/features/multiview/useWallData.ts: rpcKey('epg.nowNext', args) leaves out offsetMinutes":
-    "useNowPlaying's args have no offset, so the wall tiles' cache entry is the unshifted answer",
-  "src/features/multiview/useWallData.ts: rpcRaw('epg.nowNext', args) leaves out offsetMinutes":
-    'the same args: the multi-view wall tiles title the unshifted programme as on now',
-};
+const KNOWN_GAPS: Readonly<Record<string, string>> = {};
 
 type Files = ReadonlyMap<string, ts.SourceFile>;
 

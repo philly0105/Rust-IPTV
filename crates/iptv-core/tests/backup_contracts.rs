@@ -403,7 +403,7 @@ fn without_portal_extra(snapshot: rusqlite::types::Value) -> rusqlite::types::Va
 /// random `id` a restored recording rule gets.
 fn rows(c: &Connection, table: &str) -> Vec<String> {
     let mut stmt = c.prepare(&format!("SELECT * FROM {table}")).unwrap();
-    let names: Vec<String> = stmt.column_names().into_iter().map(String::from).collect();
+    let names: Vec<String> = stmt.column_names().map(String::from).collect();
     let mut out: Vec<String> = stmt
         .query_map([], |r| {
             let mut row = Vec::new();

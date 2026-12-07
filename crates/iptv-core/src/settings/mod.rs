@@ -2,8 +2,8 @@
 //!
 //! Settings live as one camelCase JSON document in the `settings` table (row
 //! id 1, C3) and are cached in [`AppState::settings`]. Every write goes through
-//! [`update`] or [`reset`], which serialize writers, validate, persist, refresh
-//! the cache, and emit `settings.changed`.
+//! [`update`], [`modify`] or [`reset`], which serialize writers, validate,
+//! persist, refresh the cache, and emit `settings.changed`.
 //!
 //! `settings.update` takes a partial patch and applies it with JSON Merge Patch
 //! semantics (RFC 7396): objects merge recursively (so `{tmdb: {enabled: true}}`
@@ -213,18 +213,29 @@ pub async fn reset(state: &Arc<AppState>) -> CoreResult<Settings> {
     store(state, next).await
 }
 
-/// Replaces the whole settings document (for modules that change one field,
-/// such as `downloads.setDir`): normalizes, validates against the current
-/// settings, persists, refreshes `state.settings`, and emits
-/// `settings.changed`. No write and no event when nothing changed.
+/// Replaces the whole settings document through [`modify`]. Modules use
+/// [`modify`] instead: a document copied before the writer lock is held
+/// would undo a `settings.update` that landed in between.
 pub async fn save(state: &AppState, next: Settings) -> CoreResult<Settings> {
+    modify(state, |s| *s = next).await
+}
+
+/// Changes settings fields from Rust (for modules such as
+/// `downloads.setDir`): `change` edits the settings as they are once the
+/// writer lock is held, so a `settings.update` that landed first is kept.
+/// Then normalizes, validates against the current settings, persists,
+/// refreshes `state.settings`, and emits `settings.changed`. No write and no
+/// event when nothing changed.
+pub async fn modify(state: &AppState, change: impl FnOnce(&mut Settings)) -> CoreResult<Settings> {
     let lock = write_lock(state);
     let _guard = lock.lock().await;
     let current = state.settings_snapshot();
+    let mut next = current.clone();
+    change(&mut next);
     let next = validate(&current, normalize(next))?;
     if !state.is_desktop {
         // `downloadsDir` is exempt here: `downloads.setDir` is the only caller
-        // that changes it through `save`, and it applies its own server rule.
+        // that changes it through `modify`, and it applies its own server rule.
         let fields: Vec<&str> = DESKTOP_ONLY_FIELDS
             .into_iter()
             .filter(|f| *f != "downloadsDir")

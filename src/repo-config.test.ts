@@ -221,3 +221,64 @@ describe('one app version', () => {
     ).toEqual({ 'Cargo.toml [workspace.package]': pkg, 'tauri.conf.json': pkg });
   });
 });
+
+// ---- Workflow actions run on Node 24 ---------------------------------------------------------
+
+// The first major of each JavaScript action whose action.yml runs on node24. setup-node starts at 6
+// because v5 turns on pnpm caching from packageManager before `corepack enable` puts pnpm on PATH.
+// Composite and docker actions, Swatinem/rust-cache@v2 and tauri-apps/tauri-action@v0 already run
+// without Node 20, so they are not listed.
+const NODE24_MAJORS: Record<string, number> = {
+  'actions/checkout': 5,
+  'actions/setup-node': 6,
+  'actions/cache': 5,
+  'actions/upload-artifact': 6,
+  'actions/download-artifact': 7,
+  'docker/setup-buildx-action': 4,
+  'docker/build-push-action': 7,
+  'docker/login-action': 4,
+  'docker/metadata-action': 6,
+};
+
+/**
+ * `uses:` lines of a workflow that pin an action in NODE24_MAJORS below its first Node 24 major. An
+ * action in a folder of the repository (actions/cache/restore) counts as the repository's.
+ */
+function node20Uses(workflow: string): string[] {
+  return workflow.split('\n').flatMap((raw, i) => {
+    const m = /^\s*(?:-\s+)?uses\s*:\s*['"]?([\w.-]+\/[\w.-]+)(?:\/[\w./-]+)?@v(\d+)\b/.exec(raw.replace(/(^|\s)#.*$/, '$1'));
+    const action = m?.[1] ?? '';
+    const min = NODE24_MAJORS[action];
+    return min !== undefined && Number(m?.[2]) < min ? [`line ${i + 1}: ${action}@v${m?.[2] ?? ''} needs v${min} or later`] : [];
+  });
+}
+
+describe('workflow actions run on Node 24', () => {
+  it('flags actions pinned below their first Node 24 major', () => {
+    const workflow = [
+      'steps:',
+      '  - uses: actions/checkout@v4',
+      '  - uses: actions/checkout@v7',
+      "  - uses: 'actions/setup-node@v5.0.0'",
+      '    uses: docker/build-push-action@v6 # pinned',
+      '  - uses: dtolnay/rust-toolchain@stable',
+      '  # - uses: actions/cache@v4',
+      '  - uses: tauri-apps/tauri-action@v0',
+      '  - uses: actions/cache/restore@v4',
+      '  - uses: actions/cache/save@v5',
+    ].join('\n');
+    expect(node20Uses(workflow)).toEqual([
+      'line 2: actions/checkout@v4 needs v5 or later',
+      'line 4: actions/setup-node@v5 needs v6 or later',
+      'line 5: docker/build-push-action@v6 needs v7 or later',
+      'line 9: actions/cache@v4 needs v5 or later',
+    ]);
+  });
+
+  it('no workflow runs an action on Node 20', () => {
+    const dir = '.github/workflows';
+    const files = readdirSync(join(ROOT, dir)).filter((f) => /\.ya?ml$/.test(f));
+    const problems = files.flatMap((f) => node20Uses(read(`${dir}/${f}`)).map((p) => `${f} ${p}`));
+    expect(problems, 'GitHub warns on every job that runs a Node 20 action; use the major NODE24_MAJORS names or a later one').toEqual([]);
+  });
+});

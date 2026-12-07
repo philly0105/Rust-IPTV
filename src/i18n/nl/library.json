@@ -338,6 +338,7 @@
   "recPlayFailed": "De opname kon niet worden afgespeeld",
   "recRevealFailed": "De map kon niet worden geopend",
   "recErrorEngineMissing": "Voor het opnemen van deze stream is mpv nodig. Installeer mpv of stel het pad in bij de spelerinstellingen.",
+  "recErrorServerHttpOnly": "De server neemt alleen gewone HTTP-streams op, en de stream van deze zender is HLS, DASH of een ander protocol. Neem hem op in de desktop-app.",
   "recErrorMissedNotRunning": "De app draaide niet toen deze opname moest beginnen.",
   "recErrorStoppedShutdown": "Vroegtijdig gestopt omdat de app werd afgesloten.",
   "recErrorClosedEarly": "Vroegtijdig gestopt omdat de app tijdens het opnemen werd afgesloten.",

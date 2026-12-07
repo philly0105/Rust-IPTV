@@ -33,8 +33,12 @@ export const STATUS_STALE_MS = Infinity;
 
 /**
  * Reads the core filters in Hide mode (C2), refreshed when that filter
- * changes: the catalog and user state (My List follows them), custom lists
- * (`lists.list` counts, `lists.items`), guide search and watch stats.
+ * changes: the catalog and user state (My List follows them), Downloads and
+ * My Videos, custom lists (`lists.list` counts, `lists.items`), guide search
+ * and watch stats.
+ * Recordings, their files and series rules too, exact so
+ * `recordings.capabilities` is left alone.
+ * Guide reminders (`reminders.list`; `reminders.unhandled` is never cached).
  * `epg.search` is exact so the other `epg.` queries are left alone.
  * Portal reads too: Stalker VOD pages and search are not in SQLite, so the
  * core drops hidden titles from them itself, and the Xtream, Stalker and
@@ -47,9 +51,15 @@ export const FILTERED_PREFIXES = [
   'recent.',
   'positions.',
   'watchlist.',
+  'downloads.list',
+  'myvideos.list',
   'lists.',
   'epg.search',
   'stats.',
+  'recordings.list',
+  'recordings.library',
+  'recordings.rules',
+  'reminders.list',
   'stalker.movies',
   'stalker.series',
   'stalker.search',
@@ -74,6 +84,19 @@ function isFiltered(key: readonly unknown[]): boolean {
   return typeof head === 'string' && FILTERED_PREFIXES.some((p) => head.startsWith(p));
 }
 
+/** `performance.now()` of the last change to what Hide mode filters. */
+let filterChangedAt = Number.NEGATIVE_INFINITY;
+
+/**
+ * When what Hide mode filters last changed (`performance.now()`), or -Infinity.
+ * A row that turns up in a filtered list shortly after may be one the change
+ * let back in (an unlock, a lock removed) rather than a new one; the download
+ * watcher stays quiet about those.
+ */
+export function hideFilterChangedAt(): number {
+  return filterChangedAt;
+}
+
 /**
  * Refreshes every {@link FILTERED_PREFIXES} query. When Hide mode filters
  * after the change (a lock, an unlock running out, a lock added), data cached
@@ -83,6 +106,7 @@ function isFiltered(key: readonly unknown[]): boolean {
  * refuses turns into its error state.
  */
 function refreshFiltered(hiding: boolean): void {
+  filterChangedAt = performance.now();
   if (hiding) queryClient.removeQueries({ predicate: (q) => q.getObserversCount() === 0 && isFiltered(q.queryKey) });
   for (const p of FILTERED_PREFIXES) void invalidate(p);
 }
@@ -184,7 +208,11 @@ function onStatusEvent(next: ParentalStatus): void {
   const prev = queryClient.getQueryData<ParentalStatus>(STATUS_KEY);
   queryClient.setQueryData(STATUS_KEY, next);
   pending ??= { affected: false, lockListOnly: true };
-  if (catalogAffected(prev, next)) pending.affected = true;
+  if (catalogAffected(prev, next)) {
+    pending.affected = true;
+    // Now, not at the flush: the core already answers with the new filter.
+    filterChangedAt = performance.now();
+  }
   if (!sameStatus(prev, next)) pending.lockListOnly = false;
   flushTimer ??= setTimeout(flushEvents, EVENT_COALESCE_MS);
 }
@@ -196,6 +224,7 @@ export function resetStatusEventsForTests(): void {
   pending = null;
   localChanges = 0;
   localRefreshAt = Number.NEGATIVE_INFINITY;
+  filterChangedAt = Number.NEGATIVE_INFINITY;
 }
 
 /**

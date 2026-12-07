@@ -367,6 +367,10 @@
    * empty-state art). A size utility on the icon (h-5 w-5) is in a later layer and wins; size-3 to
    * size-6 land on the same scale (the unlayered rules after this layer).
    */
+  svg.lucide[width='10'] {
+    width: calc(10rem / 15);
+    height: calc(10rem / 15);
+  }
   svg.lucide[width='11'] {
     width: calc(11rem / 15);
     height: calc(11rem / 15);

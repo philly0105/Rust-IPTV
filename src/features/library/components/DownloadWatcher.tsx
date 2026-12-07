@@ -17,7 +17,7 @@ import { rpc } from '@/api/transport';
 import type { Download, DownloadStatus } from '@/api/types';
 import { toast } from '@/ui';
 
-import { errorDescription } from '../deps';
+import { errorDescription, hideFilterChangedAt } from '../deps';
 import { playDownload } from '../lib/playDownload';
 import { downloadNames, downloadToastId } from '../lib/queue';
 
@@ -39,18 +39,32 @@ const nameOf = (d: Download) => {
   return subtitle ? `${title} · ${subtitle}` : title;
 };
 
+/**
+ * How long after Hide mode's filter changed a row the watcher has not seen counts as one the
+ * change let back in. The refetch the change starts lands well within it (two 50 ms coalescing
+ * windows and a round trip), even when an answer fetched before the change lands first.
+ */
+const FILTER_SETTLE_MS = 2_000;
+
 export function DownloadWatcher() {
   const { t } = useTranslation('library');
   const list = useRpcQuery('downloads.list', undefined, { staleTime: 10_000 });
   const seen = useRef<Map<number, DownloadStatus> | null>(null);
+  const answeredAt = useRef(Number.NEGATIVE_INFINITY);
 
   useEffect(() => {
     const data = list.data;
     if (!data) return;
     const before = seen.current;
+    const now = performance.now();
+    const changedAt = hideFilterChangedAt();
+    // An unlock or a removed lock brings back downloads Hide mode left out, done long ago.
+    // Those join the baseline quietly; the rows already seen still report their changes.
+    const letBackIn = changedAt > answeredAt.current || now - changedAt < FILTER_SETTLE_MS;
     seen.current = new Map(data.map((d) => [d.id, d.status]));
+    answeredAt.current = now;
     if (!before) return;
-    const { finished, failed } = downloadTransitions(before, data);
+    const { finished, failed } = downloadTransitions(before, letBackIn ? data.filter((d) => before.has(d.id)) : data);
     for (const d of finished) {
       toast({
         id: downloadToastId(d.id),
@@ -80,7 +94,10 @@ export function DownloadWatcher() {
         },
       });
     }
-  }, [list.data, t]);
+    // Every answer moves `answeredAt`, also one equal to the last: structural sharing keeps its
+    // `data`, and only `dataUpdatedAt` says it came. Otherwise an unlock that left the list as it
+    // was would keep counting as unseen, and a new download failing minutes later would stay quiet.
+  }, [list.data, list.dataUpdatedAt, t]);
 
   return null;
 }

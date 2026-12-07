@@ -7,12 +7,12 @@ import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
-import type { Download, Source } from '@/api/types';
+import type { Density, Download, Source } from '@/api/types';
 import { buttonClass } from '@/ui/Button';
 import { cn } from '@/ui/cn';
 import { dateTimeFormat, intlLocale } from '@/lib/intl';
 
-import { Badge, Button, IconButton, Menu, Poster, PosterCellWidthContext, useBusyButtons, useMediaQuery, usePosterWidthBox, useScaledPx, type MenuItem } from '../deps';
+import { Badge, Button, IconButton, Menu, Poster, PosterCellWidthContext, scaleRowPx, useBusyButtons, useMediaQuery, usePosterWidthBox, useScaledPx, type MenuItem } from '../deps';
 import { etaSeconds, formatBytes, formatDuration, formatSpeed, formatSpeedLimit, percentOf } from '../lib/format';
 import { useLiveProgress, useLiveStats } from '../lib/progress';
 import { downloadNames, type QueueAction } from '../lib/queue';
@@ -22,15 +22,28 @@ import { REVEAL_ON_FINE } from './EntryRow';
 
 export const DOWNLOAD_ROW_HEIGHT = 84;
 
+/** A row's title line (text-body-sm) and each caption line under it (text-caption), at 100 %. */
+const TITLE_LINE_PX = 20;
+const CAPTION_LINE_PX = 16;
+
+/**
+ * A row's slot at the current UI scale and density, from its height at 100 % and the caption lines
+ * it holds under the title. The text lines follow the scale only; the rest (the artwork, the bar,
+ * the gaps) is Tailwind spacing, which compact density tightens.
+ */
+function rowSlot(px: number, captionLines: number, uiScale: number, density: Density): number {
+  return scaleRowPx(px, px - TITLE_LINE_PX - captionLines * CAPTION_LINE_PX, uiScale, density);
+}
+
 /**
  * A row's height. A failed row gives its reason two lines (the advice in it is what the row is
  * for, and a tooltip never shows on touch). Below sm every row does: the detail line under the bar
  * wraps rather than cut "Waits until playback from this source stops" to "Wait...", and the
  * subtitle (an episode, a programme's channel and air time) takes a line of its own under the title.
  */
-export function downloadRowHeight(d: Pick<Download, 'status' | 'title' | 'subtitle' | 'episodeId'>, wide: boolean): number {
-  if (wide) return d.status === 'failed' ? DOWNLOAD_ROW_HEIGHT + 16 : DOWNLOAD_ROW_HEIGHT;
-  return downloadNames(d).subtitle ? 112 : 96;
+export function downloadRowHeight(d: Pick<Download, 'status' | 'title' | 'subtitle' | 'episodeId'>, wide: boolean, uiScale: number, density: Density): number {
+  if (wide) return d.status === 'failed' ? rowSlot(DOWNLOAD_ROW_HEIGHT + 16, 2, uiScale, density) : rowSlot(DOWNLOAD_ROW_HEIGHT, 1, uiScale, density);
+  return downloadNames(d).subtitle ? rowSlot(112, 3, uiScale, density) : rowSlot(96, 2, uiScale, density);
 }
 
 const ICONS: Record<QueueAction, typeof Pause> = {
@@ -407,9 +420,11 @@ function DownloadRowImpl({ download: d, source, showSource = true, actions, busy
 export const DownloadRow = memo(DownloadRowImpl);
 
 /** A finished row's height: a transfer's from sm (the artwork sets it); on a phone a line per name, file name and detail, with no bar. */
-export function finishedRowHeight(d: Pick<Download, 'title' | 'subtitle' | 'episodeId' | 'fileName'>, wide: boolean): number {
-  if (wide) return DOWNLOAD_ROW_HEIGHT;
-  return (downloadNames(d).subtitle ? 84 : 72) + (d.fileName ? 16 : 0);
+export function finishedRowHeight(d: Pick<Download, 'title' | 'subtitle' | 'episodeId' | 'fileName'>, wide: boolean, uiScale: number, density: Density): number {
+  if (wide) return rowSlot(DOWNLOAD_ROW_HEIGHT, 1, uiScale, density);
+  const subtitle = downloadNames(d).subtitle ? 1 : 0;
+  const file = d.fileName ? 1 : 0;
+  return rowSlot((subtitle ? 84 : 72) + (file ? 16 : 0), 1 + subtitle + file, uiScale, density);
 }
 
 export interface FinishedRowProps {

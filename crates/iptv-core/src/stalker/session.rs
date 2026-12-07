@@ -646,13 +646,16 @@ impl StalkerClient {
         let Ok(value) = serde_json::to_string(s) else {
             return;
         };
+        // Skipped when the source is gone: a handshake that finishes after a
+        // remove must not cache a session for it.
         let res = self
             .state
             .db_call(move |conn| {
                 conn.execute(
-                    "INSERT INTO app_state (key, value, updated_at) VALUES (?1, ?2, CURRENT_TIMESTAMP)
+                    "INSERT INTO app_state (key, value, updated_at)
+                     SELECT ?1, ?2, CURRENT_TIMESTAMP WHERE EXISTS (SELECT 1 FROM sources WHERE id = ?3)
                      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
-                    rusqlite::params![token_key(&id), value],
+                    rusqlite::params![token_key(&id), value, id],
                 )?;
                 Ok(())
             })

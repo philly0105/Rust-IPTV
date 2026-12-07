@@ -7,9 +7,9 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
-import { DEFAULT_SETTINGS, type PlayerSource } from '@/api/types';
+import { DEFAULT_SETTINGS, itemKey, type ItemRef, type PlayerSource } from '@/api/types';
 
-import { queryClient, rpcKey } from '@/api/query';
+import { invalidate, invalidationPrefixes, queryClient, rpcKey } from '@/api/query';
 
 import { addToWall } from '../addChannel';
 import { MultiviewPage } from '../components/MultiviewPage';
@@ -125,6 +125,7 @@ function defaultHandlers(): Record<string, Handler> {
     'catalog.item': (a) => channel(Number(String((a['ref'] as { itemId: string }).itemId).slice(1)), (a['ref'] as { sourceId: string }).sourceId),
     'catalog.search': () => ({ live: [], movies: [], series: [] }),
     'recordings.list': () => [],
+    'downloads.connectionLimits': () => [],
     'downloads.playback': () => undefined,
   };
 }
@@ -570,16 +571,30 @@ describe('connection limit', () => {
     expect(screen.queryByTestId('multiview-limit-banner')).toBeNull();
   });
 
-  it("adds this app's own recordings on the account to the wall's streams (L1-live-10)", async () => {
-    handlers['recordings.list'] = () => [
-      { status: 'recording', ref: input(9, 'src1').ref },
-      { status: 'scheduled', ref: input(8, 'src1').ref },
-    ];
-    seed([1, 2], 'src1');
+  it("adds this app's own recordings on the account to the wall's streams, hidden ones too", async () => {
+    // Hide mode leaves the running recordings of locked channels out of the list; the core
+    // still counts their connections. One tile and two recordings pass the 2-stream limit only
+    // when both recordings count, not just "some recording runs".
+    handlers['recordings.list'] = () => [];
+    handlers['downloads.connectionLimits'] = () => [{ sourceId: 'src1', reported: 2, probing: false, disabled: false, recordingConnections: 2 }];
+    seed([1], 'src1');
     renderPage();
     const banner = await screen.findByTestId('multiview-limit-banner');
-    expect(banner.textContent).toContain('Demo TV allows 2 streams at a time and the wall uses 2');
+    expect(banner.textContent).toContain('Demo TV allows 2 streams at a time and the wall uses 1');
     expect(banner.textContent).toContain('Recordings or the main player also use streams from this account.');
+  });
+
+  it('counts a recording that starts while the wall is open', async () => {
+    seed([1, 2], 'src1');
+    renderPage();
+    await waitFor(() => expect(calls.some((c) => c.cmd === 'account.status')).toBe(true));
+    await waitFor(() => expect(calls.some((c) => c.cmd === 'downloads.connectionLimits')).toBe(true));
+    await act(async () => void (await new Promise((r) => setTimeout(r, 20))));
+    expect(screen.queryByTestId('multiview-limit-banner')).toBeNull();
+    handlers['downloads.connectionLimits'] = () => [{ sourceId: 'src1', reported: 2, probing: false, disabled: false, recordingConnections: 1 }];
+    // What the app's event binding refreshes when the core says a recording started.
+    await act(() => Promise.all(invalidationPrefixes({ type: 'recordings.update' }).map((p) => invalidate(p))));
+    expect((await screen.findByTestId('multiview-limit-banner')).textContent).toContain('Demo TV allows 2 streams at a time and the wall uses 2');
   });
 
   it('stays quiet within the limit, and asks only Xtream accounts', async () => {
@@ -614,10 +629,9 @@ describe('opening the wall', () => {
   });
 
   it("asks an Xtream account's limit when a channel goes on the wall, so the wall opens with its banner in place", async () => {
-    // What the shell has cached by then: the sources, the parental state, recordings.
+    // What the shell has cached by then: the sources and the parental state.
     queryClient.setQueryData(rpcKey('sources.list'), defaultHandlers()['sources.list']!({}));
     queryClient.setQueryData(rpcKey('parental.status'), defaultHandlers()['parental.status']!({}));
-    queryClient.setQueryData(rpcKey('recordings.list'), []);
     for (const i of [1, 2, 3]) await addToWall(input(i, 'src1'));
     await addToWall(input(4, 'm3u1'));
     await waitFor(() => expect(queryClient.getQueryData(rpcKey('account.status', { sourceId: 'src1' }))).toBeTruthy());
@@ -1356,5 +1370,37 @@ describe('tile logos (review round 2)', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(calls.some((c) => c.cmd === 'catalog.item')).toBe(false);
     expect(useMultiviewStore.getState().tiles[0]!.logo).toBe('http://kept/c1.png');
+  });
+});
+
+describe("what is on now follows the user's EPG offset", () => {
+  beforeEach(() => {
+    handlers['settings.get'] = () => ({ ...DEFAULT_SETTINGS, epgOffsetMinutes: 90 });
+    // The core names what airs at now - offset, so each offset answers its own programme.
+    handlers['epg.nowNext'] = (a) =>
+      Object.fromEntries(
+        (a['refs'] as ItemRef[]).map((r) => [itemKey(r), { now: { title: `On at offset ${String(a['offsetMinutes'] ?? 0)}`, start: '', end: '' } }]),
+      );
+  });
+
+  it('titles each tile with the programme on at the offset, and asks again when the offset changes', async () => {
+    seed([1, 2]);
+    renderPage();
+    await waitFor(() => expect(within(tileEl(1)).getByText('On at offset 90')).toBeTruthy());
+    expect(within(tileEl(2)).getByText('On at offset 90')).toBeTruthy();
+    handlers['settings.get'] = () => ({ ...DEFAULT_SETTINGS, epgOffsetMinutes: -30 });
+    await act(() => queryClient.invalidateQueries({ queryKey: rpcKey('settings.get') }));
+    await waitFor(() => expect(within(tileEl(1)).getByText('On at offset -30')).toBeTruthy());
+  });
+
+  it("names each picker row by the programme on at the offset, as Live TV's rows do", async () => {
+    handlers['catalog.categories'] = () => [];
+    handlers['lists.list'] = () => [];
+    renderPage();
+    fireEvent.click(await screen.findByTestId('multiview-add'));
+    const dialog = await screen.findByRole('dialog', { name: 'Add channels' });
+    fireEvent.change(within(dialog).getByLabelText('Source'), { target: { value: 'm3u1' } });
+    await waitFor(() => expect(within(dialog).getAllByTestId('multiview-picker-row')).toHaveLength(6));
+    await waitFor(() => expect(within(dialog).getAllByText('On at offset 90')).toHaveLength(6));
   });
 });

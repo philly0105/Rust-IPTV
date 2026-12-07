@@ -112,7 +112,12 @@ describe('clock formats (compact times)', () => {
     expect(formatTimeRange(at(8, 0), at(9, 30), 'de')).toBe('08:00 – 09:30');
     expect(formatClockBare(at(8, 0), 'de')).toBe('08:00');
     expect(formatClock(at(20, 5), 'en')).toBe('8:05 PM');
-    expect(formatClock(at(8, 5), 'ko')).toBe('오전 8:05');
+    // Korean leads with its own AM/PM word. The word is the runtime's locale data, not the app's:
+    // ICU 78.1 and 78.2 ship a literal "AM"/"PM" for it and 78.3 went back to 오전/오후, so it is read from Intl.
+    const koPeriod = (h: number) =>
+      new Intl.DateTimeFormat('ko', { hour: 'numeric', hour12: true }).formatToParts(at(h, 0)).find((p) => p.type === 'dayPeriod')?.value;
+    expect(formatClock(at(8, 5), 'ko')).toBe(`${koPeriod(8)} 8:05`);
+    expect(formatClock(at(20, 5), 'ko')).toBe(`${koPeriod(20)} 8:05`);
   });
 });
 

@@ -94,6 +94,15 @@ function message(e: unknown): string {
 }
 
 /**
+ * True when the core refused a schedule or series because the server cannot record this channel's
+ * stream (`details.errorCode`, the code a recording that fails the same way gets).
+ */
+function serverHttpOnly(err: RpcError): boolean {
+  const d = err.details;
+  return typeof d === 'object' && d !== null && (d as Record<string, unknown>).errorCode === 'serverHttpOnly';
+}
+
+/**
  * Recording ids with a stop or cancel in flight, until the refreshed list
  * arrives. Every Stop and cancel button reads it (`useCancelPending`), so a
  * second click, or the guide and the Scheduled page at once, cannot send
@@ -161,9 +170,11 @@ export function useScheduleActions() {
         });
         return true;
       } catch (e) {
-        // Without mpv an HLS/DASH channel is refused up front; say so in the UI language.
+        // Without mpv an HLS/DASH channel is refused up front, and the server refuses one its HTTP
+        // copy cannot take; say so in the UI language.
         const err = RpcError.from(e);
-        toast({ variant: 'error', title: t('recordFailed'), description: err.code === 'engine_missing' ? t('recordNeedsMpv') : errorDescription(err) });
+        const description = err.code === 'engine_missing' ? t('recordNeedsMpv') : serverHttpOnly(err) ? t('library:recErrorServerHttpOnly') : errorDescription(err);
+        toast({ variant: 'error', title: t('recordFailed'), description });
         return false;
       } finally {
         void invalidate('recordings.');
@@ -253,7 +264,7 @@ export function useRuleActions() {
         toast({
           variant: 'error',
           title: err.code === 'conflict' ? t('seriesExists', { title: args.title }) : t('seriesFailed'),
-          description: err.code === 'conflict' ? undefined : errorDescription(err),
+          description: err.code === 'conflict' ? undefined : serverHttpOnly(err) ? t('library:recErrorServerHttpOnly') : errorDescription(err),
         });
         return false;
       } finally {

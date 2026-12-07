@@ -11,9 +11,10 @@ import type { ReactNode } from 'react';
 import { I18nextProvider } from 'react-i18next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Channel, CustomListEntry, FavoriteEntry, ItemRef, Page, PageQuery } from '@/api/types';
+import { rpcKey } from '@/api/query';
+import { itemKey, type Channel, type CustomListEntry, type FavoriteEntry, type ItemRef, type Page, type PageQuery } from '@/api/types';
 
-import { BROWSE_PAGE, SCOPE_ALL, SCOPE_FAVORITES, SCOPE_RECENT, scopeOfList, useChannelBrowse, type ChannelBrowseArgs } from '../hooks/useChannelBrowse';
+import { BROWSE_PAGE, nowTitleOf, SCOPE_ALL, SCOPE_FAVORITES, SCOPE_RECENT, scopeOfList, useChannelBrowse, type ChannelBrowseArgs } from '../hooks/useChannelBrowse';
 import { i18n, makeChannel } from './harness';
 
 const rpcMock = vi.hoisted(() => {
@@ -62,7 +63,7 @@ function renderBrowse(initial: ChannelBrowseArgs) {
       <I18nextProvider i18n={i18n}>{children}</I18nextProvider>
     </QueryClientProvider>
   );
-  return renderHook((args: ChannelBrowseArgs) => useChannelBrowse(args), { wrapper, initialProps: initial });
+  return { client, ...renderHook((args: ChannelBrowseArgs) => useChannelBrowse(args), { wrapper, initialProps: initial }) };
 }
 
 const base: ChannelBrowseArgs = { enabled: true, sourceId: 'src1', scope: SCOPE_ALL, query: '', limit: BROWSE_PAGE };
@@ -75,6 +76,7 @@ beforeEach(() => {
   rpcMock.handlers['catalog.item'] = (a) => ALL[Number((a as { ref: ItemRef }).ref.itemId.slice(1))];
   rpcMock.handlers['catalog.items'] = (a) => (a as { refs: ItemRef[] }).refs.map((r) => ({ item: ALL[Number(r.itemId.slice(1))] }));
   rpcMock.handlers['epg.nowNext'] = () => ({});
+  rpcMock.handlers['settings.get'] = () => ({});
 });
 afterEach(cleanup);
 
@@ -178,5 +180,24 @@ describe('"Show more" reads the next page', () => {
     act(() => result.current.refetch());
     await waitFor(() => expect(result.current.channels).toHaveLength(3 * BROWSE_PAGE));
     expect(result.current.isError).toBe(false);
+  });
+});
+
+describe("what is on now follows the user's EPG offset", () => {
+  it('names the programme on at the offset on every page, and asks again when the offset changes', async () => {
+    let offset = 90;
+    rpcMock.handlers['settings.get'] = () => ({ epgOffsetMinutes: offset });
+    // The core names what airs at now - offset, so each offset answers its own programme.
+    rpcMock.handlers['epg.nowNext'] = (raw) => {
+      const a = raw as { refs: ItemRef[]; offsetMinutes?: number };
+      return Object.fromEntries(a.refs.map((r) => [itemKey(r), { now: { title: `On at offset ${a.offsetMinutes ?? 0}`, start: '', end: '' } }]));
+    };
+    const { result, client } = renderBrowse({ ...base, limit: 2 * BROWSE_PAGE });
+    // A row of the first page and one of the page "Show more" added.
+    const titles = () => [ALL[0]!, ALL[BROWSE_PAGE]!].map((c) => nowTitleOf(result.current.nowNext, c));
+    await waitFor(() => expect(titles()).toEqual(['On at offset 90', 'On at offset 90']));
+    offset = -30;
+    await act(() => client.invalidateQueries({ queryKey: rpcKey('settings.get') }));
+    await waitFor(() => expect(titles()).toEqual(['On at offset -30', 'On at offset -30']));
   });
 });

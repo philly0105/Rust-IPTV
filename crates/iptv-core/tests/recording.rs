@@ -6,6 +6,7 @@
 #[path = "m3u_support.rs"]
 mod support;
 
+use iptv_core::error::RpcErrorCode;
 use iptv_core::recording::engine::{force_engine, Engine};
 use iptv_core::recording::scheduler::ManualClock;
 use iptv_core::recording::{
@@ -121,7 +122,22 @@ async fn records_real_bytes_with_playlist_headers_and_rejoins_after_a_drop() {
     let id = res.recording.id.clone();
     recording::tick(&env.state).await.unwrap();
     wait_status(&env, &id, RecordingStatus::Recording, 10).await;
+    // The run holds one of the source's connections, which the UI counts as
+    // this app's own whatever hide mode lists, and lets go of it before the
+    // row is finished.
+    let mgr = iptv_core::downloads::manager::manager(&env.state);
+    let source = &res.recording.item_ref.source_id;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while mgr.recording_connections(source) != 1 {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the running recording holds {} connections",
+            mgr.recording_connections(source)
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     let done = wait_status(&env, &id, RecordingStatus::Completed, 60).await;
+    assert_eq!(mgr.recording_connections(source), 0, "{done:?}");
 
     assert!(done.bytes > 0, "{done:?}");
     assert_eq!(
@@ -576,6 +592,58 @@ async fn server_mode_refuses_private_and_non_http_recordings() {
     }
 }
 
+/// The server's refusal of a stream it cannot copy keeps the `unsupported`
+/// code for older callers and carries `details.errorCode`, the code a
+/// recording that fails the same way gets, so the UI can say why in its own
+/// language. A refusal the core does not code carries no details.
+#[tokio::test]
+async fn server_mode_refusal_carries_its_error_code() {
+    let env = env().await;
+    let hls = channel(&env, "http://example.com/live/a.m3u8").await;
+    let plain = channel(&env, "http://example.com/live/a.ts").await;
+    iptv_core::http::ServerMode::install(&env.state, false).expect("server mode");
+    // A forced mpv makes the capability check pass, as on a server with mpv.
+    force_engine(
+        &env.state,
+        Some(Engine::Mpv(env.dir.path().join("no-mpv.exe"))),
+    );
+    let mut r = RpcRouter::new();
+    recording::rpc::register(&mut r);
+    for (cmd, args) in [
+        (
+            "recordings.schedule",
+            json!({"ref": hls, "channelName": "Alpha", "durationMinutes": 1}),
+        ),
+        (
+            "recordings.addRule",
+            json!({"ref": hls, "channelName": "Alpha", "title": "News"}),
+        ),
+    ] {
+        let err = r.dispatch(env.state.clone(), cmd, args).await.unwrap_err();
+        assert_eq!(err.code, RpcErrorCode::Unsupported, "{cmd}: {err:?}");
+        assert_eq!(
+            err.details,
+            Some(json!({"errorCode": "serverHttpOnly"})),
+            "{cmd}: {err:?}"
+        );
+    }
+    let err = r
+        .dispatch(
+            env.state.clone(),
+            "recordings.schedule",
+            json!({"ref": plain, "channelName": "Alpha", "durationMinutes": 0}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, RpcErrorCode::Invalid, "{err:?}");
+    assert_eq!(err.details, None, "{err:?}");
+    assert!(recording::list_recordings(&env.state)
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(recording::rules::list(&env.state).await.unwrap().is_empty());
+}
+
 /// In server mode a plain stream is copied over HTTP even when mpv is
 /// installed (here a forced one that does not exist).
 #[tokio::test]
@@ -748,11 +816,14 @@ async fn fired_reminders_wait_for_a_window_and_can_be_rearmed() {
     // Fires "before any window listens" (nobody reads the event).
     clock.set(t + 600 - 120);
     recording::tick(&env.state).await.unwrap();
-    let waiting = recording::unhandled_reminders(&env.state);
+    let waiting = recording::unhandled_reminders(&env.state).await.unwrap();
     assert_eq!(waiting.len(), 1);
     assert_eq!(waiting[0].reminder.id, r.id);
     recording::ack_reminder(&env.state, &r.id);
-    assert!(recording::unhandled_reminders(&env.state).is_empty());
+    assert!(recording::unhandled_reminders(&env.state)
+        .await
+        .unwrap()
+        .is_empty());
 
     // "Remind me" again on the fired reminder: pending again, fires again.
     let again = recording::add_reminder(&env.state, req).await.unwrap();
@@ -769,7 +840,10 @@ async fn fired_reminders_wait_for_a_window_and_can_be_rearmed() {
     );
     // Unhandled ones are dropped once the programme is over.
     clock.set(t + 3600);
-    assert!(recording::unhandled_reminders(&env.state).is_empty());
+    assert!(recording::unhandled_reminders(&env.state)
+        .await
+        .unwrap()
+        .is_empty());
 }
 
 /// R-recording-F8 / R-integration-F3: removing a source deletes its

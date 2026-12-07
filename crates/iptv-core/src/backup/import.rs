@@ -843,34 +843,36 @@ async fn restore_settings(
     mode: ImportMode,
     report: &mut ImportReport,
 ) {
-    // Settings: EPG URLs.
-    let current = state.settings_snapshot().epg_urls;
-    let mut next = match (&manifest.epg_urls, mode) {
-        (Some(urls), ImportMode::Merge) => merge_urls(urls, &current),
-        (Some(urls), ImportMode::Replace) => merge_urls(urls, &[]),
-        (None, ImportMode::Replace) => Vec::new(),
-        (None, ImportMode::Merge) => current.clone(),
-    };
-    // Server mode cannot use local EPG files: drop each new one with its own
-    // warning instead of letting it reject the whole list.
-    next.retain(|u| {
-        current.contains(u)
-            || match crate::epg::fetch::check_server_url(state, u) {
-                Ok(()) => true,
-                Err(err) => {
-                    report
-                        .warnings
-                        .push(format!("EPG URL {u} was not restored: {err}"));
-                    false
+    // Settings: EPG URLs, merged into the list as it is once the settings
+    // writer lock is held, so a guide address saved meanwhile is kept.
+    let warnings = &mut report.warnings;
+    let restored = crate::settings::modify(state, |s| {
+        let current = &s.epg_urls;
+        let mut next = match (&manifest.epg_urls, mode) {
+            (Some(urls), ImportMode::Merge) => merge_urls(urls, current),
+            (Some(urls), ImportMode::Replace) => merge_urls(urls, &[]),
+            (None, ImportMode::Replace) => Vec::new(),
+            (None, ImportMode::Merge) => current.clone(),
+        };
+        // Server mode cannot use local EPG files: drop each new one with its
+        // own warning instead of letting it reject the whole list.
+        next.retain(|u| {
+            current.contains(u)
+                || match crate::epg::fetch::check_server_url(state, u) {
+                    Ok(()) => true,
+                    Err(err) => {
+                        warnings.push(format!("EPG URL {u} was not restored: {err}"));
+                        false
+                    }
                 }
-            }
-    });
-    if next != current {
-        if let Err(err) = crate::settings::update(state, json!({ "epgUrls": next })).await {
-            report
-                .warnings
-                .push(format!("EPG URLs could not be restored: {err}"));
-        }
+        });
+        s.epg_urls = next;
+    })
+    .await;
+    if let Err(err) = restored {
+        report
+            .warnings
+            .push(format!("EPG URLs could not be restored: {err}"));
     }
     // Settings: app-level preferences (Tsrust extension). Each key is checked
     // on its own first, so a value this build refuses (an accent added by a
@@ -1596,12 +1598,15 @@ async fn run_importer(
     }
 }
 
+/// Parks `user_state` for source `id`. Skipped when the source is gone (a
+/// removal that took the source's lock first), so nothing is left behind.
 fn park(conn: &Connection, id: &str, kind: SourceKind, user_state: &Value) -> CoreResult<()> {
     let value = json!({ "portalType": kind.as_str(), "userState": user_state }).to_string();
     conn.execute(
-        "INSERT INTO app_state(key, value, updated_at) VALUES (?1, ?2, CURRENT_TIMESTAMP)
+        "INSERT INTO app_state(key, value, updated_at)
+         SELECT ?1, ?2, CURRENT_TIMESTAMP WHERE EXISTS (SELECT 1 FROM sources WHERE id = ?3)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
-        params![format!("{PENDING_PREFIX}{id}"), value],
+        params![format!("{PENDING_PREFIX}{id}"), value, id],
     )?;
     Ok(())
 }

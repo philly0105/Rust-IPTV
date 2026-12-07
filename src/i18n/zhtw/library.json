@@ -338,6 +338,7 @@
   "recPlayFailed": "無法播放錄影",
   "recRevealFailed": "無法開啟資料夾",
   "recErrorEngineMissing": "錄製此串流需要 mpv。請安裝 mpv，或在播放器設定中指定其路徑。",
+  "recErrorServerHttpOnly": "伺服器只能錄製一般 HTTP 串流，而此頻道的串流是 HLS、DASH 或其他通訊協定。請改用桌面應用程式錄製。",
   "recErrorMissedNotRunning": "此錄影到點時應用程式沒有執行。",
   "recErrorStoppedShutdown": "應用程式正在關閉，錄影提前停止。",
   "recErrorClosedEarly": "錄影時應用程式關閉，錄影提前停止。",

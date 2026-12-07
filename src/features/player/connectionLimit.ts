@@ -70,30 +70,18 @@ export function countsFromStatus(s: AccountStatus | null | undefined, requestedA
   return { active: Math.max(0, s.activeCons ?? 0), max, own };
 }
 
-/** Recordings this app is writing from `sourceId` right now; 0 when the list is unavailable. */
-async function ownRecordings(sourceId: string): Promise<number> {
-  try {
-    const list = await rpc('recordings.list');
-    return list.filter((r) => r.status === 'recording' && r.ref.sourceId === sourceId).length;
-  } catch {
-    return 0;
-  }
-}
-
-/** Connections this app's downloads hold on `sourceId` right now; 0 when the list is unavailable. */
-async function ownDownloads(sourceId: string): Promise<number> {
-  try {
-    const list = await rpc('downloads.list');
-    return list.filter((d) => d.status === 'downloading' && d.ref.sourceId === sourceId).reduce((n, d) => n + (d.connections ?? 1), 0);
-  } catch {
-    return 0;
-  }
-}
-
-/** Recordings and downloads this app runs from `sourceId`. */
+/**
+ * Connections this app's recordings and downloads hold on `sourceId` right now; 0 when the core
+ * cannot say. Not from `recordings.list` or `downloads.list`: Hide mode leaves a locked channel's
+ * recording and a locked title's download out of them while they still hold their connections.
+ */
 async function ownTransfers(sourceId: string): Promise<number> {
-  const [recording, downloading] = await Promise.all([ownRecordings(sourceId), ownDownloads(sourceId)]);
-  return recording + downloading;
+  try {
+    const limit = (await rpc('downloads.connectionLimits')).find((l) => l.sourceId === sourceId);
+    return (limit?.recordingConnections ?? 0) + (limit?.downloadConnections ?? 0);
+  } catch {
+    return 0;
+  }
 }
 
 // failover: the same check outside React, for smart reconnect (`reconnect.ts`).

@@ -338,6 +338,7 @@
   "recPlayFailed": "녹화를 재생하지 못했습니다",
   "recRevealFailed": "폴더를 열지 못했습니다",
   "recErrorEngineMissing": "이 스트림을 녹화하려면 mpv가 필요합니다. mpv를 설치하거나 플레이어 설정에서 경로를 지정하세요.",
+  "recErrorServerHttpOnly": "서버는 일반 HTTP 스트림만 녹화할 수 있는데, 이 채널의 스트림은 HLS, DASH 또는 다른 프로토콜입니다. 데스크톱 앱에서 녹화하세요.",
   "recErrorMissedNotRunning": "이 녹화가 예정된 시간에 앱이 실행 중이 아니었습니다.",
   "recErrorStoppedShutdown": "앱이 종료되어 일찍 중지되었습니다.",
   "recErrorClosedEarly": "녹화 중에 앱이 종료되어 일찍 중지되었습니다.",

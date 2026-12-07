@@ -128,8 +128,9 @@ fn http_source(source: &PlayerSource, kind: SourceKind) -> Option<PlayerSource> 
 /// when `http_failed` (a part copied over HTTP failed: a provider that
 /// refuses the TS variant, or an address that answers with a manifest);
 /// else `engine_missing`. Server mode never picks mpv, not even a forced
-/// one, and refuses what the copy cannot take as `unsupported`. Returns the
-/// source to record.
+/// one, and refuses what the copy cannot take as `unsupported` (the RPC
+/// answer carries `details.errorCode` `serverHttpOnly`). Returns the source
+/// to record.
 pub fn choose(
     state: &AppState,
     source: PlayerSource,

@@ -27,20 +27,6 @@ const QUERY_VALUE: &AsciiSet = &NON_ALPHANUMERIC
 /// Longest line accepted before the stream is aborted.
 pub const MAX_LINE: usize = 1024 * 1024;
 
-/// `/api/proxy?url=<abs>[&sourceId=<id>]`.
-pub fn proxy_path(absolute: &str, source_id: Option<&str>) -> String {
-    let params: Vec<(&str, &str)> = source_id
-        .filter(|s| !s.is_empty())
-        .map(|id| ("sourceId", id))
-        .into_iter()
-        .collect();
-    format!(
-        "/api/proxy?url={}{}",
-        utf8_percent_encode(absolute, QUERY_VALUE),
-        query_suffix(&params)
-    )
-}
-
 /// `&k=v` pairs (values encoded) for the non-empty values.
 pub fn query_suffix(params: &[(&str, &str)]) -> String {
     let mut out = String::new();

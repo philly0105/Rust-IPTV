@@ -6,8 +6,10 @@
 import fc from 'fast-check';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { archiveDays, dayRange } from './archive';
-import { HOUR, localDayDiff, localDayStart } from './epgTime';
+import type { EpgProgram } from '@/api/types';
+
+import { archiveDays, dayRange, programsInDay } from './archive';
+import { HOUR, localDayDiff, localDayStart, MINUTE, ms } from './epgTime';
 
 const ORIGINAL_TZ = process.env.TZ;
 afterEach(() => {
@@ -40,6 +42,36 @@ describe('archive days', () => {
         });
       }),
       { numRuns: 500 },
+    );
+  });
+});
+
+const BASE = Date.UTC(2026, 9, 25);
+const at = fc.integer({ min: -60, max: 400 }).map((m) => BASE + m * 5 * MINUTE);
+const program = fc
+  .record({ s: at, e: at, z: fc.boolean() })
+  .map(({ s, e, z }): EpgProgram => ({ channelId: 'c', title: 't', start: z ? new Date(s).toISOString().replace('.000Z', 'Z') : new Date(s).toISOString(), end: new Date(e).toISOString() }));
+
+describe('programsInDay', () => {
+  it('lists one programme for an instant written two ways (the shrunk counterexample)', () => {
+    const slot = (start: string): EpgProgram => ({ channelId: 'c', title: 't', start, end: '2026-10-25T00:30:00.000Z' });
+    expect(programsInDay([slot('2026-10-25T00:25:00.000Z'), slot('2026-10-25T00:25:00Z')], BASE, BASE + HOUR)).toHaveLength(1);
+  });
+
+  it('lists the valid programmes overlapping the day, in start order, one per start', () => {
+    fc.assert(
+      fc.property(fc.array(program, { maxLength: 30 }), at, fc.integer({ min: 1, max: 30 * HOUR }), (list, start, span) => {
+        const end = start + span;
+        const out = programsInDay(list, start, end);
+        for (const p of out) {
+          expect(ms(p.end)).toBeGreaterThan(ms(p.start));
+          expect(ms(p.end) > start && ms(p.start) < end).toBe(true);
+        }
+        for (let i = 1; i < out.length; i++) expect(ms(out[i]!.start)).toBeGreaterThan(ms(out[i - 1]!.start));
+        const wanted = new Set(list.filter((p) => ms(p.end) > ms(p.start) && ms(p.end) > start && ms(p.start) < end).map((p) => ms(p.start)));
+        expect(new Set(out.map((p) => ms(p.start)))).toEqual(wanted);
+      }),
+      { numRuns: 1000 },
     );
   });
 });

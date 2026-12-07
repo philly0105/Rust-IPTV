@@ -71,13 +71,14 @@ export function archiveProgramState(
 
 /** Programmes overlapping `[start, end)`, start-ordered, without duplicates or empty slots. */
 export function programsInDay(list: readonly EpgProgram[], start: number, end: number): EpgProgram[] {
-  const seen = new Set<string>();
+  // By instant, not text: the core writes `...:00Z` and toISOString `...:00.000Z`.
+  const seen = new Set<number>();
   return list
     .filter((p) => ms(p.end) > ms(p.start) && ms(p.end) > start && ms(p.start) < end)
     .sort((a, b) => ms(a.start) - ms(b.start))
     .filter((p) => {
-      if (seen.has(p.start)) return false;
-      seen.add(p.start);
+      if (seen.has(ms(p.start))) return false;
+      seen.add(ms(p.start));
       return true;
     });
 }

@@ -1328,7 +1328,27 @@ pub fn set_categories_hidden(
 // Readers
 // ---------------------------------------------------------------------------
 
-pub(crate) const SELECT_NAMED: &str = "SELECT i.source_id, i.content_type, i.item_id, i.category_id, i.title, i.title_base, i.number, i.logo_url, i.poster_url, i.backdrop_url, i.rating, i.added, i.year, i.epg_channel_id, i.url, i.container_extension, i.is_radio, i.archive_hours, i.extra_json, i.position, c.name FROM items i LEFT JOIN categories c ON c.source_id = i.source_id AND c.content_type = i.content_type AND c.category_id = i.category_id";
+/// The `items i` columns that [`read_named`] reads before the category name.
+macro_rules! named_columns {
+    () => {
+        "SELECT i.source_id, i.content_type, i.item_id, i.category_id, i.title, i.title_base, i.number, i.logo_url, i.poster_url, i.backdrop_url, i.rating, i.added, i.year, i.epg_channel_id, i.url, i.container_extension, i.is_radio, i.archive_hours, i.extra_json, i.position"
+    };
+}
+
+pub(crate) const SELECT_NAMED: &str = concat!(
+    named_columns!(),
+    ", c.name FROM items i LEFT JOIN categories c ON c.source_id = i.source_id AND c.content_type = i.content_type AND c.category_id = i.category_id"
+);
+
+/// [`get_named`]'s statement: [`SELECT_NAMED`] with the category name read by
+/// a subquery (the category key is unique, so the same value). With the
+/// join, the item key bound to the WHERE made the bundled SQLite (built with
+/// STAT4) prepare the statement again on every call: 30-45 us of a 35-50 us
+/// lookup, paid by every stream start and `catalog.item`.
+const GET_NAMED: &str = concat!(
+    named_columns!(),
+    ", (SELECT c.name FROM categories c WHERE c.source_id = i.source_id AND c.content_type = i.content_type AND c.category_id = i.category_id) FROM items i WHERE i.source_id = ?1 AND i.content_type = ?2 AND i.item_id = ?3"
+);
 
 /// `AND` clause of the English-only filter, or nothing, for readers across
 /// sources (needs the `c` join of [`SELECT_NAMED`]): the stored verdict, or
@@ -2067,9 +2087,7 @@ pub fn get(conn: &Connection, r: &ItemRef) -> CoreResult<Option<ItemRow>> {
 
 /// [`get`] with the category name joined.
 pub fn get_named(conn: &Connection, r: &ItemRef) -> CoreResult<Option<NamedRow>> {
-    let sql =
-        format!("{SELECT_NAMED} WHERE i.source_id = ?1 AND i.content_type = ?2 AND i.item_id = ?3");
-    let mut stmt = conn.prepare_cached(&sql)?;
+    let mut stmt = conn.prepare_cached(GET_NAMED)?;
     Ok(stmt
         .query_row(
             params![r.source_id, r.content_type.as_str(), r.item_id],
@@ -3162,6 +3180,54 @@ mod tests {
             "hidden flag survives a rewrite"
         );
         assert_eq!(source_counts(&c, "s").unwrap(), (3, 0, 0));
+    }
+
+    /// `get_named` runs on every stream start. Under the bundled SQLite's
+    /// STAT4 a join keyed by the bound item made it prepare again on each
+    /// call; its statement must stay prepared and read the same row.
+    #[test]
+    fn get_named_keeps_its_statement_prepared() {
+        let (_d, pool) = conn();
+        let mut c = pool.get().unwrap();
+        let cats: Vec<CategoryRow> = (0..20)
+            .map(|i| CategoryRow {
+                category_id: format!("c{i}"),
+                name: format!("Group {i}"),
+                position: i,
+            })
+            .collect();
+        let items: Vec<ItemRow> = (0..2000)
+            .map(|i| item(&i.to_string(), &format!("c{}", i % 21), "Ch", i))
+            .collect();
+        replace_catalog(
+            &mut c,
+            "s",
+            ContentType::Live,
+            &cats,
+            &mut items.into_iter(),
+        )
+        .unwrap();
+        c.execute_batch("ANALYZE").unwrap();
+        for i in [7, 20, 1234, 1999, 5, 41] {
+            let r = ItemRef {
+                source_id: "s".into(),
+                content_type: ContentType::Live,
+                item_id: i.to_string(),
+            };
+            let named = get_named(&c, &r).unwrap().unwrap();
+            assert_eq!(named.row.item_id, i.to_string());
+            let want = (i % 21 < 20).then(|| format!("Group {}", i % 21));
+            let want = want.unwrap_or_else(|| FALLBACK_CATEGORY_NAME.to_string());
+            assert_eq!(named.category_name.as_deref(), Some(want.as_str()));
+        }
+        let missing = ItemRef {
+            source_id: "s".into(),
+            content_type: ContentType::Live,
+            item_id: "nope".into(),
+        };
+        assert!(get_named(&c, &missing).unwrap().is_none());
+        let stmt = c.prepare_cached(GET_NAMED).unwrap();
+        assert_eq!(stmt.get_status(rusqlite::StatementStatus::RePrepare), 0);
     }
 
     /// All channels and All radio take their total from the stored counts

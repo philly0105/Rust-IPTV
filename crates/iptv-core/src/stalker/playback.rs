@@ -952,3 +952,32 @@ mod tests {
         }
     }
 }
+
+/// Property tests for the Stalker day-table bug fixed in 2c69730e.
+#[cfg(test)]
+mod regression_props_b2 {
+    use super::*;
+    use proptest::prelude::*;
+
+    proptest! {
+        /// The day tables follow the portal's clock (Europe/Paris, up to
+        /// UTC+2), but only UTC dates up to today were read, so after 22:00
+        /// UTC the programmes past local midnight were missing from catch-up.
+        #[test]
+        fn past_days_cover_the_portal_date(
+            now_secs in 1_600_000_000i64..1_900_000_000,
+            back_secs in 0i64..12 * 86_400,
+        ) {
+            let now = DateTime::from_timestamp(now_secs, 0).unwrap();
+            let from = now - Duration::seconds(back_secs);
+            let days = past_days(from, now);
+            let paris_today = (now + Duration::hours(2)).date_naive();
+            prop_assert!(days.contains(&paris_today), "{now}: {days:?}");
+            prop_assert!(days.contains(&now.date_naive()), "{now}: {days:?}");
+            let oldest = from.max(now - Duration::days(MAX_PAST_DAYS)).date_naive();
+            prop_assert_eq!(days.first(), Some(&oldest));
+            // One table per date, in order, none skipped.
+            prop_assert!(days.windows(2).all(|w| w[1] == w[0] + Duration::days(1)), "{days:?}");
+        }
+    }
+}

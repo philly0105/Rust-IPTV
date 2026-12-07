@@ -57,7 +57,6 @@ const REVIEWED: Readonly<Record<string, { why: string; exports?: readonly string
     exports: ['catchupDownloadArgs', 'openCatchupSource', 'openChannelSource', 'playCatchup'],
     why: "the open* functions and catchupDownloadArgs call ensureUnlocked first; playCatchup plays through playSource's passGate",
   },
-  'src/features/live/index.ts': { why: 're-exports resolveChannelSource under its own name, so its importers stay under this scan' },
   'src/features/live/hooks/useProgrammeActions.ts': {
     exports: ['useProgrammeActions'],
     why: 'Copy link puts the archive link on the clipboard and plays nothing (it asks no PIN: a known gap outside this rule)',

@@ -275,28 +275,33 @@ proptest! {
     #[test]
     fn a_split_download_makes_room_for_playback_during_a_slow_plan_save(
         seed in 0u64..1_000,
-        after_ms in 150u64..=1_200,
+        after_ms in 0u64..=800,
     ) {
         rt().block_on(async {
             let c = ctx().await;
+            // An account allowing four leaves downloads three.
             c.limit(4).await;
             iptv_core::downloads::set_slow_sync(&c.state, Duration::from_secs(3));
+            iptv_core::downloads::set_ramp_timing(
+                &c.state,
+                Duration::from_millis(200),
+                Duration::from_secs(60),
+            );
             let panel = dl_panel::Panel::spawn(seed).await;
             let size = 80 * MIB;
-            // The open answer covers the first half at loopback speed and the
-            // two quarters come at 2 MiB/s, so the next split saves the plan
-            // while both quarters still stream. Each new segment waits for a
-            // save (up to two, 6 s), so the first quarter must be large
-            // enough to still stream when the second one starts.
-            panel.file(1, size, 0);
-            let head = panel.hold_next_head();
+            // Every connection comes at 2 MiB/s, so a third one raises the
+            // speed and the ramp keeps it.
+            panel.file(1, size, 2048);
             let d = c.start("1", &panel.url(1)).await;
-            head.held().await;
-            panel.set_speed(1, 2048);
-            head.release();
             let deadline = Instant::now() + WAIT;
-            while !(panel.log().len() == 3 && panel.open() == 2) {
-                assert!(Instant::now() < deadline, "the first half never finished");
+            while panel.open() < 3 {
+                assert!(Instant::now() < deadline, "the download never held three");
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            // A worker ends: the split for its successor saves the plan
+            // (3 s or more) while the other two stream.
+            while panel.open() > 2 {
+                assert!(Instant::now() < deadline, "no worker ended");
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
             tokio::time::sleep(Duration::from_millis(after_ms)).await;

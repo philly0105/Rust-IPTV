@@ -144,8 +144,17 @@ proptest! {
             extinf("group-title=\"Comedy\"", &format!("{title} ({a}) S01E02"), "http://h/series/u/p/3.mkv"),
         );
         let rows = series_of(&text);
-        let counts: Vec<usize> = rows.iter().map(|r| stored_episodes(&r.extra).len()).collect();
-        prop_assert_eq!(counts, vec![2, 1], "{}", text);
+        // Each show's episode URLs: `[a]` and `(a)` together, `[b]` alone.
+        let mut shows: Vec<Vec<String>> = rows
+            .iter()
+            .map(|r| stored_episodes(&r.extra).into_iter().map(|e| e.url).collect())
+            .collect();
+        shows.sort();
+        let want = vec![
+            vec!["http://h/series/u/p/1.mkv".to_string(), "http://h/series/u/p/3.mkv".to_string()],
+            vec!["http://h/series/u/p/2.mkv".to_string()],
+        ];
+        prop_assert_eq!(shows, want, "{}", text);
     }
 
     /// 5b065ff6: `S01E02 - Secrets` with a plain `tvg-name="Dark (2017)"`

@@ -599,7 +599,7 @@ pub fn validate_window(ws: &WindowState) -> CoreResult<()> {
         )));
     }
     for c in [ws.x, ws.y].into_iter().flatten() {
-        if c.abs() > MAX_WINDOW_COORD {
+        if !(-MAX_WINDOW_COORD..=MAX_WINDOW_COORD).contains(&c) {
             return Err(CoreError::invalid("window position is out of range"));
         }
     }
@@ -1070,8 +1070,57 @@ mod tests {
         .is_err());
     }
 
+    /// Regression: `i32::MIN.abs()` overflows. A debug build panicked on
+    /// such a position and a release build wrapped it back to `i32::MIN`,
+    /// which passed the check and was stored.
+    #[test]
+    fn the_most_negative_window_position_is_out_of_range() {
+        let ws = WindowState {
+            x: Some(i32::MIN),
+            y: None,
+            width: 1280,
+            height: 800,
+            maximized: false,
+        };
+        assert!(validate_window(&ws).is_err());
+        assert!(validate_window(&WindowState {
+            x: None,
+            y: Some(i32::MIN),
+            ..ws
+        })
+        .is_err());
+    }
+
+    fn coordinate() -> impl proptest::strategy::Strategy<Value = i32> {
+        proptest::prop_oneof![
+            proptest::prelude::any::<i32>(),
+            proptest::strategy::Just(i32::MIN),
+            proptest::strategy::Just(i32::MAX),
+            -200_000i32..200_000,
+        ]
+    }
+
     proptest::proptest! {
         #![proptest_config(proptest::prelude::ProptestConfig::with_cases(4096))]
+
+        /// Any geometry is accepted exactly when its size is 1 to
+        /// [`MAX_WINDOW_DIM`] and its position within
+        /// [`MAX_WINDOW_COORD`] of the origin, and never panics.
+        #[test]
+        fn window_geometry_is_accepted_only_in_range(
+            x in proptest::option::of(coordinate()),
+            y in proptest::option::of(coordinate()),
+            width in proptest::prop_oneof![proptest::prelude::any::<u32>(), 0u32..40_000],
+            height in 0u32..40_000,
+        ) {
+            let ws = WindowState { x, y, width, height, maximized: false };
+            let coord = |c: Option<i32>| {
+                c.is_none_or(|c| (-MAX_WINDOW_COORD..=MAX_WINDOW_COORD).contains(&c))
+            };
+            let dim = |d: u32| (1..=MAX_WINDOW_DIM).contains(&d);
+            let expected = dim(width) && dim(height) && coord(x) && coord(y);
+            proptest::prop_assert_eq!(validate_window(&ws).is_ok(), expected);
+        }
 
         /// `uiScale` rounding is idempotent, moves a finite value by at most
         /// half a step, keeps a value in range in range, and leaves NaN and

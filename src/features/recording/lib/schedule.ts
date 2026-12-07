@@ -36,8 +36,6 @@ export interface ScheduleIndex {
   recordingChannels: ReadonlyMap<string, Recording>;
 }
 
-export const EMPTY_INDEX: ScheduleIndex = { reminders: new Map(), recordings: new Map(), recordingChannels: new Map() };
-
 export function buildScheduleIndex(reminders: readonly Reminder[] = [], recordings: readonly Recording[] = []): ScheduleIndex {
   const rem = new Map<SlotKey, Reminder>();
   for (const r of reminders) if (r.status === 'pending') rem.set(slotKey(r.ref, r.start), r);

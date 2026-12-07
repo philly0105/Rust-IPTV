@@ -58,13 +58,6 @@ export function createRpcMock() {
 }
 export type RpcMock = ReturnType<typeof createRpcMock>;
 
-export const movie = (itemId: string, title = `Movie ${itemId}`, sourceId = 'src1'): ItemRef & { title: string } => ({
-  sourceId,
-  contentType: 'movie',
-  itemId,
-  title,
-});
-
 export function entry(
   ref: ItemRef,
   title: string,
@@ -73,8 +66,6 @@ export function entry(
   const snapshot: ItemSnapshot = { title, contentType: ref.contentType, ...(opts.subtitle ? { subtitle: opts.subtitle } : {}) };
   return { ref, snapshot, addedAt: opts.addedAt ?? '2026-10-01T10:00:00.000Z', watched: opts.watched ?? false };
 }
-
-export const ref = (contentType: 'movie' | 'series' | 'live', itemId: string, sourceId = 'src1'): ItemRef => ({ sourceId, contentType, itemId });
 
 export const SOURCES: Partial<Source>[] = [
   { id: 'src1', kind: 'xtream', name: 'Home portal', movieCount: 120, seriesCount: 30 },

@@ -96,7 +96,6 @@ export function createCore() {
   };
   return { state, calls, call, updates, addSource };
 }
-export type Core = ReturnType<typeof createCore>;
 
 export function renderUi(ui: ReactNode) {
   return render(

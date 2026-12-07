@@ -5,7 +5,7 @@
  *   useEffect(() => registerCommands([{ id: 'live.refresh', title, group: 'Live', run }]), [deps]);
  */
 
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 
 export interface Command {
   id: string;
@@ -65,24 +65,4 @@ export const commandRegistry = {
 
 export function useCommandList(): Command[] {
   return useSyncExternalStore(commandRegistry.subscribe, commandRegistry.list, commandRegistry.list);
-}
-
-/**
- * Registers commands for the component's lifetime. `run` callbacks always see
- * the latest closure; re-registers when ids/titles change.
- */
-export function useCommands(cmds: Command[]): void {
-  const ref = useRef(cmds);
-  ref.current = cmds;
-  const signature = cmds.map((c) => `${c.id}\u0000${c.title}\u0000${c.group}\u0000${c.shortcut ?? ''}`).join('\u0001');
-  useEffect(
-    () =>
-      registerCommands(
-        ref.current.map((c) => ({
-          ...c,
-          run: () => ref.current.find((x) => x.id === c.id)?.run(),
-        })),
-      ),
-    [signature],
-  );
 }

@@ -68,3 +68,11 @@ tokio = { workspace = true, features = ["test-util"] }
 
 [target.'cfg(target_os = "macos")'.build-dependencies]
 cc = "1"
+
+[[bench]]
+name = "m3u_load"
+harness = false
+
+[[bench]]
+name = "epg_load"
+harness = false

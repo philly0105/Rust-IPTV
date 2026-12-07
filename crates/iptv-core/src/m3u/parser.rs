@@ -784,6 +784,7 @@ fn apply_header_opt(entry: &mut M3uEntry, key: &str, value: &str) {
 /// Parses `key=value` attributes until the first comma outside quotes.
 /// Returns the attributes (keys lowercased) and the byte index just past that
 /// comma (or `s.len()` when there is none).
+#[cfg(test)]
 pub(crate) fn parse_attrs(s: &str) -> (Vec<(String, String)>, Option<usize>) {
     parse_attrs_in(s, false)
 }
@@ -792,8 +793,18 @@ pub(crate) fn parse_attrs(s: &str) -> (Vec<(String, String)>, Option<usize>) {
 /// name) a comma ends neither the attributes nor an unquoted value, so
 /// `url-tvg=http://a/e.xml,http://b/e.xml` keeps both guides.
 fn parse_attrs_in(s: &str, header: bool) -> (Vec<(String, String)>, Option<usize>) {
-    let bytes = s.as_bytes();
     let mut attrs = Vec::new();
+    let comma = scan_attrs(s, header, |k, v| {
+        attrs.push((k.to_ascii_lowercase(), v.to_string()))
+    });
+    (attrs, comma)
+}
+
+/// The attribute scanner behind [`parse_attrs_in`]: calls `f` with each
+/// non-empty key (trimmed, case as written) and its value, without copying
+/// either, and returns what [`parse_attrs_in`] returns as its index.
+fn scan_attrs<'a>(s: &'a str, header: bool, mut f: impl FnMut(&'a str, &'a str)) -> Option<usize> {
+    let bytes = s.as_bytes();
     let mut i = 0;
     let n = bytes.len();
     while i < n {
@@ -803,7 +814,7 @@ fn parse_attrs_in(s: &str, header: bool) -> (Vec<(String, String)>, Option<usize
                 i += 1;
                 continue;
             }
-            return (attrs, Some(i + 1));
+            return Some(i + 1);
         }
         if c.is_ascii_whitespace() {
             i += 1;
@@ -850,9 +861,9 @@ fn parse_attrs_in(s: &str, header: bool) -> (Vec<(String, String)>, Option<usize
                 }
                 (&s[start..k], k)
             };
-            let key = key.trim().to_ascii_lowercase();
+            let key = key.trim();
             if !key.is_empty() {
-                attrs.push((key, value.to_string()));
+                f(key, value);
             }
             i = next;
         } else {
@@ -860,7 +871,16 @@ fn parse_attrs_in(s: &str, header: bool) -> (Vec<(String, String)>, Option<usize
             i = i_key_end;
         }
     }
-    (attrs, None)
+    None
+}
+
+/// `key` lowercased into `buf`; `None` when it is longer than `buf`, which
+/// no attribute [`parse_extinf`] reads is.
+fn lower_key<'b>(key: &str, buf: &'b mut [u8; 24]) -> Option<&'b str> {
+    let out = buf.get_mut(..key.len())?;
+    out.copy_from_slice(key.as_bytes());
+    out.make_ascii_lowercase();
+    std::str::from_utf8(out).ok()
 }
 
 /// Parses everything after `#EXTINF:`.
@@ -876,23 +896,23 @@ fn parse_extinf(rest: &str) -> M3uEntry {
         .ok()
         .filter(|d| d.is_finite());
     let after = &rest[dur_end..];
-    let (attrs, comma) = parse_attrs(after);
-    let name = match comma {
-        Some(i) => after[i..].trim().to_string(),
-        None => String::new(),
-    };
     let mut e = M3uEntry {
         duration,
-        name,
         ..Default::default()
     };
-    for (k, v) in attrs {
-        match k.as_str() {
-            "tvg-id" => e.tvg_id = non_empty(&v),
-            "tvg-name" => e.tvg_name = non_empty(&v),
+    // Keys are matched lowercased in a stack buffer and values read in
+    // place: only the kept values are copied.
+    let mut buf = [0u8; 24];
+    let comma = scan_attrs(after, false, |k, v| {
+        let Some(k) = lower_key(k, &mut buf) else {
+            return;
+        };
+        match k {
+            "tvg-id" => e.tvg_id = non_empty(v),
+            "tvg-name" => e.tvg_name = non_empty(v),
             "tvg-logo" | "logo" => {
                 if e.tvg_logo.is_none() {
-                    e.tvg_logo = non_empty(&v)
+                    e.tvg_logo = non_empty(v)
                 }
             }
             "tvg-chno" | "channel-number" | "tvg-num" => {
@@ -911,23 +931,26 @@ fn parse_extinf(rest: &str) -> M3uEntry {
                         })
                 }
             }
-            "tvg-shift" => e.tvg_shift = non_empty(&v),
-            "group-title" => e.group = non_empty(&v),
+            "tvg-shift" => e.tvg_shift = non_empty(v),
+            "group-title" => e.group = non_empty(v),
             "radio" => e.radio = v.trim().eq_ignore_ascii_case("true") || v.trim() == "1",
-            "catchup" | "catchup-type" => e.catchup = non_empty(&v),
+            "catchup" | "catchup-type" => e.catchup = non_empty(v),
             "catchup-days" | "timeshift" => {
                 if e.catchup_days.is_none() {
                     e.catchup_days = v.trim().parse::<i64>().ok().filter(|d| *d > 0)
                 }
             }
-            "catchup-source" => e.catchup_source = non_empty(&v),
-            "user-agent" | "http-user-agent" => apply_header_opt(&mut e, "user-agent", &v),
+            "catchup-source" => e.catchup_source = non_empty(v),
+            "user-agent" | "http-user-agent" => apply_header_opt(&mut e, "user-agent", v),
             "referrer" | "referer" | "http-referrer" | "http-referer" => {
-                apply_header_opt(&mut e, "referrer", &v)
+                apply_header_opt(&mut e, "referrer", v)
             }
-            "origin" | "http-origin" => apply_header_opt(&mut e, "origin", &v),
+            "origin" | "http-origin" => apply_header_opt(&mut e, "origin", v),
             _ => {}
         }
+    });
+    if let Some(i) = comma {
+        e.name = after[i..].trim().to_string();
     }
     e
 }
@@ -952,8 +975,12 @@ fn set_url(entry: &mut M3uEntry, line: &str) {
 
 /// Name fallback chain: EXTINF name, tvg-name, last URL path segment, URL.
 fn finalize_name(entry: &mut M3uEntry) {
-    if !entry.name.trim().is_empty() {
-        entry.name = entry.name.trim().to_string();
+    let name = entry.name.trim();
+    if !name.is_empty() {
+        // Already trimmed when it came from the `#EXTINF` line.
+        if name.len() != entry.name.len() {
+            entry.name = name.to_string();
+        }
         return;
     }
     if let Some(n) = entry.tvg_name.as_deref().filter(|n| !n.trim().is_empty()) {

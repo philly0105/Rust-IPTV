@@ -211,15 +211,17 @@ enum Ctx {
     Programme(ProgrammeBuilder),
 }
 
+/// The field being read; its text accumulates in [`Parser::text`], one
+/// buffer reused for every field, so a field read in several nodes (text
+/// around entities) costs one allocation, made when it ends.
 struct Capture {
     field: Field,
-    text: String,
     chars: usize,
     full: bool,
 }
 
 impl Capture {
-    fn push(&mut self, s: &str) {
+    fn push(&mut self, text: &mut String, s: &str) {
         if self.full {
             return;
         }
@@ -227,7 +229,7 @@ impl Capture {
         // Nearly every node fits whole (a char is at least one byte): one
         // copy instead of a push per char (P2-EPGRS-2).
         if self.chars + s.len() <= max {
-            self.text.push_str(s);
+            text.push_str(s);
             self.chars += s.chars().count();
             return;
         }
@@ -236,7 +238,7 @@ impl Capture {
                 self.full = true;
                 return;
             }
-            self.text.push(ch);
+            text.push(ch);
             self.chars += 1;
         }
     }
@@ -247,6 +249,8 @@ struct Parser<'s> {
     latin1: bool,
     ctx: Ctx,
     capture: Option<Capture>,
+    /// Text of the field in `capture`.
+    text: String,
     /// Stop-less programmes by channel, with their sequence number.
     pending: HashMap<String, (u64, XmltvProgramme)>,
     /// (start, sequence) -> channel of every entry in `pending`, oldest first.
@@ -305,6 +309,7 @@ pub fn parse_with_limits<R: BufRead>(
         latin1: false,
         ctx: Ctx::None,
         capture: None,
+        text: String::with_capacity(1024),
         pending: HashMap::new(),
         pending_order: BTreeMap::new(),
         pending_bytes: 0,
@@ -383,7 +388,7 @@ pub fn parse_with_limits<R: BufRead>(
             Event::Text(t) => {
                 if let Some(cap) = p.capture.as_mut() {
                     let decoded = decode(&t, p.latin1);
-                    cap.push(&unescape_lenient(&decoded));
+                    cap.push(&mut p.text, &unescape_lenient(&decoded));
                 }
             }
             // quick-xml emits references separately from text since 0.38.
@@ -391,12 +396,12 @@ pub fn parse_with_limits<R: BufRead>(
             Event::GeneralRef(r) => {
                 if let Some(cap) = p.capture.as_mut() {
                     let decoded = decode(&r, p.latin1);
-                    cap.push(&unescape_lenient(&format!("&{decoded};")));
+                    push_reference(cap, &mut p.text, &decoded);
                 }
             }
             Event::CData(t) => {
                 if let Some(cap) = p.capture.as_mut() {
-                    cap.push(&decode(&t, p.latin1));
+                    cap.push(&mut p.text, &decode(&t, p.latin1));
                 }
             }
             _ => {}
@@ -496,27 +501,41 @@ impl Parser<'_> {
         max: usize,
         f: impl FnOnce(&str) -> T,
     ) -> Result<Option<T>, ()> {
-        for a in e.attributes().with_checks(false).flatten() {
-            if a.key.local_name().as_ref() == key {
-                let v = decode(&a.value, self.latin1);
-                let v = unescape_lenient(&v);
-                let v = v.trim();
-                return if v.is_empty() {
-                    Ok(None)
-                } else if v.len() > max {
-                    Err(())
-                } else {
-                    Ok(Some(f(v)))
-                };
-            }
+        let raw = e
+            .attributes()
+            .with_checks(false)
+            .flatten()
+            .find(|a| a.key.local_name().as_ref() == key);
+        self.attr_value(raw.as_ref().map(|a| &*a.value), max, f)
+    }
+
+    /// The raw value of an attribute (`None` when missing) handled as
+    /// [`Self::attr_with`] handles it.
+    fn attr_value<T>(
+        &self,
+        raw: Option<&[u8]>,
+        max: usize,
+        f: impl FnOnce(&str) -> T,
+    ) -> Result<Option<T>, ()> {
+        let Some(raw) = raw else {
+            return Ok(None);
+        };
+        let v = decode(raw, self.latin1);
+        let v = unescape_lenient(&v);
+        let v = v.trim();
+        if v.is_empty() {
+            Ok(None)
+        } else if v.len() > max {
+            Err(())
+        } else {
+            Ok(Some(f(v)))
         }
-        Ok(None)
     }
 
     /// A programme time attribute: `None` when it is missing, blank, over
     /// [`MAX_ID_BYTES`] or unreadable.
-    fn time_attr(&self, e: &BytesStart<'_>, key: &[u8]) -> Option<i64> {
-        self.attr_with(e, key, MAX_ID_BYTES, parse_xmltv_date)
+    fn time_value(&self, raw: Option<&[u8]>) -> Option<i64> {
+        self.attr_value(raw, MAX_ID_BYTES, parse_xmltv_date)
             .ok()
             .flatten()
             .flatten()
@@ -550,13 +569,28 @@ impl Parser<'_> {
             }
             b"programme" => {
                 self.capture = None;
+                // The first of each attribute, read in one pass over them.
+                let (mut channel, mut start, mut stop) = (None, None, None);
+                for a in e.attributes().with_checks(false).flatten() {
+                    let slot = match a.key.local_name().as_ref() {
+                        b"channel" => &mut channel,
+                        b"start" => &mut start,
+                        b"stop" => &mut stop,
+                        _ => continue,
+                    };
+                    if slot.is_none() {
+                        *slot = Some(a.value);
+                    }
+                }
                 // An over-long channel leaves it empty: skipped as invalid.
                 let pb = ProgrammeBuilder {
                     channel: self
-                        .attr_or_none(e, b"channel", MAX_ID_BYTES)
+                        .attr_value(channel.as_deref(), MAX_ID_BYTES, str::to_string)
+                        .ok()
+                        .flatten()
                         .unwrap_or_default(),
-                    start: self.time_attr(e, b"start"),
-                    stop: self.time_attr(e, b"stop"),
+                    start: self.time_value(start.as_deref()),
+                    stop: self.time_value(stop.as_deref()),
                     ..Default::default()
                 };
                 self.ctx = Ctx::Programme(pb);
@@ -585,9 +619,9 @@ impl Parser<'_> {
                     _ => None,
                 };
                 if let Some(field) = field {
+                    self.text.clear();
                     self.capture = Some(Capture {
                         field,
-                        text: String::new(),
                         chars: 0,
                         full: false,
                     });
@@ -602,7 +636,7 @@ impl Parser<'_> {
         if let Some(cap) = &self.capture {
             if cap.field.tag() == name {
                 let cap = self.capture.take().expect("checked above");
-                let value = collapse(cap.text);
+                let value = collapse(&self.text);
                 if !value.is_empty() {
                     match (&mut self.ctx, cap.field) {
                         (Ctx::Channel(c), Field::DisplayName) => c.display_name = Some(value),
@@ -967,7 +1001,7 @@ impl Filter {
                 }
                 Mode::Text => {
                     let rest = &input[i..];
-                    let end = rest.iter().position(|&c| c == b'<').unwrap_or(rest.len());
+                    let end = memchr::memchr(b'<', rest).unwrap_or(rest.len());
                     let (used, wrote) = self.content(&rest[..end], &mut out[w..]);
                     (i, w) = (i + used, w + wrote);
                 }
@@ -1018,16 +1052,12 @@ impl Filter {
                 }
                 Mode::Tag { quote } => {
                     let rest = &input[i..];
-                    let stop = rest
-                        .iter()
-                        .position(|&c| {
-                            if quote == 0 {
-                                matches!(c, b'>' | b'"' | b'\'')
-                            } else {
-                                c == quote
-                            }
-                        })
-                        .unwrap_or(rest.len());
+                    let stop = if quote == 0 {
+                        memchr::memchr3(b'>', b'"', b'\'', rest)
+                    } else {
+                        memchr::memchr(quote, rest)
+                    }
+                    .unwrap_or(rest.len());
                     if stop > 0 {
                         let n = self.tag_bytes(&rest[..stop], &mut out[w..], TAG)?;
                         (i, w) = (i + n, w + n);
@@ -1052,7 +1082,7 @@ impl Filter {
                 Mode::Delim { end, m: 0 } if b != end[0] => {
                     // Plain content up to the next possible terminator byte.
                     let rest = &input[i..];
-                    let n = rest.iter().position(|&c| c == end[0]).unwrap_or(rest.len());
+                    let n = memchr::memchr(end[0], rest).unwrap_or(rest.len());
                     let (used, wrote) = self.content(&rest[..n], &mut out[w..]);
                     (i, w) = (i + used, w + wrote);
                 }
@@ -1128,20 +1158,14 @@ impl<R: BufRead> Read for Guard<R> {
     }
 }
 
-/// Trims and collapses internal runs of whitespace (newlines, tabs) to one space.
-fn collapse(mut s: String) -> String {
+/// Trims and collapses internal runs of whitespace (newlines, tabs) to one
+/// space, into a string of exactly its length (held programmes are counted
+/// by length, `MAX_PENDING_BYTES`).
+fn collapse(s: &str) -> String {
     let t = s.trim();
     if !t.contains(|c: char| c.is_whitespace() && c != ' ') && !t.contains("  ") {
-        if t.len() != s.len() {
-            return t.to_string();
-        }
-        // Already tidy, as nearly every title is: keep the buffer, minus any
-        // spare room. Text read in several nodes (a comment or CDATA in
-        // between) or past its cap grew by doubling, up to twice its length,
-        // and held programmes are counted by length (`MAX_PENDING_BYTES`).
-        // Text read in one node is already at its size (P2-EPGRS-2).
-        s.shrink_to_fit();
-        return s;
+        // Already tidy, as nearly every title is.
+        return t.to_string();
     }
     let mut out = String::with_capacity(t.len());
     let mut space = false;
@@ -1157,6 +1181,28 @@ fn collapse(mut s: String) -> String {
         }
     }
     out
+}
+
+/// Pushes the text of the reference `&name;` (quick-xml's `GeneralRef`
+/// event): what [`unescape_lenient`] makes of `&name;`, without building that
+/// string. A name holding `&` or `;` takes the general path.
+fn push_reference(cap: &mut Capture, text: &mut String, name: &str) {
+    if name.contains(['&', ';']) {
+        cap.push(text, &unescape_lenient(&format!("&{name};")));
+        return;
+    }
+    match Some(name)
+        .filter(|n| (1..=32).contains(&n.len()))
+        .and_then(resolve_entity)
+    {
+        Some(resolved) => cap.push(text, &resolved),
+        // Kept literally, as unescape_lenient keeps it.
+        None => {
+            cap.push(text, "&");
+            cap.push(text, name);
+            cap.push(text, ";");
+        }
+    }
 }
 
 /// Bytes to text: Latin-1 maps each byte to the same code point; otherwise

@@ -17,11 +17,6 @@
   "dismiss": "閉じる",
   "notifications": "通知",
   "toastActionHint": "F8 キーで「{{action}}」に移動できます。",
-  "pagination": "ページ切り替え",
-  "paginationRange": "{{total}}件中 {{from}}～{{to}}件",
-  "previousPage": "前のページ",
-  "nextPage": "次のページ",
-  "pageN": "{{page}}ページ",
   "pageNotFound": "ページが見つかりません",
   "pageNotFoundHint": "このアドレスに該当するページはありません。ホームに戻るか、別のページを選んでください。",
 

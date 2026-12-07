@@ -193,7 +193,6 @@
   "statSeries_many": "serie",
   "statSeries_other": "serie",
 
-  "removeSource": "Rimuovi {{name}}",
   "removeTitle": "Rimuovere {{name}}?",
   "removeBody": "Verranno eliminati anche i relativi canali, preferiti, cronologia di visione e titoli nella mia lista. Potrai aggiungere di nuovo la sorgente in seguito.",
   "removedTitle": "{{name}} rimossa",

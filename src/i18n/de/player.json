@@ -67,7 +67,6 @@
   "errorGeneric": "Die Wiedergabe wurde mit einem Fehler beendet. Versuchen Sie es erneut oder öffnen Sie den Stream in einem externen Player.",
   "errorTsLive": "Reine MPEG-TS-Streams lassen sich in der App nicht abspielen. Stellen Sie in den Einstellungen das Stream-Format auf HLS um oder öffnen Sie den Stream in einem externen Player.",
   "retry": "Erneut versuchen",
-  "openExternal": "In externem Player öffnen",
   "openInMpv": "In mpv öffnen",
   "openInVlc": "In VLC öffnen",
   "externalFailed": "Der externe Player wurde nicht gestartet",

@@ -193,7 +193,6 @@
   "statSeries_many": "séries",
   "statSeries_other": "séries",
 
-  "removeSource": "Supprimer {{name}}",
   "removeTitle": "Supprimer {{name}} ?",
   "removeBody": "Ses chaînes, favoris, historique de visionnage et titres de Ma liste seront supprimés avec elle. Vous pourrez ajouter la source de nouveau plus tard.",
   "removedTitle": "{{name}} supprimé",

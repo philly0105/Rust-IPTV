@@ -1,7 +1,6 @@
 {
   "addFavorite": "添加到收藏",
   "removeFavorite": "从收藏夹中删除",
-  "toggleFavorite": "添加或移除收藏",
   "favoriteAdded": "已将 {{name}} 添加到收藏",
   "favoriteRemoved": "已将 {{name}} 从收藏中移除",
   "favoriteAddFailed": "无法添加收藏",

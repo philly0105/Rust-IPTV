@@ -17,11 +17,6 @@
   "dismiss": "Elvetés",
   "notifications": "Értesítések",
   "toastActionHint": "Az F8 billentyűvel érheted el: {{action}}.",
-  "pagination": "Lapozás",
-  "paginationRange": "{{from}}–{{to}}, összesen: {{total}}",
-  "previousPage": "Előző oldal",
-  "nextPage": "Következő oldal",
-  "pageN": "{{page}}. oldal",
   "pageNotFound": "Az oldal nem található",
   "pageNotFoundHint": "Ez a cím egyetlen oldalnak sem felel meg. Térjen vissza a kezdőlapra, vagy válasszon másik oldalt.",
 

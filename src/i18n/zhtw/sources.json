@@ -183,7 +183,6 @@
   "statSeries_one": "影集",
   "statSeries_other": "影集",
 
-  "removeSource": "移除 {{name}}",
   "removeTitle": "要移除 {{name}} 嗎？",
   "removeBody": "其頻道、我的最愛、觀看記錄與我的片單中的影片將一併移除。您之後可以再次新增此播放來源。",
   "removedTitle": "已移除 {{name}}",

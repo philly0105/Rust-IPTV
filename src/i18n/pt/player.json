@@ -67,7 +67,6 @@
   "errorGeneric": "A reprodução parou com um erro. Tente novamente ou abra o stream em um reprodutor externo.",
   "errorTsLive": "Streams MPEG-TS brutos não podem ser reproduzidos dentro do aplicativo. Mude o Formato do stream para HLS em Configurações ou abra-o em um reprodutor externo.",
   "retry": "Tentar novamente",
-  "openExternal": "Abrir num reprodutor externo",
   "openInMpv": "Abrir no mpv",
   "openInVlc": "Abrir no VLC",
   "externalFailed": "O reprodutor externo não iniciou",

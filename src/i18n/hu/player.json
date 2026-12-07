@@ -67,7 +67,6 @@
   "errorGeneric": "A lejátszás hibával leállt. Próbálja újra, vagy nyissa meg az adatfolyamot egy külső lejátszóban.",
   "errorTsLive": "A nyers MPEG-TS adatfolyamok nem játszhatók le az alkalmazáson belül. A Beállításokban állítsa az Adatfolyam formátuma opciót HLS-re, vagy nyissa meg egy külső lejátszóban.",
   "retry": "Újrapróbálkozás",
-  "openExternal": "Megnyitás külső lejátszóban",
   "openInMpv": "Megnyitás mpv-ben",
   "openInVlc": "Megnyitás VLC-ben",
   "externalFailed": "A külső lejátszó nem indult el",

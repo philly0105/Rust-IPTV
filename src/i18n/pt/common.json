@@ -17,11 +17,6 @@
   "dismiss": "Dispensar",
   "notifications": "Notificações",
   "toastActionHint": "Pressione F8 para chegar a {{action}}.",
-  "pagination": "Paginação",
-  "paginationRange": "{{from}} a {{to}} de {{total}}",
-  "previousPage": "Página anterior",
-  "nextPage": "Próxima página",
-  "pageN": "Página {{page}}",
   "pageNotFound": "Página não encontrada",
   "pageNotFoundHint": "Este endereço não corresponde a nenhuma página. Volte ao início ou escolha outra página.",
 

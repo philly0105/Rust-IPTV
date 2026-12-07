@@ -67,7 +67,6 @@
   "errorGeneric": "Het afspelen is gestopt met een fout. Probeer het opnieuw, of open de stream in een externe speler.",
   "errorTsLive": "Ruwe MPEG-TS-streams kunnen niet in de app worden afgespeeld. Zet Streamformaat op HLS in Instellingen, of open de stream in een externe speler.",
   "retry": "Opnieuw proberen",
-  "openExternal": "Openen in externe speler",
   "openInMpv": "Openen in mpv",
   "openInVlc": "Openen in VLC",
   "externalFailed": "De externe speler is niet gestart",

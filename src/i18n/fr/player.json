@@ -67,7 +67,6 @@
   "errorGeneric": "La lecture s'est arrêtée sur une erreur. Réessayez, ou ouvrez le flux dans un lecteur externe.",
   "errorTsLive": "Les flux MPEG-TS bruts ne peuvent pas être lus dans l'application. Passez le format du flux en HLS dans les Paramètres, ou ouvrez-le dans un lecteur externe.",
   "retry": "Réessayer",
-  "openExternal": "Ouvrir dans un lecteur externe",
   "openInMpv": "Ouvrir dans mpv",
   "openInVlc": "Ouvrir dans VLC",
   "externalFailed": "Le lecteur externe n'a pas démarré",

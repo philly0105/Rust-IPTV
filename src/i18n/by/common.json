@@ -17,11 +17,6 @@
   "dismiss": "Схаваць",
   "notifications": "Апавяшчэнні",
   "toastActionHint": "Націсніце F8, каб перайсці да «{{action}}».",
-  "pagination": "Старонкі",
-  "paginationRange": "{{from}}–{{to}} з {{total}}",
-  "previousPage": "Папярэдняя старонка",
-  "nextPage": "Наступная старонка",
-  "pageN": "Старонка {{page}}",
   "pageNotFound": "Старонка не знойдзена",
   "pageNotFoundHint": "Гэты адрас не адпавядае ніводнай старонцы. Вярніцеся на галоўную або выберыце іншую старонку.",
 

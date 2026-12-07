@@ -1,7 +1,6 @@
 {
   "addFavorite": "Favorilere ekle",
   "removeFavorite": "Favorilerden kaldır",
-  "toggleFavorite": "Favorilere ekle veya kaldır",
   "favoriteAdded": "{{name}} favorilere eklendi",
   "favoriteRemoved": "{{name}} favorilerden kaldırıldı",
   "favoriteAddFailed": "Favori eklenemedi",

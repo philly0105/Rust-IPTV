@@ -183,7 +183,6 @@
   "statSeries_one": "serie",
   "statSeries_other": "series",
 
-  "removeSource": "{{name}} verwijderen",
   "removeTitle": "{{name}} verwijderen?",
   "removeBody": "De kanalen, favorieten, kijkgeschiedenis en titels in Mijn lijst van deze bron worden ook verwijderd. Je kunt de bron later opnieuw toevoegen.",
   "removedTitle": "{{name}} verwijderd",

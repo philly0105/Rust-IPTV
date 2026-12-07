@@ -1,7 +1,6 @@
 {
   "addFavorite": "إضافة إلى المفضلة",
   "removeFavorite": "إزالة من المفضلة",
-  "toggleFavorite": "إضافة إلى المفضلة أو إزالة منها",
   "favoriteAdded": "تمت إضافة {{name}} إلى المفضلة",
   "favoriteRemoved": "تمت إزالة {{name}} من المفضلة",
   "favoriteAddFailed": "تعذّرت الإضافة إلى المفضلة",

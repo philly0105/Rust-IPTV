@@ -1,7 +1,6 @@
 {
   "addFavorite": "Adicionar aos favoritos",
   "removeFavorite": "Remover dos favoritos",
-  "toggleFavorite": "Adicionar ou remover favorito",
   "favoriteAdded": "{{name}} adicionado aos favoritos",
   "favoriteRemoved": "{{name}} removido dos favoritos",
   "favoriteAddFailed": "Não foi possível adicionar o favorito",

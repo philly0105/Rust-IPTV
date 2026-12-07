@@ -13,8 +13,8 @@ import { useTranslation } from 'react-i18next';
 import { cn, fieldClass, Select, TOUCH_TARGET } from '@/ui';
 import { intlLocale } from '@/lib/intl';
 
-import { groupRegion, groupRegions, readRegion, writeRegion } from '../lib/groupRegion';
-import { foldForFilter } from './CategorySidebar';
+import { groupRegions, readRegion, writeRegion } from '../lib/groupRegion';
+import { filterByName, foldForFilter } from './CategorySidebar';
 import { ChannelName } from './ChannelLogo';
 import type { PickerSection } from './ScopePicker';
 
@@ -27,6 +27,7 @@ export const PICKER_RENDER_CAP = 400;
  */
 const EMPTY_ITEM = '\u2063scope-all';
 const itemValue = (v: string) => (v === '' ? EMPTY_ITEM : v);
+const optionLabel = (o: { label: string }) => o.label;
 
 /** A touch screen: the picker then opens without focusing the filter, so no keyboard covers the list. */
 function coarsePointer(): boolean {
@@ -69,8 +70,7 @@ export function ScopePickerList({ label, value, sections, filterLabel, filterFro
     return sections
       .map((s) => {
         // The current choice stays listed whatever the region.
-        const inRegion = (o: { value: string; label: string }) => !region || s.id !== 'groups' || o.value === value || groupRegion(o.label) === region;
-        const options = s.options.filter((o) => inRegion(o) && (!q || foldForFilter(o.label).includes(q))).slice(0, Math.max(0, budget));
+        const options = filterByName(s.options, optionLabel, q, s.id === 'groups' ? region : null, (o) => o.value === value).slice(0, Math.max(0, budget));
         budget -= options.length;
         return { ...s, options };
       })

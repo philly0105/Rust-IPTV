@@ -16,10 +16,11 @@ const XMLTV_COMPACT = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})?\s*(?:([+-])(
  * Times already read, by their text (P2-GUIDE-4): a guide row reads each programme's start and
  * end many times per render (sorting, layout, past/now/future, catch-up, its label), and a fling
  * renders hundreds of rows. Only UTC texts ("...Z", as the core and toISOString write them): a
- * text without a zone is local time, which can change while the app runs.
+ * text without a zone is local time, which can change while the app runs. Big enough for a 14-day
+ * catch-up table laid over XMLTV (about 5,000 times): at 4,096 it emptied while that merge sorted.
  */
 const parsedTimes = new Map<string, number>();
-const PARSED_TIMES_MAX = 4096;
+const PARSED_TIMES_MAX = 32_768;
 
 /** Epoch ms of a programme time; 0 when it cannot be read (see `isValidProgram`). */
 export function ms(iso: string | null | undefined): number {

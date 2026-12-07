@@ -21,6 +21,7 @@ import {
   errorText,
   patchItems,
   patchLists,
+  placesIn,
   readItems,
   readLists,
   refreshLists,
@@ -231,7 +232,7 @@ export function useListActions(): ListActions {
       if (entries.length === 0) return;
       const all = readItems(list.id);
       // Each entry's place in the full list, so Undo can put it back there.
-      const places = entries.map((e) => ({ entry: e, index: all?.findIndex((x) => sameRef(x.ref, e.ref)) ?? -1 }));
+      const places = placesIn(all, entries);
       const gone = new Set(entries.map((e) => itemKey(e.ref)));
       const previous = patchItems(list.id, (items) => items.filter((e) => !gone.has(itemKey(e.ref))));
       const previousLists = patchLists((ls) =>

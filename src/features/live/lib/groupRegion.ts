@@ -13,6 +13,23 @@ import { CATEGORY_TAGS, stripCountryPrefix } from './channelName';
  * decoration: "⚽ GR| SPORTS" is in GR, not a region of its own.
  */
 export function groupRegion(name: string): string | null {
+  let tag = regionsByName.get(name);
+  if (tag === undefined) {
+    tag = readGroupRegion(name);
+    if (regionsByName.size >= REGIONS_BY_NAME_MAX) regionsByName.clear();
+    regionsByName.set(name, tag);
+  }
+  return tag;
+}
+
+/**
+ * groupRegion's answers by name: the group column, Live TV's region check, Manage groups and the
+ * guide's group picker each read the region of every group (20,000 took 10 ms each time).
+ */
+const regionsByName = new Map<string, string | null>();
+const REGIONS_BY_NAME_MAX = 50_000;
+
+function readGroupRegion(name: string): string | null {
   const trimmed = name.trim();
   const rest = stripCountryPrefix(trimmed);
   if (rest === trimmed || !trimmed.endsWith(rest)) return null;

@@ -110,6 +110,25 @@ export function reinsert<T>(list: readonly T[], item: T, index: number, same: (a
   return out;
 }
 
+/**
+ * Each entry's place in `all` (the first entry with the same ref, -1 when none), so Undo can put
+ * it back there. Reads `all` once: finding each of 5,000 removed entries in a 10,000-entry list
+ * took half a second.
+ */
+export function placesIn(
+  all: readonly CustomListEntry[] | undefined,
+  entries: readonly CustomListEntry[],
+): { entry: CustomListEntry; index: number }[] {
+  const first = new Map<string, number>();
+  if (all) for (let i = all.length - 1; i >= 0; i--) first.set(refKey(all[i]!.ref), i);
+  return entries.map((entry) => ({ entry, index: first.get(refKey(entry.ref)) ?? -1 }));
+}
+
+/** A key two refs share only when `sameRef` holds for them: lengths keep "a|b" + "c" apart from "a" + "b|c". */
+function refKey(ref: ItemRef): string {
+  return `${ref.sourceId.length}:${ref.sourceId}${ref.contentType.length}:${ref.contentType}${ref.itemId}`;
+}
+
 /** Whether two list names are the same to the core (trimmed, without regard to case). */
 export function sameName(a: string, b: string): boolean {
   return a.trim().toLocaleLowerCase() === b.trim().toLocaleLowerCase();

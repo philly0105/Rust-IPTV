@@ -59,6 +59,8 @@ libc = { workspace = true }
 [dev-dependencies]
 tempfile = { workspace = true }
 memory-stats = { workspace = true }
+proptest = { workspace = true }
+criterion = { workspace = true }
 iptv-fixtures = { workspace = true }
 iptv-mock = { workspace = true }
 # test-util: paused time, for timers too slow to wait out (recording byte saves).

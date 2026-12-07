@@ -5,12 +5,11 @@
 //! [`with_retry`]. Never log full URLs of portal requests; use
 //! [`crate::logging::redact_url`].
 //!
-//! Timeouts: connecting gives up after [`CONNECT_TIMEOUT`]; [`send`] and
-//! [`send_checked`] give up when no response head arrives within
-//! [`HEADER_TIMEOUT`]; bodies may idle for [`READ_TIMEOUT`] between reads
-//! (streams and large playlists stay alive as long as bytes flow). Metadata
-//! requests that must finish as a whole use [`send_metadata`]
-//! ([`METADATA_DEADLINE`]). reqwest's read timeout also runs while a response
+//! Timeouts: connecting gives up after [`CONNECT_TIMEOUT`]; [`send`] gives
+//! up when no response head arrives within [`HEADER_TIMEOUT`]; bodies may
+//! idle for [`READ_TIMEOUT`] between reads (streams and large playlists stay
+//! alive as long as bytes flow). Metadata requests that must finish as a
+//! whole set [`METADATA_DEADLINE`] as their request timeout. reqwest's read timeout also runs while a response
 //! head is awaited, so requests that may wait 120 s for one (big playlists
 //! and provider lists) use the long-wait clients ([`guarded_long_client`],
 //! [`LONG_READ_TIMEOUT`]) and limit their bodies' idle time themselves.
@@ -77,11 +76,11 @@ pub const READ_TIMEOUT: Duration = Duration::from_secs(60);
 /// cut at 60 s. Their bodies keep their own idle limits.
 pub const LONG_READ_TIMEOUT: Duration = Duration::from_secs(150);
 /// Time allowed between sending a request and receiving the response head
-/// in [`send`] / [`send_checked`]. A server that accepts the connection and
+/// in [`send`]. A server that accepts the connection and
 /// never answers fails after this instead of after [`READ_TIMEOUT`].
 pub const HEADER_TIMEOUT: Duration = Duration::from_secs(15);
-/// Whole-request deadline (head and body) of [`send_metadata`]: portal JSON
-/// and other small metadata responses.
+/// Whole-request deadline (head and body) of portal JSON and other small
+/// metadata responses.
 pub const METADATA_DEADLINE: Duration = Duration::from_secs(60);
 /// Maximum redirects followed.
 pub const MAX_REDIRECTS: usize = 5;
@@ -407,16 +406,7 @@ pub async fn send_within(
     }
 }
 
-/// [`send`], then turns a non-2xx status into [`status_error`].
-pub async fn send_checked(
-    req: reqwest::RequestBuilder,
-    context: &str,
-) -> CoreResult<reqwest::Response> {
-    send_checked_within(req, HEADER_TIMEOUT, context).await
-}
-
-/// [`send_checked`] with a caller-chosen response-head deadline
-/// ([`send_within`]).
+/// [`send_within`], then turns a non-2xx status into [`status_error`].
 pub async fn send_checked_within(
     req: reqwest::RequestBuilder,
     header_timeout: Duration,
@@ -429,16 +419,6 @@ pub async fn send_checked_within(
     } else {
         Err(status_error(status, context))
     }
-}
-
-/// [`send_checked`] with a whole-request deadline of [`METADATA_DEADLINE`]
-/// (the body must also arrive in time). For portal JSON and similar small
-/// responses; never for streams or downloads.
-pub async fn send_metadata(
-    req: reqwest::RequestBuilder,
-    context: &str,
-) -> CoreResult<reqwest::Response> {
-    send_checked(req.timeout(METADATA_DEADLINE), context).await
 }
 
 // ---------------------------------------------------------------------------
@@ -1168,7 +1148,7 @@ async fn read_body(
             "{context}: the server took too long to send its answer. Try again later."
         ))
     };
-    // The request's own deadline ([`send_metadata`]) also bounds these
+    // The request's own deadline ([`METADATA_DEADLINE`]) also bounds these
     // reads, a gap between two chunks ends the read after [`READ_TIMEOUT`]
     // even on a long-wait client, and a cancelled import stops at the next
     // read.

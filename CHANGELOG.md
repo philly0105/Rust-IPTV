@@ -47,6 +47,7 @@ Notable changes to Tsrust IPTV. The format follows [Keep a Changelog](https://ke
 - Live channels in mpv (embedded or external) freeze far less often. mpv now keeps about 3 seconds of the stream buffered, before it starts and after a stall, instead of playing right at the live edge, where every delivery hiccup froze the picture. A live stream that is refilling that buffer is no longer reloaded after 5 seconds, which threw away what had arrived.
 - Live tiles in Multiview freeze less: an MPEG-TS tile waits for about 3 seconds of stream before it starts and after a stall, and each stall is written to the app log.
 - The search box no longer drops letters typed quickly on a slow machine.
+- In parental Ask mode, locked channels' programme titles no longer show for a moment while the lock list loads, in the Live list, the guide ribbon, the channel menu header, the idle card and custom lists.
 - A wrong-PIN lockout counts from the moment the app answers, also when the check waited behind a database write, so it no longer ends early by that wait. A PIN that waited past the end of a lockout is checked instead of refused.
 - In server mode, scheduling an HLS or DASH channel or adding it as a series says that the server records only plain HTTP streams, in your language, instead of a generic "unsupported" error.
 - A source removed while a Stalker portal login, a download connection test, an import or a download check was finishing no longer gets its saved session, connection limit or other data written back.

@@ -50,7 +50,7 @@ export { nowTitleOf, SCOPE_ALL, scopeOfList, useBrowseSections, useChannelBrowse
 export { CHANNEL_PAGE_SIZE, type PagedChannels } from '@/features/live/hooks/usePagedChannels';
 export { useDisplayPrefs } from '@/features/live/hooks/useDisplayPrefs';
 export { useMediaQuery } from '@/features/live/hooks/useMediaQuery';
-export { buildLocks, locksShown, type ParentalLocks } from '@/features/live/hooks/useParentalLocks';
+export { buildLocks, locksShown, type ParentalLocks, type ParentalLocksState } from '@/features/live/hooks/useParentalLocks';
 export { useNow } from '@/features/live/hooks/useNow';
 export { displayChannelName, isSeparatorName, plainChannelName, separatorLabel } from '@/features/live/lib/channelName';
 export { playChannel } from '@/features/live/lib/playback';

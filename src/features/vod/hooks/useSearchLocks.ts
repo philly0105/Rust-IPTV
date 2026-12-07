@@ -14,7 +14,7 @@ const KINDS = ['movie', 'series'] as const;
  * Parental locks for search results from several sources at once (VL-search-locks): the rule of
  * `useVodLocks` (own lock, its category's, an adult category; Ask mode only), with the lock list
  * and adult categories of every source that has hits. The queries share their keys with
- * `useParentalLocks`, so a grid or rail of the same source reads them from the cache.
+ * `useParentalLocksState`, so a grid or rail of the same source reads them from the cache.
  */
 export function useSearchLocks(sourceIds: readonly string[]): (item: { ref: ItemRef; categoryId?: string | undefined }) => boolean {
   const status = useParentalStatus().data;

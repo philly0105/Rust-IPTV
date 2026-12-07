@@ -38,6 +38,8 @@ export interface ChannelListProps {
   onActiveChange?(channel: Channel | undefined): void;
   /** Parental Ask mode: channels that ask for the PIN (rows show a lock and keep programmes back). */
   locks?: ParentalLocks;
+  /** The lock state is still loading (`useParentalLocksState().pending`): rows keep their programmes back, unmarked, until it is in. */
+  locksPending?: boolean;
   /**
    * A live channel plays, so PageUp and PageDown are channel up and down (the playback shortcuts):
    * the list leaves them alone. Shift+PageUp and Shift+PageDown still page the list.
@@ -556,7 +558,7 @@ export function ChannelList(props: ChannelListProps) {
                   language={i18n.language}
                   index={v.index}
                   channel={ch}
-                  nowNext={paged.getNowNext(v.index)}
+                  nowNext={props.locksPending ? undefined : paged.getNowNext(v.index)}
                   favorite={isFavorite(v.index)}
                   playing={!!ch && sameRef(ch.ref, playingRef)}
                   active={v.index === active}

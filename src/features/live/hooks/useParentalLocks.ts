@@ -51,12 +51,8 @@ export interface ParentalLocksState {
  * It reads the same lock list as the lock menu (`parental.locks`, refreshed on every lock change
  * and `parental.changed`) plus the adult groups. Nothing is marked outside Ask mode: Hide mode
  * leaves locked things out of the lists altogether, and a session unlock lets everything play.
+ * While `pending` is true any channel may be locked, so callers keep every programme title back.
  */
-export function useParentalLocks(sourceId: string | undefined, contentType: ContentType): ParentalLocks {
-  return useParentalLocksState(sourceId, contentType).locks;
-}
-
-/** `useParentalLocks`, and whether its answer is still loading. */
 export function useParentalLocksState(sourceId: string | undefined, contentType: ContentType): ParentalLocksState {
   const statusQuery = useParentalStatus();
   const status = statusQuery.data;

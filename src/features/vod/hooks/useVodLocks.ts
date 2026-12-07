@@ -17,7 +17,7 @@ export interface VodLocks {
 /**
  * What the parental gate will ask the PIN for among one source's movies or series (L2-settings-5),
  * so posters and category tiles carry the same lock mark as Live's groups. The rule and the data
- * are Live's (`useParentalLocks`: `parental.locks` plus the adult categories); nothing is marked
+ * are Live's (`useParentalLocksState`: `parental.locks` plus the adult categories); nothing is marked
  * outside Ask mode or during a session unlock.
  */
 export function useVodLocks(sourceId: string | undefined, kind: VodKind): VodLocks {

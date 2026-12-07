@@ -348,6 +348,85 @@ describe('list page', () => {
       expect(card.textContent).not.toContain('CNN Tonight');
     });
 
+    /** Holds `parental.locks` back, whatever its arguments (the list's `{}` and the ribbon's source), until released. */
+    function holdLocks() {
+      const answer = rpc.handlers['parental.locks']!;
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      rpc.handlers['parental.locks'] = async (args) => {
+        await gate;
+        return answer(args);
+      };
+      return () => act(async () => release());
+    }
+    /** Every programme titled after its channel, for the ribbon. */
+    const ribbonPrograms = (...channels: Channel[]) => {
+      const start = new Date(Date.now() - 10 * 60_000).toISOString();
+      const end = new Date(Date.now() + 20 * 60_000).toISOString();
+      rpc.handlers['epg.programs'] = (a) => {
+        const c = channels.find((x) => itemKey(x.ref) === itemKey((a as { ref: Channel['ref'] }).ref));
+        return c ? [{ channelId: c.ref.itemId, start, end, title: `${c.name} Tonight` }] : [];
+      };
+    };
+
+    it('Ask mode shows no programme title while the lock list loads', async () => {
+      h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC, CNN, ARTE])]);
+      stubLiveExtras();
+      onAir(BBC, CNN, ARTE);
+      ribbonPrograms(BBC, CNN, ARTE);
+      status('ask');
+      rpc.handlers['recent.list'] = () => [{ ref: CNN.ref, snapshot: { title: 'CNN', contentType: 'live' }, viewedAt: new Date().toISOString() }];
+      rpc.handlers['catalog.item'] = () => CNN;
+      rpc.handlers['parental.locks'] = () => [lock('src2', '2')];
+      const release = holdLocks();
+      h.renderAt('/lists/L1', routes);
+      await waitFor(() => expect(rows()).toHaveLength(3));
+      await waitFor(() => expect(rpc.callsOf('epg.nowNext').length).toBeGreaterThan(0));
+      await waitFor(() => expect(rpc.callsOf('parental.locks').length).toBeGreaterThan(0));
+      await screen.findByTestId('stage-idle');
+      await new Promise((r) => setTimeout(r, 100));
+
+      // Covers the rows, the idle card, the ribbon, and their `title` and aria-label attributes.
+      expect(document.body.innerHTML).not.toContain('Tonight');
+      expect(rows().map(locked)).toEqual([false, false, false]);
+      const cnnRow = rows()[1]!;
+      fireEvent.contextMenu(cnnRow, { clientX: 40, clientY: 40 });
+      const menu = await screen.findByRole('menu');
+      expect(within(menu).getByTestId('context-menu-header').textContent).not.toContain('CNN Tonight');
+      fireEvent.keyDown(menu, { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+
+      await release();
+      await waitFor(() => expect(rows()[0]!.textContent).toContain('BBC One Tonight'));
+      // The same row, now marked: nothing unmounted while the lock list loaded.
+      expect(rows()[1]).toBe(cnnRow);
+      expect(locked(rows()[1]!)).toBe(true);
+      expect(document.body.innerHTML).not.toContain('CNN Tonight');
+      expect(await screen.findByTestId('stage-idle-locked')).toBeTruthy();
+    });
+
+    it('a session unlock running out marks the locked channel at once and the open ones keep their titles', async () => {
+      const { queryClient } = await import('@/api/query');
+      const { STATUS_KEY } = await import('@/features/parental/status');
+      h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC, CNN, ARTE])]);
+      stubLiveExtras();
+      onAir(BBC, CNN, ARTE);
+      const unlocked = { enabled: true, mode: 'ask', autoAdult: false, unlockMinutes: 15, unlocked: true, failedAttempts: 0 };
+      rpc.handlers['parental.status'] = () => unlocked;
+      rpc.handlers['parental.locks'] = () => [lock('src2', '2')];
+      h.renderAt('/lists/L1', routes);
+      await waitFor(() => expect(rows()).toHaveLength(3));
+      await waitFor(() => expect(rows()[1]!.textContent).toContain('CNN Tonight'));
+
+      // From here a new read of the lock list never answers: the marks must come from the one made during the unlock.
+      rpc.handlers['parental.locks'] = () => new Promise(() => {});
+      act(() => queryClient.setQueryData(STATUS_KEY, { ...unlocked, unlocked: false }));
+      await waitFor(() => expect(locked(rows()[1]!)).toBe(true));
+      expect(rows()[1]!.textContent).not.toContain('CNN Tonight');
+      expect(rows()[0]!.textContent).toContain('BBC One Tonight');
+      expect(rows()[2]!.textContent).toContain('Arte Tonight');
+    });
+
     it('Ask mode reads the adult groups of each source in the list', async () => {
       h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC, CNN])]);
       stubLiveExtras();
@@ -363,6 +442,34 @@ describe('list page', () => {
           { sourceId: 'src2', contentType: 'live' },
         ]),
       );
+    });
+
+    it('Ask mode shows no programme title while the adult groups load', async () => {
+      h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC, CNN])]);
+      stubLiveExtras();
+      onAir(BBC, CNN);
+      status('ask', true);
+      rpc.handlers['parental.locks'] = () => [];
+      // CNN is locked only through src2's adult group, whose read is held back.
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      rpc.handlers['parental.adultCategories'] = async (a) => {
+        await gate;
+        return (a as { sourceId: string }).sourceId === 'src2' ? ['cat1'] : [];
+      };
+      h.renderAt('/lists/L1', routes);
+      await waitFor(() => expect(rows()).toHaveLength(2));
+      await waitFor(() => expect(rpc.callsOf('epg.nowNext').length).toBeGreaterThan(0));
+      await waitFor(() => expect(rpc.callsOf('parental.adultCategories').length).toBeGreaterThan(0));
+      await new Promise((r) => setTimeout(r, 100));
+
+      expect(document.body.innerHTML).not.toContain('Tonight');
+      expect(rows().map(locked)).toEqual([false, false]);
+
+      await act(async () => release());
+      await waitFor(() => expect(rows().map(locked)).toEqual([false, true]));
+      expect(rows()[0]!.textContent).toContain('BBC One Tonight');
+      expect(document.body.innerHTML).not.toContain('CNN Tonight');
     });
 
     it('Hide mode marks nothing (the core leaves locked channels out)', async () => {

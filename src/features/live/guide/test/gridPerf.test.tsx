@@ -406,6 +406,8 @@ describe('memoised rows (L2-perf-ui-1)', () => {
     rpc.handlers['epg.grid'] = answer;
     const { client } = renderGuide({ path: `/epg?source=src1&at=${at}`, routes: GRID });
     const cell = await screen.findByRole('button', { name: /^c1 P0,/ });
+    // Let every first answer land before counting layouts: on a slow runner one can still be in flight here.
+    await waitFor(() => expect(client.isFetching()).toBe(0));
     const originalArgs = rpc.of('epg.grid')[0] as { refs: Channel['ref'][]; from: string; to: string; withDescription: false };
     const args = {
       ...originalArgs,

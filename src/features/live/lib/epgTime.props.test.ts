@@ -16,11 +16,13 @@ import {
   atWallTime,
   daySlots,
   durationMinutes,
+  floorLocal,
   jumpDays,
   layoutBlocks,
   localDayDiff,
   localDayKey,
   localDayStart,
+  localHourTicks,
   minutesLeft,
   ms,
   nowRestLeft,
@@ -80,6 +82,56 @@ const aligned = (t: number, step: number) => {
 function* minutesIn(a: number, b: number) {
   for (let u = Math.floor(a / MINUTE) * MINUTE + MINUTE; u <= b; u += MINUTE) yield u;
 }
+
+describe('floorLocal', () => {
+  it('returns the latest instant at or before t whose local wall time is on the step grid', () => {
+    fc.assert(
+      fc.property(zonedInstant, fc.constantFrom(30, 60), ({ tz, t }, step) => {
+        process.env.TZ = tz;
+        const f = floorLocal(t, step);
+        expect(f).toBeLessThanOrEqual(t);
+        expect(aligned(f, step), `${tz} ${new Date(t).toISOString()} step ${step} -> ${new Date(f).toISOString()}`).toBe(true);
+        for (const u of minutesIn(f, t)) expect(aligned(u, step), `${tz} skipped ${new Date(u).toISOString()}`).toBe(false);
+      }),
+      { numRuns: 2000 },
+    );
+  });
+
+  it('Lord Howe: floors to the whole hour across its half-hour DST changes', () => {
+    process.env.TZ = 'Australia/Lord_Howe';
+    // 02:40 just after clocks go from 02:00 to 02:30 (4 Oct 2026): the last whole hour is 01:00.
+    const spring = Date.UTC(2026, 9, 3, 15, 40);
+    expect(new Date(floorLocal(spring, 60)).getMinutes()).toBe(0);
+    expect(floorLocal(spring, 60)).toBe(Date.UTC(2026, 9, 3, 14, 30));
+    // 01:31 just after clocks go from 02:00 back to 01:30 (5 Apr 2026): the last whole hour is 01:00 (daylight time).
+    const autumn = Date.UTC(2026, 3, 4, 15, 1);
+    expect(floorLocal(autumn, 60)).toBe(Date.UTC(2026, 3, 4, 14, 0));
+  });
+
+  it('Lord Howe: the ribbon ticks 01:00 then 03:00 in spring and 01:00 then 02:00 in autumn, never 01:30', () => {
+    process.env.TZ = 'Australia/Lord_Howe';
+    const iso = (ts: number[]) => ts.map((x) => new Date(x).toISOString());
+    expect(iso(localHourTicks(Date.UTC(2026, 9, 3, 14), Date.UTC(2026, 9, 3, 16, 1)))).toEqual(['2026-10-03T14:30:00.000Z', '2026-10-03T16:00:00.000Z']);
+    // The shrunk counterexample: an hour-long window from just before 01:30 daylight time.
+    const from = Date.UTC(2026, 3, 4, 14, 30) - 1;
+    expect(iso(localHourTicks(from, from + HOUR + 2))).toEqual(['2026-04-04T15:30:00.000Z']);
+  });
+});
+
+describe('localHourTicks', () => {
+  it('names every whole local hour in (from, to), in order, and nothing else', () => {
+    fc.assert(
+      fc.property(zonedInstant, fc.integer({ min: 0, max: 8 * HOUR }), ({ tz, t: from }, span) => {
+        process.env.TZ = tz;
+        const to = from + span;
+        const ticks = localHourTicks(from, to);
+        const expected = [...minutesIn(from, to - 1)].filter((u) => aligned(u, 60));
+        expect(ticks.map((x) => new Date(x).toISOString()), tz).toEqual(expected.map((x) => new Date(x).toISOString()));
+      }),
+      { numRuns: 500 },
+    );
+  });
+});
 
 describe('local calendar days', () => {
   it('daySlots lists every 30-minute wall boundary of the day, in order, and only that day', () => {

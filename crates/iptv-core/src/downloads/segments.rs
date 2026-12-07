@@ -37,6 +37,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 mod engine;
+#[cfg(test)]
+mod proptests;
 pub(super) mod stats;
 mod writer;
 

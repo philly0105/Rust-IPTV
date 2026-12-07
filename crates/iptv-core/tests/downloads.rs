@@ -1,6 +1,6 @@
 //! Check 9 (SC7): download manager against the C13 mock range server
 //! (`iptv_fixtures::spawn_mock()`: `/files/video.bin`, `/files/flaky.bin`,
-//! `/files/nolen.bin`; byte `i` of every file is `iptv_fixtures::video_byte(i)`).
+//! `/files/nolen.bin`; byte `i` of every file is `iptv_mock::files::video_byte(i)`).
 
 use iptv_core::model::{ContentType, Download, DownloadStatus, ItemRef};
 use iptv_core::rpc::RpcRouter;

@@ -55,6 +55,7 @@ Notable changes to Tsrust IPTV. The format follows [Keep a Changelog](https://ke
 - A source removed while a Stalker portal login, a download connection test, an import or a download check was finishing no longer gets its saved session, connection limit or other data written back.
 - My Videos no longer keeps the channel of a removed recording's file forever: it is forgotten when the file is deleted or found gone, or when its source is removed, so a later file at the same path is no longer hidden in Hide mode.
 - Adding a table no longer locks earlier builds out of your data. A migration that only adds a table is recorded apart from the others, so a build that predates it still opens the database; until now, the table for removed recordings' channels made earlier builds refuse it as data from a newer version.
+- serde_json is updated to 1.0.157 for RUSTSEC-2026-0649 and RUSTSEC-2026-0650, where crafted JSON could get past its nesting limit and overflow the stack, or come out of a RawValue as more than one value.
 
 ## [0.3.0] - 2026-10-29
 

@@ -1,6 +1,6 @@
 //! Database boot recovery: a file with a valid header but garbage pages is
 //! quarantined at open, a runtime corruption error flags the next boot for a
-//! full check, and a schema newer than this build is refused.
+//! full check, and a database that needs a newer build is refused.
 
 use iptv_core::db::{
     self, latest_version, note_error, open_and_migrate, recovery_flag_path, schema_version,
@@ -141,6 +141,40 @@ fn newer_schema_is_refused() {
     // `migrate` on its own refuses too.
     let mut c = rusqlite::Connection::open(&path).unwrap();
     assert!(db::migrate(&mut c).is_err());
+}
+
+/// A newer build records its additive migrations in `schema_additions`. They
+/// only add tables this build never uses, so it still opens the database;
+/// only an unknown version in `schema_migrations` is refused (see above).
+#[test]
+fn additive_versions_from_a_newer_build_are_not_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(DB_FILE);
+    let newer = latest_version() + 1;
+    {
+        let pool = open_and_migrate(&path).unwrap();
+        pool.get()
+            .unwrap()
+            .execute("INSERT INTO schema_additions(version) VALUES (?1)", [newer])
+            .unwrap();
+    }
+    let pool = open_and_migrate(&path).unwrap();
+    let kept: i64 = pool
+        .get()
+        .unwrap()
+        .query_row(
+            "SELECT COUNT(*) FROM schema_additions WHERE version = ?1",
+            [newer],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(kept, 1, "the newer build's record stays");
+    drop(pool);
+    assert!(corrupt_backups(dir.path()).is_empty());
+
+    // `migrate` on its own opens it too.
+    let mut c = rusqlite::Connection::open(&path).unwrap();
+    db::migrate(&mut c).unwrap();
 }
 
 #[tokio::test]

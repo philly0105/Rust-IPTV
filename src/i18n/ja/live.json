@@ -1,7 +1,6 @@
 {
   "addFavorite": "お気に入りに追加",
   "removeFavorite": "お気に入りから削除",
-  "toggleFavorite": "お気に入りに追加／削除",
   "favoriteAdded": "{{name}}をお気に入りに追加しました",
   "favoriteRemoved": "{{name}}をお気に入りから削除しました",
   "favoriteAddFailed": "お気に入りに追加できませんでした",

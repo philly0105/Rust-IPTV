@@ -1,7 +1,6 @@
 {
   "addFavorite": "加入我的最愛",
   "removeFavorite": "從我的最愛中移除",
-  "toggleFavorite": "加入或移除我的最愛",
   "favoriteAdded": "已將 {{name}} 加入我的最愛",
   "favoriteRemoved": "已將 {{name}} 從我的最愛中移除",
   "favoriteAddFailed": "無法加入我的最愛",

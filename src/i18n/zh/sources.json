@@ -183,7 +183,6 @@
   "statSeries_one": "剧集",
   "statSeries_other": "剧集",
 
-  "removeSource": "移除 {{name}}",
   "removeTitle": "移除 {{name}}？",
   "removeBody": "其频道、收藏、观看记录和我的片单中的影片将一并移除。你之后可以重新添加此播放源。",
   "removedTitle": "已移除 {{name}}",

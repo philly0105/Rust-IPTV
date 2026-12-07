@@ -115,8 +115,3 @@ export function dayOfMonthLabel(day: string, language: string | undefined): stri
 export function longDayLabel(day: string, language: string | undefined): string {
   return dateFormat(intlLocale(language), { weekday: 'long', month: 'long', day: 'numeric' }, 'long').format(parseDay(day));
 }
-
-/** Short date ("Oct 13"), for range captions. */
-export function shortDayLabel(day: string, language: string | undefined): string {
-  return dateFormat(intlLocale(language), { month: 'short', day: 'numeric' }, 'short').format(parseDay(day));
-}

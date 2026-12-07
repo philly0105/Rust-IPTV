@@ -374,5 +374,3 @@ export function FavoritesPage() {
     </Page>
   );
 }
-
-export default FavoritesPage;

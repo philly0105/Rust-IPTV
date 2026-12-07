@@ -17,11 +17,6 @@
   "dismiss": "تجاهل",
   "notifications": "الإشعارات",
   "toastActionHint": "اضغط F8 للوصول إلى «{{action}}».",
-  "pagination": "ترقيم الصفحات",
-  "paginationRange": "{{from}} إلى {{to}} من {{total}}",
-  "previousPage": "الصفحة السابقة",
-  "nextPage": "الصفحة التالية",
-  "pageN": "الصفحة {{page}}",
   "pageNotFound": "الصفحة غير موجودة",
   "pageNotFoundHint": "لا يطابق هذا العنوان أي صفحة. عد إلى الرئيسية أو اختر صفحة أخرى.",
 

@@ -183,7 +183,6 @@
   "statSeries_one": "dizi",
   "statSeries_other": "dizi",
 
-  "removeSource": "{{name}} kaynağını kaldır",
   "removeTitle": "{{name}} kaldırılsın mı?",
   "removeBody": "Kanalları, favorileri, izleme geçmişi ve Listemdeki başlıkları da silinir. Kaynağı daha sonra yeniden ekleyebilirsiniz.",
   "removedTitle": "{{name}} kaldırıldı",

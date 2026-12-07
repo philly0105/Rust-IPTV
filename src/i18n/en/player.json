@@ -67,7 +67,6 @@
   "errorGeneric": "Playback stopped with an error. Retry, or open the stream in an external player.",
   "errorTsLive": "Raw MPEG-TS streams cannot play inside the app. Switch Stream format to HLS in Settings > Playback, or open it in an external player.",
   "retry": "Try again",
-  "openExternal": "Open in external player",
   "openInMpv": "Open in mpv",
   "openInVlc": "Open in VLC",
   "externalFailed": "The external player did not start",

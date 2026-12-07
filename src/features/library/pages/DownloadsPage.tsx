@@ -388,5 +388,3 @@ export function DownloadsPage() {
     </Page>
   );
 }
-
-export default DownloadsPage;

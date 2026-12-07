@@ -67,7 +67,6 @@
   "errorGeneric": "La reproducción se detuvo por un error. Vuelve a intentarlo o abre el stream en un reproductor externo.",
   "errorTsLive": "Los streams MPEG-TS sin procesar no se pueden reproducir dentro de la app. Cambia el formato de stream a HLS en Ajustes o ábrelo en un reproductor externo.",
   "retry": "Reintentar",
-  "openExternal": "Abrir en un reproductor externo",
   "openInMpv": "Abrir en mpv",
   "openInVlc": "Abrir en VLC",
   "externalFailed": "El reproductor externo no se inició",

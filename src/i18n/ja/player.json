@@ -67,7 +67,6 @@
   "errorGeneric": "エラーにより再生が停止しました。再試行するか、外部プレーヤーで開いてください。",
   "errorTsLive": "MPEG-TSストリームはアプリ内では再生できません。設定でストリーム形式をHLSに切り替えるか、外部プレーヤーで開いてください。",
   "retry": "再試行",
-  "openExternal": "外部プレーヤーで開く",
   "openInMpv": "mpvで開く",
   "openInVlc": "VLCで開く",
   "externalFailed": "外部プレーヤーを起動できませんでした",

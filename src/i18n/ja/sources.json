@@ -183,7 +183,6 @@
   "statSeries_one": "シリーズ",
   "statSeries_other": "シリーズ",
 
-  "removeSource": "{{name}}を削除",
   "removeTitle": "{{name}}を削除しますか？",
   "removeBody": "チャンネル、お気に入り、視聴履歴、マイリストの作品もあわせて削除されます。ソースは後で再度追加できます。",
   "removedTitle": "{{name}}を削除しました",

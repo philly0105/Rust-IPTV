@@ -54,14 +54,3 @@ export function Field({
     </div>
   );
 }
-
-/** A quiet group heading inside a form. */
-export function FieldGroup({ title, description, children }: { title: ReactNode; description?: ReactNode; children: ReactNode }) {
-  return (
-    <fieldset className="flex min-w-0 flex-col gap-4">
-      <legend className="mb-1 font-display text-base font-semibold text-fg">{title}</legend>
-      {description ? <p className="-mt-2 text-sm text-fg-muted">{description}</p> : null}
-      {children}
-    </fieldset>
-  );
-}

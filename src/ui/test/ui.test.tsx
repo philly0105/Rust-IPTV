@@ -6,7 +6,6 @@ import '@/i18n';
 import { RpcError } from '@/api/transport';
 
 import { Dialog, ErrorState, Menu, SearchInput, Tabs, ToastViewport, VirtualList, toast, useToastStore } from '..';
-import { pageWindow } from '../Pagination';
 import { aspectRatio, gridLayout } from '../VirtualGrid';
 
 /** Matches toast text in the visible stack, not its copy in the screen-reader live region. */
@@ -28,11 +27,6 @@ afterEach(() => {
 });
 
 describe('layout helpers', () => {
-  it('pageWindow keeps first, last, and neighbours with gaps', () => {
-    expect(pageWindow(0, 5)).toEqual([0, 1, 2, 3, 4]);
-    expect(pageWindow(10, 40)).toEqual([0, null, 9, 10, 11, null, 39]);
-    expect(pageWindow(0, 40)).toEqual([0, 1, 2, 3, null, 39]);
-  });
   it('gridLayout fits columns to the width', () => {
     expect(gridLayout(1000, 160, 16)).toEqual({ columns: 5, cellWidth: (1000 - 64) / 5 });
     expect(gridLayout(100, 160, 16).columns).toBe(1);

@@ -4,7 +4,7 @@
 
 export { useHeaderTitleAnchor, useShell, useShellHeader, useShellStore } from './store';
 export type { HeaderBack, HeaderSearch, HeaderState, ShellApi } from './store';
-export { registerCommands, useCommands, useCommandList, commandRegistry } from './commands';
+export { registerCommands, useCommandList, commandRegistry } from './commands';
 export type { Command } from './commands';
 export { useShortcut, useShortcutList, shortcutRegistry, parseCombo, normalizeCombo, matches as comboMatches } from './shortcuts';
 export type { ShortcutInfo, ShortcutOptions } from './shortcuts';
@@ -24,6 +24,5 @@ export {
 } from './theme';
 export type { Appearance, ResolvedTheme, ThemeApi } from './theme';
 export { useSettings } from './useSettings';
-export { ShellLayout, openPalette, openShortcutHelp } from './ShellLayout';
-export { focusSearchWhenReady, openSearch } from './focusSearch';
+export { ShellLayout } from './ShellLayout';
 export { DOCUMENTED_SHORTCUTS, SHORTCUT_AREA_KEYS, groupShortcuts } from './ShortcutOverlay';

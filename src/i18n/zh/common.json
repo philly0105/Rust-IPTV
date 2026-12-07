@@ -17,11 +17,6 @@
   "dismiss": "关闭",
   "notifications": "通知",
   "toastActionHint": "按 F8 可转到“{{action}}”。",
-  "pagination": "分页",
-  "paginationRange": "第 {{from}}–{{to}} 项，共 {{total}} 项",
-  "previousPage": "上一页",
-  "nextPage": "下一页",
-  "pageN": "第 {{page}} 页",
   "pageNotFound": "找不到页面",
   "pageNotFoundHint": "此地址没有对应的页面。请返回首页或选择其他页面。",
 

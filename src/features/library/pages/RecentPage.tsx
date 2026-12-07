@@ -419,5 +419,3 @@ export function RecentPage() {
     </Page>
   );
 }
-
-export default RecentPage;

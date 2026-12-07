@@ -41,10 +41,6 @@ function publish(): void {
   useDeletingLists.setState({ ids: new Set(pending.keys()) });
 }
 
-export function isDeletePending(id: string): boolean {
-  return pending.has(id);
-}
-
 export interface DeleteLaterOptions {
   /** Shows the "Deleted" toast with the given Undo action; returns its id. */
   showToast(action: NonNullable<ToastOptions['action']>): string;

@@ -17,11 +17,6 @@
   "dismiss": "닫기",
   "notifications": "알림",
   "toastActionHint": "F8 키를 눌러 '{{action}}' 버튼으로 이동하세요.",
-  "pagination": "페이지 탐색",
-  "paginationRange": "{{total}}개 중 {{from}}-{{to}}",
-  "previousPage": "이전 페이지",
-  "nextPage": "다음 페이지",
-  "pageN": "{{page}}페이지",
   "pageNotFound": "페이지를 찾을 수 없습니다",
   "pageNotFoundHint": "이 주소와 일치하는 페이지가 없습니다. 홈으로 돌아가거나 다른 페이지를 선택하세요.",
 

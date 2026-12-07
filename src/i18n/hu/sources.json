@@ -183,7 +183,6 @@
   "statSeries_one": "sorozat",
   "statSeries_other": "sorozat",
 
-  "removeSource": "{{name}} eltávolítása",
   "removeTitle": "{{name}} eltávolítása?",
   "removeBody": "A csatornái, kedvencei, megtekintési előzményei és a Saját listában lévő címei is törlődnek. A forrást később újra hozzáadhatja.",
   "removedTitle": "Eltávolítva: {{name}}",

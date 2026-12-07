@@ -548,5 +548,3 @@ export function MyListPage() {
     </Page>
   );
 }
-
-export default MyListPage;

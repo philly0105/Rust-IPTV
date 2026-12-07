@@ -7,6 +7,7 @@ use super::pin;
 use super::{ParentalLock, ParentalLockKind, ParentalLockTarget, ParentalMode};
 use crate::error::{CoreError, CoreResult};
 use crate::model::{ContentType, ItemRef, DEFAULT_PARENTAL_UNLOCK_MINUTES};
+use crate::userstate::map_fk;
 use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use std::collections::{HashMap, HashSet};
@@ -327,15 +328,6 @@ pub fn remove_lock(conn: &Connection, t: &ParentalLockTarget) -> CoreResult<bool
         ],
     )?;
     Ok(n > 0)
-}
-
-fn map_fk(err: rusqlite::Error, source_id: &str) -> CoreError {
-    if let rusqlite::Error::SqliteFailure(e, _) = &err {
-        if e.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY {
-            return CoreError::not_found(format!("source {source_id} does not exist"));
-        }
-    }
-    CoreError::Db(err)
 }
 
 /// The refs of `items` that are locked: an item lock, a lock on the item's

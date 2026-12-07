@@ -39,9 +39,9 @@ use crate::error::{CoreError, CoreResult};
 use crate::model::{ContentType, ItemRef};
 use crate::parental::Hide;
 use crate::state::AppState;
-use crate::userstate::{normalize_ts_str, now_ts};
+use crate::userstate::{cut, map_fk, normalize_ts_str, now_ts, parse_ref};
 use chrono::{Days, NaiveDate, Utc};
-use rusqlite::{params, Connection, Row};
+use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use std::str::FromStr;
 use std::sync::Arc;
@@ -171,50 +171,12 @@ fn validate_ref(r: &ItemRef) -> CoreResult<()> {
     Ok(())
 }
 
-fn cut(s: &str, max: usize) -> String {
-    match s.char_indices().nth(max) {
-        Some((end, _)) => s[..end].trim_end().to_string(),
-        None => s.to_string(),
-    }
-}
-
 /// A trimmed, non-blank poster URL short enough to load; anything else is
 /// dropped rather than cut, since a cut URL never loads.
 fn clean_poster(p: Option<&str>) -> Option<String> {
     p.map(str::trim)
         .filter(|s| !s.is_empty() && s.chars().count() <= MAX_URL_CHARS)
         .map(str::to_string)
-}
-
-/// Maps a foreign-key failure (unknown source) to `NotFound`.
-fn map_fk(err: rusqlite::Error, source_id: &str) -> CoreError {
-    if let rusqlite::Error::SqliteFailure(e, _) = &err {
-        if e.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY {
-            return CoreError::not_found(format!("source {source_id} does not exist"));
-        }
-    }
-    CoreError::Db(err)
-}
-
-fn parse_ref(row: &Row<'_>, base: usize) -> rusqlite::Result<ItemRef> {
-    let source_id: String = row.get(base)?;
-    let ct: String = row.get(base + 1)?;
-    let item_id: String = row.get(base + 2)?;
-    let content_type = ContentType::from_str(&ct).map_err(|e| {
-        rusqlite::Error::FromSqlConversionFailure(
-            base + 1,
-            rusqlite::types::Type::Text,
-            Box::new(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                e.to_string(),
-            )),
-        )
-    })?;
-    Ok(ItemRef {
-        source_id,
-        content_type,
-        item_id,
-    })
 }
 
 // ---------------------------------------------------------------------------

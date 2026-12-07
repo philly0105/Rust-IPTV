@@ -110,10 +110,10 @@ async fn portal_php(
 }
 
 struct Env {
-    _tmp: tempfile::TempDir,
     state: Arc<AppState>,
     router: RpcRouter,
     portal: Arc<Portal>,
+    _tmp: tempfile::TempDir,
 }
 
 impl Env {

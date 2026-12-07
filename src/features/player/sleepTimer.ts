@@ -460,12 +460,6 @@ export function cycleSleepTimer(): SleepTarget | null {
   return useSleepTimer.getState().target;
 }
 
-/** Milliseconds left, or null when off or still waiting for its end. */
-export function sleepRemaining(now = Date.now()): number | null {
-  const { endsAt } = useSleepTimer.getState();
-  return endsAt === null ? null : Math.max(0, endsAt - now);
-}
-
 /** A fade cut short by closing the app left the volume low: put the earlier level back. */
 function restoreInterruptedFade(): void {
   const base = readMarker();

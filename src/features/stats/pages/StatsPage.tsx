@@ -238,5 +238,3 @@ export function StatsPage() {
     </Page>
   );
 }
-
-export default StatsPage;

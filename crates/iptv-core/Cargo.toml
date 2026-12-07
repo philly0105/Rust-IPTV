@@ -59,6 +59,8 @@ libc = { workspace = true }
 [dev-dependencies]
 tempfile = { workspace = true }
 memory-stats = { workspace = true }
+proptest = { workspace = true }
+criterion = { workspace = true }
 iptv-fixtures = { workspace = true }
 iptv-mock = { workspace = true }
 # test-util: paused time, for timers too slow to wait out (recording byte saves).
@@ -66,3 +68,19 @@ tokio = { workspace = true, features = ["test-util"] }
 
 [target.'cfg(target_os = "macos")'.build-dependencies]
 cc = "1"
+
+[[bench]]
+name = "m3u_load"
+harness = false
+
+[[bench]]
+name = "epg_load"
+harness = false
+
+[[bench]]
+name = "search"
+harness = false
+
+[[bench]]
+name = "stream_start"
+harness = false

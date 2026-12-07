@@ -36,10 +36,10 @@ const BIG: u64 = 64 * MIB;
 const WEEK: Duration = Duration::from_secs(7 * 24 * 3600);
 
 struct Ctx {
-    _tmp: tempfile::TempDir,
     state: Arc<AppState>,
     router: RpcRouter,
     mgr: Arc<DownloadManager>,
+    _tmp: tempfile::TempDir,
 }
 
 async fn ctx() -> Ctx {

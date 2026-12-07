@@ -419,14 +419,6 @@ pub fn normalize_title(raw: &str) -> String {
     normalize_title_keys(raw).base
 }
 
-/// True when two years do not contradict each other (unknown never blocks; ±1 tolerance).
-pub fn title_years_compatible(a: Option<i64>, b: Option<i64>) -> bool {
-    match (a, b) {
-        (Some(a), Some(b)) => (a - b).abs() <= 1,
-        _ => true,
-    }
-}
-
 /// Release year from a date string, else from any year in a raw title.
 pub fn extract_year(release_date: Option<&str>, raw_title: Option<&str>) -> Option<i64> {
     let find = |s: Option<&str>| {
@@ -724,11 +716,6 @@ mod tests {
 
     #[test]
     fn years() {
-        assert!(title_years_compatible(None, Some(2049)));
-        assert!(title_years_compatible(Some(1999), None));
-        assert!(title_years_compatible(Some(1999), Some(2000)));
-        assert!(!title_years_compatible(Some(1982), Some(2049)));
-
         assert_eq!(
             extract_year(Some("1999-03-31"), Some("Movie 2005")),
             Some(1999)

@@ -149,17 +149,6 @@ export function OnFirstOpen({ isOpen, preload, children }: { isOpen: (s: ShellSt
 // barrel, so RELEASE_NOTES and its icons stay out of this chunk.
 const OnboardingHost = lazy(() => import('@/features/onboarding/host').then((m) => ({ default: m.OnboardingHost })));
 
-/** Opens the command palette from anywhere. */
-export function openPalette(): void {
-  bufferPaletteKeys();
-  useShellStore.getState().setPaletteOpen(true);
-}
-
-/** Opens the `?` keyboard shortcut overlay from anywhere. */
-export function openShortcutHelp(): void {
-  useShellStore.getState().setHelpOpen(true);
-}
-
 let playbackRestored = false;
 
 /**

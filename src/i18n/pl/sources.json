@@ -203,7 +203,6 @@
   "statSeries_many": "seriali",
   "statSeries_other": "serialu",
 
-  "removeSource": "Usuń {{name}}",
   "removeTitle": "Usunąć {{name}}?",
   "removeBody": "Kanały, ulubione, historia oglądania i tytuły z Mojej listy tego źródła zostaną usunięte. Możesz dodać źródło ponownie później.",
   "removedTitle": "Usunięto: {{name}}",

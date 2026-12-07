@@ -20,10 +20,10 @@ const CONFIG: &str = r#"{"origin":"text"}"#;
 const EPG_JSON: &str = r#"{"detectedUrls":[],"manualUrls":[],"disabledUrls":[]}"#;
 
 struct Env {
-    _tmp: tempfile::TempDir,
     dir: PathBuf,
     state: Arc<AppState>,
     router: RpcRouter,
+    _tmp: tempfile::TempDir,
 }
 
 fn ts(t: i64) -> String {

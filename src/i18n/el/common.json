@@ -17,11 +17,6 @@
   "dismiss": "Απόρριψη",
   "notifications": "Ειδοποιήσεις",
   "toastActionHint": "Πατήστε F8 για να φτάσετε στην επιλογή «{{action}}».",
-  "pagination": "Σελιδοποίηση",
-  "paginationRange": "{{from}} έως {{to}} από {{total}}",
-  "previousPage": "Προηγούμενη σελίδα",
-  "nextPage": "Επόμενη σελίδα",
-  "pageN": "Σελίδα {{page}}",
   "pageNotFound": "Η σελίδα δεν βρέθηκε",
   "pageNotFoundHint": "Αυτή η διεύθυνση δεν αντιστοιχεί σε καμία σελίδα. Επιστρέψτε στην αρχική ή επιλέξτε άλλη σελίδα.",
 

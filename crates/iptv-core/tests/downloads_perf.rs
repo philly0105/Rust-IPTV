@@ -11,10 +11,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 struct Ctx {
-    _tmp: tempfile::TempDir,
     state: Arc<AppState>,
     router: RpcRouter,
     srv: iptv_fixtures::MockHandle,
+    _tmp: tempfile::TempDir,
 }
 
 async fn ctx() -> Ctx {

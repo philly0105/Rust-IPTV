@@ -16,9 +16,9 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 
 struct App {
-    _dir: tempfile::TempDir,
     state: Arc<AppState>,
     router: RpcRouter,
+    _dir: tempfile::TempDir,
 }
 
 /// An Xtream source whose provider is unreachable (port 9), so the only

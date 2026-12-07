@@ -101,10 +101,6 @@ pub const CHANNELS: [Channel; 40] = [
     ch(140, "Trace Urban", "traceurban.fr", "3"),
 ];
 
-/// First and last Xtream live ids.
-pub const LIVE_FIRST_ID: u32 = 101;
-pub const LIVE_LAST_ID: u32 = 140;
-
 /// Channel by Xtream stream id.
 pub fn channel(id: u32) -> Option<&'static Channel> {
     CHANNELS.iter().find(|c| c.id == id)

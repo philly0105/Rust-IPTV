@@ -17,11 +17,6 @@
   "dismiss": "تجاهل",
   "notifications": "الإشعارات",
   "toastActionHint": "ضغط F8 باش توصل لـ «{{action}}».",
-  "pagination": "الصفحات",
-  "paginationRange": "{{from}} حتى {{to}} من {{total}}",
-  "previousPage": "الصفحة اللي قبل",
-  "nextPage": "الصفحة الجاية",
-  "pageN": "الصفحة {{page}}",
   "pageNotFound": "الصفحة ما تلقاتش",
   "pageNotFoundHint": "هاد العنوان ما كيطابق حتى صفحة. رجع للرئيسية ولا ختار صفحة أخرى.",
 

@@ -1,7 +1,6 @@
 {
   "addFavorite": "Προσθήκη στα αγαπημένα",
   "removeFavorite": "Αφαίρεση από τα αγαπημένα",
-  "toggleFavorite": "Προσθήκη ή αφαίρεση αγαπημένου",
   "favoriteAdded": "Το {{name}} προστέθηκε στα αγαπημένα",
   "favoriteRemoved": "Το {{name}} αφαιρέθηκε από τα αγαπημένα",
   "favoriteAddFailed": "Δεν ήταν δυνατή η προσθήκη στα αγαπημένα",

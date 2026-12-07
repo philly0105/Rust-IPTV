@@ -91,12 +91,12 @@ async fn forward(
 }
 
 struct Env {
-    _tmp: tempfile::TempDir,
     _mock: iptv_fixtures::MockHandle,
     state: Arc<AppState>,
     events: Receiver<AppEvent>,
     rules: Shared,
     proxy: String,
+    _tmp: tempfile::TempDir,
 }
 
 async fn env() -> Env {

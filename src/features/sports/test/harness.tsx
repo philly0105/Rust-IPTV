@@ -58,7 +58,6 @@ export function createRpcMock() {
   const callsOf = (cmd: string) => calls.filter((c) => c.cmd === cmd).map((c) => c.args);
   return { handlers, calls, call, reset, callsOf };
 }
-export type RpcMock = ReturnType<typeof createRpcMock>;
 
 export const SOURCES: Partial<Source>[] = [{ id: 'src1', kind: 'xtream', name: 'Home portal' }];
 export const TWO_SOURCES: Partial<Source>[] = [...SOURCES, { id: 'src2', kind: 'm3u', name: 'Backup list' }];

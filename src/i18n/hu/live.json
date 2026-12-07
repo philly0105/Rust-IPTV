@@ -1,7 +1,6 @@
 {
   "addFavorite": "Hozzáadás a kedvencekhez",
   "removeFavorite": "Eltávolítás a kedvencek közül",
-  "toggleFavorite": "Kedvenc hozzáadása vagy eltávolítása",
   "favoriteAdded": "{{name}} hozzáadva a kedvencekhez",
   "favoriteRemoved": "{{name}} eltávolítva a kedvencek közül",
   "favoriteAddFailed": "Nem sikerült hozzáadni a kedvencekhez",

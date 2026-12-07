@@ -55,11 +55,11 @@ async fn handle(State(stub): State<Arc<Stub>>, uri: Uri) -> Response {
 }
 
 struct Env {
-    _dir: tempfile::TempDir,
     state: Arc<AppState>,
     stub: Arc<Stub>,
     router: RpcRouter,
     tmdb: Arc<Tmdb>,
+    _dir: tempfile::TempDir,
 }
 
 impl Env {

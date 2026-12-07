@@ -77,9 +77,9 @@ fn yesterday() -> String {
 }
 
 struct App {
-    _dir: tempfile::TempDir,
     state: Arc<AppState>,
     router: RpcRouter,
+    _dir: tempfile::TempDir,
 }
 
 async fn app() -> App {

@@ -67,7 +67,6 @@
   "errorGeneric": "播放因错误而停止。请重试，或在外部播放器中打开该流。",
   "errorTsLive": "原始 MPEG-TS 流无法在应用内播放。请在设置中将流格式切换为 HLS，或在外部播放器中打开。",
   "retry": "重试",
-  "openExternal": "在外部播放器中打开",
   "openInMpv": "在 mpv 中打开",
   "openInVlc": "在 VLC 中打开",
   "externalFailed": "外部播放器未能启动",

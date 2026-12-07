@@ -43,10 +43,10 @@ fn router() -> RpcRouter {
 }
 
 struct Ctx {
-    _data: tempfile::TempDir,
-    shots: tempfile::TempDir,
     state: Arc<AppState>,
     r: RpcRouter,
+    _data: tempfile::TempDir,
+    shots: tempfile::TempDir,
 }
 
 impl Ctx {

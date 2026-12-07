@@ -22,11 +22,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 struct Fixture {
-    _tmp: tempfile::TempDir,
     state: Arc<AppState>,
     base: String,
     port: u16,
     http: reqwest::Client,
+    _tmp: tempfile::TempDir,
 }
 
 async fn fixture() -> Fixture {

@@ -21,6 +21,8 @@
 //! source is full may start on another source with an identical copy
 //! (queue spreading, `spread.rs`).
 
+#[cfg(test)]
+mod proptests;
 mod spread;
 
 use super::segments::MAX_CONNECTIONS;
@@ -2224,12 +2226,15 @@ pub async fn open_stream(state: &Arc<AppState>, source: &str) -> StreamHold {
             .lingering
             .insert(source.to_string(), Instant::now() + STREAM_LINGER);
     }
-    let done = pump(state, &mgr);
-    wait_yielded(&mgr, Some(source), done).await;
-    StreamHold {
+    // Built before the wait: a caller dropped meanwhile (a client that
+    // went away) gives the count back.
+    let hold = StreamHold {
         state: Arc::downgrade(state),
         source: source.to_string(),
-    }
+    };
+    let done = pump(state, &mgr);
+    wait_yielded(&mgr, Some(source), done).await;
+    hold
 }
 
 /// A recording writing from a source; it takes one of the source's
@@ -2273,12 +2278,15 @@ pub async fn hold_recording(state: &Arc<AppState>, source: &str) -> RecordingHol
         .recordings
         .entry(source.to_string())
         .or_default() += 1;
-    let done = pump(state, &mgr);
-    wait_yielded(&mgr, Some(source), done).await;
-    RecordingHold {
+    // Built before the wait, so a caller dropped meanwhile gives the count
+    // back.
+    let hold = RecordingHold {
         state: Arc::downgrade(state),
         source: source.to_string(),
-    }
+    };
+    let done = pump(state, &mgr);
+    wait_yielded(&mgr, Some(source), done).await;
+    hold
 }
 
 /// Waits until a signalled transfer has persisted its final state. Returns
@@ -3384,5 +3392,135 @@ mod tests {
         assert_eq!(learned_download_budget(-1, 0, 0), 0);
         // The reported rule keeps one free on the same account.
         assert_eq!(download_budget(Some(3), 0, 0), 2);
+    }
+}
+
+/// Property test for a fixed bug (e55aac33): a learned connection limit
+/// above what the panel takes now was never relearned, so every download
+/// hit the refusal and fell to one connection until the weekly retest.
+#[cfg(test)]
+mod regression_props {
+    use super::*;
+    use crate::downloads::probe;
+    use crate::downloads::shared::{LimitRecord, ProbeOutcome};
+    use crate::events::NoopSink;
+    use crate::model::{ConnectionLimitMode, LimitKind};
+    use proptest::prelude::*;
+
+    fn learned(mgr: &DownloadManager, source: &str, reported: Option<i64>, limit: i64) {
+        let mut inner = mgr.inner.lock();
+        inner.limits.insert(source.into(), Limit::Known(reported));
+        inner.info.insert(
+            source.into(),
+            Info::Known {
+                probeable: true,
+                record: Some(LimitRecord {
+                    version: 1,
+                    limit,
+                    reported,
+                    mode: ConnectionLimitMode::Refuse,
+                    probed_at: "2026-11-17T00:00:00Z".into(),
+                    // The weekly retest is far away.
+                    next_probe_at: "2099-01-01T00:00:00Z".into(),
+                    history: Vec::new(),
+                }),
+            },
+        );
+    }
+
+    /// A run on a source with learned limit `limit` (above the reported
+    /// one) holds `open` answered connections when the panel refuses one
+    /// more.
+    fn check(reported: Option<i64>, limit: i64, open: usize) -> Result<(), TestCaseError> {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            let tmp = tempfile::tempdir().unwrap();
+            let state = AppState::new(tmp.path().to_path_buf(), Arc::new(NoopSink), false)
+                .await
+                .unwrap();
+            let mgr = DownloadManager::default();
+            learned(&mgr, "s", reported, limit);
+            prop_assert_eq!(mgr.effective_limit("s"), (Some(limit), LimitKind::Learned));
+            let before = mgr.record("s");
+            probe::refused(&state, &mgr, "s", open);
+            let open = open as i64;
+            let backoff = mgr.inner.lock().probe_backoff.contains_key("s");
+            if open >= limit {
+                // Not below the learned limit: nothing to correct.
+                prop_assert_eq!(mgr.record("s"), before);
+                prop_assert!(!backoff);
+            } else if open > reported.unwrap_or(0) {
+                let r = mgr.record("s");
+                prop_assert!(
+                    r.is_some(),
+                    "the record went at {} open above reported {:?}",
+                    open,
+                    reported
+                );
+                let r = r.unwrap();
+                prop_assert_eq!(
+                    r.limit,
+                    open,
+                    "learned {} kept after a refusal at {} open",
+                    limit,
+                    open
+                );
+                let step = r.history.last().unwrap();
+                prop_assert_eq!(step.outcome, ProbeOutcome::Refused);
+                prop_assert_eq!(step.connections, open + 1);
+                let next = chrono::DateTime::parse_from_rfc3339(&r.next_probe_at).unwrap();
+                let left = next.with_timezone(&chrono::Utc) - chrono::Utc::now();
+                prop_assert!(
+                    left <= chrono::Duration::minutes(11),
+                    "retested in {}",
+                    left
+                );
+                prop_assert_eq!(mgr.effective_limit("s"), (Some(open), LimitKind::Learned));
+                prop_assert!(backoff);
+            } else {
+                prop_assert_eq!(
+                    mgr.record("s"),
+                    None,
+                    "learned {} kept at {} open",
+                    limit,
+                    open
+                );
+                prop_assert_ne!(mgr.effective_limit("s").1, LimitKind::Learned);
+                prop_assert!(backoff);
+            }
+            Ok(())
+        })
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig {
+            cases: 64,
+            failure_persistence: None,
+            ..ProptestConfig::default()
+        })]
+
+        /// A real refusal below a learned limit lowers it to the
+        /// connections open (or forgets it at or below the reported limit)
+        /// and retests soon; one at or above it changes nothing.
+        #[test]
+        fn a_refusal_below_a_learned_limit_corrects_it_for_any_counts(
+            reported in proptest::option::of(0i64..6),
+            above in 1i64..6,
+            open in 0usize..12,
+        ) {
+            let limit = reported.unwrap_or(0) + above;
+            check(reported, limit, open)?;
+        }
+    }
+
+    /// The concrete cases from the fix's tests: learned 4 over reported 1
+    /// with 3 open, and learned 3 over reported 2 with 2 open.
+    #[test]
+    fn a_refusal_below_a_learned_limit_lowers_or_forgets_it() {
+        check(Some(1), 4, 3).unwrap();
+        check(Some(2), 3, 2).unwrap();
     }
 }

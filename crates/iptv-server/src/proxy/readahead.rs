@@ -500,3 +500,77 @@ mod tests {
         assert!(started.elapsed() < std::time::Duration::from_millis(250));
     }
 }
+
+/// Property tests for the hardening run (bugs-rust-1).
+#[cfg(test)]
+mod regression_props_b1 {
+    use super::super::target::NetGuard;
+    use super::super::Proxy;
+    use super::*;
+    use iptv_core::http::HEADER_TIMEOUT;
+    use iptv_core::model::RequestHeaders;
+    use proptest::prelude::*;
+
+    fn upstream() -> Upstream {
+        let proxy = Proxy::new(Arc::new(NetGuard::new(false)));
+        Upstream {
+            own: proxy.clients.get(None),
+            open: proxy.clients.get(None),
+            guard: Arc::clone(&proxy.guard),
+            trusted: None,
+            headers: RequestHeaders::default(),
+            header_timeout: HEADER_TIMEOUT,
+        }
+    }
+
+    proptest! {
+        /// a2536127: a body was made resumable without an ETag or
+        /// Last-Modified, so the resumed request went out without If-Range
+        /// and a replaced file of the same length was spliced in. For any
+        /// answer, a resume exists exactly when the server takes ranges and
+        /// gave a strong ETag or a Last-Modified date.
+        #[test]
+        fn a_body_is_resumed_only_with_a_validator(
+            partial in any::<bool>(),
+            accept in prop::option::of(prop::sample::select(vec!["bytes", "BYTES", "none"])),
+            etag in prop::option::of("(W/)?\"[a-z0-9]{1,8}\""),
+            modified in any::<bool>(),
+        ) {
+            let mut headers = HeaderMap::new();
+            if let Some(a) = accept {
+                headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static(a));
+            }
+            if let Some(tag) = &etag {
+                headers.insert(header::ETAG, HeaderValue::from_str(tag).unwrap());
+            }
+            if modified {
+                headers.insert(
+                    header::LAST_MODIFIED,
+                    HeaderValue::from_static("Tue, 20 Oct 2026 22:13:37 GMT"),
+                );
+            }
+            let status = if partial { StatusCode::PARTIAL_CONTENT } else { StatusCode::OK };
+            let ranges = partial || accept.is_some_and(|a| a != "none");
+            let strong = etag.as_ref().is_some_and(|t| !t.starts_with("W/"));
+            let url = Url::parse("http://stream.example/movie/1.mp4").unwrap();
+            let resume = Resume::new(upstream(), url, status, &headers);
+            prop_assert_eq!(
+                resume.is_some(),
+                ranges && (strong || modified),
+                "status {} headers {:?}",
+                status,
+                headers
+            );
+        }
+    }
+
+    /// a2536127, the fixture's case: a 200 with `Accept-Ranges: bytes` and
+    /// neither an ETag nor Last-Modified is not resumed.
+    #[test]
+    fn a_ranged_body_without_a_validator_is_not_resumed() {
+        let mut headers = HeaderMap::new();
+        headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+        let url = Url::parse("http://stream.example/movie/u/p/1.mp4").unwrap();
+        assert!(Resume::new(upstream(), url, StatusCode::OK, &headers).is_none());
+    }
+}

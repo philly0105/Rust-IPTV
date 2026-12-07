@@ -1,7 +1,6 @@
 {
   "addFavorite": "زيد للمفضلة",
   "removeFavorite": "حيد من المفضلة",
-  "toggleFavorite": "زيد ولا حيد من المفضلة",
   "favoriteAdded": "{{name}} تزاد للمفضلة",
   "favoriteRemoved": "{{name}} تحيّد من المفضلة",
   "favoriteAddFailed": "ما قدرناش نزيدوها للمفضلة",

@@ -530,5 +530,3 @@ export function MyVideoDetailPage() {
     </div>
   );
 }
-
-export default MyVideoDetailPage;

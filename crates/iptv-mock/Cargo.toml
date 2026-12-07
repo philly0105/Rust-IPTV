@@ -35,3 +35,4 @@ percent-encoding = { workspace = true }
 
 [dev-dependencies]
 reqwest = { workspace = true }
+proptest = { workspace = true }

@@ -13,12 +13,12 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::broadcast::Receiver;
 
 struct Fixture {
-    _tmp: tempfile::TempDir,
     state: Arc<AppState>,
     events: Receiver<AppEvent>,
     base: String,
     port: u16,
     http: reqwest::Client,
+    _tmp: tempfile::TempDir,
 }
 
 async fn fixture() -> Fixture {

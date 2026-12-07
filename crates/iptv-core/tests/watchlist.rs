@@ -14,10 +14,10 @@ use std::sync::Arc;
 use tokio::sync::broadcast::Receiver;
 
 struct App {
-    _dir: tempfile::TempDir,
     state: Arc<AppState>,
     router: RpcRouter,
     events: Receiver<AppEvent>,
+    _dir: tempfile::TempDir,
 }
 
 /// A fresh app with sources `s1` and `s2`; each has movie `201` in its

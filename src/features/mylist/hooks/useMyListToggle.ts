@@ -31,11 +31,6 @@ import { MY_LIST_PATH } from '../paths';
  */
 const inFlight = new Set<string>();
 
-/** True while a toggle of `ref` waits for the core. */
-export function isToggling(ref: ItemRef): boolean {
-  return inFlight.has(itemKey(ref));
-}
-
 /**
  * Returns `toggle(ref, snapshot)`, which resolves to the new state (`true` =
  * now in My List), or `undefined` when nothing was sent: a live or radio ref,

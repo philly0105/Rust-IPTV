@@ -1,0 +1,1287 @@
+//! The word-prefix pass of [`super::search_groups`] in memory, for large
+//! catalogs.
+//!
+//! SQLite answers a broad prefix ("th", 75k matches on 300k items) by
+//! running bm25 for every match and joining every match to `items_rank`:
+//! 60-120 ms. This index holds the FTS index's terms with their postings
+//! (read from `fts5vocab`), every document's token count and the
+//! `items_rank` columns the ranking reads, and computes the same bm25 rank
+//! in Rust, so the same query costs the matches' postings and a top-k.
+//!
+//! The ranks are SQLite's to the bit: the same formula in the same order
+//! of operations (`fts5Bm25Function`). A C compiler may fuse a multiply and
+//! an add of that formula where Rust does not, so every build checks its
+//! scorer against `items_fts.rank` on two queries of the catalog and keeps
+//! the variant (plain or fused) that matches every row; when neither does,
+//! the catalog is searched in SQL.
+//!
+//! The index describes one catalog state: the stamps of
+//! `guide_catalog_stamp` (moved by every write that adds, removes or
+//! renames an item, and by every catalog rewrite, the only writer of
+//! positions) and the FTS averages record (row and token counts). A search
+//! uses it only when both still read the same; otherwise it searches in SQL
+//! and a background thread reads the new state. Filters whose columns
+//! change in place (language, quality, locks, hidden channels and
+//! categories) are not in the index: they are checked in SQL on the ranked
+//! candidates.
+
+use crate::error::CoreResult;
+use crate::model::ContentType;
+use parking_lot::Mutex;
+use rusqlite::types::ValueRef;
+use rusqlite::{Connection, OpenFlags, OptionalExtension, Row};
+use std::collections::HashMap;
+use std::sync::Arc;
+
+/// Catalogs with fewer FTS rows than this are searched in SQL (a broad
+/// prefix there takes a few milliseconds).
+const MIN_ROWS: i64 = 20_000;
+/// `fts5Bm25Function` constants.
+const K1: f64 = 1.2;
+const B: f64 = 0.75;
+/// `ctype` of a document without an `items_rank` row (or of an unknown
+/// type): never in a result, as in the SQL join.
+const NO_TYPE: u8 = u8::MAX;
+/// Folded query words kept per index.
+const FOLD_CACHE: usize = 4096;
+
+/// The catalog state an index was read at.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) struct Key {
+    stamps: Vec<(String, String, i64)>,
+    averages: Vec<u8>,
+}
+
+/// One ranked match: the `ORDER BY r, l, p, rid` key of the SQL pass.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Hit {
+    pub r: f64,
+    pub l: i64,
+    pub p: i64,
+    pub rowid: i64,
+}
+
+fn hit_order(a: &Hit, b: &Hit) -> std::cmp::Ordering {
+    a.r.total_cmp(&b.r)
+        .then(a.l.cmp(&b.l))
+        .then(a.p.cmp(&b.p))
+        .then(a.rowid.cmp(&b.rowid))
+}
+
+/// Query words folded by the FTS tokenizer, on a private in-memory
+/// database (the same `unicode61` tokenizer as `items_fts`).
+struct Folder {
+    conn: Connection,
+    cache: HashMap<String, Option<Vec<u8>>>,
+}
+
+impl Folder {
+    fn new() -> CoreResult<Folder> {
+        let conn = Connection::open_in_memory()?;
+        conn.execute_batch(
+            "CREATE VIRTUAL TABLE q USING fts5(t, tokenize='unicode61');
+             CREATE VIRTUAL TABLE qv USING fts5vocab(q, instance);",
+        )?;
+        Ok(Folder {
+            conn,
+            cache: HashMap::new(),
+        })
+    }
+
+    /// The single token `word` folds to; `None` when it folds to none or to
+    /// several (FTS5 then matches a phrase, which this index does not).
+    fn fold(&mut self, word: &str) -> CoreResult<Option<Vec<u8>>> {
+        if let Some(t) = self.cache.get(word) {
+            return Ok(t.clone());
+        }
+        self.conn.execute("DELETE FROM q", [])?;
+        self.conn
+            .prepare_cached("INSERT INTO q (rowid, t) VALUES (1, ?1)")?
+            .execute([word])?;
+        let terms: Vec<Vec<u8>> = self
+            .conn
+            .prepare_cached("SELECT term FROM qv")?
+            .query_map([], |r| r.get::<_, String>(0).map(String::into_bytes))?
+            .collect::<Result<_, _>>()?;
+        let token = match terms.as_slice() {
+            [t] => Some(t.clone()),
+            _ => None,
+        };
+        if self.cache.len() >= FOLD_CACHE {
+            self.cache.clear();
+        }
+        self.cache.insert(word.to_owned(), token.clone());
+        Ok(token)
+    }
+}
+
+pub(crate) struct SearchIndex {
+    key: Key,
+    n_row: i64,
+    avgdl: f64,
+    /// bm25's length term `1 - b + b * D / avgdl` by token count `D`, for
+    /// the lengths titles have (the same expression, so the same bits).
+    norms: Vec<f64>,
+    /// Score with fused multiply-adds (see the module doc).
+    fused: bool,
+    /// Terms in FTS order (bytewise), concatenated; `term_end[t]` ends
+    /// term `t`, `post_end[t]` its postings.
+    terms: Vec<u8>,
+    term_end: Vec<u32>,
+    post_end: Vec<u32>,
+    post_doc: Vec<u32>,
+    post_tf: Vec<u32>,
+    /// Every FTS row, by ascending rowid: what the rank and the scope read,
+    /// and apart, the tie-breaking order that only the best few read (a
+    /// broad prefix visits tens of thousands in posting order).
+    docs: Vec<Doc>,
+    order: Vec<Order>,
+    sources: Vec<String>,
+    folder: Mutex<Folder>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Doc {
+    /// Tokens in the title (the FTS docsize).
+    tokens: u32,
+    source: u16,
+    ctype: u8,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Order {
+    rowid: i64,
+    position: i64,
+    title_len: i64,
+}
+
+/// Per-phrase frequency by document (all zero between calls) and the
+/// documents each phrase touched.
+type Scratch = (Vec<Vec<u32>>, Vec<Vec<u32>>);
+
+thread_local! {
+    /// Kept per thread so a search neither allocates nor zeroes a
+    /// catalog-sized array per phrase.
+    static SCRATCH: std::cell::RefCell<Scratch> =
+        const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
+}
+
+/// A [`Hit`] ordered by [`hit_order`], for a heap of the best.
+struct Ranked(Hit);
+
+impl PartialEq for Ranked {
+    fn eq(&self, other: &Self) -> bool {
+        hit_order(&self.0, &other.0).is_eq()
+    }
+}
+impl Eq for Ranked {}
+impl PartialOrd for Ranked {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+impl Ord for Ranked {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        hit_order(&self.0, &other.0)
+    }
+}
+
+/// SQLite's variable-length integer (FTS5 records use it).
+fn varint(buf: &[u8], at: &mut usize) -> Option<u64> {
+    let mut v: u64 = 0;
+    for i in 0..9 {
+        let b = *buf.get(*at)?;
+        *at += 1;
+        if i == 8 {
+            return Some((v << 8) | u64::from(b));
+        }
+        v = (v << 7) | u64::from(b & 0x7f);
+        if b & 0x80 == 0 {
+            return Some(v);
+        }
+    }
+    None
+}
+
+/// Rows and tokens of the FTS table from its averages record.
+fn totals(averages: &[u8]) -> Option<(i64, i64)> {
+    let mut at = 0;
+    let rows = varint(averages, &mut at)?;
+    let tokens = varint(averages, &mut at)?;
+    Some((i64::try_from(rows).ok()?, i64::try_from(tokens).ok()?))
+}
+
+fn read_averages(conn: &Connection) -> CoreResult<Option<Vec<u8>>> {
+    Ok(conn
+        .prepare_cached("SELECT block FROM items_fts_data WHERE id = 1")?
+        .query_row([], |r| r.get(0))
+        .optional()?)
+}
+
+fn read_key(conn: &Connection, averages: Vec<u8>) -> CoreResult<Key> {
+    let stamps = conn
+        .prepare_cached(
+            "SELECT source_id, content_type, stamp FROM guide_catalog_stamp ORDER BY source_id, content_type",
+        )?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<Result<_, _>>()?;
+    Ok(Key { stamps, averages })
+}
+
+/// Column `i` of `r` as bytes (text or blob); empty for anything else.
+fn bytes_at<'r>(r: &'r Row<'_>, i: usize) -> CoreResult<&'r [u8]> {
+    Ok(match r.get_ref(i)? {
+        ValueRef::Text(t) | ValueRef::Blob(t) => t,
+        _ => &[],
+    })
+}
+
+/// Index of the first of `0..n` where `pred` is false (`pred` true then
+/// false over the range).
+fn partition(n: usize, pred: impl Fn(usize) -> bool) -> usize {
+    let (mut lo, mut hi) = (0, n);
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if pred(mid) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    lo
+}
+
+impl SearchIndex {
+    fn term(&self, t: usize) -> &[u8] {
+        let start = if t == 0 {
+            0
+        } else {
+            self.term_end[t - 1] as usize
+        };
+        &self.terms[start..self.term_end[t] as usize]
+    }
+
+    fn postings(&self, t: usize) -> std::ops::Range<usize> {
+        let start = if t == 0 {
+            0
+        } else {
+            self.post_end[t - 1] as usize
+        };
+        start..self.post_end[t] as usize
+    }
+
+    /// The terms starting with `prefix`.
+    fn prefix_range(&self, prefix: &[u8]) -> std::ops::Range<usize> {
+        let n = self.term_end.len();
+        let lo = partition(n, |t| self.term(t) < prefix);
+        let hi = partition(n, |t| {
+            let term = self.term(t);
+            term < prefix || term.starts_with(prefix)
+        });
+        lo..hi
+    }
+
+    /// Calls `each` with every document matching all of `prefixes` (AND of
+    /// prefix phrases) and its bm25 rank, as `items_fts.rank` computes it.
+    fn each_match(
+        &self,
+        prefixes: &[Vec<u8>],
+        fused: bool,
+        mut each: impl FnMut(usize, &Doc, f64),
+    ) {
+        if prefixes.is_empty() {
+            return;
+        }
+        let n_docs = self.docs.len();
+        // Taken out for the call and put back zeroed: a panic in between
+        // drops them rather than leaving counts behind.
+        let (mut freq, mut touched) = SCRATCH.with(|s| std::mem::take(&mut *s.borrow_mut()));
+        if freq.len() < prefixes.len() {
+            freq.resize_with(prefixes.len(), Vec::new);
+            touched.resize_with(prefixes.len(), Vec::new);
+        }
+        let mut idf: Vec<f64> = Vec::with_capacity(prefixes.len());
+        for (i, prefix) in prefixes.iter().enumerate() {
+            let (f, seen) = (&mut freq[i], &mut touched[i]);
+            if f.len() < n_docs {
+                f.resize(n_docs, 0);
+            }
+            seen.clear();
+            for t in self.prefix_range(prefix) {
+                for p in self.postings(t) {
+                    let d = self.post_doc[p] as usize;
+                    if f[d] == 0 {
+                        seen.push(d as u32);
+                    }
+                    f[d] += self.post_tf[p];
+                }
+            }
+            // fts5Bm25GetData: log((nRow - nHit + 0.5) / (nHit + 0.5)).
+            let n_hit = seen.len() as i64;
+            let mut x = (((self.n_row - n_hit) as f64) + 0.5) / ((n_hit as f64) + 0.5);
+            x = x.ln();
+            if x <= 0.0 {
+                x = 1e-6;
+            }
+            idf.push(x);
+        }
+        let freq_of = &freq[..prefixes.len()];
+        'doc: for &d in &touched[0] {
+            let d = d as usize;
+            let doc = &self.docs[d];
+            // fts5Bm25Function: score += aIDF[i] * ((aFreq[i] * (k1 + 1.0))
+            // / (aFreq[i] + k1 * (1 - b + b * D / avgdl))).
+            let norm = self.norm(doc.tokens);
+            let mut score = 0.0f64;
+            for (f, idf) in freq_of.iter().zip(&idf) {
+                if f[d] == 0 {
+                    continue 'doc;
+                }
+                let a = f64::from(f[d]);
+                if fused {
+                    let term = (a * (K1 + 1.0)) / K1.mul_add(norm, a);
+                    score = idf.mul_add(term, score);
+                } else {
+                    let term = (a * (K1 + 1.0)) / (a + K1 * norm);
+                    score += idf * term;
+                }
+            }
+            each(d, doc, -score);
+        }
+        for (f, seen) in freq.iter_mut().zip(&touched).take(prefixes.len()) {
+            for &d in seen {
+                f[d as usize] = 0;
+            }
+        }
+        SCRATCH.with(|s| *s.borrow_mut() = (freq, touched));
+    }
+
+    /// The folded token of every word, or `None` when a word folds to no
+    /// token or to several.
+    pub(crate) fn fold(&self, words: &[&str]) -> CoreResult<Option<Vec<Vec<u8>>>> {
+        let mut folder = self.folder.lock();
+        let mut out = Vec::with_capacity(words.len());
+        for w in words {
+            match folder.fold(w)? {
+                Some(t) => out.push(t),
+                None => return Ok(None),
+            }
+        }
+        Ok(Some(out))
+    }
+
+    fn norm(&self, tokens: u32) -> f64 {
+        match self.norms.get(tokens as usize) {
+            Some(n) => *n,
+            None => 1.0 - B + B * f64::from(tokens) / self.avgdl,
+        }
+    }
+
+    fn hit(&self, d: usize, r: f64) -> Hit {
+        let o = &self.order[d];
+        Hit {
+            r,
+            l: o.title_len,
+            p: o.position,
+            rowid: o.rowid,
+        }
+    }
+
+    /// Calls `each` with the group, document and rank of every match of
+    /// `prefixes` in scope: `group_of` maps a content type (by its index in
+    /// [`ContentType::ALL`]) to its group, `source` limits them to one
+    /// source.
+    fn each_hit(
+        &self,
+        prefixes: &[Vec<u8>],
+        group_of: &[Option<usize>],
+        source: Option<&str>,
+        mut each: impl FnMut(usize, usize, f64),
+    ) {
+        let source = match source {
+            Some(s) => match self.sources.iter().position(|x| x == s) {
+                Some(i) => Some(i as u16),
+                None => return,
+            },
+            None => None,
+        };
+        self.each_match(prefixes, self.fused, |d, doc, r| {
+            let Some(g) = group_of.get(doc.ctype as usize).copied().flatten() else {
+                return;
+            };
+            if source.is_some_and(|s| doc.source != s) {
+                return;
+            }
+            each(g, d, r);
+        });
+    }
+
+    /// Every match per group, unsorted (see [`Self::each_hit`]).
+    pub(crate) fn matches(
+        &self,
+        prefixes: &[Vec<u8>],
+        group_of: &[Option<usize>],
+        groups: usize,
+        source: Option<&str>,
+    ) -> Vec<Vec<Hit>> {
+        let mut out: Vec<Vec<Hit>> = vec![Vec::new(); groups];
+        self.each_hit(prefixes, group_of, source, |g, d, r| {
+            out[g].push(self.hit(d, r))
+        });
+        out
+    }
+
+    /// The rowids of every match in scope, ascending (see
+    /// [`Self::each_hit`]).
+    pub(crate) fn rowids(
+        &self,
+        prefixes: &[Vec<u8>],
+        group_of: &[Option<usize>],
+        source: Option<&str>,
+    ) -> Vec<i64> {
+        let mut docs: Vec<u32> = Vec::new();
+        self.each_hit(prefixes, group_of, source, |_, d, _| docs.push(d as u32));
+        // Documents are in rowid order.
+        docs.sort_unstable();
+        docs.into_iter()
+            .map(|d| self.order[d as usize].rowid)
+            .collect()
+    }
+
+    /// The `n` best matches per group in order, with the group's number of
+    /// matches (see [`Self::each_hit`]).
+    pub(crate) fn best(
+        &self,
+        prefixes: &[Vec<u8>],
+        group_of: &[Option<usize>],
+        groups: usize,
+        source: Option<&str>,
+        n: usize,
+    ) -> Vec<(Vec<Hit>, usize)> {
+        let mut heaps: Vec<std::collections::BinaryHeap<Ranked>> = (0..groups)
+            .map(|_| std::collections::BinaryHeap::with_capacity(n + 1))
+            .collect();
+        let mut counts = vec![0usize; groups];
+        self.each_hit(prefixes, group_of, source, |g, d, r| {
+            counts[g] += 1;
+            let heap = &mut heaps[g];
+            if heap.len() < n {
+                heap.push(Ranked(self.hit(d, r)));
+            } else if let Some(mut worst) = heap.peek_mut() {
+                // The rank alone turns most away, without reading the order.
+                if r.total_cmp(&worst.0.r).is_le() {
+                    let h = self.hit(d, r);
+                    if hit_order(&h, &worst.0).is_lt() {
+                        *worst = Ranked(h);
+                    }
+                }
+            }
+        });
+        heaps
+            .into_iter()
+            .zip(counts)
+            .map(|(heap, count)| {
+                let hits = heap.into_sorted_vec().into_iter().map(|r| r.0).collect();
+                (hits, count)
+            })
+            .collect()
+    }
+
+    /// Whether `fused` scores every row of `fts` (an FTS5 query) exactly as
+    /// `items_fts.rank` does.
+    fn agrees(
+        &self,
+        conn: &Connection,
+        fts: &str,
+        prefixes: &[Vec<u8>],
+        fused: bool,
+    ) -> CoreResult<bool> {
+        let mut mine: Vec<(i64, f64)> = Vec::new();
+        self.each_match(prefixes, fused, |d, _, r| {
+            mine.push((self.order[d].rowid, r))
+        });
+        mine.sort_by_key(|m| m.0);
+        let sqlite: Vec<(i64, f64)> = conn
+            .prepare("SELECT rowid, rank FROM items_fts WHERE items_fts MATCH ?1 ORDER BY rowid")?
+            .query_map([fts], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<_, _>>()?;
+        Ok(mine.len() == sqlite.len()
+            && mine
+                .iter()
+                .zip(&sqlite)
+                .all(|(a, b)| a.0 == b.0 && a.1.to_bits() == b.1.to_bits()))
+    }
+
+    /// Picks the scorer variant that reproduces SQLite's ranks on this
+    /// catalog: a broad one-letter prefix (repeated tokens, long and short
+    /// titles) and the two commonest terms together (two phrases). `false`
+    /// when neither variant does.
+    fn calibrate(&mut self, conn: &Connection) -> CoreResult<bool> {
+        let mut by_count: Vec<(usize, usize)> = (0..self.term_end.len())
+            .map(|t| (self.postings(t).len(), t))
+            .collect();
+        by_count.sort_unstable_by(|a, b| b.cmp(a));
+        let Some(&(_, top)) = by_count.first() else {
+            // No term: no query matches anything, in SQL as here.
+            return Ok(true);
+        };
+        let top_term = String::from_utf8_lossy(self.term(top)).into_owned();
+        let mut queries: Vec<(String, Vec<Vec<u8>>)> = Vec::new();
+        if let Some(c) = top_term.chars().next() {
+            let p = c.to_string();
+            queries.push((format!("\"{p}\"*"), vec![p.into_bytes()]));
+        }
+        if let Some(&(_, second)) = by_count.get(1) {
+            let s = String::from_utf8_lossy(self.term(second)).into_owned();
+            queries.push((
+                format!("\"{top_term}\"* \"{s}\"*"),
+                vec![top_term.clone().into_bytes(), s.into_bytes()],
+            ));
+        }
+        for fused in [false, true] {
+            let mut all = true;
+            for (fts, prefixes) in &queries {
+                if !self.agrees(conn, fts, prefixes, fused)? {
+                    all = false;
+                    break;
+                }
+            }
+            if all {
+                self.fused = fused;
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Reads the index of the catalog `conn` sees, in one read transaction.
+    /// `None` when the catalog has fewer than `min_rows` rows or the scorer
+    /// cannot reproduce SQLite's ranks on it.
+    pub(crate) fn build(conn: &Connection, min_rows: i64) -> CoreResult<Option<SearchIndex>> {
+        conn.execute_batch(
+            "CREATE VIRTUAL TABLE IF NOT EXISTS temp.search_index_vocab USING fts5vocab(main, items_fts, instance)",
+        )?;
+        let tx = conn.unchecked_transaction()?;
+        let Some(averages) = read_averages(&tx)? else {
+            return Ok(None);
+        };
+        let Some((n_row, n_token)) = totals(&averages) else {
+            return Ok(None);
+        };
+        if n_row < min_rows || n_row <= 0 {
+            return Ok(None);
+        }
+        let key = read_key(&tx, averages)?;
+
+        // Documents and their token counts (docsize: one varint per column).
+        let mut docs: Vec<Doc> = Vec::new();
+        let mut order: Vec<Order> = Vec::new();
+        {
+            let mut stmt = tx.prepare("SELECT id, sz FROM items_fts_docsize ORDER BY id")?;
+            let mut rows = stmt.query([])?;
+            while let Some(r) = rows.next()? {
+                let sz: Vec<u8> = r.get(1)?;
+                let (mut at, mut n) = (0, 0u64);
+                while at < sz.len() {
+                    match varint(&sz, &mut at) {
+                        Some(v) => n += v,
+                        None => return Ok(None),
+                    }
+                }
+                let Ok(n) = u32::try_from(n) else {
+                    return Ok(None);
+                };
+                docs.push(Doc {
+                    tokens: n,
+                    source: 0,
+                    ctype: NO_TYPE,
+                });
+                order.push(Order {
+                    rowid: r.get(0)?,
+                    position: 0,
+                    title_len: 0,
+                });
+            }
+        }
+
+        // The ranking columns, merged in rowid order.
+        let n_docs = docs.len();
+        let mut sources: Vec<String> = Vec::new();
+        {
+            let mut stmt = tx.prepare(
+                "SELECT id, source_id, content_type, title_len, position FROM items_rank ORDER BY id",
+            )?;
+            let mut rows = stmt.query([])?;
+            let mut d = 0;
+            while let Some(r) = rows.next()? {
+                let id: i64 = r.get(0)?;
+                while d < n_docs && order[d].rowid < id {
+                    d += 1;
+                }
+                if d == n_docs || order[d].rowid != id {
+                    continue;
+                }
+                order[d].title_len = r.get(3)?;
+                order[d].position = r.get(4)?;
+                let doc = &mut docs[d];
+                doc.ctype = std::str::from_utf8(bytes_at(r, 2)?)
+                    .ok()
+                    .and_then(|ct| ct.parse::<ContentType>().ok())
+                    .and_then(|c| ContentType::ALL.iter().position(|x| *x == c))
+                    .map_or(NO_TYPE, |i| i as u8);
+                let sid = bytes_at(r, 1)?;
+                doc.source = match sources.iter().rposition(|s| s.as_bytes() == sid) {
+                    Some(i) => i as u16,
+                    None => {
+                        let Ok(i) = u16::try_from(sources.len()) else {
+                            return Ok(None);
+                        };
+                        sources.push(String::from_utf8_lossy(sid).into_owned());
+                        i
+                    }
+                };
+            }
+        }
+
+        // Terms and postings, in the index's (term, doc, offset) order.
+        let mut terms: Vec<u8> = Vec::new();
+        let mut term_end: Vec<u32> = Vec::new();
+        let mut post_end: Vec<u32> = Vec::new();
+        let mut post_doc: Vec<u32> = Vec::new();
+        let mut post_tf: Vec<u32> = Vec::new();
+        {
+            let mut stmt = tx.prepare("SELECT term, doc FROM temp.search_index_vocab")?;
+            let mut rows = stmt.query([])?;
+            let mut last_doc: i64 = i64::MIN;
+            let mut d = 0usize;
+            // Where the current (last) term starts in `terms`.
+            let mut start = 0usize;
+            while let Some(r) = rows.next()? {
+                let term = bytes_at(r, 0)?;
+                let doc: i64 = r.get(1)?;
+                if term_end.is_empty() || &terms[start..] != term {
+                    if !term_end.is_empty() {
+                        // Terms come bytewise ascending; anything else is
+                        // an index this code does not understand.
+                        if term <= &terms[start..] {
+                            return Ok(None);
+                        }
+                        post_end.push(post_doc.len() as u32);
+                    }
+                    start = terms.len();
+                    terms.extend_from_slice(term);
+                    term_end.push(terms.len() as u32);
+                    last_doc = i64::MIN;
+                }
+                if doc == last_doc {
+                    *post_tf.last_mut().expect("a posting of this doc") += 1;
+                    continue;
+                }
+                if doc < last_doc {
+                    return Ok(None);
+                }
+                d = if d < n_docs && order[d].rowid == doc {
+                    d
+                } else {
+                    match order.binary_search_by_key(&doc, |x| x.rowid) {
+                        Ok(i) => i,
+                        Err(_) => return Ok(None),
+                    }
+                };
+                post_doc.push(d as u32);
+                post_tf.push(1);
+                last_doc = doc;
+            }
+            if !term_end.is_empty() {
+                post_end.push(post_doc.len() as u32);
+            }
+        }
+        tx.finish()?;
+        let (Ok(_), Ok(_)) = (u32::try_from(terms.len()), u32::try_from(post_doc.len())) else {
+            return Ok(None);
+        };
+
+        let avgdl = (n_token as f64) / (n_row as f64);
+        let longest = docs.iter().map(|d| d.tokens).max().unwrap_or(0).min(1023);
+        let norms = (0..=longest)
+            .map(|t| 1.0 - B + B * f64::from(t) / avgdl)
+            .collect();
+        let mut index = SearchIndex {
+            key,
+            n_row,
+            avgdl,
+            norms,
+            fused: false,
+            terms,
+            term_end,
+            post_end,
+            post_doc,
+            post_tf,
+            docs,
+            order,
+            sources,
+            folder: Mutex::new(Folder::new()?),
+        };
+        // Checked in a read transaction of its own: the catalog may have
+        // moved on, and then the ranks are not this index's to compare.
+        let tx = conn.unchecked_transaction()?;
+        let same = read_averages(&tx)?
+            .map(|a| read_key(&tx, a))
+            .transpose()?
+            .is_some_and(|k| k == index.key);
+        let ok = same && index.calibrate(&tx)?;
+        tx.finish()?;
+        Ok(ok.then_some(index))
+    }
+
+    /// Approximate heap size, for the log.
+    fn bytes(&self) -> usize {
+        self.terms.len()
+            + 4 * (self.term_end.len() + self.post_end.len())
+            + 8 * self.post_doc.len()
+            + self.docs.len() * (std::mem::size_of::<Doc>() + std::mem::size_of::<Order>())
+    }
+}
+
+/// The `limit` best of `hits` by the SQL order that `keep` passes. `keep`
+/// gets candidates best first, in growing chunks, and answers which pass.
+pub(crate) fn top(
+    mut hits: Vec<Hit>,
+    limit: usize,
+    mut keep: impl FnMut(&[Hit]) -> CoreResult<Vec<bool>>,
+) -> CoreResult<Vec<Hit>> {
+    let mut out: Vec<Hit> = Vec::with_capacity(limit.min(hits.len()));
+    let mut rest: &mut [Hit] = &mut hits;
+    let mut chunk = limit.max(32);
+    while out.len() < limit && !rest.is_empty() {
+        let n = chunk.min(rest.len());
+        if n < rest.len() {
+            rest.select_nth_unstable_by(n - 1, hit_order);
+        }
+        let (head, tail) = rest.split_at_mut(n);
+        head.sort_unstable_by(hit_order);
+        let pass = keep(head)?;
+        for (h, ok) in head.iter().zip(pass) {
+            if ok {
+                out.push(*h);
+                if out.len() == limit {
+                    break;
+                }
+            }
+        }
+        rest = tail;
+        chunk = chunk.saturating_mul(4);
+    }
+    Ok(out)
+}
+
+/// The index of one database file: the last one built, and the build in
+/// progress.
+struct Slot {
+    path: String,
+    index: Option<Arc<SearchIndex>>,
+    building: bool,
+    /// A state whose build gave no index; not retried.
+    failed: Option<Key>,
+}
+
+static SLOT: Mutex<Option<Slot>> = parking_lot::const_mutex(None);
+
+/// Opens `path` for the index build, read-only.
+fn open(path: &str) -> CoreResult<Connection> {
+    let conn = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    conn.busy_timeout(std::time::Duration::from_secs(5))?;
+    Ok(conn)
+}
+
+fn build_at(path: &str) -> CoreResult<Option<SearchIndex>> {
+    let started = std::time::Instant::now();
+    let index = SearchIndex::build(&open(path)?, MIN_ROWS)?;
+    match &index {
+        Some(ix) => tracing::debug!(
+            docs = ix.docs.len(),
+            terms = ix.term_end.len(),
+            postings = ix.post_doc.len(),
+            bytes = ix.bytes(),
+            fused = ix.fused,
+            ms = started.elapsed().as_millis() as u64,
+            "search index built"
+        ),
+        None => tracing::debug!("search index not built"),
+    }
+    Ok(index)
+}
+
+/// Stores a finished build of `path`, started at catalog state `key`.
+fn finish(path: &str, key: Key, built: CoreResult<Option<SearchIndex>>) {
+    let mut slot = SLOT.lock();
+    let Some(s) = slot.as_mut().filter(|s| s.path == path) else {
+        return;
+    };
+    s.building = false;
+    match built {
+        Ok(Some(ix)) => {
+            s.index = Some(Arc::new(ix));
+            s.failed = None;
+        }
+        Ok(None) => s.failed = Some(key),
+        Err(e) => {
+            tracing::debug!(error = %e, "search index build failed");
+            s.failed = Some(key);
+        }
+    }
+}
+
+/// The current state of the catalog `conn` sees, when it is large enough
+/// for an index; `None` otherwise.
+fn current_key(conn: &Connection) -> CoreResult<Option<(String, Key)>> {
+    let Some(path) = conn.path().filter(|p| !p.is_empty()) else {
+        return Ok(None);
+    };
+    let Some(averages) = read_averages(conn)? else {
+        return Ok(None);
+    };
+    if totals(&averages).is_none_or(|(rows, _)| rows < MIN_ROWS) {
+        return Ok(None);
+    }
+    Ok(Some((path.to_owned(), read_key(conn, averages)?)))
+}
+
+/// The index of the catalog state `conn` sees, when one is ready. When
+/// none is, starts building it in the background (one build at a time) and
+/// answers `None`: the caller searches in SQL meanwhile.
+pub(crate) fn current(conn: &Connection) -> CoreResult<Option<Arc<SearchIndex>>> {
+    let Some((path, key)) = current_key(conn)? else {
+        return Ok(None);
+    };
+    let mut slot = SLOT.lock();
+    if slot.as_ref().is_none_or(|s| s.path != path && !s.building) {
+        *slot = Some(Slot {
+            path: path.clone(),
+            index: None,
+            building: false,
+            failed: None,
+        });
+    }
+    let Some(s) = slot.as_mut().filter(|s| s.path == path) else {
+        return Ok(None);
+    };
+    if let Some(ix) = s.index.as_ref().filter(|ix| ix.key == key) {
+        return Ok(Some(ix.clone()));
+    }
+    if !s.building && s.failed.as_ref() != Some(&key) {
+        s.building = true;
+        let spawned = std::thread::Builder::new()
+            .name("search-index".into())
+            .spawn({
+                let (path, key) = (path.clone(), key.clone());
+                move || {
+                    let built = build_at(&path);
+                    finish(&path, key, built);
+                }
+            });
+        if spawned.is_err() {
+            s.building = false;
+        }
+    }
+    Ok(None)
+}
+
+/// Builds the search index of the catalog `conn` sees now, on this thread,
+/// rather than on the first search after a change. True when an index is
+/// ready (false for a catalog small enough for SQL, or one the index
+/// cannot rank exactly).
+pub fn prepare(conn: &Connection) -> CoreResult<bool> {
+    let Some((path, key)) = current_key(conn)? else {
+        return Ok(false);
+    };
+    let built = build_at(&path);
+    {
+        let mut slot = SLOT.lock();
+        if slot.as_ref().is_none_or(|s| s.path != path) {
+            *slot = Some(Slot {
+                path: path.clone(),
+                index: None,
+                building: false,
+                failed: None,
+            });
+        }
+    }
+    finish(&path, key, built);
+    Ok(current(conn)?.is_some())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{
+        fts_query, fts_words, query_named_with, replace_catalog, search_groups_with,
+        set_category_hidden, CatalogQuery, CategoryRow, ItemRow, UseIndex, VodFilter,
+        FTS_DRIVEN_MAX,
+    };
+    use super::*;
+    use crate::model::{PageQuery, SortDir, SortKey};
+    use crate::parental::Hide;
+    use proptest::prelude::*;
+
+    /// Title words: case and diacritic variants that fold together, prefixes
+    /// of each other, several scripts, digits.
+    const WORDS: &[&str] = &[
+        "sky",
+        "Sky",
+        "SKY",
+        "skyline",
+        "sport",
+        "Sports",
+        "spór",
+        "Éclair",
+        "eclair",
+        "straße",
+        "STRASSE",
+        "İstanbul",
+        "istanbul",
+        "Σκάι",
+        "ΣΚΑΪ",
+        "σκ",
+        "Первый",
+        "первый",
+        "канал",
+        "中央电视台",
+        "中央",
+        "الجزيرة",
+        "आज",
+        "तक",
+        "the",
+        "The",
+        "theatre",
+        "1",
+        "12",
+        "123",
+        "4K",
+        "HD",
+        "a",
+        "ab",
+        "abc",
+    ];
+    const SEPARATORS: &[&str] = &[" ", " | ", "-", ": ", "."];
+
+    #[derive(Debug, Clone)]
+    struct Item {
+        source: usize,
+        ct: usize,
+        cat: usize,
+        words: Vec<(usize, usize)>,
+        position: i64,
+    }
+
+    fn items() -> impl Strategy<Value = Vec<Item>> {
+        let item = (
+            0..2usize,
+            0..4usize,
+            0..3usize,
+            prop::collection::vec((0..WORDS.len(), 0..SEPARATORS.len()), 0..7),
+            0..6i64,
+        )
+            .prop_map(|(source, ct, cat, words, position)| Item {
+                source,
+                ct,
+                cat,
+                words,
+                position,
+            });
+        prop::collection::vec(item, 1..120)
+    }
+
+    #[derive(Debug, Clone)]
+    struct Query {
+        words: Vec<(usize, usize, bool)>,
+        source: Option<usize>,
+        per_type: bool,
+        limit: usize,
+        english_only: bool,
+        hide: bool,
+        hidden_category: Option<usize>,
+    }
+
+    fn queries() -> impl Strategy<Value = Vec<Query>> {
+        let q = (
+            prop::collection::vec((0..WORDS.len(), 1..7usize, any::<bool>()), 1..4),
+            prop::option::of(0..2usize),
+            any::<bool>(),
+            1..12usize,
+            any::<bool>(),
+            any::<bool>(),
+            prop::option::of(0..3usize),
+        )
+            .prop_map(
+                |(words, source, per_type, limit, english_only, hide, hidden_category)| Query {
+                    words,
+                    source,
+                    per_type,
+                    limit,
+                    english_only,
+                    hide,
+                    hidden_category,
+                },
+            );
+        prop::collection::vec(q, 1..8)
+    }
+
+    fn title(words: &[(usize, usize)]) -> String {
+        let mut s = String::new();
+        for (w, sep) in words {
+            s.push_str(WORDS[*w]);
+            s.push_str(SEPARATORS[*sep]);
+        }
+        s
+    }
+
+    fn query_text(words: &[(usize, usize, bool)]) -> String {
+        words
+            .iter()
+            .map(|(w, n, upper)| {
+                let p: String = WORDS[*w].chars().take(*n).collect();
+                if *upper {
+                    p.to_uppercase()
+                } else {
+                    p
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    fn catalog(items: &[Item]) -> (tempfile::TempDir, crate::db::DbPool) {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = crate::db::open_and_migrate(&dir.path().join("t.db")).unwrap();
+        let mut conn = pool.get().unwrap();
+        for s in ["s0", "s1"] {
+            conn.execute(
+                "INSERT INTO sources(id, kind, name, config_json) VALUES (?1, 'm3u', ?1, '{}')",
+                [s],
+            )
+            .unwrap();
+        }
+        let cats: Vec<CategoryRow> = ["News", "XXX Adult", "Sport"]
+            .iter()
+            .enumerate()
+            .map(|(i, name)| CategoryRow {
+                category_id: format!("c{i}"),
+                name: (*name).into(),
+                position: i as i64,
+            })
+            .collect();
+        for source in 0..2 {
+            for (ct_i, ct) in ContentType::ALL.iter().enumerate() {
+                let rows: Vec<ItemRow> = items
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, it)| it.source == source && it.ct == ct_i)
+                    .map(|(i, it)| ItemRow {
+                        source_id: format!("s{source}"),
+                        content_type: *ct,
+                        item_id: format!("i{i}"),
+                        category_id: format!("c{}", it.cat),
+                        title: title(&it.words),
+                        position: it.position,
+                        ..Default::default()
+                    })
+                    .collect();
+                replace_catalog(
+                    &mut conn,
+                    &format!("s{source}"),
+                    *ct,
+                    &cats,
+                    &mut rows.into_iter(),
+                )
+                .unwrap();
+            }
+        }
+        drop(conn);
+        (dir, pool)
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(40))]
+
+        /// The index pass returns the SQL pass's rows in its order, and
+        /// scores every match exactly as `items_fts.rank`.
+        #[test]
+        fn index_matches_sql(items in items(), queries in queries()) {
+            let (_dir, pool) = catalog(&items);
+            let conn = pool.get().unwrap();
+            let ix = SearchIndex::build(&conn, 0).unwrap();
+            prop_assert!(ix.is_some(), "no index (calibration failed)");
+            let ix = ix.unwrap();
+            let live_radio = [ContentType::Live, ContentType::Radio];
+            let all = ContentType::ALL;
+            for q in queries {
+                for (s, ct) in [("s0", ContentType::Live), ("s1", ContentType::Movie)] {
+                    for c in ["c0", "c1", "c2"] {
+                        set_category_hidden(&conn, s, ct, c, false).unwrap();
+                    }
+                    if let Some(c) = q.hidden_category {
+                        set_category_hidden(&conn, s, ct, &format!("c{c}"), true).unwrap();
+                    }
+                }
+                let text = query_text(&q.words);
+                let groups: Vec<&[ContentType]> = if q.per_type {
+                    vec![&live_radio, &[ContentType::Movie], &[ContentType::Series]]
+                } else {
+                    vec![all]
+                };
+                let source = q.source.map(|s| format!("s{s}"));
+                let hide = q.hide.then_some(Hide { auto_adult: true });
+                let run = |u: UseIndex<'_>| {
+                    search_groups_with(
+                        &conn, &text, source.as_deref(), &groups, q.limit,
+                        q.english_only, None, hide, u,
+                    )
+                    .unwrap()
+                };
+                let sql = run(UseIndex::Never);
+                let mem = run(UseIndex::This(&ix));
+                prop_assert_eq!(&mem, &sql, "query {:?}", text);
+
+                let words = fts_words(&text);
+                let words: Vec<&str> = words.iter().map(String::as_str).collect();
+                if let (Some(prefixes), Some(fts)) = (ix.fold(&words).unwrap(), fts_query(&text)) {
+                    prop_assert!(
+                        ix.agrees(&conn, &fts, &prefixes, ix.fused).unwrap(),
+                        "ranks differ for {:?}", text
+                    );
+                }
+            }
+        }
+
+        /// A list's search (`query_named`) on the index's matches returns
+        /// the SQL's page and total, in every order. Every search here takes
+        /// the broad path (no driven-match threshold).
+        #[test]
+        fn list_matches_sql(
+            items in items(),
+            queries in queries(),
+            shapes in prop::collection::vec((0..4usize, 0..7usize, 0..4i64, any::<bool>()), 8),
+        ) {
+            let (_dir, pool) = catalog(&items);
+            let conn = pool.get().unwrap();
+            let ix = SearchIndex::build(&conn, 0).unwrap().unwrap();
+            let sorts = [
+                (None, None),
+                (Some(SortKey::Name), None),
+                (Some(SortKey::Name), Some(SortDir::Desc)),
+                (Some(SortKey::Number), None),
+                (Some(SortKey::Added), None),
+                (Some(SortKey::Added), Some(SortDir::Asc)),
+                (Some(SortKey::Rating), None),
+            ];
+            for (q, (ct, sort, offset, in_category)) in queries.into_iter().zip(shapes) {
+                let source = format!("s{}", q.source.unwrap_or(0));
+                let content_type = ContentType::ALL[ct];
+                for c in ["c0", "c1", "c2"] {
+                    let hidden = q.hidden_category == Some(c[1..].parse().unwrap());
+                    set_category_hidden(&conn, &source, content_type, c, hidden).unwrap();
+                }
+                let (sort, dir) = sorts[sort];
+                let cq = CatalogQuery {
+                    source_id: source.clone(),
+                    content_type,
+                    category_id: in_category.then(|| "c0".to_string()),
+                    page: PageQuery {
+                        offset,
+                        limit: q.limit as i64,
+                        search: Some(query_text(&q.words)),
+                        sort,
+                        dir,
+                    },
+                    include_hidden: false,
+                    min_rating: None,
+                    english_only: q.english_only,
+                    quality: None,
+                    vod: VodFilter::default(),
+                };
+                let hide = q.hide.then_some(Hide { auto_adult: true });
+                // Few matches: SQL reads them by the FTS match (driven); the
+                // index lists them all the same. Many: both read them first.
+                for driven_max in [FTS_DRIVEN_MAX, 0] {
+                    let run =
+                        |u: UseIndex<'_>| query_named_with(&conn, &cq, hide, u, driven_max).unwrap();
+                    let sql = run(UseIndex::Never);
+                    let mem = run(UseIndex::This(&ix));
+                    prop_assert_eq!(&mem, &sql, "query {:?} driven_max {}", cq, driven_max);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn key_moves_with_titles() {
+        let items: Vec<Item> = (0..5)
+            .map(|i| Item {
+                source: 0,
+                ct: 0,
+                cat: 0,
+                words: vec![(i, 0)],
+                position: i as i64,
+            })
+            .collect();
+        let (_dir, pool) = catalog(&items);
+        let conn = pool.get().unwrap();
+        let ix = SearchIndex::build(&conn, 0).unwrap().unwrap();
+        let key = |c: &Connection| read_key(c, read_averages(c).unwrap().unwrap()).unwrap();
+        assert_eq!(key(&conn), ix.key);
+        conn.execute(
+            "UPDATE items SET title = 'Sky One' WHERE item_id = 'i0'",
+            [],
+        )
+        .unwrap();
+        assert_ne!(key(&conn), ix.key);
+        // Below the size floor there is no index.
+        assert!(SearchIndex::build(&conn, 1_000).unwrap().is_none());
+    }
+
+    /// Each term is stored once, with one posting per document holding it
+    /// (a repeated word counts in the posting's frequency).
+    #[test]
+    fn terms_and_postings_are_distinct() {
+        let items: Vec<Item> = (0..6)
+            .map(|i| Item {
+                source: 0,
+                ct: 0,
+                cat: 0,
+                words: vec![(0, 0), (0, 0), (4 + i % 2, 0)],
+                position: i as i64,
+            })
+            .collect();
+        let (_dir, pool) = catalog(&items);
+        let conn = pool.get().unwrap();
+        let ix = SearchIndex::build(&conn, 0).unwrap().unwrap();
+        conn.execute_batch(
+            "CREATE VIRTUAL TABLE temp.vocab_rows USING fts5vocab(main, items_fts, row)",
+        )
+        .unwrap();
+        let (terms, postings, hits): (usize, usize, u32) = conn
+            .query_row(
+                "SELECT count(*), sum(doc), sum(cnt) FROM temp.vocab_rows",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(ix.term_end.len(), terms);
+        assert_eq!(ix.post_doc.len(), postings);
+        assert_eq!(ix.post_tf.iter().sum::<u32>(), hits);
+    }
+
+    #[test]
+    fn varints_decode() {
+        let mut at = 0;
+        assert_eq!(varint(&[0x05], &mut at), Some(5));
+        let mut at = 0;
+        assert_eq!(varint(&[0x81, 0x00], &mut at), Some(128));
+        assert_eq!(at, 2);
+        let mut at = 0;
+        assert_eq!(varint(&[0x81], &mut at), None);
+    }
+}

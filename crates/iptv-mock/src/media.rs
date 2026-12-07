@@ -295,18 +295,6 @@ fn byte_stream(
     Body::from_stream(stream)
 }
 
-/// Content type for a media file extension.
-pub fn content_type_for(ext: &str) -> &'static str {
-    match ext {
-        "m3u8" => "application/vnd.apple.mpegurl",
-        "ts" => "video/mp2t",
-        "webm" => "video/webm",
-        "mkv" => "video/x-matroska",
-        "mp3" => "audio/mpeg",
-        _ => "video/mp4",
-    }
-}
-
 /// Splits `"101.m3u8"` into `(101, "m3u8")`.
 pub fn split_id_ext(file: &str) -> Option<(u64, &str)> {
     let (stem, ext) = file.rsplit_once('.').unwrap_or((file, ""));

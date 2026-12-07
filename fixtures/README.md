@@ -45,8 +45,7 @@ from further `vod get_ordered_list` calls with `movie_id`. The mock has one
 such row so the "series row inside `stalker.movies` opens the series detail"
 path can be tested without request interception.
 
-- Row: id `5030` (`iptv_mock::stalker::VOD_SERIES_ID`, re-exported as
-  `iptv_fixtures::STALKER_VOD_SERIES_ID`), title "The Lantern Keepers",
+- Row: id `5030` (`iptv_mock::stalker::VOD_SERIES_ID`), title "The Lantern Keepers",
   category `11` (Drama & Family), poster
   `/img/poster/the-lantern-keepers.svg`, `series: []`. It takes the last
   listing slot, which was the film "Saturday Champions" (Xtream 230), so the

@@ -24,10 +24,10 @@ use tokio::sync::broadcast::Receiver;
 const PIN: &str = "2468";
 
 struct App {
-    dir: tempfile::TempDir,
     state: Arc<AppState>,
     router: RpcRouter,
     events: Receiver<AppEvent>,
+    dir: tempfile::TempDir,
 }
 
 /// A fresh app (m3u importer registered, no background timer).

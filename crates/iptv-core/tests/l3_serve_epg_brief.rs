@@ -14,10 +14,10 @@ const URL: &str = "http://guide.example/full.xml";
 const H: i64 = 3600;
 
 struct Env {
-    _tmp: tempfile::TempDir,
     state: Arc<AppState>,
     router: RpcRouter,
     base: i64,
+    _tmp: tempfile::TempDir,
 }
 
 /// Item `s|live|1` shows `news.us`: 'before' [base-1h, base) and 'now'

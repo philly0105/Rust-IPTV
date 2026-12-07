@@ -183,7 +183,6 @@
   "statSeries_one": "series",
   "statSeries_other": "series",
 
-  "removeSource": "Remove {{name}}",
   "removeTitle": "Remove {{name}}?",
   "removeBody": "Its channels, favorites, watch history and My List titles go with it. You can add the source again later.",
   "removedTitle": "Removed {{name}}",

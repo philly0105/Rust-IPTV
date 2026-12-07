@@ -13,10 +13,10 @@ use std::sync::Arc;
 use tokio::sync::broadcast::Receiver;
 
 struct App {
-    _dir: tempfile::TempDir,
     state: Arc<AppState>,
     router: RpcRouter,
     events: Receiver<AppEvent>,
+    _dir: tempfile::TempDir,
 }
 
 /// Source `s1` has live channels 101 BBC One, 102 CNN, 103 Sky News (category

@@ -71,9 +71,6 @@ impl CacheEntry {
     fn is_fresh(&self, now: DateTime<Utc>) -> bool {
         self.expires_at > now
     }
-    pub fn is_negative(&self) -> bool {
-        self.tmdb_id.is_none() && self.payload.is_none()
-    }
 }
 
 /// TTLs for one lookup.

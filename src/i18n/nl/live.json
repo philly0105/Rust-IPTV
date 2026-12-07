@@ -1,7 +1,6 @@
 {
   "addFavorite": "Toevoegen aan favorieten",
   "removeFavorite": "Verwijder uit favorieten",
-  "toggleFavorite": "Favoriet toevoegen of verwijderen",
   "favoriteAdded": "{{name}} toegevoegd aan favorieten",
   "favoriteRemoved": "{{name}} verwijderd uit favorieten",
   "favoriteAddFailed": "Kan de favoriet niet toevoegen",

@@ -67,7 +67,6 @@
   "errorGeneric": "播放因錯誤而停止。請再試一次，或在外部播放器中開啟此串流。",
   "errorTsLive": "原始 MPEG-TS 串流無法在應用程式內播放。請在「設定」中將串流格式切換為 HLS，或在外部播放器中開啟。",
   "retry": "重試",
-  "openExternal": "在外部播放器中開啟",
   "openInMpv": "在 mpv 中開啟",
   "openInVlc": "在 VLC 中開啟",
   "externalFailed": "外部播放器無法啟動",

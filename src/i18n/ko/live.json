@@ -1,7 +1,6 @@
 {
   "addFavorite": "즐겨찾기에 추가",
   "removeFavorite": "즐겨찾기에서 삭제하기",
-  "toggleFavorite": "즐겨찾기 추가/삭제",
   "favoriteAdded": "{{name}}을(를) 즐겨찾기에 추가했습니다",
   "favoriteRemoved": "{{name}}을(를) 즐겨찾기에서 삭제했습니다",
   "favoriteAddFailed": "즐겨찾기에 추가할 수 없습니다",

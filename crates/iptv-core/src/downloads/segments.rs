@@ -37,6 +37,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 mod engine;
+#[cfg(test)]
+mod proptests;
 pub(super) mod stats;
 mod writer;
 
@@ -1128,5 +1130,214 @@ mod tests {
         assert!(remove_part(&part).unwrap());
         assert!(!part.exists() && !ranges_path(&part).exists());
         assert!(!remove_part(&part).unwrap(), "nothing left to delete");
+    }
+}
+
+/// Property test for a fixed bug (b8cb6ef0): `Plan::pick` cut another
+/// source's segment at its recorded `pos` while the writer still had blocks
+/// queued for it, so a block then recorded past the new end (and the next
+/// split panicked), or a new worker asked again for bytes already on their
+/// way to the writer.
+#[cfg(test)]
+mod regression_props {
+    use super::writer::{self, Block, Sink};
+    use super::*;
+    use crate::model::{ContentType, ItemRef};
+    use proptest::prelude::*;
+
+    const QUARTER_MIB: i64 = 256 * 1024;
+
+    /// Picks for `src` while the writer is mid-write (the plan unlocked),
+    /// and notes whether the picked segment had bytes waiting for the writer.
+    struct PickDuringWrite<'a> {
+        plan: &'a parking_lot::Mutex<Plan>,
+        src: u16,
+        validated: bool,
+        picked: Option<usize>,
+        picked_with_bytes_waiting: bool,
+    }
+
+    impl Sink for PickDuringWrite<'_> {
+        fn write_at(&mut self, _buf: &[u8], _at: u64) -> io::Result<()> {
+            let mut p = self.plan.lock();
+            self.picked = p.pick(self.src, self.validated);
+            if let Some(i) = self.picked {
+                self.picked_with_bytes_waiting = p.queued[i] > p.ranges.segments[i].pos;
+            }
+            Ok(())
+        }
+    }
+
+    fn source(n: u16) -> SegSource {
+        SegSource {
+            copy: (n > 0).then(|| {
+                CopyRef::new(ItemRef::new(format!("s{n}"), ContentType::Movie, "7"), None)
+            }),
+            validator: (n == 0).then(|| "\"e\"".into()),
+        }
+    }
+
+    /// Segment `w`'s worker ended with a block of `block` bytes on its way
+    /// to the writer; while it is written, a worker on `src` picks a
+    /// segment. Every `pos` stays within its segment, the plan stays
+    /// consistent through later splits, the bytes stay their source's, and
+    /// the new worker never starts where bytes wait for the writer.
+    fn check(
+        sources: u16,
+        segs: &[(i64, i64, u16, bool)],
+        w: usize,
+        block: i64,
+        src: u16,
+        validated: bool,
+    ) -> Result<(), TestCaseError> {
+        let mut r = Ranges::new(1, source(0), 0);
+        r.sources = (0..sources).map(source).collect();
+        let mut at = 0;
+        r.segments = segs
+            .iter()
+            .map(|&(len, fill, s, _)| {
+                let len = len * QUARTER_MIB;
+                let seg = Seg {
+                    start: at,
+                    end: at + len,
+                    pos: at + len * fill / 4,
+                    src: s % sources,
+                    checked: false,
+                };
+                at += len;
+                seg
+            })
+            .collect();
+        r.total = at;
+        let w = w % segs.len();
+        let s = r.segments[w];
+        prop_assume!(s.pos < s.end && s.pos > s.start);
+        let block = (block * QUARTER_MIB).min(s.end - s.pos);
+        let mut p = Plan::new(r);
+        for (i, &(_, _, _, taken)) in segs.iter().enumerate() {
+            p.taken[i] = taken && i != w;
+        }
+        p.queued[w] = s.pos + block;
+        let plan = parking_lot::Mutex::new(p);
+        let mut sink = PickDuringWrite {
+            plan: &plan,
+            src: src % sources,
+            validated,
+            picked: None,
+            picked_with_bytes_waiting: false,
+        };
+        let b = Block {
+            seg: w,
+            at: s.pos,
+            epoch: 0,
+            data: vec![0; block as usize],
+        };
+        writer::apply(&mut sink, &plan, &b).unwrap();
+        let mut p = plan.lock();
+        for (i, seg) in p.ranges.segments.iter().enumerate() {
+            prop_assert!(
+                seg.pos <= seg.end,
+                "segment {} recorded to {} past its end {} (picked {:?})",
+                i,
+                seg.pos,
+                seg.end,
+                sink.picked
+            );
+        }
+        prop_assert!(p.ranges.is_consistent(), "{:?}", p.ranges.segments);
+        prop_assert_eq!(
+            p.ranges.segments[w].src,
+            s.src,
+            "the written bytes stay their source's"
+        );
+        prop_assert!(
+            !sink.picked_with_bytes_waiting,
+            "segment {:?} handed out with bytes waiting for the writer",
+            sink.picked
+        );
+        if let Some(i) = sink.picked {
+            p.taken[i] = true;
+        }
+        for _ in 0..3 {
+            match p.split() {
+                Some(i) => p.taken[i] = true,
+                None => break,
+            }
+            prop_assert!(p.ranges.is_consistent(), "{:?}", p.ranges.segments);
+        }
+        Ok(())
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig {
+            cases: 256,
+            failure_persistence: None,
+            ..ProptestConfig::default()
+        })]
+
+        #[test]
+        fn a_pick_during_a_write_never_cuts_below_the_queued_bytes(
+            sources in 1u16..4,
+            segs in proptest::collection::vec(
+                (1i64..200, 0i64..=4, any::<u16>(), any::<bool>()),
+                1..5,
+            ),
+            w in any::<usize>(),
+            block in 1i64..16,
+            src in any::<u16>(),
+            validated in any::<bool>(),
+        ) {
+            check(sources, &segs, w, block, src, validated)?;
+        }
+    }
+
+    /// The concrete case from the fix: the authority's segment 0..8 MiB is
+    /// busy, the mirror's worker ended at 12 MiB of 8..64 MiB with 10 MiB
+    /// recorded and the last 2 MiB queued, and the authority picks.
+    #[test]
+    fn a_pick_during_the_mirrors_last_write_keeps_its_queued_bytes() {
+        let mib = 4 * QUARTER_MIB;
+        let mut r = Ranges::new(64 * mib, source(0), 0);
+        r.sources.push(source(1));
+        r.segments = vec![
+            Seg {
+                start: 0,
+                end: 8 * mib,
+                pos: 4 * mib,
+                src: 0,
+                checked: true,
+            },
+            Seg {
+                start: 8 * mib,
+                end: 64 * mib,
+                pos: 10 * mib,
+                src: 1,
+                checked: false,
+            },
+        ];
+        let mut p = Plan::new(r);
+        p.taken[0] = true;
+        p.queued[1] = 12 * mib;
+        let plan = parking_lot::Mutex::new(p);
+        let mut sink = PickDuringWrite {
+            plan: &plan,
+            src: 0,
+            validated: true,
+            picked: None,
+            picked_with_bytes_waiting: false,
+        };
+        let b = Block {
+            seg: 1,
+            at: 10 * mib,
+            epoch: 0,
+            data: vec![0; 2 * mib as usize],
+        };
+        writer::apply(&mut sink, &plan, &b).unwrap();
+        let mut p = plan.lock();
+        assert!(p.ranges.segments[1].pos <= p.ranges.segments[1].end);
+        assert!(p.ranges.is_consistent());
+        p.taken[2] = true;
+        assert!(p.split().is_some());
+        assert!(p.ranges.is_consistent());
     }
 }

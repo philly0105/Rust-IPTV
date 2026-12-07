@@ -627,13 +627,3 @@ export function ToastViewport() {
     portalContainer(),
   );
 }
-
-/** Wraps children and renders the viewport. Optional: `toast()` works without it, but nothing shows. */
-export function ToastProvider({ children }: { children?: ReactNode }) {
-  return (
-    <>
-      {children}
-      <ToastViewport />
-    </>
-  );
-}

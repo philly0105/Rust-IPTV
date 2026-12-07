@@ -111,7 +111,8 @@ fn from_unix(n: f64) -> Option<String> {
 // Row helpers
 // ---------------------------------------------------------------------------
 
-fn parse_ref(row: &Row<'_>, base: usize) -> rusqlite::Result<ItemRef> {
+/// Reads the `source_id`, `content_type`, `item_id` columns at `base..base + 3`.
+pub(crate) fn parse_ref(row: &Row<'_>, base: usize) -> rusqlite::Result<ItemRef> {
     let source_id: String = row.get(base)?;
     let ct: String = row.get(base + 1)?;
     let item_id: String = row.get(base + 2)?;
@@ -130,6 +131,14 @@ fn parse_ref(row: &Row<'_>, base: usize) -> rusqlite::Result<ItemRef> {
         content_type,
         item_id,
     })
+}
+
+/// The first `max` characters of `s`, trailing whitespace trimmed when cut.
+pub(crate) fn cut(s: &str, max: usize) -> String {
+    match s.char_indices().nth(max) {
+        Some((end, _)) => s[..end].trim_end().to_string(),
+        None => s.to_string(),
+    }
 }
 
 /// Parses a stored snapshot. Unknown keys (backup provenance such as
@@ -168,7 +177,7 @@ fn validate_snapshot(s: &ItemSnapshot) -> CoreResult<()> {
 }
 
 /// Maps a foreign-key failure (unknown source) to `NotFound`.
-fn map_fk(err: rusqlite::Error, source_id: &str) -> CoreError {
+pub(crate) fn map_fk(err: rusqlite::Error, source_id: &str) -> CoreError {
     if let rusqlite::Error::SqliteFailure(e, _) = &err {
         if e.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY {
             return CoreError::not_found(format!("source {source_id} does not exist"));

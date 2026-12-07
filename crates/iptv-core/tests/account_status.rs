@@ -165,7 +165,6 @@ async fn an_expired_account_still_imports_and_reports_expired() {
     assert_eq!(s.status.as_deref(), Some("Expired"));
     let exp = chrono::DateTime::parse_from_rfc3339(s.exp_date.as_deref().unwrap()).unwrap();
     assert!(exp.with_timezone(&chrono::Utc) < chrono::Utc::now());
-    assert!(!s.connections_full());
 }
 
 #[tokio::test]

@@ -17,11 +17,6 @@
   "dismiss": "Sluiten",
   "notifications": "Meldingen",
   "toastActionHint": "Druk op F8 om bij {{action}} te komen.",
-  "pagination": "Paginering",
-  "paginationRange": "{{from}} tot {{to}} van {{total}}",
-  "previousPage": "Vorige pagina",
-  "nextPage": "Volgende pagina",
-  "pageN": "Pagina {{page}}",
   "pageNotFound": "Pagina niet gevonden",
   "pageNotFoundHint": "Dit adres hoort bij geen enkele pagina. Ga terug naar Start of kies een andere pagina.",
 

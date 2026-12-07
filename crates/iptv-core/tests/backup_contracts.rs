@@ -83,10 +83,10 @@ impl Importer for StandIn {
 }
 
 struct App {
-    _dir: tempfile::TempDir,
     state: Arc<AppState>,
     router: RpcRouter,
     events: Receiver<AppEvent>,
+    _dir: tempfile::TempDir,
 }
 
 async fn app(is_desktop: bool) -> App {

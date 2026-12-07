@@ -20,11 +20,11 @@ const WAIT: Duration = Duration::from_secs(60);
 const MIB: u64 = 1024 * 1024;
 
 struct Ctx {
-    _tmp: tempfile::TempDir,
     state: Arc<AppState>,
     router: RpcRouter,
     srv: iptv_fixtures::MockHandle,
     events: parking_lot::Mutex<tokio::sync::broadcast::Receiver<iptv_core::AppEvent>>,
+    _tmp: tempfile::TempDir,
 }
 
 async fn ctx() -> Ctx {

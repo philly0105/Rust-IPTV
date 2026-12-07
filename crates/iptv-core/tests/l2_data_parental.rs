@@ -18,10 +18,10 @@ use tokio::sync::broadcast::Receiver;
 const PIN: &str = "2468";
 
 struct App {
-    _dir: tempfile::TempDir,
     state: Arc<AppState>,
     router: RpcRouter,
     events: Receiver<AppEvent>,
+    _dir: tempfile::TempDir,
 }
 
 async fn app() -> App {

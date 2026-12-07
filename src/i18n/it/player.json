@@ -67,7 +67,6 @@
   "errorGeneric": "La riproduzione si è interrotta per un errore. Riprova o apri lo stream in un lettore esterno.",
   "errorTsLive": "Gli stream MPEG-TS grezzi non possono essere riprodotti nell'app. Imposta il formato dello stream su HLS nelle Impostazioni o aprilo in un lettore esterno.",
   "retry": "Riprova",
-  "openExternal": "Apri in un lettore esterno",
   "openInMpv": "Apri in mpv",
   "openInVlc": "Apri in VLC",
   "externalFailed": "Il lettore esterno non si è avviato",

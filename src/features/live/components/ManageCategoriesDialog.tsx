@@ -7,13 +7,15 @@ import type { ContentType } from '@/api/types';
 
 import { Button, Checkbox, Dialog, ErrorState, SearchInput, Select, Skeleton, useListVirtualizer, useRowHeight, useToast, errorDescription } from '@/ui';
 import { intlLocale } from '@/lib/intl';
-import { groupRegion, groupRegions, regionLabel } from '../lib/groupRegion';
-import { foldForFilter } from './CategorySidebar';
+import { groupRegions, regionLabel } from '../lib/groupRegion';
+import { filterByName, foldForFilter } from './CategorySidebar';
 
 /** A group row's slot at 100 %. */
 const ROW = 36;
 /** The slot's breathing room around its text-sm line (20 px), which compact density tightens. */
 const ROW_SPACING = 16;
+
+const groupName = (c: { name: string }) => c.name;
 
 export function ManageCategoriesDialog({
   open,
@@ -70,7 +72,7 @@ export function ManageCategoriesDialog({
   const shown = useMemo(() => {
     const q = foldForFilter(filter.trim());
     const list = all.data ?? [];
-    return q || region ? list.filter((c) => (!region || groupRegion(c.name) === region) && (!q || foldForFilter(c.name).includes(q))) : list;
+    return q || region ? filterByName(list, groupName, q, region) : list;
   }, [all.data, filter, region]);
   // The bulk buttons act on the rows shown: "all" only while every group is.
   const narrowed = !!filter.trim() || !!region;

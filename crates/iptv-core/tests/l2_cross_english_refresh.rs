@@ -96,11 +96,11 @@ async fn forward(
 }
 
 struct Env {
-    _tmp: tempfile::TempDir,
     _mock: iptv_fixtures::MockHandle,
     state: Arc<AppState>,
     router: iptv_core::rpc::RpcRouter,
     more_live: Arc<AtomicBool>,
+    _tmp: tempfile::TempDir,
 }
 
 async fn env() -> Env {

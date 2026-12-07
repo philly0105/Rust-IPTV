@@ -45,9 +45,6 @@ function isFilter(v: string | null): v is LibraryFilter {
   return v !== null && (FILTERS as readonly string[]).includes(v);
 }
 
-export { entryTargetId };
-
-
 /**
  * Header line: titles, recordings (when there are any) and their size on
  * disk, joined with the locale's separator ("8 titles, 3 recordings, 94.6 MB"). With no
@@ -318,8 +315,6 @@ export function MyVideosPage() {
     </Page>
   );
 }
-
-export default MyVideosPage;
 
 /**
  * The filter tabs as a pill strip that fits its content, and on a phone takes the whole row. When

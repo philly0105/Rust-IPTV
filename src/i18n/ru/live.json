@@ -1,7 +1,6 @@
 {
   "addFavorite": "Добавить в избранное",
   "removeFavorite": "Удалить из избранного",
-  "toggleFavorite": "Добавить в избранное или удалить",
   "favoriteAdded": "Добавлено в избранное: {{name}}",
   "favoriteRemoved": "Удалено из избранного: {{name}}",
   "favoriteAddFailed": "Не удалось добавить в избранное",

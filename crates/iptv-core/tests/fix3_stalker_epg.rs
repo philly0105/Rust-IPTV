@@ -92,9 +92,9 @@ async fn spawn_portal(port: u16, portal: Arc<Portal>) {
 }
 
 struct Env {
-    _tmp: tempfile::TempDir,
     state: Arc<AppState>,
     router: RpcRouter,
+    _tmp: tempfile::TempDir,
 }
 
 impl Env {

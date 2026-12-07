@@ -18,11 +18,11 @@ const H: i64 = 3600;
 const M: i64 = 60;
 
 struct Env {
-    _tmp: tempfile::TempDir,
     state: Arc<AppState>,
     router: RpcRouter,
     /// Start of 'noon' (and of 'B News').
     base: i64,
+    _tmp: tempfile::TempDir,
 }
 
 /// full.xml (added first): morning [base-1h, base), noon [base, base+1h),

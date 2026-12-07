@@ -18,10 +18,10 @@ const CHANNELS: usize = 2_000;
 const DAYS: i64 = 7;
 
 struct Files {
-    _dir: tempfile::TempDir,
     plain: PathBuf,
     gz: PathBuf,
     bytes: u64,
+    _dir: tempfile::TempDir,
 }
 
 fn files() -> Files {

@@ -17,9 +17,9 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 
 struct App {
-    _dir: tempfile::TempDir,
     state: Arc<AppState>,
     router: RpcRouter,
+    _dir: tempfile::TempDir,
 }
 
 /// A fresh app with sources `s1` ("Alpha") and `s2` ("Beta"). s1's catalog

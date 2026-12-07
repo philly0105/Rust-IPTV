@@ -16,10 +16,10 @@ use std::time::{Duration, Instant};
 const WAIT: Duration = Duration::from_secs(60);
 
 struct Ctx {
-    _tmp: tempfile::TempDir,
     state: Arc<AppState>,
     router: RpcRouter,
     srv: iptv_fixtures::MockHandle,
+    _tmp: tempfile::TempDir,
 }
 
 async fn ctx() -> Ctx {

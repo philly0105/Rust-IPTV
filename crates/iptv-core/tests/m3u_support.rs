@@ -22,9 +22,9 @@ use std::sync::Arc;
 use tokio::sync::broadcast::Receiver;
 
 pub struct Env {
-    pub dir: tempfile::TempDir,
     pub state: Arc<AppState>,
     pub events: Receiver<AppEvent>,
+    pub dir: tempfile::TempDir,
 }
 
 /// Fresh state in a temp dir with the m3u importer registered.

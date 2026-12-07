@@ -21,9 +21,9 @@ use std::time::Duration;
 use tokio::sync::broadcast::Receiver;
 
 struct Env {
-    _dir: tempfile::TempDir,
     state: Arc<AppState>,
     events: Receiver<AppEvent>,
+    _dir: tempfile::TempDir,
 }
 
 async fn env(server_mode: bool) -> Env {

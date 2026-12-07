@@ -15,10 +15,10 @@ const MAC: &str = "00:1A:79:00:00:01";
 const SID: &str = "stk1";
 
 struct Env {
-    tmp: tempfile::TempDir,
     state: Arc<AppState>,
     router: RpcRouter,
     mock: MockHandle,
+    tmp: tempfile::TempDir,
 }
 
 impl Env {

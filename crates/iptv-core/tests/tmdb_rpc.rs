@@ -125,11 +125,11 @@ async fn handle(
 type Row = (String, String, Option<i64>, bool, i64);
 
 struct Env {
-    _dir: tempfile::TempDir,
     state: Arc<AppState>,
     stub: Arc<Stub>,
     router: Arc<RpcRouter>,
     tmdb: Arc<Tmdb>,
+    _dir: tempfile::TempDir,
 }
 
 impl Env {

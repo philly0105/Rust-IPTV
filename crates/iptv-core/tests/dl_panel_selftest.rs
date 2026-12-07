@@ -85,8 +85,8 @@ async fn wait_until(mut done: impl FnMut() -> bool) {
 }
 
 struct App {
-    _tmp: tempfile::TempDir,
     state: Arc<AppState>,
+    _tmp: tempfile::TempDir,
 }
 
 async fn app() -> App {

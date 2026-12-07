@@ -44,12 +44,12 @@ impl Importer for GatedM3u {
 }
 
 struct App {
-    _dir: tempfile::TempDir,
     st: Arc<AppState>,
     r: RpcRouter,
     runs: Arc<AtomicUsize>,
     gate: watch::Sender<bool>,
     events: broadcast::Receiver<AppEvent>,
+    _dir: tempfile::TempDir,
 }
 
 async fn app() -> App {

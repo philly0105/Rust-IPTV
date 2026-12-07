@@ -76,10 +76,10 @@ fn catalog() -> Vec<Row> {
 }
 
 struct App {
-    _dir: tempfile::TempDir,
     state: Arc<AppState>,
     router: RpcRouter,
     _events: Receiver<AppEvent>,
+    _dir: tempfile::TempDir,
 }
 
 /// The [`catalog`] stored the way the catalog writer stores it (live rows

@@ -287,8 +287,8 @@ pub fn vod_row(sid: &str, ct: ContentType, prefix: &str, i: usize, cats: usize) 
 }
 
 pub struct Env {
-    pub _dir: tempfile::TempDir,
     pub state: Arc<AppState>,
+    pub _dir: tempfile::TempDir,
 }
 
 /// A fresh state with the Xtream importer registered.

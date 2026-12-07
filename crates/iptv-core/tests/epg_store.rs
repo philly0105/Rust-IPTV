@@ -14,11 +14,11 @@ use tokio::sync::broadcast::Receiver;
 const SRC: &str = "src-1";
 
 struct Env {
-    _tmp: tempfile::TempDir,
     dir: PathBuf,
     state: Arc<AppState>,
     events: Receiver<AppEvent>,
     router: RpcRouter,
+    _tmp: tempfile::TempDir,
 }
 
 async fn env() -> Env {

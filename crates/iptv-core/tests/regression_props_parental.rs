@@ -27,9 +27,9 @@ fn block_on<F: std::future::Future>(f: F) -> F::Output {
 }
 
 struct App {
-    _dir: tempfile::TempDir,
     state: Arc<AppState>,
     router: RpcRouter,
+    _dir: tempfile::TempDir,
 }
 
 async fn app() -> App {

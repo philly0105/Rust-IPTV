@@ -29,10 +29,10 @@ use std::time::Duration;
 use tokio::sync::broadcast::Receiver;
 
 struct App {
-    _dir: tempfile::TempDir,
     state: Arc<AppState>,
     router: Arc<RpcRouter>,
     events: Receiver<AppEvent>,
+    _dir: tempfile::TempDir,
 }
 
 async fn open(dir: &Path) -> (Arc<AppState>, Receiver<AppEvent>) {

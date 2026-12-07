@@ -92,10 +92,10 @@ async fn forward(State(ctx): State<Ctx>, uri: Uri, RawQuery(q): RawQuery) -> Res
 }
 
 struct Panel {
-    _tmp: tempfile::TempDir,
     _mock: iptv_fixtures::MockHandle,
     state: Arc<AppState>,
     rules: Shared,
+    _tmp: tempfile::TempDir,
 }
 
 const XT: &str = "xt1";

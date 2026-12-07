@@ -39,10 +39,10 @@ const EPG_URL: &str = "http://guide.example/epg.xml";
 
 struct App {
     _serial: RwLockReadGuard<'static, ()>,
-    _dir: tempfile::TempDir,
     state: Arc<AppState>,
     router: RpcRouter,
     events: Receiver<AppEvent>,
+    _dir: tempfile::TempDir,
 }
 
 /// One fixture item: source, type, id, category, title, number, tvg-id,

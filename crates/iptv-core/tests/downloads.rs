@@ -37,12 +37,12 @@ async fn mock() -> iptv_fixtures::MockHandle {
 }
 
 struct Ctx {
-    _tmp: tempfile::TempDir,
     data_dir: PathBuf,
     state: Arc<AppState>,
     router: RpcRouter,
     events: broadcast::Receiver<AppEvent>,
     srv: iptv_fixtures::MockHandle,
+    _tmp: tempfile::TempDir,
 }
 
 async fn ctx() -> Ctx {

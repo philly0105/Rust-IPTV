@@ -51,9 +51,9 @@ fn rt() -> tokio::runtime::Runtime {
 }
 
 struct Ctx {
-    _tmp: tempfile::TempDir,
     state: Arc<AppState>,
     router: RpcRouter,
+    _tmp: tempfile::TempDir,
 }
 
 async fn ctx() -> Ctx {

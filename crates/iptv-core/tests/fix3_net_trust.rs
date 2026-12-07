@@ -24,8 +24,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 struct Env {
-    _dir: tempfile::TempDir,
     state: Arc<AppState>,
+    _dir: tempfile::TempDir,
 }
 
 async fn env() -> Env {

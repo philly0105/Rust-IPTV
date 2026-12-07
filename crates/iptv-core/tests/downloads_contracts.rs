@@ -34,10 +34,10 @@ const PASS: &str = "SecretPass4826";
 const TOKEN: &str = "SecretToken5071";
 
 struct Ctx {
-    _tmp: tempfile::TempDir,
     state: Arc<AppState>,
     router: RpcRouter,
     srv: iptv_fixtures::MockHandle,
+    _tmp: tempfile::TempDir,
 }
 
 async fn ctx() -> Ctx {

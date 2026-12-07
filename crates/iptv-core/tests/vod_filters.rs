@@ -17,9 +17,9 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 
 struct App {
-    _dir: tempfile::TempDir,
     state: Arc<AppState>,
     router: RpcRouter,
+    _dir: tempfile::TempDir,
 }
 
 /// `(item id, title, year, category)` of source `s1`'s movies, in position order.

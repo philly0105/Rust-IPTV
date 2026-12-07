@@ -463,9 +463,9 @@ fn model(
 }
 
 struct Env {
-    _tmp: tempfile::TempDir,
     state: Arc<AppState>,
     router: RpcRouter,
+    _tmp: tempfile::TempDir,
 }
 
 impl Env {

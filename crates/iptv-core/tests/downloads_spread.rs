@@ -20,10 +20,10 @@ const WAIT: Duration = Duration::from_secs(90);
 const MIB: u64 = 1024 * 1024;
 
 struct Ctx {
-    _tmp: tempfile::TempDir,
     _events: tokio::sync::broadcast::Receiver<iptv_core::AppEvent>,
     state: Arc<AppState>,
     router: RpcRouter,
+    _tmp: tempfile::TempDir,
 }
 
 /// A context with downloads and the Xtream module, for sources with a

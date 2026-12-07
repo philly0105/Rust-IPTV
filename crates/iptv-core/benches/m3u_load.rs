@@ -35,8 +35,8 @@ fn file_args(path: &Path) -> AddSourceArgs {
 
 /// A fresh data directory with the m3u importer registered.
 struct Env {
-    dir: tempfile::TempDir,
     state: Arc<AppState>,
+    dir: tempfile::TempDir,
 }
 
 fn env(rt: &tokio::runtime::Runtime) -> Env {

@@ -103,11 +103,11 @@ impl Seen {
 
 /// One app with the downloads RPC, and a task reading its events.
 struct Lab {
-    _tmp: tempfile::TempDir,
     state: Arc<AppState>,
     router: RpcRouter,
     seen: Arc<Mutex<Seen>>,
     collector: tokio::task::JoinHandle<()>,
+    _tmp: tempfile::TempDir,
 }
 
 impl Drop for Lab {

@@ -33,8 +33,8 @@ const SIZE: u64 = 16 * MIB;
 const DAY: Duration = Duration::from_secs(24 * 3600);
 
 struct App {
-    _tmp: tempfile::TempDir,
     state: Arc<AppState>,
+    _tmp: tempfile::TempDir,
 }
 
 async fn app() -> App {

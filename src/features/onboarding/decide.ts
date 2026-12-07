@@ -53,12 +53,7 @@ export type OnboardingAction =
   | { kind: 'silent'; patch: Partial<Settings> };
 
 /** Pure decision, unit-tested (see the module comment for rules A-D). */
-export function onboardingAction(i: {
-  version: string;
-  lastSeenVersion: string;
-  tourCompleted: boolean;
-  sourceCount: number;
-}): OnboardingAction {
+export function onboardingAction(i: OnboardingInput): OnboardingAction {
   const hasSources = i.sourceCount > 0;
   if (i.lastSeenVersion === '') {
     // (A) fresh install / (B) upgrade from a build without onboarding.

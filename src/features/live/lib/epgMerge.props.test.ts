@@ -22,6 +22,32 @@ const program = fc
 const list = fc.array(program, { maxLength: 25 });
 
 describe('mergePrograms', () => {
+  it('keeps one programme per start when only the secondary guide has any (the shrunk counterexamples)', () => {
+    const slot = (start: string, end: string): EpgProgram => ({ channelId: 'c', title: 'a', start, end });
+    // Two equal starts laid out as two cells with the same React key, the second pushed to 04:10.
+    const repeated = mergePrograms([], [slot('2026-10-25T04:05:00Z', '2026-10-25T04:10:00Z'), slot('2026-10-25T04:05:00Z', '2026-10-25T04:35:00Z')]);
+    expect(repeated.map((p) => p.end)).toEqual(['2026-10-25T04:10:00Z']);
+    // The same instant as the core and as toISOString write it.
+    const spelled = mergePrograms([], [slot('2026-10-25T04:05:00Z', '2026-10-25T04:10:00Z'), slot('2026-10-25T04:05:00.000Z', '2026-10-25T04:10:00Z')]);
+    expect(spelled).toHaveLength(1);
+    const withPrimary = mergePrograms([slot('2026-10-25T04:05:00Z', '2026-10-25T04:10:00Z'), slot('2026-10-25T04:05:00.000Z', '2026-10-25T04:20:00Z')], []);
+    expect(withPrimary.map((p) => p.end)).toEqual(['2026-10-25T04:10:00Z']);
+  });
+
+  it('gives valid programmes in start order, each instant starting at most one, and keeps every primary slot', () => {
+    fc.assert(
+      fc.property(list, list, (primary, secondary) => {
+        const out = mergePrograms(primary, secondary);
+        for (const p of out) expect(isValidProgram(p)).toBe(true);
+        for (let i = 1; i < out.length; i++) expect(ms(out[i]!.start)).toBeGreaterThan(ms(out[i - 1]!.start));
+        // Every valid primary start is in the answer.
+        const starts = new Set(out.map((p) => ms(p.start)));
+        for (const p of primary) if (isValidProgram(p)) expect(starts.has(ms(p.start))).toBe(true);
+      }),
+      { numRuns: 2000 },
+    );
+  });
+
   it('never lets a secondary programme overlap a primary one', () => {
     fc.assert(
       fc.property(list, list, (primary, secondary) => {

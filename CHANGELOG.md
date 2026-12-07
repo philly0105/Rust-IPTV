@@ -48,6 +48,7 @@ Notable changes to Tsrust IPTV. The format follows [Keep a Changelog](https://ke
 - Live tiles in Multiview freeze less: an MPEG-TS tile waits for about 3 seconds of stream before it starts and after a stall, and each stall is written to the app log.
 - The search box no longer drops letters typed quickly on a slow machine.
 - In parental Ask mode, locked channels' programme titles no longer show for a moment while the lock list loads, in the Live list, the guide ribbon, the channel menu header, the idle card and custom lists.
+- The TV guide no longer asks for its programme data twice when opened in the half hour after 00:00, 06:00, 12:00 or 18:00 UTC, and the data fetched ahead for a return to the guide covers the hours it opens on.
 - A wrong-PIN lockout counts from the moment the app answers, also when the check waited behind a database write, so it no longer ends early by that wait. A PIN that waited past the end of a lockout is checked instead of refused.
 - In server mode, scheduling an HLS or DASH channel or adding it as a series says that the server records only plain HTTP streams, in your language, instead of a generic "unsupported" error.
 - A source removed while a Stalker portal login, a download connection test, an import or a download check was finishing no longer gets its saved session, connection limit or other data written back.

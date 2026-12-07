@@ -6,7 +6,7 @@ import { useToastStore } from '@/ui/Toast';
 
 import { EpgGridPage, GRID_DATA_LENGTH, guideDataStart } from '../components/EpgGridPage';
 import { LivePage } from '../components/LivePage';
-import { HOUR, MINUTE, floorTo, ms } from '../lib/epgTime';
+import { HOUR, MINUTE, ms } from '../lib/epgTime';
 import { StalkerPreviewQueue, resetStalkerPreviewSources } from '../lib/stalkerPreviewQueue';
 import { installDomStubs, makeChannel, program, renderAt, settings } from './harness';
 
@@ -80,8 +80,6 @@ function handlers(kind: SourceKind, s: Partial<Settings> = {}, name = (i: number
 }
 
 const callsOf = (cmd: string) => rpcMock.calls.filter((c) => c.cmd === cmd);
-/** The grid's first window: one 30-minute slot before the current slot. */
-const gridStart = (now: number) => floorTo(now, 30 * MINUTE) - 30 * MINUTE;
 
 beforeAll(installDomStubs);
 beforeEach(() => handlers('xtream'));
@@ -103,11 +101,12 @@ describe('/epg grid under an EPG offset (R1 F1)', () => {
       if (rawEnd <= ms(from) || rawStart >= ms(to)) return {};
       return Object.fromEntries(refs.map((r) => [`${r.sourceId}|${r.contentType}|${r.itemId}`, [program(`Airing ${r.itemId}`, rawStart, rawEnd)]]));
     };
-    const now = Date.now();
     renderAt('/epg?source=src1', [{ path: '/epg', element: <EpgGridPage /> }]);
-    const start = guideDataStart(gridStart(now));
-    const want = { from: new Date(start - offset * MINUTE).toISOString(), to: new Date(start + GRID_DATA_LENGTH - offset * MINUTE).toISOString() };
     await waitFor(() => {
+      // The window around where the view landed. Just after a 6-hour line that is not the block
+      // of the default start, half an hour earlier.
+      const start = guideDataStart(Number(screen.getByTestId('epg-grid').dataset.viewAt));
+      const want = { from: new Date(start - offset * MINUTE).toISOString(), to: new Date(start + GRID_DATA_LENGTH - offset * MINUTE).toISOString() };
       const calls = callsOf('epg.grid').map((c) => c.args as { from: string; to: string });
       expect(calls.some((a) => a.from === want.from && a.to === want.to)).toBe(true);
     }, WAIT);

@@ -3,8 +3,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import type { Channel, ItemRef, Page, PageQuery } from '@/api/types';
 
-import { EpgGridPage, GRID_ROW, stalkerArchiveQuery } from '../components/EpgGridPage';
-import { DAY, HOUR, MINUTE } from '../lib/epgTime';
+import { EpgGridPage, GRID_DATA_STEP, GRID_ROW, guideDataStart, stalkerArchiveQuery } from '../components/EpgGridPage';
+import { DAY, floorLocal, HOUR, MINUTE } from '../lib/epgTime';
 import { StalkerPreviewQueue } from '../lib/stalkerPreviewQueue';
 import { findCell, installDomStubs, makeChannel, program, renderAt, settings } from './harness';
 
@@ -132,6 +132,29 @@ describe('EpgGridPage on a Stalker portal without XMLTV', () => {
     fireEvent.click(screen.getByRole('button', { name: '3 hours earlier' }));
     await findCell('Morning c0');
     expect(epgCalls('c5').every((c) => c.from === undefined)).toBe(true);
+  });
+
+  it('a guide opened just after a data block line asks the portal for the archive window once, from where it lands', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['Date'] });
+    try {
+      // Ten minutes past the first local half hour at or after a 6-hour line: the view lands on that
+      // half hour, in the new block, while the default start half an hour earlier is in the old one.
+      const line = floorLocal(Math.ceil(Date.now() / GRID_DATA_STEP) * GRID_DATA_STEP + 30 * MINUTE - 1, 30);
+      vi.setSystemTime(line + 10 * MINUTE);
+      handlers();
+      renderAt('/epg?source=src1', [{ path: '/epg', element: <EpgGridPage /> }]);
+      expect(await findCell('Noon c0')).toBeTruthy();
+      expect(await findCell('Now c5')).toBeTruthy();
+      await new Promise((r) => setTimeout(r, 200));
+      const viewAt = Number(screen.getByTestId('epg-grid').dataset.viewAt);
+      const calls = epgCalls('c0');
+      expect(calls).toHaveLength(1);
+      expect(calls[0]!.from).toBe(new Date(guideDataStart(viewAt)).toISOString());
+      expect(calls[0]!.limit).toBeGreaterThanOrEqual(12);
+      expect(epgCalls('c5').every((c) => c.from === undefined)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('asks the portal about the rows a fling stops on, not the rows it passes (LV-4)', async () => {

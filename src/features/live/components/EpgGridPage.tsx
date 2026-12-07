@@ -209,6 +209,17 @@ export function nowScroll(now: number, start: number, pxPerMin: number, view: nu
   return nowRestLeft(now, start, pxPerMin, view, NOW_PILL_LEAD_PX);
 }
 
+/**
+ * The time at the left edge of a guide opened on now once its first layout has scrolled it there
+ * (`view`: the track's width in px, 0 if not measured yet). The page's first request and the
+ * return-visit prefetch ask for the data block this time is in, not the default start's: right
+ * after a 6-hour block line the two differ, and the page would ask twice.
+ */
+export function liveViewAt(now: number, pxPerMin: number, view: number): number {
+  const from = defaultStart(now);
+  return from + (nowScroll(now, from, pxPerMin, view) / pxPerMin) * MINUTE;
+}
+
 /** The times under the visible track, rounded outward to five minutes for a steady toolbar label. */
 export function visibleGuideTime(start: number, scroll: number, width: number, channelCol: number, pxPerMin: number, end: number): Span {
   if (width <= channelCol) return [start, end];
@@ -475,6 +486,8 @@ function refKeys(refs: readonly ItemRef[]): ReadonlySet<ItemKey> {
 
 /** The length of the window the guide last laid out this session (0 until one was): it follows the page width. */
 let lastWindowMs = 0;
+/** The time scale and track width of that layout: where a guide opened on now will land. */
+let lastTrack = { pxPerMin: 0, view: 0 };
 
 /**
  * The first chunk's `epg.grid` for a guide about to open at `params` on these rows (its first
@@ -485,7 +498,7 @@ let lastWindowMs = 0;
  */
 function prefetchFirstChunk(refs: ItemRef[], params: URLSearchParams, settings: Settings | undefined): void {
   if (lastWindowMs <= 0) return;
-  const start = guideDataStart(parseWindowAt(params.get('at')) ?? defaultStart(Date.now()));
+  const start = guideDataStart(parseWindowAt(params.get('at')) ?? liveViewAt(Date.now(), lastTrack.pxPerMin, lastTrack.view));
   const offsetMs = displayPrefsOf(settings).epgOffsetMinutes * MINUTE;
   const args = gridArgs(refs.slice(0, GRID_CHUNK), new Date(start - offsetMs).toISOString(), new Date(start + lastWindowMs - offsetMs).toISOString());
   void appQueryClient.prefetchQuery({ queryKey: rpcKey('epg.grid', args), queryFn: () => rpcRaw('epg.grid', args), staleTime: GRID_STALE_MS });
@@ -599,13 +612,20 @@ export function EpgGridPage() {
   const viewportMs = ((Math.max(0, pageWidth - channelCol) / pxPerMin) * MINUTE);
   const dataWindowMs = guideDataLength(viewportMs);
   useEffect(() => {
-    if (pageMeasured) lastWindowMs = dataWindowMs;
-  }, [pageMeasured, dataWindowMs]);
-  const wantedDataStart = guideDataStart(shownTime[0]);
+    if (!pageMeasured) return;
+    lastWindowMs = dataWindowMs;
+    lastTrack = { pxPerMin, view: pageWidth - channelCol };
+  }, [pageMeasured, dataWindowMs, pxPerMin, pageWidth, channelCol]);
+  // Until the first layout scrolls a guide opened on now to now, ask for the data around where it
+  // will land, not around the default start half an hour earlier: right after a 6-hour block line
+  // those are different blocks, and the page would ask once for each.
+  const viewPlaced = useRef(false);
+  const openingAt = winAt === null && !viewPlaced.current ? liveViewAt(now, pxPerMin, pageWidth - channelCol) : null;
+  const wantedDataStart = guideDataStart(openingAt ?? shownTime[0]);
   const wantedDataEnd = wantedDataStart + dataWindowMs;
   const horizontalScrolling = useRef(false);
   const [bufferStart, setBufferStart] = useState(wantedDataStart);
-  const dataStart = bufferStart;
+  const dataStart = openingAt === null ? bufferStart : wantedDataStart;
   const dataEnd = dataStart + dataWindowMs;
   useEffect(() => {
     if (wantedDataStart === dataStart) return;
@@ -1413,6 +1433,7 @@ export function EpgGridPage() {
       return;
     }
     viewWidth.current = root.clientWidth || pageWidth;
+    viewPlaced.current = true;
     const first = laidRoot.current !== root;
     const trackChanged = laidTrack.current !== trackBase;
     const scaleChanged = laidPx.current !== pxPerMin || laidRtl.current !== rtl;
@@ -1433,7 +1454,7 @@ export function EpgGridPage() {
       moveViewTo(time, root, false, true);
     } else if (first && viewAtRef.current === baseStart && winAt === null) {
       // The first live view places now inside the track; later remounts keep their last time.
-      const time = baseStart + nowScroll(now, baseStart, pxPerMin, root.clientWidth - channelCol) / pxPerMin * MINUTE;
+      const time = liveViewAt(now, pxPerMin, root.clientWidth - channelCol);
       navigationAt.current = floorLocal(time, GRID_SLOT_MIN);
       moveViewTo(time, root, false);
     } else if (first || trackChanged || scaleChanged || firstWidth) {

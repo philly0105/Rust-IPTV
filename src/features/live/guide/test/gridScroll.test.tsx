@@ -11,8 +11,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { Channel, EpgProgram, Page, PageQuery } from '@/api/types';
 import { useToastStore } from '@/ui';
 
-import { defaultStart, EpgGridPage, GRID_DATA_BEFORE, GRID_DATA_STEP, GRID_SLOT_PX, GRID_TRACK_BEFORE, guideDataLength, guideDataStart, nowScroll, rulerLabelCovered, visibleGuideTime } from '../../components/EpgGridPage';
-import { HOUR, MINUTE } from '../../lib/epgTime';
+import { defaultStart, EpgGridPage, GRID_DATA_BEFORE, GRID_DATA_STEP, GRID_SLOT_PX, GRID_TRACK_BEFORE, guideDataLength, guideDataStart, liveViewAt, nowScroll, rulerLabelCovered, visibleGuideTime } from '../../components/EpgGridPage';
+import { floorLocal, HOUR, MINUTE } from '../../lib/epgTime';
 import { __resetGuideSourceForTests, rememberGuideSource } from '../lastSource';
 import { createRpcMock, installDomStubs, makeChannel, program, renderGuide, router, settings } from './harness';
 
@@ -149,6 +149,29 @@ describe('helpers', () => {
     expect(nowScroll(slot + 29 * MINUTE, start, px, 160)).toBe(Math.round(GRID_SLOT_PX + 29 * px - 40));
     // Before the window: never a negative scroll.
     expect(nowScroll(start - HOUR, start, px, 812)).toBe(0);
+  });
+
+  it('liveViewAt is where the first layout puts a guide opened on now', () => {
+    const slot = new Date(2026, 9, 20, 18, 0).getTime();
+    for (const minutes of [0, 5, 8, 10, 16, 29]) {
+      const now = slot + minutes * MINUTE + 7_000;
+      const from = defaultStart(now);
+      for (const px of [5, 2.5]) {
+        for (const view of [0, 300]) {
+          expect(liveViewAt(now, px, view), `${minutes} min, ${px} px/min, ${view} px`).toBe(from + nowScroll(now, from, px, view) / px * MINUTE);
+        }
+      }
+    }
+    // A 6-hour data block line, moved on to the first local half hour at or after it (the line
+    // itself unless the zone is a quarter hour off).
+    const line = floorLocal(Date.UTC(2026, 9, 20, 18) + 30 * MINUTE - 1, 30);
+    const block = Date.UTC(2026, 9, 20, 18);
+    // Ten minutes in, the view lands on the line: the new block's data.
+    expect(guideDataStart(liveViewAt(line + 10 * MINUTE, 5, 0))).toBe(block - GRID_DATA_BEFORE);
+    // Five minutes in, the pill would be cut, so the view keeps the half hour before: the old block.
+    expect(guideDataStart(liveViewAt(line + 5 * MINUTE, 5, 0))).toBe(block - GRID_DATA_STEP - GRID_DATA_BEFORE);
+    // A narrow track keeps a quarter of its width (40 px, 8 minutes) before now.
+    expect(liveViewAt(line + 29 * MINUTE, 5, 160)).toBe(line + 21 * MINUTE);
   });
 
   it('rulerLabelCovered hides a label only where the now pill lands on it', () => {

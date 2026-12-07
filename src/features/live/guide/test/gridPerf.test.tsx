@@ -17,7 +17,7 @@ import type { Channel, EpgProgram, Page, PageQuery } from '@/api/types';
 import { useToastStore } from '@/ui';
 
 import { defaultStart, EpgGridPage, GRID_CHUNK, GRID_DATA_LENGTH, GRID_DATA_STEP, GRID_HORIZONTAL_IDLE_MS, GRID_ROW, guideDataLength, guideDataStart } from '../../components/EpgGridPage';
-import { HOUR, MINUTE, layoutBlocks } from '../../lib/epgTime';
+import { floorLocal, HOUR, MINUTE, layoutBlocks } from '../../lib/epgTime';
 import * as guideClock from '../../hooks/useNow';
 import { cellTextPadPx, createStickyTitleManager, GRID_NOW_VAR, GuideRow, type GuideRowProps } from '../GuideRow';
 import { createRpcMock, installDomStubs, makeChannel, program, renderGuide, router, settings } from './harness';
@@ -920,6 +920,38 @@ describe('guide requests', () => {
       expect(Date.parse(a.to) - Date.parse(a.from)).toBe(span);
     }
     client.clear();
+  });
+
+  // The view of a guide opened on now lands on now's half hour, half an hour after its default
+  // start. Just after a 6-hour data block line those two are in different blocks: the page must
+  // ask for the block the view lands in, once, not for the default start's and then again.
+  it.each([
+    ['10 minutes after', 10],
+    ['10 minutes before', -10],
+  ])('a guide opened on now %s a data block line asks for its window once, around where it lands', async (_, minutes) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['Date'] });
+    try {
+      // The first local half hour at or after the line: the line itself unless the zone is
+      // offset by a quarter hour.
+      const line = floorLocal(Math.ceil(Date.now() / GRID_DATA_STEP) * GRID_DATA_STEP + 30 * MINUTE - 1, 30);
+      vi.setSystemTime(line + minutes * MINUTE);
+      rpc.handlers['epg.grid'] = hourlyWindow(defaultStart(Date.now()));
+      renderGuide({ path: '/epg?source=src1', routes: GRID });
+      await screen.findByRole('button', { name: /^c1 P0,/ });
+      await new Promise((r) => setTimeout(r, 200));
+      const viewAt = Number(screen.getByTestId('epg-grid').dataset.viewAt);
+      const from = guideDataStart(viewAt);
+      // The slices either side, warmed once the window has been on screen for half a second (a
+      // loaded machine gets there inside this wait), are not repeats of the window.
+      const outer = guideDataLength(0) - GRID_DATA_STEP;
+      const sides = [from - outer, from + outer].map((t) => new Date(t).toISOString());
+      const asked = (rpc.of('epg.grid') as { from: string; to: string }[]).filter((a) => !sides.includes(a.from));
+      expect(asked).toHaveLength(1);
+      expect(asked[0]!.from).toBe(new Date(from).toISOString());
+      expect(asked[0]!.to).toBe(new Date(from + guideDataLength(0)).toISOString());
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('reminders, recordings, rules and recording support load with the page (L2-guide-library-15, L2-perf-ui-6)', async () => {

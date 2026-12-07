@@ -14,10 +14,13 @@ pub mod language;
 // Live TV quality filter: stored channel quality and its clauses.
 pub mod quality;
 pub mod rpc;
+// In-memory word-prefix pass of the global search, for large catalogs.
+mod search_index;
 mod title;
 // vod: year range and "Hide watched" filters (Run 2 C4).
 pub mod vodfilter;
 
+pub use search_index::prepare as prepare_search_index;
 pub use title::{country_tags, title_base};
 pub use vodfilter::VodFilter;
 
@@ -1408,13 +1411,20 @@ pub(crate) fn read_named(r: &Row<'_>) -> rusqlite::Result<NamedRow> {
 /// Builds an FTS5 prefix query from free text: every word becomes a quoted
 /// prefix term (`"bbc"* "one"*`). `None` when the text has no word characters.
 pub fn fts_query(text: &str) -> Option<String> {
-    let terms: Vec<String> = text
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|t| !t.is_empty())
-        .take(16)
-        .map(|t| format!("\"{}\"*", t.replace('"', "")))
+    let terms: Vec<String> = fts_words(text)
+        .iter()
+        .map(|t| format!("\"{t}\"*"))
         .collect();
     (!terms.is_empty()).then(|| terms.join(" "))
+}
+
+/// The words of [`fts_query`], one per prefix term.
+fn fts_words(text: &str) -> Vec<String> {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|t| !t.is_empty())
+        .take(16)
+        .map(|t| t.replace('"', ""))
+        .collect()
 }
 
 /// `%text%` with LIKE wildcards escaped (use with `ESCAPE '\'`).
@@ -1473,6 +1483,16 @@ pub fn query_named(
     conn: &Connection,
     q: &CatalogQuery,
     hide: Option<Hide>,
+) -> CoreResult<Page<NamedRow>> {
+    query_named_with(conn, q, hide, UseIndex::Current, FTS_DRIVEN_MAX)
+}
+
+fn query_named_with(
+    conn: &Connection,
+    q: &CatalogQuery,
+    hide: Option<Hide>,
+    use_index: UseIndex<'_>,
+    driven_max: i64,
 ) -> CoreResult<Page<NamedRow>> {
     let (offset, limit) = clamp_page(&q.page);
     let search = q
@@ -1564,8 +1584,32 @@ pub fn query_named(
     // 182k movies). `+` on the scope's columns leaves the list as the only
     // way in: at most FTS_DRIVEN_MAX rows read, then sorted. A broad term
     // reads its matches once instead ([`matched_rowids`], [`matched_page`]).
+    //
+    // A search of a list with no condition but its source and type has its
+    // matches listed by the in-memory index instead, whatever their number
+    // ([`indexed_rowids`]), read in the snapshot its page then reads (see
+    // the broad search below).
+    let plain = !named
+        && q.category_id.is_none()
+        && !filter_hidden
+        && min_rating.is_none()
+        && q.vod.is_empty()
+        && english.is_empty()
+        && quality_sql.is_empty()
+        && locked.is_empty()
+        && edited.is_empty();
+    let snapshot = match search.filter(|_| plain) {
+        Some(_) if conn.is_autocommit() => Some(conn.unchecked_transaction()?),
+        _ => None,
+    };
+    let mut indexed = match search.filter(|_| plain) {
+        Some(s) => indexed_rowids(conn, s, &q.source_id, q.content_type, use_index)?,
+        None => None,
+    };
+    let _index_snapshot = snapshot.filter(|_| indexed.is_some());
     let few_matches = match search.and_then(fts_query) {
-        Some(fts) => fts_matches_at_most(conn, &fts, FTS_DRIVEN_MAX)?,
+        Some(_) if indexed.is_some() => false,
+        Some(fts) => fts_matches_at_most(conn, &fts, driven_max)?,
         None => false,
     };
     for (i, m) in attempts.iter().enumerate() {
@@ -1644,10 +1688,13 @@ pub fn query_named(
         // count (categories' key is unique), and the English-only clause
         // reads categories through its own sets.
         let matched = match broad {
-            Some(s) => {
-                let list = format!("{count_where}{where_sql}");
-                Some(matched_rowids(conn, s, named, &list, &args)?)
-            }
+            Some(s) => match indexed.take() {
+                Some(rowids) => Some(rowids),
+                None => {
+                    let list = format!("{count_where}{where_sql}");
+                    Some(matched_rowids(conn, s, named, &list, &args)?)
+                }
+            },
             None => None,
         };
         let total: i64 = if let Some(rowids) = &matched {
@@ -1795,6 +1842,41 @@ fn matched_rowids(
     rowids.sort_unstable();
     rowids.dedup();
     Ok(rowids)
+}
+
+/// [`matched_rowids`] of a list with no condition but its source and type,
+/// from the in-memory index: the FTS read and the row probes cost 50-60 ms
+/// for "s" over 100k channels of 300k titles. `None` when there is no
+/// current index or a word does not fold to one token.
+fn indexed_rowids(
+    conn: &Connection,
+    s: &str,
+    source_id: &str,
+    content_type: ContentType,
+    use_index: UseIndex<'_>,
+) -> CoreResult<Option<Vec<i64>>> {
+    let current = match use_index {
+        UseIndex::Current => search_index::current(conn)?,
+        _ => None,
+    };
+    let ix = match use_index {
+        UseIndex::This(ix) => ix,
+        _ => match current.as_deref() {
+            Some(ix) => ix,
+            None => return Ok(None),
+        },
+    };
+    let words = fts_words(s);
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let Some(prefixes) = ix.fold(&words)?.filter(|p| !p.is_empty()) else {
+        return Ok(None);
+    };
+    let mut group_of: Vec<Option<usize>> = vec![None; ContentType::ALL.len()];
+    match ContentType::ALL.iter().position(|t| *t == content_type) {
+        Some(t) => group_of[t] = Some(0),
+        None => return Ok(None),
+    }
+    Ok(Some(ix.rowids(&prefixes, &group_of, Some(source_id))))
 }
 
 /// The page at `offset` of a broad search's `matched` rowids (ascending)
@@ -2090,6 +2172,43 @@ pub fn search_groups(
     quality: Option<quality::QualityFilter>,
     hide: Option<Hide>,
 ) -> CoreResult<Vec<Vec<NamedRow>>> {
+    search_groups_with(
+        conn,
+        query,
+        source_id,
+        groups,
+        limit,
+        english_only,
+        quality,
+        hide,
+        UseIndex::Current,
+    )
+}
+
+/// Which word-prefix pass [`search_groups_with`] runs.
+#[derive(Clone, Copy)]
+enum UseIndex<'a> {
+    /// The in-memory index when one describes the catalog (production).
+    Current,
+    /// SQL only, and this index (the tests compare the two).
+    #[cfg_attr(not(test), allow(dead_code))]
+    Never,
+    #[cfg_attr(not(test), allow(dead_code))]
+    This(&'a search_index::SearchIndex),
+}
+
+#[allow(clippy::too_many_arguments)]
+fn search_groups_with(
+    conn: &Connection,
+    query: &str,
+    source_id: Option<&str>,
+    groups: &[&[ContentType]],
+    limit: usize,
+    english_only: bool,
+    quality: Option<quality::QualityFilter>,
+    hide: Option<Hide>,
+    use_index: UseIndex<'_>,
+) -> CoreResult<Vec<Vec<NamedRow>>> {
     let mut out: Vec<Vec<NamedRow>> = vec![Vec::new(); groups.len()];
     let text = query.trim();
     let types: Vec<ContentType> = groups.iter().flat_map(|g| g.iter().copied()).collect();
@@ -2226,7 +2345,34 @@ pub fn search_groups(
         )
     };
 
-    if let Some(fq) = &fts {
+    // Large catalogs answer from the in-memory index when it describes the
+    // catalog this connection sees (the same rows in the same order).
+    let current = match (&fts, ranking_join, use_index) {
+        (Some(_), false, UseIndex::Current) => search_index::current(conn)?,
+        _ => None,
+    };
+    let index = match (&fts, ranking_join, use_index) {
+        (Some(_), false, UseIndex::This(ix)) => Some(ix),
+        _ => current.as_deref(),
+    };
+    let indexed = match index {
+        Some(ix) => indexed_pass(
+            conn,
+            ix,
+            &IndexedPass {
+                text,
+                groups,
+                source_id,
+                limit,
+                scope: &scope(""),
+                filter: &filter,
+                base_args: &base_args,
+            },
+            &mut out,
+        )?,
+        None => false,
+    };
+    if let Some(fq) = fts.as_ref().filter(|_| !indexed) {
         let sql = if ranking_join {
             // The pending English-only rule reads the title and the
             // category name, which items_rank lacks.
@@ -2323,6 +2469,124 @@ pub fn search_groups(
         }
     }
     Ok(out)
+}
+
+/// What [`indexed_pass`] needs of [`search_groups`]' arguments and clauses.
+struct IndexedPass<'a> {
+    text: &'a str,
+    groups: &'a [&'a [ContentType]],
+    source_id: Option<&'a str>,
+    limit: usize,
+    /// ` AND` clauses of the content types and source (`?2`...), and of
+    /// every other filter, over `items_rank i`.
+    scope: &'a str,
+    filter: &'a str,
+    base_args: &'a [SqlValue],
+}
+
+/// The word-prefix pass of [`search_groups`] on the in-memory index: the
+/// same rows in the same order as its SQL. The index ranks every match and
+/// applies the content types and the source; the other filters are tested
+/// in SQL on the best candidates only. False (nothing done) when a word does
+/// not fold to exactly one token, a case the SQL pass handles.
+fn indexed_pass(
+    conn: &Connection,
+    ix: &search_index::SearchIndex,
+    q: &IndexedPass<'_>,
+    out: &mut [Vec<NamedRow>],
+) -> CoreResult<bool> {
+    let words = fts_words(q.text);
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let Some(prefixes) = ix.fold(&words)? else {
+        return Ok(false);
+    };
+    // A type in several groups belongs to the first, as in the SQL CASE.
+    let mut group_of: Vec<Option<usize>> = vec![None; ContentType::ALL.len()];
+    for (g, ts) in q.groups.iter().enumerate() {
+        for t in ts.iter() {
+            if let Some(i) = ContentType::ALL.iter().position(|x| x == t) {
+                group_of[i].get_or_insert(g);
+            }
+        }
+    }
+    let ids = |rowids: &mut dyn Iterator<Item = i64>| -> String {
+        let list: Vec<String> = rowids.map(|r| r.to_string()).collect();
+        format!("[{}]", list.join(","))
+    };
+    let check = (!q.filter.is_empty()).then(|| {
+        format!(
+            "SELECT j.value FROM json_each(?1) j CROSS JOIN items_rank i ON i.rowid = j.value WHERE 1{}{}",
+            q.scope, q.filter
+        )
+    });
+    let keep = |chunk: &[search_index::Hit]| -> CoreResult<Vec<bool>> {
+        let Some(sql) = &check else {
+            return Ok(vec![true; chunk.len()]);
+        };
+        let mut args: Vec<SqlValue> = vec![ids(&mut chunk.iter().map(|h| h.rowid)).into()];
+        args.extend(q.base_args.iter().cloned());
+        let pass: HashSet<i64> = conn
+            .prepare_cached(sql)?
+            .query_map(rusqlite::params_from_iter(args.iter()), |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        Ok(chunk.iter().map(|h| pass.contains(&h.rowid)).collect())
+    };
+    // The best few per group in one scan; a filter tests them in one
+    // query, and only a group it thins below the limit is ranked in full.
+    let n = if check.is_some() {
+        q.limit.saturating_mul(4)
+    } else {
+        q.limit
+    };
+    let found = ix.best(&prefixes, &group_of, q.groups.len(), q.source_id, n);
+    let mut all: Option<Vec<Vec<search_index::Hit>>> = None;
+    let mut best: Vec<(usize, i64)> = Vec::new();
+    for (g, (hits, count)) in found.into_iter().enumerate() {
+        if hits.is_empty() {
+            continue;
+        }
+        let pass = keep(&hits)?;
+        let kept: Vec<i64> = hits
+            .iter()
+            .zip(pass)
+            .filter(|(_, ok)| *ok)
+            .map(|(h, _)| h.rowid)
+            .take(q.limit)
+            .collect();
+        let top: Vec<i64> = if kept.len() == q.limit || hits.len() == count {
+            kept
+        } else {
+            let all = match &mut all {
+                Some(a) => a,
+                None => all.insert(ix.matches(&prefixes, &group_of, q.groups.len(), q.source_id)),
+            };
+            search_index::top(std::mem::take(&mut all[g]), q.limit, &keep)?
+                .into_iter()
+                .map(|h| h.rowid)
+                .collect()
+        };
+        best.extend(top.into_iter().map(|r| (g, r)));
+    }
+    if best.is_empty() {
+        return Ok(true);
+    }
+    let (cols, join) = SELECT_NAMED
+        .split_once(" FROM items i")
+        .unwrap_or((SELECT_NAMED, ""));
+    let sql =
+        format!("{cols}, j.key FROM json_each(?1) j CROSS JOIN items i ON i.rowid = j.value{join}");
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let rows = stmt.query_map([ids(&mut best.iter().map(|b| b.1))], |r| {
+        Ok((r.get::<_, i64>(21)?, read_named(r)?))
+    })?;
+    let mut rows: Vec<(i64, NamedRow)> = rows.collect::<Result<_, _>>()?;
+    rows.sort_unstable_by_key(|r| r.0);
+    for (k, n) in rows {
+        if let Some((g, _)) = usize::try_from(k).ok().and_then(|k| best.get(k)) {
+            out[*g].push(n);
+        }
+    }
+    Ok(true)
 }
 
 /// True when a channel of `source_id` (any source when `None`) is renamed.

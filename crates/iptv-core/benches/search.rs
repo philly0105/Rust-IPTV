@@ -41,6 +41,17 @@ fn bench(c: &mut Criterion) {
         common::seed(&env.state, CHANNELS, MOVIES, SERIES).await;
         env
     });
+    // Searches build the in-memory index in the background after a catalog
+    // change and use SQL until it is ready; the cases below time the ready
+    // index, `search_index/build` the build.
+    let prepare = || {
+        rt.block_on(
+            env.state
+                .db_call(|c| iptv_core::catalog::prepare_search_index(c)),
+        )
+        .unwrap()
+    };
+    assert!(prepare(), "search index not built");
     let router = iptv_core::rpc::build_router();
     let call = |method: &str, args: Value| {
         rt.block_on(router.dispatch(env.state.clone(), method, args))
@@ -71,6 +82,13 @@ fn bench(c: &mut Criterion) {
             b.iter(|| call("catalog.movies", args.clone()))
         });
     }
+    g.finish();
+
+    let mut g = c.benchmark_group("search_index");
+    g.sample_size(10)
+        .warm_up_time(Duration::from_millis(500))
+        .measurement_time(Duration::from_secs(10));
+    g.bench_function("build", |b| b.iter(|| assert!(prepare())));
     g.finish();
 }
 

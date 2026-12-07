@@ -1069,4 +1069,33 @@ mod tests {
         })
         .is_err());
     }
+
+    proptest::proptest! {
+        #![proptest_config(proptest::prelude::ProptestConfig::with_cases(4096))]
+
+        /// `uiScale` rounding is idempotent, moves a finite value by at most
+        /// half a step, keeps a value in range in range, and leaves NaN and
+        /// infinities for [`validate`] to reject.
+        #[test]
+        fn ui_scale_rounding_is_stable(
+            v in proptest::prop_oneof![
+                0.8f64..1.4,
+                proptest::num::f64::ANY,
+            ],
+        ) {
+            let r = round_ui_scale(v);
+            if v.is_finite() {
+                proptest::prop_assert!(r.is_finite());
+                proptest::prop_assert_eq!(round_ui_scale(r).to_bits(), r.to_bits());
+                if v.abs() < 1e10 {
+                    proptest::prop_assert!((r - v).abs() <= 0.5e-4 + 1e-12);
+                }
+                if (0.9..=1.25).contains(&v) {
+                    proptest::prop_assert!(UI_SCALE_RANGE.contains(&r));
+                }
+            } else {
+                proptest::prop_assert_eq!(r.to_bits(), v.to_bits());
+            }
+        }
+    }
 }

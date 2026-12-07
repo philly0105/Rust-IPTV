@@ -567,3 +567,63 @@ mod tests {
         assert_eq!(d.fuzzy.lock().len(), 2);
     }
 }
+
+/// Property tests for the fuzzy guide match bugs fixed in b11ae185 (L1-core-12).
+#[cfg(test)]
+mod regression_props_b2 {
+    use super::*;
+    use proptest::prelude::*;
+
+    fn dir(channels: &[(String, String)]) -> ChannelDirectory {
+        let mut conn = Connection::open_in_memory().unwrap();
+        crate::db::migrate(&mut conn).unwrap();
+        conn.execute("INSERT INTO epg_sources(url) VALUES ('u')", [])
+            .unwrap();
+        for (id, name) in channels {
+            conn.execute(
+                "INSERT INTO epg_channels(epg_url, channel_id, display_name) VALUES ('u', ?1, ?2)",
+                params![id, name],
+            )
+            .unwrap();
+        }
+        ChannelDirectory::load(&conn, 0).unwrap()
+    }
+
+    /// Two words of 5 to 9 letters: long enough for the fuzzy step.
+    fn base() -> impl Strategy<Value = String> {
+        ("[a-z]{5,9}", "[a-z]{5,9}").prop_map(|(a, b)| format!("{a} {b}"))
+    }
+
+    proptest! {
+        /// A fuzzy match gave a channel the guide of its sibling with another
+        /// number or timeshift ("Sky Sports 1" took "Sky Sports 2").
+        #[test]
+        fn fuzzy_match_never_takes_a_sibling_number(
+            base in base(),
+            (n, m) in (0u32..10, 0u32..10).prop_filter("distinct", |(n, m)| n != m),
+            shift in any::<bool>(),
+        ) {
+            let plus = if shift { "+" } else { "" };
+            let d = dir(&[("sib".into(), format!("{base} {plus}{n}"))]);
+            let title = format!("{base} {plus}{m}");
+            prop_assert_eq!(d.find_name(&title), None, "{}", title);
+            // The same number still matches.
+            prop_assert_eq!(d.find_name(&format!("{base} {plus}{n}")), Some("sib"));
+        }
+
+        /// Two channels scoring the same against a name were not ambiguous:
+        /// the first one took the guide.
+        #[test]
+        fn fuzzy_match_refuses_ties(
+            base in base(),
+            (x, y) in ("[a-z]", "[a-z]").prop_filter("distinct", |(x, y)| x != y),
+        ) {
+            let d = dir(&[
+                ("one".into(), format!("{base} u{x}")),
+                ("two".into(), format!("{base} u{y}")),
+            ]);
+            let title = format!("{base} u");
+            prop_assert_eq!(d.find_name(&title), None, "{}", title);
+        }
+    }
+}

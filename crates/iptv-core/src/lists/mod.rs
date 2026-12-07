@@ -1282,3 +1282,25 @@ mod tests {
         assert_eq!(list(&fresh, None, None).unwrap().len(), 2);
     }
 }
+
+/// Property tests for the list name identity bug fixed in d6a210b9.
+#[cfg(test)]
+mod regression_props_b2 {
+    use super::*;
+    use proptest::prelude::*;
+
+    proptest! {
+        /// Names that differ only in case were told apart when lower case
+        /// alone does not fold them ("Straße" and "STRASSE", final and
+        /// medial sigma), so a duplicate list could be created.
+        #[test]
+        fn case_variants_share_one_name_key(name in "[a-zßσςΣäÄ ]{1,16}") {
+            prop_assert_eq!(name_key(&name), name_key(&name.to_uppercase()), "{}", name);
+        }
+    }
+
+    #[test]
+    fn name_key_regression_seed() {
+        assert_eq!(name_key("Straße"), name_key("STRASSE"));
+    }
+}

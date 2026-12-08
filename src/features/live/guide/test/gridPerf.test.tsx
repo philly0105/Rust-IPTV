@@ -327,6 +327,13 @@ describe('cell text of a clipped cell (L2-guide-library-2, L3-perf-ui-4)', () =>
 });
 
 describe('memoised rows (L2-perf-ui-1)', () => {
+  // These tests count row renders. The page's real clock ticks on every 30 s boundary, and a tick that
+  // lands mid-test re-renders rows for its own reasons (covered by LV-8 below), so the clock holds still.
+  beforeEach(() => {
+    const now = Date.now();
+    vi.spyOn(guideClock, 'useNow').mockReturnValue(now);
+  });
+
   it('reads each native horizontal offset once before writes and reuses the latest delivered position in the frame', async () => {
     const at = Date.UTC(2026, 9, 23, 12, 30);
     rpc.handlers['epg.grid'] = hourly(at);
@@ -719,6 +726,12 @@ describe('clock ticks (LV-8)', () => {
     renderGuide({ path: `/epg?source=src1&at=${at}`, routes: GRID });
     await screen.findByRole('button', { name: /^c1 P0,/ });
     const grid = screen.getByTestId('epg-grid');
+    // Work the first render started (the measured render window, the data the guide prefetches
+    // around it) keeps adding cells for a while, and an update still pending when the tick renders
+    // lands with it. Let what is under way land, then read the grid and tick with nothing between.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
     const cells = [...grid.querySelectorAll<HTMLElement>('button[data-start]')];
     const markers = [...grid.querySelectorAll<HTMLElement>('[data-guide-clock]')];
     expect(markers.length).toBeGreaterThan(0);

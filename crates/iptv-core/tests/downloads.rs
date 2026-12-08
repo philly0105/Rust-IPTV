@@ -406,13 +406,18 @@ async fn a_failed_claim_is_retried_instead_of_leaving_the_row_queued() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn download_next_takes_the_next_free_slot_and_keeps_its_place() {
     let c = ctx().await;
-    // a frees its slot after about 0.5 s; b holds the other for about 4 s.
+    // a frees its slot after about 2 s; b holds the other for about 6 s.
     let a = c
-        .start("a", "a", "/files/video.bin?size=262144&kbps=512")
+        .start("a", "a", "/files/video.bin?size=1048576&kbps=512")
         .await;
     let b = c
-        .start("b", "b", "/files/video.bin?size=2097152&kbps=512")
+        .start("b", "b", "/files/video.bin?size=3145728&kbps=512")
         .await;
+    // Both must hold their slots before the queue grows: a start only queues
+    // the row, and on a slow runner b could still be queued when d moves
+    // ahead of it, or a could finish before c and d are queued.
+    c.wait_status(a.id, DownloadStatus::Downloading).await;
+    c.wait_status(b.id, DownloadStatus::Downloading).await;
     let older = c
         .start("c", "c", "/files/video.bin?size=1048576&kbps=1024")
         .await;

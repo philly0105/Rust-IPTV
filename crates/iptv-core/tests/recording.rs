@@ -73,6 +73,23 @@ async fn wait_status(
     }
 }
 
+/// Waits until a recording row names its engine (it starts out empty).
+async fn wait_engine(env: &Env, id: &str, secs: u64) -> recording::Recording {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(secs);
+    loop {
+        let rows = recording::list_recordings(&env.state).await.unwrap();
+        let row = rows.into_iter().find(|r| r.id == id).expect("row");
+        if row.engine.as_deref().is_some_and(|e| !e.is_empty()) {
+            return row;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "no engine after {secs} s: {row:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
 fn drain(env: &mut Env) -> Vec<AppEvent> {
     let mut out = Vec::new();
     loop {
@@ -670,7 +687,10 @@ async fn server_mode_records_over_http_even_with_mpv() {
     .await
     .unwrap();
     recording::tick(&env.state).await.unwrap();
-    let row = wait_status(&env, &res.recording.id, RecordingStatus::Recording, 10).await;
+    wait_status(&env, &res.recording.id, RecordingStatus::Recording, 10).await;
+    // The run marks the row as recording before it resolves the stream and
+    // names its engine, so a slow runner can see an empty engine first.
+    let row = wait_engine(&env, &res.recording.id, 10).await;
     assert_eq!(row.engine.as_deref(), Some("http"), "{row:?}");
     recording::cancel(&env.state, &res.recording.id)
         .await

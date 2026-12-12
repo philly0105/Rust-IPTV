@@ -298,5 +298,10 @@
   "filterSources": "Filtruj źródła",
   "recentStations": "Niedawno słuchane stacje",
   "playNamed": "Odtwórz {{name}}",
-  "highlightedChannel": "Zaznaczony"
+  "highlightedChannel": "Zaznaczony",
+  "tvNoSources": "Brak źródeł telewizji na żywo. Dodaj źródło w aplikacji na komputerze lub telefonie.",
+  "tvNoChannels": "Brak kanałów w tej grupie",
+  "tvLocked": "Ten kanał jest zablokowany. Odblokuj go w aplikacji na komputerze lub telefonie.",
+  "tvPlayFailed": "Nie udało się uruchomić tego kanału",
+  "tvHint": "OK — odtwórz · Wstecz — wróć"
 }

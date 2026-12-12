@@ -284,5 +284,10 @@
   "filterSources": "소스 필터",
   "recentStations": "최근 들은 방송국",
   "playNamed": "{{name}} 재생",
-  "highlightedChannel": "선택됨"
+  "highlightedChannel": "선택됨",
+  "tvNoSources": "아직 라이브 TV 소스가 없습니다. 컴퓨터나 휴대폰의 앱에서 추가하세요.",
+  "tvNoChannels": "이 그룹에 채널이 없습니다",
+  "tvLocked": "이 채널은 잠겨 있습니다. 컴퓨터나 휴대폰의 앱에서 잠금을 해제하세요.",
+  "tvPlayFailed": "이 채널을 시작할 수 없습니다",
+  "tvHint": "확인: 재생 · 뒤로: 돌아가기"
 }

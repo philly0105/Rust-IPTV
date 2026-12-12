@@ -291,5 +291,10 @@
   "filterSources": "Filtrar fuentes",
   "recentStations": "Escuchadas recientemente",
   "playNamed": "Reproducir {{name}}",
-  "highlightedChannel": "Seleccionado"
+  "highlightedChannel": "Seleccionado",
+  "tvNoSources": "Aún no hay fuentes de TV en directo. Añade una en la app de tu ordenador o móvil.",
+  "tvNoChannels": "No hay canales en este grupo",
+  "tvLocked": "Este canal está bloqueado. Desbloquéalo en la app de tu ordenador o móvil.",
+  "tvPlayFailed": "No se pudo iniciar este canal",
+  "tvHint": "OK para reproducir · Atrás para volver"
 }

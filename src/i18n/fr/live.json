@@ -291,5 +291,10 @@
   "filterSources": "Filtrer les sources",
   "recentStations": "Écoutées récemment",
   "playNamed": "Lire {{name}}",
-  "highlightedChannel": "Sélectionnée"
+  "highlightedChannel": "Sélectionnée",
+  "tvNoSources": "Aucune source de TV en direct pour l'instant. Ajoutez-en une dans l'app sur votre ordinateur ou téléphone.",
+  "tvNoChannels": "Aucune chaîne dans ce groupe",
+  "tvLocked": "Cette chaîne est verrouillée. Déverrouillez-la dans l'app sur votre ordinateur ou téléphone.",
+  "tvPlayFailed": "Impossible de lancer cette chaîne",
+  "tvHint": "OK pour lire · Retour pour revenir"
 }

@@ -284,5 +284,10 @@
   "filterSources": "Források szűrése",
   "recentStations": "Nemrég hallgatott",
   "playNamed": "{{name}} lejátszása",
-  "highlightedChannel": "Kijelölt"
+  "highlightedChannel": "Kijelölt",
+  "tvNoSources": "Még nincs élő TV-forrás. Adj hozzá egyet az alkalmazásban a számítógépeden vagy telefonodon.",
+  "tvNoChannels": "Ebben a csoportban nincs csatorna",
+  "tvLocked": "Ez a csatorna zárolva van. Oldd fel az alkalmazásban a számítógépeden vagy telefonodon.",
+  "tvPlayFailed": "Nem sikerült elindítani ezt a csatornát",
+  "tvHint": "OK a lejátszáshoz · Vissza a visszalépéshez"
 }

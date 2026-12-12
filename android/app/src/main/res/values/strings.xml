@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Tsrust IPTV</string>
+    <string name="setup_title">Connect to your Tsrust IPTV server</string>
+    <string name="setup_body">Type the address you open the app at on your computer, like http://192.168.1.20:7180 or https://tv.example.ts.net.</string>
+    <string name="setup_server">Server address</string>
+    <string name="setup_user">User name (only if the server asks for a password)</string>
+    <string name="setup_password">Password</string>
+    <string name="setup_connect">Connect</string>
+    <string name="setup_hint">Press Menu on the remote to come back to this screen.</string>
+    <string name="error_address">That isn\'t a server address. It starts with http:// or https://.</string>
+    <string name="error_unreachable">Couldn\'t reach the server. Check the address and that the server is running.</string>
+    <string name="error_certificate">The server\'s certificate isn\'t trusted on this device. Use http on your home network, or a certificate from a public authority such as Tailscale Serve.</string>
+    <string name="error_password">The server asked for a password. Type the user name and password you sign in with.</string>
+    <string name="error_password_wrong">The server didn\'t accept that user name and password.</string>
+    <string name="player_refused">This stream isn\'t on your Tsrust IPTV server</string>
+    <string name="player_error_auth">The server asked for a password</string>
+    <string name="player_error_network">Lost the connection to the stream</string>
+    <string name="player_error_format">This stream\'s format can\'t play on this device</string>
+</resources>

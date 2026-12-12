@@ -284,5 +284,10 @@
   "filterSources": "Kaynakları filtrele",
   "recentStations": "Yakın zamanda dinlenenler",
   "playNamed": "{{name}} oynat",
-  "highlightedChannel": "Seçili"
+  "highlightedChannel": "Seçili",
+  "tvNoSources": "Henüz canlı TV kaynağı yok. Bilgisayarınızdaki veya telefonunuzdaki uygulamadan bir tane ekleyin.",
+  "tvNoChannels": "Bu grupta kanal yok",
+  "tvLocked": "Bu kanal kilitli. Kilidini bilgisayarınızdaki veya telefonunuzdaki uygulamadan açın.",
+  "tvPlayFailed": "Bu kanal başlatılamadı",
+  "tvHint": "Oynatmak için OK · Geri dönmek için Geri"
 }

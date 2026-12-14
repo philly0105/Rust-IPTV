@@ -1,0 +1,54 @@
+#EXTM3U url-tvg="http://epg.example/guide.xml.gz,http://epg.example/guide.xml" x-tvg-url='http://epg.example/other.xml' tvg-shift="+1" refresh="3600"
+#PLAYLIST:Roku M3U fixture
+#EXTINF:-1 tvg-id="bbc1.uk" tvg-name="BBC One" tvg-logo="http://img.example/bbc1.png" tvg-chno="101" group-title="News, UK" catchup="xc" catchup-days="7",BBC One HD
+http://panel.example:8080/live/user/pass/101.m3u8
+#EXTINF:-1 tvg-id="sky.uk" tvg-logo="http://img.example/sky.png" group-title="News, UK" catchup="append" catchup-source="?utc={utc}&lutc={lutc}" tvg-shift="-2",Sky News, Live
+http://cdn.example/sky/index.m3u8?token=abc
+#EXTINF:-1 tvg-id="cnn.us" group-title="News, UK" catchup="default" tvg-rec="3",CNN
+http://cdn.example/cnn.m3u8
+#EXTINF:-1 group-title="News, UK" catchup="shift",Shift over RTMP
+rtmp://cdn.example/live/rtmp1
+#EXTINF:-1 tvg-id="espn.us" group-title="Sports",ESPN
+#EXTVLCOPT:http-user-agent=FixtureAgent/1.0
+#EXTVLCOPT:http-referrer="http://referer.example/"
+http://cdn.example/espn.ts
+#EXTINF:-1 group-title="Sports",Pipe Sports
+#EXTGRP:Sports Extra
+http://cdn.example/pipe.m3u8|User-Agent=Pipe%20Agent&Referer=http://pipe.example/
+#KODIPROP:inputstream.adaptive.manifest_type=mpd
+#EXTINF:-1 tvg-id="dash.tv" tvg-chno=7 group-title="Sports",Dash Channel
+http://cdn.example/dash/manifest
+#EXTINF:-1 tvg-id="tele.fr" group-title="Monde",Télé Café 日本 Ünï
+http://cdn.example/tele.m3u8
+#EXTINF:-1 tvg-name="Only TVG Name" group-title="Monde",
+http://cdn.example/onlytvg.m3u8
+#EXTINF:-1,
+http://cdn.example/path/My%20Channel.m3u8?x=1
+#EXTINF:-1 radio="true" group-title="Radio",Jazz FM
+http://radio.example/jazz.mp3
+#EXTINF:-1 tvg-id="loop" group-title="Loops",Looping MP4
+http://cdn.example/loop.mp4
+#EXTINF:-1 tvg-name="Dangling" group-title="Monde",Dangling entry without URL
+#EXTINF:-1 tvg-logo="http://img.example/heat.jpg" group-title="VOD | Movies",Heat (1995)
+http://panel.example:8080/movie/user/pass/9001.mkv
+#EXTINF:-1 group-title="VOD | Movies",EN - The Matrix [4K] (1999)
+http://cdn.example/films/matrix.mp4
+#EXTINF:7200 group-title="Cinema",Plain Film
+http://cdn.example/films/plain.avi
+this is junk text
+#EXTINF:-1 tvg-logo="http://img.example/dark.jpg" group-title="Series | Drama",Dark (2017) S01E02 - Lies
+http://panel.example:8080/series/user/pass/5002.mkv
+#EXTINF:2400 tvg-logo="http://img.example/dark.jpg" group-title="Series | Drama",EN - Dark (2017) S01E01 - Secrets
+http://panel.example:8080/series/user/pass/5001.mkv
+#EXTINF:-1 tvg-logo="http://img.example/dark-s2.jpg" group-title="Series | Drama",Dark (2017) S02E01
+http://panel.example:8080/series/user/pass/5003.mkv
+#EXTINF:-1 group-title="Series | Drama",Talk Show
+http://panel.example:8080/series/user/pass/6001.mp4
+#EXTINF:-1 group-title="Series | Drama",Talk Show
+http://panel.example:8080/series/user/pass/6002.mp4
+#EXTINF:-1 group-title="Series | Comedy",The Office [US] 1x03
+http://cdn.example/office/us103.mkv
+#EXTINF:-1 group-title="Series | Comedy",The Office [UK] S01E01
+http://cdn.example/office/uk101.mkv
+#EXTVLCOPT:http-user-agent=EpisodeAgent
+http://cdn.example/bare-url.m3u8

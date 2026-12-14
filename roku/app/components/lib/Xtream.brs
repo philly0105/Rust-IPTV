@@ -732,12 +732,18 @@ function xt_sync(source as object, progress as object) as object
 
     w = cache_beginSync(source.id)
     if not w.ok then return xt_fail("storage", "the cache folder could not be made")
+    ' On demand: a sync fetches the three category lists only; a category's items are fetched the
+    ' first time it is opened (xt_loadGroup). Counts are -1 while unknown.
     counts = { live: 0, movie: 0, series: 0 }
+    moved = {}
     firstError = invalid
+    okKinds = 0
     for each kind in ["live", "movie", "series"]
-        res = xt_syncKind(cfg, w, source.id, kind, progress)
+        res = xt_syncLazyKind(cfg, w, source.id, kind, progress)
         if res.ok then
             counts[kind] = res.data.count
+            moved[kind] = res.data.moved
+            okKinds = okKinds + 1
         else
             code = u_str(res.error.code)
             if xt_isFatal(code) then
@@ -746,73 +752,136 @@ function xt_sync(source as object, progress as object) as object
             end if
             print "Xtream: "; kind; " kept from the last sync ("; code; ")"
             counts[kind] = xt_keepKind(w, source.id, kind)
+            moved[kind] = invalid
             if firstError = invalid then firstError = res
         end if
     end for
-    if firstError <> invalid and counts.live + counts.movie + counts.series = 0 then
+    if firstError <> invalid and okKinds = 0 then
         cache_abort(w)
         return firstError
     end if
-    if not cache_commit(w, counts) then return xt_fail("storage", "the catalog could not be saved")
-    return { ok: true, data: { counts: counts } }
+    if not cache_commit(w, counts, { lazy: true }) then return xt_fail("storage", "the catalog could not be saved")
+    return { ok: true, data: { counts: counts, lazy: true, moved: moved } }
 end function
 
-' One kind into the staging folder -> { ok, data: { count } } or the error that stopped it.
-function xt_syncKind(cfg as object, w as object, sourceId as string, kind as string, progress as object) as object
+' One kind's categories into the staging folder as lazy groups (count -1, lazy true; groups the
+' last sync already fetched keep their items) -> { ok, data: { count, moved } } where moved maps
+' old group indexes (strings) to new ones. A panel without categories gets its whole list now.
+function xt_syncLazyKind(cfg as object, w as object, sourceId as string, kind as string, progress as object) as object
     actions = xt_actions(kind)
     xt_report(progress, kind, 0, 0)
     catsRes = xt_get(cfg, actions.categories, {}, [], 30000)
     if not catsRes.ok then
         if xt_isFatal(catsRes.error.code) then return catsRes
-        ' A login page instead of the categories: keep what the last sync had, if anything.
         if xt_hasPrevious(sourceId, kind) then return catsRes
-        return xt_syncWhole(cfg, w, kind, [], progress)
+        whole = xt_syncWhole(cfg, w, kind, [], progress)
+        if whole.ok then whole.data.moved = {}
+        return whole
     end if
     cats = xt_categories(catsRes.data)
-    if cats.Count() = 0 then return xt_syncWhole(cfg, w, kind, cats, progress)
-
+    if cats.Count() = 0 then
+        whole = xt_syncWhole(cfg, w, kind, cats, progress)
+        if whole.ok then whole.data.moved = {}
+        return whole
+    end if
     groups = []
+    for each cat in cats
+        g = mdl_group(cat.id, cat.name, -1, kind)
+        g.lazy = true
+        groups.Push(g)
+    end for
+    moved = cache_keepLazy(w, kind, groups)
+    cache_putGroups(w, kind, groups)
+    xt_report(progress, kind, 1, 1)
+    count = -1
+    if moved.Count() = groups.Count() then
+        count = 0
+        for each g in groups
+            count = count + u_num(g.count)
+        end for
+    end if
+    return { ok: true, data: { count: count, moved: moved } }
+end function
+
+' Fetches the items of one lazy group and writes them into the committed catalog ->
+' { ok, data: [item], written: [groupIndex] }. A panel that ignores category_id sends every
+' entry: they are sorted into all of the kind's groups at once (written lists them all).
+function xt_loadGroup(source as object, kind as string, groupIndex as integer) as object
+    cfg = xt_config(source)
+    if not cfg.ok then return cfg
+    groups = cache_groups(source.id, kind)
+    if groups = invalid or groupIndex < 0 or groupIndex >= groups.Count() then return xt_fail("notFound", "no such group")
+    catId = u_text(u_aa(groups[groupIndex]).id)
+    res = xt_get(cfg, xt_actions(kind).list, { category_id: catId }, ["category_id"], 120000)
+    if not res.ok then return res
+    rows = xt_list(res.data)
+    res = invalid
+    if xt_ignoresCategory(rows, catId) then return xt_spreadWhole(source.id, kind, groups, groupIndex, rows)
+    items = xt_groupItems(kind, rows, catId)
+    rows = invalid
+    if not cache_writeLazyItems(source.id, kind, groupIndex, items) then return xt_fail("storage", "the category could not be saved")
+    return { ok: true, data: items, written: [groupIndex] }
+end function
+
+' The items of one category's answer (entries without a category count as its own), without
+' duplicate ids.
+function xt_groupItems(kind as string, rows as object, catId as string) as object
+    items = []
     seen = {}
-    total = 0
-    for i = 0 to cats.Count() - 1
-        cat = cats[i]
-        res = xt_get(cfg, actions.list, { category_id: cat.id }, ["category_id"], 120000)
-        if not res.ok then
-            if xt_isFatal(res.error.code) then return res
-            ' A panel that refuses category_id outright: try the whole list once.
-            if i = 0 then return xt_syncWhole(cfg, w, kind, cats, progress)
-            print "Xtream: a "; kind; " category failed ("; u_str(res.error.code); ")"
-        else
-            rows = xt_list(res.data)
-            if groups.Count() = 0 and xt_ignoresCategory(rows, cat.id) then
-                ' The panel sent everything: sort that one answer instead of asking per category.
-                return xt_writeWhole(w, kind, cats, rows, progress)
-            end if
-            items = []
-            for j = 0 to rows.Count() - 1
-                r = rows[j]
-                if type(r) = "roAssociativeArray" then
-                    if not xt_hasCategory(r) or xt_inCategory(r, cat.id) then
-                        item = xt_item(kind, r, cat.id)
-                        if item <> invalid and not seen.DoesExist(item.id) then
-                            seen[item.id] = true
-                            items.Push(item)
-                        end if
-                    end if
+    for each r in rows
+        if type(r) = "roAssociativeArray" then
+            if not xt_hasCategory(r) or xt_inCategory(r, catId) then
+                item = xt_item(kind, r, catId)
+                if item <> invalid and not seen.DoesExist(item.id) then
+                    seen[item.id] = true
+                    items.Push(item)
                 end if
-                if j mod 500 = 499 then xt_report(progress, kind, i, cats.Count())
-            end for
-            rows = invalid
-            if items.Count() > 0 then
-                groups.Push(mdl_group(cat.id, cat.name, items.Count(), kind))
-                cache_putItems(w, kind, groups.Count() - 1, items)
-                total = total + items.Count()
             end if
         end if
-        xt_report(progress, kind, i + 1, cats.Count())
     end for
-    cache_putGroups(w, kind, groups)
-    return { ok: true, data: { count: total } }
+    return items
+end function
+
+' Sorts a whole-list answer into every group of the kind and writes them all. Entries of
+' categories the panel didn't list go to an "Uncategorized" group added at the end, as in a
+' whole-list sync.
+function xt_spreadWhole(sourceId as string, kind as string, groups as object, groupIndex as integer, rows as object) as object
+    slot = {}
+    buckets = []
+    for i = 0 to groups.Count() - 1
+        slot[u_text(u_aa(groups[i]).id)] = i
+        buckets.Push([])
+    end for
+    seen = {}
+    for each r in rows
+        if type(r) = "roAssociativeArray" then
+            catId = xt_itemCategory(r)
+            gi = slot.Lookup(catId)
+            if gi = invalid then
+                gi = slot.Lookup("0")
+                if gi = invalid then
+                    g = mdl_group("0", "Uncategorized", -1, kind)
+                    g.lazy = true
+                    g.index = groups.Count()
+                    groups.Push(g)
+                    gi = g.index
+                    slot["0"] = gi
+                    buckets.Push([])
+                    u_writeJson(cache_dir(sourceId) + "/" + kind + "-groups.json", groups)
+                end if
+            end if
+            item = xt_item(kind, r, u_text(groups[gi].id))
+            if item <> invalid and not seen.DoesExist(item.id) then
+                seen[item.id] = true
+                buckets[gi].Push(item)
+            end if
+        end if
+    end for
+    written = []
+    for i = 0 to buckets.Count() - 1
+        if cache_writeLazyItems(sourceId, kind, i, buckets[i]) then written.Push(i)
+    end for
+    return { ok: true, data: buckets[groupIndex], written: written }
 end function
 
 function xt_actions(kind as string) as object

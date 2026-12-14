@@ -42,18 +42,20 @@ end function
 ' counts: { all, continue, mylist } (the caller's best guesses; -1 hides one).
 function vod_categories(kind as string, groups as object, counts as object) as object
     c = u_aa(counts)
-    out = [
-        { id: "all", name: vod_t("vod.cat.all"), groupIndex: -1, groupName: "", count: vod_countOr(c.all) },
-        { id: "continue", name: vod_t("vod.cat.continue"), groupIndex: -1, groupName: "", count: vod_countOr(c.Lookup("continue")) },
-        { id: "mylist", name: vod_t("vod.cat.mylist"), groupIndex: -1, groupName: "", count: vod_countOr(c.mylist) },
-        { id: "recent", name: vod_t("vod.cat.recent"), groupIndex: -1, groupName: "", count: -1 }
-    ]
+    ' A source whose groups are fetched on demand (Xtream) has no All or Recently added: they would
+    ' need every group, hundreds of provider requests.
+    lazy = vod_isLazy(groups)
+    out = []
+    if not lazy then out.Push({ id: "all", name: vod_t("vod.cat.all"), groupIndex: -1, groupName: "", count: vod_countOr(c.all) })
+    out.Push({ id: "continue", name: vod_t("vod.cat.continue"), groupIndex: -1, groupName: "", count: vod_countOr(c.Lookup("continue")) })
+    out.Push({ id: "mylist", name: vod_t("vod.cat.mylist"), groupIndex: -1, groupName: "", count: vod_countOr(c.mylist) })
+    if not lazy then out.Push({ id: "recent", name: vod_t("vod.cat.recent"), groupIndex: -1, groupName: "", count: -1 })
     for i = 0 to groups.Count() - 1
         g = groups[i]
         index = i
         if g.DoesExist("index") then index = u_num(g.index)
         name = u_text(g.name)
-        out.Push({ id: "g" + index.ToStr(), name: vod_sectionlessName(name, kind), groupIndex: index, groupName: name, count: u_num(g.count) })
+        out.Push({ id: "g" + index.ToStr(), name: vod_sectionlessName(name, kind), groupIndex: index, groupName: name, count: u_num(g.count), lazy: u_bool(g.lazy) })
     end for
     return out
 end function
@@ -69,9 +71,18 @@ end function
 function vod_totalCount(groups as object) as integer
     total = 0
     for each g in groups
-        total = total + u_num(g.count)
+        c = u_num(g.count)
+        if c > 0 then total = total + c
     end for
     return total
+end function
+
+' true when the groups are fetched on demand (each carries lazy: true).
+function vod_isLazy(groups as object) as boolean
+    for each g in groups
+        if type(g) = "roAssociativeArray" and u_bool(g.lazy) then return true
+    end for
+    return false
 end function
 
 ' The index of a category by id, or -1.

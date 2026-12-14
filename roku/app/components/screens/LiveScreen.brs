@@ -380,7 +380,9 @@ sub ls_buildColumn(groups as object)
     parEnabled = par_isEnabled()
     for each entry in m.column
         node = content.createChild("ContentNode")
-        node.setFields({ title: entry.name, description: entry.count.ToStr() })
+        countText = ""
+        if entry.count >= 0 then countText = entry.count.ToStr()
+        node.setFields({ title: entry.name, description: countText })
         iconName = ""
         if entry.id = live_favId() then iconName = "star"
         if entry.id = live_recentId() then iconName = "play"

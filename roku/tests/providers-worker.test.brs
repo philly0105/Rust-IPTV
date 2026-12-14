@@ -36,14 +36,23 @@ sub Main()
 
     res = catw_handle({ reqId: "1", op: "sync", args: { sourceId: "wx", force: true } })
     ok(t, "xtream sync op", res.ok)
-    eq(t, "xtream sync counts", res.data.counts.live, 4)
-    eq(t, "xtream counts stored", st_source("wx").counts.movie, 4)
+    ' On demand: the sync fetches category lists only, so the counts aren't known yet.
+    eq(t, "xtream sync counts unknown", res.data.counts.live, -1)
+    eq(t, "xtream counts stored", st_source("wx").counts.movie, -1)
+    eq(t, "xtream sync fetched no channels", workerCalls("get_live_streams"), 0)
     ok(t, "xtream lastSync stored", st_source("wx").lastSync > 0)
     res = catw_handle({ reqId: "2", op: "groups", args: { sourceId: "wx", kind: "live" } })
     eq(t, "xtream groups op", res.data[0].name, "News")
     res = catw_handle({ reqId: "3", op: "items", args: { sourceId: "wx", kind: "live", groupIndex: 0 } })
     ch = res.data[0]
     eq(t, "xtream items op", ch.id, "101")
+    eq(t, "xtream group fetched on demand", workerCalls("get_live_streams"), 1)
+    eq(t, "xtream group count recorded", cache_groups("wx", "live")[0].count, 2)
+    res = catw_handle({ reqId: "3b", op: "items", args: { sourceId: "wx", kind: "live", groupIndex: 0 } })
+    eq(t, "xtream fetched group cached", workerCalls("get_live_streams"), 1)
+    res = catw_handle({ reqId: "3c", op: "search", args: { query: "bbc", limit: 10 } })
+    eq(t, "fetched group searchable", res.data.Count(), 1)
+    isInvalid(t, "unfetched group waits for the network", catw_tryCached({ reqId: "3d", op: "liveList", args: { sourceId: "wx", open: true, groupIndex: 1 } }))
 
     calls = m.httpCalls
     req = { reqId: "4", op: "streamUrl", args: { sourceId: "wx", kind: "live", item: ch } }
@@ -59,6 +68,28 @@ sub Main()
     eq(t, "xtream short epg op", res.data[0].title, "Morning News")
     res = catw_handle({ reqId: "7", op: "account", args: { sourceId: "wx" } })
     eq(t, "xtream account op", res.data.maxConnections, 2)
+
+    ' The background live index fetches the other live groups while the worker is idle.
+    catw_bgPlan("")
+    ok(t, "background index planned", m.bg <> invalid and m.bg.sourceId = "wx")
+    for i = 0 to 10
+        if m.bg = invalid then exit for
+        catw_bgStep()
+    end for
+    isInvalid(t, "background index finished", m.bg)
+    ok(t, "live index recorded", cache_meta("wx").liveIndexed = true)
+    ' Groups are fetched one by one, so a channel listed in two groups counts in both.
+    eq(t, "live count after index", st_source("wx").counts.live, 5)
+    res = catw_handle({ reqId: "7b", op: "search", args: { query: "sports", limit: 10 } })
+    ok(t, "indexed channels searchable", res.data.Count() >= 1)
+    ' A re-sync keeps the fetched groups and their search lines.
+    calls = workerCalls("get_live_streams")
+    res = catw_handle({ reqId: "7c", op: "sync", args: { sourceId: "wx", force: true } })
+    ok(t, "xtream re-sync op", res.ok)
+    eq(t, "re-sync keeps live count", res.data.counts.live, 5)
+    eq(t, "re-sync fetched no channels", workerCalls("get_live_streams"), calls)
+    res = catw_handle({ reqId: "7d", op: "search", args: { query: "bbc", limit: 10 } })
+    eq(t, "search kept after re-sync", res.data.Count(), 1)
 
     res = catw_handle({ reqId: "8", op: "sync", args: { sourceId: "ws", force: true } })
     ok(t, "stalker sync op", res.ok)
@@ -81,6 +112,8 @@ end sub
 
 function workerXtream(url as string) as object
     action = workerParam(url, "action")
+    if m.xtActions = invalid then m.xtActions = []
+    m.xtActions.Push(action)
     name = action
     if action = "" then name = "account"
     if action = "get_live_categories" then name = "live-categories"
@@ -121,4 +154,12 @@ function workerParam(url as string, key as string) as string
         if Left(pair, Len(key) + 1) = key + "=" then return u_decode(Mid(pair, Len(key) + 2))
     end for
     return ""
+end function
+
+function workerCalls(action as string) as integer
+    n = 0
+    for each a in u_arr(m.xtActions)
+        if a = action then n = n + 1
+    end for
+    return n
 end function

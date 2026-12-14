@@ -62,6 +62,97 @@ function srch_writeIndex(source as object) as object
     return { ok: true, data: { lines: lines.Count() } }
 end function
 
+' Adds one group fetched on demand (Xtream) to the index: its lines are appended to search.txt
+' (and to the parsed index the worker holds), and movies and series update recent.json.
+sub srch_addGroup(sourceId as string, kind as string, groupIndex as integer, items as object)
+    lines = []
+    for each item in items
+        if type(item) = "roAssociativeArray" then
+            line = srch_indexLine(kind, item, groupIndex)
+            if line <> "" then lines.Push(line)
+        end if
+    end for
+    if lines.Count() > 0 then
+        ' Each append starts with a line break; an empty line (at the start of an empty file) is
+        ' skipped when the index is read.
+        text = Chr(10) + lines.Join(Chr(10))
+        path = cache_dir(sourceId) + "/search.txt"
+        if u_fileExists(path) then
+            ba = CreateObject("roByteArray")
+            ba.FromAsciiString(text)
+            if not ba.AppendFile(path) then print "Search: index append failed"
+        else
+            cache_writeText(sourceId, "search.txt", text)
+        end if
+        idx = invalid
+        if m.srchIdx <> invalid then idx = m.srchIdx.Lookup(sourceId)
+        if type(idx) = "roAssociativeArray" then
+            folded = srch_fold(lines.Join(Chr(10))).Split(Chr(10))
+            for i = 0 to lines.Count() - 1
+                idx.lines.Push(lines[i])
+                idx.names.Push(srch_nameColumn(folded[i], Chr(9)))
+            end for
+            idx.byKey = invalid
+        end if
+    end if
+    if kind <> "live" then
+        recent = invalid
+        recentText = cache_readText(sourceId, "recent.json")
+        if recentText <> "" then recent = ParseJson(recentText)
+        if type(recent) <> "roAssociativeArray" then recent = { movie: [], series: [] }
+        if type(recent[kind]) <> "roArray" then recent[kind] = []
+        keep = srch_recentMax()
+        for each item in items
+            if type(item) = "roAssociativeArray" then srch_keepRecent(recent[kind], item, groupIndex, keep)
+        end for
+        cache_writeText(sourceId, "recent.json", FormatJson(recent))
+    end if
+end sub
+
+' After a re-sync of on-demand groups: rewrites the old search.txt and recent.json texts with the
+' groups' new indexes. moved: { kind: { "old index": new index } or invalid (kind unchanged) };
+' lines of groups that are gone are dropped.
+sub srch_remapIndex(sourceId as string, oldSearch as string, oldRecent as string, moved as object)
+    out = []
+    if oldSearch <> "" then
+        for each line in oldSearch.Split(Chr(10))
+            p = srch_parseLine(line)
+            if p <> invalid then
+                map = moved.Lookup(p.kind)
+                if map = invalid then
+                    out.Push(line)
+                else
+                    gi = map.Lookup(p.groupIndex.ToStr())
+                    if gi <> invalid then out.Push(p.kind + Chr(9) + p.id + Chr(9) + gi.ToStr() + Chr(9) + p.name)
+                end if
+            end if
+        end for
+    end if
+    srch_forget(sourceId)
+    ' The commit removed search.txt; a missing file reads as an empty index.
+    if out.Count() > 0 then cache_writeText(sourceId, "search.txt", out.Join(Chr(10)))
+    if oldRecent = "" then return
+    recent = ParseJson(oldRecent)
+    if type(recent) <> "roAssociativeArray" then return
+    for each kind in ["movie", "series"]
+        kept = []
+        map = moved.Lookup(kind)
+        for each e in u_arr(recent[kind])
+            if map = invalid then
+                kept.Push(e)
+            else
+                gi = map.Lookup(u_num(u_aa(e).groupIndex).ToStr())
+                if gi <> invalid then
+                    e.groupIndex = gi
+                    kept.Push(e)
+                end if
+            end if
+        end for
+        recent[kind] = kept
+    end for
+    cache_writeText(sourceId, "recent.json", FormatJson(recent))
+end sub
+
 ' How many of the newest movies and series recent.json keeps.
 function srch_recentMax() as integer
     return 40
@@ -314,13 +405,18 @@ function srch_search(query as string, sources as object, limit as integer, keep 
         list = found[kind]
         list.SortBy("k")
         taken = 0
+        ' An item listed in two groups (groups fetched one by one) is one result.
+        seen = {}
+        seen.SetModeCaseSensitive()
         for each hit in list
             if taken >= limit then exit for
             res = srch_result(indexes[hit.s].sid, indexes[hit.s].idx, hit.i)
+            if res <> invalid and seen.DoesExist(res.ref) then res = invalid
             if res <> invalid and keep <> invalid then
                 if not keep(res.ref, res.group) then res = invalid
             end if
             if res <> invalid then
+                seen[res.ref] = true
                 out.Push(res)
                 taken = taken + 1
             end if

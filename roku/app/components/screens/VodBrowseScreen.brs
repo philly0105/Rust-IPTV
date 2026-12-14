@@ -123,7 +123,7 @@ sub vb_loadSources(quiet as boolean)
     m.sources = []
     for each s in all
         counts = u_aa(s.counts)
-        if u_num(s.lastSync) <= 0 or u_num(counts.Lookup(m.kind)) > 0 then m.sources.Push(s)
+        if u_num(s.lastSync) <= 0 or u_num(counts.Lookup(m.kind)) <> 0 then m.sources.Push(s)
     end for
     if all.Count() = 0 then
         vb_showNoSources(vod_t("vod.noSources.title"), vod_t("vod.noSources.body"))
@@ -220,7 +220,8 @@ sub onGroups(res as object)
     end if
     visible = []
     for each g in par_filterGroups(u_arr(res.data), m.source.id, m.kind)
-        if u_num(g.count) > 0 then visible.Push(g)
+        ' -1: a group fetched on demand, not opened yet.
+        if u_num(g.count) <> 0 then visible.Push(g)
     end for
     m.groups = visible
     m.groupRefs = []
@@ -346,8 +347,10 @@ end sub
 sub vb_cancelView()
     if m.openReq <> "" then cat_cancel(m.openReq)
     if m.pageReq <> "" then cat_cancel(m.pageReq)
+    if u_str(m.lazyReq) <> "" then cat_cancel(m.lazyReq)
     m.openReq = ""
     m.pageReq = ""
+    m.lazyReq = ""
 end sub
 
 ' Asks the task for the current category's view. focusIndex: the poster to focus when it arrives
@@ -385,8 +388,26 @@ sub vb_open(focusIndex as integer, quiet as boolean)
         order: order,
         pageSize: size
     }
-    m.openReq = cat_sendTo(m.task, "open", args, m.top, "onOpened")
+    if u_bool(cat.lazy) then
+        ' A group fetched on demand: the Catalog worker fetches it first (from its cache when it
+        ' already has it), then the task builds the view.
+        m.lazyArgs = args
+        m.lazyReq = cat_send("items", { sourceId: m.source.id, kind: m.kind, groupIndex: cat.groupIndex }, m.top, "onLazyItems")
+    else
+        m.openReq = cat_sendTo(m.task, "open", args, m.top, "onOpened")
+    end if
     vb_summary()
+end sub
+
+sub onLazyItems(res as object)
+    if res.reqId <> u_str(m.lazyReq) then return
+    m.lazyReq = ""
+    if not res.ok then
+        vb_hideSpinner()
+        vb_showError(res.error, "retryOpen")
+        return
+    end if
+    m.openReq = cat_sendTo(m.task, "open", m.lazyArgs, m.top, "onOpened")
 end sub
 
 sub onLoadProgress()

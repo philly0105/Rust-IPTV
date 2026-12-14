@@ -32,13 +32,31 @@ sub catw_run()
     m.queue = []
     m.syncing = ""
     m.progressClock = CreateObject("roTimespan")
+    m.bg = invalid
+    st_pin()
+    catw_bgPlan("")
     while true
-        if m.queue.Count() = 0 then catw_take(wait(0, m.port))
+        if m.queue.Count() = 0 then
+            if m.bg <> invalid then
+                ' Background indexing runs only while no request waits.
+                msg = wait(250, m.port)
+                if msg <> invalid then catw_take(msg)
+            else
+                catw_take(wait(0, m.port))
+            end if
+        end if
         catw_drain()
+        st_pin()
         if m.queue.Count() > 0 then
             req = m.queue.Shift()
-            st_pin()
             catw_respond(req, catw_handle(req))
+        else if m.bg <> invalid then
+            try
+                catw_bgStep()
+            catch e
+                print "CatalogTask: background index stopped (error "; e.number; ")"
+                m.bg = invalid
+            end try
         end if
     end while
 end sub
@@ -135,15 +153,29 @@ function catw_sync(source as object, force as boolean) as object
     end if
     m.syncing = source.id
     catw_setProgress(source.id, "connect", 0, 0, true, true)
+    ' An on-demand (Xtream) re-sync keeps the groups already fetched, so their index lines are
+    ' kept too (remapped to the new group order) instead of rebuilt from every file.
+    oldSearch = ""
+    oldRecent = ""
+    if source.type = "xtream" and cache_hasCatalog(source.id) then
+        oldSearch = cache_readText(source.id, "search.txt")
+        oldRecent = cache_readText(source.id, "recent.json")
+    end if
     progress = { sourceId: source.id, report: catw_progressReport, committed: catw_progressCommitted }
     out = catw_provider(source, "sync", progress)
     if out.ok = true then
         catw_setProgress(source.id, "index", 0, 0, true, true)
-        srch_writeIndex(source)
+        if u_bool(u_aa(out.data).lazy) then
+            srch_remapIndex(source.id, oldSearch, oldRecent, u_aa(out.data.moved))
+        else
+            srch_writeIndex(source)
+        end if
+        oldSearch = ""
         counts = u_aa(u_aa(out.data).counts)
         st_updateSource(source.id, { lastSync: u_nowSec(), counts: counts })
         print "CatalogTask: synced "; source.type; " live="; u_num(counts.live); " movie="; u_num(counts.movie); " series="; u_num(counts.series)
         catw_setProgress(source.id, "done", 1, 1, false, true)
+        if m.bg = invalid then catw_bgPlan("")
     else
         print "CatalogTask: sync failed ("; u_str(u_aa(out.error).code); ")"
         catw_setProgress(source.id, "error", 0, 0, false, true)
@@ -166,7 +198,7 @@ function catw_groups(source as object, kind as string) as object
     return { ok: true, data: groups }
 end function
 
-' -> [item] of the group at groupIndex
+' -> [item] of the group at groupIndex. A group of an on-demand source is fetched the first time.
 function catw_items(source as object, kind as string, groupIndex as integer) as object
     items = cache_items(source.id, kind, groupIndex)
     if items = invalid then
@@ -175,10 +207,117 @@ function catw_items(source as object, kind as string, groupIndex as integer) as 
             if synced.ok <> true then return synced
             items = cache_items(source.id, kind, groupIndex)
         end if
+        if items = invalid and catw_isLazy(source) then return catw_fetchGroup(source, kind, groupIndex)
         if items = invalid then return catw_error("notFound", "no such group")
     end if
     return { ok: true, data: items }
 end function
+
+' true when the source's catalog holds groups fetched on demand (Xtream).
+function catw_isLazy(source as object) as boolean
+    if source.type <> "xtream" then return false
+    meta = cache_meta(source.id)
+    return meta <> invalid and u_bool(meta.lazy)
+end function
+
+' Fetches one on-demand group, saves it and adds it to the search index -> { ok, data: [item] }.
+function catw_fetchGroup(source as object, kind as string, groupIndex as integer) as object
+    out = xt_loadGroup(source, kind, groupIndex)
+    if out.ok <> true then return out
+    for each gi in u_arr(out.written)
+        if gi = groupIndex then
+            srch_addGroup(source.id, kind, gi, out.data)
+        else
+            other = cache_items(source.id, kind, gi)
+            if other <> invalid then srch_addGroup(source.id, kind, gi, other)
+        end if
+    end for
+    return { ok: true, data: out.data }
+end function
+
+' ---- background live index ---------------------------------------------------------------------
+' After an on-demand sync, the worker fetches every live group one at a time while it has nothing
+' else to do, so Search, Favorites and the guide know every channel. Requests always go first.
+
+' Picks the next on-demand source whose live groups aren't all fetched (m.bg), or none; never
+' the source `skip`.
+sub catw_bgPlan(skip as string)
+    m.bg = invalid
+    for each s in st_sources()
+        if s.id <> skip and catw_isLazy(s) then
+            meta = cache_meta(s.id)
+            if not u_bool(meta.liveIndexed) then
+                m.bg = { sourceId: s.id, next: 0, fails: 0, waitMs: 0, clock: CreateObject("roTimespan") }
+                print "CatalogTask: indexing live channels in the background"
+                return
+            end if
+        end if
+    end for
+end sub
+
+sub catw_bgStep()
+    bg = m.bg
+    if bg.waitMs > 0 and bg.clock.TotalMilliseconds() < bg.waitMs then return
+    bg.waitMs = 0
+    source = st_source(bg.sourceId)
+    groups = invalid
+    if source <> invalid and catw_isLazy(source) then groups = cache_groups(source.id, "live")
+    if groups = invalid then
+        catw_bgPlanAfter(bg.sourceId)
+        return
+    end if
+    dir = cache_dir(source.id)
+    while bg.next < groups.Count() and u_fileExists(dir + "/live-g-" + bg.next.ToStr() + ".json")
+        bg.next = bg.next + 1
+    end while
+    if bg.next >= groups.Count() then
+        catw_bgFinish(source)
+        return
+    end if
+    out = catw_fetchGroup(source, "live", bg.next)
+    if out.ok = true then
+        bg.next = bg.next + 1
+        bg.fails = 0
+        return
+    end if
+    code = u_str(u_aa(out.error).code)
+    if code = "auth" or code = "expired" then
+        print "CatalogTask: background index stopped ("; code; ")"
+        m.bg = invalid
+        return
+    end if
+    ' Network trouble: wait, try the group again, and skip it after three failures.
+    bg.fails = bg.fails + 1
+    if bg.fails >= 3 then
+        bg.next = bg.next + 1
+        bg.fails = 0
+    end if
+    bg.waitMs = 30000
+    bg.clock.Mark()
+end sub
+
+' Every live group is fetched: records the live channel count and moves to the next source.
+sub catw_bgFinish(source as object)
+    total = 0
+    for each g in u_arr(cache_groups(source.id, "live"))
+        c = u_num(u_aa(g).count)
+        if c > 0 then total = total + c
+    end for
+    counts = u_copy(u_aa(source.counts))
+    counts.live = total
+    meta = cache_meta(source.id)
+    metaCounts = u_copy(u_aa(meta.counts))
+    metaCounts.live = total
+    cache_updateMeta(source.id, { liveIndexed: true, counts: metaCounts })
+    st_updateSource(source.id, { counts: counts })
+    print "CatalogTask: live index done ("; total; " channels)"
+    catw_bgPlanAfter(source.id)
+end sub
+
+' Plans the next source, never the one just finished or dropped.
+sub catw_bgPlanAfter(sourceId as string)
+    catw_bgPlan(sourceId)
+end sub
 
 ' Live TV's channel list (see the top of this file).
 function catw_liveList(source as object, args as object) as object
@@ -254,8 +393,9 @@ function catw_resolveLiveRefs(source as object, refs as object) as object
     found = {}
     for each gi in live_groupHints(hints, groups.Count())
         if found.Count() >= wanted.Count() then exit for
-        items = cache_items(source.id, "live", gi)
-        if items <> invalid then live_collect(items, wanted, found, gi)
+        ' On-demand groups are fetched here when a saved channel's group isn't yet.
+        res = catw_items(source, "live", gi)
+        if res.ok = true then live_collect(u_arr(res.data), wanted, found, gi)
     end for
     if found.Count() < wanted.Count() then
         missing = []
@@ -424,9 +564,14 @@ function catw_tryCached(req as object) as dynamic
         if u_text(args.sourceId) = u_str(m.syncing) then return invalid
         out = catw_dispatch(op, args)
     else if op = "liveList" then
-        ' Cached reads only: a source with no catalog yet waits for the sync.
+        ' Cached reads only: a source with no catalog yet waits for the sync, and so does a list
+        ' whose on-demand group (or Favorites' groups) would need a provider request.
         source = st_source(u_text(args.sourceId))
         if source = invalid or not cache_hasCatalog(source.id) then return invalid
+        if u_bool(args.open) and catw_isLazy(source) then
+            if args.DoesExist("refs") then return invalid
+            if cache_items(source.id, "live", u_num(args.groupIndex)) = invalid then return invalid
+        end if
         out = catw_dispatch(op, args)
     else if op = "groups" or op = "items" or op = "itemsByRef" or op = "movieInfo" or op = "seriesInfo" or op = "streamUrl" then
         source = st_source(u_text(args.sourceId))

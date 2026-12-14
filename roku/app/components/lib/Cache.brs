@@ -130,8 +130,8 @@ end sub
 
 ' Swaps the staged catalog in: the old catalog files go (info caches and epg/ stay), the staged
 ' files move in, meta.json is written last. Returns false (and keeps the old catalog) when any
-' staged write failed.
-function cache_commit(w as object, counts as object) as boolean
+' staged write failed. `extra` (optional) adds fields to meta.json, e.g. { lazy: true }.
+function cache_commit(w as object, counts as object, extra = invalid as dynamic) as boolean
     if not w.ok then
         cache_abort(w)
         return false
@@ -150,6 +150,7 @@ function cache_commit(w as object, counts as object) as boolean
     end for
     cache_deleteTree(w.dir)
     meta = { syncedAt: u_nowSec(), counts: counts }
+    if type(extra) = "roAssociativeArray" then meta.Append(extra)
     return u_writeJson(dir + "/meta.json", meta)
 end function
 
@@ -169,7 +170,8 @@ function cache_keepKind(w as object, kind as string) as integer
                 if items <> invalid then cache_putItems(w, kind, i, items)
             end if
         end if
-        total = total + u_num(u_aa(groups[i]).count)
+        c = u_num(u_aa(groups[i]).count)
+        if c > 0 then total = total + c
     end for
     name = kind + "-groups.json"
     if not CopyFile(dir + "/" + name, w.dir + "/" + name) then
@@ -181,6 +183,55 @@ end function
 sub cache_abort(w as object)
     cache_deleteTree(w.dir)
 end sub
+
+' ---- on-demand groups (Xtream) -----------------------------------------------------------------
+' A lazy sync writes a kind's groups with count -1 and `lazy: true` and no item files; a group's
+' items are fetched the first time it is opened and written straight into the committed catalog.
+
+' Writes one group's items into the committed catalog and records its count in the groups file.
+function cache_writeLazyItems(sourceId as string, kind as string, groupIndex as integer, items as object) as boolean
+    dir = cache_dir(sourceId)
+    if not u_writeJson(dir + "/" + kind + "-g-" + groupIndex.ToStr() + ".json", items) then return false
+    groups = cache_groups(sourceId, kind)
+    if groups <> invalid and groupIndex >= 0 and groupIndex < groups.Count() then
+        groups[groupIndex].count = items.Count()
+        u_writeJson(dir + "/" + kind + "-groups.json", groups)
+    end if
+    return true
+end function
+
+' Merges fields into meta.json (e.g. { liveIndexed: true, counts }).
+sub cache_updateMeta(sourceId as string, fields as object)
+    meta = cache_meta(sourceId)
+    if meta = invalid then return
+    meta.Append(fields)
+    u_writeJson(cache_dir(sourceId) + "/meta.json", meta)
+end sub
+
+' A lazy re-sync keeps the groups already fetched: for each new group whose id the committed
+' catalog has, its item file (and count) is copied into staging at the new index. Returns
+' { old index (string): new index } for the groups kept, so the search index can follow.
+function cache_keepLazy(w as object, kind as string, groups as object) as object
+    moved = {}
+    old = cache_groups(w.sourceId, kind)
+    if old = invalid then return moved
+    byId = {}
+    for i = 0 to old.Count() - 1
+        byId[u_text(u_aa(old[i]).id)] = i
+    end for
+    dir = cache_dir(w.sourceId)
+    for i = 0 to groups.Count() - 1
+        j = byId.Lookup(u_text(groups[i].id))
+        if j <> invalid then
+            src = dir + "/" + kind + "-g-" + j.ToStr() + ".json"
+            if u_fileExists(src) and CopyFile(src, w.dir + "/" + kind + "-g-" + i.ToStr() + ".json") then
+                groups[i].count = u_num(u_aa(old[j]).count)
+                moved[j.ToStr()] = i
+            end if
+        end if
+    end for
+    return moved
+end function
 
 ' Files a sync replaces: meta.json, search.txt, recent.json, {kind}-groups.json, {kind}-g-{n}.json
 ' (episode-g-{n}.json too: M3U keeps its seasons there).

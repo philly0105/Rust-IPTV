@@ -31,6 +31,7 @@ sub init()
     m.global.observeField("toast", "ms_onToast")
     m.syncTimer.observeField("fire", "ms_syncStale")
 
+    ms_importSources()
     start = st_getSetting("startScreen")
     if st_sources().Count() = 0 then
         ms_setRoot("WelcomeScreen", {}, "welcome")
@@ -42,6 +43,39 @@ sub init()
     end if
     m.syncTimer.control = "start"
 end sub
+
+' Sources bundled in a private install (pkg:/import/sources.json, git-ignored, never published):
+' each one the channel doesn't have yet (same type, address and user) is added. This moves sources
+' from a computer to the TV over Wi-Fi with the developer installer. Never prints their values.
+sub ms_importSources()
+    text = ReadAsciiFile("pkg:/import/sources.json")
+    if text = "" then return
+    list = ParseJson(text)
+    if type(list) <> "roArray" then return
+    have = {}
+    for each s in st_sources()
+        have[ms_sourceKey(s)] = true
+    end for
+    added = 0
+    for each raw in list
+        if type(raw) = "roAssociativeArray" then
+            src = mdl_newSource(u_text(raw.type))
+            for each k in ["name", "url", "epgUrl", "server", "username", "password", "portal", "mac", "userAgent"]
+                if raw.DoesExist(k) then src[k] = u_text(raw[k])
+            end for
+            key = ms_sourceKey(src)
+            if not have.DoesExist(key) and st_saveSource(src) then
+                have[key] = true
+                added = added + 1
+            end if
+        end if
+    end for
+    if added > 0 then print "MainScene: imported "; added; " source(s)"
+end sub
+
+function ms_sourceKey(s as object) as string
+    return LCase(u_text(s.type) + "|" + u_text(s.server) + u_text(s.portal) + u_text(s.url) + "|" + u_text(s.username) + u_text(s.mac))
+end function
 
 ' The m.global fields every component can use (design.md, Screen interface), and the workers.
 sub ms_initGlobals()

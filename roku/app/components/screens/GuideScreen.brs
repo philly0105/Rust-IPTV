@@ -277,7 +277,7 @@ function gs_pickSource(params as object) as dynamic
         if s.id = want then return s
     end for
     for each s in sources
-        if u_num(u_aa(s.counts).live) > 0 then return s
+        if u_num(u_aa(s.counts).live) <> 0 then return s
     end for
     return sources[0]
 end function
@@ -286,7 +286,7 @@ end function
 function gs_liveSources() as object
     out = []
     for each s in st_sources()
-        if u_num(u_aa(s.counts).live) > 0 or u_num(s.lastSync) = 0 then out.Push(s)
+        if u_num(u_aa(s.counts).live) <> 0 or u_num(s.lastSync) = 0 then out.Push(s)
     end for
     return out
 end function
@@ -1005,7 +1005,10 @@ sub gs_detail()
         if i >= 0 and i < m.groups.Count() then
             g = m.groups[i]
             m.dTitle.text = g.name
-            if g.kind = "group" then
+            if g.kind = "group" and u_num(g.count) < 0 then
+                ' A group fetched on demand: its size is known once it is opened.
+                m.dMeta.text = ""
+            else if g.kind = "group" then
                 m.dMeta.text = gd_f("guide.channels", { count: u_num(g.count) })
             else
                 m.dMeta.text = gd_f("guide.channels", { count: g.refs.Count() })

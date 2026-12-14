@@ -16,6 +16,7 @@
         <function name="onHide" />
         <function name="onGroups" />
         <function name="onOpened" />
+        <function name="onLazyItems" />
         <function name="onPage" />
         <function name="onRefreshed" />
     </interface>

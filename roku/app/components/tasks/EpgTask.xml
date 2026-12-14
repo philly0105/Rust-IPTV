@@ -2,7 +2,8 @@
 <!--
     The guide worker (design.md, Guide). MainScene starts one and stores it at m.global.epg;
     screens talk to it only through epg_send (lib/EpgClient.brs). Same request/response shape as
-    CatalogTask. The ops live in lib/Epg.brs and lib/Xmltv.brs (owner: epg).
+    CatalogTask. The ops live in lib/Epg.brs and lib/Xmltv.brs (owner: epg); EpgTask.brs documents
+    them. Demo.brs makes the demo source's guide.
 -->
 <component name="EpgTask" extends="Task">
     <interface>
@@ -14,6 +15,7 @@
     <script type="text/brightscript" uri="pkg:/components/lib/Cache.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/Store.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/Http.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Demo.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/Xmltv.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/Epg.brs" />
     <script type="text/brightscript" uri="EpgTask.brs" />

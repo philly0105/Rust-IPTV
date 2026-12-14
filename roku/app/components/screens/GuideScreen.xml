@@ -1,23 +1,73 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!--
-    GuideScreen (owner: guide). STUB from the foundation commit: shows its title and "Coming soon".
+    GuideScreen (owner: guide): the TV guide grid (design.md, Guide). Top-level screen (rail id
+    "guide"). Groups column on the left like Live TV (Favorites and Recently watched first), then
+    a grid: time ruler in 30-minute slots, channel column (number, logo, name), programme cells
+    sized by duration, a now line, past cells dimmed. Only the visible rows have nodes (GuideRow),
+    reused while scrolling; guide data loads for visible rows only (cached first, then one provider
+    request at a time).
+    Keys in the grid: arrows move, OK plays (airing: live; ended on an archive channel: catch-up;
+    otherwise details), Play watches live, Rew/FF jump a day, Replay jumps to now, * options,
+    Back goes to the groups. In the groups: Up/Down pick, OK/Right open, Left the menu.
     Screen interface: BaseScreen fields plus onShow(params) / onHide() (design.md, Screen interface).
-    params: { sourceId?, channelRef? }
+    params: { sourceId?, channelRef? } (channelRef "sourceId|live|id" opens on that channel)
 -->
 <component name="GuideScreen" extends="BaseScreen">
     <interface>
         <function name="onShow" />
         <function name="onHide" />
+        <function name="onGroups" />
+        <function name="onItems" />
+        <function name="onScanItems" />
+        <function name="onRange" />
+        <function name="onFetched" />
+        <function name="onIngest" />
     </interface>
     <script type="text/brightscript" uri="pkg:/components/lib/Util.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/Theme.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/Strings.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Model.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Store.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Cache.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Http.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Xmltv.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Epg.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/Nav.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/CatalogClient.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/EpgClient.brs" />
     <script type="text/brightscript" uri="GuideScreen.brs" />
     <children>
-        <Label id="title" translation="[208,54]" />
-        <EmptyState id="empty" translation="[208,360]" width="1616" />
+        <Label id="title" translation="[208,50]" />
+        <Label id="context" translation="[208,62]" height="40" vertAlign="center" />
+        <Label id="clock" translation="[1324,50]" width="500" horizAlign="right" />
+        <Label id="status" translation="[1024,98]" width="800" horizAlign="right" wrap="true" maxLines="2" />
+        <ProgressBar id="statusBar" translation="[1624,132]" width="200" height="4" visible="false" />
+
+        <Group id="detail" translation="[208,124]">
+            <Label id="dTitle" width="790" height="40" />
+            <Label id="dMeta" translation="[0,46]" width="1616" height="34" />
+            <ProgressBar id="dBar" translation="[0,86]" width="320" height="6" visible="false" />
+            <Label id="dDesc" translation="[0,98]" width="1616" wrap="true" maxLines="2" />
+        </Group>
+
+        <Label id="groupsTitle" translation="[208,300]" height="44" vertAlign="center" />
+        <LabelList id="groups" translation="[208,352]" itemSize="[272,62]" itemSpacing="[0,6]" numRows="9" vertFocusAnimationStyle="floatingFocus" focusBitmapUri="pkg:/images/fill.9.png" focusFootprintBitmapUri="pkg:/images/fill.9.png" />
+
+        <Group id="grid">
+            <Label id="dayLabel" translation="[496,300]" width="288" height="44" vertAlign="center" />
+            <Group id="ruler" translation="[792,300]" />
+            <Rectangle id="rulerLine" translation="[496,348]" width="1328" height="2" />
+            <Group id="rows" translation="[496,352]" />
+            <Rectangle id="nowLine" width="3" visible="false" />
+            <Rectangle id="nowCap" width="13" height="13" visible="false" />
+        </Group>
+        <Group id="gridFocus" focusable="true" />
+
+        <Spinner id="spinner" translation="[920,560]" width="480" />
+        <EmptyState id="empty" translation="[496,420]" width="1328" visible="false" />
+
+        <Timer id="clockTimer" duration="30" repeat="true" />
+        <Timer id="loadTimer" duration="0.15" repeat="false" />
+        <Timer id="groupTimer" duration="0.4" repeat="false" />
     </children>
 </component>

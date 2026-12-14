@@ -67,8 +67,8 @@ sub Main()
     eq(t, "unknown op", res.error.code, "unsupported")
     st_saveSource({ id: "x1", type: "xtream", name: "X", lastSync: 0 })
     res = catw_handle({ reqId: "r17", op: "groups", args: { sourceId: "x1", kind: "live" } })
-    eq(t, "stub provider error passes through", res.ok, false)
-    eq(t, "stub provider code", res.error.code, "unsupported")
+    eq(t, "provider error passes through", res.ok, false)
+    eq(t, "provider code (xtream source without a server)", res.error.code, "format")
 
     ' Cancel removes a queued request; cached answers skip the queue.
     m.queue = [{ reqId: "a", op: "groups", args: { sourceId: "demo", kind: "live" } }, { reqId: "b", op: "account", args: { sourceId: "demo" } }]

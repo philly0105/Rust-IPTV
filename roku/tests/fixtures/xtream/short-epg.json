@@ -1,0 +1,37 @@
+{
+  "epg_listings": [
+    {
+      "id": "2",
+      "epg_id": "bbc1.uk",
+      "title": "TmV4dCBTaG93",
+      "lang": "en",
+      "start": "2023-11-14 23:00:00",
+      "end": "2023-11-14 23:30:00",
+      "description": "",
+      "channel_id": "bbc1.uk",
+      "start_timestamp": "1700002800",
+      "stop_timestamp": "1700004600"
+    },
+    {
+      "id": "1",
+      "epg_id": "bbc1.uk",
+      "title": "TW9ybmluZyBOZXdz",
+      "start": "2023-11-14 22:30:00",
+      "end": "2023-11-14 23:00:00",
+      "description": "VG9kYXkncyBoZWFkbGluZXMu\n",
+      "start_timestamp": "1700001000000",
+      "stop_timestamp": "",
+      "end_timestamp": "1700002800"
+    },
+    {
+      "id": "3",
+      "title": "Plain title!",
+      "start": "2023-11-15 00:30:00",
+      "end": "2023-11-15 01:00:00",
+      "description": "Not base64 at all."
+    },
+    { "id": "4", "title": "QmFja3dhcmRz", "start_timestamp": 1700010000, "stop_timestamp": 1700009000 },
+    { "id": "5", "title": "", "start_timestamp": 1700020000, "stop_timestamp": 1700021000 },
+    { "id": "6", "title": "RHVwbGljYXRl", "start_timestamp": 1700002800, "stop_timestamp": 1700004000 }
+  ]
+}

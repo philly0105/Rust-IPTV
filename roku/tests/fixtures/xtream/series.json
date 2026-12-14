@@ -1,0 +1,19 @@
+[
+  {
+    "num": 1,
+    "name": "The Show",
+    "series_id": 401,
+    "cover": "http://posters.example/show.jpg",
+    "plot": "A show.",
+    "releaseDate": "2018-03-01",
+    "release_date": "2018-03-01",
+    "rating": "8.2",
+    "rating_5based": 4.1,
+    "backdrop_path": ["http://posters.example/show-bg.jpg"],
+    "last_modified": "1700000000",
+    "category_id": "20",
+    "tmdb": "0",
+    "tmdb_id": "1399"
+  },
+  { "num": 2, "series_id": "402", "title": "Second Show", "year": "2021" }
+]

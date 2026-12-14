@@ -1,0 +1,13 @@
+[
+  {
+    "num": 3,
+    "name": "UK | Sports One FHD",
+    "stream_id": "201",
+    "stream_icon": "logo.png",
+    "category_id": "2",
+    "tv_archive": 1,
+    "tv_archive_duration": "9999"
+  },
+  { "num": 1, "name": "BBC One HD (repeat)", "stream_id": 101, "category_id": "2" },
+  { "num": 4, "name": "Sports Radio", "stream_type": "radio_streams", "stream_id": "202", "category_id": "2", "tv_archive": "1" }
+]

@@ -1,0 +1,24 @@
+{
+  "user_info": {
+    "username": "demo",
+    "password": "secret",
+    "message": "",
+    "auth": 1,
+    "status": "Active",
+    "exp_date": "1999999999",
+    "is_trial": "0",
+    "active_cons": "1",
+    "created_at": "1600000000",
+    "max_connections": "2",
+    "allowed_output_formats": ["m3u8", "ts", "rtmp"]
+  },
+  "server_info": {
+    "url": "panel.example",
+    "port": "8080",
+    "https_port": "8443",
+    "server_protocol": "http",
+    "timezone": "Europe/London",
+    "timestamp_now": 1700000000,
+    "time_now": "2023-11-14 23:13:20"
+  }
+}

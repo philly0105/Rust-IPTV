@@ -1,0 +1,21 @@
+{
+  "info": {
+    "name": "Film A",
+    "o_name": "Film A",
+    "cover_big": "http://posters.example/a-big.jpg",
+    "movie_image": "http://posters.example/a.jpg",
+    "releasedate": "2019-05-01",
+    "youtube_trailer": "abc123",
+    "director": "Jane Doe",
+    "actors": "Al Pacino, Robert De Niro; al pacino,  ",
+    "cast": "Ignored when actors are set",
+    "description": "Fallback plot.",
+    "plot": "Two men, one city.",
+    "genre": "Action / Crime|Drama",
+    "backdrop_path": ["", "http://posters.example/a-bg.jpg"],
+    "duration_secs": 0,
+    "duration": "01:30:05",
+    "rating": "7.9"
+  },
+  "movie_data": { "stream_id": 301, "name": "Film A", "added": "1700000000", "category_id": "10", "container_extension": "MKV" }
+}

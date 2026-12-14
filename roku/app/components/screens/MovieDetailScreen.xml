@@ -1,21 +1,64 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!--
-    MovieDetailScreen (owner: vod). STUB from the foundation commit: shows its title and "Coming soon".
+    MovieDetailScreen (owner: vod): backdrop under a scrim, poster, title, year, duration, rating,
+    genre, plot, cast and director, and buttons Play / Resume (with the position), Play from start,
+    My List, Mark watched. MovieInfo comes from the Catalog worker (cat_send "movieInfo") with a
+    skeleton while it loads; Play works before it arrives. Locked titles ask for the PIN first.
     Screen interface: BaseScreen fields plus onShow(params) / onHide() (design.md, Screen interface).
-    params: { sourceId, item (Movie) }; pushed
+    params: { sourceId, item (Movie), groupName? (for parental checks), unlocked? (the caller
+    already asked for the PIN) }; pushed
 -->
 <component name="MovieDetailScreen" extends="BaseScreen">
     <interface>
         <function name="onShow" />
         <function name="onHide" />
+        <function name="onInfo" />
     </interface>
     <script type="text/brightscript" uri="pkg:/components/lib/Util.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/Theme.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/Strings.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Model.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Store.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Parental.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/Nav.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/CatalogClient.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/VodText.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/VodLogic.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/VodUi.brs" />
     <script type="text/brightscript" uri="MovieDetailScreen.brs" />
     <children>
-        <Label id="title" translation="[96,54]" />
-        <EmptyState id="empty" translation="[96,360]" width="1728" />
+        <Rectangle id="bg" width="1920" height="1080" />
+        <Group id="content" visible="false">
+            <Poster id="backdrop" width="1920" height="1080" loadWidth="1280" loadHeight="720" loadDisplayMode="zoomToFill" opacity="0" />
+            <Poster id="scrimLeft" uri="pkg:/images/vod/scrim-left.png" width="1920" height="1080" loadDisplayMode="scaleToFill" />
+            <Poster id="scrimBottom" uri="pkg:/images/vod/scrim-bottom.png" translation="[0,480]" width="1920" height="600" loadDisplayMode="scaleToFill" />
+            <Rectangle id="posterBox" translation="[96,130]" width="300" height="450" />
+            <Label id="posterText" translation="[112,130]" width="268" height="450" horizAlign="center" vertAlign="center" wrap="true" maxLines="4" />
+            <Poster id="poster" translation="[96,130]" width="300" height="450" loadWidth="300" loadHeight="450" loadDisplayMode="zoomToFill" />
+            <Label id="title" translation="[456,120]" width="1368" wrap="true" maxLines="2" />
+            <Label id="meta" width="1368" />
+            <Label id="genre" width="1368" />
+            <Label id="plot" width="1120" wrap="true" maxLines="5" />
+            <Label id="credits" width="1120" wrap="true" maxLines="2" />
+            <Group id="skeleton" visible="false">
+                <Rectangle id="sk1" width="1060" height="24" />
+                <Rectangle id="sk2" translation="[0,42]" width="1000" height="24" />
+                <Rectangle id="sk3" translation="[0,84]" width="1080" height="24" />
+                <Rectangle id="sk4" translation="[0,126]" width="640" height="24" />
+                <Rectangle id="sk5" translation="[0,196]" width="520" height="20" />
+            </Group>
+            <Animation id="pulse" duration="1.4" repeat="true" easeFunction="inOutQuad">
+                <FloatFieldInterpolator key="[0.0, 0.5, 1.0]" keyValue="[0.35, 0.8, 0.35]" fieldToInterp="skeleton.opacity" />
+            </Animation>
+            <Group id="buttons" translation="[96,800]">
+                <ActionButton id="playButton" icon="play" />
+                <ActionButton id="startButton" icon="refresh" visible="false" />
+                <ActionButton id="listButton" icon="plus" />
+                <ActionButton id="watchedButton" icon="check" />
+                <ActionButton id="retryButton" icon="refresh" visible="false" />
+            </Group>
+            <ProgressBar id="resumeBar" translation="[96,892]" width="480" height="6" visible="false" />
+            <Label id="resumeText" translation="[596,878]" width="600" />
+        </Group>
     </children>
 </component>

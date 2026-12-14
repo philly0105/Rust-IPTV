@@ -1,21 +1,45 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!--
-    VodBrowseScreen (owner: vod). STUB from the foundation commit: shows its title and "Coming soon".
+    VodBrowseScreen (owner: vod): Movies or Series. A category column (All, Continue watching,
+    My List, Recently added, then the provider's categories; a source switcher above it when
+    several sources have titles) and a poster grid. Options (*): My List and watched for the
+    focused poster, sort (recently added, A-Z, year), years (decade), Hide watched, source, refresh.
+    Rew/FF jump a page. OK opens MovieDetailScreen / SeriesDetailScreen; Play on a movie plays it.
     Screen interface: BaseScreen fields plus onShow(params) / onHide() (design.md, Screen interface).
     params: { kind: "movie" | "series" } (from the rail), plus { sourceId?, groupIndex? }
+    Groups come from the Catalog worker (cat_send "groups", which syncs a source with no catalog);
+    the grid is built by this screen's own VodTask from the cached catalog files.
 -->
 <component name="VodBrowseScreen" extends="BaseScreen">
     <interface>
         <function name="onShow" />
         <function name="onHide" />
+        <function name="onGroups" />
+        <function name="onOpened" />
+        <function name="onPage" />
+        <function name="onRefreshed" />
     </interface>
     <script type="text/brightscript" uri="pkg:/components/lib/Util.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/Theme.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/Strings.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Model.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Store.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Parental.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/Nav.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/CatalogClient.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/VodText.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/VodLogic.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/VodUi.brs" />
     <script type="text/brightscript" uri="VodBrowseScreen.brs" />
     <children>
-        <Label id="title" translation="[208,54]" />
-        <EmptyState id="empty" translation="[208,360]" width="1616" />
+        <Label id="title" translation="[208,54]" width="600" />
+        <Label id="summary" translation="[818,64]" width="1006" horizAlign="right" />
+        <ActionButton id="sourceButton" translation="[208,140]" minWidth="320" height="56" icon="sources" visible="false" />
+        <MarkupList id="categories" translation="[208,140]" itemComponentName="VodCategoryItem" itemSize="[320,60]" itemSpacing="[0,6]" numRows="12" drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" />
+        <MarkupGrid id="grid" translation="[568,140]" itemComponentName="VodPosterItem" itemSize="[220,400]" itemSpacing="[39,36]" numColumns="5" numRows="2" drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" />
+        <Spinner id="spinner" translation="[796,400]" width="800" />
+        <EmptyState id="empty" translation="[568,300]" width="1256" visible="false" />
+        <Timer id="catTimer" duration="0.3" repeat="false" />
+        <VodTask id="vodtask" />
     </children>
 </component>

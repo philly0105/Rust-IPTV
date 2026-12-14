@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    One row of the Sources list (owner: sources): a type icon, the name, a second line (type and
+    counts) and a status on the right ("Updated 2 h ago", "Live channels: 1,200 of 5,000") with an
+    optional progress bar. Focused: accent ring and lighter fill. `current` marks the row whose
+    actions have focus (fill and an accent bar, no ring).
+    in   icon, title, subtitle, status, statusTone ("muted" | "bad" | "accent"),
+         progress (float 0..1, negative = no bar), current (boolean), width (default 780)
+    Height: 104.
+-->
+<component name="SourceListRow" extends="Group">
+    <interface>
+        <field id="icon" type="string" onChange="slr_layout" />
+        <field id="title" type="string" onChange="slr_layout" />
+        <field id="subtitle" type="string" onChange="slr_layout" />
+        <field id="status" type="string" onChange="slr_layout" />
+        <field id="statusTone" type="string" value="muted" onChange="slr_paint" />
+        <field id="progress" type="float" value="-1" onChange="slr_layout" />
+        <field id="current" type="boolean" value="false" onChange="slr_paint" />
+        <field id="width" type="float" value="780" onChange="slr_layout" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/lib/Theme.brs" />
+    <script type="text/brightscript" uri="SourceListRow.brs" />
+    <children>
+        <Poster id="bg" uri="pkg:/images/fill.9.png" height="104" />
+        <Poster id="ring" uri="pkg:/images/ring.9.png" height="104" visible="false" />
+        <Rectangle id="bar" width="6" height="64" translation="[0,20]" visible="false" />
+        <Poster id="iconPoster" width="40" height="40" translation="[28,32]" />
+        <Label id="titleLabel" translation="[92,14]" />
+        <Label id="subtitleLabel" translation="[92,54]" />
+        <Label id="statusLabel" horizAlign="right" translation="[0,58]" />
+        <ProgressBar id="bar2" height="6" visible="false" />
+    </children>
+</component>

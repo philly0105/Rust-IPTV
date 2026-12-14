@@ -1,6 +1,13 @@
 ' @libs: Util.brs Model.brs Strings.brs Live.brs
 ' Tests for lib/Live.brs: the pure logic of LiveScreen and PlayerView.
 
+sub testSearchTitle(t as object)
+    eq(t, "prefix and year", live_searchTitle("EN - Wolf Moon Rising  (2025)"), "Wolf Moon Rising")
+    eq(t, "4k prefix", live_searchTitle("4K-TOP - Sisu: Road to Revenge (2025)"), "Sisu: Road to Revenge")
+    eq(t, "plain", live_searchTitle("Heat"), "Heat")
+    eq(t, "pipe prefix", live_searchTitle("UK | Top Gear"), "Top Gear")
+end sub
+
 sub testVodControls(t as object)
     eq(t, "hms minutes", live_hms(125), "2:05")
     eq(t, "hms hours", live_hms(3723), "1:02:03")
@@ -14,6 +21,7 @@ end sub
 sub Main()
     t = newTest()
     testVodControls(t)
+    testSearchTitle(t)
 
     ' --- strings ---
     eq(t, "own string", live_t("live.favorites"), "Favorites")

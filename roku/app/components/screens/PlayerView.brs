@@ -100,6 +100,9 @@ sub init()
     m.bufTimer.duration = 2
     m.bufTimer.repeat = true
     m.bufTimer.observeField("fire", "pv_logBuffering")
+    m.audioTimer = m.top.createChild("Timer")
+    m.audioTimer.duration = 3
+    m.audioTimer.observeField("fire", "pv_checkAudio")
     m.seekTimer.observeField("fire", "pv_seekCommit")
     pv_vbBuildButtons()
 
@@ -233,6 +236,9 @@ end sub
 sub play(request as object)
     m.tClock.Mark()
     m.tSeen = {}
+    m.audioRetried = false
+    m.stallAsked = false
+    m.searchAfter = ""
     if m.pre <> invalid and u_str(request.mode) <> "vod" then cancelPreload()
     pv_paint()
     m.use24h = u_str(st_getSetting("timeFormat")) = "24h"
@@ -289,7 +295,7 @@ sub stopPlayback()
     for each name in ["stream", "nowNext", "guide", "overlay"]
         pv_cancel(name)
     end for
-    for each t in [m.bannerTimer, m.zapTimer, m.infoTimer, m.upNextTimer, m.overlayTimer, m.buildTimer, m.vbTimer, m.seekTimer, m.bufTimer]
+    for each t in [m.bannerTimer, m.zapTimer, m.infoTimer, m.upNextTimer, m.overlayTimer, m.buildTimer, m.vbTimer, m.seekTimer, m.bufTimer, m.audioTimer]
         t.control = "stop"
     end for
     if m.vod <> invalid then pv_saveVod(true)
@@ -338,7 +344,7 @@ end sub
 ' Leaves the player: { item, index } tells the screen below what to focus. Playback stops here,
 ' before MainScene shows the screen below.
 sub pv_close()
-    m.top.result = { item: m.item, index: m.index }
+    m.top.result = { item: m.item, index: m.index, search: u_str(m.searchAfter) }
     stopPlayback()
     m.top.close = true
 end sub
@@ -578,6 +584,11 @@ sub pv_onState()
         m.bufTimer.control = "stop"
     end if
     if state = "playing" or state = "error" then m.loadArt.visible = false
+    if state = "playing" and not m.tSeen.DoesExist("audioLogged") then
+        m.tSeen.audioLogged = true
+        pv_logAudio()
+        if m.mode = "vod" then m.audioTimer.control = "start"
+    end if
     if state = "buffering" then
         m.top.state = "loading"
         m.spinner.active = true
@@ -1355,6 +1366,51 @@ sub pv_seekBy(seconds as integer)
     pv_vbShow(pv_vbHasFocus())
 end sub
 
+' What the title's audio is and what this Roku decodes (debug console, never the address).
+sub pv_logAudio()
+    print "PlayerView: audio format "; m.video.audioFormat; ", video "; m.video.videoFormat; ", track "; m.video.audioTrack
+    for each t in u_arr(m.video.availableAudioTracks)
+        print "PlayerView: audio track "; u_str(t.Track); " | "; u_str(t.Language); " | "; u_str(t.Name)
+    end for
+    if m.audioCaps = invalid then
+        di = CreateObject("roDeviceInfo")
+        caps = []
+        for each codec in ["aac", "ac3", "eac3", "dts", "truehd", "opus", "flac", "mp3", "vorbis", "lpcm"]
+            r = di.CanDecodeAudio({ Codec: codec })
+            ok = false
+            if type(r) = "roAssociativeArray" then ok = r.result = true
+            caps.Push(codec + "=" + ok.ToStr())
+        end for
+        m.audioCaps = caps.Join(" ")
+        print "PlayerView: audio decode "; m.audioCaps
+    end if
+end sub
+
+' A title playing without sound: its only audio is a format this Roku and TV can't play (DTS,
+' TrueHD). Another audio track is tried first; else the user hears why and can look for other
+' versions of the movie.
+sub pv_checkAudio()
+    if m.item = invalid or m.mode <> "vod" then return
+    fmt = LCase(u_str(m.video.audioFormat))
+    if fmt <> "" and fmt <> "none" then return
+    tracks = u_arr(m.video.availableAudioTracks)
+    if not m.audioRetried and tracks.Count() > 0 then
+        m.audioRetried = true
+        m.video.audioTrack = u_str(tracks[0].Track)
+        m.audioTimer.control = "start"
+        return
+    end if
+    print "PlayerView: no playable audio"
+    nav_toast(live_t("vod.noAudioToast"), "info")
+    pv_menu(live_t("vod.noAudioTitle"), [{ id: "others", label: live_t("vod.findOthers") }, { id: "keep", label: live_t("vod.keepWatching") }], { target: "noaudio" })
+end sub
+
+' Leaves the player and searches for other versions of this title.
+sub pv_findOthers()
+    m.searchAfter = live_searchTitle(pv_requestTitle(m.req, m.item))
+    pv_close()
+end sub
+
 sub pv_logBuffering()
     st = m.video.bufferingStatus
     pct = -1
@@ -1363,6 +1419,11 @@ sub pv_logBuffering()
     kbps = 0
     if type(si) = "roAssociativeArray" then kbps = u_num(si.measuredBitrate)
     print "PlayerView: buffering "; pct; "% at "; m.tClock.TotalMilliseconds(); " ms, measured "; kbps; " kbps, format "; m.format
+    if m.mode = "vod" and not m.stallAsked and not m.tSeen.DoesExist("playing") and m.tClock.TotalMilliseconds() > 25000 then
+        m.stallAsked = true
+        nav_toast(live_t("vod.stallToast"), "info")
+        pv_menu(live_t("vod.stallTitle"), [{ id: "others", label: live_t("vod.findOthers") }, { id: "keep", label: live_t("vod.keepWaiting") }], { target: "noaudio" })
+    end if
 end sub
 
 sub pv_seekCommit()
@@ -1607,6 +1668,10 @@ end sub
 
 sub pv_handleMenu(chosen as string, ctx as object)
     target = u_str(ctx.target)
+    if target = "noaudio" then
+        if chosen = "others" then pv_findOthers()
+        return
+    end if
     if target = "audio" then
         m.video.audioTrack = chosen
     else if target = "subtitles" then

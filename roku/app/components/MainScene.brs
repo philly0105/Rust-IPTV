@@ -510,8 +510,11 @@ sub ms_onPlayerClose()
     m.playerLayer.visible = false
     m.screens.visible = true
     top = ms_top()
-    if top <> invalid then ms_show(top, { returning: true, from: "player", result: m.player.result }, true)
+    result = u_aa(m.player.result)
+    if top <> invalid then ms_show(top, { returning: true, from: "player", result: result }, true)
     ms_layout()
+    ' "Find other versions" from the player: Search with the title.
+    if u_str(result.search) <> "" then ms_goTop("search", { query: u_str(result.search) })
 end sub
 
 ' ---- background sync ---------------------------------------------------------------------------

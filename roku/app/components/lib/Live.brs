@@ -39,8 +39,26 @@ function live_seekTarget(base as integer, delta as integer, duration as integer)
     return t
 end function
 
+' A title to search other versions of a movie by: the provider's "EN - " style prefix and a
+' trailing "(2025)" are dropped.
+function live_searchTitle(name as string) as string
+    t = name.Trim()
+    if m.liveSearchRe = invalid then m.liveSearchRe = CreateObject("roRegex", "^[A-Za-z0-9+/\-]{2,8}\s*[-|:]\s+", "")
+    t = m.liveSearchRe.Replace(t, "")
+    if m.liveYearRe = invalid then m.liveYearRe = CreateObject("roRegex", "\s*[\(\[]\d{4}[\)\]]\s*$", "")
+    t = m.liveYearRe.Replace(t, "")
+    return t.Trim()
+end function
+
 function live_strings() as object
     return {
+        "vod.noAudioTitle": "No sound on this movie",
+        "vod.noAudioToast": "This file's audio (usually DTS) can't play on this Roku and TV. Another version of the movie often can.",
+        "vod.stallTitle": "This movie isn't starting",
+        "vod.stallToast": "The file may use a format this Roku can't play (often DTS audio in MKV files).",
+        "vod.findOthers": "Find other versions",
+        "vod.keepWatching": "Keep watching",
+        "vod.keepWaiting": "Keep waiting",
         "vod.pause": "Pause",
         "vod.play": "Play",
         "vod.back10": "-10 s",

@@ -1,23 +1,40 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!--
-    SettingsScreen (owner: settings). STUB from the foundation commit: shows its title and "Coming soon".
+    SettingsScreen (owner: settings): a two-pane settings list. Sections on the left (Playback,
+    Display, Parental controls, Data, About), that section's options on the right. Moving through
+    the sections shows each one's options; OK or Right goes into them, Left or Back comes out.
     Screen interface: BaseScreen fields plus onShow(params) / onHide() (design.md, Screen interface).
-    params: {} (none)
+    params: { section? } a section id to open on ("parental"...); default the first.
+    onSyncDone(res): the catalog's answer to each "Refresh all sources" sync.
 -->
 <component name="SettingsScreen" extends="BaseScreen">
     <interface>
         <function name="onShow" />
         <function name="onHide" />
+        <function name="onSyncDone" />
     </interface>
     <script type="text/brightscript" uri="pkg:/components/lib/Util.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/Theme.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/Strings.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Model.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/Nav.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/Store.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/CatalogClient.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/Parental.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Settings.brs" />
     <script type="text/brightscript" uri="SettingsScreen.brs" />
     <children>
         <Label id="title" translation="[208,54]" />
-        <EmptyState id="empty" translation="[208,360]" width="1616" />
+        <MarkupList id="sections" translation="[208,160]" itemComponentName="SetRowItem" itemSize="[360,72]" itemSpacing="[0,8]" numRows="9" drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" />
+        <Rectangle id="divider" translation="[592,160]" width="2" height="816" />
+        <Label id="paneTitle" translation="[616,152]" width="1208" />
+        <Label id="paneLead" translation="[616,200]" width="1208" />
+        <MarkupList id="options" translation="[616,256]" itemComponentName="SetRowItem" itemSize="[1208,112]" itemSpacing="[0,8]" numRows="6" drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" />
+        <Group id="busy" visible="false">
+            <Rectangle id="busyScrim" width="1920" height="1080" />
+            <Spinner id="busySpinner" translation="[660,440]" width="600" size="80" />
+        </Group>
+        <Timer id="stepTimer" duration="0.1" repeat="false" />
+        <Timer id="tick" duration="1" repeat="true" />
     </children>
 </component>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    File work for Settings, Data (owner: settings), off the render thread: deleting every cached
+    catalog, info and guide file can take seconds on a big cache. One run per node.
+    in   op (string) "clearCache"
+    out  done (assocarray, alwaysNotify) { op, ok } when the work has finished
+-->
+<component name="SetDataTask" extends="Task">
+    <interface>
+        <field id="op" type="string" />
+        <field id="done" type="assocarray" alwaysNotify="true" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/lib/Util.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Cache.brs" />
+    <script type="text/brightscript" uri="SetDataTask.brs" />
+</component>

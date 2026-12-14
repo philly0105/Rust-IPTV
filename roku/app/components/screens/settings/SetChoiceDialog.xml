@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    Pick one value of a setting (owner: settings): a panel on the right over a scrim, like
+    ContextMenu, with the current value checked and focused first. Show it with
+    nav_showDialog(node); MainScene removes it and restores focus when `close` turns true.
+    in   title (string), message (string, optional line under the title),
+         items (array [{ id, label, color? }]; color draws a swatch), selectedId (string),
+         context (assocarray, handed back untouched)
+    out  focusedId (string, alwaysNotify) the id under focus, as focus moves (live preview)
+    out  chosen (string, alwaysNotify) the picked id, "" when dismissed with Back or *
+    out  close (boolean, alwaysNotify) set after chosen
+-->
+<component name="SetChoiceDialog" extends="Group">
+    <interface>
+        <field id="title" type="string" onChange="scd_layout" />
+        <field id="message" type="string" onChange="scd_layout" />
+        <field id="items" type="array" onChange="scd_items" />
+        <field id="selectedId" type="string" onChange="scd_items" />
+        <field id="context" type="assocarray" />
+        <field id="focusedId" type="string" alwaysNotify="true" />
+        <field id="chosen" type="string" alwaysNotify="true" />
+        <field id="close" type="boolean" alwaysNotify="true" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/lib/Util.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Theme.brs" />
+    <script type="text/brightscript" uri="SetChoiceDialog.brs" />
+    <children>
+        <Rectangle id="scrim" width="1920" height="1080" />
+        <Rectangle id="panel" translation="[1240,0]" width="680" height="1080" />
+        <Label id="titleLabel" translation="[1296,96]" width="568" wrap="true" maxLines="2" />
+        <Label id="messageLabel" translation="[1296,150]" width="568" wrap="true" maxLines="3" />
+        <MarkupList id="list" translation="[1296,240]" itemComponentName="SetRowItem" itemSize="[568,80]" itemSpacing="[0,8]" numRows="8" drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" />
+    </children>
+</component>

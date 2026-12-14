@@ -60,6 +60,18 @@ sub init()
     m.upNextTimer = m.top.findNode("upNextTimer")
     m.overlayTimer = m.top.findNode("overlayTimer")
     m.buildTimer = m.top.findNode("buildTimer")
+    m.vodBar = m.top.findNode("vodBar")
+    m.vbTitle = m.top.findNode("vbTitle")
+    m.vbSub = m.top.findNode("vbSub")
+    m.vbState = m.top.findNode("vbState")
+    m.vbBar = m.top.findNode("vbBar")
+    m.vbKnob = m.top.findNode("vbKnob")
+    m.vbPos = m.top.findNode("vbPos")
+    m.vbEnd = m.top.findNode("vbEnd")
+    m.vbButtons = m.top.findNode("vbButtons")
+    m.vbHint = m.top.findNode("vbHint")
+    m.vbTimer = m.top.findNode("vbTimer")
+    m.seekTimer = m.top.findNode("seekTimer")
 
     pv_fonts()
     pv_buildInfoRows()
@@ -81,6 +93,9 @@ sub init()
     m.upNextTimer.observeField("fire", "pv_onUpNextTick")
     m.overlayTimer.observeField("fire", "pv_askOverlayGuide")
     m.buildTimer.observeField("fire", "pv_buildOverlayMore")
+    m.vbTimer.observeField("fire", "pv_vbAutoHide")
+    m.seekTimer.observeField("fire", "pv_seekCommit")
+    pv_vbBuildButtons()
 
     m.req = invalid
     m.mode = ""
@@ -110,6 +125,8 @@ sub init()
     m.playingItem = invalid
     m.overlayJump = false
     m.overlayById = {}
+    m.seekTarget = -1
+    m.vbFocus = 0
 end sub
 
 sub pv_fonts()
@@ -140,6 +157,12 @@ sub pv_fonts()
     th_font(m.upTitle, "title", true)
     th_font(m.upCount, "body", false)
     th_font(m.upHint, "caption", false)
+    th_font(m.vbTitle, "headline", true)
+    th_font(m.vbSub, "body", false)
+    th_font(m.vbState, "title", true)
+    th_font(m.vbPos, "body", true)
+    th_font(m.vbEnd, "body", false)
+    th_font(m.vbHint, "caption", false)
 end sub
 
 ' Colours follow the accent, so they are applied at every start.
@@ -181,6 +204,14 @@ sub pv_paint()
     m.upTitle.color = c.fg
     m.upCount.color = c.fgMuted
     m.upHint.color = c.fgSubtle
+    m.top.findNode("vbScrim").color = c.scrim
+    m.vbTitle.color = c.fg
+    m.vbSub.color = c.fgMuted
+    m.vbState.color = c.accent
+    m.vbKnob.color = c.accent
+    m.vbPos.color = c.fg
+    m.vbEnd.color = c.fgMuted
+    m.vbHint.color = c.fgSubtle
     for i = 0 to m.infoRows.getChildCount() - 1
         row = m.infoRows.getChild(i)
         row.getChild(0).color = c.fgSubtle
@@ -246,7 +277,7 @@ sub stopPlayback()
     for each name in ["stream", "nowNext", "guide", "overlay"]
         pv_cancel(name)
     end for
-    for each t in [m.bannerTimer, m.zapTimer, m.infoTimer, m.upNextTimer, m.overlayTimer, m.buildTimer]
+    for each t in [m.bannerTimer, m.zapTimer, m.infoTimer, m.upNextTimer, m.overlayTimer, m.buildTimer, m.vbTimer, m.seekTimer]
         t.control = "stop"
     end for
     if m.vod <> invalid then pv_saveVod(true)
@@ -258,6 +289,8 @@ sub stopPlayback()
     pv_hideError()
     m.banner.visible = false
     m.vodTitle.visible = false
+    m.vodBar.visible = false
+    m.seekTarget = -1
     m.upNext.visible = false
     m.info.visible = false
     m.spinner.active = false
@@ -442,7 +475,7 @@ sub pv_onState()
     if m.item = invalid then return
     if state = "buffering" then
         m.top.state = "loading"
-        m.spinner.active = m.mode = "live"
+        m.spinner.active = true
         status = m.video.bufferingStatus
         if type(status) = "roAssociativeArray" and u_num(status.percentage) > 0 then
             m.spinner.text = live_f("player.buffering", { percent: u_num(status.percentage) })
@@ -459,10 +492,15 @@ sub pv_onState()
         else if m.vod <> invalid then
             m.vod.duration = Int(m.video.duration)
         end if
+        if m.mode <> "live" and m.vodBar.visible then pv_vbUpdate()
     else if state = "paused" then
         m.top.state = "paused"
         m.spinner.active = false
-        if m.mode = "live" then pv_showBanner()
+        if m.mode = "live" then
+            pv_showBanner()
+        else
+            pv_vbShow(pv_vbHasFocus())
+        end if
     else if state = "error" then
         pv_onVideoError()
     else if state = "finished" then
@@ -1002,12 +1040,17 @@ end sub
 
 ' Focus back to playback: the Video node for VOD and catch-up (its trick play), else the view.
 sub pv_focusPlayback()
-    if m.mode <> "live" and not m.errorShown then
-        m.video.setFocus(true)
+    if m.mode <> "live" and not m.errorShown and pv_vbHasFocusTarget() then
+        pv_vbFocusButton()
     else
         m.top.setFocus(true)
     end if
 end sub
+
+' true when the VOD bar shows its buttons (focus belongs on them).
+function pv_vbHasFocusTarget() as boolean
+    return m.vodBar.visible and m.vbButtons.visible
+end function
 
 ' ---- VOD and catch-up ----------------------------------------------------------------------------
 
@@ -1030,15 +1073,18 @@ sub pv_startVod()
         m.vod.start = live_resumeFrom(m.req.startPosition, st_position(m.ref))
         m.vod.watched = st_isWatched(m.ref)
     end if
-    m.video.enableUI = true
-    m.video.enableTrickPlay = true
+    ' The player draws its own controls: with the Video node's UI on, it takes OK and * for its own
+    ' bar and the system options menu, and the app's menu never opens.
+    m.video.enableUI = false
+    m.vodBar.visible = false
+    m.seekTarget = -1
     m.vodName.text = u_str(m.req.title)
     if m.vodName.text = "" then m.vodName.text = live_itemName(m.item)
     m.vodSub.text = u_str(m.req.subtitle)
     m.vodTitle.visible = true
     m.bannerTimer.control = "stop"
     m.bannerTimer.control = "start"
-    pv_takeFocus(m.video)
+    pv_takeFocus(m.top)
     if par_needsPin(m.ref, pv_groupName()) then
         pv_askPin()
         return
@@ -1054,6 +1100,7 @@ end function
 ' VOD position: saved every 10 s and on exit; watched past 92%; Up next near the end.
 sub pv_onPosition()
     if m.vodTitle.visible and m.video.position > 4 then m.vodTitle.visible = false
+    if m.vodBar.visible and m.seekTarget < 0 then pv_vbUpdate()
     if m.vod = invalid or m.mode <> "vod" then return
     posSec = pv_currentPosition()
     dur = Int(m.video.duration)
@@ -1169,7 +1216,7 @@ sub pv_dismissUpNext()
     m.upNext.visible = false
     m.upNextTimer.control = "stop"
     if m.vod <> invalid then m.vod.upNextDismissed = true
-    m.video.setFocus(true)
+    m.top.setFocus(true)
 end sub
 
 sub pv_togglePause()
@@ -1180,11 +1227,181 @@ sub pv_togglePause()
     end if
 end sub
 
+' Seeks by `seconds`. Presses in a row add up (the bar previews the target) and one seek follows
+' 0.6 s after the last, so the stream doesn't rebuffer at every press.
 sub pv_seekBy(seconds as integer)
-    at = pv_currentPosition() + seconds
-    if at < 0 then at = 0
-    m.video.seek = at
+    base = m.seekTarget
+    if base < 0 then base = pv_currentPosition()
+    m.seekTarget = live_seekTarget(base, seconds, Int(m.video.duration))
+    m.seekTimer.control = "stop"
+    m.seekTimer.control = "start"
+    pv_vbShow(pv_vbHasFocus())
 end sub
+
+sub pv_seekCommit()
+    if m.seekTarget < 0 then return
+    m.video.seek = m.seekTarget
+    m.seekTarget = -1
+    pv_vbUpdate()
+end sub
+
+' ---- VOD controls bar ----------------------------------------------------------------------------
+
+sub pv_vbBuildButtons()
+    m.vbIds = ["playpause", "back10", "fwd30", "audio", "subs", "restart", "more"]
+    labels = { playpause: live_t("vod.pause"), back10: live_t("vod.back10"), fwd30: live_t("vod.fwd30"), audio: live_t("vod.audio"), subs: live_t("vod.subs"), restart: live_t("vod.restart"), more: live_t("vod.more") }
+    for each id in m.vbIds
+        b = m.vbButtons.createChild("ActionButton")
+        b.id = "vb_" + id
+        b.minWidth = 150
+        b.height = 60
+        if id = "playpause" then b.icon = "play"
+        b.text = labels[id]
+        b.observeField("selected", "pv_vbOnSelected")
+    end for
+end sub
+
+function pv_vbHasFocus() as boolean
+    return m.vodBar.visible and m.vbButtons.visible and m.vbButtons.isInFocusChain()
+end function
+
+sub pv_vbFocusButton()
+    if m.vbFocus < 0 or m.vbFocus >= m.vbButtons.getChildCount() then m.vbFocus = 0
+    m.vbButtons.getChild(m.vbFocus).setFocus(true)
+end sub
+
+' Shows the bar; withButtons moves focus onto its buttons (else it shows progress only).
+sub pv_vbShow(withButtons as boolean)
+    m.vbTitle.text = m.vodName.text
+    m.vbSub.text = m.vodSub.text
+    m.vbHint.text = live_t("vod.hint")
+    m.vodTitle.visible = false
+    m.vodBar.visible = true
+    m.vbButtons.visible = withButtons
+    m.vbHint.visible = withButtons
+    pv_vbUpdate()
+    if withButtons and m.top.isInFocusChain() then pv_vbFocusButton()
+    m.vbTimer.control = "stop"
+    m.vbTimer.control = "start"
+end sub
+
+sub pv_vbHide()
+    hadFocus = pv_vbHasFocus()
+    m.vodBar.visible = false
+    m.vbTimer.control = "stop"
+    if hadFocus then m.top.setFocus(true)
+end sub
+
+' Hides after 5 s without keys, but never while paused or seeking.
+sub pv_vbAutoHide()
+    if m.video.state = "paused" or m.seekTarget >= 0 then
+        m.vbTimer.control = "start"
+        return
+    end if
+    pv_vbHide()
+end sub
+
+sub pv_vbUpdate()
+    if not m.vodBar.visible then return
+    dur = Int(m.video.duration)
+    at = pv_currentPosition()
+    if m.seekTarget >= 0 then at = m.seekTarget
+    p = 0.0
+    if dur > 0 then p = at / dur
+    if p > 1 then p = 1
+    m.vbBar.progress = p
+    m.vbKnob.translation = [96 + Int(1728 * p) - 10, 800]
+    m.vbPos.text = live_hms(at)
+    if dur > 0 then
+        m.vbEnd.text = live_f("vod.left", { time: live_hms(dur - at) }) + "   /   " + live_hms(dur)
+    else
+        m.vbEnd.text = ""
+    end if
+    paused = m.video.state = "paused"
+    if paused then
+        m.vbState.text = live_t("vod.paused")
+    else
+        m.vbState.text = ""
+    end if
+    if m.vbButtons.getChildCount() > 0 then
+        pp = m.vbButtons.getChild(0)
+        if paused then
+            pp.text = live_t("vod.play")
+        else
+            pp.text = live_t("vod.pause")
+        end if
+    end if
+end sub
+
+sub pv_vbOnSelected(event as object)
+    node = event.getRoSGNode()
+    id = Mid(node.id, 4)
+    m.vbTimer.control = "stop"
+    m.vbTimer.control = "start"
+    if id = "playpause" then
+        pv_togglePause()
+    else if id = "back10" then
+        pv_seekBy(-10)
+    else if id = "fwd30" then
+        pv_seekBy(30)
+    else if id = "audio" then
+        pv_handleMenu("audio", { target: "main" })
+    else if id = "subs" then
+        pv_handleMenu("subtitles", { target: "main" })
+    else if id = "restart" then
+        m.seekTarget = -1
+        m.video.seek = 0
+    else if id = "more" then
+        pv_optionsMenu()
+    end if
+end sub
+
+' Keys for VOD and catch-up while no panel, card or error is up.
+function pv_vodKey(key as string) as boolean
+    if pv_vbHasFocus() then
+        m.vbTimer.control = "stop"
+        m.vbTimer.control = "start"
+        if key = "left" or key = "right" then
+            stepBy = 1
+            if key = "left" then stepBy = -1
+            n = m.vbButtons.getChildCount()
+            m.vbFocus = (m.vbFocus + stepBy + n) mod n
+            pv_vbFocusButton()
+        else if key = "up" or key = "back" then
+            pv_vbHide()
+        else if key = "play" then
+            pv_togglePause()
+        else if key = "rewind" or key = "fastforward" then
+            pv_seekBy(live_upNextSeek(key) * 3)
+        end if
+        return true
+    end if
+    if key = "back" then
+        if m.vodBar.visible then
+            pv_vbHide()
+        else
+            pv_close()
+        end if
+    else if key = "OK" or key = "down" then
+        pv_vbShow(true)
+    else if key = "up" then
+        if m.mode = "catchup" then
+            pv_zap(live_zapStep(key))
+        else
+            pv_vbShow(true)
+        end if
+    else if key = "play" then
+        pv_togglePause()
+        pv_vbShow(false)
+    else if key = "left" or key = "right" then
+        pv_seekBy(live_upNextSeek(key))
+    else if key = "rewind" or key = "fastforward" then
+        pv_seekBy(live_upNextSeek(key) * 3)
+    else if key = "replay" then
+        pv_seekBy(-10)
+    end if
+    return true
+end function
 
 ' Plays the next episode in the list (Up next, or the end of this one).
 sub pv_playNext()
@@ -1497,6 +1714,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
             pv_toggleInfo()
             return true
         end if
+        if m.mode <> "live" and not m.errorShown then return pv_vodKey(key)
         pv_close()
         return true
     end if
@@ -1528,10 +1746,10 @@ function onKeyEvent(key as string, press as boolean) as boolean
         end if
         return true
     end if
-    ' VOD and catch-up: the Video node keeps the keys it uses (trick play); Up/Down from catch-up
-    ' zap back to live TV.
-    if m.mode = "catchup" and (key = "up" or key = "down") then
+    ' VOD and catch-up: the player's own controls (Up/Down from catch-up zap back to live TV).
+    if m.mode = "catchup" and key = "down" and not m.vodBar.visible then
         pv_zap(live_zapStep(key))
+        return true
     end if
-    return true
+    return pv_vodKey(key)
 end function

@@ -20,8 +20,38 @@ function live_f(key as string, values as object) as string
     return str_fill(live_t(key), values)
 end function
 
+' A playback time as "1:02:03" or "2:03" (negative values count as 0).
+function live_hms(sec as integer) as string
+    if sec < 0 then sec = 0
+    h = sec \ 3600
+    mins = (sec mod 3600) \ 60
+    s = sec mod 60
+    if h > 0 then return h.ToStr() + ":" + u_pad2(mins) + ":" + u_pad2(s)
+    return mins.ToStr() + ":" + u_pad2(s)
+end function
+
+' Where a seek of `delta` seconds from `base` lands: not before 0, and when the duration is known
+' not within the last 5 s (a seek to the very end would finish the title).
+function live_seekTarget(base as integer, delta as integer, duration as integer) as integer
+    t = base + delta
+    if duration > 0 and t > duration - 5 then t = duration - 5
+    if t < 0 then t = 0
+    return t
+end function
+
 function live_strings() as object
     return {
+        "vod.pause": "Pause",
+        "vod.play": "Play",
+        "vod.back10": "-10 s",
+        "vod.fwd30": "+30 s",
+        "vod.audio": "Audio",
+        "vod.subs": "Subtitles",
+        "vod.restart": "Start over",
+        "vod.more": "More",
+        "vod.paused": "Paused",
+        "vod.left": "{time} left",
+        "vod.hint": "Left/Right: seek 10 s     Rew/FF: 30 s     Up or Back: hide     *: more options",
         "live.favorites": "Favorites",
         "live.recent": "Recently watched",
         "live.source": "Source",

@@ -1,8 +1,19 @@
 ' @libs: Util.brs Model.brs Strings.brs Live.brs
 ' Tests for lib/Live.brs: the pure logic of LiveScreen and PlayerView.
 
+sub testVodControls(t as object)
+    eq(t, "hms minutes", live_hms(125), "2:05")
+    eq(t, "hms hours", live_hms(3723), "1:02:03")
+    eq(t, "hms negative", live_hms(-4), "0:00")
+    eq(t, "seek forward", live_seekTarget(100, 30, 1000), 130)
+    eq(t, "seek before start", live_seekTarget(5, -10, 1000), 0)
+    eq(t, "seek near end", live_seekTarget(990, 30, 1000), 995)
+    eq(t, "seek unknown length", live_seekTarget(990, 30, 0), 1020)
+end sub
+
 sub Main()
     t = newTest()
+    testVodControls(t)
 
     ' --- strings ---
     eq(t, "own string", live_t("live.favorites"), "Favorites")

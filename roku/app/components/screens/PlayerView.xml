@@ -27,9 +27,11 @@
 
     Live keys: Up/Down zap (wrapping in the list), OK banner, Left channel list, Right mini guide
     (OK on a past programme with catch-up plays it), Replay last channel, Play pause, * options
-    (audio, subtitles, sleep timer, stream info, favorite). VOD and catch-up: the Video node's own
-    trick play (OK, Play, Rew/FF, Left/Right), * options (tracks, sleep timer, stream info, mark
-    watched, start over), Back saves the position. Errors retry once, then say what to do.
+    (audio, subtitles, sleep timer, stream info, favorite). VOD and catch-up use the player's own
+    controls bar (the Video node's UI is off, so its own options menu can't take *): OK or Down
+    shows it (play/pause, -10 s, +30 s, audio, subtitles, start over, more), Left/Right seek 10 s,
+    Rew/FF 30 s (presses add up, then one seek), Replay -10 s, Play pauses, * options, Back hides
+    the bar or leaves and saves the position. Errors retry once, then say what to do.
 -->
 <component name="PlayerView" extends="Group">
     <interface>
@@ -122,6 +124,19 @@
             <Group id="infoRows" translation="[1328,134]" />
         </Group>
 
+        <Group id="vodBar" visible="false">
+            <Rectangle id="vbScrim" translation="[0,620]" width="1920" height="460" />
+            <Label id="vbTitle" translation="[96,676]" width="1300" height="56" vertAlign="center" />
+            <Label id="vbSub" translation="[96,734]" width="1300" height="36" vertAlign="center" />
+            <Label id="vbState" translation="[1424,676]" width="400" height="56" horizAlign="right" vertAlign="center" />
+            <ProgressBar id="vbBar" translation="[96,806]" width="1728" height="8" />
+            <Rectangle id="vbKnob" translation="[96,800]" width="20" height="20" />
+            <Label id="vbPos" translation="[96,830]" width="600" height="36" />
+            <Label id="vbEnd" translation="[1224,830]" width="600" height="36" horizAlign="right" />
+            <LayoutGroup id="vbButtons" translation="[96,898]" layoutDirection="horiz" itemSpacings="[16]" />
+            <Label id="vbHint" translation="[96,990]" width="1728" height="34" />
+        </Group>
+
         <Group id="upNext" visible="false">
             <Poster id="upBg" uri="pkg:/images/fill.9.png" translation="[1264,620]" width="560" height="330" />
             <Label id="upLabel" translation="[1296,646]" width="496" height="34" />
@@ -140,5 +155,7 @@
         <Timer id="upNextTimer" duration="1" repeat="true" />
         <Timer id="overlayTimer" duration="0.35" repeat="false" />
         <Timer id="buildTimer" duration="0.02" repeat="true" />
+        <Timer id="vbTimer" duration="5" repeat="false" />
+        <Timer id="seekTimer" duration="0.6" repeat="false" /> 
     </children>
 </component>

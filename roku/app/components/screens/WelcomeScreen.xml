@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!--
-    WelcomeScreen (owner: sources). STUB from the foundation commit: shows its title, "Coming soon" and a "Try the demo" button.
+    WelcomeScreen (owner: sources): the first screen while there are no sources. The brand mark,
+    one sentence and two choices: "Add from your phone" (recommended; PhoneAddScreen) and "Use the
+    remote" (SourceEditorScreen), plus "Try the demo first" (adds the demo source). Once a source
+    is saved it goes Home.
     Screen interface: BaseScreen fields plus onShow(params) / onHide() (design.md, Screen interface).
     params: {} ; the root when there are no sources (no nav rail; Back asks to exit)
 -->
@@ -15,9 +18,14 @@
     <script type="text/brightscript" uri="pkg:/components/lib/Nav.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/Model.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/Store.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Sources.brs" />
     <script type="text/brightscript" uri="WelcomeScreen.brs" />
     <children>
-        <Label id="title" translation="[96,54]" />
-        <EmptyState id="empty" translation="[96,360]" width="1728" />
+        <Poster id="brand" uri="pkg:/images/welcome-brand.png" width="176" height="176" translation="[872,96]" />
+        <Label id="title" translation="[96,300]" width="1728" horizAlign="center" />
+        <Label id="body" translation="[96,392]" width="1728" horizAlign="center" wrap="true" maxLines="2" />
+        <SourceChoiceCard id="phoneCard" icon="phone" translation="[340,496]" width="600" height="264" />
+        <SourceChoiceCard id="remoteCard" icon="keyboard" translation="[980,496]" width="600" height="264" />
+        <ActionButton id="demoButton" icon="play" minWidth="360" />
     </children>
 </component>

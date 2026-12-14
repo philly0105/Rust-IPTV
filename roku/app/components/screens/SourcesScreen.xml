@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!--
-    SourcesScreen (owner: sources). STUB from the foundation commit: shows its title and "Coming soon".
+    SourcesScreen (owner: sources): the saved sources and what to do with them. A list on the left
+    (type, name, counts, last update or live sync progress) with an "Add source" row at the end;
+    the panel on the right shows the focused source (counts, last update, account status and
+    expiry from the account op) and its actions: Refresh, Edit, Delete (asks first). On the Add
+    row it offers Add from your phone, Use the remote and, while there's no demo source, the demo.
+    Right or OK moves into the panel, Left or Back comes back; * opens the same actions as a menu.
     Screen interface: BaseScreen fields plus onShow(params) / onHide() (design.md, Screen interface).
     params: {} (none)
 -->
@@ -8,14 +13,53 @@
     <interface>
         <function name="onShow" />
         <function name="onHide" />
+        <function name="onRefreshDone" />
+        <function name="onAccount" />
     </interface>
     <script type="text/brightscript" uri="pkg:/components/lib/Util.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/Theme.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/Strings.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/Nav.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Model.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Store.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/CatalogClient.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Sources.brs" />
     <script type="text/brightscript" uri="SourcesScreen.brs" />
     <children>
         <Label id="title" translation="[208,54]" />
-        <EmptyState id="empty" translation="[208,360]" width="1616" />
+        <Label id="subtitle" translation="[208,116]" width="780" />
+        <Group id="listClip" translation="[208,176]" clippingRect="[0,0,780,812]">
+            <Group id="list" />
+        </Group>
+
+        <Group id="detail" translation="[1036,176]">
+            <Poster id="detailBg" uri="pkg:/images/fill.9.png" width="788" height="812" />
+            <Group id="sourceDetail">
+                <Label id="dName" translation="[36,32]" width="716" />
+                <Label id="dMeta" translation="[36,92]" width="716" />
+                <Group id="tiles" translation="[36,148]" />
+                <Label id="dUpdatedLabel" translation="[36,292]" width="716" />
+                <Label id="dUpdated" translation="[36,322]" width="716" />
+                <ProgressBar id="dProgress" translation="[36,366]" width="716" height="8" visible="false" />
+                <Label id="dError" translation="[36,386]" width="716" wrap="true" maxLines="2" />
+                <Label id="dAccountLabel" translation="[36,468]" width="716" />
+                <Label id="dAccount" translation="[36,498]" width="716" wrap="true" maxLines="3" />
+                <Spinner id="dAccountSpinner" size="32" translation="[36,500]" />
+                <LayoutGroup id="actions" translation="[36,712]" layoutDirection="horiz" itemSpacings="[20]">
+                    <ActionButton id="refreshButton" icon="refresh" minWidth="200" />
+                    <ActionButton id="editButton" icon="keyboard" minWidth="200" />
+                    <ActionButton id="deleteButton" icon="trash" minWidth="200" />
+                </LayoutGroup>
+            </Group>
+            <Group id="addDetail" visible="false">
+                <Label id="aTitle" translation="[36,32]" width="716" />
+                <Label id="aText" translation="[36,92]" width="716" wrap="true" maxLines="2" />
+                <SourceChoiceCard id="addPhone" icon="phone" compact="true" translation="[36,176]" width="716" height="120" />
+                <SourceChoiceCard id="addRemote" icon="keyboard" compact="true" translation="[36,316]" width="716" height="120" />
+                <SourceChoiceCard id="addDemo" icon="play" compact="true" translation="[36,456]" width="716" height="120" />
+            </Group>
+        </Group>
+        <Timer id="accountTimer" duration="0.4" repeat="false" />
+        <Timer id="focusTimer" duration="0.05" repeat="false" />
     </children>
 </component>

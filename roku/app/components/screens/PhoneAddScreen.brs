@@ -265,6 +265,7 @@ sub onSyncDone(res as object)
             nav_toast(src_f("phone.failed", { name: source.name }) + ". " + text, "error")
         else
             st_deleteSource(source.id)
+            cat_post("forget", { sourceId: source.id })
         end if
         pa_fail(text)
     end if

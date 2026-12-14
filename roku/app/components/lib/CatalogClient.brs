@@ -7,6 +7,7 @@
 ' m.top.callFunc("onGroups", res) with res = { reqId, ok, op, data, error: { code, message } }.
 ' The callback must be a <function> in the observer's <interface> taking one argument.
 ' cat_cancel(reqId) drops a request: a queued one never runs and a late answer is ignored.
+' cat_post(op, args) sends a request nobody waits for (e.g. "forget" after deleting a source).
 ' Workers answer one request at a time, in order (the provider connection budget).
 
 function cat_send(op as string, args as object, observer as object, callback as string) as string
@@ -36,6 +37,13 @@ function cat_sendTo(worker as dynamic, op as string, args as object, observer as
     worker.request = { reqId: reqId, op: op, args: args }
     return reqId
 end function
+
+' Sends a request whose answer nobody needs.
+sub cat_post(op as string, args as object)
+    worker = m.global.catalog
+    if worker = invalid then return
+    worker.request = { reqId: u_uid("p"), op: op, args: args }
+end sub
 
 ' Drops a request; its callback won't run.
 sub cat_cancel(reqId as string)

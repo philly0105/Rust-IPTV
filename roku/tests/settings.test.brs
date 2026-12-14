@@ -74,7 +74,7 @@ sub playback(t as object)
     ok(t, "upNext off", not rowById(rows, "upNext").on)
     eq(t, "off value", rowById(rows, "upNext").value, "Off")
     eq(t, "last channel value", rowById(rows, "startScreen").value, "Last channel")
-    eq(t, "set_get local default", set_get("rememberLastChannel"), true)
+    eq(t, "set_get default", set_get("rememberLastChannel"), true)
     st_setSetting("rememberLastChannel", false)
     eq(t, "set_get saved", set_get("rememberLastChannel"), false)
 end sub
@@ -142,7 +142,7 @@ end sub
 
 sub data(t as object)
     rows = set_rows("data", { syncText: "", busy: "", usage: st_usage() })
-    eq(t, "data rows", ids(rows), "refresh,clearCache,storage,reset")
+    eq(t, "data rows", ids(rows), "refresh,xtreamXmltv,clearCache,storage,reset")
     eq(t, "one source", rowById(rows, "refresh").desc, "Downloads your source's channels, movies and series again.")
     eq(t, "storage meter", rowById(rows, "storage").kind, "meter")
     ok(t, "storage used", rowById(rows, "storage").meter > 0)

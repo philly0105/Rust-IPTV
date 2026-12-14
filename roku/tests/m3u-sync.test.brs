@@ -1,4 +1,4 @@
-' @libs: Util.brs Model.brs Cache.brs Store.brs Demo.brs Xtream.brs Stalker.brs M3u.brs Search.brs ../tasks/CatalogTask.brs
+' @libs: Util.brs Model.brs Cache.brs Store.brs Demo.brs Xtream.brs Stalker.brs M3u.brs Search.brs Parental.brs ../tasks/CatalogTask.brs
 ' An M3U source end to end through the Catalog worker (tasks/CatalogTask.brs): sync, groups, items,
 ' seriesInfo and streamUrl. Http.brs is left out: http_download below serves the fixture playlist
 ' (the interpreter has no roUrlTransfer).
@@ -41,6 +41,8 @@ sub Main()
     res = catw_handle({ reqId: "r6", op: "seriesInfo", args: { sourceId: "p1", id: shows[0].id } })
     ok(t, "series info", res.ok)
     eq(t, "seasons", res.data.seasons.Count(), 2)
+    isInvalid(t, "m3u series info not cached (a re-sync may add episodes)", cache_readInfo("p1", "series", shows[0].id))
+    ok(t, "m3u series info answers during a sync", catw_tryCached({ reqId: "q", op: "seriesInfo", args: { sourceId: "p1", id: shows[0].id } }) <> invalid)
     ep = res.data.seasons[0].episodes[0]
     res = catw_handle({ reqId: "r7", op: "streamUrl", args: { sourceId: "p1", kind: "episode", item: ep } })
     eq(t, "episode format", res.data.format, "mkv")

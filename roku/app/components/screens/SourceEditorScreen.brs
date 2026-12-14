@@ -499,6 +499,7 @@ sub onSyncDone(res as object)
         st_saveSource(m.original)
     else
         st_deleteSource(source.id)
+        cat_post("forget", { sourceId: source.id })
     end if
     m.failField = src_fieldForError(source.type, code)
     se_showResult(false, src_errorFor(source.type, code, src_sourceHost(source)), true)

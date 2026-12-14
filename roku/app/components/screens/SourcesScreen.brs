@@ -523,6 +523,8 @@ sub ss_onDeleteConfirmed(event as object)
     id = u_str(ctx.id)
     if id = "" then return
     st_deleteSource(id)
+    ' The cached catalog, guide and info files go too, on the worker.
+    cat_post("forget", { sourceId: id })
     m.accounts.Delete(id)
     m.failed.Delete(id)
     m.progress.Delete(id)

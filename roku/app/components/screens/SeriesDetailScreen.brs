@@ -452,10 +452,11 @@ sub sd_setWatched(refs as dynamic, on as boolean)
         all.Push(vod_episodeRef(m.sourceId, e))
     end for
     w = vod_seriesWatchedWrite(all, m.watched, vod_isWatched(m.watched, m.ref), refs, on)
-    for each r in w.refs
-        st_setWatched(r, w.watched)
-    end for
-    if w.series then st_setWatched(m.ref, w.watched)
+    refsToWrite = []
+    refsToWrite.Append(w.refs)
+    if w.series then refsToWrite.Push(m.ref)
+    ' One registry write and flush for the lot.
+    st_setWatchedMany(refsToWrite, w.watched)
     sd_refreshMarks()
 end sub
 

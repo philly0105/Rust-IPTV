@@ -19,9 +19,8 @@
                                            with the resume position ({ s: series ref, e: "S1 E2" })
     callFunc stopPlayback() stops the stream and releases the decoder; saves the VOD position and
                             flushes the Store. The player calls it itself before it sets close.
-                            (Named so because `stop` is a reserved word: a sub named stop doesn't
-                            compile in the BrightScript interpreter. MainScene's callFunc("stop")
-                            finds no function and does nothing.)
+                            (Named so because `stop` is a reserved word; MainScene calls it when
+                            the player closes.)
     out  close (boolean, alwaysNotify)  the user left (Back), or the sleep timer ended live TV
     out  result (assocarray)  set before close: { item, index } of what played last
     out  state (string)     "idle" | "loading" | "playing" | "paused" | "error"
@@ -141,6 +140,5 @@
         <Timer id="upNextTimer" duration="1" repeat="true" />
         <Timer id="overlayTimer" duration="0.35" repeat="false" />
         <Timer id="buildTimer" duration="0.02" repeat="true" />
-        <Timer id="deferTimer" duration="0.25" repeat="false" />
     </children>
 </component>

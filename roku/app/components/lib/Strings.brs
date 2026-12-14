@@ -86,8 +86,6 @@ function str_tableCommon() as object
         "common.yes": "Yes",
         "common.no": "No",
         "common.loading": "Loading...",
-        "common.comingSoon": "Coming soon",
-        "common.comingSoonBody": "This screen is being built.",
         "common.empty": "Nothing here yet",
         "common.exitTitle": "Exit Tsrust IPTV?",
         "common.exit": "Exit",

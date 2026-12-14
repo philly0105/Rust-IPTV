@@ -1,7 +1,9 @@
 # Tsrust IPTV for Roku: standalone design
 
-Status: approved direction (2026-12-13); foundation in place (screen interface, workers, widgets,
-stubs). This file is the contract every contributor builds against.
+Status: approved direction (2026-12-13); every area is built and merged (2026-12-14): sources,
+providers, M3U, guide, Live TV and player, movies and series, Home/Search/Library, settings and
+parental controls. Nothing has run on a real Roku yet (see Testing, device checks). This file is
+the contract every contributor builds against.
 When code and this file disagree, fix one of them in the same change.
 
 ## Goal
@@ -39,8 +41,11 @@ In:
 
 Out (a Roku can't, or it needs a server): recording, downloads, multi-view (one video decoder),
 external players, TMDB, Sports/ESPN, the web/phone remote, IPTVnator backups, watch stats,
-19 languages (English only for now; keep user-facing strings in `lib/Strings.brs` so translation
-can come later). MPEG-TS over plain HTTP is not a Roku stream format; see Playback.
+19 languages (English only for now). User-facing strings live in string tables, never inline:
+`lib/Strings.brs` (`str_t`) for shared text, and one table per area with its own lookup that falls
+back to `str_t` (`live_strings` in Live.brs, `vod_table` in VodText.brs, `home_strings` in
+Home.brs, `gd_strings` in GuideScreen.brs, `src_strings` in Sources.brs, `set_table` in
+Settings.brs, `par_table` in Parental.brs), so translation can gather them later. MPEG-TS over plain HTTP is not a Roku stream format; see Playback.
 
 ## Platform rules (apply everywhere)
 
@@ -103,12 +108,19 @@ roku/
       widgets/                      NavRail, KeyHints, Toast, ContextMenu, Spinner, ProgressBar,
                                     LogoPlate, PosterItem, ChannelRow, ConfirmDialog, KeyboardDialog,
                                     PinDialog, EmptyState, ActionButton             (foundation)
+      widgets/GuideRow              the guide grid's pooled row                    (epg)
+      widgets/VodPosterItem, VodCategoryItem, VodEpisodeItem                       (vod)
       screens/BaseScreen.xml        the screen interface fields                    (foundation)
       tasks/CatalogTask.xml/.brs    the provider worker (queue, dispatch)          (foundation)
       tasks/EpgTask.xml/.brs        guide worker (shell: foundation, ops: epg)     (epg)
       tasks/PhoneAddTask.xml/.brs   phone web server                               (sources)
+      tasks/VodTask.xml/.brs        one per Movies/Series screen: builds the poster grid from the
+                                    cache (reads only, no provider traffic)        (vod)
+      tasks/SetDataTask.xml/.brs    Settings file work (clear the cache)           (settings)
       screens/HomeScreen.*          (home)
       screens/LiveScreen.*          (live)
+      screens/live/                 LiveChannelItem, LiveGroupItem, LiveOverlayItem, LiveGuideItem
+                                    (list items of Live TV and the player overlays)  (live)
       screens/PlayerView.*          full-screen player, live + VOD                 (live)
       screens/GuideScreen.*         (guide)
       screens/VodBrowseScreen.*     movies and series grid (kind param)            (vod)
@@ -117,13 +129,17 @@ roku/
       screens/SearchScreen.*        (home)
       screens/LibraryScreen.*       (home)
       screens/SourcesScreen.*, SourceEditorScreen.*, PhoneAddScreen.*, WelcomeScreen.*  (sources)
+      screens/SourceChoiceCard, SourceFieldRow, SourceListRow   their items        (sources)
       screens/SettingsScreen.*      (settings)
+      screens/settings/             SetRowItem, SetChoiceDialog                    (settings)
       home/                         HomeRail, HomeCard (rails of cards), HomeTask (resolves Store
                                     refs from the cache), HomeCommon.brs (open, PIN, menus)  (home)
       lib/                          pure logic, unit-tested in the interpreter
-  tests/*.test.brs, tests/fixtures/, tests/support/assert.brs
+    images/home/, images/vod/, images/settings/, images/welcome-brand.png   area artwork
+  tests/*.test.brs, tests/fixtures/ (qr.json, m3u/, xtream/, stalker/...), tests/support/assert.brs
   scripts/run-tests.mjs, scripts/make-images.py (nav glyphs, focus 9-patches, spinner),
-  scripts/make-home-images.mjs (images/home/: the hero's fades)
+  scripts/make-home-images.mjs, make-vod-images.py, make-settings-images.py (area artwork),
+  scripts/make-qr-fixtures.py (tests/fixtures/qr.json from qrcodegen)
   docs/design.md                    this file
 ```
 
@@ -145,29 +161,49 @@ roku/
 | Xtream.brs | `xt_` | providers | Xtream API client and normalisation |
 | Stalker.brs | `stk_` | providers | Stalker portal client |
 | M3u.brs | `m3u_` | m3u | chunked M3U parser, VOD/series detection |
-| Xmltv.brs | `xmltv_` | epg | chunked XMLTV parser |
-| Epg.brs | `epg_` | epg | guide window maths, now/next, catch-up eligibility |
-| Parental.brs | `par_` | settings | lock decisions, adult detection |
+| Xmltv.brs | `xmltv_` | epg | chunked XMLTV parser (needs Util, Model) |
+| Epg.brs | `epg_` | epg | guide data and maths: ingest, listings, window, now/next, catch-up, tvg-shift (needs Util, Model, Cache, Http, Xmltv; a component that includes it for the pure helpers includes all of them) |
+| Live.brs | `live_` | live | Live TV and player logic and text |
+| VodLogic.brs, VodText.brs, VodUi.brs | `vod_` | vod | movies/series sorting, filters, resume, Up next, play requests; text; shared drawing |
+| Parental.brs | `par_` | settings | lock decisions, adult detection (needs Util, Model, Store) |
+| Settings.brs | `set_` | settings | Settings screen rows, choices and text |
 | Search.brs | `srch_` | home | index build and matching, recent.json |
 | Home.brs, HomeData.brs, HomeLayout.brs | `home_` | home | Home/Search/Library cards and actions; Store refs resolved from the cache (HomeTask); rail scrolling |
-| Qr.brs | `qr_` | sources | QR encoder |
+| Qr.brs | `qr_` | sources | QR encoder (byte mode, level M, versions 1-10) |
+| Sources.brs, SourcesWeb.brs | `src_` | sources | source validation and text; the phone form's HTTP parsing and pages |
 
 ## Data model
 
 All items are associative arrays. Ids are strings. A ref is `sourceId + "|" + kind + "|" + id`
 with kind `live`, `movie`, `series`, `episode` (helpers `mdl_ref`, `mdl_parseRef`).
 
-- Source: `{ id, type: "m3u"|"xtream"|"stalker", name, url, epgUrl, server, username, password,
-  portal, mac, userAgent, lastSync (unix s), counts: {live, movie, series} }`
+- Source: `{ id, type: "m3u"|"xtream"|"stalker"|"demo", name, url, epgUrl, epgAuto, server,
+  username, password, portal, mac, userAgent, lastSync (unix s), counts: {live, movie, series} }`.
+  `epgUrl` may hold several addresses separated by commas. `epgAuto` is `m3u_hash8` of the guide
+  address an M3U playlist supplied: a later playlist may replace it, an address the user typed
+  (whose hash no longer matches) is never overwritten. Editors keep it as it is.
 - Group: `{ id, name, count, kind }`
 - Channel: `{ id, name, num, logo, groupId, epgId, archive (bool), archiveDays, url?, ext?,
-  headers?: {userAgent, referrer} , quality: "sd"|"hd"|"fhd"|"uhd"|"" }`
+  headers?: {userAgent, referrer, origin}, quality: "sd"|"hd"|"fhd"|"uhd"|"" }`
 - Movie: `{ id, name, poster, groupId, year, rating, added, ext, url? }`
 - Series: `{ id, name, poster, groupId, year, rating, added }`
 - SeriesInfo: `{ plot, cast, genre, backdrop, year, rating, seasons: [{ num, name,
   episodes: [{ id, num, title, plot, still, duration (s), ext, url? }] }] }`
-- MovieInfo: `{ plot, cast, director, genre, backdrop, duration (s), rating, year }`
+- MovieInfo: `{ plot, cast, director, genre, backdrop, duration (s), rating, year }` (Xtream adds
+  `ext` and `poster`: a movie item without `ext` takes `info.ext` before it is played)
 - Programme: `{ start, stop (unix s, UTC), title, desc }`
+
+Provider keys. Items carry extra keys that screens pass back to `streamUrl` unchanged (pass the
+whole item):
+
+- Stalker: Channel `cmd`, `direct`, `radio`; Movie `cmd`, `hasFiles`; Episode `cmd`, `series`,
+  `mediaId`, `hasFiles`. Ids `vod:{id}` are Stalker movies listed as series; `radio:{id}` are
+  radio stations (in a "Radio" live group, `radio: true`).
+- Xtream: Episode `ext`.
+- M3U: Channel `catchup {type, source}`, `radio`, `tvgShift` (hours, e.g. "+1": the guide moves
+  the channel's programmes by it), `fmt` (`dash`|`hls` from `#KODIPROP`), `headers`; Movie
+  `headers`, `fmt`; Episode `url`, `headers`; Series `ef` (the n of the `episode-g-{n}.json` file
+  holding its seasons). M3U series ids are the group id (8 hex) plus 8 hex.
 
 ### Cache layout (`Cache.brs`)
 
@@ -175,12 +211,19 @@ with kind `live`, `movie`, `series`, `episode` (helpers `mdl_ref`, `mdl_parseRef
 (array of Group), `{kind}-g-{n}.json` (array of items for the group at index n; files named by
 index, not by group id), `search.txt` (one line per item: `kind\tid\tgroupIndex\tname`),
 `recent.json` (the 40 newest movies and series by `added`, `{movie, series: [{groupIndex,
-item}]}`, written with search.txt for Home's Recently added),
+item}]}`, written with search.txt for Home's Recently added), `episode-g-{n}.json` (M3U only:
+`[{id, seasons}]` of the series whose `ef` is n),
 `info-series-{id}.json`, `info-movie-{id}.json` (info caches; ids pass through `u_safeName`, and
-the prefix keeps them apart from group files), `epg/` (guide data, owned by epg). The root is
+the prefix keeps them apart from group files), `epg/` (guide data, owned by epg: `index.json`
+naming the current generation, `{generation}/{xmltvId}.txt` per channel, `p-{channelId}.json`
+provider listings), and provider side files: `xt-meta.json` (Xtream server clock offset and
+output formats), `stk-session.json` (Stalker endpoint, token, random), `stk-movie-{n}.txt` /
+`stk-series-{n}.txt` and their `.part` staging copies (Stalker detail shards). The root is
 `cachefs:/tsr` or `tmp:/tsr`. A sync writes into `{root}/{sourceId}~new/` (`cache_beginSync`,
-`cache_putGroups`, `cache_putItems`) and `cache_commit` swaps it in, so readers never see half a
-catalog; info caches and `epg/` survive a re-sync.
+`cache_putGroups`, `cache_putItems`, `cache_keepKind` to carry a kind over unchanged) and
+`cache_commit` swaps it in, so readers never see half a catalog. The catalog files (meta,
+search.txt, recent.json, groups, `{kind}-g-*`, `episode-g-*`) are replaced; info caches, `epg/`
+and provider side files survive a re-sync; `cache_clearSource` removes everything.
 
 ## Catalog worker contract
 
@@ -198,12 +241,14 @@ missing:
 | `sync` | `{sourceId, force}` | `{counts}`; progress via `m.global.syncProgress = {sourceId, stage, done, total}` |
 | `groups` | `{sourceId, kind}` | `[Group]` with `index` |
 | `items` | `{sourceId, kind, groupIndex}` | `[item]` |
+| `itemsByRef` | `{sourceId, kind, ids}` | `[{ref, kind, sourceId, groupIndex, group, item}]` in the order of `ids`, found through search.txt (for refs saved without a group hint) |
 | `movieInfo` | `{sourceId, id}` | MovieInfo |
 | `seriesInfo` | `{sourceId, id}` | SeriesInfo |
 | `streamUrl` | `{sourceId, kind, item, start?, duration?}` | `{url, format, headers}` (`start`/`duration` = catch-up) |
 | `account` | `{sourceId}` | `{status, expires, maxConnections, activeConnections}` or `{}` |
-| `search` | `{query, limit}` | `[{ref, kind, name, sourceId, groupIndex, group, item}]` across all sources, best first, at most `limit` per kind |
-| `shortEpg` | `{sourceId, channel}` | `[Programme]` (provider now/next, Xtream/Stalker) |
+| `search` | `{query, limit}` | `[{ref, kind, name, sourceId, groupIndex, group, item}]` across all sources, best first, at most `limit` per kind; parental Hide is applied before the limit |
+| `shortEpg` | `{sourceId, channel}` | `[Programme]`: the channel's provider listing for the guide (Xtream `get_simple_data_table` kept to now - 1 day .. now + 3 days, Stalker today's day table, each falling back to the short EPG; `xt_guideListing`, `stk_guideListing`) |
+| `forget` | `{sourceId}` | `{}`: removes a deleted source's cache (refused while the source exists); screens send it with `cat_post` after `st_deleteSource` |
 
 Dispatch: `CatalogTask.brs` calls `xt_<op>`, `stk_<op>`, `m3u_<op>` by `source.type`. Each
 provider file implements `<prefix>_sync(source, progress)`, `_movieInfo`, `_seriesInfo`,
@@ -217,14 +262,20 @@ Error codes: `network`, `auth`, `expired`, `notFound`, `format`, `unsupported`, 
 
 Provider calls take these arguments after `source`: `_sync(source, progress)`,
 `_movieInfo(source, id)`, `_seriesInfo(source, id)`, `_streamUrl(source, args)` with args
-`{kind, item, start?, duration?}`, `_account(source)`, `_shortEpg(source, channel)`. `progress` is
-an object with `progress.report(stage, done, total)` (stage `connect`, `live`, `movie`,
-`series`); call it at least every few hundred items. Inside that call the worker publishes
+`{kind, item, start?, duration?}` (catch-up: `start` in unix seconds, `duration` in seconds; each
+provider converts, e.g. Xtream timeshift minutes and server-clock stamps), `_account(source)`,
+`_shortEpg(source, channel)`. `progress` is an object with `progress.report(stage, done, total)`
+(stage `connect`, `live`, `movie`, `series`); call it at least every few hundred items. Pass it
+as `opts.progress` to `http_get`/`http_download` and the request reports `connect` about once a
+second while it waits, so a long download doesn't block cached reads. A provider that commits
+part of a sync early (Stalker's channels before its movies and series) calls
+`progress.committed()`, and the worker rebuilds the search index at once. Inside that call the worker publishes
 `m.global.syncProgress` and answers queued requests that need no network (cached groups, items
 and info, search, and `streamUrl` for every source type but Stalker), so a long sync never
 freezes browsing. Because of that, `xt_streamUrl` and `m3u_streamUrl` must build the URL without
-a request. The worker caches `movieInfo`/`seriesInfo` results itself; after a successful sync it
-calls `srch_writeIndex(source)` and stores `{lastSync, counts}` on the source. HTTP goes through
+a request. The worker caches `movieInfo`/`seriesInfo` results itself (except M3U series info, which is
+rebuilt from the source's own files each time so a re-sync's new episodes show); after a
+successful sync it calls `srch_writeIndex(source)` and stores `{lastSync, counts}` on the source. HTTP goes through
 `Http.brs` only.
 
 ## Screen interface
@@ -233,7 +284,11 @@ Every screen extends `BaseScreen` (a Group) and is created by MainScene from its
 
 - Interface functions, declared in each screen's own `<interface>`:
   - `onShow(params)`: the screen came to the top. On the first show `params` are the push or
-    navigate params (`{}` when none). When a screen above it closed, or the player stopped,
+    navigate params (`{}` when none). Params each screen takes: LiveScreen `{sourceId, groupId,
+    channelRef, playLast}` (playLast: open Recently watched and play its newest channel);
+    VodBrowseScreen `{kind}`; MovieDetailScreen and SeriesDetailScreen `{sourceId, item,
+    groupName?, unlocked?}`; SourceEditorScreen `{sourceId}` to edit, `{}` to start at the type
+    picker; PhoneAddScreen `{}`; the others `{}`. When a screen above it closed, or the player stopped,
     `params = {returning: true, result}` (plus `from: "player"` and `result = {item, index}`
     from PlayerView). Set initial focus only when `params.returning` is not true: MainScene
     restores the remembered focus after `onShow` returns.
@@ -266,6 +321,13 @@ Every screen extends `BaseScreen` (a Group) and is created by MainScene from its
 - Dialogs: `nav_showDialog(node)` with a `ContextMenu` or `ConfirmDialog` (dialog layer; they set
   `close`) or a `KeyboardDialog` or `PinDialog` (the Scene's dialog). Observe their output fields
   (`chosen`, `confirmed`, `submitted`, `canceled`); MainScene removes them and restores focus.
+  Act on a choice straight away: a dialog opened from a dialog's callback inherits its focus
+  place and keeps focus, and when a dialog closes MainScene restores focus only if nothing on
+  screen took it meanwhile and the remembered node is under the top screen (or the player while
+  it plays). So a choice may push a screen, start the player, open a submenu or the PIN dialog,
+  or move focus within the screen. (Moving focus from a KeyboardDialog's or PinDialog's
+  `submitted` is the one case still worth deferring until after `wasClosed`, as the device's
+  handling of focus under the Scene's dialog is unconfirmed.)
 - Playback: `nav_play(request)` (see Playback). MainScene calls the top screen's `onHide()` first,
   so previews stop before full-screen playback starts.
 - Toasts: `nav_toast(text, kind)` with kind `info`, `success` or `error`; works from tasks too.
@@ -282,6 +344,7 @@ Every screen extends `BaseScreen` (a Group) and is created by MainScene from its
 | `storeChanged` | assoc | `{section, stamp}` after any Store write: redraw marks (favorites...) |
 | `accent` | string | the accent id; widgets observe it and redraw (`th_colors()` applies it) |
 | `toast` | assoc | `{text, kind}`; MainScene shows it (`nav_toast`) |
+| `parentalUnlocked` | boolean | the parental session unlock (Parental.brs); tasks read it too |
 
 ### Widgets (`components/widgets/`)
 
@@ -290,39 +353,64 @@ items `[{id, label}]`, context; `chosen`, `close`), `ConfirmDialog` (title, mess
 cancelLabel, danger, context; `confirmed`, `close`), `KeyboardDialog` (extends
 StandardKeyboardDialog: title, message, text, secure, context; `submitted`, `canceled`),
 `PinDialog` (extends StandardPinPadDialog: title, message, pinLength, context; `submitted`,
-`canceled`), `Spinner` (active, size, text, width), `ProgressBar` (progress, width, height,
+`canceled`), `GuideRow` (chanW, rowH, channel, cells, rowFocused; owner epg), `Spinner` (active, size, text, width), `ProgressBar` (progress, width, height,
 color, trackColor), `LogoPlate` (uri, name, width, height), `EmptyState` (icon, title, message,
 actionLabel, width; `action`), and the item components `PosterItem` (ContentNode title,
 HDPosterUrl, optional progress, watched) and `ChannelRow` (ContentNode title, HDPosterUrl,
 description = now playing, optional num, nowProgress, fav, quality, locked, playing). Each XML
-file documents its fields. Glyphs: `th_icon(name)` for `images/icons/{name}.png` (48 px, white,
+file documents its fields. Areas draw lists with their own item components (Live, VOD, Home,
+Settings, Sources); `PosterItem` and `ChannelRow` are currently unused. Glyphs: `th_icon(name)` for `images/icons/{name}.png` (48 px, white,
 tint with `blendColor`); focus shapes `th_image("fill" | "ring" | "pill")` are 9-patches.
 
 ## Guide (EpgTask)
 
 Separate worker, `m.global.epg`, same request pattern (`epg_send`). Ops: `range {sourceId,
-channels, from, to}` → `{channelId: [Programme]}`, `nowNext {sourceId, channels}`, `ingest
-{sourceId, force}`. Sources of guide data: XMLTV (`epgUrl`, M3U `url-tvg`/`x-tvg-url`, Xtream
-`xmltv.php` only if the user turns it on), else per-channel provider listings (Xtream
-`get_simple_data_table`, Stalker `get_simple_data_table`), fetched lazily for visible rows and
-cached for 6 hours. XMLTV is parsed in chunks, keeps only channels present in the source, only
-`now - 1 day .. now + 3 days`, and writes per-channel files. Gzipped XMLTV is not supported;
-say so in the error.
+channels, from, to, fetch?, fetchMax?}` → `{channelId: [Programme]}`, `nowNext {sourceId,
+channels, fetch?, fetchMax?}` → `{channelId: {now, next}}`, `ingest {sourceId, force}`. `fetch`
+(default true) lets the worker ask the provider for channels with no cached listing, at most
+`fetchMax` (default 12) per request; with fetch false such a channel is left out of `data`, and a
+channel present with `[]` has no guide. Sources of guide data: XMLTV (`epgUrl`, which may list
+several comma-separated addresses; M3U `url-tvg`/`x-tvg-url`; Xtream `xmltv.php` only when the
+Settings switch `xtreamXmltv` is on), else per-channel provider listings through the Catalog
+worker's `shortEpg` op (so the guide never opens a provider connection of its own), fetched
+lazily for visible rows and cached for 6 hours (an empty listing for 1 hour, failures not at
+all). XMLTV is parsed in chunks, keeps only channels present in the source (tvg-id, else the
+normalized display name), only `now - 1 day .. now + 3 days`, writes per-channel files and
+refreshes every 12 hours. An M3U channel's `tvgShift` moves its XMLTV programmes. Gzipped XMLTV
+is not supported; say so in the error. During an ingest `m.global.epgProgress = {sourceId,
+stage, done, total, active, code}` with stage `prepare | download | parse (bytes) | save | done
+| error` (`code` = the error code).
+
+## Add from phone (PhoneAddTask)
+
+PhoneAddScreen runs a `PhoneAddTask` only while it is open: an HTTP server on port 8888 of the
+TV's network address, every page under a random six-digit code that is part of the address
+(`http://IP:8888/123456`), shown as text and a QR code. Interface: out `address`, out `qr`
+(`{size, rows}`), out `submitted` (a checked source `{sid, type, name, url, epgUrl, userAgent,
+server, username, password, portal, mac, converted}`; never logged), out `error` (`noNetwork`,
+`portBusy`, `locked`, `unsupported`), in `status` (`{sid, state: received | syncing | done |
+error, text}` for the phone's "Sent" page), in `shutdown` (boolean; `stop` is a reserved word).
+After 10 wrong codes the server closes. It makes no outside connections.
 
 ## Playback
 
 `PlayerView` takes `play(request)` via `callFunc` with `{mode: "live"|"vod"|"catchup",
-sourceId, item, list (for zapping), index, startPosition, title, subtitle}`. It asks the catalog
+sourceId, item, list (for zapping, or the episodes Up next walks), index, startPosition, title,
+subtitle}` plus optional `kind` (`live`|`movie`|`episode`, passed to `streamUrl`), `groupName`
+and `groupIndex` (locks, history hint), catch-up `start` (unix s), `duration` (s) and
+`programme`, and for episodes `seriesRef`, `series` (the Series item) or `seriesId`, and
+`season`. `stopPlayback()` stops it (`stop` is a reserved word); the player calls it itself
+before it sets `close`, and MainScene calls it again when the player closes. It asks the catalog
 for `streamUrl`, sets `content.streamFormat` from the URL (`hls` for `.m3u8` or no extension,
 `dash`, `mp4`, `mkv`), passes provider headers as `HttpHeaders`, enables
 `ca-bundle.crt` for https. Xtream live and catch-up ask for `.m3u8`. Any other `.ts` URL is tried
 once with `streamFormat="ts"`; if the Video node errors, the player shows "This channel's stream
 type doesn't play on Roku" (the device check confirms which formats work).
-Home, Search and Library also put `kind` (`live`, `movie`, `episode`) in the request, and for
-an episode `series` (the Series item) and `seriesId`; they read a resume entry's `s` (series ref)
-and `e` ("S1 E2") to show and resume episodes, so the player should save those with the position.
 VOD: report position every 10 s and on exit to `st_setPosition`; mark watched past 92%; for
 episodes show an Up next card 20 s before the end with a 10 s countdown (Settings can turn it off).
+An episode's position is saved with `{s: series ref, e: "S1 E2"}` (the list item's own
+`positionInfo` from the Series page, else built from the request), which Continue watching and
+the series Resume button read. Live channels go into Recently watched with their group hint `g`.
 
 ## Store (registry) budget
 
@@ -331,9 +419,14 @@ Each section is its own registry section holding one key, `v`. Lists are entries
 stored as compact text. A full list drops its oldest entry, except `locks`, which refuses (a lock
 never disappears silently), and `sources`, which refuses a ninth. Past the 14 KB budget, entries
 drop oldest-first from history, positions, watched, mylist, hidden, favorites, in that order.
-Setters flush, except `st_setPosition` (the player calls `st_flush()` when playback ends). Every
+Setters flush, except `st_setPosition` (the player calls `st_flush()` when playback ends).
+`st_setWatchedMany(refs, on)` marks a season or series with one write. Favorites and history
+entries may carry `g` (the group file index the item came from, so a list can open it without
+a search); `st_toggleFavorite` and `st_addHistory` take it as an optional info argument. Every
 write sets `m.global.storeChanged`, which also tells other components to reload their cached
-copy. Settings defaults live in `st_defaultSettings()`; areas add their keys there. Device check:
+copy. Settings defaults live in `st_defaultSettings()`; areas add their keys there (start screen,
+including `lastChannel`; `rememberLastChannel` and `liveLast` for Live TV; `guideSource`;
+`vodSort`, `vodHideWatched`, `vodSource`; `recentSearches`; `xtreamXmltv`; the parental keys). Device check:
 older firmware refused `roRegistrySection` on the render thread; Store then reads empty and prints
 one warning instead of crashing.
 
@@ -356,5 +449,10 @@ hidden (200). `st_usage()` reports bytes per section; tests cover the caps.
   names return the method, so check the type of what `Lookup` returns. bsc also refuses `pos`,
   `box`, `tab` and other builtin names as variables.
 - `npm run build`: `bsc` with zero diagnostics, writes `out/tsrust-iptv-roku.zip`.
+- Not yet confirmed on a device (each area's tests mock or skip these): `roEVPDigest` SHA-1 and
+  SHA-256, `roByteArray.ReadFile` with an offset and `AppendFile`, `roFileSystem.Stat`,
+  `CopyFile`/`MoveFile` on `cachefs:`, `roStreamSocket` servers, a `Cookie` header through
+  `roUrlTransfer.AddHeader`, focus under the Scene's dialog, MarkupList/MarkupGrid paging on
+  Rew/FF, and parse speed of large playlists and XMLTV feeds.
 - Device checks (when a dev-mode Roku is reachable): sideload, then drive with ECP
   (`POST http://<roku>:8060/keypress/<Key>`) and take screenshots via the dev web server.

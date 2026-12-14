@@ -309,6 +309,35 @@ function epg_needsIngest(source as object, nowSec as integer) as boolean
     return not epg_isFresh(idx, nowSec) or u_str(idx.urlKey) <> epg_urlKey(urls)
 end function
 
+' A channel's tvg-shift (hours, may be fractional or signed: "1", "+1.5", "-2", "0,5") in seconds;
+' 0 when unusable or beyond 24 hours (parse_shift in iptv-core's epg/query.rs).
+function epg_shiftSecs(v as dynamic) as integer
+    s = u_text(v).Trim().Replace(",", ".")
+    if Left(s, 1) = "+" then s = Mid(s, 2)
+    if s = "" then return 0
+    for i = 1 to Len(s)
+        if Instr(1, "-.0123456789", Mid(s, i, 1)) = 0 then return 0
+    end for
+    hours = Val(s)
+    if hours > 24 or hours < -24 then return 0
+    secs = hours * 3600
+    if secs >= 0 then return Int(secs + 0.5)
+    return -Int(-secs + 0.5)
+end function
+
+' The programmes moved by `secs` (a new list; the same list when secs is 0).
+function epg_shift(programmes as object, secs as integer) as object
+    if secs = 0 then return programmes
+    out = []
+    for each p in programmes
+        q = u_copy(p)
+        q.start = u_num(p.start) + secs
+        q.stop = u_num(p.stop) + secs
+        out.Push(q)
+    end for
+    return out
+end function
+
 ' ---- ops (worker thread) -------------------------------------------------------------------------
 
 function epg_range(source as object, channels as object, fromSec as integer, toSec as integer, opts = invalid as dynamic) as object
@@ -326,7 +355,10 @@ function epg_range(source as object, channels as object, fromSec as integer, toS
     if idx <> invalid then
         for each ch in u_arr(channels)
             id = u_text(u_aa(ch).id)
-            if id <> "" then out[id] = epg_between(epg_xmltvList(source.id, idx, ch), fromSec, toSec)
+            if id <> "" then
+                list = epg_shift(epg_xmltvList(source.id, idx, ch), epg_shiftSecs(u_aa(ch).tvgShift))
+                out[id] = epg_between(list, fromSec, toSec)
+            end if
         end for
         return { ok: true, data: out }
     end if

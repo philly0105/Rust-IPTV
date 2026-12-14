@@ -40,6 +40,9 @@ function u_num(v as dynamic) as integer
     if t = "roString" or t = "String" then
         s = v.Trim()
         if s = "" then return 0
+        ' Val(s) without a radix gives a single-precision Float on a Roku, so 10-digit Unix times
+        ' lose up to a minute; whole numbers parse exactly with radix 10.
+        if u_isWholeNumber(s) then return Val(s, 10)
         return Int(Val(s))
     end if
     if t = "roBoolean" or t = "Boolean" then
@@ -77,6 +80,20 @@ end function
 
 function u_isAA(v as dynamic) as boolean
     return type(v) = "roAssociativeArray"
+end function
+
+' "123" or "-45": an optional minus and digits only (at most 10, and within an Integer).
+function u_isWholeNumber(s as string) as boolean
+    digits = s
+    if Left(s, 1) = "-" then digits = Mid(s, 2)
+    n = Len(digits)
+    if n = 0 or n > 10 then return false
+    for i = 1 to n
+        c = Asc(Mid(digits, i, 1))
+        if c < 48 or c > 57 then return false
+    end for
+    if n = 10 and digits > "2147483647" then return false
+    return true
 end function
 
 function u_isString(v as dynamic) as boolean

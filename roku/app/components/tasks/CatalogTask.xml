@@ -20,5 +20,6 @@
     <script type="text/brightscript" uri="pkg:/components/lib/Stalker.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/M3u.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/Search.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Parental.brs" />
     <script type="text/brightscript" uri="CatalogTask.brs" />
 </component>

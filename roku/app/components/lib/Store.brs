@@ -126,11 +126,17 @@ end function
 ' ---- settings ----------------------------------------------------------------------------------
 
 ' Defaults for every setting. Areas add their keys here (one line each).
-'   startScreen: home | live | guide | movies | series | library     timeFormat: 12h | 24h
-'   accent: an accent id (Theme.brs)       upNext: Up next card on episodes
-'   qualityFilter: all | hd | fhd | uhd    preview: Live TV preview player
-'   xtreamXmltv: fetch Xtream xmltv.php    parentalEnabled, parentalMode (hide | ask),
-'   parentalPin (Parental.brs stores a hash, never the PIN), autoLockAdult
+'   startScreen: home | live | guide | movies | series | library | lastChannel
+'   timeFormat: 12h | 24h                  accent: an accent id (Theme.brs)
+'   upNext: Up next card on episodes       qualityFilter: all | hd | fhd | uhd
+'   preview: Live TV preview player        xtreamXmltv: fetch Xtream xmltv.php
+'   parentalEnabled, parentalMode (hide | ask), parentalPin (Parental.brs stores a hash, never
+'   the PIN), autoLockAdult
+'   rememberLastChannel: Live TV opens where it was left (liveLast)
+'   liveLast: { s: sourceId, g: group id or @fav / @recent, c: channel id } (LiveScreen)
+'   guideSource: the source the guide last showed (GuideScreen)
+'   vodSort: added | az | year, vodHideWatched, vodSource (VodBrowseScreen)
+'   recentSearches: the last 8 queries (SearchScreen)
 function st_defaultSettings() as object
     return {
         startScreen: "home",
@@ -143,7 +149,14 @@ function st_defaultSettings() as object
         parentalEnabled: false,
         parentalMode: "hide",
         parentalPin: "",
-        autoLockAdult: true
+        autoLockAdult: true,
+        rememberLastChannel: true,
+        liveLast: {},
+        guideSource: "",
+        vodSort: "added",
+        vodHideWatched: false,
+        vodSource: "",
+        recentSearches: []
     }
 end function
 
@@ -237,10 +250,11 @@ function st_isFavorite(ref as string) as boolean
     return st_listHas("favorites", ref)
 end function
 
-' Turns a favorite on or off; returns whether it is a favorite now.
-function st_toggleFavorite(ref as string, name as string) as boolean
+' Turns a favorite on or off; returns whether it is a favorite now. info holds short extra keys
+' kept with the entry, e.g. { g: groupIndex } (the group file that holds the item).
+function st_toggleFavorite(ref as string, name as string, info = invalid as dynamic) as boolean
     if st_listRemove("favorites", ref) then return false
-    st_listPut("favorites", { r: ref, n: name })
+    st_listPut("favorites", u_merge(info, { r: ref, n: name }))
     return true
 end function
 
@@ -249,8 +263,9 @@ function st_history() as object
     return st_newestFirst(st_load("history"))
 end function
 
-sub st_addHistory(ref as string, name as string)
-    st_listPut("history", { r: ref, n: name })
+' info as for st_toggleFavorite ({ g: groupIndex }).
+sub st_addHistory(ref as string, name as string, info = invalid as dynamic)
+    st_listPut("history", u_merge(info, { r: ref, n: name }))
 end sub
 
 ' VOD resume points. info holds short extra keys the caller needs back (e.g. { s: seriesRef,
@@ -311,6 +326,27 @@ sub st_setWatched(ref as string, on as boolean)
             list.Shift()
         end while
         list.Push(ref)
+    end if
+    st_save("watched", list)
+end sub
+
+' Marks many refs at once (a season, a series) with one registry write and flush.
+sub st_setWatchedMany(refs as object, on as boolean)
+    drop = {}
+    for each r in refs
+        drop[r] = true
+    end for
+    list = []
+    for each r in st_load("watched")
+        if not drop.DoesExist(r) then list.Push(r)
+    end for
+    if on then
+        for each r in refs
+            list.Push(r)
+        end for
+        while list.Count() > st_caps().watched
+            list.Shift()
+        end while
     end if
     st_save("watched", list)
 end sub

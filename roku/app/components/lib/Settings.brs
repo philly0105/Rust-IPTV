@@ -7,22 +7,15 @@
 '         `key`) | info (nothing to do) | meter (an info row with a bar, `meter` 0..1)
 '   swatch  a colour drawn before the value (the accent row)
 '
-' Settings this area reads (defaults in st_defaultSettings, else set_localDefaults):
+' Settings this area reads (defaults in st_defaultSettings):
 '   upNext, preview (Live TV: OK previews first), rememberLastChannel, startScreen
 '   (home | live | guide | lastChannel), timeFormat (12h | 24h), accent, qualityFilter
 '   (all | hd | fhd | uhd), and the parental ones (Parental.brs).
 
 ' ---- settings ----------------------------------------------------------------------------------
 
-' Defaults for keys that st_defaultSettings() doesn't have yet.
-function set_localDefaults() as object
-    return { rememberLastChannel: true }
-end function
-
 function set_get(key as string) as dynamic
-    v = st_getSetting(key)
-    if v <> invalid then return v
-    return set_localDefaults().Lookup(key)
+    return st_getSetting(key)
 end function
 
 ' ---- sections ----------------------------------------------------------------------------------
@@ -269,6 +262,7 @@ function set_dataRows(ctx as object) as object
     end if
     refresh.value = u_str(ctx.syncText)
     rows.Push(refresh)
+    rows.Push(set_toggle("xtreamXmltv", set_t("set.xtreamGuide"), set_t("set.xtreamGuideDesc")))
 
     clear = set_row("clearCache", "action", set_t("set.clearCache"), set_t("set.clearCacheDesc"))
     clear.icon = "trash"
@@ -406,6 +400,8 @@ function set_table() as object
         "set.off": "Off",
         "set.upNext": "Up next",
         "set.upNextDesc": "Near the end of an episode, shows the next one and starts it after a short countdown.",
+        "set.xtreamGuide": "Use the account guide (Xtream)",
+        "set.xtreamGuideDesc": "Xtream accounts without a guide address download the panel's full guide (xmltv.php). It can be large and slow; off, the guide asks the panel per channel.",
         "set.preview": "Preview channels in Live TV",
         "set.previewDesc": "OK plays a channel in the preview first, and OK again goes full screen. Off: OK goes straight to full screen.",
         "set.rememberLast": "Remember the last channel",

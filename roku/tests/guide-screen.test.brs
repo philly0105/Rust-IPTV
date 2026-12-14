@@ -26,6 +26,6 @@ sub Main()
     eq(t, "gd_t own table", gd_t("guide.favorites"), "Favorites")
     eq(t, "gd_t falls back to shared", gd_t("common.retry"), "Try again")
     eq(t, "gd_f fills", gd_f("guide.left", { time: "12m" }), "12m left")
-    eq(t, "finding fills", gd_f("guide.finding", { done: 2, total: 9 }), "Finding your channels... 2 of 9 groups")
+    eq(t, "finding", gd_t("guide.finding"), "Finding your channels...")
     finish(t)
 end sub

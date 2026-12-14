@@ -431,6 +431,10 @@ sub testDetails(t as object)
     last = m.xtCalls[m.xtCalls.Count() - 1]
     eq(t, "data table action", fakeParam(last.url, "action"), "get_simple_data_table")
     eq(t, "data table no limit", fakeParam(last.url, "limit"), "")
+    res = xt_guideListing(s, { id: "101" })
+    ok(t, "guide listing answers", res.ok and res.data.Count() > 0)
+    w = xt_window([{ start: 0, stop: 10 }, { start: 100000, stop: 103600 }, { start: 500000, stop: 503600 }], 100000)
+    eq(t, "guide window keeps now - 1 day .. now + 3 days", w.Count(), 1)
 end sub
 
 sub testStreams(t as object)

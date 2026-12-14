@@ -28,6 +28,7 @@
     <script type="text/brightscript" uri="pkg:/components/lib/Strings.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/Model.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/Store.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Parental.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/Cache.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/Http.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/Xmltv.brs" />

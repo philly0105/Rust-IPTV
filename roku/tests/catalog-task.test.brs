@@ -1,4 +1,4 @@
-' @libs: Util.brs Model.brs Cache.brs Store.brs Http.brs Demo.brs Xtream.brs Stalker.brs M3u.brs Search.brs ../tasks/CatalogTask.brs
+' @libs: Util.brs Model.brs Cache.brs Store.brs Http.brs Demo.brs Xtream.brs Stalker.brs M3u.brs Search.brs Parental.brs ../tasks/CatalogTask.brs
 ' Tests for tasks/CatalogTask.brs request handling, driven through the demo source.
 
 sub Main()
@@ -52,6 +52,23 @@ sub Main()
     res = catw_handle({ reqId: "r12", op: "search", args: { query: "news", limit: 5 } })
     eq(t, "search answers", res.ok, true)
 
+    ' itemsByRef finds items through search.txt, in the order asked, skipping unknown ids.
+    ids = [cache_items("demo", "live", 1)[1].id, "nope", channel.id]
+    res = catw_handle({ reqId: "r12b", op: "itemsByRef", args: { sourceId: "demo", kind: "live", ids: ids } })
+    eq(t, "items by ref count", res.data.Count(), 2)
+    eq(t, "items by ref order", res.data[0].item.id, ids[0])
+    eq(t, "items by ref group", res.data[0].groupIndex, 1)
+    ok(t, "items by ref answerable during a sync", catw_tryCached({ reqId: "q", op: "itemsByRef", args: { sourceId: "demo", kind: "live", ids: ids } }) <> invalid)
+
+    ' Parental Hide leaves search results out before the limit.
+    hits = catw_handle({ reqId: "r12c", op: "search", args: { query: "news", limit: 5 } }).data
+    if hits.Count() > 0 then
+        st_setHidden(hits[0].ref, "x", true)
+        again = catw_handle({ reqId: "r12d", op: "search", args: { query: "news", limit: 5 } }).data
+        ok(t, "hidden result left out", again.Count() = 0 or again[0].ref <> hits[0].ref)
+        st_setHidden(hits[0].ref, "x", false)
+    end if
+
     ' Fresh catalog: a non-forced sync answers from meta without syncing again.
     before = st_source("demo").lastSync
     res = catw_handle({ reqId: "r13", op: "sync", args: { sourceId: "demo" } })
@@ -69,6 +86,14 @@ sub Main()
     res = catw_handle({ reqId: "r17", op: "groups", args: { sourceId: "x1", kind: "live" } })
     eq(t, "provider error passes through", res.ok, false)
     eq(t, "provider code (xtream source without a server)", res.error.code, "format")
+
+    ' forget clears a deleted source's cache, and only a deleted one's.
+    res = catw_handle({ reqId: "r18", op: "forget", args: { sourceId: "demo" } })
+    eq(t, "forget refuses a saved source", res.ok, false)
+    cache_writeText("gone", "search.txt", "x")
+    res = catw_handle({ reqId: "r19", op: "forget", args: { sourceId: "gone" } })
+    eq(t, "forget ok", res.ok, true)
+    eq(t, "forget cleared", cache_readText("gone", "search.txt"), "")
 
     ' Cancel removes a queued request; cached answers skip the queue.
     m.queue = [{ reqId: "a", op: "groups", args: { sourceId: "demo", kind: "live" } }, { reqId: "b", op: "account", args: { sourceId: "demo" } }]

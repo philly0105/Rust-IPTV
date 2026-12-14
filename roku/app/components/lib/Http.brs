@@ -3,7 +3,10 @@
 ' screen. Needs Util.brs. Never logs URLs: they carry provider credentials.
 '
 ' opts (all optional): { headers: { name: value }, userAgent, timeoutMs (default 20000),
-'   method: "GET" | "POST", body (string, for POST), contentType }
+'   method: "GET" | "POST", body (string, for POST), contentType, progress }
+' progress: a sync's progress object; while the request waits, progress.report("connect", 0, 0)
+'   runs about once a second, so the Catalog worker keeps answering cached reads during a long
+'   download.
 '
 '   http_get(url, opts)            -> { ok, status, body, error }
 '   http_getJson(url, opts)        -> { ok, status, data, error }   (error.code "format" when the
@@ -74,12 +77,24 @@ function http_run(url as string, path as string, opts as object) as object
 
     timeout = u_num(opts.timeoutMs)
     if timeout <= 0 then timeout = 20000
+    progress = opts.progress
+    if type(progress) <> "roAssociativeArray" then
+        progress = invalid
+    else if type(progress.report) <> "roFunction" and type(progress.report) <> "Function" then
+        progress = invalid
+    end if
+    slice = timeout
+    if progress <> invalid and slice > 1000 then slice = 1000
+    clock = CreateObject("roTimespan")
     while true
-        msg = wait(timeout, port)
+        msg = wait(slice, port)
         if msg = invalid then
-            xfer.AsyncCancel()
-            out.error = { code: "network", message: "timed out" }
-            return out
+            if progress = invalid or clock.TotalMilliseconds() >= timeout then
+                xfer.AsyncCancel()
+                out.error = { code: "network", message: "timed out" }
+                return out
+            end if
+            progress.report("connect", 0, 0)
         end if
         if type(msg) = "roUrlEvent" and msg.GetInt() = 1 then
             out.status = msg.GetResponseCode()

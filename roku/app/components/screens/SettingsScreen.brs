@@ -3,8 +3,8 @@
 ' (SetChoiceDialog), PIN steps (PinDialog), confirmations (ConfirmDialog), refresh through the
 ' catalog worker and cache clearing in SetDataTask.
 '
-' Dialog steps never chain inside a dialog's own callback: the next step waits for stepTimer, so
-' MainScene has removed the last dialog and put focus back before the next one opens.
+' Dialog steps chain from a dialog's own callback (set_later): MainScene keeps focus on a dialog
+' opened while another closes.
 
 sub init()
     m.titleLabel = m.top.findNode("title")
@@ -16,7 +16,6 @@ sub init()
     m.busyGroup = m.top.findNode("busy")
     m.busyScrim = m.top.findNode("busyScrim")
     m.busySpinner = m.top.findNode("busySpinner")
-    m.stepTimer = m.top.findNode("stepTimer")
     m.tick = m.top.findNode("tick")
 
     th_font(m.titleLabel, "headline", true)
@@ -31,7 +30,6 @@ sub init()
     m.rebuild = true
     m.pane = "sections"
     m.busy = ""
-    m.later = invalid
     m.flow = invalid
     m.pinValue = invalid
     m.authOk = false
@@ -49,7 +47,6 @@ sub init()
     m.sectionList.observeField("itemSelected", "set_onSectionSelected")
     m.optionList.observeField("itemFocused", "set_onOptionFocused")
     m.optionList.observeField("itemSelected", "set_onOptionSelected")
-    m.stepTimer.observeField("fire", "set_onStepTimer")
     m.tick.observeField("fire", "set_onTick")
     m.top.observeField("focusedChild", "set_onFocusChange")
     if m.global <> invalid then
@@ -449,16 +446,8 @@ end sub
 
 ' ---- deferred steps ----------------------------------------------------------------------------
 
+' The next step of a flow, run from the callback of the dialog that finished.
 sub set_later(todo as object)
-    m.later = todo
-    m.stepTimer.control = "stop"
-    m.stepTimer.control = "start"
-end sub
-
-sub set_onStepTimer()
-    todo = m.later
-    m.later = invalid
-    if todo = invalid then return
     op = todo.op
     if op = "authorize" then
         set_authorize(todo.action, todo.title, todo.lines)

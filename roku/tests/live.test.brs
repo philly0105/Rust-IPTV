@@ -38,8 +38,6 @@ sub Main()
     eq(t, "source entries", mine.Count(), 4)
     eqJson(t, "entry ids", live_entryIds(mine), ["a", "c", "d", "e"])
     eqJson(t, "group hints distinct, in range", live_groupHints(mine, 3), [1, 0])
-    eqJson(t, "resolve order", live_resolveOrder([1], 3), [1, 0, 2])
-    eqJson(t, "resolve order no hints", live_resolveOrder([], 2), [0, 1])
     wanted = live_idSet(["a", "c", "d"])
     found = {}
     eq(t, "collect group 1", live_collect([{ id: "a", name: "A" }, { id: "x" }, { id: "d", name: "D" }], wanted, found, 1), 2)

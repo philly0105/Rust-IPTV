@@ -72,6 +72,18 @@ sub Main()
     ok(t, "unwatched", not st_isWatched("s1|movie|7"))
     st_clearPosition("s1|movie|7")
     isInvalid(t, "position cleared", st_position("s1|movie|7"))
+    st_setWatchedMany(["s1|episode|1", "s1|episode|2", "s1|series|9"], true)
+    ok(t, "watched many on", st_isWatched("s1|episode|2") and st_isWatched("s1|series|9"))
+    st_setWatchedMany(["s1|episode|1", "s1|series|9"], false)
+    ok(t, "watched many off", not st_isWatched("s1|episode|1") and st_isWatched("s1|episode|2"))
+    st_setWatchedMany(["s1|episode|2"], false)
+
+    ' Favorites and history keep extra keys (the group hint g).
+    st_toggleFavorite("s1|live|5", "Five", { g: 3 })
+    eq(t, "favorite hint", st_listFind("favorites", "s1|live|5").g, 3)
+    st_toggleFavorite("s1|live|5", "Five")
+    st_addHistory("s1|live|5", "Five", { g: 2 })
+    eq(t, "history hint", st_history()[0].g, 2)
 
     many = []
     for i = 1 to 400

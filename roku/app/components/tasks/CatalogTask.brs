@@ -9,7 +9,8 @@
 ' groups, items, info, search, and stream URLs of sources that build them locally), so browsing
 ' never waits for a sync.
 '
-' Ops: sync, groups, items, movieInfo, seriesInfo, streamUrl, account, search, shortEpg, cancel.
+' Ops: sync, groups, items, itemsByRef, movieInfo, seriesInfo, streamUrl, account, search,
+' shortEpg, forget, cancel.
 ' Never prints URLs, credentials or MACs; logs op names and counts only.
 
 sub init()
@@ -74,8 +75,9 @@ function catw_dispatch(op as string, args as object) as object
     if op = "search" then
         limit = u_num(args.limit)
         if limit <= 0 then limit = 50
-        return srch_search(u_str(args.query), st_sources(), limit)
+        return srch_search(u_str(args.query), st_sources(), limit, catw_searchKeep)
     end if
+    if op = "forget" then return catw_forget(u_text(args.sourceId))
 
     source = st_source(u_text(args.sourceId))
     if source = invalid then return catw_error("notFound", "unknown source")
@@ -83,6 +85,7 @@ function catw_dispatch(op as string, args as object) as object
     if op = "sync" then return catw_sync(source, u_bool(args.force))
     if op = "groups" then return catw_groups(source, u_str(args.kind))
     if op = "items" then return catw_items(source, u_str(args.kind), u_num(args.groupIndex))
+    if op = "itemsByRef" then return srch_itemsByRef(source.id, u_str(args.kind), u_arr(args.ids))
     if op = "movieInfo" then return catw_info(source, "movie", u_text(args.id))
     if op = "seriesInfo" then return catw_info(source, "series", u_text(args.id))
     if op = "streamUrl" then return catw_provider(source, "streamUrl", args)
@@ -95,6 +98,22 @@ function catw_error(code as string, message as string) as object
     return { ok: false, error: { code: code, message: message } }
 end function
 
+' Search leaves out what parental controls hide (Parental.brs reads the session unlock from
+' m.global, so the worker decides as the screens do).
+function catw_searchKeep(ref as string, groupName as string) as boolean
+    return not par_isHidden(ref, groupName)
+end function
+
+' Removes a deleted source's cached files (catalog, info, guide, provider files) off the render
+' thread. The source is already gone from the Store, so this needs no source.
+function catw_forget(sourceId as string) as object
+    if sourceId = "" or st_source(sourceId) <> invalid then return catw_error("notFound", "not a deleted source")
+    srch_forget(sourceId)
+    cache_clearSource(sourceId)
+    print "CatalogTask: forgot a deleted source's cache"
+    return { ok: true, data: {} }
+end function
+
 ' ---- ops ---------------------------------------------------------------------------------------
 
 ' Syncs unless the cached catalog is fresh and force is off. -> { counts }
@@ -105,7 +124,7 @@ function catw_sync(source as object, force as boolean) as object
     end if
     m.syncing = source.id
     catw_setProgress(source.id, "connect", 0, 0, true, true)
-    progress = { sourceId: source.id, report: catw_progressReport }
+    progress = { sourceId: source.id, report: catw_progressReport, committed: catw_progressCommitted }
     out = catw_provider(source, "sync", progress)
     if out.ok = true then
         catw_setProgress(source.id, "index", 0, 0, true, true)
@@ -150,8 +169,11 @@ function catw_items(source as object, kind as string, groupIndex as integer) as 
     return { ok: true, data: items }
 end function
 
-' MovieInfo / SeriesInfo from the info cache, else from the provider (then cached).
+' MovieInfo / SeriesInfo from the info cache, else from the provider (then cached). M3U series
+' info is built from the source's own files on every call: a cached copy would hide the episodes
+' a later sync adds.
 function catw_info(source as object, kind as string, id as string) as object
+    if not catw_cachesInfo(source, kind) then return catw_provider(source, "seriesInfo", id)
     cached = cache_readInfo(source.id, kind, id)
     if cached <> invalid then return { ok: true, data: cached }
     if kind = "movie" then
@@ -161,6 +183,10 @@ function catw_info(source as object, kind as string, id as string) as object
     end if
     if out.ok = true and type(out.data) = "roAssociativeArray" then cache_writeInfo(source.id, kind, id, out.data)
     return out
+end function
+
+function catw_cachesInfo(source as object, kind as string) as boolean
+    return not (kind = "series" and source.type = "m3u")
 end function
 
 ' Calls a provider function by source.type. `arg` is what the function takes after `source`:
@@ -194,9 +220,11 @@ function catw_provider(source as object, fn as string, arg as dynamic) as object
         if t = "m3u" then return m3u_account(source)
         if t = "demo" then return demo_account(source)
     else if fn = "shortEpg" then
+        ' The guide caches what this returns for hours and offers catch-up from it, so Xtream and
+        ' Stalker answer with the channel's full listing (get_simple_data_table), past included.
         channel = u_aa(u_aa(arg).channel)
-        if t = "xtream" then return xt_shortEpg(source, channel)
-        if t = "stalker" then return stk_shortEpg(source, channel)
+        if t = "xtream" then return xt_guideListing(source, channel)
+        if t = "stalker" then return stk_guideListing(source, channel)
         if t = "m3u" then return m3u_shortEpg(source, channel)
         if t = "demo" then return demo_shortEpg(source, channel)
     end if
@@ -212,6 +240,13 @@ sub catw_progressReport(stage as string, done as integer, total as integer)
     w = GetGlobalAA()
     catw_setProgressIn(w, sourceId, stage, done, total, true, false)
     catw_serviceCachedIn(w)
+end sub
+
+' progress.committed(): a provider committed part of a sync (Stalker's channels go in before its
+' movies and series). The search index is rebuilt at once, so the source stays searchable.
+sub catw_progressCommitted()
+    source = st_source(m.sourceId)
+    if source <> invalid then srch_writeIndex(source)
 end sub
 
 sub catw_setProgress(sourceId as string, stage as string, done as integer, total as integer, active as boolean, always as boolean)
@@ -276,7 +311,11 @@ function catw_tryCached(req as object) as dynamic
     out = invalid
     if op = "search" then
         out = catw_dispatch(op, args)
-    else if op = "groups" or op = "items" or op = "movieInfo" or op = "seriesInfo" or op = "streamUrl" then
+    else if op = "forget" then
+        ' A source deleted while it syncs is forgotten after the sync, which still writes to it.
+        if u_text(args.sourceId) = u_str(m.syncing) then return invalid
+        out = catw_dispatch(op, args)
+    else if op = "groups" or op = "items" or op = "itemsByRef" or op = "movieInfo" or op = "seriesInfo" or op = "streamUrl" then
         source = st_source(u_text(args.sourceId))
         if source = invalid then return invalid
         if op = "groups" then
@@ -285,14 +324,21 @@ function catw_tryCached(req as object) as dynamic
         else if op = "items" then
             items = cache_items(source.id, u_str(args.kind), u_num(args.groupIndex))
             if items <> invalid then out = { ok: true, data: items }
+        else if op = "itemsByRef" then
+            out = catw_dispatch(op, args)
         else if op = "streamUrl" then
             ' Xtream, M3U and demo URLs are built without a request; Stalker's create_link isn't.
             if source.type <> "stalker" then out = catw_provider(source, "streamUrl", args)
         else
             kind = "series"
             if op = "movieInfo" then kind = "movie"
-            info = cache_readInfo(source.id, kind, u_text(args.id))
-            if info <> invalid then out = { ok: true, data: info }
+            if not catw_cachesInfo(source, kind) then
+                ' M3U series info comes from local files: no network either way.
+                out = catw_provider(source, "seriesInfo", u_text(args.id))
+            else
+                info = cache_readInfo(source.id, kind, u_text(args.id))
+                if info <> invalid then out = { ok: true, data: info }
+            end if
         end if
     end if
     if out = invalid then return invalid

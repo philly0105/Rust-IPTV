@@ -915,6 +915,8 @@ function stk_sync(source as object, progress as object) as object
     counts.movie = xt_keepKind(w, source.id, "movie")
     counts.series = xt_keepKind(w, source.id, "series")
     if not cache_commit(w, counts) then return xt_fail("storage", "the catalog could not be saved")
+    ' The commit dropped search.txt: the worker rebuilds it now, so Search finds the new channels.
+    if type(progress) = "roAssociativeArray" and progress.committed <> invalid then progress.committed()
 
     ' Phase 2: movies and series, a category at a time, committed with the channels.
     w = cache_beginSync(source.id)
@@ -1500,6 +1502,16 @@ function stk_shortEpg(source as object, channel as object) as object
     r = stk_call(sess, [["type", "itv"], ["action", "get_short_epg"], ["ch_id", id], ["size", "10"]], 20000)
     if not r.ok then return r
     return { ok: true, data: stk_programmes(stk_list(r.data), u_nowSec(), 10) }
+end function
+
+' What the guide caches for a channel (the Catalog worker's shortEpg op): today's listing from
+' get_simple_data_table (earlier programmes included, for catch-up), else the short EPG.
+function stk_guideListing(source as object, channel as object) as object
+    if u_text(channel.id) = "" or u_bool(channel.radio) then return { ok: true, data: [] }
+    res = stk_dataTable(source, channel, u_nowSec())
+    if not res.ok then return res
+    if res.data.Count() = 0 then return stk_shortEpg(source, channel)
+    return res
 end function
 
 function stk_dataTable(source as object, channel as object, daySec as integer) as object

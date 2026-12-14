@@ -656,7 +656,11 @@ function vod_movieRequest(sourceId as string, item as object, info as dynamic, s
     ref = mdl_ref(sourceId, "movie", u_text(item.id))
     playItem = u_merge(item, { ref: ref, kind: "movie", name: u_text(item.name) })
     duration = 0
-    if type(info) = "roAssociativeArray" then duration = u_num(info.duration)
+    if type(info) = "roAssociativeArray" then
+        duration = u_num(info.duration)
+        ' Xtream lists some movies without a container; the details know it (else mp4 is asked).
+        if u_text(item.ext) = "" and u_text(info.ext) <> "" then playItem.ext = u_text(info.ext)
+    end if
     return {
         mode: "vod",
         kind: "movie",

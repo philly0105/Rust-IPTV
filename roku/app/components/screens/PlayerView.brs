@@ -60,7 +60,6 @@ sub init()
     m.upNextTimer = m.top.findNode("upNextTimer")
     m.overlayTimer = m.top.findNode("overlayTimer")
     m.buildTimer = m.top.findNode("buildTimer")
-    m.deferTimer = m.top.findNode("deferTimer")
 
     pv_fonts()
     pv_buildInfoRows()
@@ -82,7 +81,6 @@ sub init()
     m.upNextTimer.observeField("fire", "pv_onUpNextTick")
     m.overlayTimer.observeField("fire", "pv_askOverlayGuide")
     m.buildTimer.observeField("fire", "pv_buildOverlayMore")
-    m.deferTimer.observeField("fire", "pv_runDeferred")
 
     m.req = invalid
     m.mode = ""
@@ -112,7 +110,6 @@ sub init()
     m.playingItem = invalid
     m.overlayJump = false
     m.overlayById = {}
-    m.deferred = invalid
 end sub
 
 sub pv_fonts()
@@ -249,10 +246,9 @@ sub stopPlayback()
     for each name in ["stream", "nowNext", "guide", "overlay"]
         pv_cancel(name)
     end for
-    for each t in [m.bannerTimer, m.zapTimer, m.infoTimer, m.upNextTimer, m.overlayTimer, m.buildTimer, m.deferTimer]
+    for each t in [m.bannerTimer, m.zapTimer, m.infoTimer, m.upNextTimer, m.overlayTimer, m.buildTimer]
         t.control = "stop"
     end for
-    m.deferred = invalid
     if m.vod <> invalid then pv_saveVod(true)
     m.video.control = "stop"
     m.video.content = invalid
@@ -1071,19 +1067,34 @@ sub pv_saveVod(flush as boolean)
     if flush then st_flush()
 end sub
 
+' The name a resume point is saved under: an episode's own name ("Show S1 E2", from the Series
+' page) when it has one, else the request title.
 function pv_vodName() as string
-    name = u_str(m.req.title)
+    name = ""
+    if m.kind = "episode" then name = u_text(m.item.name)
+    if name = "" then name = u_str(m.req.title)
     if name = "" then name = live_itemName(m.item)
     return name
 end function
 
-' Episodes keep their series and label with the position ({ s, e }), for Continue watching.
+' Episodes keep their series and label with the position ({ s, e }), for Continue watching: the
+' item's own positionInfo (Series page), else the request's seriesRef, series or seriesId (Home,
+' Search, Library), with the season from the item or the request.
 function pv_positionInfo() as dynamic
     if m.kind <> "episode" then return invalid
+    own = u_aa(m.item.positionInfo)
+    if u_str(own.s) <> "" then return { s: u_str(own.s), e: u_str(own.e) }
     info = {}
-    series = u_aa(m.req.series)
-    if u_text(series.id) <> "" then info.s = mdl_ref(m.sourceId, "series", u_text(series.id))
-    info.e = mdl_episodeLabel(u_num(m.req.season), u_num(m.item.num))
+    seriesRef = u_str(m.req.seriesRef)
+    if seriesRef = "" then
+        seriesId = u_text(u_aa(m.req.series).id)
+        if seriesId = "" then seriesId = u_text(m.req.seriesId)
+        if seriesId <> "" then seriesRef = mdl_ref(m.sourceId, "series", seriesId)
+    end if
+    if seriesRef <> "" then info.s = seriesRef
+    season = u_num(m.item.season)
+    if season <= 0 then season = u_num(m.req.season)
+    info.e = mdl_episodeLabel(season, u_num(m.item.num))
     return info
 end function
 
@@ -1159,7 +1170,11 @@ sub pv_playNext()
         m.vod = invalid
     end if
     nxt = m.list[i]
-    play(u_merge(m.req, { item: nxt, index: i, startPosition: 0, title: live_itemName(nxt) }))
+    nextReq = u_merge(m.req, { item: nxt, index: i, startPosition: 0 })
+    ' The Series page's requests title every episode with the show; others name the episode.
+    if u_str(m.req.seriesRef) = "" then nextReq.title = live_itemName(nxt)
+    if u_str(nxt.subtitle) <> "" then nextReq.subtitle = u_str(nxt.subtitle)
+    play(nextReq)
 end sub
 
 ' ---- options menu --------------------------------------------------------------------------------
@@ -1206,21 +1221,12 @@ sub pv_optionsMenu()
     pv_menu(live_t("player.optionsTitle"), items, { target: "main" })
 end sub
 
-' Menu choices run once the menu has closed and MainScene has put focus back, so a submenu or
-' the Video node keeps the focus it is given.
+' Menu choices run straight away: MainScene leaves focus where a choice puts it (a submenu, the
+' Video node).
 sub pv_onMenuChosen(event as object)
     chosen = event.getData()
-    if chosen = "" then return
-    m.deferred = { chosen: chosen, ctx: u_aa(event.getRoSGNode().context) }
-    m.deferTimer.control = "stop"
-    m.deferTimer.control = "start"
-end sub
-
-sub pv_runDeferred()
-    d = m.deferred
-    m.deferred = invalid
-    if d = invalid or m.item = invalid then return
-    pv_handleMenu(d.chosen, d.ctx)
+    if chosen = "" or m.item = invalid then return
+    pv_handleMenu(chosen, u_aa(event.getRoSGNode().context))
 end sub
 
 sub pv_handleMenu(chosen as string, ctx as object)

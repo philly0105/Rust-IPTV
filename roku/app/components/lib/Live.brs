@@ -29,7 +29,6 @@ function live_strings() as object
         "live.loadingGroups": "Loading channel groups...",
         "live.loadingChannels": "Loading channels...",
         "live.findingChannels": "Finding your channels...",
-        "live.findingProgress": "Finding your channels: group {done} of {total}",
         "live.syncing": "{stage}: {done} of {total}",
         "live.syncingNoTotal": "{stage}...",
         "live.noSourcesTitle": "No sources yet",
@@ -235,21 +234,6 @@ function live_groupHints(entries as object, groupCount as integer) as object
                 out.Push(n)
             end if
         end if
-    end for
-    return out
-end function
-
-' The order to read group files in when resolving entries: the hinted groups first, then every
-' other group (only read while some entry is still missing).
-function live_resolveOrder(hints as object, groupCount as integer) as object
-    out = []
-    seen = {}
-    for each h in hints
-        out.Push(h)
-        seen[h.ToStr()] = true
-    end for
-    for i = 0 to groupCount - 1
-        if not seen.DoesExist(i.ToStr()) then out.Push(i)
     end for
     return out
 end function

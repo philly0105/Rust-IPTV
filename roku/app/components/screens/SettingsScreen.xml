@@ -34,7 +34,6 @@
             <Rectangle id="busyScrim" width="1920" height="1080" />
             <Spinner id="busySpinner" translation="[660,440]" width="600" size="80" />
         </Group>
-        <Timer id="stepTimer" duration="0.1" repeat="false" />
         <Timer id="tick" duration="1" repeat="true" />
     </children>
 </component>

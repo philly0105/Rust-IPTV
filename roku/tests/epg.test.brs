@@ -15,7 +15,21 @@ sub Main()
     testLines(t)
     testIngest(t)
     testListings(t)
+    testShift(t)
     finish(t)
+end sub
+
+' M3U tvg-shift moves a channel's guide times (hours, signed, fractional, comma decimals).
+sub testShift(t as object)
+    eq(t, "shift +1", epg_shiftSecs("+1"), 3600)
+    eq(t, "shift -2", epg_shiftSecs("-2"), -7200)
+    eq(t, "shift comma", epg_shiftSecs("0,5"), 1800)
+    eq(t, "shift junk", epg_shiftSecs("abc"), 0)
+    eq(t, "shift too far", epg_shiftSecs("25"), 0)
+    eq(t, "shift none", epg_shiftSecs(invalid), 0)
+    moved = epg_shift([{ start: 100, stop: 200, title: "A" }], 3600)
+    eq(t, "shifted start", moved[0].start, 3700)
+    eq(t, "shifted stop", moved[0].stop, 3800)
 end sub
 
 ' 1704106800 is 2024-01-01 11:00:00 UTC.

@@ -3,9 +3,11 @@
 '
 '   reqId = epg_send("nowNext", { sourceId, channels }, m.top, "onNowNext")
 '
-' Ops: range { sourceId, channels, from, to } -> { channelId: [Programme] },
-'      nowNext { sourceId, channels } -> { channelId: { now, next } },
+' Ops: range { sourceId, channels, from, to, fetch?, fetchMax? } -> { channelId: [Programme] },
+'      nowNext { sourceId, channels, fetch?, fetchMax? } -> { channelId: { now, next } },
 '      ingest { sourceId, force } -> { channels, programmes }.
+' fetch (default true) lets the worker ask the provider for channels with no cached listing, at
+' most fetchMax (default 12) per request; with fetch false those channels are left out of data.
 ' `channels` is an array of Channel (EpgTask needs id, epgId and the provider fields).
 
 function epg_send(op as string, args as object, observer as object, callback as string) as string

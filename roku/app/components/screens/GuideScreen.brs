@@ -293,7 +293,8 @@ sub onGroups(res as object)
         gs_showEmpty("retryGroups", gd_t("guide.error.title"), str_errorOf(res.error), str_t("common.retry"))
         return
     end if
-    real = u_arr(res.data)
+    ' Parental Hide mode and hidden groups apply here as in Live TV.
+    real = par_filterGroups(u_arr(res.data), m.source.id, "live")
     m.realGroups = real
     list = []
     favRefs = gs_refsFor(st_newestFirst(st_list("favorites")))
@@ -401,56 +402,59 @@ sub onItems(res as object)
         gs_showEmpty("retryGroup", gd_t("guide.error.title"), str_errorOf(res.error), str_t("common.retry"))
         return
     end if
-    gs_setChannels(u_arr(res.data), 0)
+    g = m.groups[m.groupIdx]
+    gs_setChannels(par_filterItems(u_arr(res.data), m.source.id, "live", u_text(g.name)), 0)
 end sub
 
 ' Favorites / Recently watched (kind "fav" | "recent", args.refs) and "find" (args.want: a channel
-' id to open on) read the source's groups one by one from the catalog cache.
+' id to open on) look the channels up through the catalog's itemsByRef (its search index); "find"
+' then reads the group the channel is in. Channels of groups this guide doesn't list (hidden by
+' parental controls) are left out.
 sub gs_startScan(kind as string, args as object)
-    want = {}
-    if kind = "find" then
-        want[args.want] = 0
-    else
-        for i = 0 to args.refs.Count() - 1
-            want[args.refs[i]] = i
-        end for
-    end if
-    m.scan = { kind: kind, want: want, remaining: want.Count(), found: {}, foundGroup: -1, foundItems: invalid, next: 0, total: m.realGroups.Count(), refs: args.refs, req: "" }
-    gs_scanNext()
+    ids = args.refs
+    if kind = "find" then ids = [args.want]
+    m.scan = { kind: kind, refs: args.refs, found: {}, foundGroup: -1, foundItems: invalid, req: "", phase: "refs" }
+    gs_busy(gd_t("guide.finding"))
+    m.scan.req = cat_send("itemsByRef", { sourceId: m.source.id, kind: "live", ids: ids }, m.top, "onScanItems")
 end sub
 
-sub gs_scanNext()
-    s = m.scan
-    if s = invalid then return
-    if s.remaining <= 0 or s.next >= s.total then
-        gs_scanDone()
-        return
-    end if
-    gs_busy(gd_f("guide.finding", { done: s.next, total: s.total }))
-    g = m.realGroups[s.next]
-    s.req = cat_send("items", { sourceId: m.source.id, kind: "live", groupIndex: u_num(g.index) }, m.top, "onScanItems")
-end sub
+' The position in m.realGroups of the group file `groupIndex`, or -1 when this guide hides it.
+function gs_realGroupPos(groupIndex as integer) as integer
+    for i = 0 to m.realGroups.Count() - 1
+        if u_num(m.realGroups[i].index) = groupIndex then return i
+    end for
+    return -1
+end function
 
 sub onScanItems(res as object)
     s = m.scan
     if s = invalid or res.reqId <> s.req then return
     s.req = ""
+    if s.phase = "group" then
+        if res.ok then s.foundItems = u_arr(res.data)
+        if s.foundItems = invalid then s.foundGroup = -1
+        gs_scanDone()
+        return
+    end if
     if res.ok then
-        items = u_arr(res.data)
-        for each item in items
-            id = u_text(item.id)
-            if s.want.DoesExist(id) and not s.found.DoesExist(id) then
-                s.found[id] = item
-                s.remaining = s.remaining - 1
-                if s.kind = "find" then
-                    s.foundGroup = s.next
-                    s.foundItems = items
-                end if
+        for each hit in u_arr(res.data)
+            item = u_aa(hit.item)
+            gi = u_num(hit.groupIndex)
+            at = gs_realGroupPos(gi)
+            if at >= 0 and not par_isHidden(mdl_ref(m.source.id, "live", u_text(item.id)), u_text(m.realGroups[at].name)) then
+                s.found[u_text(item.id)] = item
+                if s.kind = "find" and s.foundGroup < 0 then s.foundGroup = at
             end if
         end for
     end if
-    s.next = s.next + 1
-    gs_scanNext()
+    if s.kind = "find" and s.foundGroup >= 0 then
+        ' The channel's whole group, so the guide opens on it.
+        s.phase = "group"
+        g = m.realGroups[s.foundGroup]
+        s.req = cat_send("items", { sourceId: m.source.id, kind: "live", groupIndex: u_num(g.index) }, m.top, "onScanItems")
+        return
+    end if
+    gs_scanDone()
 end sub
 
 sub gs_scanDone()
@@ -473,11 +477,12 @@ sub gs_scanDone()
         m.groupsList.jumpToItem = m.groupIdx
         m.focusGridWhenLoaded = true
         gs_header()
+        items = par_filterItems(s.foundItems, m.source.id, "live", u_text(m.realGroups[s.foundGroup].name))
         index = 0
-        for i = 0 to s.foundItems.Count() - 1
-            if u_text(s.foundItems[i].id) = target then index = i
+        for i = 0 to items.Count() - 1
+            if u_text(items[i].id) = target then index = i
         end for
-        gs_setChannels(s.foundItems, index)
+        gs_setChannels(items, index)
         return
     end if
     list = []
@@ -1469,7 +1474,7 @@ function gd_strings() as object
         "guide.favorites": "Favorites",
         "guide.recent": "Recently watched",
         "guide.loadingChannels": "Loading channels...",
-        "guide.finding": "Finding your channels... {done} of {total} groups",
+        "guide.finding": "Finding your channels...",
         "guide.loading": "Loading...",
         "guide.noInfo": "No information",
         "guide.untitled": "Untitled",

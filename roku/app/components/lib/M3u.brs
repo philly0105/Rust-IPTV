@@ -53,6 +53,8 @@ function m3u_sync(source as object, progress as object) as object
     opts = { timeoutMs: m3u_downloadTimeoutMs() }
     ua = u_str(source.userAgent).Trim()
     if ua <> "" then opts["userAgent"] = ua
+    ' Ticks while the download runs, so the worker keeps answering cached reads.
+    if type(progress) = "roAssociativeArray" then opts["progress"] = progress
     res = http_download(url, path, opts)
     if not res.ok then
         cache_deleteTree(dir)

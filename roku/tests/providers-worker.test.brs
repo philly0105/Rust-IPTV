@@ -1,4 +1,4 @@
-' @libs: Util.brs Model.brs Cache.brs Store.brs Http.brs Demo.brs Xtream.brs Stalker.brs M3u.brs Search.brs ../tasks/CatalogTask.brs
+' @libs: Util.brs Model.brs Cache.brs Store.brs Http.brs Demo.brs Xtream.brs Stalker.brs M3u.brs Search.brs Parental.brs ../tasks/CatalogTask.brs
 ' The providers as the Catalog worker drives them (tasks/CatalogTask.brs): sync through the op,
 ' reads from the cache, stream URLs answered without the network for Xtream but not for
 ' Stalker, details cached by the worker, account and short EPG. http_get answers from the

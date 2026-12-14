@@ -12,6 +12,11 @@
 '       group, item }] } across the given sources ([Source]), best matches first, at most `limit`
 '       of each kind, so one kind never crowds out the others (the desktop's catalog.search caps
 '       each type the same way). `group` is the item's group name, for parental checks.
+'       `keep` (optional) is a function(ref, groupName) -> boolean; results it refuses (parental
+'       Hide) are skipped before the per-kind limit, so a page never comes back short.
+'   srch_itemsByRef(sourceId, kind, ids) -> { ok, data: [{ ref, kind, sourceId, groupIndex, group,
+'       item }] }: the cached items with those ids, found through search.txt (a ref without a
+'       group hint), in the order of `ids`; ids the cache doesn't hold are left out.
 '   srch_normalize(text) -> string   lowercased, Latin accents folded, punctuation turned into
 '       single spaces, trimmed: the form both the index and the query are matched in
 '
@@ -266,7 +271,7 @@ function srch_rankKey(score as integer, nameLen as integer, order as integer) as
     return Right("00" + (100 - score).ToStr(), 3) + Right("000" + nameLen.ToStr(), 4) + Right("000000" + order.ToStr(), 7)
 end function
 
-function srch_search(query as string, sources as object, limit as integer) as object
+function srch_search(query as string, sources as object, limit as integer, keep = invalid as dynamic) as object
     out = []
     q = srch_query(query)
     if q = invalid or limit <= 0 then return { ok: true, data: out }
@@ -312,11 +317,43 @@ function srch_search(query as string, sources as object, limit as integer) as ob
         for each hit in list
             if taken >= limit then exit for
             res = srch_result(indexes[hit.s].sid, indexes[hit.s].idx, hit.i)
+            if res <> invalid and keep <> invalid then
+                if not keep(res.ref, res.group) then res = invalid
+            end if
             if res <> invalid then
                 out.Push(res)
                 taken = taken + 1
             end if
         end for
+    end for
+    return { ok: true, data: out }
+end function
+
+function srch_itemsByRef(sourceId as string, kind as string, ids as object) as object
+    out = []
+    idx = srch_index(sourceId)
+    if idx = invalid or ids.Count() = 0 then return { ok: true, data: out }
+    if idx.byKey = invalid then
+        ' kind 	 id -> line index, built the first time a source is asked (kept with the index).
+        byKey = {}
+        byKey.SetModeCaseSensitive()
+        sep = Chr(9)
+        for i = 0 to idx.lines.Count() - 1
+            line = idx.lines[i]
+            a = Instr(1, line, sep)
+            if a > 0 then
+                b = Instr(a + 1, line, sep)
+                if b > 0 then byKey[Left(line, b - 1)] = i
+            end if
+        end for
+        idx.byKey = byKey
+    end if
+    for each id in ids
+        i = idx.byKey.Lookup(kind + Chr(9) + u_text(id))
+        if type(i) = "roInt" or type(i) = "Integer" or type(i) = "roInteger" then
+            res = srch_result(sourceId, idx, i)
+            if res <> invalid then out.Push(res)
+        end if
     end for
     return { ok: true, data: out }
 end function

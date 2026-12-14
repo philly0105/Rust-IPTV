@@ -38,6 +38,7 @@ function mdl_newSource(sourceType as string) as object
         name: "",
         url: "",
         epgUrl: "",
+        epgAuto: "",
         server: "",
         username: "",
         password: "",

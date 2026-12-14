@@ -894,20 +894,7 @@ end function
 ' Copies the last sync's groups and items of a kind into the staging folder (a kind the panel
 ' didn't answer this time keeps its rows). Returns the items kept.
 function xt_keepKind(w as object, sourceId as string, kind as string) as integer
-    old = cache_groups(sourceId, kind)
-    if old = invalid then return 0
-    groups = []
-    total = 0
-    for i = 0 to old.Count() - 1
-        items = cache_items(sourceId, kind, i)
-        if items <> invalid and items.Count() > 0 then
-            groups.Push(old[i])
-            cache_putItems(w, kind, groups.Count() - 1, items)
-            total = total + items.Count()
-        end if
-    end for
-    cache_putGroups(w, kind, groups)
-    return total
+    return cache_keepKind(w, kind)
 end function
 
 ' ---- account and server clock ------------------------------------------------------------------
@@ -1182,6 +1169,28 @@ end function
 
 function xt_dataTable(source as object, channel as object) as object
     return xt_listings(source, channel, "get_simple_data_table", 5000)
+end function
+
+' What the guide caches for a channel (the Catalog worker's shortEpg op): the full listing from
+' get_simple_data_table, kept to the guide window (now - 1 day .. now + 3 days), else the short
+' EPG when the table is empty.
+function xt_guideListing(source as object, channel as object) as object
+    res = xt_dataTable(source, channel)
+    if not res.ok then return res
+    rows = xt_window(res.data, u_nowSec())
+    if rows.Count() = 0 then return xt_shortEpg(source, channel)
+    return { ok: true, data: rows }
+end function
+
+' Programmes that overlap now - 1 day .. now + 3 days (the guide's window).
+function xt_window(programmes as object, nowSec as integer) as object
+    out = []
+    lo = nowSec - 86400
+    hi = nowSec + 3 * 86400
+    for each p in programmes
+        if p.stop > lo and p.start < hi then out.Push(p)
+    end for
+    return out
 end function
 
 function xt_listings(source as object, channel as object, action as string, limit as integer) as object

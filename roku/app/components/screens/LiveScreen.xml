@@ -18,6 +18,7 @@
         <function name="onGroups" />
         <function name="onItems" />
         <function name="onResolveItems" />
+        <function name="onResolveByRef" />
         <function name="onNowNext" />
         <function name="onPreviewUrl" />
         <function name="onSyncDone" />

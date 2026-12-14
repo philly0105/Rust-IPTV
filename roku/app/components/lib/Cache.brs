@@ -7,6 +7,10 @@
 '   {kind}-groups.json    [Group] with `index` (0-based position)
 '   {kind}-g-{n}.json     [item] of the group at index n
 '   search.txt            one line per item: kind \t id \t groupIndex \t name (Search.brs writes it)
+'   recent.json           the newest movies and series (Search.brs writes it)
+'   episode-g-{n}.json    M3U only: [{ id, seasons }] for the series whose `ef` is n
+'   xt-meta.json, stk-session.json, stk-{kind}-{n}.txt   provider side files (not catalog
+'                         files: a commit leaves them, cache_clearSource removes them)
 '   info-series-{id}.json, info-movie-{id}.json   info caches (id made file-safe with u_safeName;
 '                         the prefix keeps them apart from group files)
 '   epg/                  guide data, owned by Epg.brs / EpgTask
@@ -149,15 +153,41 @@ function cache_commit(w as object, counts as object) as boolean
     return u_writeJson(dir + "/meta.json", meta)
 end function
 
+' Copies a kind's committed groups and item files into the staging folder unchanged (same group
+' indexes), for a provider that keeps a kind it didn't fetch this time. Returns the item count
+' (the groups' `count` fields), 0 when the kind isn't cached.
+function cache_keepKind(w as object, kind as string) as integer
+    dir = cache_dir(w.sourceId)
+    groups = cache_groups(w.sourceId, kind)
+    if groups = invalid then return 0
+    total = 0
+    for i = 0 to groups.Count() - 1
+        name = kind + "-g-" + i.ToStr() + ".json"
+        if u_fileExists(dir + "/" + name) then
+            if not CopyFile(dir + "/" + name, w.dir + "/" + name) then
+                items = cache_items(w.sourceId, kind, i)
+                if items <> invalid then cache_putItems(w, kind, i, items)
+            end if
+        end if
+        total = total + u_num(u_aa(groups[i]).count)
+    end for
+    name = kind + "-groups.json"
+    if not CopyFile(dir + "/" + name, w.dir + "/" + name) then
+        if not u_writeJson(w.dir + "/" + name, groups) then w.ok = false
+    end if
+    return total
+end function
+
 sub cache_abort(w as object)
     cache_deleteTree(w.dir)
 end sub
 
-' Files a sync replaces: meta.json, search.txt, {kind}-groups.json, {kind}-g-{n}.json.
+' Files a sync replaces: meta.json, search.txt, recent.json, {kind}-groups.json, {kind}-g-{n}.json
+' (episode-g-{n}.json too: M3U keeps its seasons there).
 function cache_isCatalogFile(name as string) as boolean
-    if name = "meta.json" or name = "search.txt" then return true
+    if name = "meta.json" or name = "search.txt" or name = "recent.json" then return true
     if u_endsWith(name, "-groups.json") then return true
-    for each kind in ["live", "movie", "series"]
+    for each kind in ["live", "movie", "series", "episode"]
         if u_startsWith(name, kind + "-g-") then return true
     end for
     return false

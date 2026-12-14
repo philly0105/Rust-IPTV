@@ -85,6 +85,7 @@ sub init()
     m.wantGroup = ""
     m.focusId = ""
     m.focusChannels = false
+    m.playOnBuild = ""
     m.reqs = { groups: "", items: "", resolve: "", guide: "", preview: "", sync: "" }
     m.resolve = invalid
     m.preview = ls_noPreview()
@@ -99,8 +100,9 @@ sub init()
     m.deferred = invalid
 end sub
 
-' Runs an action once the dialog that asked for it has closed and MainScene has put focus back,
-' so a PIN dialog, a submenu or the player opened from it keeps focus.
+' Runs a PIN-gated action once the PIN dialog has closed and MainScene has put focus back, so an
+' action that moves focus inside this screen (opening a locked group) keeps it. Menu choices run
+' straight away (MainScene leaves focus where a choice put it).
 sub ls_defer(action as object)
     m.deferred = action
     m.deferTimer.control = "stop"
@@ -111,11 +113,7 @@ sub ls_runDeferred()
     d = m.deferred
     m.deferred = invalid
     if d = invalid or not m.shown then return
-    if d.kind = "menu" then
-        ls_handleMenu(d.chosen, d.ctx)
-    else if d.kind = "pin" then
-        ls_runPinAction(d.action)
-    end if
+    if d.kind = "pin" then ls_runPinAction(d.action)
 end sub
 
 sub ls_paint()
@@ -168,7 +166,9 @@ sub onShow(params as object)
 
     m.started = true
     m.sources = st_sources()
-    last = live_lastPlace(st_getSetting("liveLast"))
+    remembered = invalid
+    if st_getSetting("rememberLastChannel") <> false then remembered = st_getSetting("liveLast")
+    last = live_lastPlace(remembered)
     m.savedPlace = FormatJson(last)
     requested = u_text(params.sourceId)
     channelId = ""
@@ -176,6 +176,19 @@ sub onShow(params as object)
     if ref <> invalid then
         requested = ref.sourceId
         channelId = ref.id
+    end if
+    ' Start screen "Last channel": open Recently watched on the newest entry and play it.
+    if u_bool(params.playLast) then
+        h = st_history()
+        if h.Count() > 0 then
+            hRef = mdl_parseRef(h[0].r)
+            if hRef <> invalid then
+                requested = hRef.sourceId
+                channelId = hRef.id
+                params = u_merge(params, { groupId: live_recentId() })
+                m.playOnBuild = hRef.id
+            end if
+        end if
     end if
     sourceId = live_pickSource(m.sources, requested, last.s)
     if sourceId = "" then
@@ -485,8 +498,9 @@ end sub
 
 ' ---- Favorites and Recently watched --------------------------------------------------------------
 
-' Finds the channels of the group's entries: the group files they were saved from first, then
-' the others while any is missing. Each read is a cached catalog read.
+' Finds the channels of the group's entries: the group files they were saved from first (the
+' entries' `g` hints), then one itemsByRef lookup (search.txt) for any still missing. Each read
+' is a cached catalog read.
 sub ls_resolveSpecial(groupId as string)
     if groupId = live_favId() then
         entries = live_sourceEntries(st_list("favorites"), m.sourceId, "live")
@@ -504,9 +518,10 @@ sub ls_resolveSpecial(groupId as string)
         ids: ids,
         wanted: live_idSet(ids),
         found: {},
-        order: live_resolveOrder(live_groupHints(entries, groupCount), groupCount),
+        order: live_groupHints(entries, groupCount),
         at: 0,
-        groupIndex: -1
+        groupIndex: -1,
+        byRefAsked: false
     }
     m.listSpinner.text = live_t("live.findingChannels")
     ls_resolveNext()
@@ -515,15 +530,38 @@ end sub
 sub ls_resolveNext()
     r = m.resolve
     if r = invalid then return
-    if r.found.Count() >= r.wanted.Count() or r.at >= r.order.Count() then
+    if r.found.Count() >= r.wanted.Count() then
         ls_resolveDone()
+        return
+    end if
+    if r.at >= r.order.Count() then
+        if r.byRefAsked then
+            ls_resolveDone()
+            return
+        end if
+        ' Entries saved without a group hint (from other screens): one index lookup for the rest.
+        r.byRefAsked = true
+        missing = []
+        for each id in r.ids
+            if not r.found.DoesExist(id) then missing.Push(id)
+        end for
+        m.reqs.resolve = cat_send("itemsByRef", { sourceId: m.sourceId, kind: "live", ids: missing }, m.top, "onResolveByRef")
         return
     end if
     r.groupIndex = r.order[r.at]
     r.at = r.at + 1
-    ' Entries saved without a group hint (from other screens) mean reading group after group.
-    if r.at > 3 then m.listSpinner.text = live_f("live.findingProgress", { done: r.at, total: r.order.Count() })
     m.reqs.resolve = cat_send("items", { sourceId: m.sourceId, kind: "live", groupIndex: r.groupIndex }, m.top, "onResolveItems")
+end sub
+
+sub onResolveByRef(res as object)
+    if res.reqId <> m.reqs.resolve or m.resolve = invalid then return
+    m.reqs.resolve = ""
+    if res.ok then
+        for each hit in u_arr(res.data)
+            live_collect([u_aa(hit.item)], m.resolve.wanted, m.resolve.found, u_num(hit.groupIndex))
+        end for
+    end if
+    ls_resolveDone()
 end sub
 
 sub onResolveItems(res as object)
@@ -670,6 +708,16 @@ sub ls_afterBuild(fresh as boolean)
     if m.focusChannels then
         m.focusChannels = false
         if m.groupsList.hasFocus() or m.top.hasFocus() or m.listEmpty.isInFocusChain() then m.channelsList.setFocus(true)
+    end if
+    if m.playOnBuild <> "" then
+        target = m.indexById.Lookup(m.playOnBuild)
+        if target = invalid then
+            m.playOnBuild = ""
+        else if target < m.built then
+            m.playOnBuild = ""
+            ls_playFull(target)
+            return
+        end if
     end if
     ls_showDetails(m.channelsList.itemFocused)
     ls_askGuideSoon()
@@ -1219,7 +1267,7 @@ end sub
 sub ls_onMenuChosen(event as object)
     chosen = event.getData()
     if chosen = "" then return
-    ls_defer({ kind: "menu", chosen: chosen, ctx: u_aa(event.getRoSGNode().context) })
+    ls_handleMenu(chosen, u_aa(event.getRoSGNode().context))
 end sub
 
 sub ls_handleMenu(chosen as string, ctx as object)

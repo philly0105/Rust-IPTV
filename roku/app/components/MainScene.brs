@@ -17,7 +17,7 @@ sub init()
     m.rootId = ""
     m.playerActive = false
     m.railFocus = invalid
-    m.dialogFocus = []
+    m.openDialogs = []
     m.syncNames = {}
     m.lay = th_layout()
 
@@ -31,10 +31,14 @@ sub init()
     m.global.observeField("toast", "ms_onToast")
     m.syncTimer.observeField("fire", "ms_syncStale")
 
+    start = st_getSetting("startScreen")
     if st_sources().Count() = 0 then
         ms_setRoot("WelcomeScreen", {}, "welcome")
+    else if start = "lastChannel" and st_history().Count() > 0 then
+        ' Live TV on Recently watched, playing the newest entry (LiveScreen handles playLast).
+        ms_goTop("live", { playLast: true })
     else
-        ms_goTop(nav_startId(st_getSetting("startScreen")), {})
+        ms_goTop(nav_startId(start), {})
     end if
     m.syncTimer.control = "start"
 end sub
@@ -50,6 +54,7 @@ sub ms_initGlobals()
     g.addField("storeChanged", "assocarray", true)
     g.addField("accent", "string", false)
     g.addField("toast", "assocarray", true)
+    g.addField("parentalUnlocked", "boolean", true)
     g.accent = u_str(st_getSetting("accent"))
 
     catalog = CreateObject("roSGNode", "CatalogTask")
@@ -139,6 +144,7 @@ sub ms_replace(name as string, params as object)
 end sub
 
 function ms_rootIdFor(name as string) as string
+    if name = "WelcomeScreen" then return "welcome"
     for each item in nav_railItems()
         if item.screen = name then return item.id
     end for
@@ -155,7 +161,7 @@ end sub
 
 ' Hides a screen that something else covers, remembering its focus.
 sub ms_cover(entry as object)
-    entry.focused = nav_findFocused(entry.node)
+    entry.focused = ms_focusedIn(entry.node)
     entry.hidden = true
     entry.node.callFunc("onHide")
     entry.node.visible = false
@@ -189,6 +195,18 @@ sub ms_restoreFocus(entry as object)
         entry.node.setFocus(true)
     end if
 end sub
+
+' The focused node under `root`; while a dialog has focus (a menu choice that pushes a screen or
+' starts the player), the node that dialog will give focus back to, when it is under `root`.
+function ms_focusedIn(root as object) as dynamic
+    f = nav_findFocused(root)
+    if f <> invalid then return f
+    for i = m.openDialogs.Count() - 1 to 0 step -1
+        d = m.openDialogs[i]
+        if d.focus <> invalid and ms_isUnder(d.focus, root) then return d.focus
+    end for
+    return invalid
+end function
 
 function ms_isUnder(node as object, root as object) as boolean
     n = node
@@ -324,10 +342,21 @@ sub ms_onExitConfirmed(event as object)
 end sub
 
 ' ---- dialogs -----------------------------------------------------------------------------------
+'
+' Each open dialog remembers where focus goes back to. A dialog opened from inside another (a
+' menu choice that asks for the PIN or opens a submenu) inherits the outer one's place. When a
+' dialog closes, focus goes back only when no other dialog is open, nothing on screen took focus
+' meanwhile, and the remembered node is still on screen (under the top screen, or under the
+' player while it plays). So a choice that pushed a screen, started the player or moved focus
+' keeps the focus it gave, and screens can act on a menu choice straight away.
 
 sub showDialog(node as object)
     if node = invalid then return
-    m.dialogFocus.Push(nav_findFocused(m.top))
+    focus = nav_findFocused(m.top)
+    for each d in m.openDialogs
+        if focus <> invalid and ms_isUnder(focus, d.node) then focus = d.focus
+    end for
+    m.openDialogs.Push({ node: node, focus: focus })
     if node.isSubtype("StandardDialog") then
         node.observeFieldScoped("wasClosed", "ms_onStandardDialogClosed")
         m.top.dialog = node
@@ -343,24 +372,49 @@ sub ms_onDialogClose(event as object)
     node = event.getRoSGNode()
     node.unobserveFieldScoped("close")
     m.dialogs.removeChild(node)
-    ms_restoreDialogFocus()
+    ms_dialogClosed(node)
 end sub
 
 sub ms_onStandardDialogClosed(event as object)
-    event.getRoSGNode().unobserveFieldScoped("wasClosed")
-    ms_restoreDialogFocus()
+    node = event.getRoSGNode()
+    node.unobserveFieldScoped("wasClosed")
+    ms_dialogClosed(node)
 end sub
 
-sub ms_restoreDialogFocus()
+sub ms_dialogClosed(node as object)
     f = invalid
-    if m.dialogFocus.Count() > 0 then f = m.dialogFocus.Pop()
-    if f <> invalid and ms_isUnder(f, m.top) then
-        f.setFocus(true)
-    else if m.playerActive then
-        m.player.setFocus(true)
+    kept = []
+    for each d in m.openDialogs
+        if d.node.isSameNode(node) then
+            f = d.focus
+        else
+            kept.Push(d)
+        end if
+    end for
+    m.openDialogs = kept
+    if kept.Count() > 0 then
+        ' Another dialog (opened by this one's choice) is up: it keeps focus.
+        last = kept[kept.Count() - 1].node
+        if not last.isSubtype("StandardDialog") and not last.isInFocusChain() then last.setFocus(true)
+        return
+    end if
+    ms_restoreDialogFocus(f)
+end sub
+
+sub ms_restoreDialogFocus(f as dynamic)
+    if m.playerActive then
+        root = m.player
     else
         top = ms_top()
-        if top <> invalid then top.node.setFocus(true)
+        if top = invalid then return
+        root = top.node
+    end if
+    ' Focus already on the screen or the player: whoever put it there meant it.
+    if root.isInFocusChain() then return
+    if f <> invalid and ms_isUnder(f, root) then
+        f.setFocus(true)
+    else
+        root.setFocus(true)
     end if
 end sub
 
@@ -386,7 +440,7 @@ end sub
 
 sub ms_onPlayerClose()
     if not m.playerActive then return
-    m.player.callFunc("stop")
+    m.player.callFunc("stopPlayback")
     m.playerActive = false
     m.playerLayer.visible = false
     m.screens.visible = true

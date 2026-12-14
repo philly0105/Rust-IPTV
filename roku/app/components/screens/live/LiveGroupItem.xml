@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    Item component of the Live TV groups column (owner: live). A glyph for Favorites and Recently
+    watched, the group name, its channel count, a lock mark, and an accent bar on the group whose
+    channels show on the right. Focused: selected fill with an accent ring.
+    ContentNode fields read:
+      title (group name), description (count text)
+      icon (string glyph name or ""), current (boolean), locked (boolean)
+-->
+<component name="LiveGroupItem" extends="Group">
+    <interface>
+        <field id="itemContent" type="node" onChange="lgi_content" />
+        <field id="focusPercent" type="float" onChange="lgi_focus" />
+        <field id="listHasFocus" type="boolean" onChange="lgi_focus" />
+        <field id="width" type="float" value="360" onChange="lgi_layout" />
+        <field id="height" type="float" value="64" onChange="lgi_layout" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/lib/Theme.brs" />
+    <script type="text/brightscript" uri="LiveGroupItem.brs" />
+    <children>
+        <Poster id="bg" uri="pkg:/images/fill.9.png" opacity="0" />
+        <Poster id="ring" uri="pkg:/images/ring.9.png" opacity="0" />
+        <Rectangle id="bar" width="6" visible="false" />
+        <Poster id="icon" width="30" height="30" visible="false" />
+        <Label id="name" vertAlign="center" />
+        <Poster id="lock" width="24" height="24" uri="pkg:/images/icons/lock.png" visible="false" />
+        <Label id="count" horizAlign="right" vertAlign="center" />
+    </children>
+</component>

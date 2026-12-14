@@ -1,8 +1,35 @@
 ' @libs: Util.brs Model.brs
 ' Tests for lib/Model.brs. The quality cases are the desktop's (src/lib/channelQuality.test.ts).
 
+sub testEnglishGroups(t as object)
+    eq(t, "clean superscripts", u_cleanLabel("NETFLIX KIDS " + Chr(&h2074) + Chr(&h1D37) + " " + Chr(&h00B3) + "X"), "NETFLIX KIDS X")
+    eq(t, "clean keeps plain", u_cleanLabel("UK | SPORTS"), "UK | SPORTS")
+    eq(t, "clean trims separators", u_cleanLabel("TOP MOVIES " + Chr(&h1D2C) + " |"), "TOP MOVIES")
+    eq(t, "clean never empties", u_cleanLabel(Chr(&h1D2C)), Chr(&h1D2C))
+    ok(t, "uk", mdl_isEnglishGroup("UK | SPORTS"))
+    ok(t, "us colon", mdl_isEnglishGroup("US: NEWS"))
+    ok(t, "en dash", mdl_isEnglishGroup("EN - ACTION"))
+    ok(t, "english word", mdl_isEnglishGroup("SOMALIA ENGLISH SERIES"))
+    ok(t, "netflix", mdl_isEnglishGroup("NETFLIX MOVIES"))
+    ok(t, "disney superscripts", mdl_isEnglishGroup("DISNEY+ SERIES " + Chr(&h2074) + Chr(&h1D37)))
+    ok(t, "4k top", mdl_isEnglishGroup("4K-TOP"))
+    ok(t, "not german", not mdl_isEnglishGroup("GERMANY PRIME"))
+    ok(t, "not de", not mdl_isEnglishGroup("DE - FILME"))
+    ok(t, "not espana", not mdl_isEnglishGroup("ESPA" + Chr(&hD1) + "A SERIES"))
+    ok(t, "not pt/br", not mdl_isEnglishGroup("PT/BR SERIE"))
+    ok(t, "not arabic", not mdl_isEnglishGroup(Chr(&h0645) + Chr(&h0633)))
+    ok(t, "not persian mixed", not mdl_isEnglishGroup("PERSIAN " + Chr(&h0627)))
+    ok(t, "not hebrew en kids", not mdl_isEnglishGroup("HEBREW EN KIDS SERIES " + Chr(&h05D0)))
+    ok(t, "plain name kept", mdl_isEnglishGroup("Drama"))
+    ok(t, "films kept", mdl_isEnglishGroup("Films"))
+    ok(t, "not quebec", not mdl_isEnglishGroup("QU" + Chr(&hC9) + "BEC ANIMATION"))
+    ok(t, "not turkish", not mdl_isEnglishGroup("TURKISH TV SHOW"))
+    ok(t, "not ar live", not mdl_isEnglishGroup("AR| MBC"))
+end sub
+
 sub Main()
     t = newTest()
+    testEnglishGroups(t)
 
     ' --- refs ---
     eq(t, "ref", mdl_ref("s1", "live", "42"), "s1|live|42")

@@ -8,6 +8,7 @@ sub init()
     m.name = m.top.findNode("name")
     m.lock = m.top.findNode("lock")
     m.count = m.top.findNode("count")
+    m.nameScroll = m.top.findNode("nameScroll")
     th_font(m.name, "body", false)
     th_font(m.count, "caption", false)
     lgi_layout()
@@ -28,6 +29,7 @@ sub lgi_layout()
     m.count.translation = [w - 96, 0]
     m.lock.translation = [w - 96 - 32, (h - 24) / 2]
     m.name.height = h
+    m.nameScroll.height = h
     lgi_content()
 end sub
 
@@ -50,6 +52,9 @@ sub lgi_content()
     m.name.translation = [x, 0]
     m.name.width = edge - x
     m.name.text = item.title
+    m.nameScroll.translation = [x, 0]
+    m.nameScroll.maxWidth = edge - x
+    m.nameScroll.text = item.title
     m.count.text = item.description
     lgi_focus()
 end sub
@@ -79,7 +84,15 @@ sub lgi_focus()
     end if
     m.bar.visible = current
     m.bar.color = c.accent
-    if current or (m.top.listHasFocus and f > 0.5) then
+    ' The focused row's name scrolls when it is too long to show.
+    focused = m.top.listHasFocus and f > 0.5
+    m.nameScroll.visible = focused
+    m.name.visible = not focused
+    if focused then
+        m.nameScroll.color = c.fg
+        th_font(m.nameScroll, "body", true)
+    end if
+    if current or focused then
         m.name.color = c.fg
         th_font(m.name, "body", true)
     else

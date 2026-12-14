@@ -150,6 +150,8 @@ end function
 '   startScreen: home | live | guide | movies | series | library | lastChannel
 '   timeFormat: 12h | 24h                  accent: an accent id (Theme.brs)
 '   upNext: Up next card on episodes       qualityFilter: all | hd | fhd | uhd
+'   groupLanguage: english | all (which provider categories Live TV, the guide, Movies, Series and
+'     Search show; Model.brs mdl_isEnglishGroup)
 '   preview: Live TV preview player        xtreamXmltv: fetch Xtream xmltv.php
 '   parentalEnabled, parentalMode (hide | ask), parentalPin (Parental.brs stores a hash, never
 '   the PIN), autoLockAdult
@@ -165,6 +167,7 @@ function st_defaultSettings() as object
         accent: "amber",
         upNext: true,
         qualityFilter: "all",
+        groupLanguage: "english",
         preview: true,
         xtreamXmltv: false,
         parentalEnabled: false,

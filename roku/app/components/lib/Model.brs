@@ -72,6 +72,67 @@ end function
 
 ' ---- items -------------------------------------------------------------------------------------
 
+' true unless a provider category is plainly in another language: letters of another script
+' (Arabic, Hebrew, Cyrillic, Greek, Indic, CJK...), an accented first word ("ESPAÑA", "QUÉBEC"),
+' or a first word that is another country's or language's prefix ("DE", "FR |", "TURKISH",
+' "PT/BR", "NORDIC"). The word ENGLISH / ENG anywhere keeps it. Plain names ("Drama", "Films")
+' and the streaming brands stay.
+function mdl_isEnglishGroup(name as string) as boolean
+    clean = u_cleanLabel(name)
+    for i = 1 to Len(clean)
+        c = Asc(Mid(clean, i, 1))
+        if c >= &h0370 and c < &h1E00 then return false
+        if c >= &h2E80 and c < &hFB00 then return false
+        if c >= &hFB1D and c <= &hFEFF then return false
+    end for
+    if m.mdlTokRe = invalid then m.mdlTokRe = CreateObject("roRegex", "[^A-Z0-9+]+", "")
+    if m.mdlWordRe = invalid then m.mdlWordRe = CreateObject("roRegex", "[\s|:/\-\[\]()]+", "")
+    upper = UCase(clean)
+    tokens = []
+    for each t in m.mdlTokRe.Split(upper)
+        if t <> "" then tokens.Push(t)
+    end for
+    for each t in tokens
+        if t = "ENGLISH" or t = "ENG" then return true
+    end for
+    ' Words that mark another language wherever they stand ("UFC ARABIA", "SERIES MENA").
+    for each t in tokens
+        if mdl_foreignWords().DoesExist(t) then return false
+    end for
+    first = ""
+    for each w in m.mdlWordRe.Split(upper)
+        if w <> "" then
+            first = w
+            exit for
+        end if
+    end for
+    for i = 1 to Len(first)
+        if Asc(Mid(first, i, 1)) > 127 then return false
+    end for
+    if tokens.Count() = 0 then return true
+    return not mdl_foreignMarks().DoesExist(tokens[0])
+end function
+
+function mdl_foreignWords() as object
+    if m.mdlForeignWords <> invalid then return m.mdlForeignWords
+    words = {}
+    for each t in ["ARAB", "ARABIA", "ARABIC", "MENA", "TURKISH", "TURKSIH", "RUSSIAN", "RUSSAIN", "HINDI", "PERSIAN", "AFRICA", "AFRICAN", "LATINO", "VOSTFR", "DUBLADO", "LEGENDADO", "DEUTSCH"]
+        words[t] = true
+    end for
+    m.mdlForeignWords = words
+    return words
+end function
+
+function mdl_foreignMarks() as object
+    if m.mdlForeign <> invalid then return m.mdlForeign
+    marks = {}
+    for each t in ["AR", "ARAB", "ARABIC", "DE", "GER", "GERMAN", "GERMANY", "DEUTSCH", "DEUTSCHLAND", "ES", "ESP", "SPAIN", "SPANISH", "FR", "FRA", "FRANCE", "FRENCH", "VOSTFR", "IT", "ITA", "ITALY", "ITALIA", "ITALIAN", "TR", "TURK", "TURKISH", "TURKEY", "NL", "NETHERLANDS", "DUTCH", "HOLLAND", "BE", "BELGIUM", "PT", "BR", "PORTUGAL", "BRASIL", "BRAZIL", "PL", "POLSKA", "POLAND", "POLISH", "GR", "GREECE", "GREEK", "SE", "SVENSK", "SVENSKA", "SWEDEN", "NO", "NORSK", "NORGE", "NORWAY", "DK", "DANSK", "DANSKE", "DENMARK", "FI", "SUOMI", "SUOMEN", "FINLAND", "NORDIC", "IS", "IN", "INDIA", "INDIAN", "HINDI", "PUNJABI", "TAMIL", "TELUGU", "MALAYALAM", "PK", "PAKISTAN", "URDU", "BN", "BANGLA", "BANGLADESH", "IR", "IRAN", "PERSIAN", "FARSI", "KU", "KURD", "KURDISH", "IL", "ISRAEL", "HEBREW", "PH", "PHILIPPINES", "FILIPINO", "TAGALOG", "AF", "AFR", "AFRICA", "AFRICAN", "SO", "SOMALI", "SOMALIA", "AL", "ALB", "ALBANIA", "ALBANIAN", "RU", "RUS", "RUSSIA", "RUSSIAN", "BG", "BULGARIA", "BULGARIYA", "RO", "ROMANIA", "ROMANIAN", "HU", "HUNGARY", "CZ", "CZECH", "SK", "HR", "CROATIA", "RS", "SR", "SERBIA", "EXYU", "EX", "BA", "BH", "MK", "SI", "ME", "CG", "LA", "LATINO", "LATIN", "MX", "MEXICO", "CL", "CO", "PE", "VE", "QC", "CH", "SWISS", "AT", "AUSTRIA", "CY", "CYPRUS", "MT", "MALTA", "JP", "JAPAN", "JAPANESE", "KR", "KOREA", "KOREAN", "CN", "CHINA", "CHINESE", "TW", "HK", "VN", "VIETNAM", "TH", "THAI", "ID", "INDONESIA", "MY", "MALAY", "MA", "MAROC", "MOROCCO", "TN", "TUNISIA", "DZ", "ALGERIA", "EG", "EGYPT", "LB", "LEBANON", "SY", "IQ", "KW", "SA", "AE", "QA", "OSN", "OSN+", "JOYN", "VIAPLAY", "VIDEOLAND", "ASIA", "ASIAN", "LV", "LT", "EE", "UA", "UKRAINE", "BY", "GE", "AM", "AZ", "KZ", "UZ", "CR"]
+        marks[t] = true
+    end for
+    m.mdlForeign = marks
+    return marks
+end function
+
 function mdl_group(id as dynamic, name as dynamic, count as dynamic, kind as string) as object
     return { id: u_text(id), name: u_text(name), count: u_num(count), kind: kind }
 end function

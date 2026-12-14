@@ -81,7 +81,7 @@ end sub
 
 sub display(t as object)
     rows = set_rows("display", {})
-    eq(t, "display rows", ids(rows), "timeFormat,accent,qualityFilter")
+    eq(t, "display rows", ids(rows), "timeFormat,accent,qualityFilter,groupLanguage")
     eq(t, "accent value", rowById(rows, "accent").value, "Amber")
     eq(t, "accent swatch", rowById(rows, "accent").swatch, "0xF5B544FF")
     eq(t, "quality value", rowById(rows, "qualityFilter").value, "Any quality")

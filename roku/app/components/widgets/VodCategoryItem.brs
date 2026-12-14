@@ -6,7 +6,9 @@ sub init()
     m.bar = m.top.findNode("bar")
     m.name = m.top.findNode("name")
     m.count = m.top.findNode("count")
+    m.nameScroll = m.top.findNode("nameScroll")
     th_font(m.name, "body", false)
+    th_font(m.nameScroll, "body", false)
     th_font(m.count, "caption", false)
     m.active = false
     m.content = invalid
@@ -25,6 +27,9 @@ sub vci_layout()
     m.name.translation = [22, 0]
     m.name.width = w - 22 - 88
     m.name.height = h
+    m.nameScroll.translation = [22, 0]
+    m.nameScroll.maxWidth = w - 22 - 88
+    m.nameScroll.height = h
     m.count.translation = [w - 84, 0]
     m.count.width = 66
     m.count.height = h
@@ -36,6 +41,7 @@ sub vci_content()
     vci_watch(item)
     if item = invalid then return
     m.name.text = item.title
+    m.nameScroll.text = item.title
     vci_state()
 end sub
 
@@ -73,8 +79,12 @@ sub vci_paint()
     m.plate.visible = m.active and f < 1
     m.bar.color = c.accent
     m.bar.visible = m.active and f < 0.5
+    ' The focused row's name scrolls when it is too long to show.
+    m.nameScroll.visible = f > 0.5
+    m.name.visible = not m.nameScroll.visible
     if f > 0.5 then
         m.name.color = c.accentFg
+        m.nameScroll.color = c.accentFg
         m.count.color = c.accentFg
     else if m.active then
         m.name.color = c.fg

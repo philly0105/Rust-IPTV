@@ -119,6 +119,7 @@ end function
 function cache_putGroups(w as object, kind as string, groups as object) as object
     for i = 0 to groups.Count() - 1
         groups[i].index = i
+        groups[i].name = u_cleanLabel(u_text(groups[i].name))
     end for
     if not u_writeJson(w.dir + "/" + kind + "-groups.json", groups) then w.ok = false
     return groups

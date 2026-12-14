@@ -96,6 +96,10 @@ sub init()
     m.overlayTimer.observeField("fire", "pv_askOverlayGuide")
     m.buildTimer.observeField("fire", "pv_buildOverlayMore")
     m.vbTimer.observeField("fire", "pv_vbAutoHide")
+    m.bufTimer = m.top.createChild("Timer")
+    m.bufTimer.duration = 2
+    m.bufTimer.repeat = true
+    m.bufTimer.observeField("fire", "pv_logBuffering")
     m.seekTimer.observeField("fire", "pv_seekCommit")
     pv_vbBuildButtons()
 
@@ -285,7 +289,7 @@ sub stopPlayback()
     for each name in ["stream", "nowNext", "guide", "overlay"]
         pv_cancel(name)
     end for
-    for each t in [m.bannerTimer, m.zapTimer, m.infoTimer, m.upNextTimer, m.overlayTimer, m.buildTimer, m.vbTimer, m.seekTimer]
+    for each t in [m.bannerTimer, m.zapTimer, m.infoTimer, m.upNextTimer, m.overlayTimer, m.buildTimer, m.vbTimer, m.seekTimer, m.bufTimer]
         t.control = "stop"
     end for
     if m.vod <> invalid then pv_saveVod(true)
@@ -565,6 +569,13 @@ sub pv_onState()
     if not m.tSeen.DoesExist(state) then
         m.tSeen[state] = true
         print "PlayerView: "; state; " after "; m.tClock.TotalMilliseconds(); " ms"
+    end if
+    ' While a title loads, the debug console gets the buffer fill and the measured bandwidth every
+    ' 2 s (never the address), to tell a slow provider from a slow start.
+    if state = "buffering" then
+        m.bufTimer.control = "start"
+    else
+        m.bufTimer.control = "stop"
     end if
     if state = "playing" or state = "error" then m.loadArt.visible = false
     if state = "buffering" then
@@ -1342,6 +1353,16 @@ sub pv_seekBy(seconds as integer)
     m.seekTimer.control = "stop"
     m.seekTimer.control = "start"
     pv_vbShow(pv_vbHasFocus())
+end sub
+
+sub pv_logBuffering()
+    st = m.video.bufferingStatus
+    pct = -1
+    if type(st) = "roAssociativeArray" then pct = u_num(st.percentage)
+    si = m.video.streamInfo
+    kbps = 0
+    if type(si) = "roAssociativeArray" then kbps = u_num(si.measuredBitrate)
+    print "PlayerView: buffering "; pct; "% at "; m.tClock.TotalMilliseconds(); " ms, measured "; kbps; " kbps, format "; m.format
 end sub
 
 sub pv_seekCommit()

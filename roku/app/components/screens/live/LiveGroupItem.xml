@@ -23,6 +23,7 @@
         <Rectangle id="bar" width="6" visible="false" />
         <Poster id="icon" width="30" height="30" visible="false" />
         <Label id="name" vertAlign="center" />
+        <ScrollingLabel id="nameScroll" vertAlign="center" repeatCount="-1" visible="false" />
         <Poster id="lock" width="24" height="24" uri="pkg:/images/icons/lock.png" visible="false" />
         <Label id="count" horizAlign="right" vertAlign="center" />
     </children>

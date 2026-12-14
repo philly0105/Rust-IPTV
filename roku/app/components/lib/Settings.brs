@@ -56,6 +56,12 @@ function set_choices(key as string) as object
             { id: "24h", label: set_t("set.clock24") }
         ]
     end if
+    if key = "groupLanguage" then
+        return [
+            { id: "english", label: set_t("set.langEnglish") },
+            { id: "all", label: set_t("set.langAll") }
+        ]
+    end if
     if key = "qualityFilter" then
         return [
             { id: "all", label: set_t("set.qualityAll") },
@@ -149,7 +155,8 @@ function set_displayRows() as object
     return [
         set_choice("timeFormat", set_t("set.clock"), set_t("set.clockDesc")),
         accent,
-        set_choice("qualityFilter", set_t("set.quality"), set_t("set.qualityDesc"))
+        set_choice("qualityFilter", set_t("set.quality"), set_t("set.qualityDesc")),
+        set_choice("groupLanguage", set_t("set.groupLanguage"), set_t("set.groupLanguageDesc"))
     ]
 end function
 
@@ -415,6 +422,11 @@ function set_table() as object
         "set.clock24": "24-hour (21:30)",
         "set.accent": "Accent color",
         "set.accentDesc": "Used for focus, the selected item and progress. Move through the colors to try each one.",
+        "set.groupLanguage": "Categories",
+        "set.groupLanguageDesc": "English only shows the UK, US and other English categories and the big English streaming services, in Live TV, the guide, Movies, Series and Search. Other countries and scripts are hidden.",
+        "set.langEnglish": "English only",
+        "set.langAll": "All languages",
+        "set.choose.groupLanguage": "Categories",
         "set.quality": "Channel quality",
         "set.qualityDesc": "Hides Live TV channels whose name marks a lower quality. Quality is read from each channel's name (SD, HD, FHD, 4K).",
         "set.qualityAll": "Any quality",

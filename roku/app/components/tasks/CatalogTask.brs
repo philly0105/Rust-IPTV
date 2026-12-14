@@ -134,7 +134,29 @@ end function
 ' Search leaves out what parental controls hide (Parental.brs reads the session unlock from
 ' m.global, so the worker decides as the screens do).
 function catw_searchKeep(ref as string, groupName as string) as boolean
-    return not par_isHidden(ref, groupName)
+    return catw_groupShown(groupName) and not par_isHidden(ref, groupName)
+end function
+
+' The Categories setting: English only (the default) or all languages.
+function catw_groupShown(name as string) as boolean
+    if u_str(st_getSetting("groupLanguage")) = "all" then return true
+    return mdl_isEnglishGroup(name)
+end function
+
+' The groups a screen sees: names cleaned for the Roku font, other languages left out per the
+' Categories setting. Each keeps its `index` (the group file), so screens are unaffected.
+function catw_shownGroups(groups as object) as object
+    out = []
+    all = u_str(st_getSetting("groupLanguage")) = "all"
+    for i = 0 to groups.Count() - 1
+        g = groups[i]
+        if type(g) = "roAssociativeArray" then
+            if not g.DoesExist("index") then g.index = i
+            g.name = u_cleanLabel(u_text(g.name))
+            if all or mdl_isEnglishGroup(g.name) then out.Push(g)
+        end if
+    end for
+    return out
 end function
 
 ' Removes a deleted source's cached files (catalog, info, guide, provider files) off the render
@@ -199,7 +221,7 @@ function catw_groups(source as object, kind as string) as object
         groups = cache_groups(source.id, kind)
         if groups = invalid then groups = []
     end if
-    return { ok: true, data: groups }
+    return { ok: true, data: catw_shownGroups(groups) }
 end function
 
 ' -> [item] of the group at groupIndex. A group of an on-demand source is fetched the first time.
@@ -271,7 +293,9 @@ sub catw_bgStep()
         return
     end if
     dir = cache_dir(source.id)
-    while bg.next < groups.Count() and u_fileExists(dir + "/live-g-" + bg.next.ToStr() + ".json")
+    ' Groups the Categories setting hides aren't fetched.
+    while bg.next < groups.Count()
+        if not u_fileExists(dir + "/live-g-" + bg.next.ToStr() + ".json") and catw_groupShown(u_text(u_aa(groups[bg.next]).name)) then exit while
         bg.next = bg.next + 1
     end while
     if bg.next >= groups.Count() then
@@ -593,7 +617,7 @@ function catw_tryCached(req as object) as dynamic
         if source = invalid then return invalid
         if op = "groups" then
             groups = cache_groups(source.id, u_str(args.kind))
-            if groups <> invalid then out = { ok: true, data: groups }
+            if groups <> invalid then out = { ok: true, data: catw_shownGroups(groups) }
         else if op = "items" then
             items = cache_items(source.id, u_str(args.kind), u_num(args.groupIndex))
             if items <> invalid then out = { ok: true, data: items }

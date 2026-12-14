@@ -175,6 +175,49 @@ function u_truncate(s as string, maxLen as integer) as string
 end function
 
 ' "07" for 7.
+' A provider label without the decorations a Roku font can't draw (superscript tags such as
+' "⁴ᴷ ³⁸⁴⁰ᴾ", emoji, symbols, box drawing), spaces collapsed and dangling separators trimmed. The
+' text itself is kept when nothing else would remain.
+function u_cleanLabel(text as string) as string
+    n = Len(text)
+    out = ""
+    changed = false
+    for i = 1 to n
+        ch = Mid(text, i, 1)
+        c = Asc(ch)
+        drop = false
+        if c = &h00AA or c = &h00B2 or c = &h00B3 or c = &h00B9 or c = &h00BA then drop = true
+        if c >= &h02B0 and c <= &h02FF then drop = true
+        if c >= &h1D00 and c <= &h1DBF then drop = true
+        if c >= &h200B and c <= &h200F then drop = true
+        if c >= &h2070 and c <= &h209F then drop = true
+        if c >= &h2190 and c <= &h21FF then drop = true
+        if c >= &h2500 and c <= &h27BF then drop = true
+        if c >= &h2B00 and c <= &h2BFF then drop = true
+        if c >= &h2C60 and c <= &h2C7F then drop = true
+        if c >= &hE000 and c <= &hF8FF then drop = true
+        if c >= &hFE00 and c <= &hFE0F then drop = true
+        if c >= &h1F000 then drop = true
+        if drop then
+            changed = true
+        else
+            out = out + ch
+        end if
+    end for
+    if not changed then return text
+    while Instr(1, out, "  ") > 0
+        out = out.Replace("  ", " ")
+    end while
+    out = out.Trim()
+    for each tail in ["|", "-", ":", "()", "[]"]
+        while Len(out) > Len(tail) and Right(out, Len(tail)) = tail
+            out = Left(out, Len(out) - Len(tail)).Trim()
+        end while
+    end for
+    if out = "" then return text.Trim()
+    return out
+end function
+
 function u_pad2(n as integer) as string
     if n < 10 and n >= 0 then return "0" + n.ToStr()
     return n.ToStr()

@@ -35,11 +35,11 @@
     <children>
         <Label id="title" translation="[208,54]" width="600" />
         <Label id="summary" translation="[818,64]" width="1006" horizAlign="right" />
-        <ActionButton id="sourceButton" translation="[208,140]" minWidth="320" height="56" icon="sources" visible="false" />
-        <MarkupList id="categories" translation="[208,140]" itemComponentName="VodCategoryItem" itemSize="[320,60]" itemSpacing="[0,6]" numRows="12" drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" />
-        <MarkupGrid id="grid" translation="[568,140]" itemComponentName="VodPosterItem" itemSize="[220,400]" itemSpacing="[39,36]" numColumns="5" numRows="2" drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" />
-        <Spinner id="spinner" translation="[796,400]" width="800" />
-        <EmptyState id="empty" translation="[568,300]" width="1256" visible="false" />
+        <ActionButton id="sourceButton" translation="[208,140]" minWidth="392" height="56" icon="sources" visible="false" />
+        <MarkupList id="categories" translation="[208,140]" itemComponentName="VodCategoryItem" itemSize="[392,60]" itemSpacing="[0,6]" numRows="12" drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" />
+        <MarkupGrid id="grid" translation="[624,140]" itemComponentName="VodPosterItem" itemSize="[220,400]" itemSpacing="[30,36]" numColumns="5" numRows="2" drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" />
+        <Spinner id="spinner" translation="[824,400]" width="800" />
+        <EmptyState id="empty" translation="[624,300]" width="1200" visible="false" />
         <Timer id="catTimer" duration="0.3" repeat="false" />
         <VodTask id="vodtask" />
     </children>

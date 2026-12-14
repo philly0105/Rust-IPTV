@@ -1,0 +1,45 @@
+# The Roku channel in roku/: BrightScript checks (bsc), the logic tests in the BrightScript
+# interpreter, and the sideload zip, uploaded as an artifact (roku/README.md). No secrets are used.
+name: Roku channel
+
+on:
+  push:
+    paths:
+      - 'roku/**'
+      - '.github/workflows/roku.yml'
+  pull_request:
+    paths:
+      - 'roku/**'
+      - '.github/workflows/roku.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: roku-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  zip:
+    name: Build the Roku channel (test, check, sideload zip)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: roku
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: roku/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tsrust-iptv-roku
+          path: roku/out/tsrust-iptv-roku.zip
+          if-no-files-found: error

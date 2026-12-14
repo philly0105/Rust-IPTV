@@ -1,31 +1,435 @@
-' SearchScreen (owner: home). STUB from the foundation commit.
-' Roku keyboard (KeyboardDialog, voice included) and results across every source (cat_send "search").
-' params: { query? }
+' SearchScreen (owner: home): see SearchScreen.xml.
 '
-' Screen interface (design.md): MainScene calls onShow(params) when this screen comes to the top
-' (params.returning = true and params.result when a screen above it closed or the player
-' stopped) and onHide() before something covers it. Focus: when focus lands on the screen root,
-' move it to the default child (the focusedChild observer below).
+' Focus areas: the keyboard, the recent searches list under it, and the result rails on the
+' right. Right from the keyboard's (or list's) right edge goes to the results; Left from a rail's
+' first card, or Back, comes back to the keyboard. Left from the keyboard's left edge opens the
+' nav rail. Up/Down move between result rails; Down from the keyboard's bottom row reaches the
+' recent searches.
 
 sub init()
     m.title = m.top.findNode("title")
+    m.kb = m.top.findNode("kb")
+    m.recentLabel = m.top.findNode("recentLabel")
+    m.recent = m.top.findNode("recent")
+    m.results = m.top.findNode("results")
+    m.page = m.top.findNode("page")
+    m.spin = m.top.findNode("spin")
+    m.status = m.top.findNode("status")
     m.empty = m.top.findNode("empty")
+    m.debounce = m.top.findNode("debounce")
+    m.pageAnim = m.top.findNode("pageAnim")
+    m.pageInterp = m.top.findNode("pageInterp")
+    lay = th_layout()
+    c = th_colors()
+
     th_font(m.title, "headline", true)
-    m.title.color = th_colors().fg
-    m.title.text = str_t("nav.search")
-    m.empty.icon = "search"
-    m.empty.title = str_t("common.comingSoon")
-    m.empty.message = str_t("common.comingSoonBody")
-    m.top.hints = [nav_hint(str_t("hint.left"), str_t("hint.menu")), nav_hint(str_t("hint.back"), str_t("nav.home"))]
-    m.top.observeField("focusedChild", "onFocusChange")
+    m.title.color = c.fg
+    m.title.text = home_t("search.title")
+    editBox = m.kb.textEditBox
+    if editBox <> invalid then editBox.hintText = home_t("search.keyboardBody")
+
+    ' Everything right of the keyboard follows its real size.
+    kbRect = m.kb.boundingRect()
+    kbW = kbRect.width
+    if kbW < 300 then kbW = 520
+    kbBottom = 130 + kbRect.height
+    if kbRect.height < 200 then kbBottom = 130 + 480
+    th_font(m.recentLabel, "caption", true)
+    m.recentLabel.color = c.fgSubtle
+    m.recentLabel.text = UCase(home_t("search.recent"))
+    m.recentLabel.translation = [lay.contentX, kbBottom + 28]
+    m.recent.translation = [lay.contentX, kbBottom + 68]
+    m.recent.itemSize = [kbW, 56]
+    m.recent.font = "font:MediumSystemFont"
+    m.recent.font.size = th_fontSize("body")
+    m.recent.focusedFont = "font:MediumBoldSystemFont"
+    m.recent.focusedFont.size = th_fontSize("body")
+    m.recent.color = c.fgMuted
+    m.recent.focusedColor = c.accentFg
+    m.recent.focusBitmapBlendColor = c.accent
+    rows = Int((lay.hintsY - 20 - (kbBottom + 68)) / 62)
+    m.recent.numRows = u_clamp(rows, 1, 6)
+
+    m.resultsX = lay.contentX + kbW + 64
+    m.resultsW = lay.contentRight - m.resultsX
+    m.results.translation = [m.resultsX, 0]
+    m.spin.translation = [0, 66]
+    th_font(m.status, "body", false)
+    m.status.color = c.fgMuted
+    m.status.width = m.resultsW
+    m.empty.width = m.resultsW
+    m.empty.translation = [0, 300]
+
+    m.rails = []
+    for each def in home_searchRails([])
+        rail = CreateObject("roSGNode", "HomeRail")
+        rail.id = def.id
+        rail.cardType = def.cardType
+        rail.title = def.title
+        rail.viewWidth = m.resultsW
+        rail.clipWidth = 1920 - m.resultsX
+        rail.visible = false
+        rail.observeField("selected", "home_onRailSelected")
+        rail.observeField("played", "home_onRailPlayed")
+        rail.observeField("focusIndex", "home_updateHints")
+        m.page.appendChild(rail)
+        m.rails.Push(rail)
+    end for
+
+    m.query = ""
+    m.shownQuery = ""
+    m.searchReq = ""
+    m.state = "prompt"
+    m.row = 0
+    home_initCommon()
+    m.kb.observeField("text", "home_onText")
+    m.debounce.observeField("fire", "home_runSearch")
+    m.recent.observeField("itemSelected", "home_onRecentSelected")
+    m.top.observeField("focusedChild", "home_onFocus")
+    home_loadRecent()
+    home_showState("prompt")
 end sub
 
 sub onShow(params as object)
+    if params.returning = true then
+        home_loadRecent()
+        return
+    end if
+    q = u_str(params.query)
+    if q <> "" then m.kb.text = q
+    m.kb.setFocus(true)
 end sub
 
 sub onHide()
+    m.debounce.control = "stop"
+    if m.searchReq <> "" then cat_cancel(m.searchReq)
+    m.searchReq = ""
+    ' The query stays: coming back shows the same results.
+    if m.state = "searching" then m.shownQuery = ""
 end sub
 
-sub onFocusChange()
-    ' A stub has nothing focusable: focus stays on the root, and Left/Back reach MainScene.
+' ---- typing and searching ------------------------------------------------------------------------
+
+sub home_onText()
+    m.query = m.kb.text
+    m.debounce.control = "stop"
+    if Len(m.query.Trim()) < 2 then
+        if m.searchReq <> "" then cat_cancel(m.searchReq)
+        m.searchReq = ""
+        m.shownQuery = ""
+        home_setResults([])
+        if m.query.Trim() = "" then
+            home_showState("prompt")
+        else
+            home_showState("short")
+        end if
+        return
+    end if
+    m.debounce.control = "start"
+end sub
+
+sub home_runSearch()
+    q = m.query.Trim()
+    if Len(q) < 2 or q = m.shownQuery then return
+    if m.searchReq <> "" then cat_cancel(m.searchReq)
+    m.pending = q
+    m.searchReq = cat_send("search", { query: q, limit: 30 }, m.top, "onSearchResults")
+    home_showState("searching")
+end sub
+
+sub onSearchResults(res as object)
+    if res.reqId <> m.searchReq then return
+    m.searchReq = ""
+    if not res.ok then
+        m.error = res.error
+        home_setResults([])
+        home_showState("error")
+        return
+    end if
+    m.shownQuery = m.pending
+    rails = home_searchRails(res.data)
+    count = 0
+    for each r in rails
+        count = count + r.cards.Count()
+    end for
+    home_setResults(rails)
+    m.count = count
+    if count = 0 then
+        home_showState("none")
+    else
+        home_showState("results")
+    end if
+    ' A newer query typed while this one ran gets its turn.
+    if m.query.Trim() <> m.shownQuery and Len(m.query.Trim()) >= 2 then m.debounce.control = "start"
+end sub
+
+' Puts result rails on screen (empty ones hidden), keeping focus sensible.
+sub home_setResults(rails as object)
+    inResults = home_resultRow() >= 0
+    y = 130
+    for i = 0 to m.rails.Count() - 1
+        cards = []
+        if i < rails.Count() then cards = rails[i].cards
+        rail = m.rails[i]
+        rail.items = cards
+        rail.visible = cards.Count() > 0
+        if rail.visible then
+            rail.translation = [0, y]
+            y = y + rail.railHeight + 36
+        end if
+    end for
+    m.page.translation = [0, 0]
+    if inResults then
+        visible = home_resultRails()
+        if visible.Count() > 0 then
+            home_focusResult(u_clamp(m.row, 0, visible.Count() - 1))
+        else
+            m.kb.setFocus(true)
+        end if
+    end if
+    home_updateHints()
+end sub
+
+' What the right side says: prompt, short (one letter), searching, results, none, error.
+sub home_showState(state as string)
+    m.state = state
+    c = th_colors()
+    m.spin.active = state = "searching"
+    m.spin.visible = state = "searching"
+    if state = "searching" then
+        m.status.translation = [48, 66]
+    else
+        m.status.translation = [0, 66]
+    end if
+    m.empty.visible = false
+    m.status.color = c.fgMuted
+    if state = "prompt" then
+        m.status.text = ""
+        m.empty.icon = "search"
+        m.empty.title = home_t("search.prompt")
+        m.empty.message = home_t("search.promptBody")
+        m.empty.visible = true
+    else if state = "short" then
+        m.status.text = home_t("search.tooShort")
+    else if state = "searching" then
+        m.status.text = home_t("search.searching")
+    else if state = "results" then
+        if m.count = 1 then
+            m.status.text = home_f("search.oneResult", { query: m.shownQuery })
+        else
+            m.status.text = home_f("search.results", { count: m.count, query: m.shownQuery })
+        end if
+    else if state = "none" then
+        m.status.text = ""
+        m.empty.icon = "search"
+        m.empty.title = home_f("search.noResults", { query: m.shownQuery })
+        m.empty.message = home_t("search.noResultsBody")
+        m.empty.visible = true
+    else if state = "error" then
+        m.status.text = ""
+        m.empty.icon = "alert"
+        m.empty.title = home_t("search.failed")
+        m.empty.message = str_errorOf(m.error)
+        m.empty.visible = true
+    end if
+    home_updateHints()
+end sub
+
+' ---- recent searches -----------------------------------------------------------------------------
+
+sub home_loadRecent()
+    m.recentList = home_recentSearches()
+    content = CreateObject("roSGNode", "ContentNode")
+    for each q in m.recentList
+        child = content.createChild("ContentNode")
+        child.title = "   " + q
+    end for
+    hadFocus = m.recent.hasFocus()
+    m.recent.content = content
+    has = m.recentList.Count() > 0
+    m.recent.visible = has
+    m.recentLabel.visible = has
+    if hadFocus and not has then m.kb.setFocus(true)
+end sub
+
+sub home_onRecentSelected()
+    i = m.recent.itemSelected
+    if i < 0 or i >= m.recentList.Count() then return
+    m.kb.text = m.recentList[i]
+    m.debounce.control = "stop"
+    home_runSearch()
+end sub
+
+' Remembers the query when a result is opened.
+sub home_rememberQuery()
+    if m.shownQuery = "" then return
+    home_saveRecentSearch(m.shownQuery)
+    home_loadRecent()
+end sub
+
+sub home_showRecentMenu()
+    i = m.recent.itemFocused
+    if i < 0 or i >= m.recentList.Count() then return
+    menu = CreateObject("roSGNode", "ContextMenu")
+    menu.title = m.recentList[i]
+    menu.items = [{ id: "removeRecent", label: home_t("search.removeRecent") }, { id: "clearRecent", label: home_t("search.clearRecent") }]
+    menu.context = { query: m.recentList[i] }
+    menu.observeField("chosen", "home_onRecentMenu")
+    nav_showDialog(menu)
+end sub
+
+sub home_onRecentMenu(event as object)
+    id = u_str(event.getData())
+    query = u_str(u_aa(event.getRoSGNode().context).query)
+    if id = "removeRecent" then
+        home_removeRecentSearch(query)
+    else if id = "clearRecent" then
+        st_setSetting("recentSearches", [])
+    else
+        return
+    end if
+    home_loadRecent()
+end sub
+
+sub home_openVoice()
+    dlg = CreateObject("roSGNode", "KeyboardDialog")
+    dlg.title = home_t("search.keyboardTitle")
+    dlg.message = [home_t("search.keyboardBody")]
+    dlg.text = m.kb.text
+    dlg.observeField("submitted", "home_onVoiceText")
+    nav_showDialog(dlg)
+end sub
+
+sub home_onVoiceText(event as object)
+    m.kb.text = u_str(event.getData())
+    m.debounce.control = "stop"
+    home_runSearch()
+end sub
+
+' ---- focus and keys ------------------------------------------------------------------------------
+
+function home_resultRails() as object
+    out = []
+    for each rail in m.rails
+        if rail.visible then out.Push(rail)
+    end for
+    return out
+end function
+
+' Index of the focused result rail among the visible ones, -1 when focus is elsewhere.
+function home_resultRow() as integer
+    rails = home_resultRails()
+    for i = 0 to rails.Count() - 1
+        if rails[i].isInFocusChain() then return i
+    end for
+    return -1
+end function
+
+sub home_focusResult(i as integer)
+    rails = home_resultRails()
+    if rails.Count() = 0 then return
+    i = u_clamp(i, 0, rails.Count() - 1)
+    m.row = i
+    rails[i].setFocus(true)
+    target = home_pageY(rails[i].translation[1], rails[i].railHeight, 110, 990)
+    goal = [0, target]
+    m.pageAnim.control = "stop"
+    m.pageInterp.keyValue = [m.page.translation, goal]
+    m.pageAnim.control = "start"
+    home_updateHints()
+end sub
+
+sub home_onFocus()
+    if m.top.hasFocus() then m.kb.setFocus(true)
+    home_updateHints()
+end sub
+
+function onKeyEvent(key as string, press as boolean) as boolean
+    if not press then return false
+    row = home_resultRow()
+    if row >= 0 then
+        if key = "up" then
+            if row > 0 then home_focusResult(row - 1)
+            return true
+        else if key = "down" then
+            home_focusResult(row + 1)
+            return true
+        else if key = "left" or key = "back" then
+            m.kb.setFocus(true)
+            return true
+        else if key = "options" then
+            rail = home_resultRails()[row]
+            card = home_railCard(rail)
+            if card <> invalid then home_showMenu(card, u_arr(rail.items), [])
+            return true
+        end if
+        return false
+    end if
+    inKb = m.kb.isInFocusChain()
+    inRecent = m.recent.hasFocus()
+    if key = "right" and (inKb or inRecent) then
+        if home_resultRails().Count() > 0 then home_focusResult(m.row)
+        return true
+    else if key = "down" and inKb then
+        if m.recent.visible then m.recent.setFocus(true)
+        return true
+    else if key = "up" and inRecent then
+        m.kb.setFocus(true)
+        return true
+    else if key = "options" then
+        if inRecent then
+            home_showRecentMenu()
+        else
+            home_openVoice()
+        end if
+        return true
+    else if key = "back" and inRecent then
+        m.kb.setFocus(true)
+        return true
+    end if
+    return false
+end function
+
+sub home_onRailSelected(event as object)
+    rail = event.getRoSGNode()
+    items = u_arr(rail.items)
+    i = event.getData()
+    if i < 0 or i >= items.Count() then return
+    home_rememberQuery()
+    home_act(items[i], home_defaultAction(items[i]), items)
+end sub
+
+sub home_onRailPlayed(event as object)
+    rail = event.getRoSGNode()
+    items = u_arr(rail.items)
+    i = event.getData()
+    if i < 0 or i >= items.Count() then return
+    home_rememberQuery()
+    home_act(items[i], home_playAction(items[i]), items)
+end sub
+
+' Menu choices that open something also remember the query.
+function home_screenOption(id as string, card as object) as boolean
+    if home_needsGate(id) then home_rememberQuery()
+    return false
+end function
+
+sub home_updateHints()
+    hints = []
+    row = home_resultRow()
+    if row >= 0 then
+        card = home_railCard(home_resultRails()[row])
+        if card <> invalid then hints.Push(nav_hint(str_t("hint.ok"), home_okLabel(card)))
+        hints.Push(nav_hint(str_t("hint.options"), home_t("hint.optionsLabel")))
+        hints.Push(nav_hint(str_t("hint.left"), home_t("search.keyboardTitle")))
+    else if m.recent.hasFocus() then
+        hints.Push(nav_hint(str_t("hint.ok"), home_t("search.title")))
+        hints.Push(nav_hint(str_t("hint.options"), home_t("hint.optionsLabel")))
+        if home_resultRails().Count() > 0 then hints.Push(nav_hint(str_t("hint.right"), home_t("search.results.hint")))
+    else
+        hints.Push(nav_hint(str_t("hint.options"), home_t("search.voice")))
+        if home_resultRails().Count() > 0 then hints.Push(nav_hint(str_t("hint.right"), home_t("search.results.hint")))
+        hints.Push(nav_hint(str_t("hint.left"), str_t("hint.menu")))
+    end if
+    home_setHints(hints)
 end sub

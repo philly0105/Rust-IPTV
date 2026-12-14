@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    HomeRail (owner: home): a titled horizontal row of HomeCards for Home, Search and Library.
+    The rail itself takes focus (setFocus(true)); the focused card shows the accent ring while the
+    rail is in focus. Left/Right move (Left on the first card is left unhandled, so the screen or
+    MainScene can take it), Rew/FF jump a page, OK sets `selected`, Play sets `played`. Up, Down
+    and * are left to the screen. Cards slide with a short animation and only cards near the view
+    keep their images loaded.
+    in   title (string), cardType (string: "poster" | "channel", set before items)
+    in   items (array)        card models (lib/Home.brs). Setting it again keeps focus on the
+                              same item (by `key`) when it is still there
+    in   viewWidth (float)    width cards must fit in to count as visible (default 1616)
+    in   clipWidth (float)    width drawn, so the next card peeks in (default 1712)
+    in   jumpTo (integer)     focuses that card
+    in   patch (assocarray)   { key, fields: {...} } merges fields into that card's model
+    out  focusIndex (integer) the focused card
+    out  selected (integer, alwaysNotify) OK on that card
+    out  played (integer, alwaysNotify)   Play on that card
+    out  railHeight (float)   title plus cards
+-->
+<component name="HomeRail" extends="Group">
+    <interface>
+        <field id="title" type="string" onChange="hr_title" />
+        <field id="cardType" type="string" value="poster" onChange="hr_layout" />
+        <field id="items" type="array" onChange="hr_items" />
+        <field id="viewWidth" type="float" value="1616" onChange="hr_layout" />
+        <field id="clipWidth" type="float" value="1712" onChange="hr_layout" />
+        <field id="jumpTo" type="integer" alwaysNotify="true" onChange="hr_jump" />
+        <field id="patch" type="assocarray" alwaysNotify="true" onChange="hr_patch" />
+        <field id="focusIndex" type="integer" value="0" />
+        <field id="selected" type="integer" alwaysNotify="true" />
+        <field id="played" type="integer" alwaysNotify="true" />
+        <field id="railHeight" type="float" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/lib/Util.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Theme.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/HomeLayout.brs" />
+    <script type="text/brightscript" uri="HomeRail.brs" />
+    <children>
+        <Label id="titleLabel" height="44" vertAlign="center" />
+        <Group id="clip" translation="[0,56]">
+            <Group id="strip" />
+            <Animation id="slide" duration="0.14" easeFunction="outQuad">
+                <Vector2DFieldInterpolator id="slideInterp" key="[0.0, 1.0]" fieldToInterp="strip.translation" />
+            </Animation>
+        </Group>
+    </children>
+</component>

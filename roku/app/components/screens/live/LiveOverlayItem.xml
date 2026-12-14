@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    The player's channel overlay row (owner: live): LiveChannelItem at the overlay's width, for
+    lists that don't pass itemSize to their item components.
+-->
+<component name="LiveOverlayItem" extends="LiveChannelItem">
+    <script type="text/brightscript" uri="LiveOverlayItem.brs" />
+</component>

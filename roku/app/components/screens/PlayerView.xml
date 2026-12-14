@@ -1,24 +1,44 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!--
     PlayerView (owner: live): the full-screen player for live, VOD and catch-up (design.md,
-    Playback). MainScene keeps one in its player layer; screens start it with nav_play(request).
-    STUB from the foundation commit: the interface is final; it shows what would play and Back
-    closes it.
+    Playback and Remote control model). MainScene keeps one in its player layer; screens start it
+    with nav_play(request).
 
     callFunc play(request)  request { mode: "live" | "vod" | "catchup", sourceId, item, list (for
-                            zapping), index, startPosition, title, subtitle }. Asks the catalog for
-                            streamUrl and plays it. Called again while open, it switches stream.
-    callFunc stop()         stops the stream and releases the decoder (MainScene calls it on close)
-    out  close (boolean, alwaysNotify)  the user left (Back); MainScene stops and hides the layer
-    out  result (assocarray)  set before close: { item, index } of what played last, so the
-                            screen below can focus it (MainScene passes it as onShow's
-                            params.result)
+                            zapping, or the episodes for Up next), index, startPosition, title,
+                            subtitle }. Asks the catalog for streamUrl and plays it. Called again
+                            while open, it switches stream. Optional extras:
+                              kind         "movie" | "episode" | "live" (else guessed: an item
+                                           with a title and no name is an episode)
+                              groupName    the item's group, for parental locks
+                              groupIndex   the group file index, saved with history entries
+                              programme    catch-up: the Programme { start, stop, title } to play
+                              start, duration  catch-up: unix s and seconds (from programme when
+                                           absent)
+                              series, season   episodes: the Series item and season number, saved
+                                           with the resume position ({ s: series ref, e: "S1 E2" })
+    callFunc stopPlayback() stops the stream and releases the decoder; saves the VOD position and
+                            flushes the Store. The player calls it itself before it sets close.
+                            (Named so because `stop` is a reserved word: a sub named stop doesn't
+                            compile in the BrightScript interpreter. MainScene's callFunc("stop")
+                            finds no function and does nothing.)
+    out  close (boolean, alwaysNotify)  the user left (Back), or the sleep timer ended live TV
+    out  result (assocarray)  set before close: { item, index } of what played last
     out  state (string)     "idle" | "loading" | "playing" | "paused" | "error"
+
+    Live keys: Up/Down zap (wrapping in the list), OK banner, Left channel list, Right mini guide
+    (OK on a past programme with catch-up plays it), Replay last channel, Play pause, * options
+    (audio, subtitles, sleep timer, stream info, favorite). VOD and catch-up: the Video node's own
+    trick play (OK, Play, Rew/FF, Left/Right), * options (tracks, sleep timer, stream info, mark
+    watched, start over), Back saves the position. Errors retry once, then say what to do.
 -->
 <component name="PlayerView" extends="Group">
     <interface>
         <function name="play" />
-        <function name="stop" />
+        <function name="stopPlayback" />
+        <function name="onStreamUrl" />
+        <function name="onNowNext" />
+        <function name="onGuide" />
         <field id="close" type="boolean" alwaysNotify="true" />
         <field id="result" type="assocarray" />
         <field id="state" type="string" value="idle" />
@@ -26,10 +46,101 @@
     <script type="text/brightscript" uri="pkg:/components/lib/Util.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/Theme.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/Strings.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Model.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Store.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Nav.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/CatalogClient.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/EpgClient.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Parental.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Live.brs" />
     <script type="text/brightscript" uri="PlayerView.brs" />
     <children>
         <Rectangle id="bg" width="1920" height="1080" color="0x000000FF" />
-        <Label id="title" translation="[96,880]" width="1728" />
-        <Label id="subtitle" translation="[96,940]" width="1728" />
+        <Video id="video" width="1920" height="1080" enableUI="false" />
+
+        <Group id="vodTitle" visible="false">
+            <Rectangle id="vodScrim" width="1920" height="180" />
+            <Label id="vodName" translation="[96,54]" width="1728" height="56" vertAlign="center" />
+            <Label id="vodSub" translation="[96,112]" width="1728" height="36" vertAlign="center" />
+        </Group>
+
+        <Group id="banner" visible="false">
+            <Rectangle id="bannerScrim" translation="[0,700]" width="1920" height="380" />
+            <LogoPlate id="bLogo" translation="[96,738]" width="192" height="108" />
+            <LayoutGroup id="bHead" translation="[312,736]" layoutDirection="horiz" itemSpacings="[18]" vertAlignment="center">
+                <Label id="bNum" />
+                <Label id="bName" />
+                <Group id="bTag">
+                    <Rectangle id="bTagBg" width="96" height="34" />
+                    <Label id="bTagText" width="96" height="34" horizAlign="center" vertAlign="center" />
+                </Group>
+            </LayoutGroup>
+            <Label id="bMeta" translation="[312,792]" width="1100" height="34" />
+            <Label id="bClock" translation="[1424,730]" width="400" height="44" horizAlign="right" />
+            <Label id="bSleep" translation="[1424,782]" width="400" height="34" horizAlign="right" />
+            <Label id="bNow" translation="[312,850]" width="1000" height="40" />
+            <Label id="bNowTime" translation="[1324,852]" width="500" height="36" horizAlign="right" />
+            <ProgressBar id="bBar" translation="[312,898]" width="1512" height="6" />
+            <Label id="bNext" translation="[312,916]" width="1512" height="34" />
+            <Label id="bHints" translation="[96,972]" width="1728" height="34" />
+        </Group>
+
+        <Spinner id="spinner" translation="[660,440]" width="600" size="72" />
+
+        <Group id="errorPanel" visible="false">
+            <Poster id="errBg" uri="pkg:/images/fill.9.png" translation="[410,320]" width="1100" height="440" />
+            <Poster id="errIcon" uri="pkg:/images/icons/alert.png" translation="[924,356]" width="72" height="72" />
+            <Label id="errTitle" translation="[470,448]" width="980" horizAlign="center" wrap="true" maxLines="2" />
+            <Label id="errMsg" translation="[470,530]" width="980" horizAlign="center" wrap="true" maxLines="4" />
+            <Label id="errHint" translation="[470,700]" width="980" horizAlign="center" />
+        </Group>
+
+        <Group id="overlay" visible="false">
+            <Rectangle id="overlayBg" width="760" height="1080" />
+            <Label id="oTitle" translation="[64,58]" width="632" height="44" />
+            <Label id="oSub" translation="[64,104]" width="632" height="34" />
+            <MarkupList id="oList" translation="[64,160]" itemComponentName="LiveOverlayItem"
+                itemSize="[632,96]" itemSpacing="[0,4]" numRows="8" drawFocusFeedback="false"
+                vertFocusAnimationStyle="floatingFocus" />
+            <Label id="oHint" translation="[64,1000]" width="632" height="34" />
+        </Group>
+
+        <Group id="guide" visible="false">
+            <Rectangle id="guideBg" translation="[1160,0]" width="760" height="1080" />
+            <Label id="gTitle" translation="[1224,58]" width="632" height="44" />
+            <Label id="gSub" translation="[1224,104]" width="632" height="34" />
+            <MarkupList id="gList" translation="[1224,160]" itemComponentName="LiveGuideItem"
+                itemSize="[632,92]" itemSpacing="[0,6]" numRows="8" drawFocusFeedback="false"
+                vertFocusAnimationStyle="floatingFocus" />
+            <Label id="gMsg" translation="[1224,420]" width="632" horizAlign="center" wrap="true" maxLines="3" />
+            <Spinner id="gSpinner" translation="[1224,400]" width="632" />
+            <Label id="gHint" translation="[1224,1000]" width="632" height="34" />
+        </Group>
+
+        <Group id="info" visible="false">
+            <Poster id="infoBg" uri="pkg:/images/fill.9.png" translation="[1296,54]" width="528" height="372" />
+            <Label id="infoTitle" translation="[1328,78]" width="464" height="40" />
+            <Group id="infoRows" translation="[1328,134]" />
+        </Group>
+
+        <Group id="upNext" visible="false">
+            <Poster id="upBg" uri="pkg:/images/fill.9.png" translation="[1264,620]" width="560" height="330" />
+            <Label id="upLabel" translation="[1296,646]" width="496" height="34" />
+            <Label id="upTitle" translation="[1296,684]" width="496" wrap="true" maxLines="2" />
+            <Label id="upCount" translation="[1296,782]" width="496" height="36" />
+            <ActionButton id="upPlay" translation="[1296,834]" icon="play" />
+            <Label id="upHint" translation="[1296,908]" width="496" height="30" />
+        </Group>
+
+        <Rectangle id="fade" width="1920" height="1080" color="0x000000FF" opacity="0" />
+
+        <Timer id="bannerTimer" duration="5" repeat="false" />
+        <Timer id="zapTimer" duration="0.4" repeat="false" />
+        <Timer id="sleepTimer" duration="1" repeat="true" />
+        <Timer id="infoTimer" duration="1" repeat="true" />
+        <Timer id="upNextTimer" duration="1" repeat="true" />
+        <Timer id="overlayTimer" duration="0.35" repeat="false" />
+        <Timer id="buildTimer" duration="0.02" repeat="true" />
+        <Timer id="deferTimer" duration="0.25" repeat="false" />
     </children>
 </component>

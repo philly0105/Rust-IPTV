@@ -118,9 +118,12 @@ roku/
       screens/LibraryScreen.*       (home)
       screens/SourcesScreen.*, SourceEditorScreen.*, PhoneAddScreen.*, WelcomeScreen.*  (sources)
       screens/SettingsScreen.*      (settings)
+      home/                         HomeRail, HomeCard (rails of cards), HomeTask (resolves Store
+                                    refs from the cache), HomeCommon.brs (open, PIN, menus)  (home)
       lib/                          pure logic, unit-tested in the interpreter
   tests/*.test.brs, tests/fixtures/, tests/support/assert.brs
-  scripts/run-tests.mjs, scripts/make-images.py (nav glyphs, focus 9-patches, spinner)
+  scripts/run-tests.mjs, scripts/make-images.py (nav glyphs, focus 9-patches, spinner),
+  scripts/make-home-images.mjs (images/home/: the hero's fades)
   docs/design.md                    this file
 ```
 
@@ -145,7 +148,8 @@ roku/
 | Xmltv.brs | `xmltv_` | epg | chunked XMLTV parser |
 | Epg.brs | `epg_` | epg | guide window maths, now/next, catch-up eligibility |
 | Parental.brs | `par_` | settings | lock decisions, adult detection |
-| Search.brs | `srch_` | home | index build and matching |
+| Search.brs | `srch_` | home | index build and matching, recent.json |
+| Home.brs, HomeData.brs, HomeLayout.brs | `home_` | home | Home/Search/Library cards and actions; Store refs resolved from the cache (HomeTask); rail scrolling |
 | Qr.brs | `qr_` | sources | QR encoder |
 
 ## Data model
@@ -170,6 +174,8 @@ with kind `live`, `movie`, `series`, `episode` (helpers `mdl_ref`, `mdl_parseRef
 `cachefs:/tsr/{sourceId}/` holds `meta.json` (sync time, counts), `{kind}-groups.json`
 (array of Group), `{kind}-g-{n}.json` (array of items for the group at index n; files named by
 index, not by group id), `search.txt` (one line per item: `kind\tid\tgroupIndex\tname`),
+`recent.json` (the 40 newest movies and series by `added`, `{movie, series: [{groupIndex,
+item}]}`, written with search.txt for Home's Recently added),
 `info-series-{id}.json`, `info-movie-{id}.json` (info caches; ids pass through `u_safeName`, and
 the prefix keeps them apart from group files), `epg/` (guide data, owned by epg). The root is
 `cachefs:/tsr` or `tmp:/tsr`. A sync writes into `{root}/{sourceId}~new/` (`cache_beginSync`,
@@ -196,7 +202,7 @@ missing:
 | `seriesInfo` | `{sourceId, id}` | SeriesInfo |
 | `streamUrl` | `{sourceId, kind, item, start?, duration?}` | `{url, format, headers}` (`start`/`duration` = catch-up) |
 | `account` | `{sourceId}` | `{status, expires, maxConnections, activeConnections}` or `{}` |
-| `search` | `{query, limit}` | `[{ref, kind, name, sourceId, groupIndex, item}]` across all sources |
+| `search` | `{query, limit}` | `[{ref, kind, name, sourceId, groupIndex, group, item}]` across all sources, best first, at most `limit` per kind |
 | `shortEpg` | `{sourceId, channel}` | `[Programme]` (provider now/next, Xtream/Stalker) |
 
 Dispatch: `CatalogTask.brs` calls `xt_<op>`, `stk_<op>`, `m3u_<op>` by `source.type`. Each
@@ -312,6 +318,9 @@ for `streamUrl`, sets `content.streamFormat` from the URL (`hls` for `.m3u8` or 
 `ca-bundle.crt` for https. Xtream live and catch-up ask for `.m3u8`. Any other `.ts` URL is tried
 once with `streamFormat="ts"`; if the Video node errors, the player shows "This channel's stream
 type doesn't play on Roku" (the device check confirms which formats work).
+Home, Search and Library also put `kind` (`live`, `movie`, `episode`) in the request, and for
+an episode `series` (the Series item) and `seriesId`; they read a resume entry's `s` (series ref)
+and `e` ("S1 E2") to show and resume episodes, so the player should save those with the position.
 VOD: report position every 10 s and on exit to `st_setPosition`; mark watched past 92%; for
 episodes show an Up next card 20 s before the end with a 10 s countdown (Settings can turn it off).
 

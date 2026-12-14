@@ -1,0 +1,75 @@
+{
+  "fx": {
+    "live": [
+      {
+        "group": { "id": "g-news", "name": "News" },
+        "items": [
+          { "id": "l1", "name": "BBC One HD", "num": 1, "logo": "http://img/l1.png" },
+          { "id": "l2", "name": "BBC One London", "num": 2 },
+          { "id": "l3", "name": "CBBC", "num": 3 },
+          { "id": "l4", "name": "UK | BBC News", "num": 4 },
+          { "id": "l5", "name": "##### UK NEWS #####", "num": 5 },
+          { "id": "l6", "name": "Al Jazeera English", "num": 6 }
+        ]
+      },
+      {
+        "group": { "id": "g-sports", "name": "Sports" },
+        "items": [
+          { "id": "l7", "name": "ESPN HD", "num": 7 },
+          { "id": "l8", "name": "ESPN2", "num": 8 },
+          { "id": "l9", "name": "Sky Sports Main Event", "num": 9 },
+          { "id": "l10", "name": "Canal+ Sport", "num": 10 },
+          { "id": "l11", "name": "TF1 Séries Films", "num": 11 }
+        ]
+      }
+    ],
+    "movie": [
+      {
+        "group": { "id": "g-action", "name": "Action" },
+        "items": [
+          { "id": "m1", "name": "The Matrix", "poster": "http://img/m1.jpg", "year": "1999", "added": 100 },
+          { "id": "m2", "name": "Matrix Reloaded", "year": "2003", "added": 300 },
+          { "id": "m3", "name": "Amélie", "year": "2001", "added": 200 },
+          { "id": "m4", "name": "Léon: The Professional", "year": "1994", "added": 0 }
+        ]
+      },
+      {
+        "group": { "id": "g-kids", "name": "Kids" },
+        "items": [
+          { "id": "m5", "name": "Toy Story", "year": "1995", "added": 500 },
+          { "id": "m6", "name": "Toy Story 2", "year": "1999", "added": 400 }
+        ]
+      }
+    ],
+    "series": [
+      {
+        "group": { "id": "g-drama", "name": "Drama" },
+        "items": [
+          { "id": "s1", "name": "Breaking Bad", "poster": "http://img/s1.jpg", "year": "2008", "added": 50 },
+          { "id": "s2", "name": "Better Call Saul", "year": "2015", "added": 60 },
+          { "id": "s3", "name": "The Office (US)", "year": "2005", "added": 0 }
+        ]
+      }
+    ]
+  },
+  "fx2": {
+    "live": [
+      {
+        "group": { "id": "g-uk", "name": "UK" },
+        "items": [
+          { "id": "x1", "name": "BBC One", "num": 101 },
+          { "id": "X1", "name": "BBC Two", "num": 102 }
+        ]
+      }
+    ],
+    "movie": [
+      {
+        "group": { "id": "g-new", "name": "New" },
+        "items": [
+          { "id": "n1", "name": "Toy Story 4", "year": "2019", "added": 450 }
+        ]
+      }
+    ],
+    "series": []
+  }
+}

@@ -15,7 +15,8 @@ they land, a screen shows "Coming soon" and only the demo source loads.
   Library, Sources, Settings); **Right** or **Back** closes it.
 - **Back** goes back a screen, to Home from another menu screen, and asks before leaving the
   channel on Home.
-- **\*** (Options) opens a menu for whatever is focused.
+- **\*** (Options) opens a menu for whatever is focused. In Search it opens the Roku keyboard,
+  which takes voice on remotes with a microphone.
 - **Rewind / Fast forward** jump a page in lists.
 - Every screen shows its keys along the bottom.
 

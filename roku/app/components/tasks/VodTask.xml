@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    VodTask (owner: vod): the Movies / Series grid builder. VodBrowseScreen holds one as a child and
+    talks to it with cat_sendTo (CatalogClient.brs). It reads cached catalog files only; provider
+    traffic stays with the Catalog worker. See VodTask.brs for the ops.
+    request:      { reqId, op, args }   (op "cancel" drops a queued request)
+    response:     { reqId, ok, op, data, error: { code, message } }
+    loadProgress: { done, total } groups read while an open loads every group
+-->
+<component name="VodTask" extends="Task">
+    <interface>
+        <field id="request" type="assocarray" alwaysNotify="true" />
+        <field id="response" type="assocarray" alwaysNotify="true" />
+        <field id="loadProgress" type="assocarray" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/lib/Util.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Model.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Strings.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Cache.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Store.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Parental.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/VodText.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/VodLogic.brs" />
+    <script type="text/brightscript" uri="VodTask.brs" />
+</component>

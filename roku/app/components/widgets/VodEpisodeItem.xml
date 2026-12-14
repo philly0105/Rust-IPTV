@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    VodEpisodeItem (owner: vod): an episode row of SeriesDetailScreen (MarkupList
+    itemComponentName="VodEpisodeItem", itemSize [1064, 146]). Still with a resume bar and a
+    watched tick, number and title, duration, two lines of plot, and a status line ("12m left",
+    "Watched"). Focus: raised plate and an accent ring.
+    ContentNode fields read: title ("3. Title"), HDPosterUrl (still), description (plot),
+      meta (duration text), status (string), statusKind ("progress" | "watched" | ""),
+      progress (float 0..1), watched (boolean)
+-->
+<component name="VodEpisodeItem" extends="Group">
+    <interface>
+        <field id="itemContent" type="node" onChange="vei_content" />
+        <field id="focusPercent" type="float" onChange="vei_focus" />
+        <field id="listHasFocus" type="boolean" onChange="vei_focus" />
+        <field id="width" type="float" value="1064" onChange="vei_layout" />
+        <field id="height" type="float" value="146" onChange="vei_layout" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/lib/Theme.brs" />
+    <script type="text/brightscript" uri="VodEpisodeItem.brs" />
+    <children>
+        <Poster id="plate" uri="pkg:/images/fill.9.png" />
+        <Poster id="focusPlate" uri="pkg:/images/fill.9.png" opacity="0" />
+        <Poster id="ring" uri="pkg:/images/ring.9.png" opacity="0" />
+        <Rectangle id="stillBox" translation="[10,10]" width="224" height="126" />
+        <Poster id="still" translation="[10,10]" width="224" height="126" loadWidth="224" loadHeight="126" loadDisplayMode="zoomToFill" />
+        <Rectangle id="resumeTrack" translation="[10,130]" width="224" height="6" visible="false" />
+        <Rectangle id="resumeFill" translation="[10,130]" height="6" visible="false" />
+        <Poster id="tickPlate" translation="[194,16]" width="34" height="34" uri="pkg:/images/pill.9.png" visible="false" />
+        <Poster id="tick" translation="[199,21]" width="24" height="24" uri="pkg:/images/icons/check.png" visible="false" />
+        <Label id="title" translation="[260,12]" />
+        <Label id="meta" horizAlign="right" />
+        <Label id="plot" translation="[260,52]" wrap="true" maxLines="2" />
+        <Label id="status" translation="[260,104]" />
+    </children>
+</component>

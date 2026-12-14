@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    "Add from phone" web server (owner: sources). PhoneAddScreen starts it (control = "run") while
+    that screen is open and stops it (control = "stop") when it closes.
+    STUB from the foundation commit: the interface is final; the server isn't built yet.
+    out  address (string)    "http://192.168.1.60:8888/" once listening, "" before
+    out  submitted (assoc)   a source from the phone's form: { type, name, url, epgUrl, server,
+                             username, password, portal, mac } (alwaysNotify)
+    out  error (string)      an error code (str_errorText) when it can't listen
+-->
+<component name="PhoneAddTask" extends="Task">
+    <interface>
+        <field id="address" type="string" />
+        <field id="submitted" type="assocarray" alwaysNotify="true" />
+        <field id="error" type="string" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/lib/Util.brs" />
+    <script type="text/brightscript" uri="PhoneAddTask.brs" />
+</component>

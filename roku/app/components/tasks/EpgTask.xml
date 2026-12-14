@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    The guide worker (design.md, Guide). MainScene starts one and stores it at m.global.epg;
+    screens talk to it only through epg_send (lib/EpgClient.brs). Same request/response shape as
+    CatalogTask. The ops live in lib/Epg.brs and lib/Xmltv.brs (owner: epg).
+-->
+<component name="EpgTask" extends="Task">
+    <interface>
+        <field id="request" type="assocarray" alwaysNotify="true" />
+        <field id="response" type="assocarray" alwaysNotify="true" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/lib/Util.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Model.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Cache.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Store.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Http.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Xmltv.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Epg.brs" />
+    <script type="text/brightscript" uri="EpgTask.brs" />
+</component>

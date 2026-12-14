@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    A short message in the top-right corner for 4 seconds. MainScene shows m.global.toast through
+    it; anything can raise one with nav_toast(text, kind).
+    in   message (assocarray) { text, kind: "info" | "success" | "error" }
+-->
+<component name="Toast" extends="Group">
+    <interface>
+        <field id="message" type="assocarray" alwaysNotify="true" onChange="to_show" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/lib/Theme.brs" />
+    <script type="text/brightscript" uri="Toast.brs" />
+    <children>
+        <Group id="box" translation="[1184,54]" opacity="0">
+            <Poster id="bg" uri="pkg:/images/fill.9.png" width="640" height="88" />
+            <Rectangle id="stripe" width="6" height="56" translation="[16,16]" />
+            <Label id="label" translation="[40,0]" width="576" height="88" vertAlign="center" wrap="true" maxLines="2" />
+        </Group>
+        <Timer id="timer" duration="4" repeat="false" />
+        <Animation id="fadeIn" duration="0.15">
+            <FloatFieldInterpolator key="[0.0, 1.0]" keyValue="[0.0, 1.0]" fieldToInterp="box.opacity" />
+        </Animation>
+        <Animation id="fadeOut" duration="0.3">
+            <FloatFieldInterpolator key="[0.0, 1.0]" keyValue="[1.0, 0.0]" fieldToInterp="box.opacity" />
+        </Animation>
+    </children>
+</component>

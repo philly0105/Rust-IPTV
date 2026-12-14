@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    The one-line key hint footer every screen shows (MainScene draws the top screen's `hints`).
+    in   hints (array)  [{ key: "OK", label: "Play" }, ...] (nav_hint), drawn left to right as a
+                        key chip and its label
+-->
+<component name="KeyHints" extends="Group">
+    <interface>
+        <field id="hints" type="array" onChange="kh_build" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/lib/Theme.brs" />
+    <script type="text/brightscript" uri="KeyHints.brs" />
+    <children>
+        <LayoutGroup id="row" layoutDirection="horiz" itemSpacings="[32]" vertAlignment="center" />
+    </children>
+</component>

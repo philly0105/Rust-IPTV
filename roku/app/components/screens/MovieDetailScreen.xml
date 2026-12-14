@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    MovieDetailScreen (owner: vod). STUB from the foundation commit: shows its title and "Coming soon".
+    Screen interface: BaseScreen fields plus onShow(params) / onHide() (design.md, Screen interface).
+    params: { sourceId, item (Movie) }; pushed
+-->
+<component name="MovieDetailScreen" extends="BaseScreen">
+    <interface>
+        <function name="onShow" />
+        <function name="onHide" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/lib/Util.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Theme.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Strings.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Nav.brs" />
+    <script type="text/brightscript" uri="MovieDetailScreen.brs" />
+    <children>
+        <Label id="title" translation="[96,54]" />
+        <EmptyState id="empty" translation="[96,360]" width="1728" />
+    </children>
+</component>

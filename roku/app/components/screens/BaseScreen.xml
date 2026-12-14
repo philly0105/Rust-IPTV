@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    The screen interface (design.md, "Screen interface"). Every screen extends BaseScreen and adds
+    <function name="onShow" /> and <function name="onHide" /> to its own interface. MainScene
+    observes the fields below on the screen at the top of the stack; nav_push / nav_replace /
+    nav_go / nav_close (lib/Nav.brs) set them.
+      pushScreen     { name, params }  open a screen over this one
+      replaceScreen  { name, params }  swap this screen for another
+      navigate       { id, params }    go to a top-level screen by rail id (clears the stack)
+      result         assoc             handed to the screen below when this one closes
+      close          true              pop this screen (ignored on a top-level screen)
+      hints          [{ key, label }]  the key hint footer while this screen is on top
+-->
+<component name="BaseScreen" extends="Group">
+    <interface>
+        <field id="pushScreen" type="assocarray" alwaysNotify="true" />
+        <field id="replaceScreen" type="assocarray" alwaysNotify="true" />
+        <field id="navigate" type="assocarray" alwaysNotify="true" />
+        <field id="result" type="assocarray" />
+        <field id="close" type="boolean" alwaysNotify="true" />
+        <field id="hints" type="array" />
+    </interface>
+</component>

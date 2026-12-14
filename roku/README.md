@@ -1,44 +1,63 @@
 # Tsrust IPTV for Roku
 
-A sideloadable Roku channel that plays Live TV from your Tsrust IPTV server. Roku can't run the
-web page the Fire TV app shows, so this is a native SceneGraph channel that talks to the server's
-own API: it lists sources, groups and channels with the programme on now, and plays a channel
-full screen through the server's media proxy (`/api/proxy`), which applies each source's request
-headers.
+A sideloadable Roku channel that does what the Tsrust IPTV desktop app does, as far as a Roku can,
+with no server: it loads M3U playlists, Xtream Codes accounts and Stalker portals itself and is
+driven entirely by the Roku remote. [docs/design.md](docs/design.md) is the design every part is
+built against.
+
+Status: the foundation is in place (navigation, the provider and guide workers, storage, the look
+and a demo source). The screens and the M3U, Xtream and Stalker clients are being built; until
+they land, a screen shows "Coming soon" and only the demo source loads.
 
 ## On the remote
 
-- **Up / Down / Left / Right:** move through sources (when there are several), groups and channels.
-- **OK:** play the focused channel.
-- **While a channel plays:** Up is the next channel and Down the previous one, wrapping at the
-  ends of the group (Fast forward / Rewind do the same). OK shows the channel banner, Play/Pause
-  pauses, Back returns to the list.
-- **Back** in the list steps back a column, then closes the channel.
-- **\*** (Options): the server setup screen.
+- **Left** from the leftmost column opens the menu (Home, Live TV, Guide, Movies, Series, Search,
+  Library, Sources, Settings); **Right** or **Back** closes it.
+- **Back** goes back a screen, to Home from another menu screen, and asks before leaving the
+  channel on Home.
+- **\*** (Options) opens a menu for whatever is focused.
+- **Rewind / Fast forward** jump a page in lists.
+- Every screen shows its keys along the bottom.
+
+## Trying it without a provider
+
+On first start the channel offers **Try the demo**: a built-in source with a few live channels,
+movies and a series made of public test streams, so every screen can be tried without an IPTV
+account.
 
 ## What plays
 
-Roku plays HLS (`.m3u8`), DASH, MP4 and MKV, but not raw MPEG-TS over plain HTTP.
+Roku plays HLS (`.m3u8`), DASH, MP4 and MKV. Xtream live channels and catch-up are asked for HLS.
+Other `.ts` addresses (common in M3U playlists) are tried once; when the Roku can't play one, the
+player says so.
 
-- **Xtream sources:** the channel asks the server for HLS, so they play.
-- **Stalker sources:** play when the portal hands out HLS.
-- **M3U playlists:** channels whose address ends in `.m3u8` play; channels whose address ends in
-  `.ts` show "Roku can't play this channel's stream type" instead. Addresses with no extension
-  are tried as HLS.
-- **Parental controls:** in Hide mode locked channels aren't listed, as in the app. In Ask mode a
-  locked channel is refused (there is no PIN entry on the TV); unlock it in the app first.
+## Privacy
+
+The channel has no telemetry, analytics or account. It connects to the sources you add (their
+playlist, guide and portal addresses, and the streams, logos and posters they list) and, only
+when you add the demo source, to the public test streams it plays: Apple's HLS examples
+(devstreaming-cdn.apple.com), Mux (test-streams.mux.dev), Unified Streaming
+(demo.unified-streaming.com) and Google's sample videos and images (storage.googleapis.com). Your
+sources, logins, favorites, history and settings stay in the channel's private storage on the
+Roku; catalogs and guide data are kept in its cache. Nothing it logs to the debug console contains
+stream addresses, user names, passwords, tokens or MAC addresses.
 
 ## Build
 
 The **Roku channel** workflow runs the tests and builds the zip on every push that touches
-`roku/`, and uploads it as the `tsrust-iptv-roku` artifact. To build it yourself you need Node.js:
+`roku/`, and uploads it as the `tsrust-iptv-roku` artifact. To build it yourself you need Node.js
+24:
 
 ```sh
 cd roku
 npm ci
-npm test         # Logic.brs tests in the BrightScript interpreter, no Roku needed
+npm test         # the lib tests in the BrightScript interpreter, no Roku needed
 npm run build    # checks every file with bsc and writes out/tsrust-iptv-roku.zip
 ```
+
+`npm test -- store` runs only the test files whose name holds "store". `python
+scripts/make-images.py` (needs Pillow) redraws the menu glyphs, focus shapes and spinner in
+`app/images`.
 
 ## Install on a Roku (sideload)
 
@@ -52,25 +71,13 @@ npm run build    # checks every file with bsc and writes out/tsrust-iptv-roku.zi
 3. The channel starts right away and stays on the Home screen as the developer channel. A Roku
    holds one developer channel at a time; it survives restarts.
 
-## Connect to the server
-
-On first start the channel asks for the server's address, the one you open in a browser on your
-computer, such as `http://192.168.1.20:7180`. If the server sits behind Caddy with a password
-(`deploy/`), add its user name (`tv` unless you changed it) and password. They stay in the
-channel's private storage on the Roku. Press **\*** to change them later.
-
-The server has to accept the address's host name: an IP address always works, a name has to be in
-`IPTV_ALLOWED_HOSTS`. For `https://`, the certificate has to come from a public authority (for
-example Tailscale Serve or Let's Encrypt); Caddy's `tls internal` certificates don't work on a
-Roku. On the home network plain `http://` works.
-
 ## How it fits together
 
-- `app/components/MainScene.*`: the setup screen, the lists and the player.
-- `app/components/RpcTask.*`: one HTTP call to the server (`POST /api/rpc/{cmd}`), off the render
-  thread. It never logs URLs, since stream addresses can carry provider credentials.
-- `app/components/lib/Logic.brs`: the decisions that need no Roku (addresses, proxy URLs, stream
-  formats, keys, parental checks), covered by `tests/logic.test.brs`.
-- The calls are the ones the web app's TV mode makes: `sources.list`, `catalog.categories`,
-  `catalog.channels` (pages of 200), `epg.nowNext`, `parental.status` and `parental.check`, then
-  `xtream.streamUrl` (with `autoFormat: "m3u8"`), `stalker.streamUrl` or `catalog.item`.
+- `app/components/MainScene.*`: the router (screen stack, menu, key hints, player and dialog
+  layers, toasts), start-up, and background refresh of stale sources.
+- `app/components/tasks/CatalogTask.*`: the one worker that talks to providers, one request at a
+  time (IPTV panels count every open request against the account's connection limit).
+  `EpgTask.*` does the same for guide data.
+- `app/components/screens/`: one component per screen, all built on `BaseScreen`.
+- `app/components/widgets/`: the shared pieces (menu, buttons, dialogs, list items, spinner).
+- `app/components/lib/`: plain BrightScript logic, tested in the interpreter by `tests/*.test.brs`.

@@ -1,44 +1,42 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!--
-    The whole channel: the setup screen (server address and optional password), the Live TV lists
-    (sources, groups, channels) driven by the D-pad, and the full-screen player with its banner.
+    The router and global state (design.md, Screen interface). Layers, bottom to top: screens (a
+    stack; top-level screens are its root), the nav rail, the key hint footer, the player, dialogs,
+    the toast. Starts the Catalog and Epg workers, sets the m.global fields, opens WelcomeScreen
+    when there are no sources (else the start screen from settings) and refreshes stale sources in
+    the background.
+
+    callFunc showDialog(node)  ContextMenu / ConfirmDialog (dialog layer, closed by their `close`)
+                               or KeyboardDialog / PinDialog (the Scene's dialog). Focus comes back
+                               to where it was when they close.
+    callFunc play(request)     full-screen playback through PlayerView
+    out exitChannel (boolean)  main.brs ends the channel when it turns true
 -->
 <component name="MainScene" extends="Scene">
-    <script type="text/brightscript" uri="pkg:/components/lib/Logic.brs" />
+    <interface>
+        <field id="exitChannel" type="boolean" alwaysNotify="true" />
+        <function name="showDialog" />
+        <function name="play" />
+        <function name="onSyncDone" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/lib/Util.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Theme.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Strings.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Model.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Store.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Nav.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/CatalogClient.brs" />
     <script type="text/brightscript" uri="MainScene.brs" />
     <children>
-        <Rectangle id="background" width="1920" height="1080" color="0x0B0E14FF" />
-
-        <Group id="setupView" visible="false">
-            <Label id="setupTitle" translation="[160,120]" font="font:LargeBoldSystemFont" color="0xF2F4F8FF" text="Connect to your Tsrust IPTV server" />
-            <Label id="setupHelp" translation="[160,200]" width="1500" wrap="true" font="font:SmallSystemFont" color="0x9AA3B2FF"
-                text="Type the address you open in a browser on your computer, such as http://192.168.1.20:7180. If the server sits behind Caddy with a password, add its user name and password too." />
-            <LabelList id="setupList" translation="[160,340]" itemSize="[1300,76]" itemSpacing="[0,12]" numRows="4" color="0xD6DCE6FF" focusedColor="0x0B0E14FF" />
-            <Label id="setupStatus" translation="[160,740]" width="1500" wrap="true" font="font:MediumSystemFont" color="0xF5B83DFF" />
+        <Rectangle id="bg" width="1920" height="1080" color="0x0C1320FF" />
+        <Group id="screens" />
+        <NavRail id="rail" visible="false" />
+        <KeyHints id="hints" translation="[96,1022]" />
+        <Group id="playerLayer" visible="false">
+            <PlayerView id="player" />
         </Group>
-
-        <Group id="browserView" visible="false">
-            <Label id="browserTitle" translation="[96,48]" font="font:LargeBoldSystemFont" color="0xF2F4F8FF" text="Live TV" />
-            <Label id="sourcesHeader" translation="[96,130]" font="font:SmallBoldSystemFont" color="0x9AA3B2FF" text="Sources" />
-            <LabelList id="sourceList" translation="[96,180]" itemSize="[360,72]" itemSpacing="[0,8]" numRows="10" color="0xD6DCE6FF" focusedColor="0x0B0E14FF" />
-            <Label id="groupsHeader" translation="[96,130]" font="font:SmallBoldSystemFont" color="0x9AA3B2FF" text="Groups" />
-            <LabelList id="groupList" translation="[96,180]" itemSize="[440,72]" itemSpacing="[0,8]" numRows="10" color="0xD6DCE6FF" focusedColor="0x0B0E14FF" />
-            <Label id="channelsHeader" translation="[600,130]" font="font:SmallBoldSystemFont" color="0x9AA3B2FF" text="Channels" />
-            <MarkupList id="channelList" translation="[600,180]" itemComponentName="ChannelItem" itemSize="[1200,96]" itemSpacing="[0,8]" numRows="8" />
-            <Label id="channelsMessage" translation="[600,200]" width="1200" wrap="true" font="font:MediumSystemFont" color="0x9AA3B2FF" />
-            <Label id="notice" translation="[96,980]" width="1700" font="font:SmallSystemFont" color="0xF5B83DFF" />
-            <Label id="hint" translation="[96,1020]" width="1700" font="font:SmallSystemFont" color="0x6B7487FF"
-                text="OK to play · Up/Down to change channel while watching · * to change the server · Back to go back" />
-        </Group>
-
-        <Video id="video" width="1920" height="1080" visible="false" enableUI="false" />
-
-        <Group id="banner" visible="false">
-            <Rectangle translation="[0,840]" width="1920" height="240" color="0x0B0E14D9" />
-            <Label id="bannerTitle" translation="[96,880]" width="1700" font="font:LargeBoldSystemFont" color="0xF2F4F8FF" />
-            <Label id="bannerLine" translation="[96,960]" width="1700" wrap="true" maxLines="2" font="font:MediumSystemFont" color="0xD6DCE6FF" />
-        </Group>
-
-        <Timer id="bannerTimer" duration="5" repeat="false" />
+        <Group id="dialogs" />
+        <Toast id="toast" />
+        <Timer id="syncTimer" duration="2" repeat="false" />
     </children>
 </component>

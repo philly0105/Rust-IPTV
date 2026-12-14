@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    A channel logo on a light rounded plate (many logos are dark on transparent). Shows the
+    channel's initials until the logo loads, or when it has none or fails.
+    in   uri (string), name (string, for the initials), width (float, default 128),
+         height (float, default 72)
+-->
+<component name="LogoPlate" extends="Group">
+    <interface>
+        <field id="uri" type="string" onChange="lp_load" />
+        <field id="name" type="string" onChange="lp_layout" />
+        <field id="width" type="float" value="128" onChange="lp_layout" />
+        <field id="height" type="float" value="72" onChange="lp_layout" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/lib/Util.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Theme.brs" />
+    <script type="text/brightscript" uri="LogoPlate.brs" />
+    <children>
+        <Poster id="plate" uri="pkg:/images/fill.9.png" />
+        <Label id="initials" horizAlign="center" vertAlign="center" />
+        <Poster id="logo" loadDisplayMode="scaleToFit" />
+    </children>
+</component>

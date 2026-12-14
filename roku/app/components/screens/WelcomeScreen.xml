@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    WelcomeScreen (owner: sources). STUB from the foundation commit: shows its title, "Coming soon" and a "Try the demo" button.
+    Screen interface: BaseScreen fields plus onShow(params) / onHide() (design.md, Screen interface).
+    params: {} ; the root when there are no sources (no nav rail; Back asks to exit)
+-->
+<component name="WelcomeScreen" extends="BaseScreen">
+    <interface>
+        <function name="onShow" />
+        <function name="onHide" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/lib/Util.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Theme.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Strings.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Nav.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Model.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Store.brs" />
+    <script type="text/brightscript" uri="WelcomeScreen.brs" />
+    <children>
+        <Label id="title" translation="[96,54]" />
+        <EmptyState id="empty" translation="[96,360]" width="1728" />
+    </children>
+</component>

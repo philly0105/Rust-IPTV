@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    PlayerView (owner: live): the full-screen player for live, VOD and catch-up (design.md,
+    Playback). MainScene keeps one in its player layer; screens start it with nav_play(request).
+    STUB from the foundation commit: the interface is final; it shows what would play and Back
+    closes it.
+
+    callFunc play(request)  request { mode: "live" | "vod" | "catchup", sourceId, item, list (for
+                            zapping), index, startPosition, title, subtitle }. Asks the catalog for
+                            streamUrl and plays it. Called again while open, it switches stream.
+    callFunc stop()         stops the stream and releases the decoder (MainScene calls it on close)
+    out  close (boolean, alwaysNotify)  the user left (Back); MainScene stops and hides the layer
+    out  result (assocarray)  set before close: { item, index } of what played last, so the
+                            screen below can focus it (MainScene passes it as onShow's
+                            params.result)
+    out  state (string)     "idle" | "loading" | "playing" | "paused" | "error"
+-->
+<component name="PlayerView" extends="Group">
+    <interface>
+        <function name="play" />
+        <function name="stop" />
+        <field id="close" type="boolean" alwaysNotify="true" />
+        <field id="result" type="assocarray" />
+        <field id="state" type="string" value="idle" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/lib/Util.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Theme.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Strings.brs" />
+    <script type="text/brightscript" uri="PlayerView.brs" />
+    <children>
+        <Rectangle id="bg" width="1920" height="1080" color="0x000000FF" />
+        <Label id="title" translation="[96,880]" width="1728" />
+        <Label id="subtitle" translation="[96,940]" width="1728" />
+    </children>
+</component>

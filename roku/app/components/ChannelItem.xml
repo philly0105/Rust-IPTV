@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- A row of the channel list: logo, "12  BBC One", and the programme on now. -->
+<component name="ChannelItem" extends="Group">
+    <interface>
+        <field id="itemContent" type="node" onChange="onContent" />
+        <field id="focusPercent" type="float" onChange="onFocus" />
+    </interface>
+    <script type="text/brightscript" uri="ChannelItem.brs" />
+    <children>
+        <Poster id="logo" translation="[16,12]" width="128" height="72" loadWidth="128" loadHeight="72" loadDisplayMode="scaleToFit" />
+        <Label id="name" translation="[168,10]" width="900" height="44" font="font:MediumBoldSystemFont" color="0xF2F4F8FF" />
+        <Label id="now" translation="[168,52]" width="900" height="36" font="font:SmallSystemFont" color="0x9AA3B2FF" />
+    </children>
+</component>

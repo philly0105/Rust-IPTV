@@ -545,7 +545,7 @@ end sub
 sub ss_addDemo()
     demo = mdl_demoSource()
     if not st_saveSource(demo) then
-        nav_toast(src_t("fix.full"), "error")
+        nav_toast(src_saveFailedText(st_isFull()), "error")
         return
     end if
     nav_toast(src_t("sources.demoAdded"), "success")

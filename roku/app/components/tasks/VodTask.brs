@@ -40,7 +40,8 @@ sub vodw_run()
             vodw_drain()
             while m.queue.Count() > 0
                 req = m.queue.Shift()
-                m.top.response = vodw_handle(req)
+                st_pin()
+                u_deliver(m.top, req, vodw_handle(req))
                 vodw_drain()
             end while
         end if

@@ -110,6 +110,8 @@ sub onFocusChange()
     if m.top.hasFocus() then pa_focusDefault()
 end sub
 
+' The first visible button; with none (while a submission syncs) the screen root, so a hidden
+' button never keeps focus and OK does nothing until one shows again.
 sub pa_focusDefault()
     for each b in [m.doneButton, m.remoteButton, m.anotherButton]
         if b.visible then
@@ -117,6 +119,7 @@ sub pa_focusDefault()
             return
         end if
     end for
+    if not m.top.hasFocus() then m.top.setFocus(true)
 end sub
 
 ' ---- server ------------------------------------------------------------------------------------
@@ -237,7 +240,7 @@ sub pa_next()
     m.current = { source: source, sid: u_num(item.sid) }
     if not st_saveSource(source) then
         m.current.saved = false
-        pa_fail(src_t("fix.full"))
+        pa_fail(src_saveFailedText(st_isFull()))
         return
     end if
     m.current.saved = true
@@ -355,6 +358,7 @@ sub pa_setState(state as string)
         for each b in [m.doneButton, m.anotherButton, m.remoteButton]
             if b.visible and b.isInFocusChain() then focusLost = false
         end for
+        ' Also when focus sits on the root while a button just showed.
         if focusLost then pa_focusDefault()
     end if
 end sub
@@ -372,11 +376,14 @@ end sub
 
 ' ---- buttons and keys --------------------------------------------------------------------------
 
+' Buttons act only while shown: a hidden one can still hold focus for a moment.
 sub pa_onDone()
+    if not m.doneButton.visible then return
     pa_leave()
 end sub
 
 sub pa_onAnother()
+    if not m.anotherButton.visible then return
     m.current = invalid
     if m.task = invalid then
         pa_startServer()
@@ -388,6 +395,7 @@ end sub
 ' The keyboard instead: the editor takes this screen's place, so Back from it returns to where
 ' Add from phone was opened.
 sub pa_onRemote()
+    if not m.remoteButton.visible then return
     nav_replace("SourceEditorScreen", {})
 end sub
 

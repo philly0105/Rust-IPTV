@@ -47,10 +47,9 @@ function http_run(url as string, path as string, opts as object) as object
     xfer.SetUrl(url)
     xfer.RetainBodyOnError(true)
     xfer.EnableEncodings(true)
-    if LCase(Left(url, 6)) = "https:" then
-        xfer.SetCertificatesFile("common:/certs/ca-bundle.crt")
-        xfer.InitClientCertificates()
-    end if
+    ' Always: an http:// address may redirect to https://.
+    xfer.SetCertificatesFile("common:/certs/ca-bundle.crt")
+    xfer.InitClientCertificates()
     ua = u_str(opts.userAgent)
     if ua <> "" then xfer.AddHeader("User-Agent", ua)
     headers = u_aa(opts.headers)

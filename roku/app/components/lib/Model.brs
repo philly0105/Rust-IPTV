@@ -78,6 +78,15 @@ end function
 
 ' A Channel with every key (design.md, Data model). `c` may be partial or carry provider types
 ' ("12" for numbers); quality comes from the name when `c` has none.
+'
+' A channel's archive window in seconds: its archiveHours when the provider gives hours (Stalker),
+' else archiveDays; 0 when unknown.
+function mdl_archiveSecs(channel as object) as integer
+    hours = u_num(channel.archiveHours)
+    if hours > 0 then return hours * 3600
+    return u_num(channel.archiveDays) * 86400
+end function
+
 function mdl_channel(c as object) as object
     name = u_text(c.name)
     out = {

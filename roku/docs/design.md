@@ -183,8 +183,10 @@ with kind `live`, `movie`, `series`, `episode` (helpers `mdl_ref`, `mdl_parseRef
   address an M3U playlist supplied: a later playlist may replace it, an address the user typed
   (whose hash no longer matches) is never overwritten. Editors keep it as it is.
 - Group: `{ id, name, count, kind }`
-- Channel: `{ id, name, num, logo, groupId, epgId, archive (bool), archiveDays, url?, ext?,
-  headers?: {userAgent, referrer, origin}, quality: "sd"|"hd"|"fhd"|"uhd"|"" }`
+- Channel: `{ id, name, num, logo, groupId, epgId, archive (bool), archiveDays, archiveHours?,
+  url?, ext?, headers?: {userAgent, referrer, origin}, quality: "sd"|"hd"|"fhd"|"uhd"|"" }`
+  (`archiveHours`: the exact window when the provider gives hours, Stalker; catch-up checks use
+  `mdl_archiveSecs`, `archiveDays` is for display)
 - Movie: `{ id, name, poster, groupId, year, rating, added, ext, url? }`
 - Series: `{ id, name, poster, groupId, year, rating, added }`
 - SeriesInfo: `{ plot, cast, genre, backdrop, year, rating, seasons: [{ num, name,
@@ -231,7 +233,10 @@ One long-lived `CatalogTask` started by MainScene and stored at `m.global.catalo
 message-port loop and processes requests one at a time in arrival order (that is the connection
 budget). Screens call `cat_send(op, args, observerNode, callbackName)` from `lib/CatalogClient.brs`
 (foundation), which assigns `reqId` and routes the matching response back to the callback as
-`callback(res)`; `res = { reqId, ok, op, data, error: {code, message} }`.
+`callback(res)`; `res = { reqId, ok, op, data, error: {code, message} }`. Each request carries its
+own reply node (`reply`) that only its caller observes, and workers answer there (`u_deliver`),
+so a large answer is copied to the component that asked and nowhere else; requests without one
+(`cat_post`) answer on the worker's `response` field, which nothing observes.
 
 Ops (args in braces). Read ops answer from cache and only go to the network when the cache is
 missing:
@@ -242,6 +247,7 @@ missing:
 | `groups` | `{sourceId, kind}` | `[Group]` with `index` |
 | `items` | `{sourceId, kind, groupIndex}` | `[item]` |
 | `itemsByRef` | `{sourceId, kind, ids}` | `[{ref, kind, sourceId, groupIndex, group, item}]` in the order of `ids`, found through search.txt (for refs saved without a group hint) |
+| `liveList` | open `{sourceId, open: true, groupIndex, groupName, quality, from, count, findId?}` (Favorites / Recently watched: `groupIndex: -1, refs: [{id, g?}]`); page `{sourceId, key, from, count}`; drop `{sourceId, key, drop}` | `{key, total, from, items, at}`: Live TV's channel list kept in the worker (parental Hide and the quality filter applied there, refs resolved with `groupIndex`/`groupName`) and handed out a page at a time; `at` is `findId`'s index; error `stale` when `key` is not the kept list |
 | `movieInfo` | `{sourceId, id}` | MovieInfo |
 | `seriesInfo` | `{sourceId, id}` | SeriesInfo |
 | `streamUrl` | `{sourceId, kind, item, start?, duration?}` | `{url, format, headers}` (`start`/`duration` = catch-up) |
@@ -293,7 +299,9 @@ Every screen extends `BaseScreen` (a Group) and is created by MainScene from its
     from PlayerView). Set initial focus only when `params.returning` is not true: MainScene
     restores the remembered focus after `onShow` returns.
   - `onHide()`: something covers the screen (a pushed screen, the player) or it is being removed.
-    Stop previews, timers and pending work here (`cat_cancel`).
+    Stop previews, timers and pending work here (`cat_cancel`). Observe `m.global` fields with
+    `observeFieldScoped` in `onShow` and unobserve them here, so a removed screen stops reacting
+    and can be freed.
 - Fields MainScene observes on the top screen (the `nav_` helpers set them):
 
   | field | set by | effect |
@@ -319,7 +327,10 @@ Every screen extends `BaseScreen` (a Group) and is created by MainScene from its
 - Callbacks: `cat_send(op, args, m.top, "onX")` calls `m.top.callFunc("onX", res)`, so `onX` must
   be a `<function>` in the screen's interface taking one argument.
 - Dialogs: `nav_showDialog(node)` with a `ContextMenu` or `ConfirmDialog` (dialog layer; they set
-  `close`) or a `KeyboardDialog` or `PinDialog` (the Scene's dialog). Observe their output fields
+  `close`) or a `KeyboardDialog` or `PinDialog` (the Scene's dialog). MainScene's
+  `closeDialogs()` closes them all without a choice: the player calls it before it takes focus on
+  its own (an error, the next episode) and MainScene runs it when the player closes, so no menu
+  is left on screen without focus. Observe their output fields
   (`chosen`, `confirmed`, `submitted`, `canceled`); MainScene removes them and restores focus.
   Act on a choice straight away: a dialog opened from a dialog's callback inherits its focus
   place and keeps focus, and when a dialog closes MainScene restores focus only if nothing on
@@ -342,7 +353,7 @@ Every screen extends `BaseScreen` (a Group) and is created by MainScene from its
 | `epgProgress` | assoc | the same for a guide ingest |
 | `sourcesChanged` | integer | bumped when a source is added, edited, deleted or synced: reload lists |
 | `storeChanged` | assoc | `{section, stamp}` after any Store write: redraw marks (favorites...) |
-| `accent` | string | the accent id; widgets observe it and redraw (`th_colors()` applies it) |
+| `accent` | string | the accent id (`th_colors()` applies it). Widgets paint from `th_colors()` when they draw; only the NavRail, an open SettingsScreen and the accent picker observe it, because the accent changes only there |
 | `toast` | assoc | `{text, kind}`; MainScene shows it (`nav_toast`) |
 | `parentalUnlocked` | boolean | the parental session unlock (Parental.brs); tasks read it too |
 
@@ -403,7 +414,8 @@ and `groupIndex` (locks, history hint), catch-up `start` (unix s), `duration` (s
 before it sets `close`, and MainScene calls it again when the player closes. It asks the catalog
 for `streamUrl`, sets `content.streamFormat` from the URL (`hls` for `.m3u8` or no extension,
 `dash`, `mp4`, `mkv`), passes provider headers as `HttpHeaders`, enables
-`ca-bundle.crt` for https. Xtream live and catch-up ask for `.m3u8`. Any other `.ts` URL is tried
+`ca-bundle.crt` for https. Live TV hands it at most `live_playCap()` (2,000) channels around the
+one it plays, so a huge group zaps within those. Xtream live and catch-up ask for `.m3u8`. Any other `.ts` URL is tried
 once with `streamFormat="ts"`; if the Video node errors, the player shows "This channel's stream
 type doesn't play on Roku" (the device check confirms which formats work).
 VOD: report position every 10 s and on exit to `st_setPosition`; mark watched past 92%; for
@@ -418,8 +430,15 @@ Each section is its own registry section holding one key, `v`. Lists are entries
 `{r: ref, n: name (<= 40 chars), t: unix s, ...short extra keys}`, oldest first; `watched` is
 stored as compact text. A full list drops its oldest entry, except `locks`, which refuses (a lock
 never disappears silently), and `sources`, which refuses a ninth. Past the 14 KB budget, entries
-drop oldest-first from history, positions, watched, mylist, hidden, favorites, in that order.
-Setters flush, except `st_setPosition` (the player calls `st_flush()` when playback ends).
+drop oldest-first from history, positions, watched, mylist, hidden, favorites, in that order,
+before the write (so the registry has room for it). sources, settings and locks never drop: a
+write that would leave them less than `st_listReserve()` (4 KB) of the budget is refused, as is
+a write the registry itself refuses; setters return false, `st_isFull()` is true, and the caller
+says storage is full. Source fields are capped (`src_maxLength`: addresses 1,024 characters, user
+agent 200, user name and password 256) and long group names are cut in lock keys
+(`par_groupKey`). Setters flush, except `st_setPosition` and the player's Recently watched write
+(the player calls `st_flush()` when playback ends). Worker tasks call `st_pin()` per request: their
+Store and session reads then cross to the render thread at most once a second.
 `st_setWatchedMany(refs, on)` marks a season or series with one write. Favorites and history
 entries may carry `g` (the group file index the item came from, so a list can open it without
 a search); `st_toggleFavorite` and `st_addHistory` take it as an optional info argument. Every
@@ -443,14 +462,16 @@ hidden (200). `st_usage()` reports bytes per section; tests cover the caps.
   `eqJson`, `ok`, `isInvalid`, `finish`). `npm test -- store` runs the files whose name holds
   "store". Fixtures live in `tests/fixtures/`.
 - Interpreter limits (`@rokucommunity/brs` 0.47): no `roRegistrySection` (Store tests set
-  `m.stFakeRegistry = {}`), no `roUrlTransfer`, no `cachefs:` (Cache falls back to `tmp:`),
+  `m.stFakeRegistry = {}`), no `roUrlTransfer`, no `roFileSystem` (`newTest()` sets
+  `GetGlobalAA().uTest`, and `u_fs` returns invalid then), no `cachefs:` (Cache falls back to `tmp:`),
   `ReadAsciiFile` throws on a missing file (use `u_readText`/`u_readJson`), `observeField` needs a
   component (`m.top`), and an associative array's `Lookup("next")`, `"count"` and other method
   names return the method, so check the type of what `Lookup` returns. bsc also refuses `pos`,
   `box`, `tab` and other builtin names as variables.
 - `npm run build`: `bsc` with zero diagnostics, writes `out/tsrust-iptv-roku.zip`.
 - Not yet confirmed on a device (each area's tests mock or skip these): `roEVPDigest` SHA-1 and
-  SHA-256, `roByteArray.ReadFile` with an offset and `AppendFile`, `roFileSystem.Stat`,
+  SHA-256, `roByteArray.ReadFile` with an offset and `AppendFile`, `roFileSystem.Stat` and
+  `Exists`, `roRegistrySection.Write` returning false when the registry is full,
   `CopyFile`/`MoveFile` on `cachefs:`, `roStreamSocket` servers, a `Cookie` header through
   `roUrlTransfer.AddHeader`, focus under the Scene's dialog, MarkupList/MarkupGrid paging on
   Rew/FF, and parse speed of large playlists and XMLTV feeds.

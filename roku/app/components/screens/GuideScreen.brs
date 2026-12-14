@@ -192,7 +192,29 @@ end sub
 
 ' Focus on the screen root moves to the area in use.
 sub gs_onFocusChange()
-    if m.top.hasFocus() then gs_focusArea(m.area)
+    if m.top.hasFocus() then
+        gs_focusArea(m.area)
+    else
+        gs_syncArea()
+    end if
+end sub
+
+' m.area follows where focus really is: focus coming back from the rail or a dialog lands on the
+' node remembered then, which may not be the area m.area names.
+sub gs_syncArea()
+    real = ""
+    if m.gridFocus.hasFocus() then
+        real = "grid"
+    else if m.groupsList.hasFocus() then
+        real = "groups"
+    else if m.empty.isInFocusChain() then
+        real = "empty"
+    end if
+    if real = "" or real = m.area then return
+    m.area = real
+    gs_drawFocusRow()
+    gs_detail()
+    gs_hints()
 end sub
 
 sub gs_focusArea(area as string)
@@ -341,6 +363,7 @@ sub gs_setGroupList()
 end sub
 
 sub gs_onGroupFocused()
+    gs_syncArea()
     if m.area <> "groups" then return
     i = m.groupsList.itemFocused
     if i < 0 or i = m.groupIdx then
@@ -354,6 +377,7 @@ sub gs_onGroupFocused()
 end sub
 
 sub gs_onGroupTimer()
+    gs_syncArea()
     i = m.groupsList.itemFocused
     if m.area = "groups" and i >= 0 and i <> m.groupIdx then gs_selectGroup(i, false)
 end sub
@@ -366,6 +390,9 @@ sub gs_onGroupSelected()
         gs_selectGroup(i, true)
     else if m.channels.Count() > 0 then
         gs_focusArea("grid")
+    else if m.emptyAction = "retryGroup" then
+        ' This group failed to load: OK on it tries again.
+        gs_selectGroup(i, true)
     end if
 end sub
 
@@ -434,6 +461,13 @@ sub onScanItems(res as object)
         if res.ok then s.foundItems = u_arr(res.data)
         if s.foundItems = invalid then s.foundGroup = -1
         gs_scanDone()
+        return
+    end if
+    if not res.ok and s.kind <> "find" then
+        ' A catalog error is not "your channels are gone": say what failed and offer Retry, and
+        ' cache nothing.
+        m.scan = invalid
+        gs_showEmpty("retryGroup", gd_t("guide.error.title"), str_errorOf(res.error), str_t("common.retry"))
         return
     end if
     if res.ok then
@@ -1054,8 +1088,12 @@ sub gs_hints()
         hints.Push(nav_hint(str_t("hint.back"), str_t("nav.home")))
     else
         if m.empty.visible and m.empty.actionLabel <> "" then hints.Push(nav_hint(str_t("hint.ok"), m.empty.actionLabel))
-        hints.Push(nav_hint(str_t("hint.left"), str_t("hint.menu")))
-        hints.Push(nav_hint(str_t("hint.back"), str_t("nav.home")))
+        if m.groups <> invalid and m.groups.Count() > 0 then
+            hints.Push(nav_hint(str_t("hint.left"), gd_t("guide.hint.groups")))
+        else
+            hints.Push(nav_hint(str_t("hint.left"), str_t("hint.menu")))
+            hints.Push(nav_hint(str_t("hint.back"), str_t("nav.home")))
+        end if
     end if
     m.top.hints = hints
 end sub
@@ -1076,6 +1114,7 @@ end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
     if not press then return false
+    gs_syncArea()
     if m.area = "grid" then return gs_gridKey(key)
     if m.area = "groups" then
         if key = "right" then
@@ -1087,6 +1126,9 @@ function onKeyEvent(key as string, press as boolean) as boolean
                 end if
             else if m.itemsReq <> "" or m.scan <> invalid then
                 m.focusGridWhenLoaded = true
+            else if gs_emptyHasAction() then
+                ' The group failed or is empty with an action (Retry): its button.
+                gs_focusArea("empty")
             end if
             return true
         end if
@@ -1100,7 +1142,15 @@ function onKeyEvent(key as string, press as boolean) as boolean
         gs_showMenu(false)
         return true
     end if
+    if m.area = "empty" and (key = "left" or key = "back") and m.groups <> invalid and m.groups.Count() > 0 then
+        gs_focusArea("groups")
+        return true
+    end if
     return false
+end function
+
+function gs_emptyHasAction() as boolean
+    return m.empty.visible and m.emptyAction <> "" and m.empty.actionLabel <> ""
 end function
 
 function gs_gridKey(key as string) as boolean

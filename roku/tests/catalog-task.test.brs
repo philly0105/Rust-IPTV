@@ -1,4 +1,4 @@
-' @libs: Util.brs Model.brs Cache.brs Store.brs Http.brs Demo.brs Xtream.brs Stalker.brs M3u.brs Search.brs Parental.brs ../tasks/CatalogTask.brs
+' @libs: Util.brs Model.brs Cache.brs Store.brs Http.brs Demo.brs Xtream.brs Stalker.brs M3u.brs Search.brs Parental.brs Strings.brs Live.brs ../tasks/CatalogTask.brs
 ' Tests for tasks/CatalogTask.brs request handling, driven through the demo source.
 
 sub Main()
@@ -24,6 +24,39 @@ sub Main()
     eq(t, "item quality", res.data[0].quality, "hd")
     res = catw_handle({ reqId: "r3", op: "items", args: { sourceId: "demo", kind: "live", groupIndex: 9 } })
     eq(t, "missing group", res.error.code, "notFound")
+
+    ' liveList: a group kept in the worker and handed out a page at a time.
+    res = catw_handle({ reqId: "l1", op: "liveList", args: { sourceId: "demo", open: true, groupIndex: 0, groupName: "News", from: 0, count: 2, findId: "d-l-3" } })
+    ok(t, "live list ok", res.ok)
+    eq(t, "live list total", res.data.total, 3)
+    eq(t, "live list first page", res.data.items.Count(), 2)
+    eq(t, "live list finds a channel", res.data.at, 2)
+    key = res.data.key
+    res = catw_handle({ reqId: "l2", op: "liveList", args: { sourceId: "demo", key: key, from: 2, count: 50 } })
+    eq(t, "live list next page", res.data.items.Count(), 1)
+    eq(t, "live list page item", res.data.items[0].id, "d-l-3")
+    res = catw_handle({ reqId: "l3", op: "liveList", args: { sourceId: "demo", key: key, drop: "d-l-2" } })
+    eq(t, "live list drop", res.data.total, 2)
+    res = catw_handle({ reqId: "l4", op: "liveList", args: { sourceId: "demo", key: key, from: 0, count: 50 } })
+    eq(t, "dropped channel gone", res.data.items[1].id, "d-l-3")
+    res = catw_handle({ reqId: "l5", op: "liveList", args: { sourceId: "demo", key: "old", from: 0, count: 50 } })
+    eq(t, "stale key", res.error.code, "stale")
+    ' The quality filter applies in the worker.
+    res = catw_handle({ reqId: "l6", op: "liveList", args: { sourceId: "demo", open: true, groupIndex: 0, groupName: "News", quality: "fhd", from: 0, count: 50 } })
+    eq(t, "quality filter in the worker", res.data.total, 2)
+    ' Favorites: saved refs resolved through their group hints and the search index, in order, with
+    ' their group.
+    refs = [{ id: "d-l-6", g: 2 }, { id: "d-l-1" }, { id: "gone", g: 0 }]
+    res = catw_handle({ reqId: "l7", op: "liveList", args: { sourceId: "demo", open: true, groupIndex: -1, refs: refs, from: 0, count: 50 } })
+    eq(t, "favorites resolved", res.data.total, 2)
+    eq(t, "favorites in order", res.data.items[0].id, "d-l-6")
+    eq(t, "favorite group index", res.data.items[0].groupIndex, 2)
+    eq(t, "favorite group name", res.data.items[0].groupName, "Kids")
+    eq(t, "favorite found by the index", res.data.items[1].groupName, "News")
+    st_setHidden("demo|live|d-l-6", "Demo Kids", true)
+    res = catw_handle({ reqId: "l8", op: "liveList", args: { sourceId: "demo", open: true, groupIndex: -1, refs: refs, from: 0, count: 50 } })
+    eq(t, "hidden favorite left out", res.data.total, 1)
+    st_setHidden("demo|live|d-l-6", "Demo Kids", false)
 
     res = catw_handle({ reqId: "r4", op: "groups", args: { sourceId: "demo", kind: "movie" } })
     eq(t, "movie groups", res.data.Count(), 2)

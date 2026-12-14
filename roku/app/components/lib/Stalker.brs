@@ -634,6 +634,8 @@ function stk_channelItem(endpoint as string, v as dynamic, groupId as string) as
         days = (hours + 23) \ 24
     end if
     ch = mdl_channel({ id: id, name: name, num: num, logo: stk_absolutize(endpoint, v.logo), groupId: groupId, epgId: xt_s(v.xmltv_id), archive: archive, archiveDays: days })
+    ' The exact window, as the desktop checks it (check_archive_window); archiveDays is for display.
+    if archive then ch["archiveHours"] = hours
     cmd = xt_s(v.cmd)
     if cmd <> "" then ch["cmd"] = cmd
     if stk_staticUrl(v, cmd) <> "" then ch["direct"] = true
@@ -1004,6 +1006,7 @@ function stk_writeChannels(w as object, endpoint as string, genres as object, ch
                 seen[st.id] = true
                 st.archive = false
                 st["archiveDays"] = 0
+                st.Delete("archiveHours")
                 st["radio"] = true
                 stations.items.Push(st)
             end if
@@ -1397,11 +1400,11 @@ end function
 ' Catch-up: the archived programme running at `start` (the day table of its UTC date, then the
 ' next and the previous day: portals build them in their own timezone), then tv_archive/create_link.
 function stk_catchupUrl(sess as object, channel as object, start as integer, nowSec as integer) as object
-    days = u_num(channel.archiveDays)
-    if not u_bool(channel.archive) or days <= 0 then return xt_fail("unsupported", "this channel has no archive on the portal")
-    if days > 366 then days = 366
+    window = mdl_archiveSecs(channel)
+    if not u_bool(channel.archive) or window <= 0 then return xt_fail("unsupported", "this channel has no archive on the portal")
+    if window > 366 * 86400 then window = 366 * 86400
     if start >= nowSec then return xt_fail("notFound", "that programme has not started yet")
-    if start < nowSec - days * 86400 then return xt_fail("notFound", "that programme is older than the archive window")
+    if start < nowSec - window then return xt_fail("notFound", "that programme is older than the archive window")
     for each daySec in [start, start + 86400, start - 86400]
         rows = stk_dayTable(sess, u_text(channel.id), daySec)
         if not rows.ok then return rows

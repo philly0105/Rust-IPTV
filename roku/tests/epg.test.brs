@@ -155,6 +155,9 @@ end sub
 sub testCatchUp(t as object)
     n = 1704106800
     archive = { id: "c", archive: true, archiveDays: 2 }
+    hourly = { id: "c", archive: true, archiveDays: 1, archiveHours: 3 }
+    ok(t, "hour window keeps 2 h", epg_canCatchUp(hourly, { start: u_nowSec() - 7200, stop: u_nowSec() - 3600 }, u_nowSec()))
+    ok(t, "hour window refuses 10 h", not epg_canCatchUp(hourly, { start: u_nowSec() - 36000, stop: u_nowSec() - 34200 }, u_nowSec()))
     plain = { id: "c", archive: false, archiveDays: 0 }
     unknownDays = { id: "c", archive: "1", archiveDays: 0 }
     past = prog(n - 7200, n - 3600, "p")

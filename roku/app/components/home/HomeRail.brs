@@ -141,10 +141,10 @@ function onKeyEvent(key as string, press as boolean) as boolean
             return true
         end if
         return false
-    else if key = "fwd" then
+    else if key = "fastforward" then
         hr_focusAt(index + m.visible, true)
         return true
-    else if key = "rev" then
+    else if key = "rewind" then
         hr_focusAt(index - m.visible, true)
         return true
     else if key = "OK" then

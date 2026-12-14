@@ -49,6 +49,7 @@ function src_strings() as object
         "err.urlScheme": "The address must start with http:// or https://.",
         "err.mac": "A MAC address is 12 letters (A-F) and digits, like 00:1A:79:12:34:56.",
         "err.nameLong": "Use a name of 120 characters or fewer.",
+        "err.tooLong": "This is too long for the TV to keep. Shorten it and try again.",
         "err.headerValue": "This can't contain line breaks or control characters.",
         "warn.macOui": "Most portals only accept MACs that start with 00:1A:79.",
         "count.live1": "1 channel",
@@ -84,6 +85,7 @@ function src_strings() as object
         "fix.stalker.format": "This doesn't answer like a Stalker portal. Check the portal URL (it often ends in /c/).",
         "fix.xtream.format": "This server doesn't answer like an Xtream Codes server. Check the server address.",
         "fix.full": "This TV keeps up to 8 sources. Delete one in Sources, then add this one.",
+        "fix.storage": "The TV's storage for settings is full. Delete a source, or remove locks in Settings, then try again.",
         "screen.sources": "Sources",
         "sources.count": "{n} of {max} sources",
         "sources.add": "Add source",
@@ -563,6 +565,12 @@ function src_validate(sourceType as string, values as object) as object
         end if
     end if
 
+    ' Every source lives in the 16 KB registry: long values are refused here, not lost later.
+    for each field in ["url", "epgUrl", "server", "portal", "username", "password", "userAgent"]
+        value = out.Lookup(field)
+        if u_isString(value) and Len(value) > src_maxLength(field) then errors[field] = "tooLong"
+    end for
+
     name = src_clean(u_str(v.name))
     if Len(name) > 120 then
         errors.name = "nameLong"
@@ -572,6 +580,19 @@ function src_validate(sourceType as string, values as object) as object
         out.name = name
     end if
     return { ok: errors.Count() = 0, values: out, errors: errors, warnings: warnings }
+end function
+
+' The longest value the TV keeps for a source field.
+function src_maxLength(field as string) as integer
+    if field = "userAgent" then return 200
+    if field = "username" or field = "password" then return 256
+    return 1024
+end function
+
+' What to say when st_saveSource refused: the 8-source cap, or storage full (st_isFull()).
+function src_saveFailedText(full as boolean) as string
+    if full then return src_t("fix.storage")
+    return src_t("fix.full")
 end function
 
 ' The field that holds a type's address.

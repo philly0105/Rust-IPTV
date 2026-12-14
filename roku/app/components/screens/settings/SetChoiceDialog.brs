@@ -12,8 +12,19 @@ sub init()
     m.list.observeField("itemFocused", "scd_onFocus")
     m.list.observeField("itemSelected", "scd_onSelect")
     m.top.observeField("focusedChild", "scd_onFocusChange")
-    if m.global <> invalid then m.global.observeField("accent", "scd_layout")
+    ' The accent picker previews each accent as focus moves; the observer goes when it closes.
+    if m.global <> invalid then m.global.observeFieldScoped("accent", "scd_onAccent")
     scd_layout()
+end sub
+
+sub scd_onAccent()
+    scd_layout()
+    content = m.list.content
+    if content = invalid then return
+    for i = 0 to content.getChildCount() - 1
+        child = content.getChild(i)
+        child.rev = child.rev + 1
+    end for
 end sub
 
 sub scd_layout()
@@ -41,7 +52,7 @@ sub scd_items()
         child.title = u_str(it.label)
         isCurrent = u_str(it.id) = m.top.selectedId
         if isCurrent then start = i
-        child.addFields({ kind: "check", current: isCurrent, swatch: u_str(it.color), w: 568, h: 80 })
+        child.addFields({ kind: "check", current: isCurrent, swatch: u_str(it.color), w: 568, h: 80, rev: 0 })
     end for
     m.list.content = content
     if items.Count() > 0 then m.list.jumpToItem = start
@@ -69,6 +80,7 @@ end sub
 sub scd_finish(id as string)
     if m.done then return
     m.done = true
+    if m.global <> invalid then m.global.unobserveFieldScoped("accent")
     m.top.chosen = id
     m.top.close = true
 end sub

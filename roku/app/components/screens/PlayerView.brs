@@ -250,6 +250,7 @@ sub stopPlayback()
         t.control = "stop"
     end for
     if m.vod <> invalid then pv_saveVod(true)
+    if m.recorded <> "" then st_flush()
     m.video.control = "stop"
     m.video.content = invalid
     pv_sleepClear()
@@ -265,6 +266,9 @@ sub stopPlayback()
     m.vod = invalid
     m.overlayBuild = invalid
     m.overlayList = invalid
+    ' The overlay's rows go too: a long list's nodes shouldn't outlive playback.
+    m.oList.content = invalid
+    m.overlayById = {}
     m.recorded = ""
     m.playingRef = ""
     m.playingItem = invalid
@@ -429,7 +433,7 @@ sub onStreamUrl(res as object)
     if m.mode <> "live" then
         ' VOD and catch-up: the Video node's own retrieving bar takes over from here.
         m.spinner.active = false
-        m.video.setFocus(true)
+        pv_takeFocus(m.video)
     end if
 end sub
 
@@ -522,8 +526,19 @@ sub pv_showError(text as string)
     m.errorShown = true
     m.upNext.visible = false
     m.upNextTimer.control = "stop"
-    m.top.setFocus(true)
+    pv_takeFocus(m.top)
     if m.mode = "live" then pv_showBanner()
+end sub
+
+' Focus for something that happened on its own (an error, the next episode, a stream that
+' started). A menu left open over the player would stay on screen without focus while MainScene
+' swallows every key, so open dialogs close first.
+sub pv_takeFocus(node as object)
+    if not m.top.isInFocusChain() then
+        scene = m.top.getScene()
+        if scene <> invalid then scene.callFunc("closeDialogs")
+    end if
+    node.setFocus(true)
 end sub
 
 sub pv_hideError()
@@ -564,7 +579,8 @@ sub pv_recordHistory()
         gi = u_num(m.req.groupIndex)
     end if
     if gi >= 0 then entry.g = gi
-    st_listPut("history", entry)
+    ' No flush per zap: stopPlayback flushes once.
+    st_listPut("history", entry, false)
 end sub
 
 ' ---- PIN ---------------------------------------------------------------------------------------
@@ -1022,7 +1038,7 @@ sub pv_startVod()
     m.vodTitle.visible = true
     m.bannerTimer.control = "stop"
     m.bannerTimer.control = "start"
-    m.video.setFocus(true)
+    pv_takeFocus(m.video)
     if par_needsPin(m.ref, pv_groupName()) then
         pv_askPin()
         return
@@ -1122,6 +1138,8 @@ function pv_hasNext() as boolean
 end function
 
 sub pv_showUpNext()
+    ' A menu is open: the card waits until it closes (the position ticks every second).
+    if not m.top.isInFocusChain() then return
     nxt = m.list[m.index + 1]
     m.vod.upNextShown = true
     m.vod.upNextAt = u_nowSec()
@@ -1152,6 +1170,20 @@ sub pv_dismissUpNext()
     m.upNextTimer.control = "stop"
     if m.vod <> invalid then m.vod.upNextDismissed = true
     m.video.setFocus(true)
+end sub
+
+sub pv_togglePause()
+    if m.video.state = "paused" then
+        m.video.control = "resume"
+    else if m.video.state = "playing" then
+        m.video.control = "pause"
+    end if
+end sub
+
+sub pv_seekBy(seconds as integer)
+    at = pv_currentPosition() + seconds
+    if at < 0 then at = 0
+    m.video.seek = at
 end sub
 
 ' Plays the next episode in the list (Up next, or the end of this one).
@@ -1429,7 +1461,17 @@ end sub
 function onKeyEvent(key as string, press as boolean) as boolean
     if not press then return true
     if m.upNext.visible and m.upPlay.hasFocus() then
-        if key = "back" then pv_dismissUpNext()
+        if key = "back" then
+            pv_dismissUpNext()
+        else if key = "play" then
+            ' Pausing in the credits keeps this episode: the card goes, playback pauses or resumes.
+            pv_dismissUpNext()
+            pv_togglePause()
+        else if key = "rewind" or key = "left" or key = "fastforward" or key = "right" then
+            ' Seeking keeps this episode too; the Video node has focus again for the next press.
+            pv_dismissUpNext()
+            pv_seekBy(live_upNextSeek(key))
+        end if
         return true
     end if
     if m.overlay.visible then
@@ -1482,11 +1524,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
         else if key = "replay" then
             pv_lastChannel()
         else if key = "play" then
-            if m.video.state = "paused" then
-                m.video.control = "resume"
-            else if m.video.state = "playing" then
-                m.video.control = "pause"
-            end if
+            pv_togglePause()
         end if
         return true
     end if

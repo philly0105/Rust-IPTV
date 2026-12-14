@@ -3,6 +3,8 @@
 ' "FAIL" line; finish prints "ALL PASSED" only when none failed.
 
 function newTest() as object
+    ' Libs check this where the interpreter lacks a device API (Util.brs u_fs).
+    GetGlobalAA().uTest = true
     return { passed: 0, failed: 0 }
 end function
 

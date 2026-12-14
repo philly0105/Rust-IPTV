@@ -433,6 +433,15 @@ sub testDetails(t as object)
     eq(t, "data table no limit", fakeParam(last.url, "limit"), "")
     res = xt_guideListing(s, { id: "101" })
     ok(t, "guide listing answers", res.ok and res.data.Count() > 0)
+    ' A panel that answers the data table with its login page still has the short EPG.
+    m.xtBodies["get_simple_data_table"] = "<html><body>Login</body></html>"
+    res = xt_guideListing(s, { id: "101" })
+    ok(t, "guide listing falls back to the short epg", res.ok and res.data.Count() > 0)
+    eq(t, "fallback asked get_short_epg", fakeParam(m.xtCalls[m.xtCalls.Count() - 1].url, "action"), "get_short_epg")
+    m.xtBodies.Delete("get_simple_data_table")
+    m.xtFail["get_simple_data_table"] = 401
+    eq(t, "auth error not retried", xt_guideListing(s, { id: "101" }).error.code, "auth")
+    m.xtFail.Delete("get_simple_data_table")
     w = xt_window([{ start: 0, stop: 10 }, { start: 100000, stop: 103600 }, { start: 500000, stop: 503600 }], 100000)
     eq(t, "guide window keeps now - 1 day .. now + 3 days", w.Count(), 1)
 end sub

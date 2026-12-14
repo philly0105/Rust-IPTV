@@ -11,7 +11,6 @@ sub init()
     th_font(m.subtitleLabel, "caption", false)
     th_font(m.statusLabel, "caption", false)
     m.top.observeField("focusedChild", "slr_paint")
-    if m.global <> invalid then m.global.observeField("accent", "slr_paint")
     slr_layout()
 end sub
 

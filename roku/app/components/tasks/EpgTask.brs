@@ -29,7 +29,6 @@ sub epgw_run()
     m.current = ""
     m.currentCanceled = false
     m.catSeq = 0
-    m.catObserved = false
     m.ingestFailedAt = {}
     m.progressClock = CreateObject("roTimespan")
     m.lastStage = ""
@@ -38,8 +37,9 @@ sub epgw_run()
         epgw_drain(m)
         if m.queue.Count() > 0 then
             req = m.queue.Shift()
+            st_pin()
             res = epgw_handle(req)
-            if u_str(req.reqId) <> "" then m.top.response = res
+            if u_str(req.reqId) <> "" then u_deliver(m.top, req, res)
         end if
     end while
 end sub
@@ -183,7 +183,7 @@ sub epgw_serviceCached(w as object)
         if res = invalid then
             kept.Push(req)
         else if u_str(req.reqId) <> "" then
-            w.top.response = res
+            u_deliver(w.top, req, res)
         end if
     end for
     w.queue = kept
@@ -239,36 +239,37 @@ function epgw_fetchListing(source as object, channel as object) as object
 end function
 
 ' Sends one request to the Catalog worker and waits for its answer, answering cached guide
-' requests meanwhile. Gives up (and cancels it) after timeoutMs.
+' requests meanwhile. Gives up (and cancels it) after timeoutMs. The answer comes on a reply node
+' of this call's own, watched through its own port: guide requests arriving meanwhile can't
+' swallow it, and no other component's catalog answers reach this worker.
 function epgw_catalogCall(w as object, op as string, args as object, timeoutMs as integer) as object
     catalog = invalid
     if w.global <> invalid then catalog = w.global.catalog
     if catalog = invalid then return { ok: false, error: { code: "unsupported", message: "catalog not running" } }
-    if not w.catObserved then
-        catalog.observeFieldScoped("response", w.port)
-        w.catObserved = true
-    end if
     w.catSeq = w.catSeq + 1
     reqId = "epgw-" + w.catSeq.ToStr()
-    catalog.request = { reqId: reqId, op: op, args: args }
+    reply = CreateObject("roSGNode", "Node")
+    reply.addField("response", "assocarray", true)
+    replyPort = CreateObject("roMessagePort")
+    reply.observeField("response", replyPort)
+    catalog.request = { reqId: reqId, op: op, args: args, reply: reply }
     clock = CreateObject("roTimespan")
-    while true
-        msg = wait(500, w.port)
+    out = invalid
+    while out = invalid
+        msg = wait(250, replyPort)
         if type(msg) = "roSGNodeEvent" then
-            if msg.getField() = "response" then
-                res = msg.getData()
-                if type(res) = "roAssociativeArray" and u_str(res.reqId) = reqId then
-                    return { ok: res.ok = true, data: res.data, error: res.error }
-                end if
-            else
-                epgw_take(w, msg)
-                epgw_serviceCached(w)
+            res = msg.getData()
+            if type(res) = "roAssociativeArray" and u_str(res.reqId) = reqId then out = { ok: res.ok = true, data: res.data, error: res.error }
+        end if
+        if out = invalid then
+            ' Guide requests that came in meanwhile and need no network get answered now.
+            if w.port.PeekMessage() <> invalid then epgw_serviceCached(w)
+            if clock.TotalMilliseconds() > timeoutMs or w.currentCanceled = true then
+                catalog.request = { reqId: reqId, op: "cancel", args: {} }
+                out = { ok: false, error: { code: "network", message: "timed out" } }
             end if
         end if
-        if clock.TotalMilliseconds() > timeoutMs or w.currentCanceled = true then
-            catalog.request = { reqId: reqId, op: "cancel", args: {} }
-            return { ok: false, error: { code: "network", message: "timed out" } }
-        end if
     end while
-    return { ok: false, error: { code: "unknown", message: "" } }
+    reply.unobserveField("response")
+    return out
 end function

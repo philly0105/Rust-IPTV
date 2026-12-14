@@ -439,13 +439,16 @@ sub se_save()
     m.pending = source
 
     if m.original <> invalid and not src_needsSync(m.original, source) then
-        st_saveSource(source)
+        if not st_saveSource(source) then
+            se_showResult(false, src_saveFailedText(st_isFull()), false)
+            return
+        end if
         nav_toast(src_f("editor.saved", { name: source.name }), "success")
         nav_close({ saved: true, sourceId: source.id })
         return
     end if
     if not st_saveSource(source) then
-        se_showResult(false, src_t("fix.full"), false)
+        se_showResult(false, src_saveFailedText(st_isFull()), false)
         return
     end if
     se_showTesting()
@@ -551,7 +554,7 @@ end sub
 sub se_onSaveAnyway()
     if m.pending = invalid then return
     if not st_saveSource(m.pending) then
-        nav_toast(src_t("fix.full"), "error")
+        nav_toast(src_saveFailedText(st_isFull()), "error")
         return
     end if
     nav_toast(src_f("editor.saved", { name: m.pending.name }), "success")

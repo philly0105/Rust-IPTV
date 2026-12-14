@@ -517,15 +517,31 @@ function u_readJson(path as string) as dynamic
     return ParseJson(text)
 end function
 
-' A file's text, or "" when it is missing. Checks first: the interpreter's ReadAsciiFile throws
-' on a missing file where a Roku returns "".
+' A file's text, or "" when it is missing. A Roku's ReadAsciiFile returns "" for a missing file;
+' the test interpreter's throws, so there it checks first.
 function u_readText(path as string) as string
-    if not u_fileExists(path) then return ""
+    if u_fs() = invalid and not u_fileExists(path) then return ""
     return ReadAsciiFile(path)
 end function
 
-' true when the file (or directory) exists, by listing its parent.
+' The device's roFileSystem (kept per component), or invalid under the test interpreter, which
+' has none (tests/support/assert.brs newTest sets uTest).
+function u_fs() as dynamic
+    g = GetGlobalAA()
+    if g.uTest = true then return invalid
+    if g.uFs = invalid then
+        g.uFs = CreateObject("roFileSystem")
+        if g.uFs = invalid then g.uFs = false
+    end if
+    if type(g.uFs) = "roFileSystem" then return g.uFs
+    return invalid
+end function
+
+' true when the file (or directory) exists: roFileSystem.Exists on a device; the interpreter has
+' no roFileSystem, so there it lists the parent.
 function u_fileExists(path as string) as boolean
+    fs = u_fs()
+    if fs <> invalid then return fs.Exists(path)
     slash = 0
     for i = Len(path) to 1 step -1
         if Mid(path, i, 1) = "/" then
@@ -572,3 +588,15 @@ function u_base36(n as integer) as string
     end while
     return out
 end function
+
+' A worker's answer goes to the request's own reply node when it has one (cat_sendTo gives every
+' request one), so only the component that asked gets the payload; else to the worker's shared
+' `response` field.
+sub u_deliver(top as dynamic, req as object, res as object)
+    reply = req.reply
+    if type(reply) = "roSGNode" then
+        reply.response = res
+    else if top <> invalid then
+        top.response = res
+    end if
+end sub

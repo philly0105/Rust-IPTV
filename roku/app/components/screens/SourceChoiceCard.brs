@@ -11,7 +11,6 @@ sub init()
     th_font(m.textLabel, "body", false)
     th_font(m.badgeLabel, "caption", true)
     m.top.observeField("focusedChild", "scc_paint")
-    if m.global <> invalid then m.global.observeField("accent", "scc_paint")
     scc_layout()
 end sub
 

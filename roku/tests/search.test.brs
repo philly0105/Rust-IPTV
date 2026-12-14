@@ -129,6 +129,13 @@ sub Main()
     eq(t, "search ok", res.ok, true)
     eq(t, "search limit 1", res.data.Count(), 1)
 
+    ' The open-group cache is bounded by items as well as groups; the newest group always stays.
+    groups = [{ size: 15000 }, { size: 4000 }, { size: 3000 }, { size: 10 }]
+    srch_trimGroups(groups, 24, 20000)
+    eq(t, "group cache bounded by items", groups.Count(), 2)
+    one = [{ size: 50000 }]
+    srch_trimGroups(one, 24, 20000)
+    eq(t, "newest group kept", one.Count(), 1)
     finish(t)
 end sub
 

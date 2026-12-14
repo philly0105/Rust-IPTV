@@ -17,8 +17,7 @@
         <function name="onHide" />
         <function name="onGroups" />
         <function name="onItems" />
-        <function name="onResolveItems" />
-        <function name="onResolveByRef" />
+        <function name="onPage" />
         <function name="onNowNext" />
         <function name="onPreviewUrl" />
         <function name="onSyncDone" />
@@ -73,7 +72,6 @@
         <Timer id="groupTimer" duration="0.3" repeat="false" />
         <Timer id="guideTimer" duration="0.35" repeat="false" />
         <Timer id="tickTimer" duration="30" repeat="true" />
-        <Timer id="buildTimer" duration="0.02" repeat="true" />
         <Timer id="reloadTimer" duration="0.5" repeat="false" />
         <Timer id="deferTimer" duration="0.25" repeat="false" />
     </children>

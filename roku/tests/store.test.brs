@@ -154,7 +154,48 @@ sub Main()
     m.stFakeRegistry.settings = FormatJson({ timeFormat: "12h" })
     g.storeChanged = { section: "settings", stamp: "other" }
     eq(t, "cache reloads on new stamp", st_getSetting("timeFormat"), "12h")
+    ' A pinned store (worker tasks) re-reads the stamp at most once a second, but its own writes
+    ' stay visible at once.
+    st_pin()
+    ok(t, "pinned", st_isPinned())
+    m.stFakeRegistry.settings = FormatJson({ timeFormat: "24h" })
+    g.storeChanged = { section: "settings", stamp: "behind" }
+    eq(t, "pinned store keeps its cache", st_getSetting("timeFormat"), "12h")
+    st_setSetting("timeFormat", "24h")
+    eq(t, "pinned store sees its own write", st_getSetting("timeFormat"), "24h")
+    m.stPinClock = invalid
     m.global = invalid
+
+    ' --- storage full ---
+    st_clearAll()
+    m.stCache = invalid
+    long = String(900, "a")
+    for i = 1 to 8
+        ok(t, "big source " + i.ToStr(), st_saveSource({ id: "b" + i.ToStr(), type: "m3u", name: "B", url: "http://x/" + long }))
+    end for
+    for i = 1 to 20
+        st_listPut("favorites", { r: "b1|live|" + i.ToStr(), n: "F" })
+    end for
+    ' Sources at ~7.5 KB: a lock that would leave the lists under st_listReserve() is refused, and
+    ' the favorites stay.
+    locks = 0
+    for i = 1 to 100
+        if st_setLocked("b1|live|lock-with-a-long-key-" + i.ToStr(), "Locked channel " + i.ToStr(), true) then locks = locks + 1
+    end for
+    ok(t, "some locks fit", locks > 0)
+    ok(t, "later locks refused", locks < 100)
+    ok(t, "refused for space", st_isFull())
+    usage = st_usage()
+    ok(t, "lists keep their reserve", usage.sources + usage.settings + usage.locks <= st_budget() - st_listReserve())
+    eq(t, "favorites survive", st_list("favorites").Count(), 20)
+    ok(t, "a full count is not storage full", not st_saveSource({ id: "b9", type: "m3u", name: "B9" }) and not st_isFull())
+    ' The registry refusing a write (the device is full) fails the setter and caches nothing.
+    st_clearAll()
+    m.stCache = invalid
+    m.stFakeRegistry.other = String(st_deviceLimit() - 40, "x")
+    ok(t, "write refused by the registry", not st_listPut("mylist", { r: "s1|movie|1", n: String(40, "m") }) and st_isFull())
+    ok(t, "refused write not cached", not st_inMyList("s1|movie|1"))
+    m.stFakeRegistry.Delete("other")
 
     st_clearAll()
     eq(t, "clear all", st_sources().Count(), 0)

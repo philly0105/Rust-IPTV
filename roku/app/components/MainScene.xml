@@ -9,6 +9,8 @@
     callFunc showDialog(node)  ContextMenu / ConfirmDialog (dialog layer, closed by their `close`)
                                or KeyboardDialog / PinDialog (the Scene's dialog). Focus comes back
                                to where it was when they close.
+    callFunc closeDialogs()    closes every open dialog without a choice (the player uses it
+                               before it takes focus on its own, and it runs when the player closes)
     callFunc play(request)     full-screen playback through PlayerView
     out exitChannel (boolean)  main.brs ends the channel when it turns true
 -->
@@ -16,6 +18,7 @@
     <interface>
         <field id="exitChannel" type="boolean" alwaysNotify="true" />
         <function name="showDialog" />
+        <function name="closeDialogs" />
         <function name="play" />
         <function name="onSyncDone" />
     </interface>

@@ -409,10 +409,24 @@ function srch_group(sourceId as string, stamp as string, kind as string, groupIn
     name = ""
     groups = cache_groups(sourceId, kind)
     if groups <> invalid and groupIndex >= 0 and groupIndex < groups.Count() then name = u_text(groups[groupIndex].name)
-    entry = { sourceId: sourceId, key: key, stamp: stamp, name: name, byId: byId }
+    entry = { sourceId: sourceId, key: key, stamp: stamp, name: name, byId: byId, size: items.Count() }
     m.srchGroups.Unshift(entry)
-    while m.srchGroups.Count() > 24
-        m.srchGroups.Pop()
-    end while
+    srch_trimGroups(m.srchGroups, 24, srch_groupItemBudget())
     return entry
 end function
+
+' Items the open-group cache may hold in all: one huge M3U group counts for what it holds.
+function srch_groupItemBudget() as integer
+    return 20000
+end function
+
+' Drops the least recently used groups past `maxGroups` or `maxItems` items; the newest stays.
+sub srch_trimGroups(list as object, maxGroups as integer, maxItems as integer)
+    total = 0
+    for each entry in list
+        total = total + u_num(entry.size)
+    end for
+    while list.Count() > 1 and (list.Count() > maxGroups or total > maxItems)
+        total = total - u_num(list.Pop().size)
+    end while
+end sub

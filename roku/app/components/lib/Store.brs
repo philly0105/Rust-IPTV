@@ -9,7 +9,10 @@
 ' Lists keep refs and short names only, oldest first, as entries { r: ref, n: name (<= 40 chars),
 ' t: unix s, ...short extra keys }. A full list drops its oldest entry. Past st_budget() bytes in
 ' total, entries drop oldest-first from history, positions, watched, mylist, hidden, favorites, in
-' that order; sources, settings and locks never drop.
+' that order; sources, settings and locks never drop. A write that would leave sources, settings
+' and locks less than st_listReserve() bytes of the budget for the lists is refused (false), so
+' they can't squeeze favorites and resume points out; so is one the registry itself refuses:
+' setters return false then, st_isFull() is true, and the caller says storage is full.
 '
 ' Values read here are shared, cached copies: don't change them, call a setter. Setters flush to
 ' flash, except st_setPosition (the player calls st_flush when playback ends).
@@ -17,6 +20,10 @@
 ' Every write sets m.global.storeChanged = { section, stamp }, so screens observe it to redraw
 ' (e.g. a favorite star) and other components' caches reload. A write to sources also bumps
 ' m.global.sourcesChanged.
+'
+' Worker tasks call st_pin() at the start of each request: in a task every m.global read waits for
+' the render thread, so from then on the store re-reads m.global.storeChanged (and Parental.brs
+' the session unlock) at most once a second instead of on every call.
 '
 ' Tests set m.stFakeRegistry = {} first: the interpreter has no roRegistrySection.
 
@@ -37,6 +44,21 @@ function st_evictionOrder() as object
     return ["history", "positions", "watched", "mylist", "hidden", "favorites"]
 end function
 
+' The registry's own limit for the channel (the device refuses writes past it).
+function st_deviceLimit() as integer
+    return 16384
+end function
+
+' Bytes of the budget sources, settings and locks always leave to the lists.
+function st_listReserve() as integer
+    return 4096
+end function
+
+' Sections that never drop entries to make room.
+function st_isFixed(section as string) as boolean
+    return section = "sources" or section = "settings" or section = "locks"
+end function
+
 ' ---- sources -----------------------------------------------------------------------------------
 
 ' Every saved Source, in the order they were added.
@@ -55,20 +77,20 @@ function st_maxSources() as integer
     return st_caps().sources
 end function
 
-' Adds a source or replaces the one with the same id. false when it is new and 8 exist already.
+' Adds a source or replaces the one with the same id. false when it is new and 8 exist already,
+' or when storage is full (st_isFull tells which).
 function st_saveSource(source as object) as boolean
+    m.stFull = false
     list = st_copyList(st_sources())
     for i = 0 to list.Count() - 1
         if list[i].id = source.id then
             list[i] = source
-            st_save("sources", list)
-            return true
+            return st_save("sources", list)
         end if
     end for
     if list.Count() >= st_maxSources() then return false
     list.Push(source)
-    st_save("sources", list)
-    return true
+    return st_save("sources", list)
 end function
 
 ' Merges fields into a saved source (e.g. { lastSync, counts } after a sync). false when unknown.
@@ -77,8 +99,7 @@ function st_updateSource(id as string, fields as object) as boolean
     for i = 0 to list.Count() - 1
         if list[i].id = id then
             list[i] = u_merge(list[i], fields)
-            st_save("sources", list)
-            return true
+            return st_save("sources", list)
         end if
     end for
     return false
@@ -171,11 +192,12 @@ function st_getSetting(key as string) as dynamic
     return st_defaultSettings().Lookup(key)
 end function
 
-sub st_setSetting(key as string, value as dynamic)
+' false when storage is full.
+function st_setSetting(key as string, value as dynamic) as boolean
     saved = u_copy(st_load("settings"))
     saved[key] = value
-    st_save("settings", saved)
-end sub
+    return st_save("settings", saved)
+end function
 
 ' ---- lists -------------------------------------------------------------------------------------
 
@@ -205,8 +227,10 @@ function st_listHas(section as string, ref as string) as boolean
 end function
 
 ' Adds or refreshes an entry (it moves to the newest end; t is set to now; n is cut to 40
-' characters). A full list drops its oldest entry, except locks, which refuse (false).
+' characters). A full list drops its oldest entry, except locks, which refuse (false). false also
+' when storage is full (st_isFull).
 function st_listPut(section as string, entry as object, flush = true as boolean) as boolean
+    m.stFull = false
     e = u_copy(entry)
     e.t = u_nowSec()
     e.n = u_truncate(u_str(e.n), 40)
@@ -222,8 +246,7 @@ function st_listPut(section as string, entry as object, flush = true as boolean)
         end while
     end if
     list.Push(e)
-    st_save(section, list, flush)
-    return true
+    return st_save(section, list, flush)
 end function
 
 ' Removes an entry; false when it wasn't there.
@@ -398,6 +421,12 @@ function st_bytesOf(section as string, text as string) as integer
     return Len(section) + 2 + 1 + u_byteLen(text)
 end function
 
+' true when the last setter was refused for space, so the caller says storage is full rather
+' than "8 sources" or "100 locks".
+function st_isFull() as boolean
+    return m.stFull = true
+end function
+
 ' Commits writes to flash (the registry delays them until a flush).
 sub st_flush()
     if m.stFakeRegistry <> invalid then return
@@ -428,61 +457,122 @@ function st_load(section as string) as object
     return data
 end function
 
-sub st_save(section as string, data as object, flush = true as boolean)
+function st_save(section as string, data as object, flush = true as boolean) as boolean
+    m.stFull = false
+    if st_isFixed(section) then
+        ' Sources, settings and locks never drop: refuse a write that leaves the lists too little.
+        fixed = st_bytesOf(section, st_encode(section, data))
+        for each other in ["sources", "settings", "locks"]
+            if other <> section then
+                st_load(other)
+                fixed = fixed + m.stCache[other].bytes
+            end if
+        end for
+        if fixed > st_budget() - st_listReserve() then
+            print "Store: "; section; " refused, storage full"
+            m.stFull = true
+            return false
+        end if
+    end if
+    ' Room first, so the registry has space for the write.
+    data = st_makeRoom(section, data)
     before = st_token()
-    st_writeSection(section, data)
-    st_enforceBudget(section)
+    if not st_writeSection(section, data) then
+        print "Store: "; section; " not written, the registry refused it"
+        m.stFull = true
+        return false
+    end if
     if flush then st_flush()
     stamp = u_uid("w")
     for each k in m.stCache
         if m.stCache[k].token = before then m.stCache[k].token = stamp
     end for
+    if m.stPinClock <> invalid then m.stPinned = stamp
     g = m.global
     if g <> invalid then
         if g.hasField("storeChanged") then g.storeChanged = { section: section, stamp: stamp }
         if section = "sources" and g.hasField("sourcesChanged") then g.sourcesChanged = g.sourcesChanged + 1
     end if
-end sub
+    return true
+end function
 
-sub st_writeSection(section as string, data as object)
+' Writes a section and caches it; false (and nothing cached) when the registry refuses the write.
+function st_writeSection(section as string, data as object) as boolean
     text = st_encode(section, data)
-    st_regWrite(section, text)
+    if not st_regWrite(section, text) then return false
     if m.stCache = invalid then m.stCache = {}
     m.stCache[section] = { token: st_token(), data: data, text: text, bytes: st_bytesOf(section, text) }
-end sub
+    return true
+end function
 
-' Drops oldest entries while the total is over budget. The section just written keeps at least its
-' newest entry (the one the caller added). Each round drops about as many entries as the excess
-' needs, judged by the section's average entry size.
-sub st_enforceBudget(justWritten as string)
-    total = st_usage().total
+' Makes room for writing `data` to `section`: while the total with it is over budget, drops the
+' oldest entries in eviction order, from the stored lists and from `data` itself (which keeps at
+' least its newest entry, the one the caller added). Each round drops about as many entries as
+' the excess needs, judged by the list's average entry size. Returns the data to write.
+function st_makeRoom(section as string, data as object) as object
+    newBytes = st_bytesOf(section, st_encode(section, data))
+    st_load(section)
+    total = st_usage().total - m.stCache[section].bytes + newBytes
     guard = 0
     while total > st_budget() and guard < 100
         guard = guard + 1
         dropped = false
-        for each section in st_evictionOrder()
-            list = st_load(section)
-            minLeft = 0
-            if section = justWritten then minLeft = 1
+        for each name in st_evictionOrder()
+            if name = section then
+                list = data
+                minLeft = 1
+                bytes = newBytes
+            else
+                list = st_load(name)
+                minLeft = 0
+                bytes = m.stCache[name].bytes
+            end if
             if list.Count() > minLeft then
-                before = m.stCache[section].bytes
-                n = (total - st_budget()) \ u_clamp(before \ list.Count(), 1, 100000) + 1
+                n = (total - st_budget()) \ u_clamp(bytes \ list.Count(), 1, 100000) + 1
                 n = u_clamp(n, 1, list.Count() - minLeft)
                 copy = []
                 for i = n to list.Count() - 1
                     copy.Push(list[i])
                 end for
-                st_writeSection(section, copy)
-                total = total - before + m.stCache[section].bytes
+                if name = section then
+                    data = copy
+                    newBytes = st_bytesOf(section, st_encode(section, data))
+                    total = total - bytes + newBytes
+                else
+                    st_writeSection(name, copy)
+                    total = total - bytes + m.stCache[name].bytes
+                end if
                 dropped = true
                 exit for
             end if
         end for
         if not dropped then exit while
     end while
+    return data
+end function
+
+' Pins the change token for a worker task's request (see the top of this file): read now, then
+' at most once a second.
+sub st_pin()
+    m.stPinClock = CreateObject("roTimespan")
+    m.stPinned = st_liveToken()
+    m.parPinClock = invalid
 end sub
 
+function st_isPinned() as boolean
+    return m.stPinClock <> invalid
+end function
+
 function st_token() as string
+    if m.stPinClock = invalid then return st_liveToken()
+    if m.stPinClock.TotalMilliseconds() >= 1000 then
+        m.stPinned = st_liveToken()
+        m.stPinClock.Mark()
+    end if
+    return m.stPinned
+end function
+
+function st_liveToken() as string
     g = m.global
     if g = invalid then return ""
     if not g.hasField("storeChanged") then return ""
@@ -579,26 +669,33 @@ function st_regRead(section as string) as string
     return ""
 end function
 
-sub st_regWrite(section as string, text as string)
+' false when the registry refuses the write (it is full). The test registry refuses past
+' st_deviceLimit() as a device does.
+function st_regWrite(section as string, text as string) as boolean
     if m.stFakeRegistry <> invalid then
         if text = "" then
             m.stFakeRegistry.Delete(section)
-        else
-            m.stFakeRegistry[section] = text
+            return true
         end if
-        return
+        total = st_bytesOf(section, text)
+        for each k in m.stFakeRegistry
+            if k <> section then total = total + st_bytesOf(k, m.stFakeRegistry[k])
+        end for
+        if total > st_deviceLimit() then return false
+        m.stFakeRegistry[section] = text
+        return true
     end if
     reg = CreateObject("roRegistrySection", section)
     if reg = invalid then
         st_noRegistry()
-        return
+        return false
     end if
     if text = "" then
         reg.Delete("v")
-    else
-        reg.Write("v", text)
+        return true
     end if
-end sub
+    return reg.Write("v", text) = true
+end function
 
 ' Older firmware refused roRegistrySection on the render thread. Should a device do that, the
 ' store reads empty instead of crashing and says so once in the debug console.

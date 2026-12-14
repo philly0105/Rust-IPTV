@@ -4,7 +4,6 @@ sub init()
     m.label = m.top.findNode("label")
     th_font(m.label, "body", true)
     m.top.observeField("focusedChild", "ab_paint")
-    if m.global <> invalid then m.global.observeField("accent", "ab_paint")
     ab_layout()
 end sub
 

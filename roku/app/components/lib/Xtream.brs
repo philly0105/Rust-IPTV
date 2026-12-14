@@ -1173,10 +1173,15 @@ end function
 
 ' What the guide caches for a channel (the Catalog worker's shortEpg op): the full listing from
 ' get_simple_data_table, kept to the guide window (now - 1 day .. now + 3 days), else the short
-' EPG when the table is empty.
+' EPG when the table is empty or the panel can't answer it (an HTML page, an unknown action).
+' Account and connection errors are returned as they are: the short EPG would fail the same way.
 function xt_guideListing(source as object, channel as object) as object
     res = xt_dataTable(source, channel)
-    if not res.ok then return res
+    if not res.ok then
+        code = u_str(u_aa(res.error).code)
+        if code = "auth" or code = "expired" or code = "limit" or code = "network" then return res
+        return xt_shortEpg(source, channel)
+    end if
     rows = xt_window(res.data, u_nowSec())
     if rows.Count() = 0 then return xt_shortEpg(source, channel)
     return { ok: true, data: rows }

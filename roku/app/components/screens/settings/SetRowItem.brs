@@ -18,7 +18,6 @@ sub init()
     th_font(m.valueLabel, "body", false)
     m.content = invalid
     m.d = invalid
-    if m.global <> invalid then m.global.observeField("accent", "sri_paint")
 end sub
 
 ' A new content node (lists recycle item components), or a field change on it (`rev`).

@@ -10,7 +10,6 @@ sub init()
     th_font(m.valueLabel, "body", true)
     th_font(m.noteLabel, "caption", false)
     m.top.observeField("focusedChild", "sfr_paint")
-    if m.global <> invalid then m.global.observeField("accent", "sfr_paint")
     sfr_layout()
 end sub
 

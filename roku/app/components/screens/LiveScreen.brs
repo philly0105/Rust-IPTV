@@ -1,11 +1,12 @@
 ' LiveScreen (owner: live): Live TV. See LiveScreen.xml for the contract. Prefix ls_.
 '
 ' Data flow: groups (catalog "groups") -> the column; a focused group opens after a short pause
-' (catalog "items", or for Favorites / Recently watched the groups their channels came from);
-' visible rows ask the guide worker for now/next ("nowNext") in small batches. The channel list
-' is built in chunks so a group of thousands shows its first rows at once. Nothing here touches
-' the network: every provider call goes through the Catalog worker, guide data through the Epg
-' worker.
+' (catalog "liveList": the worker keeps the group, or resolves Favorites / Recently watched, and
+' applies parental Hide and the quality filter); the list arrives a page at a time: the first rows
+' at once, more in the background up to live_backgroundRows(), and past that as focus nears the
+' end, so a group of tens of thousands never lands on the render thread whole. Visible rows ask
+' the guide worker for now/next ("nowNext") in small batches. Nothing here touches the network:
+' every provider call goes through the Catalog worker, guide data through the Epg worker.
 
 sub init()
     m.titleLabel = m.top.findNode("title")
@@ -34,7 +35,6 @@ sub init()
     m.groupTimer = m.top.findNode("groupTimer")
     m.guideTimer = m.top.findNode("guideTimer")
     m.tickTimer = m.top.findNode("tickTimer")
-    m.buildTimer = m.top.findNode("buildTimer")
     m.reloadTimer = m.top.findNode("reloadTimer")
     m.deferTimer = m.top.findNode("deferTimer")
 
@@ -64,7 +64,6 @@ sub init()
     m.groupTimer.observeField("fire", "ls_onGroupTimer")
     m.guideTimer.observeField("fire", "ls_askGuide")
     m.tickTimer.observeField("fire", "ls_onTick")
-    m.buildTimer.observeField("fire", "ls_buildMore")
     m.reloadTimer.observeField("fire", "ls_reload")
     m.deferTimer.observeField("fire", "ls_runDeferred")
     m.top.observeField("focusedChild", "ls_onFocusChange")
@@ -78,6 +77,9 @@ sub init()
     m.groupId = ""
     m.groupName = ""
     m.items = []
+    m.total = 0
+    m.listKey = ""
+    m.wantAt = -1
     m.indexById = {}
     m.built = 0
     m.build = invalid
@@ -86,8 +88,7 @@ sub init()
     m.focusId = ""
     m.focusChannels = false
     m.playOnBuild = ""
-    m.reqs = { groups: "", items: "", resolve: "", guide: "", preview: "", sync: "" }
-    m.resolve = invalid
+    m.reqs = { groups: "", items: "", page: "", guide: "", preview: "", sync: "" }
     m.preview = ls_noPreview()
     m.listState = ""
     m.seenSources = -1
@@ -279,13 +280,12 @@ end sub
 
 sub ls_loadSource(sourceId as string)
     ' A refresh in progress keeps running: its answer only reports how it went.
-    for each name in ["groups", "items", "resolve", "guide"]
+    for each name in ["groups", "items", "page", "guide"]
         ls_cancel(name)
     end for
     if m.sourceId <> sourceId then ls_stopPreview()
     m.sourceId = sourceId
     m.nowCache = {}
-    m.resolve = invalid
     m.sources = st_sources()
     ls_updateSourceButton()
     m.groupsSpinner.text = live_t("live.loadingGroups")
@@ -450,10 +450,9 @@ end sub
 
 sub ls_openGroup(col as integer)
     if col < 0 or col >= m.column.Count() then return
-    for each name in ["items", "resolve", "guide"]
+    for each name in ["items", "page", "guide"]
         ls_cancel(name)
     end for
-    m.resolve = invalid
     ls_stopBuild()
     entry = m.column[col]
     m.groupId = entry.id
@@ -463,16 +462,14 @@ sub ls_openGroup(col as integer)
     ls_clearItems()
 
     if not entry.special and par_needsPin("", entry.name) then
+        ' Nothing to move into until it is unlocked: a pending "focus the channels" goes.
+        m.focusChannels = false
         ls_showState("locked")
         return
     end if
     m.listSpinner.text = live_t("live.loadingChannels")
     ls_showState("loading")
-    if entry.special then
-        ls_resolveSpecial(entry.id)
-    else
-        m.reqs.items = cat_send("items", { sourceId: m.sourceId, kind: "live", groupIndex: entry.index }, m.top, "onItems")
-    end if
+    ls_requestList(entry)
 end sub
 
 ' Opens the current group again (after a lock, a hide, or a favorites change), keeping focus.
@@ -484,110 +481,76 @@ sub ls_reopenGroup()
     ls_openGroup(col)
 end sub
 
+' Asks the Catalog worker for the group's list (its first page, and where the channel to land on
+' sits). Favorites and Recently watched send their saved refs; the worker resolves them.
+sub ls_requestList(entry as object)
+    target = m.focusId
+    if target = "" then target = m.playOnBuild
+    args = { sourceId: m.sourceId, open: true, quality: st_getSetting("qualityFilter"), from: 0, count: live_firstPage(), findId: target }
+    if entry.special then
+        if entry.id = live_favId() then
+            entries = live_sourceEntries(st_list("favorites"), m.sourceId, "live")
+        else
+            entries = live_sourceEntries(st_history(), m.sourceId, "live")
+        end if
+        if entries.Count() = 0 then
+            ls_setItems([], 0)
+            return
+        end if
+        m.listSpinner.text = live_t("live.findingChannels")
+        args.groupIndex = -1
+        args.refs = live_entryRefs(entries)
+    else
+        args.groupIndex = entry.index
+        args.groupName = entry.name
+    end if
+    m.reqs.items = cat_send("liveList", args, m.top, "onItems")
+end sub
+
 sub onItems(res as object)
     if res.reqId <> m.reqs.items then return
     m.reqs.items = ""
-    if not res.ok then
+    if not res.ok or type(res.data) <> "roAssociativeArray" then
         ls_showError(str_errorOf(res.error))
         return
     end if
-    items = par_filterItems(u_arr(res.data), m.sourceId, "live", m.groupName)
-    items = live_filterQuality(items, st_getSetting("qualityFilter"))
-    ls_setItems(items)
+    data = res.data
+    m.listKey = u_str(data.key)
+    m.wantAt = u_num(data.at)
+    ls_setItems(u_arr(data.items), u_num(data.total))
+    ls_loadMore()
+end sub
+
+' The next page when the list needs one (live_needsPage).
+sub ls_loadMore()
+    if m.reqs.page <> "" or m.reqs.items <> "" or m.listKey = "" then return
+    loaded = m.items.Count()
+    if not live_needsPage(loaded, m.total, m.channelsList.itemFocused, m.wantAt) then return
+    m.reqs.page = cat_send("liveList", { sourceId: m.sourceId, key: m.listKey, from: loaded, count: live_pageSize() }, m.top, "onPage")
+end sub
+
+sub onPage(res as object)
+    if res.reqId <> m.reqs.page then return
+    m.reqs.page = ""
+    if not res.ok or type(res.data) <> "roAssociativeArray" then
+        ' The worker no longer keeps this list (another list replaced it): open it again in place.
+        if u_str(u_aa(res.error).code) = "stale" then ls_reopenGroup()
+        return
+    end if
+    data = res.data
+    if u_num(data.from) <> m.items.Count() then return
+    m.total = u_num(data.total)
+    ls_appendItems(u_arr(data.items))
+    ls_loadMore()
 end sub
 
 ' ---- Favorites and Recently watched --------------------------------------------------------------
 
-' Finds the channels of the group's entries: the group files they were saved from first (the
-' entries' `g` hints), then one itemsByRef lookup (search.txt) for any still missing. Each read
-' is a cached catalog read.
-sub ls_resolveSpecial(groupId as string)
-    if groupId = live_favId() then
-        entries = live_sourceEntries(st_list("favorites"), m.sourceId, "live")
-    else
-        entries = live_sourceEntries(st_history(), m.sourceId, "live")
-    end if
-    if entries.Count() = 0 then
-        ls_setItems([])
-        return
-    end if
-    ids = live_entryIds(entries)
-    groupCount = m.allGroups.Count()
-    m.resolve = {
-        groupId: groupId,
-        ids: ids,
-        wanted: live_idSet(ids),
-        found: {},
-        order: live_groupHints(entries, groupCount),
-        at: 0,
-        groupIndex: -1,
-        byRefAsked: false
-    }
-    m.listSpinner.text = live_t("live.findingChannels")
-    ls_resolveNext()
-end sub
-
-sub ls_resolveNext()
-    r = m.resolve
-    if r = invalid then return
-    if r.found.Count() >= r.wanted.Count() then
-        ls_resolveDone()
-        return
-    end if
-    if r.at >= r.order.Count() then
-        if r.byRefAsked then
-            ls_resolveDone()
-            return
-        end if
-        ' Entries saved without a group hint (from other screens): one index lookup for the rest.
-        r.byRefAsked = true
-        missing = []
-        for each id in r.ids
-            if not r.found.DoesExist(id) then missing.Push(id)
-        end for
-        m.reqs.resolve = cat_send("itemsByRef", { sourceId: m.sourceId, kind: "live", ids: missing }, m.top, "onResolveByRef")
-        return
-    end if
-    r.groupIndex = r.order[r.at]
-    r.at = r.at + 1
-    m.reqs.resolve = cat_send("items", { sourceId: m.sourceId, kind: "live", groupIndex: r.groupIndex }, m.top, "onResolveItems")
-end sub
-
-sub onResolveByRef(res as object)
-    if res.reqId <> m.reqs.resolve or m.resolve = invalid then return
-    m.reqs.resolve = ""
-    if res.ok then
-        for each hit in u_arr(res.data)
-            live_collect([u_aa(hit.item)], m.resolve.wanted, m.resolve.found, u_num(hit.groupIndex))
-        end for
-    end if
-    ls_resolveDone()
-end sub
-
-sub onResolveItems(res as object)
-    if res.reqId <> m.reqs.resolve or m.resolve = invalid then return
-    m.reqs.resolve = ""
-    if res.ok then live_collect(u_arr(res.data), m.resolve.wanted, m.resolve.found, m.resolve.groupIndex)
-    ls_resolveNext()
-end sub
-
-sub ls_resolveDone()
-    r = m.resolve
-    m.resolve = invalid
-    items = []
-    for each item in live_orderByEntries(r.ids, r.found)
-        ref = mdl_ref(m.sourceId, "live", u_text(item.id))
-        ' Each channel keeps its group's name, for locks here and in the player's zap list.
-        item.groupName = ls_groupNameOf(item)
-        if not par_isHidden(ref, item.groupName) then items.Push(item)
-    end for
-    items = live_filterQuality(items, st_getSetting("qualityFilter"))
-    ls_setItems(items)
-end sub
-
-' The name of the group an item belongs to (its groupIndex for Favorites / Recently watched).
+' The name of the group an item belongs to (Favorites / Recently watched channels carry theirs).
 function ls_groupNameOf(item as object) as string
     if not live_isSpecial(m.groupId) then return m.groupName
+    own = item.groupName
+    if u_isString(own) then return own
     gi = u_num(item.groupIndex)
     if item.groupIndex <> invalid and gi >= 0 and gi < m.allGroups.Count() then return u_text(m.allGroups[gi].name)
     return ""
@@ -607,49 +570,53 @@ end function
 sub ls_clearItems()
     ls_stopBuild()
     m.items = []
+    m.total = 0
+    m.listKey = ""
+    m.wantAt = -1
     m.indexById = {}
     m.built = 0
     m.channelsList.content = CreateObject("roSGNode", "ContentNode")
     ls_showDetails(-1)
 end sub
 
-' Shows a list of channels: the first rows now, the rest in chunks (ls_buildMore).
-sub ls_setItems(items as object)
+' Shows the first page of a list (`total` channels in all): its rows now, later pages through
+' ls_appendItems.
+sub ls_setItems(items as object, total as integer)
     ls_stopBuild()
-    m.items = items
+    m.items = []
     m.indexById = {}
-    for i = 0 to items.Count() - 1
-        m.indexById[u_text(items[i].id)] = i
-    end for
+    m.total = total
     root = CreateObject("roSGNode", "ContentNode")
-    favs = {}
-    for each e in live_sourceEntries(st_list("favorites"), m.sourceId, "live")
-        favs[e.r] = true
-    end for
-    m.build = { root: root, favs: favs, lockOn: par_isEnabled(), nowSec: u_nowSec() }
+    m.build = { root: root, favs: ls_favSet(), locks: par_lockSnapshot(), nowSec: u_nowSec() }
     m.built = 0
-    if items.Count() = 0 then
-        m.channelsList.content = root
-        ls_afterBuild(true)
-        return
-    end if
-    ls_buildRows(150)
     m.channelsList.content = root
-    if m.built < items.Count() then
-        m.buildTimer.control = "start"
-    end if
+    ls_addRows(items)
     ls_afterBuild(true)
 end sub
 
-sub ls_buildMore()
-    if m.build = invalid then
-        m.buildTimer.control = "stop"
-        return
-    end if
-    ls_buildRows(300)
-    if m.built >= m.items.Count() then m.buildTimer.control = "stop"
-    if m.focusId <> "" then ls_afterBuild(false)
+' Another page of the open list: its rows go at the end.
+sub ls_appendItems(items as object)
+    if m.build = invalid or items.Count() = 0 then return
+    ls_addRows(items)
+    ls_afterBuild(false)
 end sub
+
+sub ls_addRows(items as object)
+    for each item in items
+        m.indexById[u_text(item.id)] = m.items.Count()
+        m.items.Push(item)
+    end for
+    ls_buildRows(items.Count())
+end sub
+
+function ls_favSet() as object
+    favs = {}
+    favs.SetModeCaseSensitive()
+    for each e in live_sourceEntries(st_list("favorites"), m.sourceId, "live")
+        favs[e.r] = true
+    end for
+    return favs
+end function
 
 sub ls_buildRows(n as integer)
     b = m.build
@@ -658,8 +625,7 @@ sub ls_buildRows(n as integer)
     for i = m.built to last
         item = m.items[i]
         ref = mdl_ref(m.sourceId, "live", u_text(item.id))
-        locked = false
-        if b.lockOn then locked = par_isLocked(ref, ls_groupNameOf(item))
+        locked = par_lockedIn(b.locks, ref, ls_groupNameOf(item))
         flags = { fav: b.favs.DoesExist(ref), locked: locked, playing: ref = m.preview.ref }
         f = live_rowFields(item, flags, live_cachedNow(m.nowCache.Lookup(u_text(item.id)), b.nowSec), b.nowSec)
         node = b.root.createChild("ContentNode")
@@ -670,7 +636,6 @@ sub ls_buildRows(n as integer)
 end sub
 
 sub ls_stopBuild()
-    m.buildTimer.control = "stop"
     m.build = invalid
 end sub
 
@@ -678,8 +643,12 @@ end sub
 ' guide data.
 sub ls_afterBuild(fresh as boolean)
     if m.items.Count() = 0 then
+        ' Nothing to move into: a pending "focus the channels" goes, and focus left in the list or
+        ' on a button that just went (Unlock, Try again) goes to the button now shown, else back
+        ' to the groups.
+        m.focusChannels = false
         ls_showState(ls_emptyStateFor(m.groupId))
-        if m.channelsList.hasFocus() then
+        if m.channelsList.hasFocus() or m.listEmpty.isInFocusChain() then
             if m.listEmpty.actionLabel <> "" then
                 m.listEmpty.setFocus(true)
             else
@@ -692,15 +661,20 @@ sub ls_afterBuild(fresh as boolean)
     end if
     ls_showState("")
     ' The channel to land on (coming back, last place, after a hide); a fresh list starts at its
-    ' top. A target in a chunk not built yet waits for that chunk.
+    ' top. A target further down (the worker said where: m.wantAt) waits for its page.
+    pending = m.wantAt >= m.items.Count() and m.items.Count() < m.total
     if m.focusId <> "" then
         idx = m.indexById.Lookup(m.focusId)
-        if idx = invalid then
-            m.focusId = ""
-            if fresh then m.channelsList.jumpToItem = 0
-        else if idx < m.built then
+        if type(idx) = "roInt" or type(idx) = "Integer" or type(idx) = "roInteger" then
             m.channelsList.jumpToItem = idx
             m.focusId = ""
+            m.wantAt = -1
+        else
+            if fresh then m.channelsList.jumpToItem = 0
+            if not pending then
+                m.focusId = ""
+                m.wantAt = -1
+            end if
         end if
     else if fresh then
         m.channelsList.jumpToItem = 0
@@ -711,12 +685,12 @@ sub ls_afterBuild(fresh as boolean)
     end if
     if m.playOnBuild <> "" then
         target = m.indexById.Lookup(m.playOnBuild)
-        if target = invalid then
-            m.playOnBuild = ""
-        else if target < m.built then
+        if type(target) = "roInt" or type(target) = "Integer" or type(target) = "roInteger" then
             m.playOnBuild = ""
             ls_playFull(target)
             return
+        else if not pending then
+            m.playOnBuild = ""
         end if
     end if
     ls_showDetails(m.channelsList.itemFocused)
@@ -727,12 +701,10 @@ end sub
 sub ls_focusChannelById(id as string)
     if id = "" then return
     idx = m.indexById.Lookup(id)
-    if idx = invalid then return
-    if idx < m.built then
-        m.channelsList.jumpToItem = idx
-        m.focusId = ""
-        ls_showDetails(idx)
-    end if
+    if type(idx) <> "roInt" and type(idx) <> "Integer" and type(idx) <> "roInteger" then return
+    m.channelsList.jumpToItem = idx
+    m.focusId = ""
+    ls_showDetails(idx)
 end sub
 
 function ls_focusedChannelId() as string
@@ -745,17 +717,20 @@ sub ls_onChannelFocused()
     ls_showDetails(m.channelsList.itemFocused)
     ls_updateHints()
     ls_askGuideSoon()
+    ls_loadMore()
 end sub
 
-' Favorite and lock marks after a Store write.
+' Favorite and lock marks after a Store write: the Store is read once (favorites set and a lock
+' snapshot), and only rows whose marks changed are touched.
 sub ls_refreshMarks()
     root = m.channelsList.content
     if root = invalid then return
-    favs = {}
-    for each e in live_sourceEntries(st_list("favorites"), m.sourceId, "live")
-        favs[e.r] = true
-    end for
-    lockOn = par_isEnabled()
+    favs = ls_favSet()
+    locks = par_lockSnapshot()
+    if m.build <> invalid then
+        m.build.favs = favs
+        m.build.locks = locks
+    end if
     for i = 0 to m.built - 1
         node = root.getChild(i)
         if node = invalid then exit for
@@ -763,8 +738,7 @@ sub ls_refreshMarks()
         ref = mdl_ref(m.sourceId, "live", u_text(item.id))
         fav = favs.DoesExist(ref)
         if node.fav <> fav then node.fav = fav
-        locked = false
-        if lockOn then locked = par_isLocked(ref, ls_groupNameOf(item))
+        locked = par_lockedIn(locks, ref, ls_groupNameOf(item))
         if node.locked <> locked then node.locked = locked
     end for
     ls_updateColumnCounts()
@@ -782,8 +756,11 @@ sub ls_onStoreChanged()
     else if section = "history" and m.groupId = live_recentId() then
         ls_reopenGroup()
         ls_updateColumnCounts()
-    else if section = "favorites" or section = "locks" or section = "history" then
+    else if section = "favorites" or section = "locks" then
         ls_refreshMarks()
+    else if section = "history" then
+        ' A play elsewhere changes no mark here, only the Recently watched count.
+        ls_updateColumnCounts()
     else if section = "settings" then
         m.use24h = u_str(st_getSetting("timeFormat")) = "24h"
     end if
@@ -851,8 +828,8 @@ end function
 
 sub ls_showError(text as string)
     m.errorText = text
-    m.items = []
-    m.channelsList.content = CreateObject("roSGNode", "ContentNode")
+    m.focusChannels = false
+    ls_clearItems()
     ls_showState("error")
     if m.channelsList.hasFocus() or m.top.hasFocus() then m.listEmpty.setFocus(true)
     ls_showDetails(-1)
@@ -1189,18 +1166,27 @@ sub ls_setPlayingMark(index as integer, on as boolean)
     if node <> invalid then node.playing = on
 end sub
 
-' Full screen: the preview stops first, then the player gets the group's channels for zapping.
+' Full screen: the preview stops first, then the player gets the group's channels for zapping
+' (at most live_playCap() around this one; callFunc copies them).
 sub ls_playFull(index as integer)
     ls_stopPreview()
     item = m.items[index]
     m.focusId = u_text(item.id)
     ls_savePlace()
+    w = live_playWindow(m.items.Count(), index, live_playCap())
+    list = m.items
+    if w.first > 0 or w.last < m.items.Count() - 1 then
+        list = []
+        for i = w.first to w.last
+            list.Push(m.items[i])
+        end for
+    end if
     nav_play({
         mode: "live",
         sourceId: m.sourceId,
         item: item,
-        list: m.items,
-        index: index,
+        list: list,
+        index: index - w.first,
         title: u_text(item.name),
         subtitle: ls_groupNameOf(item),
         groupName: ls_groupNameOf(item),
@@ -1306,7 +1292,7 @@ sub ls_handleMenu(chosen as string, ctx as object)
             if st_setLocked(ref, name, true) then
                 nav_toast(live_f("toast.locked", { name: name }), "success")
             else
-                nav_toast(live_t("toast.lockFull"), "error")
+                ls_lockRefused()
             end if
         else if chosen = "unlock" then
             ls_unlock({ action: "unlockChannel", key: ref, name: name })
@@ -1323,7 +1309,7 @@ sub ls_handleMenu(chosen as string, ctx as object)
                 nav_toast(live_f("toast.locked", { name: entry.name }), "success")
                 ls_reloadKeepingPlace()
             else
-                nav_toast(live_t("toast.lockFull"), "error")
+                ls_lockRefused()
             end if
         else if chosen = "unlockGroup" then
             ls_unlock({ action: "unlockGroup", key: key, name: entry.name })
@@ -1357,17 +1343,26 @@ sub ls_hideChannel(index as integer, ref as string, name as string)
     if m.preview.ref = ref then ls_stopPreview()
     st_setHidden(ref, name, true)
     nav_toast(live_f("toast.hidden", { name: name }), "info")
-    ' Gone at once; the next load leaves it out through par_filterItems.
-    items = []
+    ' Gone at once: its row goes here and from the worker's copy (later pages line up), and the
+    ' next open leaves it out through par_filterItems.
+    root = m.channelsList.content
+    id = u_text(m.items[index].id)
+    if index < m.built and root <> invalid then root.removeChildIndex(index)
+    m.items.Delete(index)
+    m.built = m.built - 1
+    m.total = m.total - 1
+    m.indexById = {}
     for i = 0 to m.items.Count() - 1
-        if i <> index then items.Push(m.items[i])
+        m.indexById[u_text(m.items[i].id)] = i
     end for
-    if index < items.Count() then
-        m.focusId = u_text(items[index].id)
-    else if items.Count() > 0 then
-        m.focusId = u_text(items[items.Count() - 1].id)
+    if m.listKey <> "" then cat_post("liveList", { sourceId: m.sourceId, key: m.listKey, drop: id })
+    if m.preview.index > index then m.preview.index = m.preview.index - 1
+    if m.items.Count() = 0 then
+        ls_afterBuild(true)
+    else
+        ls_showDetails(m.channelsList.itemFocused)
+        ls_updateHints()
     end if
-    ls_setItems(items)
 end sub
 
 sub ls_hideGroup(col as integer, key as string, name as string)
@@ -1388,6 +1383,15 @@ sub ls_hideGroup(col as integer, key as string, name as string)
     m.groupsList.jumpToItem = target
     m.groupsList.setFocus(true)
     if m.groupId = "" then ls_openGroup(target)
+end sub
+
+' A lock the Store refused: 100 locks already, or storage full.
+sub ls_lockRefused()
+    if st_isFull() then
+        nav_toast(live_t("toast.storageFull"), "error")
+    else
+        nav_toast(live_t("toast.lockFull"), "error")
+    end if
 end sub
 
 ' Unlocking needs the PIN unless this session is unlocked.

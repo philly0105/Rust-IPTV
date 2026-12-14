@@ -182,6 +182,9 @@ sub ms_show(entry as object, params as object, restore as boolean)
     entry.node.visible = true
     entry.node.setFocus(true)
     entry.node.callFunc("onShow", params)
+    ' onShow may have moved on (WelcomeScreen goes Home when it comes back): this entry is gone.
+    top = ms_top()
+    if top = invalid or not top.node.isSameNode(entry.node) then return
     if restore then ms_restoreFocus(entry)
     ms_layout()
 end sub
@@ -418,6 +421,24 @@ sub ms_restoreDialogFocus(f as dynamic)
     end if
 end sub
 
+' Closes every open dialog without a choice: the player failed, moved on or closed under its menu,
+' and a menu left without focus would stay drawn while onKeyEvent swallows every key. The caller
+' places focus afterwards.
+sub closeDialogs()
+    openList = m.openDialogs
+    m.openDialogs = []
+    for i = openList.Count() - 1 to 0 step -1
+        node = openList[i].node
+        if node.isSubtype("StandardDialog") then
+            node.unobserveFieldScoped("wasClosed")
+            node.close = true
+        else
+            node.unobserveFieldScoped("close")
+            m.dialogs.removeChild(node)
+        end if
+    end for
+end sub
+
 sub ms_onToast()
     m.toast.message = m.global.toast
 end sub
@@ -440,6 +461,7 @@ end sub
 
 sub ms_onPlayerClose()
     if not m.playerActive then return
+    closeDialogs()
     m.player.callFunc("stopPlayback")
     m.playerActive = false
     m.playerLayer.visible = false

@@ -66,17 +66,17 @@ sub init()
     m.empty.observeField("action", "onEmptyAction")
     m.task.observeField("loadProgress", "onLoadProgress")
     m.top.observeField("focusedChild", "onFocusChange")
-    if m.global <> invalid then
-        m.global.observeField("sourcesChanged", "onSourcesChanged")
-        m.global.observeField("syncProgress", "onSyncProgress")
-    end if
+    m.seenSources = -1
     m.task.control = "run"
     vb_hints()
 end sub
 
 sub onShow(params as object)
     m.hidden = false
+    vb_watchGlobals(true)
     if params.returning = true then
+        ' A source changed while something covered this screen: reload on the way back.
+        if m.seenSources >= 0 and m.seenSources <> u_num(m.global.sourcesChanged) then m.dirty = true
         vb_onReturn()
         return
     end if
@@ -97,6 +97,21 @@ end sub
 sub onHide()
     m.hidden = true
     m.catTimer.control = "stop"
+    vb_watchGlobals(false)
+    if m.global <> invalid then m.seenSources = u_num(m.global.sourcesChanged)
+end sub
+
+' m.global observers live while the screen is shown (onShow to onHide, which also runs when it is
+' removed), so a screen that is gone stops reacting and can be freed.
+sub vb_watchGlobals(on as boolean)
+    g = m.global
+    if g = invalid then return
+    for each f in [["sourcesChanged", "onSourcesChanged"], ["syncProgress", "onSyncProgress"]]
+        if g.hasField(f[0]) then
+            g.unobserveFieldScoped(f[0])
+            if on then g.observeFieldScoped(f[0], f[1])
+        end if
+    end for
 end sub
 
 ' ---- sources and groups ------------------------------------------------------------------------

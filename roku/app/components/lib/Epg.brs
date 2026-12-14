@@ -138,8 +138,8 @@ function epg_canCatchUp(channel as object, programme as object, nowSec as intege
     if channel = invalid or programme = invalid then return false
     if not u_bool(channel.archive) then return false
     if programme.start > nowSec then return false
-    days = u_num(channel.archiveDays)
-    if days > 0 and programme.start < nowSec - days * 86400 then return false
+    window = mdl_archiveSecs(channel)
+    if window > 0 and programme.start < nowSec - window then return false
     return true
 end function
 
@@ -466,7 +466,8 @@ end function
 function epg_xmltvList(sourceId as string, idx as object, channel as object) as object
     xid = epg_xmltvIdOf(idx, channel)
     if xid = "" then return []
-    path = cache_epgDir(sourceId) + "/" + u_str(idx.gen) + "/" + u_safeName(xid) + ".txt"
+    ' The memory copy first; the folder exists (epg_readIndex found the generation).
+    path = cache_dir(sourceId) + "/epg/" + u_str(idx.gen) + "/" + u_safeName(xid) + ".txt"
     if m.epgMem = invalid then m.epgMem = {}
     hit = m.epgMem.Lookup(path)
     if type(hit) = "roArray" then return hit

@@ -9,8 +9,17 @@
 ' groups, items, info, search, and stream URLs of sources that build them locally), so browsing
 ' never waits for a sync.
 '
-' Ops: sync, groups, items, itemsByRef, movieInfo, seriesInfo, streamUrl, account, search,
-' shortEpg, forget, cancel.
+' Ops: sync, groups, items, itemsByRef, liveList, movieInfo, seriesInfo, streamUrl, account,
+' search, shortEpg, forget, cancel.
+'
+' liveList is Live TV's channel list, kept here so the render thread gets it a page at a time (a
+' group can hold tens of thousands of channels):
+'   open  { sourceId, open: true, groupIndex, groupName, quality, from, count, findId? }, or for
+'         Favorites / Recently watched groupIndex -1 and refs [{ id, g? }] (newest first)
+'   page  { sourceId, key, from, count }       drop { sourceId, key, drop: channelId }
+'   -> { key, total, from, items: [channel], at (findId's index, -1) }; error "stale" when the
+'   key is not the kept list's. Parental Hide and the quality filter apply here; Favorites and
+'   Recently watched channels carry groupIndex and groupName.
 ' Never prints URLs, credentials or MACs; logs op names and counts only.
 
 sub init()
@@ -28,7 +37,8 @@ sub catw_run()
         catw_drain()
         if m.queue.Count() > 0 then
             req = m.queue.Shift()
-            catw_respond(catw_handle(req))
+            st_pin()
+            catw_respond(req, catw_handle(req))
         end if
     end while
 end sub
@@ -47,8 +57,8 @@ sub catw_take(msg as dynamic)
     catw_takeIn(m, msg)
 end sub
 
-sub catw_respond(res as object)
-    if m.top <> invalid then m.top.response = res
+sub catw_respond(req as object, res as object)
+    u_deliver(m.top, req, res)
 end sub
 
 ' Runs one request and returns its response. Errors inside a provider become an error response
@@ -86,6 +96,7 @@ function catw_dispatch(op as string, args as object) as object
     if op = "groups" then return catw_groups(source, u_str(args.kind))
     if op = "items" then return catw_items(source, u_str(args.kind), u_num(args.groupIndex))
     if op = "itemsByRef" then return srch_itemsByRef(source.id, u_str(args.kind), u_arr(args.ids))
+    if op = "liveList" then return catw_liveList(source, args)
     if op = "movieInfo" then return catw_info(source, "movie", u_text(args.id))
     if op = "seriesInfo" then return catw_info(source, "series", u_text(args.id))
     if op = "streamUrl" then return catw_provider(source, "streamUrl", args)
@@ -167,6 +178,103 @@ function catw_items(source as object, kind as string, groupIndex as integer) as 
         if items = invalid then return catw_error("notFound", "no such group")
     end if
     return { ok: true, data: items }
+end function
+
+' Live TV's channel list (see the top of this file).
+function catw_liveList(source as object, args as object) as object
+    entry = m.liveList
+    if u_bool(args.open) then
+        if args.DoesExist("refs") then
+            items = catw_resolveLiveRefs(source, u_arr(args.refs))
+        else
+            res = catw_items(source, "live", u_num(args.groupIndex))
+            if res.ok <> true then return res
+            items = par_filterItems(u_arr(res.data), source.id, "live", u_str(args.groupName))
+        end if
+        items = live_filterQuality(items, args.quality)
+        entry = { key: u_uid("ll"), sourceId: source.id, items: items }
+        m.liveList = entry
+    else if type(entry) <> "roAssociativeArray" or entry.key <> u_str(args.key) or entry.sourceId <> source.id then
+        return catw_error("stale", "the list changed")
+    end if
+    items = entry.items
+    drop = u_text(args.drop)
+    if drop <> "" then
+        kept = []
+        for each item in items
+            if u_text(item.id) <> drop then kept.Push(item)
+        end for
+        entry.items = kept
+        return { ok: true, data: { key: entry.key, total: kept.Count(), from: 0, items: [], at: -1 } }
+    end if
+    total = items.Count()
+    from = u_clamp(u_num(args.from), 0, total)
+    count = u_clamp(u_num(args.count), 1, 1000)
+    last = from + count - 1
+    if last >= total then last = total - 1
+    page = []
+    for i = from to last
+        page.Push(items[i])
+    end for
+    at = -1
+    findId = u_text(args.findId)
+    if findId <> "" then
+        for i = 0 to total - 1
+            if u_text(items[i].id) = findId then
+                at = i
+                exit for
+            end if
+        end for
+    end if
+    return { ok: true, data: { key: entry.key, total: total, from: from, items: page, at: at } }
+end function
+
+' Favorites / Recently watched: the channels of saved refs ({ id, g }), in their order, from the
+' group files their hints name, then the search index for the rest. Each keeps its groupIndex and
+' groupName; channels parental Hide or the user hid (or whose group is hidden) are left out.
+function catw_resolveLiveRefs(source as object, refs as object) as object
+    ids = []
+    for each r in refs
+        id = u_text(u_aa(r).id)
+        if id <> "" then ids.Push(id)
+    end for
+    if ids.Count() = 0 then return []
+    groups = cache_groups(source.id, "live")
+    if groups = invalid then
+        if not cache_hasCatalog(source.id) then catw_sync(source, false)
+        groups = cache_groups(source.id, "live")
+        if groups = invalid then groups = []
+    end if
+    hints = []
+    for each r in refs
+        g = u_aa(r).Lookup("g")
+        if g <> invalid then hints.Push({ g: g })
+    end for
+    wanted = live_idSet(ids)
+    found = {}
+    for each gi in live_groupHints(hints, groups.Count())
+        if found.Count() >= wanted.Count() then exit for
+        items = cache_items(source.id, "live", gi)
+        if items <> invalid then live_collect(items, wanted, found, gi)
+    end for
+    if found.Count() < wanted.Count() then
+        missing = []
+        for each id in ids
+            if not found.DoesExist(id) then missing.Push(id)
+        end for
+        for each hit in u_arr(srch_itemsByRef(source.id, "live", missing).data)
+            live_collect([u_aa(hit.item)], wanted, found, u_num(hit.groupIndex))
+        end for
+    end if
+    out = []
+    for each item in live_orderByEntries(ids, found)
+        gi = u_num(item.groupIndex)
+        name = ""
+        if gi >= 0 and gi < groups.Count() then name = u_text(groups[gi].name)
+        item.groupName = name
+        if not par_isHidden(mdl_ref(source.id, "live", u_text(item.id)), name) then out.Push(item)
+    end for
+    return out
 end function
 
 ' MovieInfo / SeriesInfo from the info cache, else from the provider (then cached). M3U series
@@ -279,7 +387,7 @@ sub catw_serviceCachedIn(w as object)
         if res = invalid then
             kept.Push(req)
         else
-            if w.top <> invalid then w.top.response = res
+            u_deliver(w.top, req, res)
         end if
     end for
     w.queue = kept
@@ -314,6 +422,11 @@ function catw_tryCached(req as object) as dynamic
     else if op = "forget" then
         ' A source deleted while it syncs is forgotten after the sync, which still writes to it.
         if u_text(args.sourceId) = u_str(m.syncing) then return invalid
+        out = catw_dispatch(op, args)
+    else if op = "liveList" then
+        ' Cached reads only: a source with no catalog yet waits for the sync.
+        source = st_source(u_text(args.sourceId))
+        if source = invalid or not cache_hasCatalog(source.id) then return invalid
         out = catw_dispatch(op, args)
     else if op = "groups" or op = "items" or op = "itemsByRef" or op = "movieInfo" or op = "seriesInfo" or op = "streamUrl" then
         source = st_source(u_text(args.sourceId))

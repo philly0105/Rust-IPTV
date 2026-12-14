@@ -79,11 +79,19 @@ function par_askActive() as boolean
     return par_isEnabled() and par_mode() = "ask" and not par_session()
 end function
 
+' In a worker task whose store is pinned (st_pin) the unlock is read at most once a second: each
+' m.global read there waits for the render thread.
 function par_session() as boolean
     g = m.global
     if g = invalid then return u_bool(m.parSession)
-    if not g.hasField("parentalUnlocked") then return false
-    return u_bool(g.parentalUnlocked)
+    if m.parPinClock <> invalid and m.parPinClock.TotalMilliseconds() < 1000 then return m.parPinned
+    on = false
+    if g.hasField("parentalUnlocked") then on = u_bool(g.parentalUnlocked)
+    if st_isPinned() then
+        m.parPinClock = CreateObject("roTimespan")
+        m.parPinned = on
+    end if
+    return on
 end function
 
 sub par_setSession(on as boolean)
@@ -94,6 +102,7 @@ sub par_setSession(on as boolean)
     end if
     if not g.hasField("parentalUnlocked") then g.addField("parentalUnlocked", "boolean", true)
     g.parentalUnlocked = on
+    m.parPinClock = invalid
 end sub
 
 ' ---- adult groups ------------------------------------------------------------------------------
@@ -155,9 +164,17 @@ end function
 
 ' ---- keys --------------------------------------------------------------------------------------
 
-' "g:{sourceId}:{kind}:{groupName}". Episodes belong to series groups.
+' "g:{sourceId}:{kind}:{groupName}". Episodes belong to series groups. A name over 64 characters
+' is cut to 48 plus "~" and a checksum of the whole name, so a key stays short in the registry
+' (up to 100 locks share it).
 function par_groupKey(sourceId as string, kind as string, groupName as string) as string
-    return "g:" + sourceId + ":" + par_groupKind(kind) + ":" + groupName
+    name = groupName
+    if Len(name) > 64 then
+        bytes = CreateObject("roByteArray")
+        bytes.FromAsciiString(groupName)
+        name = Left(groupName, 48) + "~" + par_hex8(bytes.GetCRC32())
+    end if
+    return "g:" + sourceId + ":" + par_groupKind(kind) + ":" + name
 end function
 
 function par_groupKind(kind as string) as string
@@ -273,6 +290,29 @@ function par_filterItems(items as object, sourceId as string, kind as string, gr
         if keep then out.Push(item)
     end for
     return out
+end function
+
+' The lock state, read once, for deciding many rows (a channel list) without reading the Store
+' again for each: par_lockedIn(snapshot, ref, groupName) answers as par_isLocked does.
+function par_lockSnapshot() as object
+    groups = {}
+    groups.SetModeCaseSensitive()
+    return { on: par_isEnabled(), locks: par_keySet("locks"), adult: par_autoLockAdult(), groups: groups }
+end function
+
+function par_lockedIn(snap as object, ref as string, groupName as string) as boolean
+    if not snap.on then return false
+    if snap.locks.DoesExist(ref) then return true
+    if groupName = "" then return false
+    p = mdl_parseRef(ref)
+    if p = invalid then return false
+    key = par_groupKey(p.sourceId, p.kind, groupName)
+    v = snap.groups.Lookup(key)
+    if type(v) <> "roBoolean" and type(v) <> "Boolean" then
+        v = snap.locks.DoesExist(key) or (snap.adult and par_isAdultGroup(groupName))
+        snap.groups[key] = v
+    end if
+    return v
 end function
 
 ' The keys of a Store list as a case-sensitive set (refs differ by case: "Sports" and "SPORTS").

@@ -220,6 +220,7 @@ sub testItems(t as object)
     eq(t, "channel num", ch.num, 3)
     eq(t, "channel logo", ch.logo, "http://h/stalker_portal/misc/logos/7.png")
     eq(t, "channel archive days", ch.archiveDays, 2)
+    eq(t, "channel archive hours", ch.archiveHours, 48)
     eq(t, "channel epg id", ch.epgId, "one.uk")
     eq(t, "channel cmd", ch.cmd, "ffmpeg http://x/7")
     ok(t, "channel direct", ch.direct = true)
@@ -536,6 +537,11 @@ sub testStreams(t as object)
     eq(t, "day table date", stkParam(table[0].url, "date"), stkDate(start))
     eq(t, "catch-up too old", stk_streamUrl(s, { kind: "live", item: ch, start: now - 3 * 86400, duration: 60 }).error.code, "notFound")
     eq(t, "catch-up future", stk_streamUrl(s, { kind: "live", item: ch, start: now + 60, duration: 60 }).error.code, "notFound")
+    ' A 3-hour archive refuses a programme 10 hours old before asking the portal (not a whole day).
+    short = { id: "10", cmd: ch.cmd, archive: true, archiveDays: 1, archiveHours: 3 }
+    m.stkCalls = []
+    eq(t, "catch-up past the hour window", stk_streamUrl(s, { kind: "live", item: short, start: now - 10 * 3600, duration: 60 }).error.code, "notFound")
+    eq(t, "hour window asks nothing", m.stkCalls.Count(), 0)
     eq(t, "catch-up no archive", stk_streamUrl(s, { kind: "live", item: { id: "11", archive: false }, start: start }).error.code, "unsupported")
     m.stkOverride["epg/get_simple_data_table"] = "{""js"":{""data"":[]}}"
     m.stkOverride["itv/get_simple_data_table"] = "{""js"":{""data"":[]}}"

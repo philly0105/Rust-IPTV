@@ -49,18 +49,40 @@ sub init()
     m.optionList.observeField("itemSelected", "set_onOptionSelected")
     m.tick.observeField("fire", "set_onTick")
     m.top.observeField("focusedChild", "set_onFocusChange")
-    if m.global <> invalid then
-        m.global.observeField("accent", "set_paint")
-        if m.global.hasField("storeChanged") then m.global.observeField("storeChanged", "set_onStoreChanged")
-        if m.global.hasField("sourcesChanged") then m.global.observeField("sourcesChanged", "set_onStoreChanged")
-        if m.global.hasField("syncProgress") then m.global.observeField("syncProgress", "set_onSyncProgress")
-    end if
     set_selectSection(0)
+end sub
+
+' m.global observers live while the screen is shown (onShow to onHide, which also runs when it is
+' removed), so a screen that is gone stops reacting and can be freed.
+sub set_watchGlobals(on as boolean)
+    g = m.global
+    if g = invalid then return
+    for each f in [["accent", "set_onAccent"], ["storeChanged", "set_onStoreChanged"], ["sourcesChanged", "set_onStoreChanged"], ["syncProgress", "set_onSyncProgress"]]
+        if g.hasField(f[0]) then
+            g.unobserveFieldScoped(f[0])
+            if on then g.observeFieldScoped(f[0], f[1])
+        end if
+    end for
+end sub
+
+' The accent changed (the picker previews each one): the screen and every row repaint.
+sub set_onAccent()
+    set_paint()
+    for each list in [m.sectionList, m.optionList]
+        content = list.content
+        if content <> invalid then
+            for i = 0 to content.getChildCount() - 1
+                child = content.getChild(i)
+                child.rev = child.rev + 1
+            end for
+        end if
+    end for
 end sub
 
 ' ---- screen interface --------------------------------------------------------------------------
 
 sub onShow(params as object)
+    set_watchGlobals(true)
     if not u_bool(u_aa(params).returning) then
         id = u_str(u_aa(params).section)
         i = 0
@@ -77,6 +99,7 @@ sub onHide()
     ' PIN grace ends when the screen goes; a refresh started here keeps running in the worker.
     m.authOk = false
     m.tick.control = "stop"
+    set_watchGlobals(false)
 end sub
 
 ' Focus on the screen root goes to the pane that had it.
@@ -270,9 +293,9 @@ function onKeyEvent(key as string, press as boolean) as boolean
             set_focusPane("sections")
             return true
         end if
-        if key = "rev" or key = "fwd" then
+        if key = "rewind" or key = "fastforward" then
             stepBy = 1
-            if key = "rev" then stepBy = -1
+            if key = "rewind" then stepBy = -1
             m.optionList.animateToItem = u_pageIndex(m.optionList.itemFocused, stepBy, 6, m.rows.Count())
             return true
         end if

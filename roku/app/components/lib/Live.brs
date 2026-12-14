@@ -82,6 +82,7 @@ function live_strings() as object
         "toast.locked": "{name} is locked",
         "toast.unlocked": "{name} is unlocked",
         "toast.lockFull": "You have 100 locks already. Remove one in Settings first.",
+        "toast.storageFull": "The TV's storage for settings is full. Remove some locks or a source in Settings, then try again.",
         "toast.needPin": "Set a parental PIN in Settings first.",
         "toast.wrongPin": "That PIN isn't right. Try again.",
         "toast.refreshing": "Refreshing {name}...",
@@ -264,6 +265,62 @@ function live_orderByEntries(ids as object, found as object) as object
     return out
 end function
 
+' The refs Live TV asks the Catalog worker's liveList to resolve: [{ id, g? }] in entry order.
+function live_entryRefs(entries as object) as object
+    out = []
+    for each e in entries
+        p = mdl_parseRef(e.r)
+        if p <> invalid then
+            r = { id: p.id }
+            g = e.Lookup("g")
+            t = type(g)
+            if t = "roInt" or t = "Integer" or t = "roInteger" or t = "roFloat" or t = "Float" then r.g = Int(g)
+            out.Push(r)
+        end if
+    end for
+    return out
+end function
+
+' ---- paging the channel list ---------------------------------------------------------------------
+
+' Rows in the first page (shown at once) and in each later one.
+function live_firstPage() as integer
+    return 100
+end function
+
+function live_pageSize() as integer
+    return 250
+end function
+
+' Rows loaded in the background after the first page; past it, pages load as focus nears the end.
+function live_backgroundRows() as integer
+    return 2000
+end function
+
+' The most channels the player gets for zapping (around the one that plays).
+function live_playCap() as integer
+    return 2000
+end function
+
+' Whether the list needs its next page: rows remain, and the background fill isn't done, a focus
+' target lies past the loaded rows, or focus is within `ahead` rows of their end.
+function live_needsPage(loaded as integer, total as integer, focused as integer, wantAt as integer) as boolean
+    if loaded >= total then return false
+    if loaded < live_backgroundRows() then return true
+    if wantAt >= loaded then return true
+    return focused >= loaded - 40
+end function
+
+' The part of a list of `count` channels the player gets: all of it up to `cap`, else `cap`
+' channels around `index`. -> { first, last }
+function live_playWindow(count as integer, index as integer, cap as integer) as object
+    if count <= cap then return { first: 0, last: count - 1 }
+    first = index - cap \ 2
+    if first < 0 then first = 0
+    if first + cap > count then first = count - cap
+    return { first: first, last: first + cap - 1 }
+end function
+
 ' A set (id -> true) of an id array.
 function live_idSet(ids as object) as object
     out = {}
@@ -351,11 +408,11 @@ end function
 function live_canCatchUp(channel as object, programme as dynamic, nowSec as integer) as boolean
     if type(programme) <> "roAssociativeArray" then return false
     if not u_bool(channel.archive) then return false
-    days = u_num(channel.archiveDays)
-    if days <= 0 then days = 1
+    window = mdl_archiveSecs(channel)
+    if window <= 0 then window = 86400
     start = u_num(programme.start)
     if start <= 0 or start >= nowSec then return false
-    return start >= nowSec - days * 86400
+    return start >= nowSec - window
 end function
 
 ' The index of the programme on at nowSec in a sorted list, or -1.
@@ -479,6 +536,13 @@ function live_upNextDue(position as dynamic, duration as dynamic) as boolean
     p = u_float(position)
     if d <= 0 or p <= 0 then return false
     return d - p <= 20
+end function
+
+' Seconds a trick-play key moves while the Up next card has focus (it dismisses the card).
+function live_upNextSeek(key as string) as integer
+    if key = "rewind" or key = "left" then return -10
+    if key = "fastforward" or key = "right" then return 10
+    return 0
 end function
 
 ' The next index in a list, or -1 at its end.

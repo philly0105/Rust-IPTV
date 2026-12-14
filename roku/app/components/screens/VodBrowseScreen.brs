@@ -241,7 +241,7 @@ sub onGroups(res as object)
         m.focusGridOnLoad = true
     end if
     index = vod_categoryIndex(m.categoryList, want)
-    if index < 0 then index = 0
+    if index < 0 then index = vb_defaultCategory()
     m.categories.jumpToItem = index
     if quiet and m.categoryList[index].id = keepId then
         vb_setActive(index)
@@ -253,6 +253,17 @@ sub onGroups(res as object)
     end if
     vb_fixFocus()
 end sub
+
+' The category to open first: the first one, except on a source whose groups are fetched on
+' demand with nothing to continue, where it is the first provider category.
+function vb_defaultCategory() as integer
+    if vod_isLazy(m.groups) and m.marks.continueRefs.Count() = 0 then
+        for i = 0 to m.categoryList.Count() - 1
+            if m.categoryList[i].groupIndex >= 0 then return i
+        end for
+    end if
+    return 0
+end function
 
 sub vb_buildCategories()
     counts = { all: vod_totalCount(m.groups), mylist: m.marks.mylistRefs.Count() }

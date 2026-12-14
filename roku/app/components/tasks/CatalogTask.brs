@@ -33,13 +33,15 @@ sub catw_run()
     m.syncing = ""
     m.progressClock = CreateObject("roTimespan")
     m.bg = invalid
+    m.lastReq = CreateObject("roTimespan")
     st_pin()
     catw_bgPlan("")
     while true
         if m.queue.Count() = 0 then
             if m.bg <> invalid then
-                ' Background indexing runs only while no request waits.
-                msg = wait(250, m.port)
+                ' Background indexing runs only while no request waits, and only after 20 s
+                ' without one, so it doesn't hold up someone browsing.
+                msg = wait(1000, m.port)
                 if msg <> invalid then catw_take(msg)
             else
                 catw_take(wait(0, m.port))
@@ -50,7 +52,8 @@ sub catw_run()
         if m.queue.Count() > 0 then
             req = m.queue.Shift()
             catw_respond(req, catw_handle(req))
-        else if m.bg <> invalid then
+            m.lastReq.Mark()
+        else if m.bg <> invalid and m.lastReq.TotalMilliseconds() >= 20000 then
             try
                 catw_bgStep()
             catch e

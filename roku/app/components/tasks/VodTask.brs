@@ -203,10 +203,17 @@ function vodw_items(args as object) as object
     all = []
     seen = {}
     total = groups.Count()
+    ' One directory listing says which group files exist: a source whose groups are fetched on
+    ' demand has hundreds of groups and few files, and reading each missing one is slow.
+    present = {}
+    for each name in ListDir(cache_dir(sourceId))
+        present[name] = true
+    end for
     for i = 0 to total - 1
         g = groups[i]
         name = u_text(g.name)
-        list = cache_items(sourceId, kind, u_num(g.index))
+        list = invalid
+        if present.DoesExist(kind + "-g-" + u_num(g.index).ToStr() + ".json") then list = cache_items(sourceId, kind, u_num(g.index))
         if list <> invalid then
             for each item in par_filterItems(list, sourceId, kind, name)
                 id = u_text(item.id)

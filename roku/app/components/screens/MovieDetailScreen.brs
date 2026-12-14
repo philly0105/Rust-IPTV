@@ -60,10 +60,15 @@ sub init()
     m.backdrop.observeField("loadStatus", "onBackdropStatus")
     m.top.observeField("focusedChild", "onFocusChange")
     m.buttons.observeField("focusedChild", "onButtonFocus")
+    m.preloadTimer = m.top.createChild("Timer")
+    m.preloadTimer.duration = 1
+    m.preloadTimer.observeField("fire", "md_preload")
+    m.starting = false
     m.top.hints = [nav_hint(str_t("hint.ok"), str_t("hint.select")), nav_hint(str_t("hint.play"), vod_t("vod.play")), nav_hint(str_t("hint.options"), vod_t("vod.options")), nav_hint(str_t("hint.back"), str_t("common.back"))]
 end sub
 
 sub onShow(params as object)
+    m.starting = false
     if params.returning = true then
         md_refreshState()
         if m.info = invalid and not m.infoFailed and m.content.visible then md_loadInfo()
@@ -83,6 +88,9 @@ sub onShow(params as object)
 end sub
 
 sub onHide()
+    m.preloadTimer.control = "stop"
+    ' Leaving for the player keeps the preload: it is what starts playing.
+    if not m.starting then nav_cancelPreload()
     if m.infoReq <> "" then
         cat_cancel(m.infoReq)
         m.infoReq = ""
@@ -134,6 +142,7 @@ sub onInfo(res as object)
         m.retryButton.visible = true
         md_layoutText()
         md_layoutButtons()
+        md_schedulePreload()
         return
     end if
     info = u_aa(res.data)
@@ -155,6 +164,7 @@ sub onInfo(res as object)
     end if
     md_layoutText()
     md_refreshState()
+    md_schedulePreload()
 end sub
 
 sub onBackdropStatus()
@@ -244,6 +254,19 @@ end sub
 
 sub onButtonFocus()
     md_checkFocus()
+    md_schedulePreload()
+end sub
+
+' Once Play has had focus for a second (and the details, which can name the container, are in),
+' the player prebuffers the movie so Play starts at once.
+sub md_schedulePreload()
+    m.preloadTimer.control = "stop"
+    if m.playButton.hasFocus() and m.infoReq = "" then m.preloadTimer.control = "start"
+end sub
+
+sub md_preload()
+    if not m.playButton.hasFocus() or m.item = invalid then return
+    nav_preload(vod_movieRequest(m.sourceId, m.item, m.info, m.resumeAt))
 end sub
 
 sub onFocusChange()
@@ -267,6 +290,8 @@ sub onButton(event as object)
 end sub
 
 sub md_play(startAt as integer)
+    m.starting = true
+    m.preloadTimer.control = "stop"
     nav_play(vod_movieRequest(m.sourceId, m.item, m.info, startAt))
 end sub
 

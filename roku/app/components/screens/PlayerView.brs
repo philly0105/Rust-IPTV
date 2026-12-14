@@ -61,6 +61,8 @@ sub init()
     m.overlayTimer = m.top.findNode("overlayTimer")
     m.buildTimer = m.top.findNode("buildTimer")
     m.vodBar = m.top.findNode("vodBar")
+    m.loadArt = m.top.findNode("loadArt")
+    m.loadPoster = m.top.findNode("loadPoster")
     m.vbTitle = m.top.findNode("vbTitle")
     m.vbSub = m.top.findNode("vbSub")
     m.vbState = m.top.findNode("vbState")
@@ -127,6 +129,9 @@ sub init()
     m.overlayById = {}
     m.seekTarget = -1
     m.vbFocus = 0
+    m.pre = invalid
+    m.tClock = CreateObject("roTimespan")
+    m.tSeen = {}
 end sub
 
 sub pv_fonts()
@@ -222,6 +227,9 @@ end sub
 ' ---- interface ---------------------------------------------------------------------------------
 
 sub play(request as object)
+    m.tClock.Mark()
+    m.tSeen = {}
+    if m.pre <> invalid and u_str(request.mode) <> "vod" then cancelPreload()
     pv_paint()
     m.use24h = u_str(st_getSetting("timeFormat")) = "24h"
     pv_closePanels()
@@ -284,6 +292,8 @@ sub stopPlayback()
     if m.recorded <> "" then st_flush()
     m.video.control = "stop"
     m.video.content = invalid
+    m.pre = invalid
+    m.loadArt.visible = false
     pv_sleepClear()
     pv_closePanels()
     pv_hideError()
@@ -441,6 +451,7 @@ end function
 sub onStreamUrl(res as object)
     if res.reqId <> m.reqs.stream then return
     m.reqs.stream = ""
+    print "PlayerView: address after "; m.tClock.TotalMilliseconds(); " ms"
     if not res.ok or type(res.data) <> "roAssociativeArray" then
         pv_showError(str_errorOf(res.error))
         return
@@ -452,27 +463,110 @@ sub onStreamUrl(res as object)
         return
     end if
     m.format = format
+    start = 0
+    if m.vod <> invalid then start = m.vod.start
+    m.video.content = pv_makeContent(data, format, pv_requestTitle(m.req, m.item), m.mode = "live", start)
+    m.video.control = "play"
+    if m.mode <> "live" then pv_takeFocus(m.top)
+end sub
+
+' The Video node's content for a stream address.
+function pv_makeContent(data as object, format as string, title as string, isLive as boolean, start as integer) as object
     content = CreateObject("roSGNode", "ContentNode")
     content.url = u_str(data.url)
     content.streamFormat = format
-    content.title = u_str(m.req.title)
-    if content.title = "" then content.title = live_itemName(m.item)
-    content.live = m.mode = "live"
+    content.title = title
+    content.live = isLive
     headers = live_httpHeaders(data.headers)
     if headers.Count() > 0 then content.HttpHeaders = headers
-    if m.vod <> invalid and m.vod.start > 0 then content.PlayStart = m.vod.start
-    m.video.content = content
-    m.video.control = "play"
-    if m.mode <> "live" then
-        ' VOD and catch-up: the Video node's own retrieving bar takes over from here.
-        m.spinner.active = false
-        pv_takeFocus(m.video)
-    end if
+    if start > 0 then content.PlayStart = start
+    return content
+end function
+
+function pv_requestTitle(req as object, item as object) as string
+    title = u_str(req.title)
+    if title = "" then title = live_itemName(item)
+    return title
+end function
+
+' ---- preload (details pages) ---------------------------------------------------------------------
+
+function pv_preKey(req as object) as string
+    item = u_aa(req.item)
+    return u_text(req.sourceId) + "|" + u_text(item.id) + "|" + u_text(item.ext) + "|" + u_num(req.startPosition).ToStr()
+end function
+
+' Called while the player is closed: fetch the address and prebuffer (see PlayerView.xml).
+sub preload(request as object)
+    if m.item <> invalid or u_str(request.mode) <> "vod" then return
+    key = pv_preKey(request)
+    if m.pre <> invalid and m.pre.key = key then return
+    cancelPreload()
+    item = u_aa(request.item)
+    kind = live_requestKind(request)
+    start = live_resumeFrom(request.startPosition, st_position(mdl_ref(u_text(request.sourceId), kind, u_text(item.id))))
+    m.pre = { key: key, ready: false, reqId: "", format: "", request: request, start: start }
+    m.pre.reqId = cat_send("streamUrl", { sourceId: u_text(request.sourceId), kind: kind, item: item }, m.top, "onPreloadUrl")
 end sub
+
+sub onPreloadUrl(res as object)
+    if m.pre = invalid or res.reqId <> m.pre.reqId or m.item <> invalid then return
+    m.pre.reqId = ""
+    format = ""
+    if res.ok and type(res.data) = "roAssociativeArray" then format = live_formatOf(res.data)
+    if format = "" then
+        m.pre = invalid
+        return
+    end if
+    m.pre.format = format
+    m.video.enableUI = false
+    m.video.content = pv_makeContent(res.data, format, pv_requestTitle(m.pre.request, u_aa(m.pre.request.item)), false, m.pre.start)
+    m.video.control = "prebuffer"
+    m.pre.ready = true
+    print "PlayerView: preloading a title"
+end sub
+
+sub cancelPreload()
+    if m.pre = invalid then return
+    if m.pre.reqId <> "" then cat_cancel(m.pre.reqId)
+    if m.item = invalid then
+        m.video.control = "stop"
+        m.video.content = invalid
+    end if
+    m.pre = invalid
+end sub
+
+' play() for the title being preloaded: starts the prebuffered stream. false when there is none
+' (any other preload is dropped).
+function pv_usePreload() as boolean
+    pre = m.pre
+    if pre = invalid then return false
+    if not pre.ready or pre.key <> pv_preKey(m.req) then
+        cancelPreload()
+        return false
+    end if
+    m.pre = invalid
+    m.format = pre.format
+    m.top.state = "loading"
+    m.spinner.text = live_f("player.loading", { name: live_itemName(m.item) })
+    m.spinner.active = true
+    m.video.control = "play"
+    print "PlayerView: starting a preloaded title"
+    return true
+end function
 
 sub pv_onState()
     state = m.video.state
-    if m.item = invalid then return
+    if m.item = invalid then
+        ' A preload that fails is dropped; play() then asks for a fresh address.
+        if m.pre <> invalid and state = "error" then m.pre = invalid
+        return
+    end if
+    if not m.tSeen.DoesExist(state) then
+        m.tSeen[state] = true
+        print "PlayerView: "; state; " after "; m.tClock.TotalMilliseconds(); " ms"
+    end if
+    if state = "playing" or state = "error" then m.loadArt.visible = false
     if state = "buffering" then
         m.top.state = "loading"
         m.spinner.active = true
@@ -1090,7 +1184,19 @@ sub pv_startVod()
         return
     end if
     m.retried = false
+    pv_showLoadArt()
+    if pv_usePreload() then return
     pv_requestStream()
+end sub
+
+' The title's backdrop (or poster) behind the spinner until the picture starts.
+sub pv_showLoadArt()
+    uri = u_str(m.req.backdrop)
+    if uri = "" then uri = u_text(m.item.backdrop)
+    if uri = "" then uri = u_text(m.item.poster)
+    if uri = "" then uri = u_text(m.item.still)
+    m.loadPoster.uri = uri
+    m.loadArt.visible = uri <> ""
 end sub
 
 function pv_currentPosition() as integer

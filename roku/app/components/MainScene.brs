@@ -493,6 +493,15 @@ sub play(request as object)
     m.player.callFunc("play", request)
 end sub
 
+' A details page's likely next title: the player prebuffers it while it is closed.
+sub preload(request as object)
+    if not m.playerActive then m.player.callFunc("preload", request)
+end sub
+
+sub cancelPreload()
+    if not m.playerActive then m.player.callFunc("cancelPreload")
+end sub
+
 sub ms_onPlayerClose()
     if not m.playerActive then return
     closeDialogs()

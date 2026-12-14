@@ -20,6 +20,8 @@
         <function name="showDialog" />
         <function name="closeDialogs" />
         <function name="play" />
+        <function name="preload" />
+        <function name="cancelPreload" />
         <function name="onSyncDone" />
     </interface>
     <script type="text/brightscript" uri="pkg:/components/lib/Util.brs" />

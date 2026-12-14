@@ -17,6 +17,10 @@
                                            absent)
                               series, season   episodes: the Series item and season number, saved
                                            with the resume position ({ s: series ref, e: "S1 E2" })
+    callFunc preload(request) a VOD request (as for play) the user is likely to start: while the
+                            player is closed it fetches the address and prebuffers the stream at its
+                            resume point, so play(request) with the same title starts at once.
+    callFunc cancelPreload() drops it (the details page closed); does nothing while playing.
     callFunc stopPlayback() stops the stream and releases the decoder; saves the VOD position and
                             flushes the Store. The player calls it itself before it sets close.
                             (Named so because `stop` is a reserved word; MainScene calls it when
@@ -40,6 +44,9 @@
         <function name="onStreamUrl" />
         <function name="onNowNext" />
         <function name="onGuide" />
+        <function name="preload" />
+        <function name="cancelPreload" />
+        <function name="onPreloadUrl" />
         <field id="close" type="boolean" alwaysNotify="true" />
         <field id="result" type="assocarray" />
         <field id="state" type="string" value="idle" />
@@ -84,6 +91,11 @@
             <ProgressBar id="bBar" translation="[312,898]" width="1512" height="6" />
             <Label id="bNext" translation="[312,916]" width="1512" height="34" />
             <Label id="bHints" translation="[96,972]" width="1728" height="34" />
+        </Group>
+
+        <Group id="loadArt" visible="false">
+            <Poster id="loadPoster" width="1920" height="1080" loadDisplayMode="scaleToZoom" />
+            <Rectangle id="loadScrim" width="1920" height="1080" color="0x0C1320D0" />
         </Group>
 
         <Spinner id="spinner" translation="[660,440]" width="600" size="72" />

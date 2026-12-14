@@ -7,6 +7,9 @@
 ' progress: a sync's progress object; while the request waits, progress.report("connect", 0, 0)
 '   runs about once a second, so the Catalog worker keeps answering cached reads during a long
 '   download.
+' A worker may set m.httpIdle (a function, no arguments): it runs about every 100 ms while any
+'   request waits, so the worker answers what needs no network (stream addresses, cached reads)
+'   instead of making them wait behind a download.
 '
 '   http_get(url, opts)            -> { ok, status, body, error }
 '   http_getJson(url, opts)        -> { ok, status, data, error }   (error.code "format" when the
@@ -82,18 +85,26 @@ function http_run(url as string, path as string, opts as object) as object
     else if type(progress.report) <> "roFunction" and type(progress.report) <> "Function" then
         progress = invalid
     end if
+    idle = GetGlobalAA().httpIdle
+    if type(idle) <> "roFunction" and type(idle) <> "Function" then idle = invalid
     slice = timeout
     if progress <> invalid and slice > 1000 then slice = 1000
+    if idle <> invalid and slice > 100 then slice = 100
     clock = CreateObject("roTimespan")
+    reported = CreateObject("roTimespan")
     while true
         msg = wait(slice, port)
         if msg = invalid then
-            if progress = invalid or clock.TotalMilliseconds() >= timeout then
+            if clock.TotalMilliseconds() >= timeout then
                 xfer.AsyncCancel()
                 out.error = { code: "network", message: "timed out" }
                 return out
             end if
-            progress.report("connect", 0, 0)
+            if progress <> invalid and reported.TotalMilliseconds() >= 1000 then
+                reported.Mark()
+                progress.report("connect", 0, 0)
+            end if
+            if idle <> invalid then idle()
         end if
         if type(msg) = "roUrlEvent" and msg.GetInt() = 1 then
             out.status = msg.GetResponseCode()

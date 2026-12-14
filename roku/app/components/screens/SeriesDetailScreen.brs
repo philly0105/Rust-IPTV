@@ -72,10 +72,15 @@ sub init()
     m.backdrop.observeField("loadStatus", "onBackdropStatus")
     m.top.observeField("focusedChild", "onFocusChange")
     m.buttons.observeField("focusedChild", "onButtonFocus")
+    m.preloadTimer = m.top.createChild("Timer")
+    m.preloadTimer.duration = 1
+    m.preloadTimer.observeField("fire", "sd_preload")
+    m.starting = false
     m.tabs.observeField("focusedChild", "onTabsFocus")
 end sub
 
 sub onShow(params as object)
+    m.starting = false
     if params.returning = true then
         if u_str(params.from) = "player" then sd_focusPlayed(u_aa(params.result))
         sd_refreshMarks()
@@ -96,6 +101,9 @@ sub onShow(params as object)
 end sub
 
 sub onHide()
+    m.preloadTimer.control = "stop"
+    ' Leaving for the player keeps the preload: it is what starts playing.
+    if not m.starting then nav_cancelPreload()
     if m.infoReq <> "" then
         cat_cancel(m.infoReq)
         m.infoReq = ""
@@ -362,6 +370,7 @@ sub sd_refreshMarks()
         m.listButton.icon = "plus"
     end if
     m.target = vod_resumeTarget(m.order, m.positions, m.watched, m.sourceId)
+    sd_schedulePreload()
     if m.target <> invalid then
         e = m.order[m.target.index]
         label = mdl_episodeLabel(u_num(e.season), u_num(e.num))
@@ -420,9 +429,27 @@ end sub
 
 sub sd_playIndex(index as integer, fromStart as boolean)
     if index < 0 or index >= m.order.Count() then return
+    m.starting = true
+    m.preloadTimer.control = "stop"
+    nav_play(sd_request(index, fromStart))
+end sub
+
+function sd_request(index as integer, fromStart as boolean) as object
     startAt = 0
     if not fromStart then startAt = vod_resumeOf(m.positions, m.watched, vod_episodeRef(m.sourceId, m.order[index]))
-    nav_play(vod_episodeRequest(m.sourceId, m.item, m.order, index, startAt))
+    return vod_episodeRequest(m.sourceId, m.item, m.order, index, startAt)
+end function
+
+' Once the Resume / Play button has had focus for a second, the player prebuffers that episode so
+' it starts at once.
+sub sd_schedulePreload()
+    m.preloadTimer.control = "stop"
+    if m.resumeButton.hasFocus() and m.target <> invalid then m.preloadTimer.control = "start"
+end sub
+
+sub sd_preload()
+    if not m.resumeButton.hasFocus() or m.target = invalid then return
+    nav_preload(sd_request(m.target.index, false))
 end sub
 
 sub sd_playTarget()
@@ -539,6 +566,7 @@ end sub
 
 sub onButtonFocus()
     if m.seasonButton.hasFocus() and not m.seasonButton.visible then m.resumeButton.setFocus(true)
+    sd_schedulePreload()
 end sub
 
 sub onTabsFocus()

@@ -90,6 +90,17 @@ sub nav_play(request as object)
     if scene <> invalid then scene.callFunc("play", request)
 end sub
 
+' Prebuffers a VOD request the user is likely to play (details pages), or drops it.
+sub nav_preload(request as object)
+    scene = m.top.getScene()
+    if scene <> invalid then scene.callFunc("preload", request)
+end sub
+
+sub nav_cancelPreload()
+    scene = m.top.getScene()
+    if scene <> invalid then scene.callFunc("cancelPreload")
+end sub
+
 sub nav_showDialog(node as object)
     scene = m.top.getScene()
     if scene <> invalid then scene.callFunc("showDialog", node)

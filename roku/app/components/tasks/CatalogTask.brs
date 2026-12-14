@@ -34,6 +34,7 @@ sub catw_run()
     m.progressClock = CreateObject("roTimespan")
     m.bg = invalid
     m.lastReq = CreateObject("roTimespan")
+    m.httpIdle = catw_httpIdle
     st_pin()
     catw_bgPlan("")
     while true
@@ -516,6 +517,16 @@ sub catw_setProgressIn(w as object, sourceId as string, stage as string, done as
     w.global.syncProgress = { sourceId: sourceId, stage: stage, done: done, total: total, active: active }
 end sub
 
+' Http.brs calls this while a request waits: queued requests that need no network (a stream
+' address above all) are answered at once instead of after the download.
+sub catw_httpIdle()
+    w = GetGlobalAA()
+    if w.inHttpIdle = true then return
+    w.inHttpIdle = true
+    catw_serviceCachedIn(w)
+    w.inHttpIdle = false
+end sub
+
 ' Answers queued requests that need no network while a sync runs.
 sub catw_serviceCachedIn(w as object)
     if w.port = invalid then return
@@ -563,8 +574,9 @@ function catw_tryCached(req as object) as dynamic
     if op = "search" then
         out = catw_dispatch(op, args)
     else if op = "forget" then
-        ' A source deleted while it syncs is forgotten after the sync, which still writes to it.
-        if u_text(args.sourceId) = u_str(m.syncing) then return invalid
+        ' A source deleted while it syncs is forgotten after the sync, which still writes to it;
+        ' so is one deleted while any request waits on the network.
+        if u_text(args.sourceId) = u_str(m.syncing) or m.inHttpIdle = true then return invalid
         out = catw_dispatch(op, args)
     else if op = "liveList" then
         ' Cached reads only: a source with no catalog yet waits for the sync, and so does a list

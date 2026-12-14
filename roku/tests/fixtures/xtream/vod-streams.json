@@ -1,0 +1,28 @@
+[
+  {
+    "num": 1,
+    "name": "Film A (2019)",
+    "stream_type": "movie",
+    "stream_id": "301",
+    "stream_icon": "http://posters.example/a.jpg",
+    "rating": "N/A",
+    "rating_5based": "3.5",
+    "added": "1700000000",
+    "category_id": "10",
+    "container_extension": "MKV",
+    "year": "2019"
+  },
+  {
+    "num": 2,
+    "name": "",
+    "title": "Film B",
+    "stream_id": 302,
+    "stream_icon": "",
+    "cover": "https://posters.example/b.jpg",
+    "rating": "7,25",
+    "category_id": "99",
+    "container_extension": ".mp4"
+  },
+  { "num": 3, "name": "Film C", "stream_id": "303", "category_id": "11", "rating": 12 },
+  { "num": 4, "name": "Film D", "stream_id": "304", "category_id": "98", "added": "2020-01-02" }
+]

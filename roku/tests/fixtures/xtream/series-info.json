@@ -1,0 +1,30 @@
+{
+  "seasons": [
+    { "season_number": 2, "name": "Season Two", "cover": "http://posters.example/s2.jpg" },
+    { "season_number": 1, "name": "" }
+  ],
+  "info": {
+    "name": "The Show",
+    "cover": "http://posters.example/show.jpg",
+    "plot": "A show about things.",
+    "cast": "A, B, A",
+    "director": "C",
+    "genre": "Drama",
+    "releaseDate": "2018-03-01",
+    "rating": "N/A",
+    "rating_5based": "4.1",
+    "backdrop_path": "http://posters.example/show-bg.jpg",
+    "category_id": "20"
+  },
+  "episodes": {
+    "2": [
+      { "id": "3004", "episode_num": 2, "title": "Return", "container_extension": "mp4", "info": { "duration_secs": "1500", "movie_image": "http://posters.example/e4.jpg" } },
+      { "id": 3003, "episode_num": "1", "title": "", "container_extension": "mkv", "info": [] }
+    ],
+    "1": [
+      { "id": "3001", "episode_num": "1", "title": "Pilot", "container_extension": "MKV", "info": { "plot": "It starts.", "duration": "00:45:00" }, "season": 1 },
+      { "id": "3001", "episode_num": "1", "title": "Pilot duplicate" },
+      { "title": "No id" }
+    ]
+  }
+}

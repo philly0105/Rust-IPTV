@@ -1,0 +1,145 @@
+{
+  "itv/get_genres&notoken": "Authorization failed. 75",
+  "stb/handshake": { "js": { "token": "TOKEN1", "random": "abc123", "not_valid": 0 } },
+  "stb/get_profile": {
+    "js": {
+      "id": "1",
+      "name": "Box",
+      "status": 0,
+      "msg": "",
+      "block_msg": "",
+      "account_info": { "tariff_plan": "Full", "expire_billing_date": "2030-01-01 00:00:00" }
+    }
+  },
+  "account_info/get_main_info": { "js": { "status": "Active", "expire_billing_date": "01.01.2031" } },
+  "itv/get_genres": {
+    "js": [
+      { "id": "*", "title": "All" },
+      { "id": 1, "title": " News " },
+      { "id": "2", "title": "Sports" },
+      { "id": "2", "title": "Duplicate" }
+    ]
+  },
+  "itv/get_all_channels": {
+    "js": {
+      "total_items": 4,
+      "max_page_items": 14,
+      "data": [
+        {
+          "id": "10",
+          "name": "News One",
+          "number": "1",
+          "logo": "/stalker_portal/misc/logos/10.png",
+          "cmd": "ffmpeg http://localhost/ch/10_",
+          "tv_genre_id": "1",
+          "tv_archive": 1,
+          "tv_archive_duration": "48",
+          "xmltv_id": "news1.example",
+          "use_http_tmp_link": "1"
+        },
+        {
+          "id": 11,
+          "name": "Sports One HD",
+          "number": 2,
+          "logo": "11.png",
+          "cmd": "ffrt http://cdn.example/live/11.m3u8",
+          "tv_genre_id": "2",
+          "use_http_tmp_link": "0",
+          "use_load_balancing": 0
+        },
+        { "id": "12", "name": "Mystery", "cmd": "ffmpeg http://localhost/ch/12_", "tv_genre_id": "99", "enable_tv_archive": "1" },
+        { "id": "10", "name": "News One again", "tv_genre_id": "2" },
+        { "name": "No id" }
+      ]
+    }
+  },
+  "radio/get_ordered_list&p=1": {
+    "js": {
+      "total_items": 1,
+      "data": [{ "id": "10", "name": "Radio Ten", "number": "1", "cmd": "ffmpeg http://localhost/radio/10", "tv_archive": 1 }]
+    }
+  },
+  "radio/create_link": { "js": { "cmd": "ffmpeg http://radio.example/10.mp3", "error": "" } },
+  "vod/get_categories": {
+    "js": [
+      { "id": "*", "title": "All" },
+      { "id": "5", "title": "Action" },
+      { "id": "6", "title": "Empty" }
+    ]
+  },
+  "vod/get_ordered_list&category=5&p=1": {
+    "js": {
+      "total_items": 3,
+      "max_page_items": 2,
+      "data": [
+        {
+          "id": "900",
+          "name": "Heat (1995)",
+          "cmd": "/media/900.mpg",
+          "has_files": 1,
+          "screenshot_uri": "/stalker_portal/screenshots/900.jpg",
+          "rating_imdb": "8.3",
+          "year": "1995-12-15",
+          "time": "170",
+          "added": "2021-03-04 12:13:14",
+          "genres_str": "Action, Crime",
+          "actors": "Al Pacino, Robert De Niro",
+          "director": "Michael Mann",
+          "description": "Plot."
+        },
+        { "id": "901", "name": "VOD Show", "is_series": "1", "cmd": "/media/901.mpg", "description": "A show listed with the movies.", "year": "2020" }
+      ]
+    }
+  },
+  "vod/get_ordered_list&category=5&p=2": {
+    "js": {
+      "total_items": 3,
+      "max_page_items": 2,
+      "data": [
+        { "video_id": "902", "o_name": "Second Film", "cmd": "ffmpeg http://cdn.example/vod/902.mp4", "rating_kinopoisk": "11", "rating": "6,5", "use_http_tmp_link": 0 },
+        { "id": "903", "name": "Old Style Show", "is_series": 1, "cmd": "/media/903.mpg", "series": [1, "2"] }
+      ]
+    }
+  },
+  "vod/get_ordered_list&category=6&p=1": { "js": { "total_items": 0, "data": [] } },
+  "series/get_categories": { "js": [{ "id": "7", "title": "Shows" }] },
+  "series/get_ordered_list&category=7&p=1": {
+    "js": { "total_items": 1, "data": [{ "id": "700", "name": "Show", "cover": "http://img.example/700.jpg", "description": "A series.", "actors": "A, B" }] }
+  },
+  "series/get_ordered_list&movie_id=700&p=1": {
+    "js": {
+      "total_items": 2,
+      "data": [
+        { "id": "700:2", "name": "Season 2", "cmd": "/media/700_2.mpg", "series": ["1", "2"] },
+        { "id": "700:1", "name": "Сезон 1", "cmd": "/media/700_1.mpg", "series": [1, 2, 3] },
+        { "id": "700:3", "name": "No command", "series": [1] }
+      ]
+    }
+  },
+  "vod/get_ordered_list&movie_id=901&p=1": {
+    "js": { "total_items": 2, "data": [{ "id": "s1", "name": "Season 1", "is_season": 1, "video_id": "901" }, { "id": "x", "name": "Trailer" }] }
+  },
+  "vod/get_ordered_list&movie_id=901&season_id=s1&p=1": {
+    "js": {
+      "total_items": 2,
+      "data": [
+        { "id": "e2", "name": "Two", "series_number": "2", "cmd": "/media/e2.mpg", "is_episode": 1, "has_files": 1 },
+        { "id": "e1", "series_number": 1, "cmd": "/media/e1.mpg", "is_episode": 1, "time": "45", "cover": "/stalker_portal/screenshots/e1.jpg" }
+      ]
+    }
+  },
+  "vod/get_ordered_list&movie_id=900&p=1": { "js": { "data": [{ "id": "77", "name": "file" }] } },
+  "vod/get_ordered_list&movie_id=e2&p=1": { "js": { "data": [{ "id": "88" }] } },
+  "itv/create_link": { "js": { "cmd": "ffmpeg http://cdn.example/play/10.m3u8?token=abc", "error": "" } },
+  "vod/create_link": { "js": { "cmd": "/media/play.mp4", "error": "" } },
+  "tv_archive/create_link": { "js": { "cmd": "auto http://archive.example/555.ts", "error": "" } },
+  "itv/get_short_epg": {
+    "js": [
+      { "id": "2", "name": "Later", "descr": "<b>Daily</b>  news", "start_timestamp": 1893459600, "stop_timestamp": "1893463200" },
+      { "id": "1", "name": "Now-ish", "time": "2030-01-01 00:00:00", "time_to": "2030-01-01 01:00:00" },
+      { "id": "0", "name": "Old", "start_timestamp": 1577836800, "stop_timestamp": 1577840400 },
+      { "id": "3", "name": "Same start", "start_timestamp": 1893459600, "duration": 600 },
+      { "id": "4", "name": "No time" }
+    ]
+  }
+}

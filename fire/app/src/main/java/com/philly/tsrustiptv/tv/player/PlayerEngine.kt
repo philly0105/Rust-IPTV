@@ -7,6 +7,12 @@
 //     VideoSurface(engine, Modifier.fillMaxSize())
 //     engine.player.addListener(...)          // state, errors, tracks: the ExoPlayer itself
 //     engine.stop()                           // releases the stream (before asking the relay)
+//
+// Built for Fire TV: audio passthrough is whatever the platform reports for the TV or receiver
+// (nothing forces it), tunneling stays off, the buffer starts a channel quickly and rides out
+// short gaps, unplugging the audio output pauses, playback speed is never bent to chase a live
+// edge, MPEG-TS joined mid-stream is read, and a provider's "no" (HTTP 4xx) is reported at once
+// instead of being asked again.
 package com.philly.tsrustiptv.tv.player
 
 import android.content.Context
@@ -23,16 +29,28 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import com.philly.tsrustiptv.core.StreamAddress
 import com.philly.tsrustiptv.core.urlExtension
 import okhttp3.OkHttpClient
@@ -40,12 +58,38 @@ import okhttp3.OkHttpClient
 /** How ExoPlayer is told to read an address. */
 enum class StreamType { HLS, DASH, PROGRESSIVE }
 
+/**
+ * How the picture sits in its bounds: FIT letterboxes at the video's own shape, STRETCH fills the
+ * bounds, ZOOM fills them at the video's shape and crops what sticks out.
+ */
+enum class VideoScale { FIT, STRETCH, ZOOM }
+
 class PlayerEngine(private val context: Context, private val okHttp: OkHttpClient) {
     private var created: ExoPlayer? = null
 
     /** The ExoPlayer, built on first use. Add listeners to it; don't release it. */
     val player: ExoPlayer
-        get() = created ?: ExoPlayer.Builder(context).build().also { created = it }
+        get() = created ?: build().also { created = it }
+
+    @OptIn(UnstableApi::class)
+    private fun build(): ExoPlayer {
+        val selector = DefaultTrackSelector(context)
+        selector.setParameters(selector.buildUponParameters().setTunnelingEnabled(false))
+        // 1.5 s of media starts a stream; after a stall 3 s must be there. Up to 50 s is held.
+        val load = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(15_000, 50_000, 1_500, 3_000)
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+        val audio = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
+        return ExoPlayer.Builder(context)
+            // A hardware decoder that fails to start falls back to the next one for the format.
+            .setRenderersFactory(DefaultRenderersFactory(context).setEnableDecoderFallback(true))
+            .setTrackSelector(selector)
+            .setLoadControl(load)
+            .setAudioAttributes(audio, true)
+            .setHandleAudioBecomingNoisy(true)
+            .build()
+    }
 
     /**
      * Plays an address, replacing whatever played before. Provider headers (User-Agent, Referer,
@@ -63,12 +107,22 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
         }
         if (extra.isNotEmpty()) http.setDefaultRequestProperties(extra)
         val item = MediaItem.Builder().setUri(address.url)
+            // Real speed only: ExoPlayer otherwise plays a live stream a little fast or slow to
+            // hold its distance to the live edge.
+            .setLiveConfiguration(MediaItem.LiveConfiguration.Builder().setMinPlaybackSpeed(1f).setMaxPlaybackSpeed(1f).build())
         when (type) {
             StreamType.HLS -> item.setMimeType(MimeTypes.APPLICATION_M3U8)
             StreamType.DASH -> item.setMimeType(MimeTypes.APPLICATION_MPD)
             StreamType.PROGRESSIVE -> {}
         }
-        val source = DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)).createMediaSource(item.build())
+        // Live MPEG-TS is joined mid-stream: it must start on a keyframe that isn't an IDR, and
+        // without access unit delimiters.
+        val extractors = DefaultExtractorsFactory().setTsExtractorFlags(
+            DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS,
+        )
+        val source = DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http), extractors)
+            .setLoadErrorHandlingPolicy(RefusalsFailAtOnce)
+            .createMediaSource(item.build())
         val p = player
         if (startMs > 0) p.setMediaSource(source, startMs) else p.setMediaSource(source)
         p.playWhenReady = true
@@ -87,6 +141,20 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
     fun release() {
         created?.release()
         created = null
+    }
+
+    /**
+     * ExoPlayer asks again when a load fails. An HTTP 4xx is the provider refusing (wrong account,
+     * connection limit, no such stream), and asking again only counts more connections against the
+     * account, so those fail at once.
+     */
+    @UnstableApi
+    private object RefusalsFailAtOnce : DefaultLoadErrorHandlingPolicy() {
+        override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+            val refused = loadErrorInfo.exception as? HttpDataSource.InvalidResponseCodeException
+            if (refused != null && refused.responseCode in 400..499) return C.TIME_UNSET
+            return super.getRetryDelayMsFor(loadErrorInfo)
+        }
     }
 
     companion object {
@@ -110,11 +178,11 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
 }
 
 /**
- * The picture of `engine`, letterboxed inside `modifier`'s bounds at the video's own aspect ratio.
- * Only one VideoSurface should be on screen at a time.
+ * The picture of `engine`, letterboxed inside `modifier`'s bounds at the video's own aspect ratio
+ * (or as `scale` says). Only one VideoSurface should be on screen at a time.
  */
 @Composable
-fun VideoSurface(engine: PlayerEngine, modifier: Modifier = Modifier) {
+fun VideoSurface(engine: PlayerEngine, modifier: Modifier = Modifier, scale: VideoScale = VideoScale.FIT) {
     val player = engine.player
     var ratio by remember { mutableStateOf(aspectOf(player.videoSize)) }
     DisposableEffect(player) {
@@ -129,7 +197,11 @@ fun VideoSurface(engine: PlayerEngine, modifier: Modifier = Modifier) {
     Box(modifier, contentAlignment = Alignment.Center) {
         AndroidView(
             factory = { SurfaceView(it).also { view -> player.setVideoSurfaceView(view) } },
-            modifier = Modifier.fillMaxSize().aspectRatio(ratio, matchHeightConstraintsFirst = true),
+            modifier = when (scale) {
+                VideoScale.FIT -> Modifier.fillMaxSize().aspectRatio(ratio, matchHeightConstraintsFirst = true)
+                VideoScale.STRETCH -> Modifier.fillMaxSize()
+                VideoScale.ZOOM -> Modifier.cover(ratio)
+            },
             onRelease = { view -> player.clearVideoSurfaceView(view) },
         )
     }
@@ -137,3 +209,14 @@ fun VideoSurface(engine: PlayerEngine, modifier: Modifier = Modifier) {
 
 private fun aspectOf(size: VideoSize): Float =
     if (size.width > 0 && size.height > 0) size.width * size.pixelWidthHeightRatio / size.height else 16f / 9f
+
+/** Fills the bounds at `ratio`, centred; what sticks out lies outside them. */
+private fun Modifier.cover(ratio: Float): Modifier = layout { measurable, constraints ->
+    val w = constraints.maxWidth
+    val h = constraints.maxHeight
+    val wide = w.toFloat() / h < ratio
+    val cw = if (wide) (h * ratio).toInt() else w
+    val ch = if (wide) h else (w / ratio).toInt()
+    val placeable = measurable.measure(Constraints.fixed(cw, ch))
+    layout(w, h) { placeable.place((w - cw) / 2, (h - ch) / 2) }
+}

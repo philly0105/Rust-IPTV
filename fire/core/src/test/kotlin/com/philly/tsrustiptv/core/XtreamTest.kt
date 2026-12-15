@@ -335,6 +335,68 @@ class XtreamTest {
         assertEquals("kept groups stay in the search index", 1, app.cache.findByIds(s.id, Kind.LIVE, listOf("201")).size)
     }
 
+    /** Item lists are read a row at a time from a file, and still as leniently as a whole answer. */
+    @Test fun listAnswersReadLeniently() {
+        val app = TestApp()
+        val panel = FakePanel(app.http)
+        var n = 0
+        fun seriesOf(body: String): Int? {
+            val s = source("lenient${n++}")
+            panel.bodies["get_series"] = body
+            val counts = xt.sync(s, app.env) { _, _, _ -> }.getOrNull()!!
+            assertFalse("the answer's file is gone", app.cache.file(s.id, "xt-list.tmp").exists())
+            return counts.series.takeIf { it >= 0 }
+        }
+        val rows = Fixtures.json("xtream/series.json") as JsonArray
+        assertEquals(2, seriesOf(rows.toString()))
+        assertEquals("an object keyed by index", 2, seriesOf("""{"0": ${rows[0]}, "1": ${rows[1]}}"""))
+        assertEquals("a byte order mark", 2, seriesOf("﻿  $rows\n"))
+        assertEquals("false is an empty list", 0, seriesOf("false"))
+        assertEquals("a lone string too", 0, seriesOf("\"none\""))
+        assertEquals("so is nothing", 0, seriesOf(""))
+        assertEquals("ids as numbers, junk entries skipped", 1, seriesOf("""[{"series_id": 7, "name": "N", "rating": "N/A"}, 5, "x", null, []]"""))
+        assertEquals(
+            "brackets and quotes inside strings",
+            2,
+            seriesOf("""[{"series_id": "1", "name": "a]b\"}c{["}, {"series_id": "2", "name": "\\", "cover": ["", "http://x/y.jpg"]}]"""),
+        )
+        // A page, null or text that isn't JSON fails the kind, which then keeps nothing (-1).
+        assertNull(seriesOf("<html><body>Please log in</body></html>"))
+        assertNull(seriesOf("null"))
+        assertNull(seriesOf("nonsense"))
+        assertNull(seriesOf("""[{"series_id": "1"}] trailing"""))
+        assertNull(seriesOf("""[{"series_id": "1"}, {"series_id": ]"""))
+        assertNull(seriesOf("""[{"series_id": "1"}"""))
+    }
+
+    /**
+     * F1: a 50,000-title whole list (a panel without categories) is read a row at a time. The
+     * heap it holds at once is sampled as the rows are read: about 20 MB, mostly the finished
+     * items. Parsed as one tree it was 133 MB on the test JVM.
+     */
+    @Test fun aWholeListIsNotHeldAtOnce() {
+        val app = TestApp()
+        val panel = FakePanel(app.http)
+        panel.bodies["get_vod_categories"] = "[]"
+        val count = 50_000
+        val big = BigAnswer(app.http, "action=get_vod_streams", count, "[", "]") { i ->
+            val id = 100000 + i
+            """{"num":${i + 1},"name":"Movie $i (2019)","stream_type":"movie","stream_id":"$id","stream_icon":"http://img.example/posters/$id.jpg",""" +
+                """"rating":"7.5","rating_5based":3.8,"added":"${1700000000 + i}","is_adult":"0","category_id":"${i % 40}","category_ids":[${i % 40}],""" +
+                """"container_extension":"mkv","custom_sid":"","direct_source":""}"""
+        }
+        val s = source()
+        val heap = HeapPeak()
+        val res = xt.sync(s, ProviderEnv(big, app.cache, app.store)) { stage, done, _ ->
+            if (stage == Kind.MOVIE && done > 0 && done % 5000 == 0) heap.sample()
+        }
+        assertEquals(count, res.getOrNull()!!.movie)
+        assertEquals(count, app.cache.items(s.id, Kind.MOVIE, 0)!!.size)
+        assertFalse(app.cache.file(s.id, "xt-list.tmp").exists())
+        println("XtreamTest: 50,000-row list, ${heap.megabytes} MB held at most")
+        assertTrue("held ${heap.megabytes} MB", heap.megabytes < 60)
+    }
+
     @Test fun details() {
         val app = TestApp()
         val panel = FakePanel(app.http)

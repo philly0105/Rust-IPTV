@@ -385,6 +385,74 @@ class StalkerTest {
         assertEquals(3, f.sync(s).getOrNull()!!.live)
     }
 
+    /** get_all_channels is read a row at a time from a file, and still as leniently as a whole answer. */
+    @Test fun channelListsReadLeniently() {
+        val f = Fixture()
+        val s = source()
+        val row = """{"id":"10","name":"A","tv_genre_id":"1"}"""
+        fun live(body: String): Int {
+            f.portal.reset()
+            f.portal.override["itv/get_all_channels"] = body
+            val counts = f.sync(s).getOrNull()!!
+            assertFalse("the answer's file is gone", f.cache.file(s.id, "stk-channels.tmp").exists())
+            return counts.live
+        }
+        // Each count includes the one radio station.
+        assertEquals("data keyed by id", 3, live("""{"js":{"total_items":2,"data":{"10":$row,"11":{"id":11,"name":"B"}}}}"""))
+        assertEquals("js as the list", 2, live("""{"js":[$row]}"""))
+        assertEquals("a byte order mark, keys in any order", 2, live("﻿{\"js\":{\"data\":[$row],\"total_items\":\"1\"}}"))
+        assertEquals("strings holding brackets", 3, live("""{"js":{"data":[{"id":"1","name":"a]}\"["},{"id":"2","name":"\\"}]}}"""))
+        // No rows, a page, or rows that aren't JSON: the list is paged instead (none here).
+        assertEquals(1, live("""{"js":{"data":null}}"""))
+        assertEquals(1, live("""{"js":{"data":false}}"""))
+        assertEquals(1, live("<html><body>502</body></html>"))
+        assertEquals(1, live("""{"js":{"data":[$row,{"id":]}}"""))
+        assertEquals(1, live("""{"js":{"data":[$row]}} trailing"""))
+        assertEquals(1, live("""{"data":[$row]}"""))
+
+        // A refusal, even after the rows, logs in again and asks again.
+        f.portal.reset()
+        f.portal.authOnce["itv/get_all_channels"] = 1
+        assertEquals(4, f.sync(s).getOrNull()!!.live)
+        assertEquals(2, f.portal.callsTo("get_all_channels").size)
+        f.portal.reset()
+        f.portal.override["itv/get_all_channels"] = """{"js":{"data":[$row],"error":"Invalid token"}}"""
+        assertEquals(ErrorCode.AUTH, code(f.sync(s)))
+    }
+
+    /**
+     * F1: a portal with 20,000 channels in full Ministra rows (about 47 fields and a cmds entry)
+     * is read a row at a time. The heap it holds at once is sampled as the rows are read: about
+     * 9 MB. Parsed as one tree it was 207 MB on the test JVM.
+     */
+    @Test fun aBigChannelListIsNotHeldAtOnce() {
+        val f = Fixture()
+        val s = source()
+        val count = 20_000
+        val big = BigAnswer(f.app.http, "action=get_all_channels", count, """{"js":{"total_items":$count,"max_page_items":14,"selected_item":0,"cur_page":0,"data":[""", "]}}") { i ->
+            val id = 10000 + i
+            val cmd = "ffmpeg http://localhost/ch/${id}_"
+            """{"id":"$id","name":"Channel $i HD","number":"${i + 1}","censored":"0","cmd":"$cmd","cost":"0","count":"0","status":"1","hd":"1",""" +
+                """"tv_genre_id":"${i % 30 + 1}","base_ch":"1","xmltv_id":"ch$i.example","service_id":"","bonus_ch":"0","volume_correction":"0",""" +
+                """"mc_cmd":"","enable_tv_archive":"1","wowza_tmp_link":"0","wowza_dvr":"0","use_http_tmp_link":"1","monitoring_status":"1",""" +
+                """"enable_monitoring":"0","enable_wowza_load_balancing":"0","cmd_1":"","cmd_2":"","cmd_3":"","logo":"/stalker_portal/misc/logos/320/$id.png",""" +
+                """"correct_time":"0","nimble_dvr":"0","allow_pvr":"0","allow_local_pvr":"0","allow_remote_pvr":"0","modified":"2024-01-01 00:00:00",""" +
+                """"allow_local_timeshift":"1","nginx_secure_link":"0","tv_archive_duration":"168","locked":0,"lock":0,"fav":0,"archive":1,""" +
+                """"genres_str":"","cur_playing":"[No channel info]","epg":[],"open":1,"use_load_balancing":0,"pvr":0,""" +
+                """"cmds":[{"id":"$id","ch_id":"$id","priority":"0","url":"$cmd","status":"1","use_http_tmp_link":"1","wowza_tmp_link":"0",""" +
+                """"user_agent_filter":"","use_load_balancing":"0","changed":"2024-01-01 00:00:00","enable_monitoring":"0",""" +
+                """"enable_balancer_monitoring":"0","nginx_secure_link":"0","flussonic_tmp_link":"0"}]}"""
+        }
+        val heap = HeapPeak()
+        val res = StalkerProvider.sync(s, ProviderEnv(big, f.cache, f.app.store)) { stage, done, _ ->
+            if (stage == Kind.LIVE && done > 0 && done % 2000 == 0) heap.sample()
+        }
+        assertEquals("the channels and the station", count + 1, res.getOrNull()!!.live)
+        assertFalse(f.cache.file(s.id, "stk-channels.tmp").exists())
+        println("StalkerTest: 20,000 channels, ${heap.megabytes} MB held at most")
+        assertTrue("held ${heap.megabytes} MB", heap.megabytes < 40)
+    }
+
     @Test fun details() {
         val f = Fixture()
         val s = source()

@@ -9,6 +9,10 @@
 // is opened (`loadGroup`). Counts are -1 while unknown. XtreamIndexer.kt fetches the rest in the
 // background.
 //
+// Item lists (get_live_streams, get_vod_streams, get_series) can hold tens of thousands of rows:
+// they are saved to a file and read back a row at a time (`JsonScanner`), never held as one String
+// or one tree. Stalker.kt reads get_all_channels the same way.
+//
 // What a sync remembers besides the catalog: xt-meta.json in the source's cache folder (the server
 // clock offset for catch-up and guide times, the account's allowed output formats).
 //
@@ -25,6 +29,11 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.IOException
+import java.io.InputStreamReader
+import java.io.Reader
 import java.util.Calendar
 import java.util.TimeZone
 import kotlin.math.abs
@@ -341,6 +350,37 @@ internal object Xt {
 
     fun b64Text(v: JsonElement?): String = b64Text(s(v))
 
+    // ---- big answers -----------------------------------------------------------------------------
+
+    /**
+     * Reads a list answer saved to `file` one row at a time: an array, an object keyed by index
+     * ({"0": {...}}), or nothing (empty, false, a number or a string). A web page, the JSON null
+     * or text that isn't JSON is a FORMAT error, as [XtreamProvider.decode] answers. Answers how
+     * many rows were read.
+     */
+    internal inline fun forEachRow(file: File, label: String, each: (JsonElement) -> Unit): Outcome<Int> {
+        var n = 0
+        try {
+            file.scanJson { js ->
+                when (js.peek()) {
+                    -1 -> {}
+                    '<'.code -> return err(ErrorCode.FORMAT, "$label: the server answered with a web page")
+                    '['.code, '{'.code -> js.rows {
+                        n++
+                        each(it)
+                    }
+                    else -> js.scalar(nullOk = false)
+                }
+                js.end()
+            }
+        } catch (e: JsonScanner.NotJson) {
+            return err(ErrorCode.FORMAT, "$label: the answer is not JSON")
+        } catch (e: IOException) {
+            return err(ErrorCode.STORAGE, "$label: the answer could not be read back")
+        }
+        return Outcome.Ok(n)
+    }
+
     /** True when the bytes are valid UTF-8 without control characters (tab and line breaks allowed). */
     fun isCleanUtf8(bytes: ByteArray): Boolean {
         val n = bytes.size
@@ -383,6 +423,198 @@ internal object Xt {
             i += need + 1
         }
         return true
+    }
+}
+
+/** Runs `block` with a [JsonScanner] over a saved answer (UTF-8, past a byte order mark). */
+internal inline fun <T> File.scanJson(block: (JsonScanner) -> T): T =
+    InputStreamReader(FileInputStream(this), Charsets.UTF_8).buffered(64 * 1024).use { r ->
+        val js = JsonScanner(r)
+        js.skipBom()
+        block(js)
+    }
+
+/**
+ * Reads JSON text one value at a time, for provider answers too big to hold whole: a 50,000-title
+ * list is a 20 MB body and well over 100 MB as one tree. The scanner only finds where each value
+ * ends; a row is then parsed on its own by [Model.json], so rows read exactly as they would in a
+ * whole answer. Text that isn't JSON throws [NotJson].
+ */
+internal class JsonScanner(private val input: Reader) {
+    class NotJson : Exception("not JSON")
+
+    /** A character read but not taken, -2 when there is none. */
+    private var ahead = -2
+    private var rowsRead = 0
+
+    private fun read(): Int {
+        val c = ahead
+        if (c != -2) {
+            ahead = -2
+            return c
+        }
+        return input.read()
+    }
+
+    /** The next character that isn't white space, left unread; -1 at the end. */
+    fun peek(): Int {
+        while (true) {
+            val c = read()
+            if (c == ' '.code || c == '\n'.code || c == '\r'.code || c == '\t'.code) continue
+            ahead = c
+            return c
+        }
+    }
+
+    fun skipBom() {
+        if (peek() == 0xFEFF) ahead = -2
+    }
+
+    /** Takes `mark` (after white space), else throws. */
+    fun take(mark: Char) {
+        if (peek() != mark.code) throw NotJson()
+        ahead = -2
+    }
+
+    /**
+     * True when another member follows in the object or array `close` ends, with its comma taken;
+     * false with `close` taken. `first` is true before the first member.
+     */
+    fun more(close: Char, first: Boolean): Boolean {
+        if (peek() == close.code) {
+            ahead = -2
+            return false
+        }
+        if (!first) take(',')
+        return true
+    }
+
+    /** Throws unless only white space is left. */
+    fun end() {
+        if (peek() >= 0) throw NotJson()
+    }
+
+    /** Skips the next value. */
+    fun skip() = scan(null)
+
+    /** The next value as a tree: one row. */
+    fun element(): JsonElement {
+        val text = StringBuilder().also { scan(it) }.toString()
+        return try {
+            Model.json.parseToJsonElement(text)
+        } catch (e: Exception) {
+            throw NotJson()
+        }
+    }
+
+    /** A member name and its colon. */
+    fun key(): String {
+        if (peek() != '"'.code) throw NotJson()
+        val name = (element() as? JsonPrimitive)?.content ?: throw NotJson()
+        take(':')
+        return name
+    }
+
+    /** Runs `each` with the name of every member of the object that comes next; `each` reads or skips the value. */
+    inline fun members(each: (String) -> Unit) {
+        take('{')
+        var first = true
+        while (more('}', first)) {
+            first = false
+            each(key())
+        }
+    }
+
+    /** Runs `each` for every element of the array that comes next; `each` reads or skips it. */
+    inline fun elements(each: () -> Unit) {
+        take('[')
+        var first = true
+        while (more(']', first)) {
+            first = false
+            each()
+        }
+    }
+
+    /**
+     * Each row of the list that comes next, as `Xt.list` reads one: an array's elements, an
+     * object's values ({"0": {...}}), none for null, false, a number or a string. A worker that is
+     * interrupted stops between rows.
+     */
+    inline fun rows(each: (JsonElement) -> Unit) {
+        when (peek()) {
+            '['.code -> elements { each(row()) }
+            '{'.code -> members { each(row()) }
+            else -> scalar()
+        }
+    }
+
+    fun row(): JsonElement {
+        // A cancelled caller interrupts the worker; reading a file does not notice by itself.
+        if (++rowsRead % 256 == 0 && Thread.currentThread().isInterrupted) throw InterruptedException()
+        return element()
+    }
+
+    /** Reads a value that holds no rows; a bare word is not JSON, nor null unless `nullOk`. */
+    fun scalar(nullOk: Boolean = true) {
+        val text = StringBuilder().also { scan(it) }.toString()
+        if ((!nullOk || text != "null") && Xt.parseJson(text) == null) throw NotJson()
+    }
+
+    /** Reads the next value, into `out` when given. Containers are only bracket-matched here. */
+    private fun scan(out: StringBuilder?) {
+        val first = peek()
+        if (first < 0) throw NotJson()
+        if (first == '"'.code) {
+            ahead = -2
+            string(out)
+            return
+        }
+        if (first == '{'.code || first == '['.code) {
+            var depth = 0
+            while (true) {
+                val c = read()
+                if (c < 0) throw NotJson()
+                if (c == '"'.code) {
+                    string(out)
+                    continue
+                }
+                out?.append(c.toChar())
+                if (c == '{'.code || c == '['.code) {
+                    depth++
+                } else if (c == '}'.code || c == ']'.code) {
+                    if (--depth == 0) return
+                }
+            }
+        }
+        // A number, true, false or null: up to the next mark or white space.
+        var n = 0
+        while (true) {
+            val c = read()
+            if (c < 0 || c <= ' '.code || c == ','.code || c == ':'.code || c == '}'.code || c == ']'.code) {
+                ahead = c
+                break
+            }
+            out?.append(c.toChar())
+            n++
+        }
+        if (n == 0) throw NotJson()
+    }
+
+    /** The rest of a string after its opening quote; `out` gets it whole, quotes and escapes included. */
+    private fun string(out: StringBuilder?) {
+        out?.append('"')
+        while (true) {
+            val c = read()
+            if (c < 0) throw NotJson()
+            out?.append(c.toChar())
+            if (c == '\\'.code) {
+                val e = read()
+                if (e < 0) throw NotJson()
+                out?.append(e.toChar())
+            } else if (c == '"'.code) {
+                return
+            }
+        }
     }
 }
 
@@ -540,12 +772,29 @@ object XtreamProvider : Provider {
      * A GET with one retry after a second for a busy server (5xx) or a dropped connection. A
      * timeout or an unknown host is not retried: it would only wait again.
      */
-    internal fun request(http: Http, url: String, opts: HttpOptions): HttpResult {
-        val res = http.get(url, opts)
+    internal fun request(http: Http, url: String, opts: HttpOptions): HttpResult = retried { http.get(url, opts) }
+
+    private inline fun retried(fetch: () -> HttpResult): HttpResult {
+        val res = fetch()
         if (res.ok || !retryable(res)) return res
         Thread.sleep(retryDelayMs)
-        return http.get(url, opts)
+        return fetch()
     }
+
+    /**
+     * A list answer (get_live_streams, get_vod_streams, get_series) saved to `file`, retried as
+     * [request] is. These can hold tens of thousands of rows, so the body is never read as one
+     * String; [Xt.forEachRow] reads it back a row at a time.
+     */
+    private fun fetchList(env: ProviderEnv, cfg: Config, action: String, extra: List<Pair<String, String>>, timeoutMs: Int, file: File): Outcome<Unit> {
+        val opts = HttpOptions(headers = mapOf("Accept" to "application/json, */*"), userAgent = cfg.ua, timeoutMs = timeoutMs)
+        val url = apiUrl(cfg, action, extra)
+        val res = retried { env.http.download(url, file, opts) }
+        return if (res.ok) Outcome.Ok(Unit) else res.error!!
+    }
+
+    /** Where a list answer waits while it is read; provider calls run one at a time. */
+    private fun listFile(cache: Cache, sourceId: String): File = cache.file(sourceId, "xt-list.tmp")
 
     internal fun retryable(res: HttpResult): Boolean {
         if (res.status >= 500) return true
@@ -763,23 +1012,34 @@ object XtreamProvider : Provider {
         val groups = env.cache.groups(source.id, kind)
         if (groups == null || groupIndex !in groups.indices) return err(ErrorCode.NOT_FOUND, "no such group")
         val catId = groups[groupIndex].id
-        val data = get(env, cfg, listAction(kind), listOf("category_id" to catId), 120000).orElse { return it }
-        val rows = Xt.list(data)
-        if (ignoresCategory(rows, catId)) return spreadWhole(env.cache, source.id, kind, groups, groupIndex, rows)
-        val items = groupItems(kind, rows, catId)
-        if (!env.cache.writeLazyItems(source.id, kind, groupIndex, items)) return err(ErrorCode.STORAGE, "the category could not be saved")
-        return Outcome.Ok(items)
-    }
-
-    /** The items of one category's answer (entries without a category count as its own), without duplicate ids. */
-    private fun groupItems(kind: String, rows: List<JsonElement>, catId: String): List<CatalogItem> {
-        val items = LinkedHashMap<String, CatalogItem>()
-        for (r in rows) {
-            if (r !is JsonObject || (hasCategory(r) && !inCategory(r, catId))) continue
-            val item = item(kind, r, catId) ?: continue
-            if (item.id !in items) items[item.id] = item
+        val action = listAction(kind)
+        // The answer is read from a file twice: once to see whether the panel ignored category_id.
+        val file = listFile(env.cache, source.id)
+        try {
+            fetchList(env, cfg, action, listOf("category_id" to catId), 120000, file).orElse { return it }
+            // Mostly entries of other categories: the panel ignored category_id.
+            var matching = 0
+            var foreign = 0
+            Xt.forEachRow(file, action) { r ->
+                if (r is JsonObject && hasCategory(r)) {
+                    if (inCategory(r, catId)) matching++ else foreign++
+                }
+            }.orElse { return it }
+            if (foreign > matching) return spreadWhole(env.cache, source.id, kind, groups, groupIndex, file, action)
+            // Entries without a category count as its own; duplicate ids keep the first.
+            val byId = LinkedHashMap<String, CatalogItem>()
+            Xt.forEachRow(file, action) { r ->
+                if (r is JsonObject && (!hasCategory(r) || inCategory(r, catId))) {
+                    val item = item(kind, r, catId)
+                    if (item != null && item.id !in byId) byId[item.id] = item
+                }
+            }.orElse { return it }
+            val items = byId.values.toList()
+            if (!env.cache.writeLazyItems(source.id, kind, groupIndex, items)) return err(ErrorCode.STORAGE, "the category could not be saved")
+            return Outcome.Ok(items)
+        } finally {
+            file.delete()
         }
-        return items.values.toList()
     }
 
     /**
@@ -793,7 +1053,8 @@ object XtreamProvider : Provider {
         kind: String,
         known: List<Group>,
         groupIndex: Int,
-        rows: List<JsonElement>,
+        file: File,
+        label: String,
     ): Outcome<List<CatalogItem>> {
         val groups = known.toMutableList()
         val slot = HashMap<String, Int>()
@@ -801,19 +1062,20 @@ object XtreamProvider : Provider {
         val buckets = ArrayList<ArrayList<CatalogItem>>()
         repeat(groups.size) { buckets.add(ArrayList()) }
         val seen = HashSet<String>()
-        for (r in rows) {
-            if (r !is JsonObject) continue
-            val gi = slot[itemCategory(r)] ?: slot.getOrPut("0") {
-                groups.add(Group("0", "Uncategorized", -1, kind, index = groups.size, lazy = true))
-                buckets.add(ArrayList())
-                if (!cache.writeText(sourceId, "$kind-groups.json", Model.json.encodeToString(ListSerializer(Group.serializer()), groups))) {
-                    return err(ErrorCode.STORAGE, "the categories could not be saved")
+        Xt.forEachRow(file, label) { r ->
+            if (r is JsonObject) {
+                val gi = slot[itemCategory(r)] ?: slot.getOrPut("0") {
+                    groups.add(Group("0", "Uncategorized", -1, kind, index = groups.size, lazy = true))
+                    buckets.add(ArrayList())
+                    if (!cache.writeText(sourceId, "$kind-groups.json", Model.json.encodeToString(ListSerializer(Group.serializer()), groups))) {
+                        return err(ErrorCode.STORAGE, "the categories could not be saved")
+                    }
+                    groups.size - 1
                 }
-                groups.size - 1
+                val item = item(kind, r, groups[gi].id)
+                if (item != null && seen.add(item.id)) buckets[gi].add(item)
             }
-            val item = item(kind, r, groups[gi].id) ?: continue
-            if (seen.add(item.id)) buckets[gi].add(item)
-        }
+        }.orElse { return it }
         var saved = true
         for (i in buckets.indices) {
             if (!cache.writeLazyItems(sourceId, kind, i, buckets[i]) && i == groupIndex) saved = false
@@ -822,44 +1084,37 @@ object XtreamProvider : Provider {
         return Outcome.Ok(buckets[groupIndex])
     }
 
-    /** True when an answer for one category is mostly entries of other categories: the panel ignored category_id. */
-    internal fun ignoresCategory(rows: List<JsonElement>, categoryId: String): Boolean {
-        var matching = 0
-        var foreign = 0
-        for (r in rows) {
-            if (r !is JsonObject || !hasCategory(r)) continue
-            if (inCategory(r, categoryId)) matching++ else foreign++
-        }
-        return foreign > matching
-    }
-
     /**
      * The whole list of a kind in one request, sorted into the panel's categories (it has none
-     * here, so everything lands under "Uncategorized").
+     * here, so everything lands under "Uncategorized"). The answer is read a row at a time; the
+     * row count is unknown until the end, so progress has no total before it.
      */
     private fun syncWhole(env: ProviderEnv, cfg: Config, w: Cache.SyncWriter, kind: String, progress: SyncReporter): Outcome<Int> {
-        val data = get(env, cfg, listAction(kind), timeoutMs = 300000).orElse { return it }
-        val rows = Xt.list(data)
-        val buckets = LinkedHashMap<String, ArrayList<CatalogItem>>()
-        val seen = HashSet<String>()
-        for ((j, r) in rows.withIndex()) {
-            if (r is JsonObject) {
+        val action = listAction(kind)
+        val file = listFile(env.cache, w.sourceId)
+        try {
+            fetchList(env, cfg, action, emptyList(), 300000, file).orElse { return it }
+            val items = ArrayList<CatalogItem>()
+            val seen = HashSet<String>()
+            var j = 0
+            val rows = Xt.forEachRow(file, action) { r ->
                 // No category list to check against: every entry goes under "0".
                 val item = item(kind, r, "0")
-                if (item != null && seen.add(item.id)) buckets.getOrPut("0") { ArrayList() }.add(item)
+                if (item != null && seen.add(item.id)) items.add(item)
+                if (j % 500 == 499) progress.report(kind, j + 1, 0)
+                j++
+            }.orElse { return it }
+            val groups = ArrayList<Group>()
+            if (items.isNotEmpty()) {
+                groups.add(Group("0", "Uncategorized", items.size, kind))
+                w.putItems(kind, 0, items)
             }
-            if (j % 500 == 499) progress.report(kind, j + 1, rows.size)
+            w.putGroups(kind, groups)
+            progress.report(kind, rows, rows)
+            return Outcome.Ok(items.size)
+        } finally {
+            file.delete()
         }
-        val groups = ArrayList<Group>()
-        var total = 0
-        for ((id, items) in buckets) {
-            groups.add(Group(id, "Uncategorized", items.size, kind))
-            w.putItems(kind, groups.size - 1, items)
-            total += items.size
-        }
-        w.putGroups(kind, groups)
-        progress.report(kind, rows.size, rows.size)
-        return Outcome.Ok(total)
     }
 
     /**

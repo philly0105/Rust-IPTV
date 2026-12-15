@@ -21,6 +21,63 @@ object ProviderFakes {
 }
 
 /**
+ * Answers addresses containing `match` with a generated JSON answer: `prefix`, `count` rows joined
+ * by commas, `suffix`. A download writes it straight to the file, so the test never holds the
+ * body; `request` builds it as one String, as a client reading whole answers gets it. Other
+ * addresses go to `inner`.
+ */
+class BigAnswer(
+    private val inner: Http,
+    private val match: String,
+    private val count: Int,
+    private val prefix: String,
+    private val suffix: String,
+    private val row: (Int) -> String,
+) : Http {
+    override fun request(url: String, opts: HttpOptions): HttpResult =
+        if (url.contains(match)) HttpResult(200, StringBuilder().also { write(it) }.toString(), null) else inner.request(url, opts)
+
+    override fun download(url: String, dest: java.io.File, opts: HttpOptions, onProgress: ((read: Long, total: Long) -> Unit)?): HttpResult {
+        if (!url.contains(match)) return inner.download(url, dest, opts, onProgress)
+        dest.parentFile?.mkdirs()
+        dest.bufferedWriter().use { write(it) }
+        return HttpResult(200, "", null)
+    }
+
+    private fun write(out: Appendable) {
+        out.append(prefix)
+        for (i in 0 until count) {
+            if (i > 0) out.append(',')
+            out.append(row(i))
+        }
+        out.append(suffix)
+    }
+}
+
+/**
+ * The most heap still reachable at the `sample` calls (each after a full collection), less what
+ * was reachable when this was made: what a piece of work holds at once, garbage left out.
+ */
+class HeapPeak {
+    private val base = used()
+    var peak = 0L
+        private set
+
+    private fun used(): Long {
+        System.gc()
+        System.gc()
+        val rt = Runtime.getRuntime()
+        return rt.totalMemory() - rt.freeMemory()
+    }
+
+    fun sample() {
+        peak = maxOf(peak, used() - base)
+    }
+
+    val megabytes: Long get() = peak / (1024 * 1024)
+}
+
+/**
  * The fake Xtream panel of the Roku tests: answers player_api.php from fixtures/xtream by action
  * (and category_id), fails the actions named in `fail` (action to status) and answers those in
  * `bodies` with that text. `worker` is the panel of providers-worker.test.brs: its series have

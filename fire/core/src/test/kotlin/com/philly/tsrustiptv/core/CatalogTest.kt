@@ -85,7 +85,7 @@ class CatalogTest {
 
         // Errors.
         assertEquals(ErrorCode.NOT_FOUND, code(cat.groups("missing", Kind.LIVE)))
-        app.store.saveSource(Source(id = "x1", type = "xtream", name = "X"))
+        app.store.saveSource(Source(id = "x1", type = "unbuilt", name = "X"))
         assertEquals("a provider's error passes through", ErrorCode.UNSUPPORTED, code(cat.groups("x1", Kind.LIVE)))
         assertEquals("error", cat.syncProgress.value?.stage)
         assertFalse(cat.syncProgress.value!!.active)

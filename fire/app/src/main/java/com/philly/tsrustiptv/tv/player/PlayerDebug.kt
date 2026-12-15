@@ -136,7 +136,7 @@ internal object PlayerDebug {
             return queued { Relay.call(http, settings, "/stop", sid) }
         }
 
-        override suspend fun nowNext(sourceId: String, channels: List<Channel>): Outcome<Map<String, NowNext>> {
+        override suspend fun nowNext(sourceId: String, channels: List<Channel>, fetch: Boolean): Outcome<Map<String, NowNext>> {
             if (!setup.guide) return Outcome.Ok(emptyMap())
             val now = nowSec()
             return Outcome.Ok(channels.associate { c -> DemoProvider.programmes(c.id, now, 2).let { c.id to NowNext(it[0], it[1]) } })

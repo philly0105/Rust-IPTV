@@ -27,7 +27,8 @@ interface PlayerBackend {
 
     suspend fun relayStop(sourceId: String, sid: String): Outcome<Unit>
 
-    suspend fun nowNext(sourceId: String, channels: List<Channel>): Outcome<Map<String, NowNext>>
+    /** `fetch` false answers from cached listings only and never waits on the provider queue. */
+    suspend fun nowNext(sourceId: String, channels: List<Channel>, fetch: Boolean = true): Outcome<Map<String, NowNext>>
 
     /** One channel's programmes overlapping `from`..`to`, in order. */
     suspend fun guide(sourceId: String, channel: Channel, from: Long, to: Long): Outcome<List<Programme>>
@@ -49,7 +50,7 @@ class CatalogBackend(private val app: App) : PlayerBackend {
 
     override suspend fun relayStop(sourceId: String, sid: String) = app.catalog.relayStop(sourceId, sid)
 
-    override suspend fun nowNext(sourceId: String, channels: List<Channel>) = app.epg.nowNext(sourceId, channels)
+    override suspend fun nowNext(sourceId: String, channels: List<Channel>, fetch: Boolean) = app.epg.nowNext(sourceId, channels, fetch)
 
     override suspend fun guide(sourceId: String, channel: Channel, from: Long, to: Long): Outcome<List<Programme>> =
         app.epg.range(sourceId, listOf(channel), from, to).map { it[channel.id] ?: emptyList() }

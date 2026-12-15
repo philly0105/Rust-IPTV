@@ -86,7 +86,7 @@
     <string name="player_info_measured">Connection</string>
     <string name="player_info_format">Format</string>
     <string name="player_info_unknown">Not reported</string>
-    <string name="player_info_relay">%1$s, converted by the relay</string>
+    <string name="player_info_relay">%1$s via the relay</string>
 
     <!-- Movies, episodes and catch-up. -->
     <string name="player_catchup">CATCH-UP</string>

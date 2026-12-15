@@ -628,7 +628,8 @@ class PlaybackPlan(
             return stop + PlayerAction.Status(PlayerNote.COMPAT) + PlayerAction.RelayStart(s.offset, "compat")
         }
         session = s?.copy(sid = "", loading = true, ended = true)
-        return stop + PlayerAction.Fail(PlayerLogic.streamError(code))
+        // The message first: a relay that can't be reached takes as long to refuse the stop.
+        return listOf(PlayerAction.StopPlayer, PlayerAction.Fail(PlayerLogic.streamError(code)), PlayerAction.RelayStop(""))
     }
 
     /**

@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.media3.common.C
 import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
@@ -1310,7 +1311,9 @@ class PlayerSession(
 
     @OptIn(UnstableApi::class)
     private fun trackLabel(format: Format, n: Int): String {
-        val info = TrackInfo(format.language.orEmpty(), format.label.orEmpty(), format.sampleMimeType ?: format.codecs.orEmpty(), format.channelCount)
+        // Subtitles are parsed as they are read: their own format is then in `codecs`.
+        val codec = format.sampleMimeType.takeIf { it != MimeTypes.APPLICATION_MEDIA3_CUES } ?: format.codecs.orEmpty()
+        val info = TrackInfo(format.language.orEmpty(), format.label.orEmpty(), codec, format.channelCount)
         return PlayerLogic.trackLabel(info).ifEmpty { context.getString(R.string.player_track, n) }
     }
 

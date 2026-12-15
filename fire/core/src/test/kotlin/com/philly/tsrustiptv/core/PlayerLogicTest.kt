@@ -414,7 +414,8 @@ class PlayerLogicTest {
         val compat = plan.relayFailed(ErrorCode.NETWORK, answered = true)
         assertEquals(listOf(stop, PlayerAction.RelayStop(""), PlayerAction.Status(PlayerNote.COMPAT), PlayerAction.RelayStart(200, "compat")), compat)
         assertStopsFirst(compat)
-        assertEquals(listOf(stop, PlayerAction.RelayStop(""), PlayerAction.Fail(StreamError.NETWORK)), plan.relayFailed(ErrorCode.NETWORK, answered = true))
+        // Giving up says so at once; the stop follows (a relay that can't be reached is slow to refuse it).
+        assertEquals(listOf(stop, PlayerAction.Fail(StreamError.NETWORK), PlayerAction.RelayStop("")), plan.relayFailed(ErrorCode.NETWORK, answered = true))
         assertEquals(200, plan.position(0))
         // Try again starts over direct; the ended session needs no second stop.
         assertEquals(listOf(stop, PlayerAction.Direct(200)), plan.start(200))
@@ -424,7 +425,7 @@ class PlayerLogicTest {
         offline.stalled(0)
         assertEquals(
             "a relay that can't be reached isn't asked twice",
-            listOf(stop, PlayerAction.RelayStop(""), PlayerAction.Fail(StreamError.NETWORK)),
+            listOf(stop, PlayerAction.Fail(StreamError.NETWORK), PlayerAction.RelayStop("")),
             offline.relayFailed(ErrorCode.NETWORK, answered = false),
         )
     }

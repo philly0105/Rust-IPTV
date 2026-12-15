@@ -252,7 +252,7 @@ private class EditorModel(private val app: App, private val nav: Navigator, priv
                     val text = fixText(context, source, out.code)
                     if (leaving) {
                         // Stopped by Clear cache or Reset: the source is refreshed again or gone.
-                        if (out.code != ErrorCode.CANCELLED) {
+                        if (out.code != ErrorCode.CANCELLED && app.store.source(source.id) != null) {
                             nav.toast(context.getString(R.string.sources_editor_failed, source.name) + ". " + text, ToastKind.Error)
                         }
                     } else {

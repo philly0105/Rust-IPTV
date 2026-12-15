@@ -206,7 +206,7 @@ private class PhoneAddModel(private val app: App, private val nav: Navigator, pr
                         // Gone from this screen: the source stays (Sources shows the failed update).
                         savedId = source.id
                         // Stopped by Clear cache or Reset: the source is refreshed again or gone.
-                        if (out.code != ErrorCode.CANCELLED) {
+                        if (out.code != ErrorCode.CANCELLED && app.store.source(source.id) != null) {
                             nav.toast(context.getString(R.string.sources_phone_failed, source.name) + ". " + text, ToastKind.Error)
                         }
                     }

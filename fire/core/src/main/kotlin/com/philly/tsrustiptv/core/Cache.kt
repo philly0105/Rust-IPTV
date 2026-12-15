@@ -301,16 +301,18 @@ class Cache(val root: File) {
         /**
          * Swaps the staged catalog in: the old catalog files go (info caches, epg/ and provider
          * side files stay), the staged files move in with search.txt and recent.json, meta.json is
-         * written last. A kind the provider wrote no groups for gets an empty list, so a reader
-         * does not take it for a missing file and sync again. False (and the old catalog kept)
-         * when any staged write failed. `extra` may add fields, e.g. `{ it.copy(lazy = true) }`.
+         * written last. On a sync's final commit (`complete`), a kind the provider wrote no groups
+         * for gets an empty list, so a reader does not take it for a missing file and sync again;
+         * an earlier commit of a sync that is still fetching passes `complete = false` and leaves
+         * it missing. False (and the old catalog kept) when any staged write failed. `extra` may
+         * add fields, e.g. `{ it.copy(lazy = true) }`.
          */
-        fun commit(counts: Counts, extra: (Meta) -> Meta = { it }): Boolean {
+        fun commit(counts: Counts, complete: Boolean = true, extra: (Meta) -> Meta = { it }): Boolean {
             try {
                 (index ?: file("search.txt").bufferedWriter()).close()
                 index = null
                 write(file("recent.json"), json.encodeToString(Recent.serializer(), Recent(recentMovies, recentSeries)))
-                for (kind in Kind.catalog) if (!file("$kind-groups.json").isFile) write(file("$kind-groups.json"), "[]")
+                if (complete) for (kind in Kind.catalog) if (!file("$kind-groups.json").isFile) write(file("$kind-groups.json"), "[]")
             } catch (e: Exception) {
                 ok = false
             }

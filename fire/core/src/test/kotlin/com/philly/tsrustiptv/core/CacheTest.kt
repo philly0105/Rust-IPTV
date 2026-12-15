@@ -121,6 +121,25 @@ class CacheTest {
         assertEquals(emptyList<Group>(), cache.groups("s1", Kind.SERIES))
     }
 
+    @Test fun anIncompleteCommitLeavesAMissingKindMissing() {
+        // Stalker's phase 1: channels committed while movies and series are still being fetched.
+        val w = cache.beginSync("s1")
+        w.putGroups(Kind.LIVE, listOf(Group("g", "G", 1, Kind.LIVE)))
+        w.putItems(Kind.LIVE, 0, listOf(ch("1", "One")))
+        assertEquals(0, w.keepKind(Kind.MOVIE))
+        assertTrue(w.commit(Counts(live = 1), complete = false))
+        assertEquals(1, cache.groups("s1", Kind.LIVE)!!.size)
+        assertNull("still loading: a reader waits for the sync", cache.groups("s1", Kind.MOVIE))
+        assertNull(cache.groups("s1", Kind.SERIES))
+
+        // Phase 2 ends with no movies or series: now they read as empty.
+        val w2 = cache.beginSync("s1")
+        assertEquals(1, w2.keepKind(Kind.LIVE))
+        assertTrue(w2.commit(Counts(live = 1, movie = -1)))
+        assertEquals(emptyList<Group>(), cache.groups("s1", Kind.MOVIE))
+        assertEquals(emptyList<Group>(), cache.groups("s1", Kind.SERIES))
+    }
+
     @Test fun dropKindTakesBackAFailedSection() {
         // The last catalog: one movie group, one series group.
         val w0 = cache.beginSync("s1")

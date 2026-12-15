@@ -752,9 +752,12 @@ internal class LiveState(
 
     private fun requestPreviewAddress(item: Channel) {
         val id = sourceId
+        val r = refOf(item)
         previewJob = scope.launch {
             when (val out = app.catalog.streamUrl(id, Kind.LIVE, item)) {
-                is Outcome.Ok -> app.player.play(out.data)
+                // Only for the preview still waiting on this address: a late answer after a stop
+                // (the app left, the screen covered, another channel) never starts a stream.
+                is Outcome.Ok -> if (shown && preview.ref == r && preview.state == "loading") app.player.play(out.data)
                 is Outcome.Err -> if (out.code != ErrorCode.CANCELLED) previewFailed(errorText(app, out))
             }
         }

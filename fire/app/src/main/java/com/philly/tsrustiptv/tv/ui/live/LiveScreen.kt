@@ -51,6 +51,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.tv.material3.Text
 import com.philly.tsrustiptv.core.Channel
 import com.philly.tsrustiptv.core.Kind
@@ -91,6 +94,7 @@ import com.philly.tsrustiptv.tv.ui.widgets.focusRing
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 
 // The Roku layout at half size: groups 180 wide, channels 340, preview and details 264.
 private val HeaderY = 24.dp
@@ -121,6 +125,9 @@ fun LiveScreen(params: Route.Live) {
         if (active) state.show(params)
         onDispose { if (active) state.hide() }
     }
+    // The app left (Home, screensaver): the preview stops and gives its connection back, a pending
+    // address included; on return the box is idle and Select starts it again.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { state.stopPreview() }
     LaunchedEffect(Unit) { app.store.changes.drop(1).collect { state.storeChanged() } }
     LaunchedEffect(Unit) { app.parental.unlocked.collect { state.unlocked = it } }
     LaunchedEffect(Unit) {
@@ -129,9 +136,15 @@ fun LiveScreen(params: Route.Live) {
             state.sourcesChanged()
         }
     }
-    LaunchedEffect(active) {
-        while (active) {
+    // The guide tick runs only while the screen is on top and the app is in front. Compose stops
+    // recomposing while the app is stopped, so the loop also waits on the lifecycle itself.
+    val stateFlow = LocalLifecycleOwner.current.lifecycle.currentStateFlow
+    val lifecycle by stateFlow.collectAsState()
+    val ticking = active && lifecycle.isAtLeast(Lifecycle.State.STARTED)
+    LaunchedEffect(ticking) {
+        while (ticking) {
             delay(30_000)
+            stateFlow.first { it.isAtLeast(Lifecycle.State.STARTED) }
             state.tick()
         }
     }

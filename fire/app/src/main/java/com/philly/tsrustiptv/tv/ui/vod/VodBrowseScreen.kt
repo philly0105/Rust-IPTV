@@ -54,6 +54,7 @@ import com.philly.tsrustiptv.tv.ui.Tsr
 import com.philly.tsrustiptv.tv.ui.isBackKey
 import com.philly.tsrustiptv.tv.ui.isChannelDownKey
 import com.philly.tsrustiptv.tv.ui.isChannelUpKey
+import com.philly.tsrustiptv.tv.ui.isDownKey
 import com.philly.tsrustiptv.tv.ui.isFwdKey
 import com.philly.tsrustiptv.tv.ui.isLeftKey
 import com.philly.tsrustiptv.tv.ui.isMenuKey
@@ -333,6 +334,8 @@ private fun Grid(model: VodBrowseModel) {
                     }
                     // Nothing above the first row.
                     key.isUpKey && index < VodBrowseModel.COLUMNS -> true
+                    // Nothing below the last row (focus search would land in the category column).
+                    key.isDownKey && index / VodBrowseModel.COLUMNS == (titles.size - 1) / VodBrowseModel.COLUMNS -> true
                     key.isRewKey || key.isChannelUpKey -> {
                         page(-1)
                         true

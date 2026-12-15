@@ -150,6 +150,10 @@ data class HomePlay(
     val seriesId: String? = null,
     val seriesRef: String? = null,
     val season: Int? = null,
+    /** The person asked for the beginning: the player must not resume a saved position. */
+    val fromStart: Boolean = false,
+    /** Channel id to its own group name, for a zapping list that mixes groups (parental checks). */
+    val groupNames: Map<String, String> = emptyMap(),
 )
 
 class Home(private val store: Store, private val parental: Parental, private val words: HomeWords) {
@@ -585,21 +589,27 @@ class Home(private val store: Store, private val parental: Parental, private val
      * The playback request for a channel, movie or episode card, null when the card has nothing to
      * play. Mode "resume" starts at the saved position, "start" and "play" at 0 (a movie's "play"
      * resumes when it has a position). `zap` holds the rail's cards: its channels of the card's
-     * source become the zapping list.
+     * source become the zapping list, each with its own group name (a rail mixes groups).
      */
     fun playRequest(card: HomeCard, mode: String, zap: List<HomeCard>): HomePlay? {
         val item = card.item
         if (item is Channel) {
             val list = ArrayList<Channel>()
+            val groupNames = HashMap<String, String>()
             var index = 0
             for (c in zap) {
                 val channel = c.item as? Channel ?: continue
                 if (c.sourceId != card.sourceId) continue
                 if (c.key == card.key) index = list.size
                 list.add(channel)
+                if (c.group.isNotEmpty()) groupNames[channel.id] = c.group
             }
             if (list.isEmpty()) list.add(item)
-            return HomePlay("live", Kind.LIVE, card.sourceId, item, list, index, 0, card.title, card.group, card.group, card.groupIndex)
+            if (card.group.isNotEmpty()) groupNames[item.id] = card.group
+            return HomePlay(
+                "live", Kind.LIVE, card.sourceId, item, list, index, 0, card.title, card.group, card.group, card.groupIndex,
+                groupNames = groupNames,
+            )
         }
         var start = 0
         if (mode == "resume" || (mode == "play" && card.kind == Kind.MOVIE)) {
@@ -612,11 +622,14 @@ class Home(private val store: Store, private val parental: Parental, private val
             if (episode.title.isNotEmpty()) subtitle += " · " + episode.title
             return HomePlay(
                 "vod", Kind.EPISODE, card.sourceId, episode, card.list, card.index, start, card.title, subtitle, card.group, card.groupIndex,
-                card.series, card.seriesId, ref(card.sourceId, Kind.SERIES, card.seriesId), card.season,
+                card.series, card.seriesId, ref(card.sourceId, Kind.SERIES, card.seriesId), card.season, fromStart = mode == "start",
             )
         }
         if (item is Movie) {
-            return HomePlay("vod", Kind.MOVIE, card.sourceId, item, listOf(item), 0, start, card.title, item.year, card.group, card.groupIndex)
+            return HomePlay(
+                "vod", Kind.MOVIE, card.sourceId, item, listOf(item), 0, start, card.title, item.year, card.group, card.groupIndex,
+                fromStart = mode == "start",
+            )
         }
         return null
     }
@@ -656,6 +669,11 @@ data class SearchUi(
     /** With series among the results and more than one kind: each rail's id and count. */
     val breakdown: List<Pair<String, Int>> = emptyList(),
     val error: ErrorCode? = null,
+    /**
+     * The search in flight (or the last one answered) reruns the shown query because the index
+     * grew: the results stay on screen while it runs, and a failure keeps them.
+     */
+    val quiet: Boolean = false,
 )
 
 /** The search screen's steps (a port of SearchScreen.brs): each takes the state and answers the next. */
@@ -663,7 +681,7 @@ object SearchFlow {
     /** The text changed: the search in flight is dropped; two letters or more wait for [start]. */
     fun onText(s: SearchUi, text: String): SearchUi {
         val q = text.trim()
-        val next = s.copy(query = text, request = 0)
+        val next = s.copy(query = text, request = 0, quiet = false)
         return when {
             q.isEmpty() -> next.copy(shownQuery = "", rails = emptyList(), phase = "prompt")
             q.length < 2 -> next.copy(shownQuery = "", rails = emptyList(), phase = "short")
@@ -679,19 +697,34 @@ object SearchFlow {
         val q = s.query.trim()
         if (q.length < 2 || s.request != 0) return s
         if (q == s.shownQuery && (s.phase == "results" || s.phase == "none")) return s
-        return s.copy(pending = q, requests = s.requests + 1, request = s.requests + 1, phase = "searching")
+        return s.copy(pending = q, requests = s.requests + 1, request = s.requests + 1, phase = "searching", quiet = false)
+    }
+
+    /**
+     * The search index grew: reruns the query whose results (or "no results") are showing, keeping
+     * them on screen meanwhile. Nothing happens while a search runs or the text differs from the
+     * shown query (the wait after typing searches anyway).
+     */
+    fun refresh(s: SearchUi): SearchUi {
+        val q = s.query.trim()
+        if (s.request != 0 || q.length < 2 || q != s.shownQuery || (s.phase != "results" && s.phase != "none")) return s
+        return s.copy(pending = q, requests = s.requests + 1, request = s.requests + 1, quiet = true)
     }
 
     /** The screen is covered: the search in flight is dropped ([start] asks again). */
-    fun hide(s: SearchUi): SearchUi = s.copy(request = 0)
+    fun hide(s: SearchUi): SearchUi = s.copy(request = 0, quiet = false)
 
-    /** The search took too long. */
-    fun timeout(s: SearchUi): SearchUi =
-        if (s.request == 0) s else s.copy(request = 0, shownQuery = "", rails = emptyList(), phase = "timeout")
+    /** The search took too long (a rerun just stops). */
+    fun timeout(s: SearchUi): SearchUi = when {
+        s.request == 0 -> s
+        s.quiet -> s.copy(request = 0, quiet = false)
+        else -> s.copy(request = 0, shownQuery = "", rails = emptyList(), phase = "timeout")
+    }
 
     /** The answer of search `id`; one that is no longer in flight is ignored. */
     fun onResults(s: SearchUi, id: Int, out: Outcome<List<ItemHit>>, home: Home): SearchUi {
         if (s.request == 0 || id != s.request) return s
+        if (out is Outcome.Err && s.quiet) return s.copy(request = 0, quiet = false)
         if (out is Outcome.Err) return s.copy(request = 0, shownQuery = "", rails = emptyList(), phase = "error", error = out.code)
         val rails = home.searchRails((out as Outcome.Ok).data)
         val sections = rails.filter { it.cards.isNotEmpty() }.map { it.id to it.cards.size }

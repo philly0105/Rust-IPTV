@@ -77,6 +77,7 @@ private fun HomePlay.toRequest(): PlayRequest = PlayRequest(
     mode = mode, sourceId = sourceId, item = item, list = list, index = index, startPosition = startPosition,
     title = title, subtitle = subtitle, kind = kind, groupName = groupName, groupIndex = groupIndex,
     seriesRef = seriesRef, series = series, seriesId = seriesId, season = season,
+    fromStart = fromStart, groupNames = groupNames,
 )
 
 /** Runs what a key or a menu choice asks of a card. */

@@ -101,11 +101,24 @@ class HomeResolver(private val catalog: Catalog, private val cache: Cache) {
             var out = HomeRes(e.entry.r, Kind.EPISODE, p.sourceId, p.id, seriesId = seriesId)
             if (seriesId.isEmpty()) return out
             val found = resolve(ref(p.sourceId, Kind.SERIES, seriesId))
-            if (found != null) out = out.copy(series = found.item as? Series, group = found.group, groupIndex = found.groupIndex)
+            if (found != null) {
+                out = out.copy(series = found.item as? Series, group = found.group, groupIndex = found.groupIndex)
+            } else if (!e.restore) {
+                // The series' category is unknown, so parental controls can't check it: no card
+                // (a rebuilt one is only allowed when no category could hide it, see `restore`).
+                return out
+            }
             val info = cache.readSeriesInfo(p.sourceId, seriesId)
             if (e.restore) {
                 if (out.series == null) {
-                    out = out.copy(series = Series(id = seriesId, name = e.entry.n, year = info?.year ?: "", rating = info?.rating ?: ""), needsInfo = info == null)
+                    // The entry is an episode's ("Show S1 E2"): the details' name, else the entry's without its label.
+                    val label = e.entry.e ?: ""
+                    val saved = if (label.isNotEmpty()) e.entry.n.removeSuffix(" $label") else e.entry.n
+                    val series = Series(
+                        id = seriesId, name = info?.name?.takeIf { it.isNotEmpty() } ?: saved, poster = info?.poster ?: "",
+                        year = info?.year ?: "", rating = info?.rating ?: "",
+                    )
+                    out = out.copy(series = series, needsInfo = info == null)
                 } else if (info == null) {
                     // The poster can outlive the episode list that Resume needs.
                     out = out.copy(needsInfo = true)

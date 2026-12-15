@@ -458,6 +458,10 @@ class VodTest {
         v = views.open(args).getOrNull()!!
         assertEquals("the series, not its episode", "Saved show", v.items[0].item.name)
         assertEquals("5", v.items[0].item.id)
+        app.cache.writeSeriesInfo("panel", "5", SeriesInfo(name = "Saved Show", poster = "http://img/show.jpg"))
+        val restored = views.open(args).getOrNull()!!.items[0].item as Series
+        assertEquals("the details' name wins", "Saved Show", restored.name)
+        assertEquals("http://img/show.jpg", restored.poster)
 
         // Hidden groups could hold it: nothing is rebuilt without a group to check.
         app.store.setHidden(Parental.groupKey("panel", Kind.MOVIE, "Adult"), "Adult", true)

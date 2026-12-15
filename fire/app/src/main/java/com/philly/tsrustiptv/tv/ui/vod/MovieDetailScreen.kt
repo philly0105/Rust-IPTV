@@ -79,6 +79,7 @@ fun MovieDetailScreen(params: Route.MovieDetail) {
     var attempt by remember { mutableIntStateOf(0) }
     // Play was pressed on a movie whose container only the details know: the start position.
     var waitingToPlay by remember { mutableStateOf<Int?>(null) }
+    var waitingFromStart by remember { mutableStateOf(false) }
     // Focus goes back to Play when the button that has it goes away (Try again while loading,
     // Play from start once the movie is watched).
     var focusPlay by remember { mutableStateOf(false) }
@@ -91,12 +92,18 @@ fun MovieDetailScreen(params: Route.MovieDetail) {
     val position = remember(change) { app.store.position(movieRef) }
     val resumeAt = if (!watched && Vod.isResumable(position)) position?.p ?: 0 else 0
 
-    fun start(startAt: Int) {
-        nav.play(Vod.movieRequest(sourceId, movie, info, startAt).toRequest(groupName))
+    fun start(startAt: Int, fromStart: Boolean) {
+        nav.play(Vod.movieRequest(sourceId, movie, info, startAt, fromStart).toRequest(groupName))
     }
 
-    fun play(startAt: Int) {
-        if (movie.ext.isEmpty() && info == null && loading) waitingToPlay = startAt else start(startAt)
+    /** `fromStart`: the person asked for the beginning (Play from start). */
+    fun play(startAt: Int, fromStart: Boolean = false) {
+        if (movie.ext.isEmpty() && info == null && loading) {
+            waitingToPlay = startAt
+            waitingFromStart = fromStart
+        } else {
+            start(startAt, fromStart)
+        }
     }
 
     fun toggleMyList() = toastMyList(nav, context, app.store.toggleMyList(movieRef, movie.name))
@@ -121,7 +128,7 @@ fun MovieDetailScreen(params: Route.MovieDetail) {
         nav.menu(movie.name, items) { id ->
             when (id) {
                 "play" -> play(resumeAt)
-                "start" -> play(0)
+                "start" -> play(0, fromStart = true)
                 "mylist" -> toggleMyList()
                 "watched" -> toggleWatched()
             }
@@ -150,7 +157,7 @@ fun MovieDetailScreen(params: Route.MovieDetail) {
         loading = false
         waitingToPlay?.let {
             waitingToPlay = null
-            start(it)
+            start(it, waitingFromStart)
         }
     }
 
@@ -211,7 +218,7 @@ fun MovieDetailScreen(params: Route.MovieDetail) {
                     playLabel, { play(resumeAt) }, Modifier.defaultFocus().focusWhen(focusPlay) { focusPlay = false },
                     icon = R.drawable.ic_play, onMenu = { showOptions() },
                 )
-                if (resumeAt > 0) ActionButton(startLabel, { play(0) }, Modifier.onFocusChanged { startFocused = it.isFocused }, onMenu = { showOptions() })
+                if (resumeAt > 0) ActionButton(startLabel, { play(0, fromStart = true) }, Modifier.onFocusChanged { startFocused = it.isFocused }, onMenu = { showOptions() })
                 ActionButton(
                     stringResource(if (inMyList) R.string.vod_in_my_list else R.string.vod_add_my_list), { toggleMyList() },
                     icon = if (inMyList) R.drawable.ic_check else R.drawable.ic_library, onMenu = { showOptions() },

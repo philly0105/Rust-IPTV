@@ -338,18 +338,21 @@ class EpgService(
     }
 
     /**
-     * True when the source has XMLTV and no fresh guide for its current addresses. A partial guide
-     * (see [EpgIndex]) is stale once it is [Epg.PARTIAL_MAX_AGE] old and the catalog has more live
-     * channels loaded than it was kept with, or is complete.
+     * True when the source has XMLTV and no fresh guide for its current addresses. On an on-demand
+     * catalog a guide is also stale once it is [Epg.PARTIAL_MAX_AGE] old and the catalog has more
+     * live channels loaded than it was kept with, and a partial one (see [EpgIndex]) once every
+     * live group is loaded.
      */
     internal fun needsIngest(source: Source, now: Long): Boolean {
         val urls = xmltvUrls(source)
         if (urls.isEmpty()) return false
         val idx = readIndex(source.id) ?: return true
         if (!Epg.isFresh(idx.at, now) || idx.urlKey != Epg.urlKey(urls)) return true
-        if (!idx.partial || now - idx.at < Epg.PARTIAL_MAX_AGE) return false
+        if (now - idx.at < Epg.PARTIAL_MAX_AGE) return false
         val meta = cache.meta(source.id) ?: return false
-        if (meta.lazy != true || meta.liveIndexed == true) return true
+        if (meta.lazy != true) return idx.partial
+        val groups = cache.groups(source.id, Kind.LIVE) ?: return false
+        if (idx.partial && groups.none { it.count < 0 }) return true
         return loadedLive(source.id) > idx.live
     }
 
@@ -457,8 +460,11 @@ class EpgService(
      */
     internal fun beginIngest(sourceId: String, now: Long, gen: String = "x" + base36(now) + randomChars(3)): IngestJob {
         val job = IngestJob(sourceId, cache.epgDir(sourceId), gen, now)
-        job.partial = cache.meta(sourceId)?.let { it.lazy == true && it.liveIndexed != true } == true
+        val lazy = cache.meta(sourceId)?.lazy == true
         for (g in cache.groups(sourceId, Kind.LIVE) ?: emptyList()) {
+            // A group not loaded yet counts -1. (meta.liveIndexed is no sign of a complete
+            // catalog: the indexer only loads the groups the Categories setting shows.)
+            if (lazy && g.count < 0) job.partial = true
             for (c in cache.items(sourceId, Kind.LIVE, g.index) ?: emptyList()) {
                 job.channelCount++
                 if (c is Channel && c.epgId.isNotEmpty()) job.ids.add(c.epgId)

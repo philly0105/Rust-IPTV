@@ -240,7 +240,14 @@ class EpgServiceTest {
         val news = listOf(Channel(id = "c1", name = "BBC One HD", epgId = "BBC1.uk"))
         val sport = listOf(Channel(id = "c2", name = "UK | Sky Sports 1"), Channel(id = "c9", name = "Local Nine"))
         val w = app.cache.beginSync(source.id)
-        w.putGroups(Kind.LIVE, listOf(Group("1", "News", -1, Kind.LIVE, lazy = true), Group("2", "Sport", -1, Kind.LIVE, lazy = true)))
+        w.putGroups(
+            Kind.LIVE,
+            listOf(
+                Group("1", "News", -1, Kind.LIVE, lazy = true),
+                Group("2", "Sport", -1, Kind.LIVE, lazy = true),
+                Group("3", "AR | Arabic", -1, Kind.LIVE, lazy = true),
+            ),
+        )
         assertTrue(w.commit(Counts()) { it.copy(lazy = true) })
 
         // No group loaded: skipped, not a failure.
@@ -269,18 +276,26 @@ class EpgServiceTest {
         val at = idx.at
         assertFalse("fresh within the hour", svc.needsIngest(source, at + 600))
         assertTrue("more channels loaded", svc.needsIngest(source, at + Epg.PARTIAL_MAX_AGE))
+        // The indexer marks live indexed once the groups the Categories setting shows are loaded;
+        // the Arabic group isn't, so the guide stays partial.
+        app.cache.updateMeta(source.id) { it.copy(liveIndexed = true) }
         // (The clock can't move here: forced stands in for the hour gone by.)
         val second = svc.ingestNow(source.id, force = true).getOrNull()!!
         assertFalse(second.fresh)
         assertEquals("both guide channels now", 2, second.channels)
         assertEquals(3, svc.readIndex(source.id)!!.live)
+        assertTrue("a group is still unloaded", svc.readIndex(source.id)!!.partial)
         assertFalse("nothing new loaded", svc.needsIngest(source, nowSec() + Epg.PARTIAL_MAX_AGE))
-        app.cache.updateMeta(source.id) { it.copy(liveIndexed = true) }
+        assertTrue(app.cache.writeLazyItems(source.id, Kind.LIVE, 2, emptyList()))
         assertTrue("the catalog is complete", svc.needsIngest(source, nowSec() + Epg.PARTIAL_MAX_AGE))
         svc.ingestNow(source.id, force = true)
         val full = svc.readIndex(source.id)!!
         assertFalse(full.partial)
-        assertFalse("a complete guide waits 12 hours", svc.needsIngest(source, nowSec() + Epg.PARTIAL_MAX_AGE))
+        assertFalse("a complete guide waits while nothing new is loaded", svc.needsIngest(source, nowSec() + Epg.PARTIAL_MAX_AGE))
+        // A group loaded again with more channels (say after a sync) catches up after the hour.
+        assertTrue(app.cache.writeLazyItems(source.id, Kind.LIVE, 2, listOf(Channel(id = "c3", name = "Al Jazeera"))))
+        assertFalse("not within the hour", svc.needsIngest(source, nowSec() + 600))
+        assertTrue("more channels loaded", svc.needsIngest(source, nowSec() + Epg.PARTIAL_MAX_AGE))
 
         // A complete guide doesn't ask the provider for a channel it lacks.
         val calls = fake.calls

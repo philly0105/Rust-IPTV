@@ -223,16 +223,20 @@ fun SearchScreen(query: String) {
     LaunchedEffect(ui.request) {
         val id = ui.request
         if (id == 0) return@LaunchedEffect
-        searchedRevision = app.indexer.revision.value
+        val rev = app.indexer.revision.value
         val answer = withTimeoutOrNull(15_000) { app.catalog.search(ui.pending, 30) }
         ui = if (answer == null) SearchFlow.timeout(ui) else SearchFlow.onResults(ui, id, answer, home)
+        // Only a search that finished counts (also an error or a timeout, so a failing rerun does
+        // not repeat); a dropped one leaves the revision to be searched again.
+        searchedRevision = rev
     }
 
     // The background index found more titles: the shown query runs again, once the index has
-    // stopped growing for a moment and the remote has been left alone for a few seconds, so
-    // results don't move while the person browses them.
-    LaunchedEffect(revision, active) {
-        if (!active || revision == searchedRevision) return@LaunchedEffect
+    // stopped growing for a moment, no search is running and the remote has been left alone for a
+    // few seconds, so results don't move while the person browses them.
+    val idle = ui.request == 0
+    LaunchedEffect(revision, active, idle) {
+        if (!active || !idle || revision == searchedRevision) return@LaunchedEffect
         delay(2_000)
         while (SystemClock.uptimeMillis() - lastKeyAt[0] < 3_000) delay(500)
         ui = SearchFlow.refresh(ui)
@@ -240,10 +244,17 @@ fun SearchScreen(query: String) {
 
     // Results on screen (empty rails hidden). Focus that sat in results that are gone returns to
     // the keys; after a rerun it stays on the result it was on while that one is still listed.
+    // With focus outside the results, every rail starts again at its first card.
     LaunchedEffect(ui.rails) {
         val focusedRail = searchRails.map { it.first }.firstOrNull { states.getValue(it).hasFocus }?.let { states.getValue(it) }
         val rerun = ui.quiet
-        for ((id, _) in searchRails) states.getValue(id).setCards(ui.rails.firstOrNull { it.id == id }?.cards ?: emptyList(), fresh = !rerun)
+        val keep = rerun && focusedRail != null
+        for ((id, _) in searchRails) {
+            val state = states.getValue(id)
+            state.setCards(ui.rails.firstOrNull { it.id == id }?.cards ?: emptyList(), fresh = !keep)
+            // Not scrollToItem: it waits for a layout a hidden (empty) rail never gets.
+            if (!keep) state.list.requestScrollToItem(0)
+        }
         if (focusedRail == null) return@LaunchedEffect
         if (rerun && focusedRail.cards.isNotEmpty()) focusedRail.focusAt(focusedRail.focusIndex, 1) else focusKeys()
     }

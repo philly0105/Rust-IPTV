@@ -1,7 +1,1149 @@
-// Xtream Codes accounts (providers area). Placeholder: every call answers UNSUPPORTED until the
-// area lands. Keep the object's name; ProviderRegistry.default() registers it.
+// Xtream Codes accounts (providers area): the player_api.php client and its normalisation, a port
+// of roku/app/components/lib/Xtream.brs. Stalker.kt uses the lenient readers and date helpers of
+// `Xt` too.
+//
+// What differs from the Roku channel (docs/design.md): live streams are asked for as .ts (catch-up
+// keeps the Roku order, .m3u8 first), and gzipped answers are read (OkHttp inflates them).
+//
+// A sync fetches the three category lists only; a category's items are fetched the first time it
+// is opened (`loadGroup`). Counts are -1 while unknown. XtreamIndexer.kt fetches the rest in the
+// background.
+//
+// What a sync remembers besides the catalog: xt-meta.json in the source's cache folder (the server
+// clock offset for catch-up and guide times, the account's allowed output formats).
+//
+// Never logs or returns addresses, user names or passwords in messages.
 package com.philly.tsrustiptv.core
 
-object XtreamProvider : UnsupportedProvider() {
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+import java.io.ByteArrayOutputStream
+import java.util.Calendar
+import java.util.TimeZone
+import kotlin.math.abs
+import kotlin.math.floor
+
+/** The data of an Ok outcome; an error leaves through `onErr`: `val x = call().orElse { return it }`. */
+internal inline fun <T> Outcome<T>.orElse(onErr: (Outcome.Err) -> Nothing): T = when (this) {
+    is Outcome.Ok -> data
+    is Outcome.Err -> onErr(this)
+}
+
+/**
+ * Lenient readers and text helpers for panel answers: panels send ids and numbers as numbers or
+ * strings, "N/A" for nothing and [] for {}.
+ */
+internal object Xt {
+    private fun prim(v: JsonElement?): JsonPrimitive? = (v as? JsonPrimitive)?.takeIf { it !is JsonNull }
+
+    /** Text of a string, number or boolean, trimmed; "" for null, arrays and objects. Booleans are "1" / "0". */
+    fun s(v: JsonElement?): String {
+        val p = prim(v) ?: return ""
+        if (!p.isString) p.booleanOrNull?.let { return if (it) "1" else "0" }
+        return p.text().trim()
+    }
+
+    /** An integer from a number or numeric string ("12", "12.0", " 7 "); 0 for anything else. */
+    fun i(v: JsonElement?): Int {
+        val p = prim(v) ?: return 0
+        if (p.isString) {
+            val s = p.content.trim()
+            if (s.isEmpty()) return 0
+            if (isDigits(s) && s.length <= 9) return s.toInt()
+            return whole(f(s))
+        }
+        p.booleanOrNull?.let { return if (it) 1 else 0 }
+        return whole(p.doubleOrNull ?: 0.0)
+    }
+
+    private fun whole(d: Double): Int =
+        if (d.isNaN() || d >= 2147483647.0 || d <= -2147483647.0) 0 else floor(d).toInt()
+
+    private val floatText = Regex("^[+-]?([0-9]+\\.?[0-9]*|\\.[0-9]+)([eE][+-]?[0-9]+)?$")
+
+    /** A float from a numeric string ("7.5", "7,5"); 0 for "N/A", "" and anything else. */
+    fun f(text: String): Double {
+        val s = text.trim().replace(',', '.')
+        if (s.isEmpty() || !floatText.matches(s)) return 0.0
+        return s.toDoubleOrNull() ?: 0.0
+    }
+
+    /** A float from a number or numeric string; 0 for anything else. */
+    fun f(v: JsonElement?): Double {
+        val p = prim(v) ?: return 0.0
+        if (p.isString) return f(p.content)
+        if (p.booleanOrNull != null) return 0.0
+        return p.doubleOrNull ?: 0.0
+    }
+
+    /** A provider flag: true for true, non-zero numbers and "1", "true", "yes" (any case). */
+    fun b(v: JsonElement?): Boolean {
+        val p = prim(v) ?: return false
+        if (p.isString) {
+            return when (val s = p.content.trim().lowercase()) {
+                "1", "true", "yes" -> true
+                "", "0", "false", "no" -> false
+                else -> f(s) != 0.0
+            }
+        }
+        p.booleanOrNull?.let { return it }
+        return whole(p.doubleOrNull ?: 0.0) != 0
+    }
+
+    fun isDigits(s: String): Boolean = s.isNotEmpty() && s.all { it in '0'..'9' }
+
+    /** A list from an array, an object keyed by index ({"0": {...}}), or nothing for null, false and junk. */
+    fun list(v: JsonElement?): List<JsonElement> = when (v) {
+        is JsonArray -> v
+        is JsonObject -> v.values.toList()
+        else -> emptyList()
+    }
+
+    /** The strings of a string, a number, or an array of either. */
+    fun strings(v: JsonElement?): List<String> =
+        (if (v is JsonArray) v.map { s(it) } else listOf(s(v))).filter { it.isNotEmpty() }
+
+    fun isHttp(s: String): Boolean = s.startsWith("http://", ignoreCase = true) || s.startsWith("https://", ignoreCase = true)
+
+    /** The first http(s) address of a string or list, "" when none. */
+    fun firstHttp(v: JsonElement?): String = strings(v).firstOrNull { isHttp(it) } ?: ""
+
+    /** The first non-empty text among values. */
+    fun first(vararg values: JsonElement?): String {
+        for (v in values) s(v).let { if (it.isNotEmpty()) return it }
+        return ""
+    }
+
+    // ---- times -----------------------------------------------------------------------------------
+
+    /**
+     * Unix seconds from a number or digit string; milliseconds are divided down; 0 for 0,
+     * negatives and anything that isn't a number.
+     */
+    fun secs(v: JsonElement?): Long {
+        val p = prim(v) ?: return 0
+        if (p.isString) return secs(p.content)
+        if (p.booleanOrNull != null) return 0
+        return secs(p.doubleOrNull ?: 0.0)
+    }
+
+    fun secs(text: String): Long {
+        var s = text.trim()
+        if (!isDigits(s)) {
+            val d = f(s)
+            return if (d <= 0) 0 else secs(d)
+        }
+        s = s.trimStart('0').ifEmpty { "0" }
+        if (s.length > 11) s = s.dropLast(3)
+        if (s.length > 10 || (s.length == 10 && s > "2147483647")) return 0
+        return s.toLong()
+    }
+
+    fun secs(number: Double): Long {
+        if (number.isNaN() || number <= 0) return 0
+        val d = if (number > 100000000000.0) number / 1000 else number
+        return if (d >= 2147483647.0) 0 else floor(d).toLong()
+    }
+
+    /** Unix seconds from a number, digit string or date text ([parseDate]); 0 when none. */
+    fun whenSecs(v: JsonElement?): Long {
+        val p = prim(v)
+        if (p != null && p.isString && !isDigits(p.content.trim())) return parseDate(p.content)
+        return secs(v)
+    }
+
+    private val isoDate = Regex(
+        "^(\\d{4})-(\\d{1,2})-(\\d{1,2})(?:[ T](\\d{1,2}):(\\d{2})(?::(\\d{2})(?:\\.\\d+)?)?)?\\s*(Z|[+-]\\d{2}:?\\d{2})?$",
+        RegexOption.IGNORE_CASE,
+    )
+    private val dottedDate = Regex("^(\\d{1,2})\\.(\\d{1,2})\\.(\\d{4})(?: (\\d{1,2}):(\\d{2})(?::(\\d{2}))?)?$")
+
+    /**
+     * A date as Unix seconds (UTC unless the text names an offset), 0 when it doesn't read:
+     * "2023-11-14 22:13:20", "2023-11-14T22:13:20Z", "2023-11-14T23:13:20+01:00", "2023-11-14 22:13",
+     * "2023-11-14", "14.11.2023 22:13[:20]", "14.11.2023". Years before 1970 or starting "0000" give 0.
+     */
+    fun parseDate(text: String): Long {
+        val s = text.trim()
+        if (s.isEmpty() || s.startsWith("0000")) return 0
+        fun n(g: String): Int = g.toIntOrNull() ?: 0
+        isoDate.find(s)?.groupValues?.let { g ->
+            return epoch(n(g[1]), n(g[2]), n(g[3]), n(g[4]), n(g[5]), n(g[6]), g[7])
+        }
+        dottedDate.find(s)?.groupValues?.let { g ->
+            return epoch(n(g[3]), n(g[2]), n(g[1]), n(g[4]), n(g[5]), n(g[6]), "")
+        }
+        return 0
+    }
+
+    fun parseDate(v: JsonElement?): Long = parseDate(s(v))
+
+    /** Unix seconds of a UTC calendar time (zone "Z", "+02:00" or "-0530" moves it), 0 when out of range. */
+    fun epoch(y: Int, mo: Int, d: Int, h: Int, mi: Int, sec: Int, zone: String): Long {
+        if (y < 1970 || y > 2037 || mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || sec > 60) return 0
+        val yy = if (mo <= 2) y - 1 else y
+        val era = yy / 400
+        val yoe = yy - era * 400
+        val mp = if (mo > 2) mo - 3 else mo + 9
+        val doy = (153 * mp + 2) / 5 + d - 1
+        val doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+        val days = era * 146097L + doe - 719468
+        var out = days * 86400 + h * 3600 + mi * 60 + sec
+        if (zone.isNotEmpty() && !zone.equals("Z", ignoreCase = true)) {
+            val digits = zone.replace(":", "")
+            val offset = (digits.substring(1, 3).toIntOrNull() ?: 0) * 3600 + (digits.substring(3, 5).toIntOrNull() ?: 0) * 60
+            out -= if (digits.startsWith("-")) -offset else offset
+        }
+        return if (out < 0) 0 else out
+    }
+
+    /** A Unix time in UTC as a calendar. */
+    fun utc(sec: Long): Calendar = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = sec * 1000 }
+
+    /** "2026-10-11" for a Unix time, in UTC. */
+    fun utcDate(sec: Long): String {
+        val c = utc(sec)
+        return "${c.get(Calendar.YEAR)}-${pad2(c.get(Calendar.MONTH) + 1)}-${pad2(c.get(Calendar.DAY_OF_MONTH))}"
+    }
+
+    private val yearInText = Regex("(?:^|[^0-9])((?:19|20)[0-9]{2}|2100)(?=[^0-9]|$)")
+
+    /** The first standalone 4-digit year 1900..2100 in a date text ("2019-05-01", "01/05/1999"), or 0. */
+    fun year(text: String): Int = yearInText.find(text.trim())?.groupValues?.get(1)?.toIntOrNull() ?: 0
+
+    /** A year field: the number when it is 1900..2100, else the year in the text. */
+    fun yearOf(v: JsonElement?): Int {
+        val n = i(v)
+        return if (n in 1900..2100) n else year(s(v))
+    }
+
+    /**
+     * A duration as seconds: "01:30:05", "1:30" (minutes:seconds), "95", "95 min" (minutes); 0 when
+     * it doesn't read.
+     */
+    fun duration(text: String): Int {
+        val s = text.trim()
+        if (s.isEmpty()) return 0
+        if (s.contains(':')) {
+            var total = 0
+            for (raw in s.split(':')) {
+                val part = raw.trim()
+                if (!isDigits(part) || part.length > 6) return 0
+                total = total * 60 + part.toInt()
+                if (total > 2000000000 / 60) return 0
+            }
+            return total
+        }
+        val digits = s.takeWhile { it in '0'..'9' }
+        if (digits.isEmpty() || digits.length > 6) return 0
+        return digits.toInt() * 60
+    }
+
+    // ---- text ------------------------------------------------------------------------------------
+
+    /** A 0..10 rating as text ("7.5", "8"): `r` when positive, else `r5` doubled; "" when neither. */
+    fun ratingText(r: Double, r5: Double = 0.0): String {
+        var v = r
+        if (v <= 0) v = r5 * 2
+        if (v.isNaN() || v <= 0) return ""
+        if (v > 10) v = 10.0
+        val tenths = floor(v * 10 + 0.5).toInt()
+        return if (tenths % 10 == 0) (tenths / 10).toString() else "${tenths / 10}.${tenths % 10}"
+    }
+
+    fun ratingText(r: JsonElement?, r5: JsonElement? = null): String = ratingText(f(r), f(r5))
+
+    private val nameSplit = Regex("[,;]")
+    private val genreSplit = Regex("[,/|]")
+
+    /** Comma-separated names without duplicates (any case), at most `cap`, joined with ", ". */
+    fun nameList(text: String, cap: Int): String =
+        text.split(nameSplit).map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }.take(cap).joinToString(", ")
+
+    /** Genres "Action / Drama|Crime" as "Action, Drama, Crime". */
+    fun genres(text: String): String = text.split(genreSplit).map { it.trim() }.filter { it.isNotEmpty() }.joinToString(", ")
+
+    /** A container extension: ".MKV " gives "mkv"; "" when empty, longer than 8 or not alphanumeric. */
+    fun cleanExt(text: String): String {
+        val e = text.trim().lowercase().trimStart('.')
+        if (e.isEmpty() || e.length > 8 || e.any { it !in 'a'..'z' && it !in '0'..'9' }) return ""
+        return e
+    }
+
+    fun cleanExt(v: JsonElement?): String = cleanExt(s(v))
+
+    fun stripBom(text: String): String = text.removePrefix("﻿")
+
+    /** Text as JSON, or null for blank text, text that isn't JSON, and the JSON null. */
+    fun parseJson(text: String): JsonElement? {
+        val t = text.trim()
+        if (t.isEmpty() || t[0] !in "{[\"-0123456789tfn") return null
+        val data = try {
+            Model.json.parseToJsonElement(t)
+        } catch (e: Exception) {
+            return null
+        }
+        if (data is JsonNull) return null
+        // The parser takes any bare word as a literal: only numbers, true and false are JSON.
+        if (data is JsonPrimitive && !data.isString && data.booleanOrNull == null && data.doubleOrNull == null) return null
+        return data
+    }
+
+    // ---- base64 guide text -----------------------------------------------------------------------
+
+    private const val B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+    /**
+     * A base64 guide field decoded, or the input (trimmed) when it isn't base64 text. Line breaks
+     * inside are ignored (panels wrap at 76 columns); spaces are not, so a plain title never reads
+     * as base64. Decoded bytes must be UTF-8 without control characters, else the input is kept.
+     * "TW9ybmluZyBOZXdz" gives "Morning News", "Q2Fmw6k" gives "Café", "AAEC" stays "AAEC".
+     */
+    fun b64Text(text: String): String {
+        val t = text.trim()
+        var compact = t.replace("\n", "").replace("\r", "").replace("\t", "")
+        if (compact.isEmpty()) return t
+        var pad = 0
+        while (compact.endsWith("=") && pad < 2) {
+            compact = compact.dropLast(1)
+            pad++
+        }
+        val n = compact.length
+        if (n == 0 || n % 4 == 1) return t
+        if (pad > 0 && (n + pad) % 4 != 0) return t
+        if (compact.any { B64.indexOf(it) < 0 }) return t
+        val last = B64.indexOf(compact.last())
+        if (n % 4 == 2 && last % 16 != 0) return t
+        if (n % 4 == 3 && last % 4 != 0) return t
+        // java.util.Base64 is missing on Fire OS 6.
+        val bytes = ByteArrayOutputStream()
+        var acc = 0
+        var bits = 0
+        for (c in compact) {
+            acc = ((acc shl 6) or B64.indexOf(c)) and 0xFFFF
+            bits += 6
+            if (bits >= 8) {
+                bits -= 8
+                bytes.write((acc shr bits) and 0xFF)
+            }
+        }
+        val decoded = bytes.toByteArray()
+        if (decoded.isEmpty() || !isCleanUtf8(decoded)) return t
+        return String(decoded, Charsets.UTF_8).trim().ifEmpty { t }
+    }
+
+    fun b64Text(v: JsonElement?): String = b64Text(s(v))
+
+    /** True when the bytes are valid UTF-8 without control characters (tab and line breaks allowed). */
+    fun isCleanUtf8(bytes: ByteArray): Boolean {
+        val n = bytes.size
+        var i = 0
+        while (i < n) {
+            val b = bytes[i].toInt() and 0xFF
+            if (b < 128) {
+                if ((b < 32 && b != 9 && b != 10 && b != 13) || b == 127) return false
+                i++
+                continue
+            }
+            var lo = 128
+            var hi = 191
+            val need = when (b) {
+                in 194..223 -> {
+                    if (b == 194) lo = 160 // U+0080..U+009F are control characters
+                    1
+                }
+                in 224..239 -> {
+                    if (b == 224) lo = 160
+                    if (b == 237) hi = 159
+                    2
+                }
+                in 240..244 -> {
+                    if (b == 240) lo = 144
+                    if (b == 244) hi = 143
+                    3
+                }
+                else -> return false
+            }
+            if (i + need > n - 1) return false
+            for (j in 1..need) {
+                val c = bytes[i + j].toInt() and 0xFF
+                if (j == 1) {
+                    if (c < lo || c > hi) return false
+                } else if (c < 128 || c > 191) {
+                    return false
+                }
+            }
+            i += need + 1
+        }
+        return true
+    }
+}
+
+/** What the last account call remembered (xt-meta.json). */
+@Serializable
+internal data class XtMeta(val offset: Long = 0, val formats: List<String> = emptyList())
+
+object XtreamProvider : Provider {
+    /**
+     * The User-Agent sent to panels when the source names none: some panels refuse generic clients
+     * but allow IPTV players.
+     */
+    const val USER_AGENT = "VLC/3.0.18 LibVLC/3.0.18"
+
+    /** The pause before the one retry of a failed request. Tests set it to 0. */
+    internal var retryDelayMs = 1000L
+
     override val streamUrlIsLocal: Boolean get() = true
+
+    internal class Config(val server: String, val user: String, val pass: String, val ua: String = USER_AGENT)
+
+    internal data class Category(val id: String, val name: String)
+
+    // ---- configuration and addresses -------------------------------------------------------------
+
+    /**
+     * A typed server as "scheme://host[:port][/base]", or "" when it isn't a web address: query,
+     * fragment and trailing slashes go, and so does a trailing /player_api.php or /get.php.
+     * "h:8080/get.php" gives "http://h:8080".
+     */
+    fun normalizeServer(raw: String): String {
+        val origin = parseOrigin(raw) ?: return ""
+        val text = raw.trim()
+        val sep = text.indexOf("://")
+        var rest = if (sep >= 0) text.substring(sep + 3) else text
+        for (mark in listOf("?", "#")) {
+            val at = rest.indexOf(mark)
+            if (at >= 0) rest = rest.substring(0, at)
+        }
+        val slash = rest.indexOf('/')
+        var path = if (slash >= 0) rest.substring(slash).trimEnd('/') else ""
+        for (endpoint in listOf("/player_api.php", "/get.php")) {
+            if (path.endsWith(endpoint, ignoreCase = true)) {
+                path = path.dropLast(endpoint.length).trimEnd('/')
+                break
+            }
+        }
+        return origin.toString() + path
+    }
+
+    /**
+     * The connection settings of a source. The user name is trimmed; the password is sent as typed
+     * (providers issue passwords with spaces).
+     */
+    internal fun config(source: Source): Outcome<Config> {
+        val server = normalizeServer(source.server)
+        if (server.isEmpty()) return err(ErrorCode.FORMAT, "the server address is not a web address")
+        val user = source.username.trim()
+        if (user.isEmpty() || source.password.isBlank()) return err(ErrorCode.AUTH, "user name or password missing")
+        return Outcome.Ok(Config(server, user, source.password, source.userAgent.trim().ifEmpty { USER_AGENT }))
+    }
+
+    /** One credential as a path segment: every byte but A-Z a-z 0-9 ! $ ' ( ) * - . _ ~ as %XX. */
+    internal fun encodeSegment(value: String): String {
+        val sb = StringBuilder()
+        for (byte in value.toByteArray(Charsets.UTF_8)) {
+            val b = byte.toInt() and 0xFF
+            val c = b.toChar()
+            if (c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c in "!$'()*-._~") sb.append(c) else sb.append('%').append("%02X".format(b))
+        }
+        return sb.toString()
+    }
+
+    /** {server}/player_api.php?username&password[&action][&extra...]. */
+    internal fun apiUrl(cfg: Config, action: String, extra: List<Pair<String, String>> = emptyList()): String {
+        val params = ArrayList<Pair<String, String>>()
+        params.add("username" to cfg.user)
+        params.add("password" to cfg.pass)
+        if (action.isNotEmpty()) params.add("action" to action)
+        params.addAll(extra)
+        return cfg.server + "/player_api.php?" + params.joinToString("&") { it.first + "=" + urlEncode(it.second) }
+    }
+
+    /** {server}/{path}/{user}/{pass}/{id}.{ext}, path "live", "movie" or "series". */
+    internal fun streamPath(cfg: Config, path: String, id: String, ext: String): String =
+        "${cfg.server}/$path/${encodeSegment(cfg.user)}/${encodeSegment(cfg.pass)}/${encodeSegment(id)}.$ext"
+
+    /** Catch-up: {server}/timeshift/{user}/{pass}/{minutes}/{YYYY-MM-DD:HH-MM}/{id}.{ext}. */
+    internal fun timeshiftUrl(cfg: Config, minutes: Int, stamp: String, id: String, ext: String): String =
+        "${cfg.server}/timeshift/${encodeSegment(cfg.user)}/${encodeSegment(cfg.pass)}/${minutes.coerceAtLeast(1)}/$stamp/${encodeSegment(id)}.$ext"
+
+    /**
+     * A catch-up start as YYYY-MM-DD:HH-MM on the server's clock (`offsetSec` east of UTC; offsets
+     * past 14 hours are treated as 0).
+     */
+    internal fun catchupStamp(startSec: Long, offsetSec: Long): String {
+        val c = Xt.utc(startSec + if (abs(offsetSec) > 14 * 3600) 0 else offsetSec)
+        return Xt.utcDate(c.timeInMillis / 1000) + ":" + pad2(c.get(Calendar.HOUR_OF_DAY)) + "-" + pad2(c.get(Calendar.MINUTE))
+    }
+
+    /**
+     * {server}/xmltv.php?username&password, for the guide when the user turns the account guide on;
+     * "" when the source is incomplete.
+     */
+    fun xmltvUrl(source: Source): String {
+        val cfg = config(source).getOrNull() ?: return ""
+        return cfg.server + "/xmltv.php?username=" + urlEncode(cfg.user) + "&password=" + urlEncode(cfg.pass)
+    }
+
+    /**
+     * The extension to ask for: the first of `prefer` the account allows (or `prefer`'s first when
+     * it says nothing), else the first format it lists.
+     */
+    internal fun streamExtension(allowed: List<String>, prefer: List<String>): String {
+        val formats = allowed.map { Xt.cleanExt(it) }.filter { it.isNotEmpty() }
+        if (formats.isEmpty()) return prefer[0]
+        return prefer.firstOrNull { it in formats } ?: formats[0]
+    }
+
+    /** Live is asked for as MPEG-TS: ExoPlayer plays it and it is the panel's cheapest output. */
+    internal fun liveExtension(allowed: List<String>): String = streamExtension(allowed, listOf("ts", "m3u8"))
+
+    /** Catch-up as on Roku: HLS unless the account allows only other formats. */
+    internal fun catchupExtension(allowed: List<String>): String = streamExtension(allowed, listOf("m3u8", "ts"))
+
+    // ---- requests --------------------------------------------------------------------------------
+
+    /**
+     * player_api.php with an action ("" is the account) as JSON; null for an empty body. A web page
+     * or garbage is a FORMAT error.
+     */
+    internal fun get(
+        env: ProviderEnv,
+        cfg: Config,
+        action: String,
+        extra: List<Pair<String, String>> = emptyList(),
+        timeoutMs: Int = 30000,
+    ): Outcome<JsonElement?> {
+        val opts = HttpOptions(headers = mapOf("Accept" to "application/json, */*"), userAgent = cfg.ua, timeoutMs = timeoutMs)
+        val res = request(env.http, apiUrl(cfg, action, extra), opts)
+        if (!res.ok) return res.error!!
+        return decode(res.body, action.ifEmpty { "account" })
+    }
+
+    /** A JSON body: empty is null, a web page or anything unreadable is a FORMAT error. */
+    internal fun decode(body: String, label: String): Outcome<JsonElement?> {
+        val text = Xt.stripBom(body).trim()
+        if (text.isEmpty()) return Outcome.Ok(null)
+        if (text.startsWith("<")) return err(ErrorCode.FORMAT, "$label: the server answered with a web page")
+        val data = Xt.parseJson(text) ?: return err(ErrorCode.FORMAT, "$label: the answer is not JSON")
+        return Outcome.Ok(data)
+    }
+
+    /**
+     * A GET with one retry after a second for a busy server (5xx) or a dropped connection. A
+     * timeout or an unknown host is not retried: it would only wait again.
+     */
+    internal fun request(http: Http, url: String, opts: HttpOptions): HttpResult {
+        val res = http.get(url, opts)
+        if (res.ok || !retryable(res)) return res
+        Thread.sleep(retryDelayMs)
+        return http.get(url, opts)
+    }
+
+    internal fun retryable(res: HttpResult): Boolean {
+        if (res.status >= 500) return true
+        val error = res.error ?: return false
+        if (res.status > 0 || error.code != ErrorCode.NETWORK) return false
+        val message = error.message.lowercase()
+        return !message.contains("timed out") && !message.contains("unknownhost")
+    }
+
+    /** Errors that stop a whole sync (nothing else would load either). */
+    internal fun isFatal(code: ErrorCode): Boolean =
+        code == ErrorCode.AUTH || code == ErrorCode.NETWORK || code == ErrorCode.LIMIT || code == ErrorCode.EXPIRED ||
+            code == ErrorCode.STORAGE || code == ErrorCode.CANCELLED
+
+    // ---- normalisation ---------------------------------------------------------------------------
+
+    /** The category an entry belongs to: category_id, else the first of category_ids, else "0". */
+    internal fun itemCategory(r: JsonObject): String =
+        Xt.s(r["category_id"]).ifEmpty { Xt.strings(r["category_ids"]).firstOrNull() ?: "0" }
+
+    /** True when the entry names a category at all. */
+    internal fun hasCategory(r: JsonObject): Boolean = Xt.s(r["category_id"]).isNotEmpty() || Xt.strings(r["category_ids"]).isNotEmpty()
+
+    /** True when `categoryId` is the entry's category or one of its category_ids. */
+    internal fun inCategory(r: JsonObject, categoryId: String): Boolean =
+        Xt.s(r["category_id"]) == categoryId || categoryId in Xt.strings(r["category_ids"])
+
+    /**
+     * Categories from get_*_categories in panel order, duplicates and id-less ones dropped, a
+     * missing name as "Category {id}".
+     */
+    internal fun categories(data: JsonElement?): List<Category> {
+        val out = LinkedHashMap<String, Category>()
+        for (c in Xt.list(data)) {
+            if (c !is JsonObject) continue
+            val id = Xt.s(c["category_id"])
+            if (id.isEmpty() || id in out) continue
+            out[id] = Category(id, Xt.s(c["category_name"]).ifEmpty { "Category $id" })
+        }
+        return out.values.toList()
+    }
+
+    /**
+     * A Channel from a get_live_streams entry, or null without a stream_id. Archive days are
+     * clamped to 366; an archive with no depth counts as one day.
+     */
+    internal fun liveItem(r: JsonElement?, groupId: String): Channel? {
+        if (r !is JsonObject) return null
+        val id = Xt.s(r["stream_id"])
+        if (id.isEmpty()) return null
+        val archive = Xt.b(r["tv_archive"])
+        val days = if (archive) Xt.i(r["tv_archive_duration"]).let { if (it <= 0) 1 else it.coerceAtMost(366) } else 0
+        return Channel(
+            id = id,
+            name = Xt.s(r["name"]).ifEmpty { "Channel $id" },
+            num = Xt.i(r["num"]).coerceAtLeast(0),
+            logo = Xt.firstHttp(r["stream_icon"]),
+            groupId = groupId,
+            epgId = Xt.s(r["epg_channel_id"]),
+            archive = archive,
+            archiveDays = days,
+        ).withQuality()
+    }
+
+    /** A Movie from a get_vod_streams entry, or null without a stream_id. */
+    internal fun movieItem(r: JsonElement?, groupId: String): Movie? {
+        if (r !is JsonObject) return null
+        val id = Xt.s(r["stream_id"])
+        if (id.isEmpty()) return null
+        val year = Xt.i(r["year"])
+        return Movie(
+            id = id,
+            name = Xt.first(r["name"], r["title"]).ifEmpty { "Movie $id" },
+            poster = Xt.firstHttp(r["stream_icon"]).ifEmpty { Xt.firstHttp(r["cover"]) },
+            groupId = groupId,
+            year = if (year in 1900..2100) year.toString() else "",
+            rating = Xt.ratingText(r["rating"], r["rating_5based"]),
+            added = Xt.whenSecs(r["added"]),
+            ext = Xt.cleanExt(r["container_extension"]),
+        )
+    }
+
+    /** A Series from a get_series entry, or null without a series_id. */
+    internal fun seriesItem(r: JsonElement?, groupId: String): Series? {
+        if (r !is JsonObject) return null
+        val id = Xt.s(r["series_id"])
+        if (id.isEmpty()) return null
+        var year = Xt.i(r["year"])
+        if (year !in 1900..2100) year = Xt.year(Xt.first(r["releaseDate"], r["release_date"]))
+        return Series(
+            id = id,
+            name = Xt.first(r["name"], r["title"]).ifEmpty { "Series $id" },
+            poster = Xt.firstHttp(r["cover"]),
+            groupId = groupId,
+            year = if (year > 0) year.toString() else "",
+            rating = Xt.ratingText(r["rating"], r["rating_5based"]),
+            added = Xt.whenSecs(r["last_modified"]),
+        )
+    }
+
+    private fun item(kind: String, r: JsonElement?, groupId: String): CatalogItem? = when (kind) {
+        Kind.LIVE -> liveItem(r, groupId)
+        Kind.MOVIE -> movieItem(r, groupId)
+        else -> seriesItem(r, groupId)
+    }
+
+    private fun categoriesAction(kind: String): String = when (kind) {
+        Kind.LIVE -> "get_live_categories"
+        Kind.MOVIE -> "get_vod_categories"
+        else -> "get_series_categories"
+    }
+
+    private fun listAction(kind: String): String = when (kind) {
+        Kind.LIVE -> "get_live_streams"
+        Kind.MOVIE -> "get_vod_streams"
+        else -> "get_series"
+    }
+
+    // ---- sync ------------------------------------------------------------------------------------
+
+    /**
+     * The account check, then the category lists of live, movies and series. A kind the panel
+     * doesn't serve keeps its previous rows; auth, network, limit and expired errors stop the sync
+     * and keep the old catalog.
+     */
+    override fun sync(source: Source, env: ProviderEnv, progress: SyncReporter): Outcome<Counts> {
+        val cfg = config(source).orElse { return it }
+        progress.report("connect", 0, 0)
+        val account = fetchAccount(env, cfg, source.id).orElse { return it }
+        if (account.expired) return err(ErrorCode.EXPIRED, "the account has expired")
+
+        val w = env.cache.beginSync(source.id)
+        if (!w.ok) return err(ErrorCode.STORAGE, "the cache folder could not be made")
+        var counts = Counts()
+        var firstError: Outcome.Err? = null
+        var okKinds = 0
+        for (kind in Kind.catalog) {
+            when (val res = syncLazyKind(env, cfg, w, kind, progress)) {
+                is Outcome.Ok -> {
+                    counts = counts.with(kind, res.data)
+                    okKinds++
+                }
+                is Outcome.Err -> {
+                    if (isFatal(res.code)) {
+                        w.abort()
+                        return res
+                    }
+                    counts = counts.with(kind, keepKind(w, kind))
+                    if (firstError == null) firstError = res
+                }
+            }
+        }
+        firstError?.let {
+            if (okKinds == 0) {
+                w.abort()
+                return it
+            }
+        }
+        if (!w.commit(counts) { it.copy(lazy = true) }) return err(ErrorCode.STORAGE, "the catalog could not be saved")
+        return Outcome.Ok(counts)
+    }
+
+    /**
+     * One kind's categories into the staging folder as on-demand groups (count -1, `lazy`; groups
+     * the last sync already fetched keep their items). Answers the item count, -1 while unknown.
+     * A panel without categories gets its whole list now.
+     */
+    private fun syncLazyKind(env: ProviderEnv, cfg: Config, w: Cache.SyncWriter, kind: String, progress: SyncReporter): Outcome<Int> {
+        progress.report(kind, 0, 0)
+        val cats = when (val res = get(env, cfg, categoriesAction(kind))) {
+            is Outcome.Ok -> categories(res.data)
+            is Outcome.Err -> {
+                if (isFatal(res.code) || !env.cache.groups(w.sourceId, kind).isNullOrEmpty()) return res
+                emptyList()
+            }
+        }
+        if (cats.isEmpty()) return syncWhole(env, cfg, w, kind, progress)
+        val wanted = cats.map { Group(it.id, it.name, -1, kind, lazy = true) }
+        val groups = keepLazy(env.cache, w, kind, wanted)
+        w.putGroups(kind, groups)
+        progress.report(kind, 1, 1)
+        return Outcome.Ok(if (groups.all { it.count >= 0 }) groups.sumOf { it.count } else -1)
+    }
+
+    /**
+     * A re-sync keeps the groups already fetched: each new group whose id the committed catalog
+     * has items for gets them (and their count) at its new index. The "Uncategorized" group that
+     * [spreadWhole] made for titles outside the panel's categories is kept too.
+     */
+    private fun keepLazy(cache: Cache, w: Cache.SyncWriter, kind: String, wanted: List<Group>): List<Group> {
+        val old = cache.groups(w.sourceId, kind) ?: return wanted
+        val byId = HashMap<String, Int>()
+        old.forEachIndexed { i, g -> byId[g.id] = i }
+        val groups = wanted.toMutableList()
+        byId["0"]?.let { at ->
+            val g = old[at]
+            if (g.name == "Uncategorized" && g.lazy == true && wanted.none { it.id == "0" } && cache.hasItems(w.sourceId, kind, at)) groups.add(g)
+        }
+        for (i in groups.indices) {
+            val j = byId[groups[i].id] ?: continue
+            val items = cache.items(w.sourceId, kind, j) ?: continue
+            w.putItems(kind, i, items)
+            groups[i] = groups[i].copy(count = old[j].count)
+        }
+        return groups
+    }
+
+    /**
+     * Fetches the items of one on-demand group and writes them into the committed catalog. A panel
+     * that ignores category_id sends every entry: they are sorted into all of the kind's groups at
+     * once.
+     */
+    override fun loadGroup(source: Source, kind: String, groupIndex: Int, env: ProviderEnv): Outcome<List<CatalogItem>> {
+        val cfg = config(source).orElse { return it }
+        val groups = env.cache.groups(source.id, kind)
+        if (groups == null || groupIndex !in groups.indices) return err(ErrorCode.NOT_FOUND, "no such group")
+        val catId = groups[groupIndex].id
+        val data = get(env, cfg, listAction(kind), listOf("category_id" to catId), 120000).orElse { return it }
+        val rows = Xt.list(data)
+        if (ignoresCategory(rows, catId)) return spreadWhole(env.cache, source.id, kind, groups, groupIndex, rows)
+        val items = groupItems(kind, rows, catId)
+        if (!env.cache.writeLazyItems(source.id, kind, groupIndex, items)) return err(ErrorCode.STORAGE, "the category could not be saved")
+        return Outcome.Ok(items)
+    }
+
+    /** The items of one category's answer (entries without a category count as its own), without duplicate ids. */
+    private fun groupItems(kind: String, rows: List<JsonElement>, catId: String): List<CatalogItem> {
+        val items = LinkedHashMap<String, CatalogItem>()
+        for (r in rows) {
+            if (r !is JsonObject || (hasCategory(r) && !inCategory(r, catId))) continue
+            val item = item(kind, r, catId) ?: continue
+            if (item.id !in items) items[item.id] = item
+        }
+        return items.values.toList()
+    }
+
+    /**
+     * Sorts a whole-list answer into every group of the kind and writes them all. Entries of
+     * categories the panel didn't list go to an "Uncategorized" group added at the end, as in a
+     * whole-list sync.
+     */
+    private fun spreadWhole(
+        cache: Cache,
+        sourceId: String,
+        kind: String,
+        known: List<Group>,
+        groupIndex: Int,
+        rows: List<JsonElement>,
+    ): Outcome<List<CatalogItem>> {
+        val groups = known.toMutableList()
+        val slot = HashMap<String, Int>()
+        groups.forEachIndexed { i, g -> slot[g.id] = i }
+        val buckets = ArrayList<ArrayList<CatalogItem>>()
+        repeat(groups.size) { buckets.add(ArrayList()) }
+        val seen = HashSet<String>()
+        for (r in rows) {
+            if (r !is JsonObject) continue
+            val gi = slot[itemCategory(r)] ?: slot.getOrPut("0") {
+                groups.add(Group("0", "Uncategorized", -1, kind, index = groups.size, lazy = true))
+                buckets.add(ArrayList())
+                if (!cache.writeText(sourceId, "$kind-groups.json", Model.json.encodeToString(ListSerializer(Group.serializer()), groups))) {
+                    return err(ErrorCode.STORAGE, "the categories could not be saved")
+                }
+                groups.size - 1
+            }
+            val item = item(kind, r, groups[gi].id) ?: continue
+            if (seen.add(item.id)) buckets[gi].add(item)
+        }
+        var saved = true
+        for (i in buckets.indices) {
+            if (!cache.writeLazyItems(sourceId, kind, i, buckets[i]) && i == groupIndex) saved = false
+        }
+        if (!saved) return err(ErrorCode.STORAGE, "the category could not be saved")
+        return Outcome.Ok(buckets[groupIndex])
+    }
+
+    /** True when an answer for one category is mostly entries of other categories: the panel ignored category_id. */
+    internal fun ignoresCategory(rows: List<JsonElement>, categoryId: String): Boolean {
+        var matching = 0
+        var foreign = 0
+        for (r in rows) {
+            if (r !is JsonObject || !hasCategory(r)) continue
+            if (inCategory(r, categoryId)) matching++ else foreign++
+        }
+        return foreign > matching
+    }
+
+    /**
+     * The whole list of a kind in one request, sorted into the panel's categories (it has none
+     * here, so everything lands under "Uncategorized").
+     */
+    private fun syncWhole(env: ProviderEnv, cfg: Config, w: Cache.SyncWriter, kind: String, progress: SyncReporter): Outcome<Int> {
+        val data = get(env, cfg, listAction(kind), timeoutMs = 300000).orElse { return it }
+        val rows = Xt.list(data)
+        val buckets = LinkedHashMap<String, ArrayList<CatalogItem>>()
+        val seen = HashSet<String>()
+        for ((j, r) in rows.withIndex()) {
+            if (r is JsonObject) {
+                // No category list to check against: every entry goes under "0".
+                val item = item(kind, r, "0")
+                if (item != null && seen.add(item.id)) buckets.getOrPut("0") { ArrayList() }.add(item)
+            }
+            if (j % 500 == 499) progress.report(kind, j + 1, rows.size)
+        }
+        val groups = ArrayList<Group>()
+        var total = 0
+        for ((id, items) in buckets) {
+            groups.add(Group(id, "Uncategorized", items.size, kind))
+            w.putItems(kind, groups.size - 1, items)
+            total += items.size
+        }
+        w.putGroups(kind, groups)
+        progress.report(kind, rows.size, rows.size)
+        return Outcome.Ok(total)
+    }
+
+    /**
+     * Carries a kind the panel didn't answer this time over from the last sync. Answers the items
+     * kept, -1 when there were none: a failed refresh with no rows says nothing about what the
+     * panel has, and the tab must stay reachable to try again.
+     */
+    internal fun keepKind(w: Cache.SyncWriter, kind: String): Int = w.keepKind(kind).let { if (it == 0) -1 else it }
+
+    // ---- account and server clock ----------------------------------------------------------------
+
+    internal class AccountState(val info: Account, val expired: Boolean)
+
+    /**
+     * player_api.php without an action, after the auth check; remembers the server clock offset
+     * and the output formats in xt-meta.json.
+     */
+    internal fun fetchAccount(env: ProviderEnv, cfg: Config, sourceId: String): Outcome<AccountState> {
+        val acc = get(env, cfg, "", timeoutMs = 20000).orElse { return it }.obj()
+        val ui = acc["user_info"] as? JsonObject ?: return err(ErrorCode.FORMAT, "no Xtream account details")
+        val auth = ui["auth"]
+        if (auth != null && auth !is JsonNull && !Xt.b(auth)) return err(ErrorCode.AUTH, "the panel refused the user name or password")
+        val lowered = Xt.s(ui["status"]).lowercase()
+        if (lowered == "banned" || lowered == "disabled") return err(ErrorCode.AUTH, "the account is $lowered")
+        val si = acc["server_info"].obj()
+        val meta = XtMeta(serverOffset(si["timestamp_now"], si["time_now"]), Xt.strings(ui["allowed_output_formats"]).map { it.lowercase() })
+        env.cache.writeText(sourceId, "xt-meta.json", Model.json.encodeToString(XtMeta.serializer(), meta))
+        val expires = Xt.secs(ui["exp_date"])
+        val info = Account(
+            status = Xt.s(ui["status"]).ifEmpty { "Active" },
+            expires = expires,
+            maxConnections = Xt.i(ui["max_connections"]).coerceAtLeast(0),
+            activeConnections = Xt.i(ui["active_cons"]).coerceAtLeast(0),
+        )
+        return Outcome.Ok(AccountState(info, lowered == "expired" || (expires > 0 && expires < nowSec())))
+    }
+
+    /**
+     * Server local time minus UTC in seconds, rounded to 15 minutes, from server_info.timestamp_now
+     * and time_now; 0 when either is missing or the result is past 14 hours.
+     */
+    internal fun serverOffset(timestampNow: JsonElement?, timeNow: JsonElement?): Long {
+        val ts = Xt.secs(timestampNow)
+        val wall = Xt.parseDate(timeNow)
+        if (ts <= 0 || wall <= 0) return 0
+        val diff = wall - ts
+        if (abs(diff) > 15 * 3600) return 0
+        val quarters = floor(abs(diff) / 900.0 + 0.5).toLong()
+        val rounded = (if (diff < 0) -quarters else quarters) * 900
+        return if (abs(rounded) > 14 * 3600) 0 else rounded
+    }
+
+    /** What the last account call remembered (offset 0 and no formats when unknown). */
+    internal fun meta(cache: Cache, sourceId: String): XtMeta = try {
+        Model.json.decodeFromString(XtMeta.serializer(), cache.readText(sourceId, "xt-meta.json"))
+    } catch (e: Exception) {
+        XtMeta()
+    }
+
+    override fun account(source: Source, env: ProviderEnv): Outcome<Account?> {
+        val cfg = config(source).orElse { return it }
+        return fetchAccount(env, cfg, source.id).map { it.info }
+    }
+
+    // ---- details ---------------------------------------------------------------------------------
+
+    /**
+     * Movie details (get_vod_info), with `ext` and `poster` when the panel names them: a movie item
+     * without an extension plays with `info.ext`.
+     */
+    override fun movieInfo(source: Source, id: String, env: ProviderEnv): Outcome<MovieInfo> {
+        val cfg = config(source).orElse { return it }
+        return buildMovieInfo(get(env, cfg, "get_vod_info", listOf("vod_id" to id)).orElse { return it })
+    }
+
+    /** MovieInfo from a get_vod_info answer ({ info, movie_data }; either may be [] or missing). */
+    internal fun buildMovieInfo(data: JsonElement?): Outcome<MovieInfo> {
+        val raw = data.obj()
+        val info = raw["info"].obj()
+        val md = raw["movie_data"].obj()
+        if (info.isEmpty() && md.isEmpty()) return err(ErrorCode.NOT_FOUND, "the panel no longer offers this movie")
+        val year = Xt.year(Xt.first(info["releasedate"], info["releaseDate"], info["release_date"]))
+        return Outcome.Ok(
+            MovieInfo(
+                plot = Xt.first(info["plot"], info["description"]),
+                cast = Xt.nameList(Xt.first(info["actors"], info["cast"]), 30),
+                director = Xt.s(info["director"]),
+                genre = Xt.genres(Xt.s(info["genre"])),
+                backdrop = Xt.firstHttp(info["backdrop_path"]),
+                duration = Xt.i(info["duration_secs"]).takeIf { it > 0 } ?: Xt.duration(Xt.s(info["duration"])),
+                rating = Xt.ratingText(info["rating"]),
+                year = if (year > 0) year.toString() else "",
+                ext = Xt.cleanExt(md["container_extension"]),
+                poster = Xt.firstHttp(info["cover_big"]).ifEmpty { Xt.firstHttp(info["movie_image"]) },
+                name = Xt.first(md["name"], info["name"]),
+            ),
+        )
+    }
+
+    /** Series details (get_series_info); episodes carry `ext`. */
+    override fun seriesInfo(source: Source, id: String, env: ProviderEnv): Outcome<SeriesInfo> {
+        val cfg = config(source).orElse { return it }
+        return buildSeriesInfo(get(env, cfg, "get_series_info", listOf("series_id" to id)).orElse { return it })
+    }
+
+    private class SeasonParts(val key: Int, val episodes: List<JsonElement>)
+
+    /**
+     * SeriesInfo from a get_series_info answer. `episodes` is { "1": [...] }, [[...], [...]], a flat
+     * list or nothing; an episode without an id is dropped, duplicates keep the first.
+     */
+    internal fun buildSeriesInfo(data: JsonElement?): Outcome<SeriesInfo> {
+        val raw = data.obj()
+        val info = raw["info"].obj()
+        val episodesBySeason = LinkedHashMap<Int, ArrayList<Episode>>()
+        val seen = HashSet<String>()
+        for (part in seasonParts(raw["episodes"])) {
+            var idx = 0
+            for (ep in part.episodes) {
+                if (ep !is JsonObject) continue
+                val epId = Xt.s(ep["id"])
+                if (epId.isNotEmpty() && seen.add(epId)) {
+                    // The panel's season key, else the episode's own season, else 1.
+                    var seasonNum = part.key
+                    if (seasonNum < 0) seasonNum = if (Xt.s(ep["season"]).isNotEmpty()) Xt.i(ep["season"]) else 1
+                    if (seasonNum < 0) seasonNum = 0
+                    val num = if (Xt.s(ep["episode_num"]).isNotEmpty()) Xt.i(ep["episode_num"]) else idx + 1
+                    val epInfo = ep["info"].obj()
+                    episodesBySeason.getOrPut(seasonNum) { ArrayList() }.add(
+                        Episode(
+                            id = epId,
+                            num = num,
+                            title = Xt.s(ep["title"]).ifEmpty { "Episode $num" },
+                            plot = Xt.s(epInfo["plot"]),
+                            still = Xt.firstHttp(epInfo["movie_image"]),
+                            duration = Xt.i(epInfo["duration_secs"]).takeIf { it > 0 } ?: Xt.duration(Xt.s(epInfo["duration"])),
+                            ext = Xt.cleanExt(ep["container_extension"]),
+                        ),
+                    )
+                }
+                idx++
+            }
+        }
+        if (info.isEmpty() && episodesBySeason.isEmpty()) return err(ErrorCode.NOT_FOUND, "the panel no longer offers this series")
+        val names = HashMap<Int, String>()
+        for (s in Xt.list(raw["seasons"])) {
+            if (s !is JsonObject) continue
+            val name = Xt.s(s["name"])
+            if (name.isNotEmpty()) names[Xt.i(s["season_number"])] = name
+        }
+        val seasons = episodesBySeason.keys.sorted().map { num ->
+            Season(num, names[num] ?: "Season $num", episodesBySeason.getValue(num).sortedBy { it.num })
+        }
+        val year = Xt.year(Xt.first(info["releaseDate"], info["release_date"]))
+        return Outcome.Ok(
+            SeriesInfo(
+                plot = Xt.s(info["plot"]),
+                cast = Xt.nameList(Xt.s(info["cast"]), 30),
+                genre = Xt.genres(Xt.s(info["genre"])),
+                backdrop = Xt.firstHttp(info["backdrop_path"]),
+                year = if (year > 0) year.toString() else "",
+                rating = Xt.ratingText(info["rating"], info["rating_5based"]),
+                seasons = seasons,
+            ),
+        )
+    }
+
+    /** The episode lists of a get_series_info answer; `key` is -1 when the panel didn't key them by season. */
+    private fun seasonParts(v: JsonElement?): List<SeasonParts> = when (v) {
+        is JsonObject -> v.map { (k, list) -> SeasonParts(if (Xt.isDigits(k.trim())) k.trim().toIntOrNull() ?: -1 else -1, Xt.list(list)) }
+        is JsonArray -> v.map { x ->
+            val isEpisode = x is JsonObject && (Xt.s(x["id"]).isNotEmpty() || Xt.s(x["episode_num"]).isNotEmpty())
+            SeasonParts(-1, if (isEpisode) listOf(x) else Xt.list(x))
+        }
+        else -> emptyList()
+    }
+
+    // ---- playback --------------------------------------------------------------------------------
+
+    /**
+     * Built without a request: live asks for .ts, catch-up for .m3u8 (each unless the account
+     * allows only other formats), movies and episodes use their container extension (mp4 when
+     * unknown).
+     */
+    override fun streamUrl(source: Source, request: StreamRequest, env: ProviderEnv): Outcome<StreamAddress> {
+        val cfg = config(source).orElse { return it }
+        val item = request.item
+        if (item.id.isEmpty()) return err(ErrorCode.NOT_FOUND, "no stream id")
+        val url = when (request.kind) {
+            Kind.LIVE -> {
+                val meta = meta(env.cache, source.id)
+                val start = request.start ?: 0
+                if (start > 0) {
+                    val minutes = catchupMinutes(item as? Channel, start, request.duration ?: 0, nowSec()).orElse { return it }
+                    timeshiftUrl(cfg, minutes, catchupStamp(start, meta.offset), item.id, catchupExtension(meta.formats))
+                } else {
+                    streamPath(cfg, "live", item.id, liveExtension(meta.formats))
+                }
+            }
+            Kind.MOVIE, Kind.EPISODE -> {
+                val ext = Xt.cleanExt((item as? Movie)?.ext ?: (item as? Episode)?.ext ?: "").ifEmpty { "mp4" }
+                streamPath(cfg, if (request.kind == Kind.EPISODE) "series" else "movie", item.id, ext)
+            }
+            else -> return err(ErrorCode.UNSUPPORTED, "unknown stream kind")
+        }
+        val ua = source.userAgent.trim()
+        return Outcome.Ok(StreamAddress(url, streamFormat(url), if (ua.isEmpty()) null else StreamHeaders(userAgent = ua)))
+    }
+
+    /**
+     * Whether a catch-up can be asked for: the channel archives, the programme has started, it lies
+     * inside the archive window and has a length. Answers the length in minutes.
+     */
+    internal fun catchupMinutes(channel: Channel?, start: Long, duration: Int, nowSec: Long): Outcome<Int> {
+        val days = (channel?.archiveDays ?: 0).coerceAtMost(366)
+        if (channel == null || !channel.archive || days <= 0) return err(ErrorCode.UNSUPPORTED, "this channel has no catch-up")
+        if (start > nowSec + 60) return err(ErrorCode.NOT_FOUND, "that programme has not aired yet")
+        if (start < nowSec - days * 86400L) return err(ErrorCode.NOT_FOUND, "that programme is older than the catch-up window")
+        if (duration <= 0) return err(ErrorCode.FORMAT, "catch-up needs the programme length")
+        return Outcome.Ok(floor(duration / 60.0 + 0.5).toInt().coerceIn(1, 10080))
+    }
+
+    // ---- guide -----------------------------------------------------------------------------------
+
+    /**
+     * What the guide caches for a channel: the full listing from get_simple_data_table, kept to the
+     * guide window (now - 1 day .. now + 3 days), else the short EPG when the table is empty or the
+     * panel can't answer it (an HTML page, an unknown action). Account and connection errors are
+     * answered as they are: the short EPG would fail the same way.
+     */
+    override fun shortEpg(source: Source, channel: Channel, env: ProviderEnv): Outcome<List<Programme>> {
+        val rows = when (val res = dataTable(source, channel, env)) {
+            is Outcome.Ok -> window(res.data, nowSec())
+            is Outcome.Err -> if (isFatal(res.code)) return res else emptyList()
+        }
+        return if (rows.isEmpty()) shortListing(source, channel, env) else Outcome.Ok(rows)
+    }
+
+    /** The panel's now and next (get_short_epg, four programmes). */
+    fun shortListing(source: Source, channel: Channel, env: ProviderEnv): Outcome<List<Programme>> =
+        listings(source, channel, env, "get_short_epg", 4)
+
+    /** The channel's whole listing, its archive included (get_simple_data_table). */
+    fun dataTable(source: Source, channel: Channel, env: ProviderEnv): Outcome<List<Programme>> =
+        listings(source, channel, env, "get_simple_data_table", 5000)
+
+    /** Programmes that overlap now - 1 day .. now + 3 days (the guide's window). */
+    internal fun window(programmes: List<Programme>, nowSec: Long): List<Programme> =
+        programmes.filter { it.stop > nowSec - 86400 && it.start < nowSec + 3 * 86400 }
+
+    private fun listings(source: Source, channel: Channel, env: ProviderEnv, action: String, limit: Int): Outcome<List<Programme>> {
+        val cfg = config(source).orElse { return it }
+        if (channel.id.isEmpty()) return Outcome.Ok(emptyList())
+        val extra = ArrayList<Pair<String, String>>()
+        extra.add("stream_id" to channel.id)
+        if (action == "get_short_epg") extra.add("limit" to limit.toString())
+        val data = get(env, cfg, action, extra).orElse { return it }
+        return Outcome.Ok(mapEpg(data.obj()["epg_listings"], meta(env.cache, source.id).offset, limit))
+    }
+
+    /**
+     * Programmes from epg_listings: Unix times (start_timestamp / stop_timestamp, else the server's
+     * local start / end text moved by `offsetSec`), base64 titles and descriptions decoded, empty or
+     * backwards slots and untitled ones dropped, sorted, one per start, at most `limit`.
+     */
+    internal fun mapEpg(listings: JsonElement?, offsetSec: Long, limit: Int): List<Programme> {
+        val out = LinkedHashMap<Long, Programme>()
+        for (l in Xt.list(listings)) {
+            if (l !is JsonObject) continue
+            val start = epgTime(l["start_timestamp"], l["start"], offsetSec)
+            var stop = epgTime(l["stop_timestamp"], null, offsetSec)
+            if (stop <= 0) stop = epgTime(l["end_timestamp"], l["end"], offsetSec)
+            val title = Xt.b64Text(l["title"])
+            if (start > 0 && stop > start && title.isNotEmpty() && start !in out) {
+                out[start] = Programme(start, stop, title, Xt.b64Text(l["description"]))
+            }
+        }
+        return out.values.sortedBy { it.start }.take(limit)
+    }
+
+    private fun epgTime(stamp: JsonElement?, localText: JsonElement?, offsetSec: Long): Long {
+        val t = Xt.secs(stamp)
+        if (t > 0) return t
+        val wall = Xt.parseDate(localText)
+        return if (wall <= 0) 0 else wall - offsetSec
+    }
 }

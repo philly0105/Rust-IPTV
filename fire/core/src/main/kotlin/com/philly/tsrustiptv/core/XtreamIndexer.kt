@@ -1,0 +1,171 @@
+// The background index of on-demand (Xtream) catalogs (providers area), a port of the catw_bg*
+// part of roku/app/components/tasks/CatalogTask.brs. An Xtream sync fetches category lists only,
+// so search knows nothing of a category nobody opened. This fetches the rest, one category at a
+// time through `Catalog.items` (so each fetch waits its turn in the provider queue): first the
+// series of the categories the Categories setting shows, then the live channels. When every live
+// group is in, the source gets its real channel count.
+//
+// Nothing starts it yet: the app has to build one and run it for its lifetime,
+//     val indexer = XtreamIndexer(catalog, store, cache)
+//     scope.launch { indexer.run() }
+// and the Catalog has no way to say how long it has been idle, so by default a fetch runs every
+// `idleMs` of the plan (3 s for series, 20 s for live) instead of that long after the last
+// foreground request, as on Roku. Pass `idleFor` when the Catalog can tell.
+package com.philly.tsrustiptv.core
+
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+class XtreamIndexer(
+    private val catalog: Catalog,
+    private val store: Store,
+    private val cache: Cache,
+    /** Milliseconds since the last foreground catalog request, when something can tell. */
+    private val idleFor: (() -> Long)? = null,
+    private val clock: () -> Long = System::currentTimeMillis,
+    /** How often `run` looks for work. */
+    private val tickMs: Long = 1000,
+) {
+    /** What is being indexed: one kind of one source, group by group in `order`. */
+    internal class Plan(val sourceId: String, val kind: String, val idleMs: Long) {
+        var order: List<Int>? = null
+        var next = 0
+        var fails = 0
+        var waitUntil = 0L
+        var incomplete = false
+        var downloaded = 0
+    }
+
+    internal var current: Plan? = null
+        private set
+    private var language = ""
+
+    @Volatile private var replan = false
+    private val revisionFlow = MutableStateFlow(0)
+
+    /**
+     * Goes up when series newly indexed can be found: after the first category, then every tenth,
+     * and when a pass ends. A search waiting on screen runs again on it.
+     */
+    val revision: StateFlow<Int> = revisionFlow
+
+    /** True while there is something left to index. */
+    val active: Boolean get() = current != null
+
+    /**
+     * Picks what to index next: the first on-demand source whose series aren't indexed in the
+     * current Categories language, or whose live channels aren't. Series come before live.
+     */
+    fun plan(skip: String = "") {
+        current = null
+        language = store.str("groupLanguage")
+        for (s in store.sources()) {
+            if (s.id == skip) continue
+            val meta = lazyMeta(s) ?: continue
+            val needSeries = meta.seriesIndexed.orEmpty() != language
+            if (needSeries) current = Plan(s.id, Kind.SERIES, 3000) else if (meta.liveIndexed != true) current = Plan(s.id, Kind.LIVE, 20000)
+            if (current != null) return
+        }
+    }
+
+    /** The meta of a source whose catalog holds groups fetched on demand, else null. */
+    private fun lazyMeta(source: Source): Meta? =
+        if (source.type == "xtream") cache.meta(source.id)?.takeIf { it.lazy == true } else null
+
+    private fun groupShown(name: String): Boolean = language == "all" || isEnglishGroup(name)
+
+    /**
+     * The groups to fetch, in order: those the Categories setting shows, the general English
+     * series catalog ahead of smaller service-specific groups.
+     */
+    internal fun order(groups: List<Group>, kind: String): List<Int> {
+        val out = ArrayList<Int>()
+        for ((i, g) in groups.withIndex()) {
+            if (!groupShown(g.name)) continue
+            if (kind == Kind.SERIES && g.name.trim().uppercase() == "ENGLISH SERIES" && g.is4k != true) out.add(0, i) else out.add(i)
+        }
+        return out
+    }
+
+    /**
+     * Runs until cancelled: one group at a time while the catalog is idle, planning again when a
+     * sync ends or the Categories setting changes.
+     */
+    suspend fun run(): Unit = coroutineScope {
+        launch { catalog.syncProgress.collect { if (it != null && !it.active) replan = true } }
+        plan()
+        var lastStep = clock()
+        while (isActive) {
+            delay(tickMs)
+            if (replan || language != store.str("groupLanguage")) {
+                // Category indexes may have moved, even during a pass.
+                replan = false
+                plan()
+            }
+            val bg = current ?: continue
+            if (catalog.syncProgress.value?.active == true) continue
+            if ((idleFor?.invoke() ?: (clock() - lastStep)) < bg.idleMs) continue
+            step()
+            lastStep = clock()
+        }
+    }
+
+    /** Fetches the plan's next group, or closes the plan when none is left. */
+    suspend fun step() {
+        val bg = current ?: return
+        if (bg.waitUntil > 0 && clock() < bg.waitUntil) return
+        bg.waitUntil = 0
+        val source = store.source(bg.sourceId)
+        if (source == null || lazyMeta(source) == null) return plan(bg.sourceId)
+        if (language != store.str("groupLanguage")) return plan()
+        val order = bg.order ?: order(cache.groups(source.id, bg.kind) ?: return plan(source.id), bg.kind).also { bg.order = it }
+        while (bg.next < order.size && cache.hasItems(source.id, bg.kind, order[bg.next])) bg.next++
+        if (bg.next >= order.size) {
+            if (bg.kind == Kind.SERIES) {
+                val done = !bg.incomplete && cache.updateMeta(source.id) { it.copy(seriesIndexed = language) }
+                plan(if (done) "" else source.id)
+                revisionFlow.value++
+            } else {
+                finishLive(source)
+            }
+            return
+        }
+        when (val out = catalog.items(source.id, bg.kind, order[bg.next])) {
+            is Outcome.Ok -> {
+                if (bg.kind == Kind.SERIES) {
+                    // Refresh a waiting search after the first download, then in batches.
+                    bg.downloaded++
+                    if (bg.downloaded == 1 || bg.downloaded % 10 == 0) revisionFlow.value++
+                }
+                bg.next++
+                bg.fails = 0
+            }
+            is Outcome.Err -> {
+                if (out.code == ErrorCode.AUTH || out.code == ErrorCode.EXPIRED) {
+                    current = null
+                    return
+                }
+                // Network trouble: wait, try the group again, and skip it after three failures.
+                bg.fails++
+                if (bg.fails >= 3) {
+                    bg.incomplete = true
+                    bg.next++
+                    bg.fails = 0
+                }
+                bg.waitUntil = clock() + 30000
+            }
+        }
+    }
+
+    /** Every live group is fetched: records the live channel count and moves to the next source. */
+    private fun finishLive(source: Source) {
+        val total = (cache.groups(source.id, Kind.LIVE) ?: emptyList()).sumOf { it.count.coerceAtLeast(0) }
+        cache.updateMeta(source.id) { it.copy(liveIndexed = true, counts = it.counts.with(Kind.LIVE, total)) }
+        store.updateSource(source.id) { it.copy(counts = it.counts.with(Kind.LIVE, total)) }
+        plan(source.id)
+    }
+}

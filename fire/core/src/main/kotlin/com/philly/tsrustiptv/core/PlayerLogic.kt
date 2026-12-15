@@ -33,9 +33,6 @@ enum class StreamError(val id: String) {
 /** What kind of failure the platform player reported, before the HTTP status is looked at. */
 enum class PlayerFault { NETWORK, PARSE, DECODER, DRM, OTHER }
 
-/** Now and next of a channel as the player caches them; `at` is when they were asked (unix s). */
-data class NowEntry(val at: Long, val now: Programme? = null, val next: Programme? = null)
-
 /** What the player knows about one audio or subtitle track. */
 data class TrackInfo(val language: String = "", val label: String = "", val codec: String = "", val channels: Int = 0)
 

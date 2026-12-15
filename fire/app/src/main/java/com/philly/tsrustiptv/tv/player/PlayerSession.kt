@@ -99,8 +99,21 @@ data class UpNextState(val title: String, val shownAt: Long)
 
 /** What survives the player closing, for as long as the app runs. */
 private object PlayerMemory {
-    /** The live channel watched before the current one (the Last channel target). */
-    class Previous(val sourceId: String, val list: List<Playable>, val index: Int, val item: Playable, val groupName: String, val groupIndex: Int?)
+    /**
+     * The live channel watched before the current one (the Last channel target), with its
+     * request's group and per-channel groups. `filtered`: Hide mode was filtering lists when it
+     * was kept, so its list holds no hidden channel.
+     */
+    class Previous(
+        val sourceId: String,
+        val list: List<Playable>,
+        val index: Int,
+        val item: Playable,
+        val groupName: String,
+        val groupIndex: Int?,
+        val groupNames: Map<String, String>,
+        val filtered: Boolean,
+    )
 
     var previous: Previous? = null
 
@@ -238,11 +251,16 @@ class PlayerSession(
     private var closed = false
     private var background = false
     private var resumeAt = 0
+    // The channel or title whose stream was last asked for (during a zap pause `ref` is ahead).
     private var tunedRef = ""
+    private var tunedItem: Playable? = null
     private var playingRef = ""
     private var playingItem: Playable? = null
     private var prevPending = false
     private var recorded = ""
+
+    /** The ref the PIN pad is up for, "" when none is. */
+    private var pinFor = ""
     private var sleepWarned = false
     private var everPlayed = false
     private var tracksChecked = false
@@ -261,6 +279,8 @@ class PlayerSession(
     private var pingJob: Job? = null
     private var stallJob: Job? = null
     private var nowJob: Job? = null
+    /** The channel nowJob fetches the listing of ("" for a cache-only ask). */
+    private var nowJobId = ""
     private var overlayJob: Job? = null
     private var guideJob: Job? = null
     private var tickJob: Job? = null
@@ -327,9 +347,29 @@ class PlayerSession(
             is Episode -> Kind.EPISODE
         }
         vod = null
-        groupLine = request.groupName.ifEmpty { if (newMode == "live") request.subtitle else "" }
+        // Only a group goes here: the Guide's subtitle is a programme title.
+        groupLine = groupNameOf(request.item)
         if (newMode == "live") tune(i, immediate = true) else startVod(request)
     }
+
+    /**
+     * The group of a channel of the list (Roku pv_groupName): its own from `groupNames` for a list
+     * that mixes groups, else the request's. The parental checks and the banner use it.
+     */
+    private fun groupNameOf(it: Playable?): String {
+        val r = req ?: return ""
+        return it?.let { p -> r.groupNames[p.id] }?.takeIf { g -> g.isNotEmpty() } ?: r.groupName
+    }
+
+    /** The request's group index, for a channel of that group only (a hint where to find it). */
+    private fun groupIndexOf(it: Playable?): Int? {
+        val r = req ?: return null
+        return if (groupNameOf(it) == r.groupName) r.groupIndex else null
+    }
+
+    /** Hide mode filters lists now: locked channels are left out of them. */
+    private fun hideFiltering(): Boolean =
+        app.parental.isEnabled() && app.parental.mode() == "hide" && !app.parental.isUnlocked()
 
     private fun startVod(request: PlayRequest) {
         zapJob?.cancel()
@@ -340,7 +380,12 @@ class PlayerSession(
             ref = ref(sourceId, Kind.LIVE, it.id)
         } else {
             ref = ref(sourceId, kind, it.id)
-            vod = VodState(PlayerLogic.resumeFrom(request.startPosition, store.position(ref)), store.isWatched(ref))
+            val saved = store.position(ref)
+            val watched = store.isWatched(ref)
+            vod = VodState(PlayerLogic.resumeFrom(request.startPosition, saved, request.fromStart, watched), watched).also { v ->
+                // Until the stream reports its length, saves keep the one known.
+                v.duration = saved?.d ?: 0
+            }
         }
         resumeAt = 0
         barVisible = false
@@ -361,7 +406,7 @@ class PlayerSession(
             delay(PlayerLogic.HIDE_MS)
             titleVisible = false
         }
-        if (app.parental.needsPin(ref, request.groupName)) {
+        if (app.parental.needsPin(ref, groupNameOf(it))) {
             askPin()
             return
         }
@@ -372,8 +417,12 @@ class PlayerSession(
 
     private fun rememberPrevious() {
         val it = item ?: return
+        remember(index, it)
+    }
+
+    private fun remember(i: Int, it: Playable) {
         val r = req ?: return
-        PlayerMemory.previous = PlayerMemory.Previous(sourceId, list, index, it, r.groupName, r.groupIndex)
+        PlayerMemory.previous = PlayerMemory.Previous(sourceId, list, i, it, r.groupName, r.groupIndex, r.groupNames, hideFiltering())
     }
 
     /** Shows the channel at `i` at once; its stream starts now, or after the zap pause. */
@@ -389,8 +438,11 @@ class PlayerSession(
         seekTarget = -1
         art = ""
         error = null
+        groupLine = groupNameOf(list[i])
         showBanner()
-        askNowNext()
+        // Only what is cached now: a listing fetch would hold the provider queue ahead of the
+        // stream's address, so the fetch waits until that is answered (direct, relayStart).
+        askNowNext(fetch = false)
         zapJob?.cancel()
         if (immediate) {
             startStream()
@@ -408,10 +460,7 @@ class PlayerSession(
             return
         }
         // A zap from catch-up goes back to live TV.
-        if (mode != "live") {
-            mode = "live"
-            groupLine = req?.groupName.orEmpty()
-        }
+        mode = "live"
         prevPending = true
         tune(zapIndex(index, step, list.size), immediate = false)
     }
@@ -424,15 +473,30 @@ class PlayerSession(
             nav.toast(context.getString(R.string.player_no_last_channel))
             return
         }
+        // Kept while Hide mode wasn't filtering (unlocked, or controls off) and it filters now: the
+        // channel or its list may be hidden, and Hide mode has no other check in the player.
+        if (!p.filtered && hideFiltering()) {
+            PlayerMemory.previous = null
+            nav.toast(context.getString(R.string.player_no_last_channel))
+            return
+        }
+        // A lock or hide added since it was kept: the channel, or the ones a zap reaches, may be
+        // hidden now.
+        fun hidden(c: Playable): Boolean =
+            app.parental.isHidden(ref(p.sourceId, Kind.LIVE, c.id), p.groupNames[c.id]?.takeIf { it.isNotEmpty() } ?: p.groupName)
+        if (hidden(p.item)) {
+            PlayerMemory.previous = null
+            nav.toast(context.getString(R.string.player_no_last_channel))
+            return
+        }
         if (mode == "live") rememberPrevious()
         // Whatever plays on the old source ends before the new one is asked for anything.
         endStream()
-        val (l, i) = PlayerLogic.locate(p.list, p.index, p.item)
+        val (l, i) = PlayerLogic.locate(p.list.filterNot(::hidden), p.index, p.item)
         sourceId = p.sourceId
         list = l
         channels = l.filterIsInstance<Channel>()
-        req = req?.copy(mode = "live", sourceId = p.sourceId, list = l, groupName = p.groupName, groupIndex = p.groupIndex)
-        groupLine = p.groupName
+        req = req?.copy(mode = "live", sourceId = p.sourceId, list = l, groupName = p.groupName, groupIndex = p.groupIndex, groupNames = p.groupNames)
         mode = "live"
         closePanels()
         tune(i, immediate = true)
@@ -445,11 +509,12 @@ class PlayerSession(
         // A channel tuned after a zap burst makes the one that played "the one before".
         val was = playingItem
         if (prevPending && playingRef.isNotEmpty() && playingRef != ref && was != null) {
-            val r = req
-            PlayerMemory.previous = PlayerMemory.Previous(sourceId, list, PlayerLogic.indexOfId(list, was.id), was, r?.groupName.orEmpty(), r?.groupIndex)
+            remember(PlayerLogic.indexOfId(list, was.id), was)
         }
         prevPending = false
-        if (app.parental.needsPin(ref, req?.groupName.orEmpty())) {
+        if (app.parental.needsPin(ref, groupNameOf(it))) {
+            // No stream is asked for behind the pad, so the guide may go ahead.
+            askNowNext(fetch = true)
             askPin()
             return
         }
@@ -464,6 +529,7 @@ class PlayerSession(
         val it = item ?: return
         val old = plan?.stop(posNow()) ?: emptyList()
         tunedRef = ref
+        tunedItem = it
         val next = PlaybackPlan(mode, backend.relayOn(sourceId, mode, kind), startCompat = ref in PlayerMemory.compatRefs)
         plan = next
         relayed = false
@@ -536,7 +602,11 @@ class PlayerSession(
         return app.scope.launch { b.relayStop(source, sid) }
     }
 
+    /** Nothing starts while the app is away or the player has closed (a late seek, a late answer). */
+    private val stopped: Boolean get() = background || closed
+
     private suspend fun direct(action: PlayerAction.Direct) {
+        if (stopped) return
         val it = item ?: return
         newStream(context.getString(R.string.player_loading, PlayerLogic.itemName(it)))
         relayed = false
@@ -544,8 +614,12 @@ class PlayerSession(
         engine.awaitClosed()
         val r = req
         val span = if (mode == "catchup") PlayerLogic.catchupSpan(r?.start, r?.duration, r?.programme) else null
-        when (val out = backend.streamUrl(sourceId, kind, it, span?.first, span?.second)) {
-            is Outcome.Err -> if (out.code != ErrorCode.CANCELLED) showError(errorText(context, out))
+        val out = backend.streamUrl(sourceId, kind, it, span?.first, span?.second)
+        if (stopped || (out is Outcome.Err && out.code == ErrorCode.CANCELLED)) return
+        // The address is in: now the channel's guide may take the provider queue.
+        if (item === it) askNowNext(fetch = true)
+        when (out) {
+            is Outcome.Err -> showError(errorText(context, out))
             is Outcome.Ok -> {
                 val address = out.data
                 var type = PlayerEngine.typeOf(address)
@@ -562,6 +636,7 @@ class PlayerSession(
     }
 
     private suspend fun relayStart(action: PlayerAction.RelayStart) {
+        if (stopped) return
         val it = item ?: return
         val p = plan ?: return
         newStream(context.getString(if (action.mode == "compat") R.string.player_relay_compat else R.string.player_relay_start))
@@ -574,7 +649,15 @@ class PlayerSession(
             backend.relayStart(sourceId, kind, it, action.ss, action.mode)
         }
         when (out) {
-            is Outcome.Ok -> run(p.relayStarted(out.data))
+            is Outcome.Ok -> {
+                // Answered after the app left: that session is given back at once.
+                if (stopped) {
+                    stopRelay(out.data.sid)
+                    return
+                }
+                run(p.relayStarted(out.data))
+                if (item === it) askNowNext(fetch = true)
+            }
             is Outcome.Err -> {
                 if (out.code == ErrorCode.CANCELLED) return
                 Log.w(TAG, "relay start failed (${out.code.id})")
@@ -584,6 +667,7 @@ class PlayerSession(
     }
 
     private fun playRelay(action: PlayerAction.PlayRelay) {
+        if (stopped) return
         val stream = action.stream
         format = "hls"
         relayed = true
@@ -665,9 +749,10 @@ class PlayerSession(
         if (!everPlayed) Log.i(TAG, "playing after ${SystemClock.elapsedRealtime() - streamStartedAt} ms")
         everPlayed = true
         p.playing()
-        if (p.compatWorked) PlayerMemory.compatRefs.add(ref)
-        playingRef = ref
-        playingItem = item
+        // What plays is what was tuned: during a zap pause the banner is already on the next one.
+        if (p.compatWorked) PlayerMemory.compatRefs.add(tunedRef)
+        playingRef = tunedRef
+        playingItem = tunedItem
         art = ""
         if (mode == "live") {
             recordHistory()
@@ -727,7 +812,9 @@ class PlayerSession(
         Log.w(TAG, "stream error ${e.errorCode} (${error.id})")
         // A zap is on its way to another channel: its start replaces this stream anyway.
         if (mode == "live" && tunedRef != ref) return
-        val at = posNow()
+        // The player is already idle here but still holds the failed stream's position; posNow()
+        // would answer where this stream started.
+        val at = if (mode == "live") 0 else p.position((player.currentPosition / 1000).toInt().coerceAtLeast(0))
         vod?.start = at
         resumeAt = at
         loading = true
@@ -960,7 +1047,8 @@ class PlayerSession(
             vod = null
         }
         val next = list[i]
-        var nextReq = r.copy(item = next, list = list, index = i, startPosition = 0)
+        // The next episode resumes where it was left, whatever this one was started with.
+        var nextReq = r.copy(item = next, list = list, index = i, startPosition = 0, fromStart = false)
         // A request that carries its series titles every episode with the show; others name it.
         nextReq = if (r.seriesRef.isNullOrEmpty() && r.series == null) {
             nextReq.copy(title = PlayerLogic.itemName(next))
@@ -1011,6 +1099,7 @@ class PlayerSession(
     }
 
     private fun seekCommit() {
+        if (stopped) return
         val target = seekTarget
         if (target < 0) return
         seekTarget = -1
@@ -1091,15 +1180,35 @@ class PlayerSession(
         }
     }
 
-    /** Now and next of the current channel (kept for 10 minutes, or until the programme ends). */
-    private fun askNowNext() {
+    /**
+     * Now and next of the current live channel (kept for 10 minutes, or until the programme ends).
+     * Without `fetch` only cached listings answer.
+     */
+    private fun askNowNext(fetch: Boolean) {
+        if (mode != "live") return
         val channel = item as? Channel ?: return
+        // Another channel's listing fetch would hold the provider queue ahead of this one's
+        // stream, even when this channel needs no listing.
+        if (nowJobId != channel.id) cancelNowJob()
         val now = nowSec()
         if (PlayerLogic.staleChannels(listOf(channel), 0..0, nowCache, now).isEmpty()) return
-        nowCache[channel.id] = NowEntry(now)
-        nowJob?.cancel()
+        cancelNowJob()
+        // Only the ask that may fetch marks the channel as asked; a cache-only look must not hold
+        // off the fetch that follows.
+        if (fetch) nowCache[channel.id] = NowEntry(now)
+        nowJobId = if (fetch) channel.id else ""
         val source = sourceId
-        nowJob = scope.launch { storeNowNext(backend.nowNext(source, listOf(channel))) }
+        nowJob = scope.launch { storeNowNext(backend.nowNext(source, listOf(channel), fetch)) }
+    }
+
+    /** Stops nowJob; a channel it marked as asked without an answer is asked again next visit. */
+    private fun cancelNowJob() {
+        val job = nowJob
+        if (job != null && job.isActive && nowJobId.isNotEmpty() && nowCache[nowJobId]?.now == null) {
+            nowCache.remove(nowJobId)
+        }
+        job?.cancel()
+        nowJobId = ""
     }
 
     /** Guide data for the channel overlay's rows around the focused one. */
@@ -1120,11 +1229,12 @@ class PlayerSession(
         for ((id, v) in data) nowCache[id] = NowEntry(now, v.now, v.next)
     }
 
-    /** The channel goes into Recently watched once it plays, with the group it came from. */
+    /** The channel that plays goes into Recently watched, with the group it came from. */
     private fun recordHistory() {
-        if (recorded == ref) return
-        recorded = ref
-        store.addHistory(ref, PlayerLogic.itemName(item), req?.groupIndex)
+        val it = tunedItem ?: return
+        if (recorded == tunedRef) return
+        recorded = tunedRef
+        store.addHistory(tunedRef, PlayerLogic.itemName(it), groupIndexOf(it))
     }
 
     // ---- channel list and mini guide -------------------------------------------------------------
@@ -1182,6 +1292,7 @@ class PlayerSession(
             PlayRequest(
                 mode = "catchup", sourceId = sourceId, item = channel, list = list, index = index, programme = programme,
                 title = programme.title, subtitle = channel.name, kind = Kind.LIVE, groupName = r.groupName, groupIndex = r.groupIndex,
+                groupNames = r.groupNames,
             ),
         )
     }
@@ -1197,14 +1308,24 @@ class PlayerSession(
     private fun askPin() {
         loading = false
         val asked = ref
+        // One pad per ref: coming back to the app with the pad still up doesn't stack another.
+        if (pinFor == asked) return
+        pinFor = asked
         nav.pin(
             context.getString(R.string.par_unlock_title),
             unlockPromptText(context, PlayerLogic.itemName(item)),
-            onCancel = { if (asked == ref) pinRefused() },
+            onCancel = {
+                if (pinFor == asked) pinFor = ""
+                if (asked == ref) pinRefused()
+            },
         ) { pin ->
             when {
-                asked != ref -> null
+                asked != ref -> {
+                    if (pinFor == asked) pinFor = ""
+                    null
+                }
                 app.parental.checkPin(pin) -> {
+                    if (pinFor == asked) pinFor = ""
                     requestStream(vod?.start ?: 0)
                     null
                 }
@@ -1222,11 +1343,15 @@ class PlayerSession(
                 index = i
                 item = list[i]
                 ref = playingRef
+                groupLine = groupNameOf(was)
+                // Its stream was given back while the app was away: start it again.
+                if (player.playbackState == Player.STATE_IDLE) startStream()
                 showBanner()
                 return
             }
         }
-        if (player.playbackState != Player.STATE_READY) close()
+        // Whatever still plays behind the pad is not what was refused.
+        if (player.playbackState != Player.STATE_READY || tunedRef != ref) close()
     }
 
     // ---- options menu ----------------------------------------------------------------------------
@@ -1273,7 +1398,6 @@ class PlayerSession(
             "last" -> lastChannel()
             "live" -> {
                 mode = "live"
-                groupLine = req?.groupName.orEmpty()
                 tune(index, immediate = true)
             }
             "watched" -> {
@@ -1363,7 +1487,7 @@ class PlayerSession(
     private fun toggleFavorite() {
         val it = item ?: return
         val name = PlayerLogic.itemName(it)
-        val added = store.toggleFavorite(ref(sourceId, Kind.LIVE, it.id), name, req?.groupIndex)
+        val added = store.toggleFavorite(ref(sourceId, Kind.LIVE, it.id), name, groupIndexOf(it))
         if (added) {
             nav.toast(context.getString(R.string.player_fav_added, name), ToastKind.Success)
         } else {
@@ -1590,11 +1714,15 @@ class PlayerSession(
         release()
         closed = true
         listOf(zapJob, hideJob, barJob, seekJob, nowJob, overlayJob, guideJob, tickJob).forEach { it?.cancel() }
-        store.flush()
+        // The resume point is queued for the store's writer, which finishes it on its own; the main
+        // thread doesn't wait for the disk here.
     }
 
     /** Stops the stream and the relay session now, keeping where the title was. */
     private fun release() {
+        // A seek not committed yet is dropped: committed later it would start the stream again.
+        seekJob?.cancel()
+        seekTarget = -1
         if (vod != null) saveVod()
         val at = posNow()
         resumeAt = at
@@ -1622,6 +1750,11 @@ class PlayerSession(
         background = false
         if (closed || item == null || error != null) return
         paused = false
+        // Through the PIN as a fresh start would be; a pad still up is left to answer.
+        if (app.parental.needsPin(ref, groupNameOf(item))) {
+            askPin()
+            return
+        }
         if (mode == "live") startStream() else requestStream(resumeAt)
     }
 }

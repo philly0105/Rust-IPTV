@@ -79,6 +79,12 @@ class App : Application() {
     val relay: RelaySettings?
         get() = Import.relay(store)
 
+    /**
+     * The activity that owns the player: set when one starts. A finishing activity whose callbacks
+     * arrive after a newer one started leaves the player alone. Main thread.
+     */
+    var foreground: MainActivity? = null
+
     override fun onCreate() {
         super.onCreate()
         instance = this

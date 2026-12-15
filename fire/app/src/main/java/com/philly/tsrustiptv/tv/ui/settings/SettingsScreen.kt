@@ -306,7 +306,9 @@ fun SettingsScreen() {
         app.scope.launch {
             // A refresh that is writing the cache stops first, and starts over afterwards.
             RefreshAll.job?.cancelAndJoin()
-            withContext(Dispatchers.IO) { app.cache.clearAll() }
+            // Other syncs and guide downloads stop too, so nothing writes into the wiped cache.
+            app.epg.reset()
+            app.catalog.clearAll()
             busy = ""
             if (app.store.sources().isNotEmpty()) {
                 nav.toast(set.t("set.cleared"), ToastKind.Success)
@@ -325,7 +327,9 @@ fun SettingsScreen() {
             RefreshAll.job?.cancelAndJoin()
             app.parental.lock()
             app.store.clearAll()
-            withContext(Dispatchers.IO) { app.cache.clearAll() }
+            // A queued sync then finds its source gone; the one running is stopped.
+            app.epg.reset()
+            app.catalog.clearAll()
             nav.go(Route.Welcome)
         }
     }

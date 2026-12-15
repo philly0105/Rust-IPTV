@@ -43,6 +43,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -50,6 +51,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.tv.material3.Text
 import com.google.zxing.common.BitMatrix
+import com.philly.tsrustiptv.core.ErrorCode
 import com.philly.tsrustiptv.core.PhoneStatus
 import com.philly.tsrustiptv.core.PhoneSubmission
 import com.philly.tsrustiptv.core.SaveResult
@@ -203,7 +205,10 @@ private class PhoneAddModel(private val app: App, private val nav: Navigator, pr
                     if (out.kept) {
                         // Gone from this screen: the source stays (Sources shows the failed update).
                         savedId = source.id
-                        nav.toast(context.getString(R.string.sources_phone_failed, source.name) + ". " + text, ToastKind.Error)
+                        // Stopped by Clear cache or Reset: the source is refreshed again or gone.
+                        if (out.code != ErrorCode.CANCELLED && app.store.source(source.id) != null) {
+                            nav.toast(context.getString(R.string.sources_phone_failed, source.name) + ". " + text, ToastKind.Error)
+                        }
                     }
                     fail(sid, text)
                 }
@@ -262,6 +267,15 @@ fun PhoneAddScreen() {
     }
 
     val state = model.state
+
+    // Nobody touches the remote while the phone is used: the screensaver would cover the code
+    // and stop the app, and with it the server. A result on screen may let the TV sleep.
+    val view = LocalView.current
+    val awake = running && (state == "starting" || state == "waiting" || state == "syncing")
+    DisposableEffect(awake) {
+        view.keepScreenOn = awake
+        onDispose { view.keepScreenOn = false }
+    }
     val showDone = state == "done"
     val showAnother = state == "done" || state == "failed"
     val showRemote = state == "starting" || state == "waiting" || state == "failed" || state == "fatal"

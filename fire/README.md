@@ -1,0 +1,136 @@
+# Tsrust IPTV for Fire TV
+
+A sideloaded Fire TV app that does what the [Roku channel](../roku/README.md) does: it loads M3U
+playlists, Xtream Codes accounts and Stalker portals itself and is driven entirely by the Fire TV
+remote. It is a native Android app (Kotlin, Compose for TV, ExoPlayer), ported from the Roku
+channel's logic. [docs/design.md](docs/design.md) is the design every part is built against.
+
+It runs on Fire OS 6 and later (Android 7, API 24). It was built for and checked on a Fire TV Omni
+QLED on Fire OS 7.
+
+## What it does
+
+The same as the Roku channel: Sources, Home, Live TV with a preview, a TV guide with catch-up,
+Movies and Series, Search, Library, a player with banner, channel list, mini guide, tracks and
+sleep timer, parental controls and Settings. See the Roku README for the full list.
+
+What differs:
+
+- Streams play straight from the provider. ExoPlayer plays MPEG-TS, HLS, DASH, MP4 and MKV, so
+  `.ts` channels and most movies need no relay.
+- Gzipped playlists and XMLTV guides are read.
+- Up to 20 sources.
+
+## On the remote
+
+- **Left** from the leftmost column opens the menu; **Right** or **Back** closes it.
+- **Back** goes back a screen, to Home from another menu screen, and asks before leaving on Home.
+- **Menu** (or holding **Select**) opens a menu for whatever is focused: favorite, My List, hide,
+  lock, mark watched, refresh.
+- **Rewind / Fast forward** jump a page in lists and grids.
+- In the live player: **Up/Down** (or Channel Up/Down) zap, **Select** shows the banner, **Left**
+  the channel list, **Right** the mini guide, **Menu** audio, subtitles, sleep timer, stream info
+  and last channel.
+- In the movie and episode player: **Left/Right** and **Rewind / Fast forward** seek, **Select**
+  or **Play/Pause** pause, **Menu** tracks, sleep timer, mark watched and start over. **Back**
+  saves where you are.
+- Every screen shows its keys along the bottom.
+
+## Adding a source
+
+- **From your phone**: choose Add from phone on the TV. It shows an address and a QR code; open
+  it on a phone on the same Wi-Fi network, fill in the form and send it.
+- **With the remote**: pick the type and type each field. A whole `get.php` or `player_api.php`
+  link in the server field fills the server, user name and password.
+- **Try the demo**: a built-in source made of public test streams.
+
+### Private import and the relay
+
+A private install can be given its sources, and the settings of the home relay
+(`roku/relay/`), in a file with the Roku channel's format: a list of sources, or
+`{"sources": [...], "relay": {"url": "http://host:port", "key": "...", "sourceName": "My panel"}}`.
+
+The file is not packaged in the APK, because every other app on the TV can read an APK. Push it
+to the app's own folder after installing, and the app adds its sources on the next start and
+deletes the file:
+
+```sh
+adb shell mkdir -p /sdcard/Android/data/com.philly.tsrustiptv.tv/files/import
+adb push sources.json /sdcard/Android/data/com.philly.tsrustiptv.tv/files/import/sources.json
+```
+
+Start the app right after pushing: until it has read and deleted the file, apps with storage
+permission can read it there.
+
+With relay settings, movies, episodes and live channels of the named Xtream source still start
+direct. The app falls back to the relay only when a stream fails, stalls for 18 seconds, or has
+audio the TV cannot decode. The relay serves one session for the whole house, so a relay session
+on the Fire TV ends one on the Roku, and the other way round.
+
+## Privacy
+
+The app has no telemetry, analytics or account. It connects to:
+
+- the sources you add: their playlist, guide and portal addresses, and the streams, logos and
+  posters they list;
+- only when you add the demo source, the public test streams it plays: Apple's HLS examples
+  (devstreaming-cdn.apple.com), Mux (test-streams.mux.dev) and Unified Streaming
+  (demo.unified-streaming.com);
+- only with relay settings, that relay, which you run yourself.
+
+**Add from phone** opens a small web server on your local network (port 8888 of the TV) only
+while that screen is open. It answers only at an address holding a random six-digit code, shuts
+down after 10 wrong codes, and makes no outside connections.
+
+Your sources, logins, favorites, history and settings stay in the app's private storage on the
+TV; catalogs and guide data are kept in its cache, and deleting a source deletes its cache.
+Android backup is off. Nothing the app logs contains stream addresses, user names, passwords,
+tokens or MAC addresses.
+
+The app asks for three permissions: internet, network state, and Wi-Fi state (to show the TV's
+address on the Add from phone screen).
+
+## Build
+
+The **Fire TV app** workflow runs the tests and builds the APK on every push that touches
+`fire/`, and uploads it as the `tsrust-iptv-fire` artifact. To build it yourself you need JDK 21
+and the Android SDK (platform 37.2, build-tools 37):
+
+```sh
+cd fire
+./gradlew :core:test            # the JVM tests, no device needed
+./gradlew :app:assembleRelease  # writes app/build/outputs/apk/release/app-release.apk
+```
+
+`./gradlew :core:test --tests "*Xtream*"` runs only the matching tests. The release build is
+signed with the debug key, which is enough for sideloading; an update must be signed with the
+same key, so keep `~/.android/debug.keystore` or uninstall first.
+
+## Install on a Fire TV (sideload)
+
+1. **Turn on ADB debugging.** On the Fire TV open Settings, My Fire TV, About, and press Select
+   on the device name seven times to show Developer options. In Developer options turn on ADB
+   debugging. The TV's address is under About, Network.
+2. **Install.** On a computer on the same network:
+
+   ```sh
+   adb connect <tv address>:5555     # accept the prompt on the TV the first time
+   adb install -r app/build/outputs/apk/release/app-release.apk
+   ```
+
+3. The app appears under Your Apps as Tsrust IPTV. For a private install, push the import file
+   (above) before the first start.
+
+## How it fits together
+
+- `core/`: plain Kotlin with no Android imports, tested on the JVM. Providers (`Xtream.kt`,
+  `Stalker.kt`, `M3u*.kt`), the catalog worker (`Catalog.kt`), storage (`Store.kt`, `Cache.kt`),
+  the guide (`Epg*.kt`, `Xmltv.kt`), parental rules, and the rules each screen shares
+  (`Live.kt`, `Vod.kt`, `Home.kt`, `PlayerLogic.kt`).
+- `Catalog` is the one worker that talks to providers, one request at a time, because IPTV
+  panels count every open request against the account's connection limit. Guide downloads go
+  through `EpgService`, one at a time, and the player holds at most one stream.
+- `app/`: the Android app. `App.kt` builds the object graph, `ui/Shell.kt` and `ui/Nav.kt` are
+  the router (screen stack, menu, dialogs, player layer, key hints), `ui/<area>/` holds each
+  screen, `ui/widgets/` the shared pieces, and `player/` the ExoPlayer engine and the player
+  screen with its relay fallback.

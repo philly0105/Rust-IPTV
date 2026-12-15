@@ -814,10 +814,13 @@ internal class LiveState(
         val w = Live.playWindow(list.size, index)
         val channels = if (w.first == 0 && w.last == list.size - 1) list.items else list.items.subList(w.first, w.last + 1)
         val group = groupNameOf(item)
+        // Favorites / Recently watched mix groups: the player checks each zapped channel's own group.
+        val names = if (Live.isSpecial(groupId)) channels.associate { it.id to (list.groupNameOf(it.id) ?: "") } else emptyMap()
         nav.play(
             PlayRequest(
                 mode = "live", sourceId = sourceId, item = item, list = channels, index = index - w.first,
                 title = item.name, subtitle = group, kind = Kind.LIVE, groupName = group, groupIndex = groupIndexOf(item),
+                groupNames = names,
             ),
         )
     }

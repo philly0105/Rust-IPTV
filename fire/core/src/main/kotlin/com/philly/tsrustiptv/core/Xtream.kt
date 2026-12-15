@@ -931,21 +931,27 @@ object XtreamProvider : Provider {
         var counts = Counts()
         var firstError: Outcome.Err? = null
         var okKinds = 0
-        for (kind in Kind.catalog) {
-            when (val res = syncLazyKind(env, cfg, w, kind, progress)) {
-                is Outcome.Ok -> {
-                    counts = counts.with(kind, res.data)
-                    okKinds++
-                }
-                is Outcome.Err -> {
-                    if (isFatal(res.code)) {
-                        w.abort()
-                        return res
+        try {
+            for (kind in Kind.catalog) {
+                when (val res = syncLazyKind(env, cfg, w, kind, progress)) {
+                    is Outcome.Ok -> {
+                        counts = counts.with(kind, res.data)
+                        okKinds++
                     }
-                    counts = counts.with(kind, keepKind(w, kind))
-                    if (firstError == null) firstError = res
+                    is Outcome.Err -> {
+                        if (isFatal(res.code)) {
+                            w.abort()
+                            return res
+                        }
+                        counts = counts.with(kind, keepKind(w, kind))
+                        if (firstError == null) firstError = res
+                    }
                 }
             }
+        } catch (e: Exception) {
+            // A cancel interrupts the row reader: drop what was staged, then let the caller see it.
+            w.abort()
+            throw e
         }
         firstError?.let {
             if (okKinds == 0) {

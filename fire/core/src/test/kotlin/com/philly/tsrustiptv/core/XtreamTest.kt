@@ -12,9 +12,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.net.InetSocketAddress
 import java.util.zip.GZIPOutputStream
 
@@ -395,6 +397,27 @@ class XtreamTest {
         assertFalse(app.cache.file(s.id, "xt-list.tmp").exists())
         println("XtreamTest: 50,000-row list, ${heap.megabytes} MB held at most")
         assertTrue("held ${heap.megabytes} MB", heap.megabytes < 60)
+    }
+
+    /** A cancel while a whole list is read stops the sync and leaves no staging folder behind. */
+    @Test fun aCancelDuringAWholeListDropsTheStagedCatalog() {
+        val app = TestApp()
+        val panel = FakePanel(app.http)
+        panel.bodies["get_vod_categories"] = "[]"
+        val big = BigAnswer(app.http, "action=get_vod_streams", 2000, "[", "]") { i -> """{"stream_id":"${i + 1}","name":"Movie $i"}""" }
+        val s = source()
+        try {
+            xt.sync(s, ProviderEnv(big, app.cache, app.store)) { stage, done, _ ->
+                if (stage == Kind.MOVIE && done == 500) Thread.currentThread().interrupt()
+            }
+            fail("the interrupt should end the sync")
+        } catch (e: InterruptedException) {
+            // expected
+        } finally {
+            Thread.interrupted()
+        }
+        assertFalse("staged catalog dropped", File(app.cache.root, "${s.id}~new").exists())
+        assertFalse(app.cache.file(s.id, "xt-list.tmp").exists())
     }
 
     @Test fun details() {

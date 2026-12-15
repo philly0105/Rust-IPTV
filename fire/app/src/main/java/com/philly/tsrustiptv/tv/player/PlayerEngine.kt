@@ -226,6 +226,10 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
         created = null
     }
 
+    /** True while a stream is loaded (playing, buffering or paused); false once stopped. */
+    val streaming: Boolean
+        get() = created?.let { it.playbackState != Player.STATE_IDLE } == true
+
     /**
      * ExoPlayer asks again when a load fails. An HTTP 4xx, or one of the connection limit codes
      * the player knows (509 too), is the provider refusing (wrong account, connection limit, no

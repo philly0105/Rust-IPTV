@@ -13,6 +13,7 @@ package com.philly.tsrustiptv.tv
 
 import android.app.Application
 import android.util.Log
+import androidx.lifecycle.Lifecycle
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
@@ -26,11 +27,13 @@ import com.philly.tsrustiptv.core.Outcome
 import com.philly.tsrustiptv.core.Parental
 import com.philly.tsrustiptv.core.RelaySettings
 import com.philly.tsrustiptv.core.Store
+import com.philly.tsrustiptv.core.XtreamIndexer
 import com.philly.tsrustiptv.core.isStale
 import com.philly.tsrustiptv.core.nowSec
 import com.philly.tsrustiptv.tv.player.PlayerEngine
 import com.philly.tsrustiptv.tv.ui.ToastKind
 import com.philly.tsrustiptv.tv.ui.errorText
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -75,6 +78,10 @@ class App : Application() {
     lateinit var epg: EpgService
         private set
 
+    /** The background index of on-demand catalogs; runs for the app's lifetime once `ready`. */
+    lateinit var indexer: XtreamIndexer
+        private set
+
     /** The home relay of a private install (saved by the import), null without one. */
     val relay: RelaySettings?
         get() = Import.relay(store)
@@ -84,6 +91,9 @@ class App : Application() {
      * arrive after a newer one started leaves the player alone. Main thread.
      */
     var foreground: MainActivity? = null
+
+    /** When the background index last saw the player busy or the app away (`System.currentTimeMillis`). */
+    private var lastBusy = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -104,11 +114,30 @@ class App : Application() {
                 cache = Cache(File(filesDir, "tsr"))
                 parental = Parental(store)
                 catalog = Catalog(store, cache, http, parental, relay = { relay })
+                // Fetches only while nothing plays and the app is in front, so its requests never
+                // sit beside a stream on the account; each fetch queues behind the provider mutex.
+                indexer = XtreamIndexer(catalog, store, cache, idleFor = ::idleMs)
                 epg = EpgService(catalog, cache, store, http)
                 importSources()
             }
             ready.complete(Unit)
+            try {
+                indexer.run()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // As on Roku: a broken index stops, the app goes on.
+                Log.w(TAG, "background index stopped: ${e.javaClass.simpleName}")
+            }
         }
+    }
+
+    /** Milliseconds since the player last held a stream or the app was last away. Main thread. */
+    private fun idleMs(): Long {
+        val now = System.currentTimeMillis()
+        val inFront = foreground?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true
+        if (player.streaming || !inFront) lastBusy = now
+        return now - lastBusy
     }
 
     /**

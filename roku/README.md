@@ -73,6 +73,13 @@ Per screen:
 
 Up to 8 sources can be saved.
 
+A private build can carry sources in `app/import/sources.json` (git-ignored, added on first
+start). The file is a list of sources, or `{"sources": [...], "relay": {"url": "http://host:port",
+"key": "...", "sourceName": "My panel"}}` (or `"sourceId"`) to send that Xtream source's movies
+and episodes through a relay server that remuxes them to HLS, falling back to a 1080p re-encode
+when they buffer or lose audio. Live TV starts direct and can retry through the relay after an error or a long stall.
+Without `relay`, everything plays direct. See docs/design.md, VOD relay.
+
 ## What plays, and what a Roku can't do
 
 Roku plays HLS (`.m3u8`), DASH, MP4 and MKV. Xtream live channels and catch-up are asked for HLS.
@@ -92,6 +99,7 @@ playlist, guide and portal addresses, and the streams, logos and posters they li
 when you add the demo source, to the public test streams it plays: Apple's HLS examples
 (devstreaming-cdn.apple.com), Mux (test-streams.mux.dev), Unified Streaming
 (demo.unified-streaming.com) and Google's sample videos and images (storage.googleapis.com).
+A private build with relay settings also connects to that relay, which you run yourself.
 
 **Add from phone** opens a small web server on your local network (port 8888 of the TV) only
 while that screen is open. It answers only at an address holding a random six-digit code, shuts

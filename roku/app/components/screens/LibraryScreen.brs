@@ -86,6 +86,8 @@ sub onHide()
         m.global.unobserveFieldScoped("storeChanged")
         m.global.unobserveFieldScoped("sourcesChanged")
     end if
+    if m.task <> invalid then m.task.unobserveField("result")
+    m.task = invalid
     m.shown = false
     m.reloadTimer.control = "stop"
 end sub

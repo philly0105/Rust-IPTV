@@ -87,7 +87,7 @@ sub srch_addGroup(sourceId as string, kind as string, groupIndex as integer, ite
         idx = invalid
         if m.srchIdx <> invalid then idx = m.srchIdx.Lookup(sourceId)
         if type(idx) = "roAssociativeArray" then
-            folded = srch_fold(lines.Join(Chr(10))).Split(Chr(10))
+            folded = srch_foldLetters(lines.Join(Chr(10))).Split(Chr(10))
             for i = 0 to lines.Count() - 1
                 idx.lines.Push(lines[i])
                 idx.names.Push(srch_nameColumn(folded[i], Chr(9)))
@@ -234,9 +234,9 @@ function srch_index(sourceId as string) as dynamic
     idx = { stamp: stamp, lines: [], names: [] }
     if text <> "" then
         idx.lines = text.Split(Chr(10))
-        ' Folding the whole file at once is far cheaper than name by name; folding keeps tabs and
-        ' line breaks, so the folded lines line up with the raw ones.
-        folded = srch_fold(text).Split(Chr(10))
+        ' Fold letters in bulk. Roku's regex ReplaceAll stalls on a large
+        ' catalog, so srch_nameColumn handles punctuation one title at a time.
+        folded = srch_foldLetters(text).Split(Chr(10))
         sep = Chr(9)
         names = []
         for i = 0 to idx.lines.Count() - 1
@@ -258,7 +258,7 @@ function srch_nameColumn(line as dynamic, sep as string) as string
     if b = 0 then return " "
     c = Instr(b + 1, line, sep)
     if c = 0 then return " "
-    return " " + Mid(line, c + 1) + " "
+    return " " + m.srchPunctRe.ReplaceAll(Mid(line, c + 1), " ").Trim() + " "
 end function
 
 ' ---- text ----------------------------------------------------------------------------------------
@@ -272,8 +272,13 @@ end function
 
 ' Lowercase, Latin accents folded (the letters mdl_foldTable folds), a few common Unicode
 ' punctuation marks and every ASCII character but letters, digits, tab and line break turned into
-' one space per run. Keeps tabs and line breaks so a whole search.txt can be folded in one pass.
+' one space per run. Preserves tabs and line breaks.
 function srch_fold(text as string) as string
+    s = srch_foldLetters(text)
+    return m.srchPunctRe.ReplaceAll(s, " ")
+end function
+
+function srch_foldLetters(text as string) as string
     s = LCase(text)
     if m.srchWideRe = invalid then
         m.srchWideRe = CreateObject("roRegex", "[^\x00-\x7f]", "")
@@ -288,7 +293,7 @@ function srch_fold(text as string) as string
             end for
         end for
     end if
-    return m.srchPunctRe.ReplaceAll(s, " ")
+    return s
 end function
 
 ' [characters, replacement] pairs: Model.brs's accent folding (both cases, because LCase may leave

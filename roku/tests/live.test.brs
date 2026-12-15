@@ -18,8 +18,31 @@ sub testVodControls(t as object)
     eq(t, "seek unknown length", live_seekTarget(990, 30, 0), 1020)
 end sub
 
+sub testRelay(t as object)
+    cfg = { url: "http://r", key: "k", sourceId: "s1" }
+    ok(t, "relay movie", live_relayApplies(cfg, "s1", "vod", "movie"))
+    ok(t, "relay episode", live_relayApplies(cfg, "s1", "vod", "episode"))
+    ok(t, "relay not live", not live_relayApplies(cfg, "s1", "live", "live"))
+    ok(t, "relay not catchup", not live_relayApplies(cfg, "s1", "catchup", "live"))
+    ok(t, "relay other source", not live_relayApplies(cfg, "s2", "vod", "movie"))
+    ok(t, "relay empty config", not live_relayApplies({}, "s1", "vod", "movie"))
+    ok(t, "relay invalid config", not live_relayApplies(invalid, "s1", "vod", "movie"))
+    ok(t, "relay no url", not live_relayApplies({ sourceId: "s1" }, "s1", "vod", "movie"))
+    ok(t, "relay empty source", not live_relayApplies({ url: "u", sourceId: "" }, "", "vod", "movie"))
+    eq(t, "relay mode default", live_relayMode({}, "s1|movie|1"), "copy")
+    eq(t, "relay mode remembered", live_relayMode({ "s1|movie|1": true }, "s1|movie|1"), "compat")
+    eq(t, "relay mode invalid set", live_relayMode(invalid, "x"), "copy")
+    ok(t, "direct on network", live_relayDirectOk("network"))
+    ok(t, "direct on unsupported", live_relayDirectOk("unsupported"))
+    ok(t, "no direct on auth", not live_relayDirectOk("auth"))
+    ok(t, "ended early", live_relayEndedEarly(1000, 6000))
+    ok(t, "ended at end", not live_relayEndedEarly(5950, 6000))
+    ok(t, "ended unknown length", not live_relayEndedEarly(10, 0))
+end sub
+
 sub Main()
     t = newTest()
+    testRelay(t)
     testVodControls(t)
     testSearchTitle(t)
 

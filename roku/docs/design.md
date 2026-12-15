@@ -157,6 +157,7 @@ roku/
 | CatalogClient.brs | `cat_` | foundation | `cat_send`, `cat_cancel`: talk to a worker task |
 | EpgClient.brs | `epg_send`, `epg_cancel` | foundation | the guide worker's client (needs CatalogClient.brs) |
 | Http.brs | `http_` | foundation | blocking HTTP for worker tasks: `http_get`, `http_getJson`, `http_download` |
+| Relay.brs | `rly_` | playback | VOD relay settings, its addresses and its answers (pure; see VOD relay) |
 | Demo.brs | `demo_` | foundation | the `demo` source type: fixture catalog, public test streams |
 | Xtream.brs | `xt_` | providers | Xtream API client and normalisation |
 | Stalker.brs | `stk_` | providers | Stalker portal client |
@@ -209,7 +210,7 @@ whole item):
 
 ### Cache layout (`Cache.brs`)
 
-`cachefs:/tsr/{sourceId}/` holds `meta.json` (sync time, counts), `{kind}-groups.json`
+`cachefs:/tsr/{sourceId}/` holds `meta.json` (sync time, counts, `seriesIndexed` language), `{kind}-groups.json`
 (array of Group), `{kind}-g-{n}.json` (array of items for the group at index n; files named by
 index, not by group id), `search.txt` (one line per item: `kind\tid\tgroupIndex\tname`),
 `recent.json` (the 40 newest movies and series by `added`, `{movie, series: [{groupIndex,
@@ -245,7 +246,7 @@ missing:
 | --- | --- | --- |
 | `sync` | `{sourceId, force}` | `{counts}`; progress via `m.global.syncProgress = {sourceId, stage, done, total}` |
 | `groups` | `{sourceId, kind}` | `[Group]` with `index` |
-| `items` | `{sourceId, kind, groupIndex}` | `[item]` |
+| `items` | `{sourceId, kind, groupIndex, ensureCached?}` | `[item]` or `[]` with `ensureCached` once the file is ready for VodTask |
 | `itemsByRef` | `{sourceId, kind, ids}` | `[{ref, kind, sourceId, groupIndex, group, item}]` in the order of `ids`, found through search.txt (for refs saved without a group hint) |
 | `liveList` | open `{sourceId, open: true, groupIndex, groupName, quality, from, count, findId?}` (Favorites / Recently watched: `groupIndex: -1, refs: [{id, g?}]`); page `{sourceId, key, from, count}`; drop `{sourceId, key, drop}` | `{key, total, from, items, at}`: Live TV's channel list kept in the worker (parental Hide and the quality filter applied there, refs resolved with `groupIndex`/`groupName`) and handed out a page at a time; `at` is `findId`'s index; error `stale` when `key` is not the kept list |
 | `movieInfo` | `{sourceId, id}` | MovieInfo |
@@ -254,7 +255,16 @@ missing:
 | `account` | `{sourceId}` | `{status, expires, maxConnections, activeConnections}` or `{}` |
 | `search` | `{query, limit}` | `[{ref, kind, name, sourceId, groupIndex, group, item}]` across all sources, best first, at most `limit` per kind; parental Hide is applied before the limit |
 | `shortEpg` | `{sourceId, channel}` | `[Programme]`: the channel's provider listing for the guide (Xtream `get_simple_data_table` kept to now - 1 day .. now + 3 days, Stalker today's day table, each falling back to the short EPG; `xt_guideListing`, `stk_guideListing`) |
+| `relayStream` | `{sourceId, kind (movie, episode), item, ss, mode (copy, compat)}` | `{url, format: "hls", offset, duration, mode, sid}`; GET `<relay>/start` (80 s timeout) |
+| `relayLive` | `{sourceId, item}` | Live fallback from one Xtream TS connection to a sliding HLS playlist |
+| `relayStop`, `relayPing` | `{sourceId, sid}` (`sid` may be empty for stop) | `{}`; GET `<relay>/stop` or `/ping` (10 s); `notFound` when the relay has no such session |
 | `forget` | `{sourceId}` | `{}`: removes a deleted source's cache (refused while the source exists); screens send it with `cat_post` after `st_deleteSource` |
+
+For Xtream sources with on-demand categories, the worker indexes series in the selected
+languages before live channels, one group per idle tick. Search watches `seriesRevision`
+on the catalog task to refresh missing series matches as batches arrive. A group's optional
+`is4k` flag preserves a superscript quality tag for display. Group locks use the original
+cleaned name.
 
 Dispatch: `CatalogTask.brs` calls `xt_<op>`, `stk_<op>`, `m3u_<op>` by `source.type`. Each
 provider file implements `<prefix>_sync(source, progress)`, `_movieInfo`, `_seriesInfo`,
@@ -356,6 +366,7 @@ Every screen extends `BaseScreen` (a Group) and is created by MainScene from its
 | `accent` | string | the accent id (`th_colors()` applies it). Widgets paint from `th_colors()` when they draw; only the NavRail, an open SettingsScreen and the accent picker observe it, because the accent changes only there |
 | `toast` | assoc | `{text, kind}`; MainScene shows it (`nav_toast`) |
 | `parentalUnlocked` | boolean | the parental session unlock (Parental.brs); tasks read it too |
+| `relay` | assoc | the VOD relay settings `{url, key, sourceId}`, `{}` when off (VOD relay) |
 
 ### Widgets (`components/widgets/`)
 
@@ -423,6 +434,36 @@ episodes show an Up next card 20 s before the end with a 10 s countdown (Setting
 An episode's position is saved with `{s: series ref, e: "S1 E2"}` (the list item's own
 `positionInfo` from the Series page, else built from the request), which Continue watching and
 the series Resume button read. Live channels go into Recently watched with their group hint `g`.
+
+### VOD relay
+
+Optional, private installs only. A relay server (`relay/`, outside the channel) remuxes Xtream
+movies and episodes the Roku can't play well (MKV with AC-3/DTS audio, odd containers) to HLS.
+`pkg:/import/sources.json` may be `{sources: [...], relay: {url, key, sourceId | sourceName}}`
+instead of a plain list; `sourceName` resolves to the saved Xtream source of that name.
+MainScene sets `m.global.relay` (`rly_config`), `{}` when anything is missing.
+
+For that one source, movies and episodes go through the relay by default: the player sends
+`relayStream` (mode `copy`), and on buffering or audio errors retries once with mode `compat`
+(re-encoded to 1080p) from the same position. While it plays it sends `relayPing` every ~15 s
+(the relay ends idle sessions) and `relayStop` when it stops. Live TV starts direct and can retry through `relayLive` after
+a playback error or 18 seconds of buffering. Catch-up, other sources and installs without
+settings play direct. Relay calls queue in the catalog worker like
+provider requests, so they never overlap; the worker builds the provider URL itself, and the
+relay holds the one provider connection. Nothing logs the relay address, key or provider URL.
+
+The server writes MPEG-TS segments, reads up to 90 seconds ahead of real time for VOD, and
+clears the session directory on stop. It copies compatible H.264 up to 1080p and HEVC video
+with AC3 audio. Dolby Vision Profile 5 requires color conversion even in `copy` mode. The relay
+checks the container and samples frame metadata in the same probe. Jellyfin FFmpeg applies
+the Dolby Vision metadata on the Intel GPU and encodes 10-bit BT.2020 PQ at source resolution.
+For Profile 5 in `compat` mode it converts to BT.709 SDR with H.264 and AAC stereo up to 1080p.
+Other titles use Intel Quick Sync in compatibility mode for H.264 up to 1080p with AAC stereo,
+including for 4K H.264. Seeks within the buffered window use the local playlist. Other seeks restart at the requested offset. Live fallback copies video
+with AAC stereo and retains a sliding window of eight segments.
+
+Relay API: `GET /start?key&u&ss&mode` -> `{playlist: "/s/<sid>/index.m3u8", offset, duration,
+mode, sid, audio}`; `GET /stop?key&sid` and `GET /ping?key&sid` -> `{ok: true}`.
 
 ## Store (registry) budget
 

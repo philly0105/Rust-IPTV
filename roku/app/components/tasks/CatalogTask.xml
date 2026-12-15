@@ -7,6 +7,7 @@
 -->
 <component name="CatalogTask" extends="Task">
     <interface>
+        <field id="seriesRevision" type="integer" />
         <field id="request" type="assocarray" alwaysNotify="true" />
         <field id="response" type="assocarray" alwaysNotify="true" />
     </interface>
@@ -23,5 +24,6 @@
     <script type="text/brightscript" uri="pkg:/components/lib/Parental.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/Strings.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/Live.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Relay.brs" />
     <script type="text/brightscript" uri="CatalogTask.brs" />
 </component>

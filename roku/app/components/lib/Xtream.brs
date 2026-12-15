@@ -963,7 +963,11 @@ end function
 ' Copies the last sync's groups and items of a kind into the staging folder (a kind the panel
 ' didn't answer this time keeps its rows). Returns the items kept.
 function xt_keepKind(w as object, sourceId as string, kind as string) as integer
-    return cache_keepKind(w, kind)
+    count = cache_keepKind(w, kind)
+    ' A failed refresh with no downloaded rows says nothing about availability.
+    ' Keep the tab reachable so it can retry the category request.
+    if count = 0 then return -1
+    return count
 end function
 
 ' ---- account and server clock ------------------------------------------------------------------
@@ -1056,6 +1060,7 @@ function xt_buildMovieInfo(data as dynamic) as object
         duration: duration,
         rating: xt_ratingText(info.rating, invalid),
         year: "",
+        name: xt_first([md.name, info.name]),
         poster: xt_firstHttp(info.cover_big),
         ext: xt_cleanExt(md.container_extension)
     }
@@ -1136,7 +1141,9 @@ function xt_buildSeriesInfo(data as dynamic) as object
         backdrop: xt_firstHttp(info.backdrop_path),
         year: "",
         rating: rating,
-        seasons: seasons
+        seasons: seasons,
+        name: xt_s(info.name),
+        poster: xt_firstHttp(info.cover)
     }
     if year > 0 then out.year = year.ToStr()
     return { ok: true, data: out }

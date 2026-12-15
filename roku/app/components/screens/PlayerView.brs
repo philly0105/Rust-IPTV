@@ -104,6 +104,8 @@ sub init()
     m.audioTimer.duration = 3
     m.audioTimer.observeField("fire", "pv_checkAudio")
     m.seekTimer.observeField("fire", "pv_seekCommit")
+    m.relayPingTimer = m.top.findNode("relayPingTimer")
+    m.relayPingTimer.observeField("fire", "pv_relayPing")
     pv_vbBuildButtons()
 
     m.req = invalid
@@ -131,6 +133,7 @@ sub init()
     m.use24h = false
     m.prevPending = false
     m.playingRef = ""
+    m.tunedRef = ""
     m.playingItem = invalid
     m.overlayJump = false
     m.overlayById = {}
@@ -139,6 +142,13 @@ sub init()
     m.pre = invalid
     m.tClock = CreateObject("roTimespan")
     m.tSeen = {}
+    ' Relay (see the relay section): m.rl is the relayed title's session, invalid when the title
+    ' plays direct. m.relayCompat holds the refs compat mode worked for, this app session.
+    m.rl = invalid
+    m.relayOff = false
+    m.relayCompat = {}
+    m.bufClock = CreateObject("roTimespan")
+    m.lastState = ""
 end sub
 
 sub pv_fonts()
@@ -247,6 +257,10 @@ sub play(request as object)
     m.upNext.visible = false
     m.upNextTimer.control = "stop"
     if m.vod <> invalid then pv_saveVod(true)
+    ' The old title's relay session ends before anything else asks the catalog for a stream.
+    pv_relayEnd()
+    m.rl = invalid
+    m.relayOff = false
 
     mode = u_str(request.mode)
     if mode = "" then mode = "live"
@@ -299,6 +313,9 @@ sub stopPlayback()
         t.control = "stop"
     end for
     if m.vod <> invalid then pv_saveVod(true)
+    pv_relayEnd()
+    m.rl = invalid
+    m.relayOff = false
     if m.recorded <> "" then st_flush()
     m.video.control = "stop"
     m.video.content = invalid
@@ -324,6 +341,7 @@ sub stopPlayback()
     m.overlayById = {}
     m.recorded = ""
     m.playingRef = ""
+    m.tunedRef = ""
     m.playingItem = invalid
     m.prevPending = false
     m.top.state = "idle"
@@ -432,6 +450,15 @@ sub pv_startStream()
 end sub
 
 sub pv_requestStream()
+    if pv_relayOn() then
+        start = 0
+        if m.vod <> invalid then start = m.vod.start
+        pv_relayRequest(start, live_relayMode(m.relayCompat, m.ref))
+        return
+    end if
+    pv_relayEnd()
+    m.rl = invalid
+    m.tunedRef = m.ref
     pv_cancel("stream")
     m.video.control = "stop"
     m.video.content = invalid
@@ -461,6 +488,14 @@ end function
 sub onStreamUrl(res as object)
     if res.reqId <> m.reqs.stream then return
     m.reqs.stream = ""
+    if m.mode = "live" and m.tunedRef <> m.ref then
+        pv_relayEnd()
+        return
+    end if
+    if m.rl <> invalid and m.rl.reqId <> "" and res.reqId = m.rl.reqId then
+        pv_onRelayStream(res)
+        return
+    end if
     print "PlayerView: address after "; m.tClock.TotalMilliseconds(); " ms"
     if not res.ok or type(res.data) <> "roAssociativeArray" then
         pv_showError(str_errorOf(res.error))
@@ -506,9 +541,15 @@ function pv_preKey(req as object) as string
     return u_text(req.sourceId) + "|" + u_text(item.id) + "|" + u_text(item.ext) + "|" + u_num(req.startPosition).ToStr()
 end function
 
-' Called while the player is closed: fetch the address and prebuffer (see PlayerView.xml).
+' Called while the player is closed: fetch the address and prebuffer (see PlayerView.xml). Titles
+' of the relay's source never preload: a prebuffered provider stream would hold the connection
+' the relay needs.
 sub preload(request as object)
     if m.item <> invalid or u_str(request.mode) <> "vod" then return
+    if live_relayApplies(m.global.relay, u_text(request.sourceId), "vod", live_requestKind(request)) then
+        cancelPreload()
+        return
+    end if
     key = pv_preKey(request)
     if m.pre <> invalid and m.pre.key = key then return
     cancelPreload()
@@ -579,10 +620,12 @@ sub pv_onState()
     ' While a title loads, the debug console gets the buffer fill and the measured bandwidth every
     ' 2 s (never the address), to tell a slow provider from a slow start.
     if state = "buffering" then
+        if m.lastState <> "buffering" then m.bufClock.Mark()
         m.bufTimer.control = "start"
     else
         m.bufTimer.control = "stop"
     end if
+    m.lastState = state
     if state = "playing" or state = "error" then m.loadArt.visible = false
     if state = "playing" and not m.tSeen.DoesExist("audioLogged") then
         m.tSeen.audioLogged = true
@@ -599,14 +642,18 @@ sub pv_onState()
     else if state = "playing" then
         m.top.state = "playing"
         m.spinner.active = false
-        m.retried = false
+        if m.rl = invalid then m.retried = false
         m.playingRef = m.ref
         m.playingItem = m.item
         if m.mode = "live" then
             pv_recordHistory()
             if m.banner.visible then pv_showBanner()
         else if m.vod <> invalid then
-            m.vod.duration = Int(m.video.duration)
+            m.vod.duration = pv_duration()
+        end if
+        if m.rl <> invalid then
+            m.rl.loading = false
+            if m.rl.mode = "compat" and m.rl.compatTried then m.relayCompat[m.ref] = true
         end if
         if m.mode <> "live" and m.vodBar.visible then pv_vbUpdate()
     else if state = "paused" then
@@ -620,7 +667,11 @@ sub pv_onState()
     else if state = "error" then
         pv_onVideoError()
     else if state = "finished" then
-        if m.mode = "vod" then
+        if m.rl <> invalid and live_relayEndedEarly(pv_currentPosition(), pv_duration()) then
+            ' The relay's stream ended before the movie did: the relay stopped, so start it again.
+            print "PlayerView: relay stream ended early"
+            pv_onVideoError()
+        else if m.mode = "vod" then
             pv_vodFinished()
         else if m.mode = "catchup" then
             pv_close()
@@ -634,6 +685,29 @@ end sub
 sub pv_onVideoError()
     code = live_streamError(m.video.errorCode, u_str(m.video.errorMsg) + " " + u_str(m.video.errorStr), m.format)
     print "PlayerView: stream error "; m.video.errorCode; " ("; code; ")"
+    if pv_canRelayLive() and code <> "auth" and code <> "refused" and code <> "limit" and code <> "notFound" and code <> "drm" then
+        pv_relayRequest(0, "live")
+        return
+    end if
+    if m.mode = "live" and m.tunedRef <> m.ref then return
+    if m.rl <> invalid then
+        ' Relayed: one automatic compat attempt, then one restart in the same mode, both from
+        ' where the movie was.
+        at = pv_currentPosition()
+        if m.vod <> invalid then m.vod.start = at
+        if pv_relayCanCompat() and code <> "auth" and code <> "refused" and code <> "notFound" and code <> "limit" then
+            pv_relayCompatFrom(at)
+            return
+        end if
+        if not m.retried then
+            m.retried = true
+            pv_relayRequest(at, m.rl.mode)
+            m.spinner.text = live_t("player.retrying")
+            return
+        end if
+        pv_showError(live_streamErrorText(code))
+        return
+    end if
     if not m.retried and code <> "tsFormat" and code <> "unsupported" and code <> "drm" then
         ' One retry with a fresh address (they can expire), then the message.
         m.retried = true
@@ -665,6 +739,8 @@ sub pv_showError(text as string)
         at = pv_currentPosition()
         if at > 0 then m.vod.start = at
     end if
+    ' Nothing plays while the error shows, so the relay session ends (Try again starts a new one).
+    pv_relayEnd()
     m.video.control = "stop"
     m.video.content = invalid
     m.spinner.active = false
@@ -707,6 +783,8 @@ sub pv_retry()
         pv_startStream()
     else
         m.vod = pv_newVodState(m.vod)
+        ' Try again asks the relay again, even after it was offline.
+        m.relayOff = false
         pv_requestStream()
     end if
 end sub
@@ -1207,7 +1285,11 @@ sub pv_startVod()
     end if
     m.retried = false
     pv_showLoadArt()
-    if pv_usePreload() then return
+    if pv_relayOn() then
+        cancelPreload()
+    else if pv_usePreload() then
+        return
+    end if
     pv_requestStream()
 end sub
 
@@ -1221,8 +1303,22 @@ sub pv_showLoadArt()
     m.loadArt.visible = uri <> ""
 end sub
 
+' The position in the title, in seconds. A relayed stream starts at the relay's offset, so its
+' Video position counts from there; while a relay start loads, it is the offset asked for.
 function pv_currentPosition() as integer
+    if m.rl <> invalid then
+        if m.rl.loading then return m.rl.offset
+        return m.rl.offset + Int(m.video.position)
+    end if
     return Int(m.video.position)
+end function
+
+' The title's full length in seconds (0 when unknown). The relay reports it; its HLS playlist
+' covers only what follows the offset.
+function pv_duration() as integer
+    ' A growing EVENT playlist cannot tell us the length of the title.
+    if m.rl <> invalid then return m.rl.duration
+    return Int(m.video.duration)
 end function
 
 ' VOD position: saved every 10 s and on exit; watched past 92%; Up next near the end.
@@ -1230,8 +1326,9 @@ sub pv_onPosition()
     if m.vodTitle.visible and m.video.position > 4 then m.vodTitle.visible = false
     if m.vodBar.visible and m.seekTarget < 0 then pv_vbUpdate()
     if m.vod = invalid or m.mode <> "vod" then return
+    if m.rl <> invalid and m.rl.loading then return
     posSec = pv_currentPosition()
-    dur = Int(m.video.duration)
+    dur = pv_duration()
     if dur > 0 then m.vod.duration = dur
     nowSec = u_nowSec()
     if posSec > 0 and live_saveDue(m.vod.lastSave, nowSec) then pv_saveVod(false)
@@ -1249,7 +1346,7 @@ sub pv_saveVod(flush as boolean)
     v = m.vod
     if v = invalid or m.ref = "" then return
     posSec = pv_currentPosition()
-    dur = Int(m.video.duration)
+    dur = pv_duration()
     if dur <= 0 then dur = v.duration
     v.lastSave = u_nowSec()
     if posSec > 0 then
@@ -1360,7 +1457,7 @@ end sub
 sub pv_seekBy(seconds as integer)
     base = m.seekTarget
     if base < 0 then base = pv_currentPosition()
-    m.seekTarget = live_seekTarget(base, seconds, Int(m.video.duration))
+    m.seekTarget = live_seekTarget(base, seconds, pv_duration())
     m.seekTimer.control = "stop"
     m.seekTimer.control = "start"
     pv_vbShow(pv_vbHasFocus())
@@ -1393,6 +1490,12 @@ sub pv_checkAudio()
     if m.item = invalid or m.mode <> "vod" then return
     fmt = LCase(u_str(m.video.audioFormat))
     if fmt <> "" and fmt <> "none" then return
+    ' Relayed in copy mode: compat mode converts the audio, which is the real fix.
+    if pv_relayCanCompat() then
+        print "PlayerView: no playable audio, relay compat"
+        pv_relayCompatFrom(pv_currentPosition())
+        return
+    end if
     tracks = u_arr(m.video.availableAudioTracks)
     if not m.audioRetried and tracks.Count() > 0 then
         m.audioRetried = true
@@ -1419,7 +1522,22 @@ sub pv_logBuffering()
     kbps = 0
     if type(si) = "roAssociativeArray" then kbps = u_num(si.measuredBitrate)
     print "PlayerView: buffering "; pct; "% at "; m.tClock.TotalMilliseconds(); " ms, measured "; kbps; " kbps, format "; m.format
-    if m.mode = "vod" and not m.stallAsked and not m.tSeen.DoesExist("playing") and m.tClock.TotalMilliseconds() > 25000 then
+    ' A relayed title buffering 18 s or more (at the start or mid-play) gets its compat attempt.
+    if m.video.state <> "buffering" then return
+    if m.bufClock.TotalMilliseconds() >= 18000 then
+        if pv_canRelayLive() then
+            pv_relayRequest(0, "live")
+            return
+        else if m.rl <> invalid and m.rl.sid <> "" then
+            if pv_relayCanCompat() then
+                pv_relayCompatFrom(pv_currentPosition())
+            else
+                pv_onVideoError()
+            end if
+            return
+        end if
+    end if
+    if m.mode = "vod" and not m.stallAsked and not pv_relayCanCompat() and not m.tSeen.DoesExist("playing") and m.tClock.TotalMilliseconds() > 25000 then
         m.stallAsked = true
         nav_toast(live_t("vod.stallToast"), "info")
         pv_menu(live_t("vod.stallTitle"), [{ id: "others", label: live_t("vod.findOthers") }, { id: "keep", label: live_t("vod.keepWaiting") }], { target: "noaudio" })
@@ -1428,9 +1546,170 @@ end sub
 
 sub pv_seekCommit()
     if m.seekTarget < 0 then return
-    m.video.seek = m.seekTarget
+    target = m.seekTarget
     m.seekTarget = -1
+    if m.rl = invalid then
+        m.video.seek = target
+    else
+        ' Roku clamps seeks near the growing EVENT edge. Only seek locally well
+        ' inside the playlist. A new session can start right at any other target.
+        relative = target - m.rl.offset
+        if not m.rl.loading and relative >= 0 and relative + 45 < Int(m.video.duration) then
+            m.video.seek = relative
+        else
+            if m.vod <> invalid then m.vod.start = target
+            m.retried = false
+            pv_relayRequest(target, m.rl.mode)
+        end if
+    end if
     pv_vbUpdate()
+end sub
+
+' Seeks straight to `target` seconds (Start over).
+sub pv_seekTo(target as integer)
+    m.seekTimer.control = "stop"
+    m.seekTarget = target
+    pv_seekCommit()
+end sub
+
+' ---- relay ---------------------------------------------------------------------------------------
+'
+' Movies and episodes of the source in m.global.relay ({ url, key, sourceId }) play through the
+' relay worker: relayStream answers { url, format: "hls", offset, duration, mode, sid }, an HLS
+' stream starting at `offset` of the title, `duration` its full length. Positions shown, saved and
+' sought are the title's (offset + Video position). relayStop, relayPing and relayStream all go
+' through the one serialized catalog queue, so a stop always reaches the relay before the next
+' start or direct stream request. The address and key never reach the player's logs.
+'
+' m.rl = { sourceId, sid, reqId, offset, duration, mode: "copy" | "compat", compatTried, loading }
+
+' true when the current title goes through the relay.
+function pv_relayOn() as boolean
+    if m.relayOff then return false
+    return live_relayApplies(m.global.relay, m.sourceId, m.mode, m.kind)
+end function
+
+function pv_canRelayLive() as boolean
+    if m.mode <> "live" or m.rl <> invalid or m.relayOff then return false
+    if m.tunedRef <> m.ref or m.prevPending or m.errorShown then return false
+    return u_text(u_aa(m.global.relay).sourceId) = m.sourceId and m.sourceId <> ""
+end function
+
+' true while the relayed title may still get its one automatic compat attempt.
+function pv_relayCanCompat() as boolean
+    return m.rl <> invalid and m.rl.mode = "copy" and not m.rl.compatTried
+end function
+
+' Starts the relay for the current title at `ss` seconds, ending any session or start before it.
+sub pv_relayRequest(ss as integer, mode as string)
+    pv_relayEnd()
+    pv_cancel("stream")
+    m.video.control = "stop"
+    m.video.content = invalid
+    if m.rl = invalid then m.rl = { sourceId: m.sourceId, sid: "", reqId: "", offset: 0, duration: 0, mode: mode, compatTried: false, loading: true }
+    if ss < 0 then ss = 0
+    m.rl.sourceId = m.sourceId
+    m.rl.offset = ss
+    m.rl.mode = mode
+    m.rl.loading = true
+    ' The new stream gets its own start checks (audio, stall, buffering).
+    m.tClock.Mark()
+    m.tSeen = {}
+    m.audioRetried = false
+    m.stallAsked = false
+    m.audioTimer.control = "stop"
+    m.bufTimer.control = "stop"
+    m.lastState = ""
+    m.top.state = "loading"
+    m.spinner.text = live_f("player.loading", { name: live_itemName(m.item) })
+    m.spinner.active = true
+    print "PlayerView: relay start at "; ss; " s, "; mode
+    op = "relayStream"
+    if m.mode = "live" then op = "relayLive"
+    m.rl.reqId = cat_send(op, { sourceId: m.sourceId, kind: m.kind, item: m.item, ss: ss, mode: mode }, m.top, "onStreamUrl")
+    m.reqs.stream = m.rl.reqId
+end sub
+
+' The automatic compat attempt from `at` seconds (once per title).
+sub pv_relayCompatFrom(at as integer)
+    m.rl.compatTried = true
+    if m.vod <> invalid then m.vod.start = at
+    pv_relayRequest(at, "compat")
+    m.spinner.text = live_t("player.relayCompat")
+end sub
+
+sub pv_onRelayStream(res as object)
+    rl = m.rl
+    rl.reqId = ""
+    if not res.ok or type(res.data) <> "roAssociativeArray" then
+        code = "unknown"
+        if type(res.error) = "roAssociativeArray" then code = u_str(res.error.code)
+        print "PlayerView: relay start failed ("; code; ")"
+        if m.mode <> "live" and live_relayDirectOk(code) then
+            ' The relay can't be reached: stop whatever it may have begun (queued ahead of the
+            ' direct request), then play straight from the provider from the same place.
+            cat_post("relayStop", { sourceId: rl.sourceId, sid: "" })
+            start = rl.offset
+            m.rl = invalid
+            m.relayOff = true
+            m.relayPingTimer.control = "stop"
+            if m.vod <> invalid then m.vod.start = start
+            nav_toast(live_t("player.relayDirect"), "info")
+            pv_requestStream()
+            return
+        end if
+        ' The relay may hold a provider connection after a failed start.
+        cat_post("relayStop", { sourceId: rl.sourceId, sid: "" })
+        pv_showError(str_errorOf(res.error))
+        return
+    end if
+    data = res.data
+    rl.sid = u_str(data.sid)
+    if data.offset <> invalid then rl.offset = u_num(data.offset)
+    rl.duration = u_num(data.duration)
+    mode = u_str(data.mode)
+    if mode <> "" then rl.mode = mode
+    m.format = "hls"
+    if m.vod <> invalid then m.vod.start = rl.offset
+    if rl.sid <> "" then
+        m.relayPingTimer.control = "stop"
+        m.relayPingTimer.control = "start"
+    end if
+    content = pv_makeContent(data, "hls", pv_requestTitle(m.req, m.item), m.mode = "live", 0)
+    if m.mode = "vod" then content.PlayStart = 0
+    m.video.content = content
+    m.video.control = "play"
+    if m.mode <> "live" then pv_takeFocus(m.top)
+end sub
+
+' Ends the relay session or pending start (keeps m.rl's offset and compat state).
+sub pv_relayEnd()
+    m.relayPingTimer.control = "stop"
+    rl = m.rl
+    if rl = invalid then return
+    ' The offset becomes where the title was, so positions read after the end stay right.
+    if not rl.loading then rl.offset = pv_currentPosition()
+    pending = rl.reqId <> ""
+    if pending then
+        cat_cancel(rl.reqId)
+        if m.reqs.stream = rl.reqId then m.reqs.stream = ""
+        rl.reqId = ""
+    end if
+    if rl.sid <> "" or pending then
+        cat_post("relayStop", { sourceId: rl.sourceId, sid: rl.sid })
+    end if
+    rl.sid = ""
+    rl.loading = true
+end sub
+
+' Every 15 s while a session runs (playing, paused or buffering), so the relay doesn't end it as
+' idle.
+sub pv_relayPing()
+    if m.rl = invalid or m.rl.sid = "" then
+        m.relayPingTimer.control = "stop"
+        return
+    end if
+    cat_post("relayPing", { sourceId: m.rl.sourceId, sid: m.rl.sid })
 end sub
 
 ' ---- VOD controls bar ----------------------------------------------------------------------------
@@ -1491,7 +1770,7 @@ end sub
 
 sub pv_vbUpdate()
     if not m.vodBar.visible then return
-    dur = Int(m.video.duration)
+    dur = pv_duration()
     at = pv_currentPosition()
     if m.seekTarget >= 0 then at = m.seekTarget
     p = 0.0
@@ -1537,8 +1816,7 @@ sub pv_vbOnSelected(event as object)
     else if id = "subs" then
         pv_handleMenu("subtitles", { target: "main" })
     else if id = "restart" then
-        m.seekTarget = -1
-        m.video.seek = 0
+        pv_seekTo(0)
     else if id = "more" then
         pv_optionsMenu()
     end if
@@ -1726,7 +2004,7 @@ sub pv_handleMenu(chosen as string, ctx as object)
         if m.vod <> invalid then m.vod.watched = false
         nav_toast(live_t("player.unwatched"), "info")
     else if chosen = "restart" then
-        m.video.seek = 0
+        pv_seekTo(0)
     end if
 end sub
 

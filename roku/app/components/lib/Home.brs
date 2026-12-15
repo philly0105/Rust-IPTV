@@ -100,6 +100,7 @@ function home_strings() as object
         "search.removeRecent": "Remove from recent searches",
         "search.clearRecent": "Clear recent searches",
         "search.results.hint": "Results",
+        "search.timeout": "Search took too long. Press Play to try again.",
         "search.failed": "Search didn't work",
         "library.title": "Library",
         "library.favorites": "Favorites",
@@ -133,7 +134,14 @@ function home_requestLists(names as object) as object
     out = {}
     for each name in names
         if name = "resume" then
-            out.resume = home_take(st_continueWatching(), 20, "")
+            out.resume = home_take(st_continueWatching(), st_caps().positions, "")
+            for each entry in out.resume
+                p = mdl_parseRef(entry.r)
+                if p <> invalid then
+                    source = st_source(p.sourceId)
+                    entry.restore = u_aa(source).type = "xtream" and par_canRestore(p.sourceId, p.kind)
+                end if
+            end for
         else if name = "favorites" then
             out.favorites = home_take(st_newestFirst(st_list("favorites")), 150, "")
         else if name = "favLive" then
@@ -163,6 +171,28 @@ function home_refKind(ref as string) as string
     p = mdl_parseRef(ref)
     if p = invalid then return ""
     return p.kind
+end function
+
+' One details request per missing movie or parent series, even with several saved episodes.
+function home_missingDetails(cards as object, asked as object) as object
+    queue = []
+    seen = u_copy(asked)
+    for each card in cards
+        kind = card.kind
+        item = card.item
+        if kind = "episode" then
+            kind = "series"
+            item = card.series
+        end if
+        if u_aa(item).needsInfo = true then
+            ref = mdl_ref(card.sourceId, kind, item.id)
+            if not seen.DoesExist(ref) then
+                seen[ref] = true
+                queue.Push({ ref: ref, sourceId: card.sourceId, kind: kind, id: item.id })
+            end if
+        end if
+    end for
+    return queue
 end function
 
 ' ---- cards ---------------------------------------------------------------------------------------
@@ -287,7 +317,7 @@ function home_homeRails(data as object) as object
     lists = u_aa(data.lists)
     recent = u_aa(data.recent)
     return [
-        { id: "resume", title: home_t("home.resume"), cardType: "poster", cards: home_cards("resume", lists.resume, 20) },
+        { id: "resume", title: home_t("home.resume"), cardType: "poster", cards: home_cards("resume", lists.resume, st_caps().positions) },
         { id: "favLive", title: home_t("home.favChannels"), cardType: "channel", cards: home_cards("favLive", lists.favLive, 30) },
         { id: "history", title: home_t("home.recentChannels"), cardType: "channel", cards: home_cards("history", lists.history, 20) },
         { id: "mylist", title: home_t("home.myList"), cardType: "poster", cards: home_cards("mylist", lists.mylist, 30) },
@@ -393,7 +423,10 @@ end function
 
 ' The hero's buttons: [{ id, label, icon }].
 function home_heroActions(card as object) as object
-    if card.kind = "episode" then return [home_action("resume", "action.resume", "play"), home_action("series", "action.series", "series")]
+    if card.kind = "episode" then
+        if card.item = invalid then return [home_action("series", "action.series", "series")]
+        return [home_action("resume", "action.resume", "play"), home_action("series", "action.series", "series")]
+    end if
     if card.kind = "series" then
         if st_inMyList(card.key) then return [home_action("details", "action.episodes", "series"), home_action("mylist", "action.removeMyList", "check")]
         return [home_action("details", "action.episodes", "series"), home_action("mylist", "action.addMyList", "plus")]

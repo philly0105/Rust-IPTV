@@ -10,7 +10,8 @@
 ' never waits for a sync.
 '
 ' Ops: sync, groups, items, itemsByRef, liveList, movieInfo, seriesInfo, streamUrl, account,
-' search, shortEpg, forget, cancel.
+' search, shortEpg, forget, cancel, and relayStream, relayLive, relayStop, relayPing (the VOD relay, see
+' catw_relay).
 '
 ' liveList is Live TV's channel list, kept here so the render thread gets it a page at a time (a
 ' group can hold tens of thousands of channels):
@@ -40,8 +41,7 @@ sub catw_run()
     while true
         if m.queue.Count() = 0 then
             if m.bg <> invalid then
-                ' Background indexing runs only while no request waits, and only after 20 s
-                ' without one, so it doesn't hold up someone browsing.
+                ' Foreground requests always go first, one category per idle tick.
                 msg = wait(1000, m.port)
                 if msg <> invalid then catw_take(msg)
             else
@@ -53,8 +53,8 @@ sub catw_run()
         if m.queue.Count() > 0 then
             req = m.queue.Shift()
             catw_respond(req, catw_handle(req))
-            m.lastReq.Mark()
-        else if m.bg <> invalid and m.lastReq.TotalMilliseconds() >= 20000 then
+            if req.op <> "search" then m.lastReq.Mark()
+        else if m.bg <> invalid and m.lastReq.TotalMilliseconds() >= m.bg.idleMs then
             try
                 catw_bgStep()
             catch e
@@ -105,6 +105,7 @@ end function
 
 function catw_dispatch(op as string, args as object) as object
     if op = "search" then
+        if m.bgLanguage <> u_str(st_getSetting("groupLanguage")) then catw_bgPlan("")
         limit = u_num(args.limit)
         if limit <= 0 then limit = 50
         return srch_search(u_str(args.query), st_sources(), limit, catw_searchKeep)
@@ -116,7 +117,7 @@ function catw_dispatch(op as string, args as object) as object
 
     if op = "sync" then return catw_sync(source, u_bool(args.force))
     if op = "groups" then return catw_groups(source, u_str(args.kind))
-    if op = "items" then return catw_items(source, u_str(args.kind), u_num(args.groupIndex))
+    if op = "items" then return catw_itemRequest(source, args, false)
     if op = "itemsByRef" then return srch_itemsByRef(source.id, u_str(args.kind), u_arr(args.ids))
     if op = "liveList" then return catw_liveList(source, args)
     if op = "movieInfo" then return catw_info(source, "movie", u_text(args.id))
@@ -124,6 +125,7 @@ function catw_dispatch(op as string, args as object) as object
     if op = "streamUrl" then return catw_provider(source, "streamUrl", args)
     if op = "account" then return catw_provider(source, "account", args)
     if op = "shortEpg" then return catw_provider(source, "shortEpg", args)
+    if op = "relayStream" or op = "relayLive" or op = "relayStop" or op = "relayPing" then return catw_relay(source, op, args)
     return catw_error("unsupported", "unknown op")
 end function
 
@@ -201,7 +203,8 @@ function catw_sync(source as object, force as boolean) as object
         st_updateSource(source.id, { lastSync: u_nowSec(), counts: counts })
         print "CatalogTask: synced "; source.type; " live="; u_num(counts.live); " movie="; u_num(counts.movie); " series="; u_num(counts.series)
         catw_setProgress(source.id, "done", 1, 1, false, true)
-        if m.bg = invalid then catw_bgPlan("")
+        ' Category indexes may have moved, even during a background pass.
+        catw_bgPlan("")
     else
         print "CatalogTask: sync failed ("; u_str(u_aa(out.error).code); ")"
         catw_setProgress(source.id, "error", 0, 0, false, true)
@@ -210,18 +213,36 @@ function catw_sync(source as object, force as boolean) as object
     return out
 end function
 
-' Answers from cache; syncs first when the source has no catalog yet. -> [Group]
+' A category file can disappear independently of the catalog metadata. -> [Group]
 function catw_groups(source as object, kind as string) as object
     groups = cache_groups(source.id, kind)
     if groups = invalid then
-        if not cache_hasCatalog(source.id) then
-            synced = catw_sync(source, false)
-            if synced.ok <> true then return synced
-        end if
+        synced = catw_sync(source, true)
+        if synced.ok <> true then return synced
         groups = cache_groups(source.id, kind)
-        if groups = invalid then groups = []
+        if groups = invalid then return catw_error("storage", "categories unavailable after refresh")
     end if
     return { ok: true, data: catw_shownGroups(groups) }
+end function
+
+' The VOD grid reads the file in VodTask. Only confirm it is ready, never copy the
+' whole category through SceneGraph. A cache miss during a sync stays queued.
+function catw_itemRequest(source as object, args as object, cachedOnly as boolean) as dynamic
+    kind = u_str(args.kind)
+    gi = u_num(args.groupIndex)
+    if u_bool(args.ensureCached) then
+        path = cache_dir(source.id) + "/" + kind + "-g-" + gi.ToStr() + ".json"
+        if u_fileExists(path) then return { ok: true, data: [] }
+        if cachedOnly then return invalid
+    end if
+    if cachedOnly then
+        items = cache_items(source.id, kind, gi)
+        if items = invalid then return invalid
+        return { ok: true, data: items }
+    end if
+    out = catw_items(source, kind, gi)
+    if out.ok and u_bool(args.ensureCached) then out.data = []
+    return out
 end function
 
 ' -> [item] of the group at groupIndex. A group of an on-demand source is fetched the first time.
@@ -261,49 +282,94 @@ function catw_fetchGroup(source as object, kind as string, groupIndex as integer
     return { ok: true, data: out.data }
 end function
 
-' ---- background live index ---------------------------------------------------------------------
-' After an on-demand sync, the worker fetches every live group one at a time while it has nothing
-' else to do, so Search, Favorites and the guide know every channel. Requests always go first.
-
-' Picks the next on-demand source whose live groups aren't all fetched (m.bg), or none; never
-' the source `skip`.
+' ---- background search index -------------------------------------------------------------------
+' Fill the series index before live channels. Older catalogs have only liveIndexed.
 sub catw_bgPlan(skip as string)
     m.bg = invalid
+    m.bgLanguage = u_str(st_getSetting("groupLanguage"))
     for each s in st_sources()
         if s.id <> skip and catw_isLazy(s) then
             meta = cache_meta(s.id)
-            if not u_bool(meta.liveIndexed) then
-                m.bg = { sourceId: s.id, next: 0, fails: 0, waitMs: 0, clock: CreateObject("roTimespan") }
-                print "CatalogTask: indexing live channels in the background"
+            needSeries = u_str(meta.seriesIndexed) <> m.bgLanguage
+            if needSeries or not u_bool(meta.liveIndexed) then
+                bg = { sourceId: s.id, kind: "live", next: 0, fails: 0, waitMs: 0, idleMs: 20000, clock: CreateObject("roTimespan") }
+                if needSeries then
+                    bg.kind = "series"
+                    bg.idleMs = 3000
+                end if
+                m.bg = bg
+                print "CatalogTask: indexing "; bg.kind; " in the background"
                 return
             end if
         end if
     end for
 end sub
 
+' Start with the general English catalog, ahead of smaller service-specific groups.
+function catw_bgOrder(groups as object, kind as string) as object
+    order = []
+    for i = 0 to groups.Count() - 1
+        name = u_text(groups[i].name)
+        if catw_groupShown(name) then
+            if kind = "series" and UCase(name.Trim()) = "ENGLISH SERIES" and not u_bool(groups[i].is4k) then
+                order.Unshift(i)
+            else
+                order.Push(i)
+            end if
+        end if
+    end for
+    return order
+end function
+
 sub catw_bgStep()
     bg = m.bg
     if bg.waitMs > 0 and bg.clock.TotalMilliseconds() < bg.waitMs then return
     bg.waitMs = 0
     source = st_source(bg.sourceId)
-    groups = invalid
-    if source <> invalid and catw_isLazy(source) then groups = cache_groups(source.id, "live")
-    if groups = invalid then
-        catw_bgPlanAfter(bg.sourceId)
+    if source = invalid or not catw_isLazy(source) then
+        catw_bgPlan(bg.sourceId)
         return
+    end if
+    if m.bgLanguage <> u_str(st_getSetting("groupLanguage")) then
+        catw_bgPlan("")
+        return
+    end if
+    if bg.order = invalid then
+        groups = cache_groups(source.id, bg.kind)
+        if groups = invalid then
+            catw_bgPlan(source.id)
+            return
+        end if
+        bg.order = catw_bgOrder(groups, bg.kind)
     end if
     dir = cache_dir(source.id)
-    ' Groups the Categories setting hides aren't fetched.
-    while bg.next < groups.Count()
-        if not u_fileExists(dir + "/live-g-" + bg.next.ToStr() + ".json") and catw_groupShown(u_text(u_aa(groups[bg.next]).name)) then exit while
+    while bg.next < bg.order.Count()
+        gi = bg.order[bg.next]
+        if not u_fileExists(dir + "/" + bg.kind + "-g-" + gi.ToStr() + ".json") then exit while
         bg.next = bg.next + 1
     end while
-    if bg.next >= groups.Count() then
-        catw_bgFinish(source)
+    if bg.next >= bg.order.Count() then
+        if bg.kind = "series" then
+            if bg.incomplete = true or not cache_updateMeta(source.id, { seriesIndexed: m.bgLanguage }) then
+                print "CatalogTask: series index incomplete"
+                catw_bgPlan(source.id)
+            else
+                print "CatalogTask: series index done ("; bg.order.Count(); " groups)"
+                catw_bgPlan("")
+            end if
+            if m.top <> invalid then m.top.seriesRevision = m.top.seriesRevision + 1
+        else
+            catw_bgFinish(source)
+        end if
         return
     end if
-    out = catw_fetchGroup(source, "live", bg.next)
+    out = catw_fetchGroup(source, bg.kind, gi)
     if out.ok = true then
+        if bg.kind = "series" and m.top <> invalid then
+            ' Refresh a waiting search after the first download, then in batches.
+            bg.downloaded = u_num(bg.downloaded) + 1
+            if bg.downloaded = 1 or bg.downloaded mod 10 = 0 then m.top.seriesRevision = m.top.seriesRevision + 1
+        end if
         bg.next = bg.next + 1
         bg.fails = 0
         return
@@ -317,6 +383,7 @@ sub catw_bgStep()
     ' Network trouble: wait, try the group again, and skip it after three failures.
     bg.fails = bg.fails + 1
     if bg.fails >= 3 then
+        bg.incomplete = true
         bg.next = bg.next + 1
         bg.fails = 0
     end if
@@ -339,12 +406,7 @@ sub catw_bgFinish(source as object)
     cache_updateMeta(source.id, { liveIndexed: true, counts: metaCounts })
     st_updateSource(source.id, { counts: counts })
     print "CatalogTask: live index done ("; total; " channels)"
-    catw_bgPlanAfter(source.id)
-end sub
-
-' Plans the next source, never the one just finished or dropped.
-sub catw_bgPlanAfter(sourceId as string)
-    catw_bgPlan(sourceId)
+    catw_bgPlan(source.id)
 end sub
 
 ' Live TV's channel list (see the top of this file).
@@ -486,7 +548,15 @@ function catw_provider(source as object, fn as string, arg as dynamic) as object
         if t = "m3u" then return m3u_seriesInfo(source, arg)
         if t = "demo" then return demo_seriesInfo(source, arg)
     else if fn = "streamUrl" then
-        if t = "xtream" then return xt_streamUrl(source, arg)
+        if t = "xtream" then
+            item = u_aa(arg.item)
+            if arg.kind = "movie" and item.needsInfo = true and u_text(item.ext) = "" then
+                details = catw_info(source, "movie", u_text(item.id))
+                if not details.ok then return details
+                arg = u_merge(arg, { item: u_merge(item, { ext: u_text(details.data.ext) }) })
+            end if
+            return xt_streamUrl(source, arg)
+        end if
         if t = "stalker" then return stk_streamUrl(source, arg)
         if t = "m3u" then return m3u_streamUrl(source, arg)
         if t = "demo" then return demo_streamUrl(source, arg)
@@ -505,6 +575,62 @@ function catw_provider(source as object, fn as string, arg as dynamic) as object
         if t = "demo" then return demo_shortEpg(source, channel)
     end if
     return catw_error("unsupported", "unknown source type")
+end function
+
+' ---- VOD relay ---------------------------------------------------------------------------------
+' The relay (lib/Relay.brs, m.global.relay) remuxes the configured Xtream source's movies and
+' episodes to HLS. Its calls go through this queue like any provider request, so they never
+' overlap; the relay's provider stream is the one playback connection.
+'   relayStream { sourceId, kind (movie | episode), item, ss, mode } -> { url, format: "hls",
+'               offset, duration, mode, sid }
+'   relayStop   { sourceId, sid } and relayPing { sourceId, sid } -> {}
+function catw_relay(source as object, op as string, args as object) as object
+    relay = catw_relaySettings()
+    if source.type <> "xtream" or not rly_isOn(relay, source.id) then return catw_error("unsupported", "no relay for this source")
+    if op = "relayLive" then
+        cfg = xt_config(source)
+        if not cfg.ok then return cfg
+        id = u_text(u_aa(args.item).id)
+        if id = "" then return catw_error("notFound", "no channel id")
+        return catw_startRelay(relay, xt_streamPath(cfg, "live", id, "ts"), 0, "live")
+    end if
+    if op = "relayStream" then
+        kind = u_str(args.kind)
+        if kind <> "movie" and kind <> "episode" then return catw_error("unsupported", "the relay plays movies and episodes")
+        direct = catw_provider(source, "streamUrl", { kind: kind, item: u_aa(args.item) })
+        if direct.ok <> true then return direct
+        ss = u_num(args.ss)
+        if ss < 0 then ss = 0
+        mode = rly_mode(args.mode)
+        return catw_startRelay(relay, u_text(direct.data.url), ss, mode)
+    end if
+    path = "/ping"
+    if op = "relayStop" then path = "/stop"
+    res = http_getJson(rly_callUrl(relay, path, u_text(args.sid)), { timeoutMs: 10000 })
+    if not res.ok then return catw_relayFail(res.error)
+    if u_aa(res.data).ok <> true then return catw_error("notFound", "relay: no such session")
+    return { ok: true, data: {} }
+end function
+
+function catw_startRelay(relay as object, address as string, ss as integer, mode as string) as object
+    res = http_getJson(rly_startUrl(relay, address, ss, mode), { timeoutMs: 80000 })
+    if not res.ok then return catw_relayFail(res.error)
+    return rly_streamData(relay, res.data, ss, mode)
+end function
+
+' The relay settings MainScene put on m.global (tests set m.relaySettings).
+function catw_relaySettings() as object
+    g = m.global
+    if g = invalid then return u_aa(m.relaySettings)
+    if not g.hasField("relay") then return {}
+    return u_aa(g.relay)
+end function
+
+function catw_relayFail(err as dynamic) as object
+    e = u_aa(err)
+    code = u_str(e.code)
+    if code = "" then code = "network"
+    return catw_error(code, "relay: " + u_str(e.message))
 end function
 
 ' ---- progress ----------------------------------------------------------------------------------
@@ -561,7 +687,11 @@ sub catw_serviceCachedIn(w as object)
     end while
     kept = []
     for each req in w.queue
-        res = catw_tryCached(req)
+        ' A direct player must wait for relayStop even though building its URL is local.
+        res = invalid
+        if req.op <> "streamUrl" or not rly_isOn(catw_relaySettings(), u_text(u_aa(req.args).sourceId)) then
+            res = catw_tryCached(req)
+        end if
         if res = invalid then
             kept.Push(req)
         else
@@ -596,7 +726,7 @@ function catw_tryCached(req as object) as dynamic
     args = u_aa(req.args)
     out = invalid
     if op = "search" then
-        out = catw_dispatch(op, args)
+        return catw_handle(req)
     else if op = "forget" then
         ' A source deleted while it syncs is forgotten after the sync, which still writes to it;
         ' so is one deleted while any request waits on the network.
@@ -619,12 +749,12 @@ function catw_tryCached(req as object) as dynamic
             groups = cache_groups(source.id, u_str(args.kind))
             if groups <> invalid then out = { ok: true, data: catw_shownGroups(groups) }
         else if op = "items" then
-            items = cache_items(source.id, u_str(args.kind), u_num(args.groupIndex))
-            if items <> invalid then out = { ok: true, data: items }
+            out = catw_itemRequest(source, args, true)
         else if op = "itemsByRef" then
             out = catw_dispatch(op, args)
         else if op = "streamUrl" then
             ' Xtream, M3U and demo URLs are built without a request; Stalker's create_link isn't.
+            if u_aa(args.item).needsInfo = true then return invalid
             if source.type <> "stalker" then out = catw_provider(source, "streamUrl", args)
         else
             kind = "series"

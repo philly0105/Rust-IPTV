@@ -233,6 +233,34 @@ sub Main()
     eq(t, "page stays while it fits", home_pageY(540, 436, 80, 990), 0)
     eq(t, "page scrolls a low row up", home_pageY(1016, 240, 80, 990), -936)
 
+    ' Registry positions survive when the Roku drops catalog or episode files.
+    st_saveSource({ id: "panel", type: "xtream" })
+    st_setPosition("panel|movie|91", "Old film", 40, 600)
+    st_setPosition("panel|episode|92", "Show S1 E3", 50, 600, { s: "panel|series|93", e: "S1 E3" })
+    cache_writeInfo("panel", "movie", "91", { ext: "mkv", poster: "art" })
+    savedLists = home_requestLists(["resume"])
+    savedData = home_load({ lists: savedLists, sourceIds: ["panel"] })
+    recovered = home_homeRails(savedData)[0].cards
+    eq(t, "show and movie survive partial cache", recovered.Count(), 4)
+    eq(t, "old episode opens its series", home_defaultAction(recovered[0]), "series")
+    eq(t, "series id recovered", recovered[0].series.id, "93")
+    eq(t, "movie recovers extension", recovered[1].item.ext, "mkv")
+    eq(t, "movie recovers poster", recovered[1].image, "art")
+    eq(t, "movie recovers position", recovered[1].position, 40)
+    pending = home_missingDetails([recovered[0], recovered[0], recovered[1]], {})
+    eq(t, "missing episodes share one series request", pending.Count(), 1)
+    eq(t, "recover series by its parent id", pending[0].id, "93")
+    eq(t, "skip metadata already requested", home_missingDetails(recovered, { "panel|series|93": true }).Count(), 0)
+    eqJson(t, "unresolved episode hero opens series", actionIds(home_heroActions(recovered[0])), ["series"])
+    st_setHidden(par_groupKey("panel", "movie", "Private"), "Private", true)
+    ok(t, "unknown groups respect hidden categories", not par_canRestore("panel", "movie"))
+    st_setHidden(par_groupKey("panel", "movie", "Private"), "Private", false)
+    for i = 1 to 25
+        st_setPosition("panel|movie|m" + i.ToStr(), "Film", 30, 60)
+    end for
+    savedData = home_load({ lists: home_requestLists(["resume"]), sourceIds: ["panel"] })
+    eq(t, "no 20 title cutoff", home_homeRails(savedData)[0].cards.Count(), 29)
+
     ' --- recent searches ---
     eqJson(t, "push recent", home_pushRecent(["bbc", "News", "sky"], "news ", 3), ["news", "bbc", "sky"])
     eqJson(t, "push recent cap", home_pushRecent(["a", "b", "c"], "d", 3), ["d", "a", "b"])

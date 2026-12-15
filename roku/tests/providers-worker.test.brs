@@ -69,7 +69,9 @@ sub Main()
     res = catw_handle({ reqId: "7", op: "account", args: { sourceId: "wx" } })
     eq(t, "xtream account op", res.data.maxConnections, 2)
 
-    ' The background live index fetches the other live groups while the worker is idle.
+    ' The background index loads visible series before the remaining live groups.
+    order = catw_bgOrder([{ name: "Netflix" }, { name: "DE - Series" }, { name: "English Series" }], "series")
+    eqJson(t, "main English series first, foreign group skipped", order, [2, 0])
     catw_bgPlan("")
     ok(t, "background index planned", m.bg <> invalid and m.bg.sourceId = "wx")
     for i = 0 to 10
@@ -82,6 +84,12 @@ sub Main()
     eq(t, "live count after index", st_source("wx").counts.live, 5)
     res = catw_handle({ reqId: "7b", op: "search", args: { query: "sports", limit: 10 } })
     ok(t, "indexed channels searchable", res.data.Count() >= 1)
+    ok(t, "series indexed without browsing", workerCalls("get_series") > 0)
+    res = catw_handle({ reqId: "series-search", op: "search", args: { query: "the show", limit: 10 } })
+    eq(t, "unopened series searchable", res.data.Count(), 1)
+    if res.data.Count() > 0 then eq(t, "series id", res.data[0].item.id, "401")
+    catw_bgPlan("")
+    isInvalid(t, "finished index stays idle", m.bg)
     ' A re-sync keeps the fetched groups and their search lines.
     calls = workerCalls("get_live_streams")
     res = catw_handle({ reqId: "7c", op: "sync", args: { sourceId: "wx", force: true } })
@@ -91,6 +99,8 @@ sub Main()
     res = catw_handle({ reqId: "7d", op: "search", args: { query: "bbc", limit: 10 } })
     eq(t, "search kept after re-sync", res.data.Count(), 1)
 
+    res = catw_handle({ reqId: "series-again", op: "search", args: { query: "the show", limit: 10 } })
+    eq(t, "series search survives sync", res.data.Count(), 1)
     res = catw_handle({ reqId: "8", op: "sync", args: { sourceId: "ws", force: true } })
     ok(t, "stalker sync op", res.ok)
     eq(t, "stalker counts stored", st_source("ws").counts.series, 3)

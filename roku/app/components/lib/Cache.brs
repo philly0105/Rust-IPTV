@@ -86,6 +86,16 @@ function cache_readInfo(sourceId as string, kind as string, id as string) as dyn
     return v
 end function
 
+' Xtream registry refs outlive cachefs. Rebuild a minimal title from its saved name
+' and any remaining details. Resolve an unknown movie extension before playback.
+function cache_resumeItem(id as string, entry as object, info as dynamic) as object
+    details = u_aa(info)
+    name = u_text(details.name)
+    if name = "" then name = u_text(entry.n)
+    return { id: id, name: name, poster: u_text(details.poster), year: u_text(details.year),
+        rating: u_text(details.rating), ext: u_text(details.ext), needsInfo: info = invalid }
+end function
+
 function cache_writeInfo(sourceId as string, kind as string, id as string, info as object) as boolean
     dir = cache_dir(sourceId)
     cache_ensureDir(dir)
@@ -119,7 +129,10 @@ end function
 function cache_putGroups(w as object, kind as string, groups as object) as object
     for i = 0 to groups.Count() - 1
         groups[i].index = i
-        groups[i].name = u_cleanLabel(u_text(groups[i].name))
+        name = u_text(groups[i].name)
+        ' Keep the quality tag separately so existing group locks still use the same name.
+        if kind <> "live" and Instr(1, name, Chr(&h2074) + Chr(&h1D37)) > 0 then groups[i].is4k = true
+        groups[i].name = u_cleanLabel(name)
     end for
     if not u_writeJson(w.dir + "/" + kind + "-groups.json", groups) then w.ok = false
     return groups
@@ -202,12 +215,12 @@ function cache_writeLazyItems(sourceId as string, kind as string, groupIndex as 
 end function
 
 ' Merges fields into meta.json (e.g. { liveIndexed: true, counts }).
-sub cache_updateMeta(sourceId as string, fields as object)
+function cache_updateMeta(sourceId as string, fields as object) as boolean
     meta = cache_meta(sourceId)
-    if meta = invalid then return
+    if meta = invalid then return false
     meta.Append(fields)
-    u_writeJson(cache_dir(sourceId) + "/meta.json", meta)
-end sub
+    return u_writeJson(cache_dir(sourceId) + "/meta.json", meta)
+end function
 
 ' A lazy re-sync keeps the groups already fetched: for each new group whose id the committed
 ' catalog has, its item file (and count) is copied into staging at the new index. Returns
@@ -221,6 +234,16 @@ function cache_keepLazy(w as object, kind as string, groups as object) as object
         byId[u_text(u_aa(old[i]).id)] = i
     end for
     dir = cache_dir(w.sourceId)
+    ' xt_spreadWhole creates this group for titles outside the panel's categories.
+    ' Keep it on refresh so those titles and their index lines survive the remap.
+    fallback = byId.Lookup("0")
+    if fallback <> invalid and old[fallback].name = "Uncategorized" and u_bool(old[fallback].lazy) then
+        supplied = false
+        for each g in groups
+            if u_text(g.id) = "0" then supplied = true
+        end for
+        if not supplied and u_fileExists(dir + "/" + kind + "-g-" + fallback.ToStr() + ".json") then groups.Push(old[fallback])
+    end if
     for i = 0 to groups.Count() - 1
         j = byId.Lookup(u_text(groups[i].id))
         if j <> invalid then

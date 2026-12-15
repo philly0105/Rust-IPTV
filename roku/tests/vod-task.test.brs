@@ -74,6 +74,23 @@ sub Main()
     res = vodw_handle({ reqId: "v13", op: "bogus", args: {} })
     eq(t, "unknown op", res.error.code, "unsupported")
 
+    ' A saved list can open before All, including on a source fetched a group at a time.
+    saved = u_merge(base, { category: "continue", order: ["demo|movie|d-m-6", "demo|movie|d-m-1"] })
+    loaded = vodw_items(saved)
+    eq(t, "only saved titles retained", loaded.items.Count(), 2)
+    isInvalid(t, "continue skips full catalog cache", m.all)
+    saved.groups = [{ index: 1, name: "Shorts" }]
+    eq(t, "hidden groups excluded from saved titles", vodw_items(saved).items.Count(), 1)
+    saved.order = []
+    eq(t, "empty list loads no titles", vodw_items(saved).items.Count(), 0)
+
     cache_clearSource("demo")
+    st_saveSource({ id: "panel", type: "xtream" })
+    st_setPosition("panel|movie|42", "Saved film", 30, 180)
+    cache_writeText("panel", "meta.json", FormatJson({ lazy: true }))
+    args = u_merge(base, { sourceId: "panel", groups: [], category: "continue", order: ["panel|movie|42"] })
+    res = vodw_handle({ reqId: "resume", op: "open", args: args })
+    eq(t, "resume grid survives eviction", res.data.count, 1)
+    eq(t, "saved title", res.data.page[0].title, "Saved film")
     finish(t)
 end sub

@@ -77,6 +77,9 @@ sub init()
     m.heroInfo = invalid
     m.heroReq = ""
     m.heroActions = []
+    m.resumeReq = ""
+    m.resumePaused = false
+    m.resumeAsked = {}
     m.syncAsked = {}
     m.syncReqs = {}
     m.syncError = invalid
@@ -116,7 +119,14 @@ sub onHide()
         m.global.unobserveFieldScoped("sourcesChanged")
         m.global.unobserveFieldScoped("syncProgress")
     end if
+    if m.task <> invalid then m.task.unobserveField("result")
+    m.task = invalid
     m.shown = false
+    if m.resumeReq <> "" then cat_cancel(m.resumeReq)
+    m.resumeReq = ""
+    m.resumeAsked = {}
+    m.resumePaused = false
+    m.resumeQueue = []
     m.nowTimer.control = "stop"
     m.reloadTimer.control = "stop"
     if m.heroReq <> "" then cat_cancel(m.heroReq)
@@ -170,6 +180,8 @@ sub home_apply(data as object)
     home_showHero(home_pickHero(defs))
     home_layoutPage()
     home_syncMissing(u_arr(data.missing))
+    m.resumeQueue = home_missingDetails(defs[0].cards, m.resumeAsked)
+    home_nextResumeInfo()
     home_updateState()
     home_requestNow()
     if m.needsFocus and m.top.isInFocusChain() then
@@ -180,6 +192,23 @@ sub home_apply(data as object)
     end if
     home_scrollPage(false)
     home_updateHints()
+end sub
+
+' Fetch one missing title at a time so a foreground request can go next.
+' HomeTask reads the newly cached artwork and episode lists in batches.
+sub home_nextResumeInfo()
+    if m.resumePaused = true or m.resumeReq <> "" or not m.shown or m.resumeQueue.Count() = 0 then return
+    req = m.resumeQueue.Shift()
+    m.resumeAsked[req.ref] = true
+    m.resumeReq = cat_send(req.kind + "Info", { sourceId: req.sourceId, id: req.id }, m.top, "onResumeInfo")
+end sub
+
+sub onResumeInfo(res as object)
+    if res.reqId <> m.resumeReq or not m.shown then return
+    m.resumeReq = ""
+    if not res.ok and u_aa(res.error).code <> "notFound" then m.resumePaused = true
+    if m.resumePaused = true or m.resumeQueue.Count() mod 6 = 0 then home_onDataChanged()
+    home_nextResumeInfo()
 end sub
 
 ' Syncs (once per screen) the sources that have no catalog yet, e.g. the demo source just added.
@@ -361,6 +390,10 @@ sub home_showHero(hero as dynamic)
     m.hero.visible = true
     m.kicker.text = hero.kicker
     m.heroTitle.text = card.title
+    if same and m.art.uri = "" and card.image <> "" then
+        m.art.uri = card.image
+        m.art.visible = m.backdrop.opacity = 0
+    end if
     if not same then
         m.heroInfo = invalid
         m.backdrop.opacity = 0
@@ -498,8 +531,8 @@ sub home_scrollPage(animate as boolean)
         target = home_pageY(rail.translation[1], rail.railHeight, 110, 990)
     end if
     goal = [0, target]
-    if m.page.translation[1] = target then return
     m.pageAnim.control = "stop"
+    if m.page.translation[1] = target then return
     if animate then
         m.pageInterp.keyValue = [m.page.translation, goal]
         m.pageAnim.control = "start"
@@ -515,7 +548,8 @@ sub home_focusRow(i as integer)
         return
     end if
     i = u_clamp(i, 0, rows.Count() - 1)
-    m.row = i
+    ' focusedChild can fire while the previous rail still reports focus.
+    m.movingFocus = true
     if rows[i].kind = "hero" then
         idx = home_heroButtonIndex()
         if idx < 0 then idx = 0
@@ -523,6 +557,8 @@ sub home_focusRow(i as integer)
     else
         rows[i].node.setFocus(true)
     end if
+    m.movingFocus = false
+    m.row = i
     home_scrollPage(true)
     home_updateHints()
 end sub
@@ -537,6 +573,7 @@ function home_focusedRow() as integer
 end function
 
 sub home_onFocus()
+    if m.movingFocus = true then return
     if m.top.hasFocus() then
         home_focusRow(m.row)
         return

@@ -200,6 +200,17 @@ function vodw_items(args as object) as object
     key = sourceId + "|" + kind + "|" + u_text(meta.syncedAt) + "|" + vodw_groupsKey(groups)
     if m.all <> invalid and m.all.key = key then return { ok: true, items: m.all.items }
     m.all = invalid
+    ' Continue watching and My List often need only a few titles. Stop reading
+    ' groups once we find them and keep the full catalog cache for All and Recent.
+    savedOnly = category = "continue" or category = "mylist"
+    wanted = {}
+    if savedOnly then
+        for each ref in u_arr(args.order)
+            p = mdl_parseRef(ref)
+            if p <> invalid and p.sourceId = sourceId and p.kind = kind then wanted[p.id] = true
+        end for
+        if wanted.Count() = 0 then return { ok: true, items: [] }
+    end if
     all = []
     seen = {}
     total = groups.Count()
@@ -217,16 +228,30 @@ function vodw_items(args as object) as object
         if list <> invalid then
             for each item in par_filterItems(list, sourceId, kind, name)
                 id = u_text(item.id)
-                if not seen.DoesExist(id) then
+                if not seen.DoesExist(id) and (not savedOnly or wanted.DoesExist(id)) then
                     seen[id] = true
                     item.vodgroup = name
                     all.Push(item)
+                    if savedOnly and all.Count() = wanted.Count() then return { ok: true, items: all }
                 end if
             end for
         end if
         if i mod 5 = 4 and m.top <> invalid then m.top.loadProgress = { done: i + 1, total: total }
     end for
-    m.all = { key: key, items: all }
+    if category = "continue" and all.Count() < wanted.Count() and u_aa(st_source(sourceId)).type = "xtream" and par_canRestore(sourceId, kind) then
+        for each entry in st_positionsNewestFirst()
+            ref = entry.r
+            if kind = "series" then ref = u_str(entry.s)
+            p = mdl_parseRef(ref)
+            if p <> invalid and p.sourceId = sourceId and p.kind = kind and wanted.DoesExist(p.id) and not seen.DoesExist(p.id) then
+                if not par_isHidden(ref, "") then
+                    all.Push(cache_resumeItem(p.id, entry, cache_readInfo(sourceId, kind, p.id)))
+                    seen[p.id] = true
+                end if
+            end if
+        end for
+    end if
+    if not savedOnly then m.all = { key: key, items: all }
     return { ok: true, items: all }
 end function
 

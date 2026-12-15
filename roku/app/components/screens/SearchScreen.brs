@@ -17,6 +17,7 @@ sub init()
     m.status = m.top.findNode("status")
     m.empty = m.top.findNode("empty")
     m.debounce = m.top.findNode("debounce")
+    m.searchTimer = m.top.findNode("searchTimer")
     m.pageAnim = m.top.findNode("pageAnim")
     m.pageInterp = m.top.findNode("pageInterp")
     lay = th_layout()
@@ -84,6 +85,7 @@ sub init()
     home_initCommon()
     m.kb.observeField("text", "home_onText")
     m.debounce.observeField("fire", "home_runSearch")
+    m.searchTimer.observeField("fire", "home_searchTimeout")
     m.recent.observeField("itemSelected", "home_onRecentSelected")
     m.top.observeField("focusedChild", "home_onFocus")
     home_loadRecent()
@@ -91,8 +93,14 @@ sub init()
 end sub
 
 sub onShow(params as object)
+    m.hidden = false
+    if m.global <> invalid then
+        m.global.catalog.observeFieldScoped("seriesRevision", "home_onSeriesIndexed")
+        if m.revision <> m.global.catalog.seriesRevision then m.shownQuery = ""
+    end if
     if params.returning = true then
         home_loadRecent()
+        home_runSearch()
         return
     end if
     q = u_str(params.query)
@@ -101,21 +109,25 @@ sub onShow(params as object)
 end sub
 
 sub onHide()
-    m.debounce.control = "stop"
-    if m.searchReq <> "" then cat_cancel(m.searchReq)
-    m.searchReq = ""
-    ' The query stays: coming back shows the same results.
-    if m.state = "searching" then m.shownQuery = ""
+    m.hidden = true
+    if m.global <> invalid then m.global.catalog.unobserveFieldScoped("seriesRevision")
+    home_cancelSearch()
+    m.spin.active = false
 end sub
 
 ' ---- typing and searching ------------------------------------------------------------------------
 
+sub home_cancelSearch()
+    m.debounce.control = "stop"
+    m.searchTimer.control = "stop"
+    if m.searchReq <> "" then cat_cancel(m.searchReq)
+    m.searchReq = ""
+end sub
+
 sub home_onText()
     m.query = m.kb.text
-    m.debounce.control = "stop"
+    home_cancelSearch()
     if Len(m.query.Trim()) < 2 then
-        if m.searchReq <> "" then cat_cancel(m.searchReq)
-        m.searchReq = ""
         m.shownQuery = ""
         home_setResults([])
         if m.query.Trim() = "" then
@@ -128,19 +140,42 @@ sub home_onText()
     m.debounce.control = "start"
 end sub
 
+' A query can finish before its series category has downloaded. Retry in place
+' until we have series matches, without moving focus while someone browses.
+sub home_onSeriesIndexed()
+    if m.hidden = true or m.searchReq <> "" or m.shownQuery = "" then return
+    if m.shownQuery <> m.query.Trim() or home_resultRow() >= 0 then return
+    if m.hasSeries = true then return
+    m.shownQuery = ""
+    home_runSearch()
+end sub
+
 sub home_runSearch()
     q = m.query.Trim()
-    if Len(q) < 2 or q = m.shownQuery then return
-    if m.searchReq <> "" then cat_cancel(m.searchReq)
+    if m.hidden = true or Len(q) < 2 or m.searchReq <> "" then return
+    if q = m.shownQuery and (m.state = "results" or m.state = "none") then return
+    if m.global <> invalid then m.revision = m.global.catalog.seriesRevision
     m.pending = q
     m.searchReq = cat_send("search", { query: q, limit: 30 }, m.top, "onSearchResults")
+    m.searchTimer.control = "start"
     home_showState("searching")
 end sub
 
+' A restarted worker can lose a reply. Let the user retry the same query.
+sub home_searchTimeout()
+    if m.searchReq = "" then return
+    home_cancelSearch()
+    m.shownQuery = ""
+    home_setResults([])
+    home_showState("timeout")
+end sub
+
 sub onSearchResults(res as object)
-    if res.reqId <> m.searchReq then return
+    if m.searchReq = "" or res.reqId <> m.searchReq then return
+    m.searchTimer.control = "stop"
     m.searchReq = ""
     if not res.ok then
+        m.shownQuery = ""
         m.error = res.error
         home_setResults([])
         home_showState("error")
@@ -149,9 +184,16 @@ sub onSearchResults(res as object)
     m.shownQuery = m.pending
     rails = home_searchRails(res.data)
     count = 0
+    m.hasSeries = false
+    sections = []
     for each r in rails
-        count = count + r.cards.Count()
+        n = r.cards.Count()
+        count = count + n
+        if n > 0 then sections.Push(r.title + " " + n.ToStr())
+        if r.kind = "series" and n > 0 then m.hasSeries = true
     end for
+    m.breakdown = ""
+    if m.hasSeries and sections.Count() > 1 then m.breakdown = sections.Join("   /   ")
     home_setResults(rails)
     m.count = count
     if count = 0 then
@@ -159,8 +201,6 @@ sub onSearchResults(res as object)
     else
         home_showState("results")
     end if
-    ' A newer query typed while this one ran gets its turn.
-    if m.query.Trim() <> m.shownQuery and Len(m.query.Trim()) >= 2 then m.debounce.control = "start"
 end sub
 
 ' Puts result rails on screen (empty ones hidden), keeping focus sensible.
@@ -214,7 +254,9 @@ sub home_showState(state as string)
     else if state = "searching" then
         m.status.text = home_t("search.searching")
     else if state = "results" then
-        if m.count = 1 then
+        if m.breakdown <> "" then
+            m.status.text = m.breakdown
+        else if m.count = 1 then
             m.status.text = home_f("search.oneResult", { query: m.shownQuery })
         else
             m.status.text = home_f("search.results", { count: m.count, query: m.shownQuery })
@@ -225,11 +267,15 @@ sub home_showState(state as string)
         m.empty.title = home_f("search.noResults", { query: m.shownQuery })
         m.empty.message = home_t("search.noResultsBody")
         m.empty.visible = true
-    else if state = "error" then
+    else if state = "error" or state = "timeout" then
         m.status.text = ""
         m.empty.icon = "alert"
         m.empty.title = home_t("search.failed")
-        m.empty.message = str_errorOf(m.error)
+        if state = "timeout" then
+            m.empty.message = home_t("search.timeout")
+        else
+            m.empty.message = str_errorOf(m.error)
+        end if
         m.empty.visible = true
     end if
     home_updateHints()
@@ -346,6 +392,10 @@ end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
     if not press then return false
+    if m.state = "timeout" and key = "play" then
+        home_runSearch()
+        return true
+    end if
     row = home_resultRow()
     if row >= 0 then
         if key = "up" then

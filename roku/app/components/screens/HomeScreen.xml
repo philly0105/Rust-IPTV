@@ -16,6 +16,7 @@
         <function name="onShow" />
         <function name="onHide" />
         <function name="onHeroInfo" />
+        <function name="onResumeInfo" />
         <function name="onSyncDone" />
         <function name="onNowNext" />
     </interface>
@@ -33,21 +34,23 @@
     <script type="text/brightscript" uri="pkg:/components/home/HomeCommon.brs" />
     <script type="text/brightscript" uri="HomeScreen.brs" />
     <children>
-        <Group id="page">
-            <Group id="hero" visible="false">
-                <Poster id="backdrop" translation="[720,0]" width="1200" height="620" loadWidth="1200" loadHeight="620" loadDisplayMode="zoomToFill" opacity="0" />
-                <Poster id="fadeLeft" uri="pkg:/images/home/fade-left.png" translation="[716,0]" width="520" height="620" />
-                <Poster id="fadeBottom" uri="pkg:/images/home/fade-bottom.png" translation="[716,400]" width="1204" height="220" />
-                <Poster id="art" translation="[1520,72]" width="270" height="405" loadWidth="270" loadHeight="405" loadDisplayMode="zoomToFill" visible="false" />
-                <Label id="kicker" translation="[208,100]" />
-                <Label id="heroTitle" translation="[208,132]" width="1060" wrap="true" maxLines="2" />
-                <Label id="heroMeta" width="1060" />
-                <Label id="heroPlot" width="940" wrap="true" maxLines="2" />
-                <ProgressBar id="heroBar" width="420" height="6" visible="false" />
-                <LayoutGroup id="heroButtons" translation="[208,440]" layoutDirection="horiz" itemSpacings="[24]" />
+        <Group clippingRect="[0,0,1920,1000]">
+            <Group id="page">
+                <Group id="hero" visible="false">
+                    <Poster id="backdrop" translation="[720,0]" width="1200" height="620" loadWidth="1200" loadHeight="620" loadDisplayMode="zoomToFill" opacity="0" />
+                    <Poster id="fadeLeft" uri="pkg:/images/home/fade-left.png" translation="[716,0]" width="520" height="620" />
+                    <Poster id="fadeBottom" uri="pkg:/images/home/fade-bottom.png" translation="[716,400]" width="1204" height="220" />
+                    <Poster id="art" translation="[1520,72]" width="270" height="405" loadWidth="270" loadHeight="405" loadDisplayMode="zoomToFill" visible="false" />
+                    <Label id="kicker" translation="[208,100]" />
+                    <Label id="heroTitle" translation="[208,132]" width="1060" wrap="true" maxLines="2" />
+                    <Label id="heroMeta" width="1060" />
+                    <Label id="heroPlot" width="940" wrap="true" maxLines="2" />
+                    <ProgressBar id="heroBar" width="420" height="6" visible="false" />
+                    <LayoutGroup id="heroButtons" translation="[208,440]" layoutDirection="horiz" itemSpacings="[24]" />
+                </Group>
+                <Label id="pageTitle" translation="[208,54]" visible="false" />
+                <Group id="rails" />
             </Group>
-            <Label id="pageTitle" translation="[208,54]" visible="false" />
-            <Group id="rails" />
         </Group>
         <Group id="status" visible="false">
             <Poster id="statusBg" uri="pkg:/images/pill.9.png" height="52" />

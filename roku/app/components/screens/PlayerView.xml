@@ -36,6 +36,13 @@
     shows it (play/pause, -10 s, +30 s, audio, subtitles, start over, more), Left/Right seek 10 s,
     Rew/FF 30 s (presses add up, then one seek), Replay -10 s, Play pauses, * options, Back hides
     the bar or leaves and saves the position. Errors retry once, then say what to do.
+
+    Relay: when m.global.relay is { url, key, sourceId } for the request's source, VOD movies and
+    episodes play through the catalog's relayStream (live TV starts direct and may retry via relayLive) and never
+    preload. Positions and the duration are the whole title's; a seek outside the playlist restarts the relay at the
+    target. Missing audio, a video error or 18 s of buffering get one automatic compat attempt;
+    a relay that can't be reached falls back to the direct stream. The session is stopped
+    (relayStop) whenever playback stops or switches, and pinged (relayPing) every 15 s meanwhile.
 -->
 <component name="PlayerView" extends="Group">
     <interface>
@@ -168,6 +175,7 @@
         <Timer id="overlayTimer" duration="0.35" repeat="false" />
         <Timer id="buildTimer" duration="0.02" repeat="true" />
         <Timer id="vbTimer" duration="5" repeat="false" />
-        <Timer id="seekTimer" duration="0.6" repeat="false" /> 
+        <Timer id="seekTimer" duration="0.6" repeat="false" />
+        <Timer id="relayPingTimer" duration="15" repeat="true" />
     </children>
 </component>

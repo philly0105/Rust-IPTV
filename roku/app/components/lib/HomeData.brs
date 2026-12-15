@@ -118,6 +118,14 @@ function home_resolveEpisode(ctx as object, entry as object) as dynamic
         out.group = series.group
     end if
     info = cache_readInfo(p.sourceId, "series", out.seriesId)
+    if entry.restore = true then
+        if out.series = invalid then
+            out.series = cache_resumeItem(out.seriesId, entry, info)
+        else if info = invalid then
+            ' The poster can survive eviction of the episode list needed for Resume.
+            out.series = u_merge(out.series, { needsInfo: true })
+        end if
+    end if
     if info = invalid then return out
     for each season in u_arr(info.seasons)
         episodes = u_arr(u_aa(season).episodes)
@@ -183,6 +191,11 @@ function home_load(request as object) as object
                         res = home_resolveEpisode(ctx, e)
                     else
                         res = home_resolveRef(ctx, u_str(e.r))
+                        if res = invalid and name = "resume" and e.restore = true and p.kind = "movie" then
+                            info = cache_readInfo(p.sourceId, "movie", p.id)
+                            item = cache_resumeItem(p.id, e, info)
+                            res = { ref: e.r, kind: p.kind, sourceId: p.sourceId, id: p.id, group: "", item: item }
+                        end if
                     end if
                     resolved.Push({ entry: e, res: res })
                 end if

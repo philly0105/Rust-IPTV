@@ -96,6 +96,12 @@ end sub
 
 sub onHide()
     m.hidden = true
+    if m.groupsReq <> "" or m.openReq <> "" or m.pageReq <> "" or u_str(m.lazyReq) <> "" then
+        m.dirty = true
+        if m.groupsReq <> "" then cat_cancel(m.groupsReq)
+        m.groupsReq = ""
+        vb_cancelView()
+    end if
     m.catTimer.control = "stop"
     vb_watchGlobals(false)
     if m.global <> invalid then m.seenSources = u_num(m.global.sourcesChanged)
@@ -345,9 +351,12 @@ end sub
 ' many titles it holds once opened without filters.
 sub vb_updateCounts()
     content = m.categories.content
-    if content = invalid or content.getChildCount() < 4 or m.marks = invalid then return
-    content.getChild(1).count = vb_countText(m.marks.continueRefs.Count())
-    content.getChild(2).count = vb_countText(m.marks.mylistRefs.Count())
+    if content = invalid or content.getChildCount() = 0 or m.marks = invalid then return
+    ' On-demand sources omit All, so Continue watching starts at index zero.
+    first = vod_categoryIndex(m.categoryList, "continue")
+    if first < 0 or first + 1 >= content.getChildCount() then return
+    content.getChild(first).count = vb_countText(m.marks.continueRefs.Count())
+    content.getChild(first + 1).count = vb_countText(m.marks.mylistRefs.Count())
     if m.viewId <> "" and vod_isSpecialCategory(m.catId) and not m.hideWatched and m.decade = 0 and m.catIndex >= 0 then
         content.getChild(m.catIndex).count = vb_countText(m.total)
     end if
@@ -362,6 +371,7 @@ sub vb_cancelView()
     m.openReq = ""
     m.pageReq = ""
     m.lazyReq = ""
+    m.lazyArgs = invalid
 end sub
 
 ' Asks the task for the current category's view. focusIndex: the poster to focus when it arrives
@@ -403,7 +413,9 @@ sub vb_open(focusIndex as integer, quiet as boolean)
         ' A group fetched on demand: the Catalog worker fetches it first (from its cache when it
         ' already has it), then the task builds the view.
         m.lazyArgs = args
-        m.lazyReq = cat_send("items", { sourceId: m.source.id, kind: m.kind, groupIndex: cat.groupIndex }, m.top, "onLazyItems")
+        ' On a missing-file retry, ask the worker to validate the contents too.
+        request = { sourceId: m.source.id, kind: m.kind, groupIndex: cat.groupIndex, ensureCached: m.missingRetry = 0 }
+        m.lazyReq = cat_send("items", request, m.top, "onLazyItems")
     else
         m.openReq = cat_sendTo(m.task, "open", args, m.top, "onOpened")
     end if
@@ -413,12 +425,14 @@ end sub
 sub onLazyItems(res as object)
     if res.reqId <> u_str(m.lazyReq) then return
     m.lazyReq = ""
+    args = m.lazyArgs
+    m.lazyArgs = invalid
     if not res.ok then
         vb_hideSpinner()
         vb_showError(res.error, "retryOpen")
         return
     end if
-    m.openReq = cat_sendTo(m.task, "open", m.lazyArgs, m.top, "onOpened")
+    m.openReq = cat_sendTo(m.task, "open", args, m.top, "onOpened")
 end sub
 
 sub onLoadProgress()
@@ -481,6 +495,7 @@ function vb_nodes(entries as object) as object
 end function
 
 sub onGridFocused()
+    if m.hidden then return
     vb_summary()
     i = m.grid.itemFocused
     if m.pageReq = "" and m.viewId <> "" and m.loaded < m.total and i >= m.loaded - 20 then

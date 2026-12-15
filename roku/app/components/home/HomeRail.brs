@@ -11,6 +11,7 @@ sub init()
     m.cards = []
     m.models = []
     m.offset = 0
+    m.first = 0
     m.top.observeField("focusedChild", "hr_paintFocus")
     hr_layout()
 end sub
@@ -25,11 +26,9 @@ sub hr_layout()
     m.titleLabel.width = m.top.clipWidth
     m.clip.clippingRect = [-12, -12, m.top.clipWidth + 12, m.met.total + 24]
     m.top.railHeight = home_railHeight(m.top.cardType)
-    for i = 0 to m.cards.Count() - 1
-        m.cards[i].cardType = m.top.cardType
-        m.cards[i].translation = [i * m.met.stride, 0]
-    end for
-    hr_scrollTo(m.offset, false)
+    offset = home_railOffset(m.top.focusIndex, m.offset, m.visible, m.models.Count())
+    hr_scrollTo(offset, false)
+    hr_paintFocus()
 end sub
 
 ' New items: cards are reused, focus stays on the same item when it is still there.
@@ -39,25 +38,13 @@ sub hr_items()
     i = m.top.focusIndex
     if i >= 0 and i < m.models.Count() then oldKey = u_str(m.models[i].key)
     m.models = items
-    while m.cards.Count() < items.Count()
-        card = CreateObject("roSGNode", "HomeCard")
-        card.cardType = m.top.cardType
-        card.translation = [m.cards.Count() * m.met.stride, 0]
-        m.strip.appendChild(card)
-        m.cards.Push(card)
-    end while
-    while m.cards.Count() > items.Count()
-        m.strip.removeChild(m.cards.Pop())
-    end while
     index = -1
     for i = 0 to items.Count() - 1
-        m.cards[i].model = items[i]
         if oldKey <> "" and u_str(items[i].key) = oldKey then index = i
     end for
     if index < 0 then index = u_clamp(m.top.focusIndex, 0, u_clamp(items.Count() - 1, 0, 100000))
     m.top.focusIndex = index
-    m.offset = home_railOffset(index, m.offset, m.visible, items.Count())
-    hr_scrollTo(m.offset, false)
+    hr_scrollTo(home_railOffset(index, m.offset, m.visible, items.Count()), false)
     hr_paintFocus()
 end sub
 
@@ -73,7 +60,7 @@ sub hr_patch()
         if u_str(m.models[i].key) = key then
             merged = u_merge(m.models[i], u_aa(p.fields))
             m.models[i] = merged
-            m.cards[i].model = merged
+            if i >= m.first and i < m.first + m.cards.Count() then m.cards[i mod m.cards.Count()].model = merged
         end if
     end for
 end sub
@@ -86,45 +73,60 @@ sub hr_focusAt(index as integer, animate as boolean)
         return
     end if
     index = u_clamp(index, 0, count - 1)
-    old = m.top.focusIndex
-    if old >= 0 and old < m.cards.Count() then m.cards[old].focused = false
     m.top.focusIndex = index
     offset = home_railOffset(index, m.offset, m.visible, count)
-    if offset <> m.offset then
-        m.offset = offset
-        hr_scrollTo(offset, animate)
-    end if
+    if offset <> m.offset then hr_scrollTo(offset, animate)
     hr_paintFocus()
 end sub
 
 sub hr_scrollTo(offset as integer, animate as boolean)
     target = [-offset * m.met.stride, 0]
     m.slide.control = "stop"
+    hr_bindCards(offset, animate)
+    m.offset = offset
     if animate then
         m.slideInterp.keyValue = [m.strip.translation, target]
         m.slide.control = "start"
     else
         m.strip.translation = target
     end if
-    hr_images()
 end sub
 
-' Only cards within a view's width of the visible ones keep their image.
-sub hr_images()
-    lo = m.offset - m.visible
-    hi = m.offset + 2 * m.visible
-    for i = 0 to m.cards.Count() - 1
-        near = i >= lo and i <= hi
-        if m.cards[i].showImage <> near then m.cards[i].showImage = near
+' Keep only two pages plus the peeking cards. A page jump needs both the old and new
+' positions during the slide. Each item keeps its slot until it leaves that window.
+sub hr_bindCards(offset as integer, animate as boolean)
+    count = m.models.Count()
+    size = u_clamp(2 * m.visible + 2, 0, count)
+    first = offset
+    if animate and m.offset < first then first = m.offset
+    first = u_clamp(first, 0, count - size)
+    while m.cards.Count() > size
+        m.strip.removeChild(m.cards.Pop())
+    end while
+    while m.cards.Count() < size
+        card = m.strip.createChild("HomeCard")
+        card.showImage = true
+        m.cards.Push(card)
+    end while
+    for i = first to first + size - 1
+        if not animate or i < m.first or i >= m.first + size then
+            card = m.cards[i mod size]
+            card.cardType = m.top.cardType
+            card.translation = [i * m.met.stride, 0]
+            card.model = m.models[i]
+        end if
     end for
+    m.first = first
 end sub
 
 sub hr_paintFocus()
     hasFocus = m.top.hasFocus()
     index = m.top.focusIndex
-    for i = 0 to m.cards.Count() - 1
+    size = m.cards.Count()
+    for i = m.first to m.first + size - 1
         want = hasFocus and i = index
-        if m.cards[i].focused <> want then m.cards[i].focused = want
+        card = m.cards[i mod size]
+        if card.focused <> want then card.focused = want
     end for
 end sub
 

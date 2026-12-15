@@ -47,11 +47,42 @@ end sub
 ' Sources bundled in a private install (pkg:/import/sources.json, git-ignored, never published):
 ' each one the channel doesn't have yet (same type, address and user) is added. This moves sources
 ' from a computer to the TV over Wi-Fi with the developer installer. Never prints their values.
+' The file is a list of sources, or { sources: [...], relay: { url, key, sourceId | sourceName } }
+' to also turn on the VOD relay for one Xtream source (lib/Relay.brs); m.global.relay gets the
+' settings, {} without them.
 sub ms_importSources()
+    m.global.relay = {}
     text = ReadAsciiFile("pkg:/import/sources.json")
     if text = "" then return
-    list = ParseJson(text)
-    if type(list) <> "roArray" then return
+    parsed = ParseJson(text)
+    list = parsed
+    relayRaw = invalid
+    if type(parsed) = "roAssociativeArray" then
+        list = parsed.sources
+        relayRaw = parsed.relay
+    end if
+    if type(list) = "roArray" then ms_addSources(list)
+    ' A user may have renamed the imported account. Bind its original name to the
+    ' saved account with the same server and login, just as ms_addSources does.
+    sources = st_sources()
+    if type(relayRaw) = "roAssociativeArray" and u_text(relayRaw.sourceId) = "" then
+        name = LCase(u_text(relayRaw.sourceName).Trim())
+        for each raw in u_arr(list)
+            if type(raw) = "roAssociativeArray" and raw.type = "xtream" and name <> "" and LCase(u_text(raw.name).Trim()) = name then
+                for each saved in sources
+                    if ms_sourceKey(saved) = ms_sourceKey(raw) then relayRaw.sourceId = saved.id
+                end for
+                exit for
+            end if
+        end for
+    end if
+    relay = rly_config(relayRaw, sources)
+    m.global.relay = relay
+    if relay.Count() > 0 then print "MainScene: VOD relay on for one source"
+    if relayRaw <> invalid and relay.Count() = 0 then print "MainScene: relay settings ignored (url, key or Xtream source missing)"
+end sub
+
+sub ms_addSources(list as object)
     have = {}
     for each s in st_sources()
         have[ms_sourceKey(s)] = true
@@ -89,6 +120,7 @@ sub ms_initGlobals()
     g.addField("accent", "string", false)
     g.addField("toast", "assocarray", true)
     g.addField("parentalUnlocked", "boolean", true)
+    g.addField("relay", "assocarray", false)
     g.accent = u_str(st_getSetting("accent"))
 
     catalog = CreateObject("roSGNode", "CatalogTask")

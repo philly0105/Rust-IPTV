@@ -47,6 +47,13 @@ sub Main()
     res = srch_writeIndex(fx2)
     eq(t, "index fx2", res.data.lines, 3)
 
+    ' Existing and appended names use the same punctuation and accent rules.
+    idx = srch_index("fx2")
+    srch_addGroup("fx2", "movie", 1, [{ id: "extra", name: "Léon: The Professional!" }])
+    eq(t, "appended name normalized", idx.names.Peek(), " leon the professional ")
+    srch_forget("fx2")
+    eq(t, "reloaded name normalized", srch_index("fx2").names.Peek(), " leon the professional ")
+
     ' --- keepRecent cap ---
     list = []
     for each added in [5, 9, 1, 7, 9]

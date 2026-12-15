@@ -31,6 +31,7 @@
     <script type="text/brightscript" uri="pkg:/components/lib/Store.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/Nav.brs" />
     <script type="text/brightscript" uri="pkg:/components/lib/CatalogClient.brs" />
+    <script type="text/brightscript" uri="pkg:/components/lib/Relay.brs" />
     <script type="text/brightscript" uri="MainScene.brs" />
     <children>
         <Rectangle id="bg" width="1920" height="1080" color="0x0C1320FF" />

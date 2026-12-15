@@ -221,6 +221,16 @@ function par_groupLockedRaw(sourceId as string, kind as string, groupName as str
     return par_autoLockAdult() and par_isAdultGroup(groupName)
 end function
 
+' Without a catalog group, restore a saved title only when its group cannot be restricted.
+function par_canRestore(sourceId as string, kind as string) as boolean
+    if par_isEnabled() and not par_isUnlocked() then return false
+    prefix = "g:" + sourceId + ":" + par_groupKind(kind) + ":"
+    for each entry in st_list("hidden")
+        if u_startsWith(u_str(entry.r), prefix) then return false
+    end for
+    return true
+end function
+
 function par_isHidden(ref as string, groupName as string) as boolean
     if st_isHidden(ref) then return true
     p = mdl_parseRef(ref)

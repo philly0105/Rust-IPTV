@@ -25,6 +25,13 @@ sub Main()
     res = catw_handle({ reqId: "r3", op: "items", args: { sourceId: "demo", kind: "live", groupIndex: 9 } })
     eq(t, "missing group", res.error.code, "notFound")
 
+    ensure = { reqId: "ensure", op: "items", args: { sourceId: "demo", kind: "movie", groupIndex: 0, ensureCached: true } }
+    eq(t, "grid needs no items copied to the screen", catw_handle(ensure).data.Count(), 0)
+    eq(t, "cached grid reply stays small during sync", catw_tryCached(ensure).data.Count(), 0)
+    ensure.args.groupIndex = 99
+    isInvalid(t, "uncached group waits during sync", catw_tryCached(ensure))
+    eq(t, "missing group error preserved", catw_handle(ensure).error.code, "notFound")
+
     ' liveList: a group kept in the worker and handed out a page at a time.
     res = catw_handle({ reqId: "l1", op: "liveList", args: { sourceId: "demo", open: true, groupIndex: 0, groupName: "News", from: 0, count: 2, findId: "d-l-3" } })
     ok(t, "live list ok", res.ok)
@@ -119,6 +126,15 @@ sub Main()
     res = catw_handle({ reqId: "r17", op: "groups", args: { sourceId: "x1", kind: "live" } })
     eq(t, "provider error passes through", res.ok, false)
     eq(t, "provider code (xtream source without a server)", res.error.code, "format")
+
+    missingWriter = cache_beginSync("empty")
+    eq(t, "missing previous categories keep the tab retryable", xt_keepKind(missingWriter, "empty", "movie"), -1)
+    cache_abort(missingWriter)
+    DeleteFile(cache_dir("demo") + "/movie-groups.json")
+    ok(t, "metadata can outlive a category list", cache_hasCatalog("demo"))
+    repaired = catw_groups(st_source("demo"), "movie")
+    ok(t, "recover a missing group file", repaired.ok)
+    eq(t, "restore movie categories", repaired.data.Count(), 2)
 
     ' forget clears a deleted source's cache, and only a deleted one's.
     res = catw_handle({ reqId: "r18", op: "forget", args: { sourceId: "demo" } })

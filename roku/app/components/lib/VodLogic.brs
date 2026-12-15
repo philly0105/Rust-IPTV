@@ -55,7 +55,9 @@ function vod_categories(kind as string, groups as object, counts as object) as o
         index = i
         if g.DoesExist("index") then index = u_num(g.index)
         name = u_text(g.name)
-        out.Push({ id: "g" + index.ToStr(), name: vod_sectionlessName(name, kind), groupIndex: index, groupName: name, count: u_num(g.count), lazy: u_bool(g.lazy) })
+        label = vod_sectionlessName(name, kind)
+        if u_bool(g.is4k) and Instr(1, UCase(label), "4K") = 0 then label = "4K " + label
+        out.Push({ id: "g" + index.ToStr(), name: label, groupIndex: index, groupName: name, count: u_num(g.count), lazy: u_bool(g.lazy) })
     end for
     return out
 end function

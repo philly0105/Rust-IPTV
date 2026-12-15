@@ -140,6 +140,8 @@ function live_strings() as object
         "player.loading": "Loading {name}...",
         "player.buffering": "Buffering {percent}%",
         "player.retrying": "Trying again...",
+        "player.relayCompat": "Trying a more compatible version...",
+        "player.relayDirect": "The relay isn't answering, so this plays straight from the provider.",
         "player.errorTitle": "Can't play {name}",
         "player.errorHintLive": "OK try again   Up/Down other channel   Back return",
         "player.errorHintVod": "OK try again   Back return",
@@ -696,6 +698,37 @@ function live_formatOf(data as object) as string
     f = u_str(data.format)
     if f <> "" then return f
     return u_streamFormat(u_str(data.url))
+end function
+
+' ---- relay ---------------------------------------------------------------------------------------
+
+' true when a play request goes through the relay: m.global.relay ({} or { url, key, sourceId })
+' is set for this source, and the request is a VOD movie or episode. Live TV and catch-up stay
+' direct.
+function live_relayApplies(cfg as dynamic, sourceId as string, mode as string, kind as string) as boolean
+    if type(cfg) <> "roAssociativeArray" or sourceId = "" then return false
+    if u_str(cfg.url) = "" or u_text(cfg.sourceId) <> sourceId then return false
+    if mode <> "vod" then return false
+    return kind = "movie" or kind = "episode"
+end function
+
+' The relay mode a title starts in: "compat" once compat worked for it this session, else "copy".
+function live_relayMode(compatRefs as dynamic, ref as string) as string
+    if type(compatRefs) = "roAssociativeArray" and compatRefs.DoesExist(ref) then return "compat"
+    return "copy"
+end function
+
+' true for a relay start failure the player may answer by playing straight from the provider: the
+' relay can't be reached (or isn't there), so it holds no provider connection.
+function live_relayDirectOk(code as string) as boolean
+    return code = "network" or code = "unsupported"
+end function
+
+' true when a relayed title "finished" more than a minute before its full length: the relay
+' stopped, not the movie.
+function live_relayEndedEarly(position as integer, duration as integer) as boolean
+    if duration <= 0 then return false
+    return duration - position > 60
 end function
 
 ' Provider headers ({ userAgent, referrer, origin }) as the ContentNode's HttpHeaders strings.

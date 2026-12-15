@@ -1,0 +1,439 @@
+package com.philly.tsrustiptv.core
+
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * A port of roku/tests/home.test.brs (resolving Store refs against the cached demo catalog,
+ * Recently added, card models, rails, hero, menus, play requests, scrolling maths, recent
+ * searches) and of roku/tests/search-screen.test.brs (the search screen's flow).
+ */
+class HomeTest {
+    private object English : HomeWords {
+        override fun left(time: String) = "$time left"
+        override fun resumeAt(time: String) = "Resume at $time"
+        override fun seasons(count: Int) = if (count == 1) "1 season" else "$count seasons"
+        override fun rated(rating: String) = "Rated $rating"
+    }
+
+    private class World {
+        val app = TestApp()
+        val home = Home(app.store, app.parental, English)
+        val resolver = HomeResolver(app.catalog, app.cache)
+
+        init {
+            runBlocking {
+                assertTrue(app.catalog.sync("demo").isOk)
+                assertTrue(app.catalog.seriesInfo("demo", "d-s-1").isOk)
+            }
+        }
+
+        /** The Store lists of the Roku test. */
+        fun fill() {
+            val s = app.store
+            s.toggleFavorite("demo|live|d-l-1", "Demo News FHD")
+            s.toggleFavorite("demo|movie|d-m-2", "Elephants Dream")
+            s.toggleFavorite("demo|live|d-l-6", "Demo Kids")
+            s.addHistory("demo|live|d-l-5", "Demo Sports 2 4K")
+            s.addHistory("demo|live|gone", "Gone channel")
+            s.setPosition("demo|movie|d-m-3", "Sintel", 300, 600)
+            s.setPosition("demo|episode|d-e-5", "Meltdowns", 5, 15, s = "demo|series|d-s-1", e = "S2 E2")
+            s.toggleMyList("demo|series|d-s-2", "Open Movie Classics")
+        }
+
+        fun load(names: List<String>, sourceIds: List<String>, recentLimit: Int): HomeLoad =
+            runBlocking { resolver.load(home.requestLists(names), sourceIds, recentLimit) }
+
+        fun homeRails(): List<HomeRail> =
+            home.homeRails(load(listOf(Home.RESUME, Home.FAV_LIVE, Home.HISTORY, Home.MYLIST), listOf("demo", "ghost"), 5))
+    }
+
+    private fun ids(actions: List<HomeAction>) = actions.map { it.id }
+
+    @Test fun resolving() = runBlocking {
+        val w = World()
+        var r = w.resolver.resolveRef("demo|live|d-l-4")!!
+        assertEquals(1, r.groupIndex)
+        assertEquals("Sports", r.group)
+        assertEquals("UK | Demo Sports 1 HD", r.item!!.name)
+        r = w.resolver.resolveRef("demo|movie|d-m-6")!!
+        assertEquals("For Bigger Escapes", r.item!!.name)
+        assertEquals("Shorts", r.group)
+        assertEquals("Open Movie Classics", w.resolver.resolveRef("demo|series|d-s-2")!!.item!!.name)
+        assertNull(w.resolver.resolveRef("demo|movie|nope"))
+        // The start of an id is not a match.
+        assertNull(w.resolver.resolveRef("demo|movie|d-m"))
+        assertNull(w.resolver.resolveRef("junk"))
+        assertNull(w.resolver.resolveRef("demo|episode|d-e-1"))
+        assertNull(w.resolver.resolveRef("ghost|live|1"))
+
+        // The group an entry remembers is read first; a wrong one falls back to the index.
+        assertEquals(2, w.resolver.resolveRef("demo|live|d-l-7", g = 2)!!.groupIndex)
+        r = w.resolver.resolveRef("demo|live|d-l-7", g = 0)!!
+        assertEquals(2, r.groupIndex)
+        assertEquals("Kids", r.group)
+        assertEquals("Kids", w.resolver.resolveRef("demo|live|d-l-7", g = 99)!!.group)
+
+        // Episodes resolve through the series' cached info.
+        var e = w.resolver.resolveEpisode(HomeEntry(Entry(r = "demo|episode|d-e-5", n = "Meltdowns", p = 5, d = 15, s = "demo|series|d-s-1", e = "S2 E2")))!!
+        assertEquals("For Bigger Meltdowns", e.episode!!.title)
+        assertEquals(2, e.season)
+        assertEquals(1, e.index)
+        assertEquals(2, e.list.size)
+        assertEquals("Chromecast Shorts", e.series!!.name)
+        assertEquals("Demo series", e.group)
+        // A series id instead of a series ref.
+        e = w.resolver.resolveEpisode(HomeEntry(Entry(r = "demo|episode|d-e-2", s = "d-s-1")))!!
+        assertEquals("For Bigger Escapes", e.episode!!.title)
+        // Without cached info the series is still known.
+        e = w.resolver.resolveEpisode(HomeEntry(Entry(r = "demo|episode|d-e-6", s = "d-s-2")))!!
+        assertNull(e.episode)
+        assertEquals("Open Movie Classics", e.series!!.name)
+        assertEquals("", w.resolver.resolveEpisode(HomeEntry(Entry(r = "demo|episode|d-e-1")))!!.seriesId)
+        assertNull(w.resolver.resolveEpisode(HomeEntry(Entry(r = "demo|movie|d-m-1"))))
+    }
+
+    @Test fun recentlyAdded() = runBlocking {
+        val w = World()
+        var recent = w.resolver.recent(listOf("demo", "ghost"), Kind.MOVIE, 3)
+        assertEquals(listOf("d-m-7", "d-m-6", "d-m-5"), recent.map { it.item.id })
+        assertEquals("demo", recent[0].sourceId)
+        assertEquals("Shorts", recent[0].group)
+        recent = w.resolver.recent(listOf("demo"), Kind.SERIES, 10)
+        assertEquals(listOf("d-s-2", "d-s-1"), recent.map { it.item.id })
+    }
+
+    @Test fun requestsAndLoad() {
+        val w = World()
+        w.fill()
+        val lists = w.home.requestLists(listOf(Home.RESUME, Home.FAV_LIVE, Home.HISTORY, Home.MYLIST, Home.FAVORITES))
+        assertEquals(2, lists.getValue(Home.RESUME).size)
+        assertEquals("demo|episode|d-e-5", lists.getValue(Home.RESUME)[0].entry.r)
+        // Live only, newest first.
+        assertEquals(listOf("demo|live|d-l-6", "demo|live|d-l-1"), lists.getValue(Home.FAV_LIVE).map { it.entry.r })
+        assertEquals(3, lists.getValue(Home.FAVORITES).size)
+        assertEquals(2, lists.getValue(Home.HISTORY).size)
+        assertEquals(1, lists.getValue(Home.MYLIST).size)
+
+        val data = runBlocking { w.resolver.load(lists, listOf("demo", "ghost"), 5) }
+        assertEquals(listOf("ghost"), data.missing)
+        val history = data.lists.getValue(Home.HISTORY)
+        assertEquals(2, history.size)
+        assertNull(history[0].res)
+        assertEquals("Demo Sports 2 4K", history[1].res!!.item!!.name)
+        assertEquals(5, data.recentMovies.size)
+        assertEquals(2, data.recentSeries.size)
+    }
+
+    @Test fun cardsRailsAndHero() {
+        val w = World()
+        w.fill()
+        val rails = w.homeRails()
+        assertEquals(listOf("resume", "favLive", "history", "mylist", "recentMovie", "recentSeries"), rails.map { it.id })
+        val resume = rails[0].cards
+        assertEquals(2, resume.size)
+        // An episode card carries its series' title.
+        assertEquals("Chromecast Shorts", resume[0].title)
+        assertEquals("S2 E2 · 10s left", resume[0].subtitle)
+        assertEquals(Kind.EPISODE, resume[0].kind)
+        assertEquals("5m left", resume[1].subtitle)
+        assertEquals(0.5, resume[1].progress, 0.0)
+        assertEquals(300, resume[1].position)
+        assertEquals(HomeCard.POSTER, resume[1].cardType)
+        assertEquals(HomeCard.CHANNEL, rails[1].cards[0].cardType)
+        assertEquals("Kids", rails[1].cards[0].subtitle)
+        // Gone items drop out.
+        assertEquals(1, rails[2].cards.size)
+        assertEquals("Open Movie Classics", rails[3].cards[0].title)
+        assertEquals("d-m-7", rails[4].cards[0].id)
+        assertEquals("2013", rails[4].cards[0].subtitle)
+        assertEquals("recentMovie", rails[4].cards[0].listId)
+
+        val sintelItem = DemoProvider.movies()[0].second[2]
+        var sintel = w.home.itemCard("x", Kind.MOVIE, "demo", sintelItem, "Open movies")
+        assertEquals(0.5, sintel.progress, 0.0)
+        w.app.store.setWatched("demo|movie|d-m-3", true)
+        sintel = w.home.itemCard("x", Kind.MOVIE, "demo", sintelItem, "Open movies")
+        assertTrue(sintel.watched)
+        assertEquals(0.0, sintel.progress, 0.0)
+        w.app.store.setWatched("demo|movie|d-m-3", false)
+
+        // --- hero ---
+        var hero = Home.pickHero(rails)!!
+        assertEquals("demo|episode|d-e-5", hero.card.key)
+        assertTrue(hero.resume)
+        hero = Home.pickHero(rails.map { if (it.id == Home.RESUME) it.copy(cards = emptyList()) else it })!!
+        assertEquals("demo|series|d-s-2", hero.card.key)
+        assertFalse(hero.resume)
+        assertNull(Home.pickHero(listOf(HomeRail(Home.RESUME, HomeCard.POSTER, emptyList()))))
+        assertEquals(listOf("resume", "series"), ids(w.home.heroActions(resume[0])))
+        assertEquals(listOf("resume", "details"), ids(w.home.heroActions(resume[1])))
+        val seriesCard = rails[3].cards[0]
+        assertEquals(HomeLabel.REMOVE_MYLIST, w.home.heroActions(seriesCard)[1].label)
+        assertEquals(listOf("play", "details"), ids(w.home.heroActions(rails[4].cards[0])))
+
+        val noEpisode = resume[0].copy(episode = null)
+        assertEquals("S2 E2  ·  For Bigger Meltdowns  ·  10s left", w.home.heroMeta(resume[0], null))
+        assertEquals("S2 E2 · 10s left", w.home.heroMeta(noEpisode, null))
+        assertEquals("Resume at 0:30", w.home.remainText(30, 0))
+        assertEquals("", w.home.remainText(0, 100))
+        assertEquals("2010  ·  Animation  ·  5m left  ·  Rated 7.4", w.home.heroMeta(resume[1], HeroInfo(genre = "Animation", duration = 600)))
+        assertEquals("2013  ·  10m", w.home.heroMeta(rails[4].cards[0], HeroInfo(duration = 600)))
+        assertEquals("2006  ·  Animation  ·  2 seasons  ·  Rated 6.8", w.home.heroMeta(seriesCard, HeroInfo(genre = "Animation", seasons = 2)))
+        assertEquals("2006  ·  Rated 6.8", w.home.heroMeta(seriesCard, null))
+
+        // --- actions and menus ---
+        assertEquals("play", Home.defaultAction(rails[1].cards[0]))
+        assertEquals("resume", Home.defaultAction(resume[1]))
+        assertEquals("resume", Home.defaultAction(resume[0]))
+        assertEquals("details", Home.defaultAction(rails[4].cards[0]))
+        assertEquals("details", Home.defaultAction(seriesCard))
+        assertEquals("series", Home.defaultAction(noEpisode))
+        val hist = rails[2].cards[0]
+        assertEquals(listOf("play", "fav", "removeHistory", "openLive"), ids(w.home.menuItems(hist)))
+        assertEquals(HomeLabel.ADD_FAV, w.home.menuItems(hist)[1].label)
+        assertEquals(HomeLabel.REMOVE_FAV, w.home.menuItems(rails[1].cards[0])[1].label)
+        assertEquals(listOf("resume", "start", "details", "removeResume", "watched"), ids(w.home.menuItems(resume[1])))
+        assertEquals(listOf("resume", "start", "series", "removeResume", "watched"), ids(w.home.menuItems(resume[0])))
+        assertEquals(listOf("series", "removeResume", "watched"), ids(w.home.menuItems(noEpisode)))
+        assertEquals(listOf("play", "details", "mylist", "fav"), ids(w.home.menuItems(rails[4].cards[0])))
+        assertEquals(listOf("details", "mylist", "fav"), ids(w.home.menuItems(seriesCard)))
+        assertEquals(HomeLabel.WATCH, Home.okLabel(hist))
+        assertEquals(HomeLabel.EPISODES, Home.okLabel(seriesCard))
+        assertEquals("details", Home.playAction(seriesCard))
+        assertEquals("resume", Home.playAction(resume[0]))
+        assertTrue(Home.needsGate("openLive"))
+        assertFalse(Home.needsGate("fav"))
+
+        // --- play requests ---
+        val other = HomeCard(key = "other|live|1", kind = Kind.LIVE, sourceId = "other", id = "1", listId = "favLive", item = Channel(id = "1"))
+        val zap = listOf(rails[1].cards[0], rails[1].cards[1], other)
+        var req = w.home.playRequest(rails[1].cards[1], "play", zap)!!
+        assertEquals("live", req.mode)
+        // The zapping list keeps to the card's source.
+        assertEquals(2, req.list.size)
+        assertEquals(1, req.index)
+        assertEquals("d-l-1", req.item.id)
+        assertEquals(1, w.home.playRequest(hist, "play", emptyList())!!.list.size)
+        req = w.home.playRequest(resume[1], "resume", emptyList())!!
+        assertEquals(300, req.startPosition)
+        assertEquals(Kind.MOVIE, req.kind)
+        assertEquals(0, w.home.playRequest(resume[1], "start", emptyList())!!.startPosition)
+        // Play on a movie resumes a saved position.
+        assertEquals(300, w.home.playRequest(sintel, "play", emptyList())!!.startPosition)
+        req = w.home.playRequest(resume[0], "resume", emptyList())!!
+        assertEquals(Kind.EPISODE, req.kind)
+        assertEquals("S2 E2 · For Bigger Meltdowns", req.subtitle)
+        assertEquals(2, req.list.size)
+        assertEquals(1, req.index)
+        assertEquals(5, req.startPosition)
+        assertEquals("d-s-1", req.seriesId)
+        assertEquals("demo|series|d-s-1", req.seriesRef)
+        assertNull(w.home.playRequest(seriesCard, "play", emptyList()))
+        assertNull(w.home.playRequest(noEpisode, "resume", emptyList()))
+
+        // --- now playing ---
+        val bySource = Home.channelsBySource(zap)
+        assertEquals(2, bySource.size)
+        assertEquals(2, bySource[0].second.size)
+        val patch = Home.nowPatch(rails[1].cards[1], mapOf("d-l-1" to NowNext(now = Programme(1000, 2000, "Evening News"))), 1500)!!
+        assertEquals("Evening News", patch.subtitle)
+        assertEquals(0.5, patch.progress, 0.0)
+        assertNull(Home.nowPatch(rails[1].cards[1], mapOf("d-l-1" to NowNext()), 1500))
+        assertNull(Home.nowPatch(rails[1].cards[1], emptyMap(), 1500))
+    }
+
+    @Test fun library() {
+        val w = World()
+        w.fill()
+        val data = w.load(listOf(Home.FAVORITES, Home.MYLIST, Home.RESUME, Home.HISTORY), listOf("demo"), 0)
+        assertEquals(0, data.recentMovies.size)
+        val sections = w.home.librarySections("favorites", data)
+        assertEquals(listOf("favLive", "favMovie"), sections.map { it.id })
+        assertEquals(2, sections[0].cards.size)
+        assertEquals("favMovie", sections[1].cards[0].listId)
+        assertEquals(listOf("mylistSeries"), w.home.librarySections("mylist", data).map { it.id })
+        assertEquals(listOf("resume"), w.home.librarySections("resume", data).map { it.id })
+        assertEquals(listOf("history"), w.home.librarySections("recent", data).map { it.id })
+        assertEquals(Store.FAVORITES, Home.listSection("favLive"))
+        assertEquals(Store.MYLIST, Home.listSection("mylistMovie"))
+        assertEquals(Store.POSITIONS, Home.listSection("resume"))
+        assertEquals(Store.HISTORY, Home.listSection("history"))
+        assertEquals("", Home.listSection("searchLive"))
+        assertEquals(4, Home.libraryTabs.size)
+        assertEquals(Store.POSITIONS, Home.tabSection("resume"))
+        assertEquals(Store.HISTORY, Home.tabSection("recent"))
+    }
+
+    @Test fun searchRails() = runBlocking {
+        val w = World()
+        var rails = w.home.searchRails(w.app.catalog.search("demo", 10).getOrNull()!!)
+        assertEquals(listOf("searchLive", "searchMovie", "searchSeries"), rails.map { it.id })
+        assertEquals(6, rails[0].cards.size)
+        assertEquals(HomeCard.CHANNEL, rails[0].cards[0].cardType)
+        assertEquals(0, rails[2].cards.size)
+        rails = w.home.searchRails(w.app.catalog.search("open", 10).getOrNull()!!)
+        assertEquals("Open Movie Classics", rails[2].cards[0].title)
+        assertEquals("searchSeries", rails[2].cards[0].listId)
+    }
+
+    @Test fun parentalControlsHideCards() {
+        val w = World()
+        w.fill()
+        w.app.store.setHidden("demo|live|d-l-6", "Demo Kids", true)
+        w.app.store.setHidden(Parental.groupKey("demo", Kind.SERIES, "Demo series"), "Demo series", true)
+        val rails = w.homeRails()
+        assertEquals(listOf("demo|live|d-l-1"), rails[1].cards.map { it.key })
+        // The episode goes with its series' category, and so do My List and Recently added.
+        assertEquals(listOf("demo|movie|d-m-3"), rails[0].cards.map { it.key })
+        assertEquals(0, rails[3].cards.size)
+        assertEquals(0, rails[5].cards.size)
+
+        // Ask mode: a locked card asks for the PIN, a toggle doesn't need one.
+        w.app.parental.setPin("2468")
+        w.app.store.setSetting("parentalEnabled", true)
+        w.app.store.setSetting("parentalMode", "ask")
+        w.app.store.setLocked("demo|movie|d-m-3", "Sintel", true)
+        val card = w.homeRails()[0].cards[0]
+        assertTrue(w.home.isLocked(card))
+        assertTrue(w.app.parental.checkPin("2468"))
+        assertFalse(w.home.isLocked(card))
+    }
+
+    @Test fun layout() {
+        assertEquals(7, Home.visibleCount(1616, 200, 224))
+        assertEquals(1, Home.visibleCount(100, 200, 224))
+        assertEquals(0, Home.railOffset(3, 0, 7, 5))
+        assertEquals(0, Home.railOffset(6, 0, 7, 20))
+        assertEquals(1, Home.railOffset(7, 0, 7, 20))
+        assertEquals(2, Home.railOffset(2, 5, 7, 20))
+        assertEquals(13, Home.railOffset(19, 18, 7, 20))
+        assertEquals(0, Home.pageY(540, 436, 80, 990))
+        assertEquals(-936, Home.pageY(1016, 240, 80, 990))
+        assertEquals(28 + 186, Home.railHeight(HomeCard.POSTER))
+    }
+
+    @Test fun savedPositionsOutliveTheCatalog() {
+        // A resume point of an Xtream title the catalog no longer lists comes back from its entry.
+        val w = World()
+        w.fill()
+        val s = w.app.store
+        s.saveSource(Source(id = "panel", type = "xtream"))
+        s.setPosition("panel|movie|91", "Old film", 40, 600)
+        s.setPosition("panel|episode|92", "Show S1 E3", 50, 600, s = "panel|series|93", e = "S1 E3")
+        w.app.cache.writeMovieInfo("panel", "91", MovieInfo(ext = "mkv", poster = "art"))
+        var recovered = w.home.homeRails(w.load(listOf(Home.RESUME), listOf("panel"), 0))[0].cards
+        assertEquals(4, recovered.size)
+        // The old episode opens its series.
+        assertEquals("series", Home.defaultAction(recovered[0]))
+        assertEquals("93", recovered[0].series!!.id)
+        assertEquals("mkv", (recovered[1].item as Movie).ext)
+        assertEquals("art", recovered[1].image)
+        assertEquals(40, recovered[1].position)
+        // Episodes of one series share one details request.
+        val pending = Home.missingDetails(listOf(recovered[0], recovered[0], recovered[1]), emptySet())
+        assertEquals(1, pending.size)
+        assertEquals("93", pending[0].id)
+        assertEquals(Kind.SERIES, pending[0].kind)
+        assertEquals(0, Home.missingDetails(recovered, setOf("panel|series|93")).size)
+        assertEquals(listOf("series"), ids(w.home.heroActions(recovered[0])))
+
+        // A hidden category of the source stops the restore: the title might belong to it.
+        s.setHidden(Parental.groupKey("panel", Kind.MOVIE, "Private"), "Private", true)
+        assertFalse(w.app.parental.canRestore("panel", Kind.MOVIE))
+        recovered = w.home.homeRails(w.load(listOf(Home.RESUME), listOf("panel"), 0))[0].cards
+        assertEquals(3, recovered.size)
+        s.setHidden(Parental.groupKey("panel", Kind.MOVIE, "Private"), "Private", false)
+
+        // More than twenty show.
+        for (i in 1..25) s.setPosition("panel|movie|m$i", "Film", 30, 60)
+        assertEquals(29, w.home.homeRails(w.load(listOf(Home.RESUME), listOf("panel"), 0))[0].cards.size)
+    }
+
+    @Test fun recentSearches() {
+        assertEquals(listOf("news", "bbc", "sky"), Home.pushRecent(listOf("bbc", "News", "sky"), "news ", 3))
+        assertEquals(listOf("d", "a", "b"), Home.pushRecent(listOf("a", "b", "c"), "d", 3))
+        assertEquals(listOf("a"), Home.pushRecent(listOf("a"), "  ", 3))
+        val w = World()
+        assertEquals(0, w.home.recentSearches().size)
+        w.home.saveRecentSearch("Sintel")
+        w.home.saveRecentSearch("bbc")
+        w.home.saveRecentSearch("sintel")
+        assertEquals(listOf("sintel", "bbc"), w.home.recentSearches())
+        w.home.removeRecentSearch("bbc")
+        assertEquals(listOf("sintel"), w.home.recentSearches())
+        w.home.clearRecentSearches()
+        assertEquals(0, w.home.recentSearches().size)
+    }
+
+    /** The search screen's flow, driven by hand as the screen drives it. */
+    @Test fun searchFlow() {
+        val w = World()
+        val none: Outcome<List<ItemHit>> = Outcome.Ok(emptyList())
+        var s = SearchFlow.onText(SearchUi(), "n")
+        assertEquals("short", s.phase)
+        s = SearchFlow.onText(s, "news")
+        assertEquals(1, s.debounce)
+        s = SearchFlow.start(s)
+        val first = s.request
+        assertEquals("searching", s.phase)
+        // Covered and back: the interrupted search is asked again.
+        s = SearchFlow.start(SearchFlow.hide(s))
+        assertEquals(2, s.requests)
+        assertTrue(s.request != 0 && s.request != first)
+        // The old answer is ignored.
+        s = SearchFlow.onResults(s, first, none, w.home)
+        assertEquals("searching", s.phase)
+
+        // An edit drops the search in flight at once, and its answer never gets the new text's label.
+        val second = s.request
+        s = SearchFlow.onText(s, "news hd")
+        assertEquals(0, s.request)
+        s = SearchFlow.onResults(s, second, none, w.home)
+        assertEquals("", s.shownQuery)
+        // Covered during the wait: coming back sends the latest text.
+        s = SearchFlow.start(SearchFlow.hide(s))
+        assertEquals("news hd", s.pending)
+        s = SearchFlow.onResults(s, s.request, none, w.home)
+        assertEquals("none", s.phase)
+        assertEquals("news hd", s.shownQuery)
+        // A finished search stays put.
+        s = SearchFlow.start(SearchFlow.hide(s))
+        assertEquals(3, s.requests)
+        assertEquals(0, s.request)
+
+        // A lost answer ends the wait; Play asks again.
+        s = SearchFlow.start(SearchFlow.onText(s, "sports"))
+        val lost = s.request
+        s = SearchFlow.timeout(s)
+        assertEquals("timeout", s.phase)
+        assertEquals(0, s.request)
+        s = SearchFlow.start(s)
+        assertNotEquals(0, s.request)
+        assertNotEquals(lost, s.request)
+
+        // Series among the results: the line under the title counts each kind.
+        val hits = listOf(
+            ItemHit("s|live|a", Kind.LIVE, "Sports TV", "s", 0, "", Channel(id = "a", name = "Sports TV")),
+            ItemHit("s|series|b", Kind.SERIES, "Sports Night", "s", 0, "", Series(id = "b", name = "Sports Night")),
+        )
+        s = SearchFlow.onResults(s, s.request, Outcome.Ok(hits), w.home)
+        assertEquals("results", s.phase)
+        assertEquals(2, s.count)
+        assertEquals(listOf("searchLive" to 1, "searchSeries" to 1), s.breakdown)
+        assertEquals("sports", s.shownQuery)
+
+        // An error clears the results.
+        s = SearchFlow.start(SearchFlow.onText(s, "sport"))
+        s = SearchFlow.onResults(s, s.request, err(ErrorCode.STORAGE), w.home)
+        assertEquals("error", s.phase)
+        assertEquals(ErrorCode.STORAGE, s.error)
+        assertEquals(0, s.rails.size)
+        assertEquals("prompt", SearchFlow.onText(s, " ").phase)
+    }
+}

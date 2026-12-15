@@ -19,9 +19,11 @@ import com.philly.tsrustiptv.tv.App
 import com.philly.tsrustiptv.tv.R
 import com.philly.tsrustiptv.tv.ui.Navigator
 import com.philly.tsrustiptv.tv.ui.PlayRequest
+import com.philly.tsrustiptv.tv.ui.ScreenEntry
 import com.philly.tsrustiptv.tv.ui.ToastKind
 import com.philly.tsrustiptv.tv.ui.pinErrorText
 import com.philly.tsrustiptv.tv.ui.unlockPromptText
+import com.philly.tsrustiptv.tv.ui.widgets.LocalFocusLayer
 
 /** The player's request for a movie or episode (`Vod.movieRequest`, `Vod.episodeRequest`). */
 fun VodPlay.toRequest(groupName: String = ""): PlayRequest = PlayRequest(
@@ -95,19 +97,22 @@ fun seasonLabel(context: Context, num: Int): String =
  * Takes focus once when `wanted` turns true, then calls `done`. For the item of a lazy list that
  * should get focus after a jump or a reload: scroll it into view, then set its `wanted`. Goes in
  * front of the modifier that makes the element focusable. A screen that is covered refuses the
- * focus, so a late answer never moves it.
+ * focus, so a late answer never moves it; while the nav rail holds focus the wish is dropped.
  */
 fun Modifier.focusWhen(wanted: Boolean, done: () -> Unit): Modifier = composed {
     val requester = remember { FocusRequester() }
     val finished by rememberUpdatedState(done)
+    val layer = LocalFocusLayer.current
     if (wanted) {
         LaunchedEffect(Unit) {
             // After the frame that placed it.
             withFrameNanos { }
-            try {
-                requester.requestFocus()
-            } catch (e: IllegalStateException) {
-                // Gone again.
+            if ((layer as? ScreenEntry)?.railOpen != true) {
+                try {
+                    requester.requestFocus()
+                } catch (e: IllegalStateException) {
+                    // Gone again.
+                }
             }
             finished()
         }

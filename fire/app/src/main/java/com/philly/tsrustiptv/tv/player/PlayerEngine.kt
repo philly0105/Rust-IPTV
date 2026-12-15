@@ -12,8 +12,8 @@
 // Built for Fire TV: audio passthrough is whatever the platform reports for the TV or receiver
 // (nothing forces it), tunneling stays off, the buffer starts a channel quickly and rides out
 // short gaps, unplugging the audio output pauses, playback speed is never bent to chase a live
-// edge, MPEG-TS joined mid-stream is read, and a provider's "no" (HTTP 4xx) is reported at once
-// instead of being asked again.
+// edge, MPEG-TS joined mid-stream is read, and a provider's "no" (HTTP 4xx or a connection limit
+// code such as 509) is reported at once instead of being asked again.
 package com.philly.tsrustiptv.tv.player
 
 import android.content.Context
@@ -55,6 +55,8 @@ import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
+import com.philly.tsrustiptv.core.PlayerFault
+import com.philly.tsrustiptv.core.PlayerLogic
 import com.philly.tsrustiptv.core.StreamAddress
 import com.philly.tsrustiptv.core.urlExtension
 import kotlinx.coroutines.delay
@@ -133,10 +135,13 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
     private fun build(): ExoPlayer {
         val selector = DefaultTrackSelector(context)
         selector.setParameters(selector.buildUponParameters().setTunnelingEnabled(false))
-        // 1.5 s of media starts a stream; after a stall 3 s must be there. Up to 50 s is held.
+        // 1.5 s of media starts a stream; after a stall 3 s must be there. Up to 50 s or a fifth of
+        // the heap (16 to 48 MB) is held, whichever is less: the buffer lives on the Java heap, and
+        // ExoPlayer's default size target (about 144 MB) would not fit on this device.
         val load = DefaultLoadControl.Builder()
             .setBufferDurationsMs(15_000, 50_000, 1_500, 3_000)
-            .setPrioritizeTimeOverSizeThresholds(true)
+            .setTargetBufferBytes((Runtime.getRuntime().maxMemory() / 5).coerceIn(16L shl 20, 48L shl 20).toInt())
+            .setPrioritizeTimeOverSizeThresholds(false)
             .build()
         val audio = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
         return ExoPlayer.Builder(context)
@@ -147,6 +152,13 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
             .setAudioAttributes(audio, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
+            .also {
+                it.addListener(object : Player.Listener {
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        streaming = playbackState != Player.STATE_IDLE
+                    }
+                })
+            }
     }
 
     /**
@@ -191,6 +203,7 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
         if (startMs > 0) p.setMediaSource(source, startMs) else p.setMediaSource(source)
         p.playWhenReady = true
         p.prepare()
+        streaming = true
     }
 
     /** Stops and drops the stream, closing its connection. */
@@ -200,6 +213,7 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
             it.clearMediaItems()
         }
         cancelCalls()
+        streaming = false
     }
 
     /**
@@ -219,18 +233,32 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
     fun release() {
         created?.release()
         created = null
+        streaming = false
     }
 
     /**
-     * ExoPlayer asks again when a load fails. An HTTP 4xx is the provider refusing (wrong account,
-     * connection limit, no such stream), and asking again only counts more connections against the
-     * account, so those fail at once.
+     * True while a stream is loaded (playing, buffering or paused); false once stopped. Set on the
+     * main thread, readable from any thread.
+     */
+    @Volatile
+    var streaming = false
+        private set
+
+    /**
+     * ExoPlayer asks again when a load fails. An HTTP 4xx, or one of the connection limit codes
+     * the player knows (509 too), is the provider refusing (wrong account, connection limit, no
+     * such stream), and asking again only counts more connections against the account, so those
+     * fail at once.
      */
     @UnstableApi
     private object RefusalsFailAtOnce : DefaultLoadErrorHandlingPolicy() {
         override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
             val refused = loadErrorInfo.exception as? HttpDataSource.InvalidResponseCodeException
-            if (refused != null && refused.responseCode in 400..499) return C.TIME_UNSET
+            if (refused != null &&
+                (refused.responseCode in 400..499 || PlayerLogic.isRefusal(PlayerLogic.streamError(refused.responseCode, PlayerFault.OTHER)))
+            ) {
+                return C.TIME_UNSET
+            }
             return super.getRetryDelayMsFor(loadErrorInfo)
         }
     }

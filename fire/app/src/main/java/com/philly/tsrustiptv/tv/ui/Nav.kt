@@ -141,6 +141,19 @@ data class PlayRequest(
     val series: Series? = null,
     val seriesId: String? = null,
     val season: Int? = null,
+    /**
+     * The user asked for the beginning ("Play from start", "Play from the beginning"): the player
+     * uses `startPosition` as given and skips the saved resume position. Without it a
+     * `startPosition` of 0 means "not given" and a movie or episode resumes where it was left.
+     */
+    val fromStart: Boolean = false,
+    /**
+     * Channel id to group name for a `list` that mixes groups (Favorites, Recently watched, a
+     * Home or Search rail). The player checks the parental lock with, and shows, the tuned
+     * channel's own group from here, and falls back to `groupName` (the group of the channel
+     * first opened) for a channel missing from it. Empty for a single-group list.
+     */
+    val groupNames: Map<String, String> = emptyMap(),
 )
 
 /**
@@ -182,6 +195,13 @@ class ScreenEntry internal constructor(val key: Int, val route: Route) : FocusLa
 
     /** Set when a screen above closed or the player stopped (read it with [OnResult]). */
     var result by mutableStateOf<NavResult?>(null)
+
+    /**
+     * True while the nav rail, opened from this screen, holds focus. Late focus requests of the
+     * screen (a list that loaded, a timer) must not take focus then. A screen chosen in the rail
+     * starts with false, so it takes focus from the rail when it opens.
+     */
+    var railOpen by mutableStateOf(false)
 }
 
 /** An open dialog. */

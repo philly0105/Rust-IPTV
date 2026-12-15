@@ -3,5 +3,6 @@
 build/
 local.properties
 *.apk
-# Private installs: sources and relay settings bundled for import. Never commit.
+# The old place of a private install's import file. The app no longer reads it, but a file left
+# here would still be packaged into the APK: delete it. Never commit.
 app/src/main/assets/import/

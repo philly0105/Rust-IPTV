@@ -26,11 +26,13 @@ import com.philly.tsrustiptv.core.Outcome
 import com.philly.tsrustiptv.core.Parental
 import com.philly.tsrustiptv.core.RelaySettings
 import com.philly.tsrustiptv.core.Store
+import com.philly.tsrustiptv.core.XtreamIndexer
 import com.philly.tsrustiptv.core.isStale
 import com.philly.tsrustiptv.core.nowSec
 import com.philly.tsrustiptv.tv.player.PlayerEngine
 import com.philly.tsrustiptv.tv.ui.ToastKind
 import com.philly.tsrustiptv.tv.ui.errorText
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -75,10 +77,34 @@ class App : Application() {
     lateinit var epg: EpgService
         private set
 
-    /** The home relay of a private install (from the import file), null without one. */
-    @Volatile
-    var relay: RelaySettings? = null
+    /** The background index of on-demand catalogs; runs for the app's lifetime once `ready`. */
+    lateinit var indexer: XtreamIndexer
         private set
+
+    /** The home relay of a private install (saved by the import), null without one. */
+    val relay: RelaySettings?
+        get() = Import.relay(store)
+
+    /**
+     * The activity that owns the player: set when one starts. A finishing activity whose callbacks
+     * arrive after a newer one started leaves the player alone. Main thread.
+     */
+    var foreground: MainActivity? = null
+
+    /** True while the activity that owns the player is started. Set on the main thread by MainActivity. */
+    @Volatile
+    var inFront = false
+
+    /** True while the player screen is open, setting a stream up included. Set on the main thread by the shell. */
+    @Volatile
+    var playerOpen = false
+
+    /**
+     * When the background index last saw the player busy or the app away (`System.currentTimeMillis`).
+     * Starts at launch, so the first fetch waits the plan's idle time as on Roku.
+     */
+    @Volatile
+    private var lastBusy = System.currentTimeMillis()
 
     override fun onCreate() {
         super.onCreate()
@@ -99,25 +125,55 @@ class App : Application() {
                 cache = Cache(File(filesDir, "tsr"))
                 parental = Parental(store)
                 catalog = Catalog(store, cache, http, parental, relay = { relay })
+                // Starts a fetch only while nothing plays, the player is closed and the app is in
+                // front; each fetch queues behind the provider mutex. A fetch already running when
+                // a stream starts finishes beside it, as a sync does.
+                indexer = XtreamIndexer(catalog, store, cache, idleFor = ::idleMs)
                 epg = EpgService(catalog, cache, store, http)
                 importSources()
             }
             ready.complete(Unit)
+            try {
+                // Off the main thread: the index reads and writes the cache, which may wait on its lock.
+                withContext(Dispatchers.IO) { indexer.run() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // As on Roku: a broken index stops, the app goes on.
+                Log.w(TAG, "background index stopped: ${e.javaClass.simpleName}")
+            }
         }
     }
 
     /**
-     * Reads `assets/import/sources.json` of a private build: adds its sources (once per version of
-     * the file) and sets the relay. Logs counts only, never a value of the file.
+     * Milliseconds since the player last held a stream or was open, or the app was last away. Reads
+     * only volatile flags, so any thread may call it.
+     */
+    private fun idleMs(): Long {
+        val now = System.currentTimeMillis()
+        if (player.streaming || playerOpen || !inFront) lastBusy = now
+        return now - lastBusy
+    }
+
+    /**
+     * Reads the import file of a private install, which the installer pushes to
+     * `<external files>/import/sources.json` (adb push to /sdcard/Android/data/<package>/files/import/):
+     * adds its sources and saves its relay settings, then deletes the file. A file that does not
+     * parse is left in place. Logs counts only, never a value of the file.
      */
     private fun importSources() {
+        val file = File(getExternalFilesDir(null) ?: return, "import/sources.json")
         val text = try {
-            assets.open("import/sources.json").use { it.readBytes().toString(Charsets.UTF_8) }
+            file.readText(Charsets.UTF_8)
         } catch (e: IOException) {
             return
         }
         val result = Import.run(text, store)
-        relay = result.relay
+        if (result == null) {
+            Log.w(TAG, "import file not read: not a sources file")
+            return
+        }
+        if (!file.delete()) Log.w(TAG, "import file not deleted")
         if (result.added > 0) Log.i(TAG, "imported ${result.added} source(s)")
         if (result.relay != null) Log.i(TAG, "relay on for one source")
     }

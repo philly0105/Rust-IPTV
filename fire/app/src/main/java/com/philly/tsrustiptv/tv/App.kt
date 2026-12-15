@@ -75,10 +75,9 @@ class App : Application() {
     lateinit var epg: EpgService
         private set
 
-    /** The home relay of a private install (from the import file), null without one. */
-    @Volatile
-    var relay: RelaySettings? = null
-        private set
+    /** The home relay of a private install (saved by the import), null without one. */
+    val relay: RelaySettings?
+        get() = Import.relay(store)
 
     override fun onCreate() {
         super.onCreate()
@@ -107,17 +106,24 @@ class App : Application() {
     }
 
     /**
-     * Reads `assets/import/sources.json` of a private build: adds its sources (once per version of
-     * the file) and sets the relay. Logs counts only, never a value of the file.
+     * Reads the import file of a private install, which the installer pushes to
+     * `<external files>/import/sources.json` (adb push to /sdcard/Android/data/<package>/files/import/):
+     * adds its sources and saves its relay settings, then deletes the file. A file that does not
+     * parse is left in place. Logs counts only, never a value of the file.
      */
     private fun importSources() {
+        val file = File(getExternalFilesDir(null) ?: return, "import/sources.json")
         val text = try {
-            assets.open("import/sources.json").use { it.readBytes().toString(Charsets.UTF_8) }
+            file.readText(Charsets.UTF_8)
         } catch (e: IOException) {
             return
         }
         val result = Import.run(text, store)
-        relay = result.relay
+        if (result == null) {
+            Log.w(TAG, "import file not read: not a sources file")
+            return
+        }
+        if (!file.delete()) Log.w(TAG, "import file not deleted")
         if (result.added > 0) Log.i(TAG, "imported ${result.added} source(s)")
         if (result.relay != null) Log.i(TAG, "relay on for one source")
     }

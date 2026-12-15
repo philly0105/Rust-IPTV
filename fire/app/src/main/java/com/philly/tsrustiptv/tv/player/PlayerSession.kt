@@ -279,6 +279,8 @@ class PlayerSession(
     private var pingJob: Job? = null
     private var stallJob: Job? = null
     private var nowJob: Job? = null
+    /** The channel nowJob fetches the listing of ("" for a cache-only ask). */
+    private var nowJobId = ""
     private var overlayJob: Job? = null
     private var guideJob: Job? = null
     private var tickJob: Job? = null
@@ -478,10 +480,19 @@ class PlayerSession(
             nav.toast(context.getString(R.string.player_no_last_channel))
             return
         }
+        // A lock or hide added since it was kept: the channel, or the ones a zap reaches, may be
+        // hidden now.
+        fun hidden(c: Playable): Boolean =
+            app.parental.isHidden(ref(p.sourceId, Kind.LIVE, c.id), p.groupNames[c.id]?.takeIf { it.isNotEmpty() } ?: p.groupName)
+        if (hidden(p.item)) {
+            PlayerMemory.previous = null
+            nav.toast(context.getString(R.string.player_no_last_channel))
+            return
+        }
         if (mode == "live") rememberPrevious()
         // Whatever plays on the old source ends before the new one is asked for anything.
         endStream()
-        val (l, i) = PlayerLogic.locate(p.list, p.index, p.item)
+        val (l, i) = PlayerLogic.locate(p.list.filterNot(::hidden), p.index, p.item)
         sourceId = p.sourceId
         list = l
         channels = l.filterIsInstance<Channel>()
@@ -1176,14 +1187,28 @@ class PlayerSession(
     private fun askNowNext(fetch: Boolean) {
         if (mode != "live") return
         val channel = item as? Channel ?: return
+        // Another channel's listing fetch would hold the provider queue ahead of this one's
+        // stream, even when this channel needs no listing.
+        if (nowJobId != channel.id) cancelNowJob()
         val now = nowSec()
         if (PlayerLogic.staleChannels(listOf(channel), 0..0, nowCache, now).isEmpty()) return
+        cancelNowJob()
         // Only the ask that may fetch marks the channel as asked; a cache-only look must not hold
         // off the fetch that follows.
         if (fetch) nowCache[channel.id] = NowEntry(now)
-        nowJob?.cancel()
+        nowJobId = if (fetch) channel.id else ""
         val source = sourceId
         nowJob = scope.launch { storeNowNext(backend.nowNext(source, listOf(channel), fetch)) }
+    }
+
+    /** Stops nowJob; a channel it marked as asked without an answer is asked again next visit. */
+    private fun cancelNowJob() {
+        val job = nowJob
+        if (job != null && job.isActive && nowJobId.isNotEmpty() && nowCache[nowJobId]?.now == null) {
+            nowCache.remove(nowJobId)
+        }
+        job?.cancel()
+        nowJobId = ""
     }
 
     /** Guide data for the channel overlay's rows around the focused one. */

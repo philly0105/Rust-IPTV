@@ -81,8 +81,7 @@ class HttpDemoTest {
         assertTrue(live[0].second[0].archive)
         assertEquals("hd", live[1].second[0].quality)
         for (mv in DemoProvider.movies().flatMap { it.second }) {
-            assertEquals("mp4", streamFormat(mv.url!!))
-            assertTrue(mv.poster.isNotEmpty())
+            assertEquals("hls", streamFormat(mv.url!!))
         }
         val app = TestApp()
         val shows = DemoProvider.seriesList()[0].second

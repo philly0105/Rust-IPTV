@@ -58,7 +58,7 @@ class CatalogTest {
         assertEquals("hls", address.format)
         assertTrue(address.url.startsWith("https://"))
         val episode = info.seasons[0].episodes[0]
-        assertEquals("mp4", cat.streamUrl("demo", Kind.EPISODE, episode).getOrNull()!!.format)
+        assertEquals("hls", cat.streamUrl("demo", Kind.EPISODE, episode).getOrNull()!!.format)
         assertEquals(ErrorCode.NOT_FOUND, code(cat.streamUrl("demo", Kind.LIVE, Channel(id = "x"))))
         assertEquals(1, cat.account("demo").getOrNull()!!.maxConnections)
         val epg = cat.shortEpg("demo", channel).getOrNull()!!

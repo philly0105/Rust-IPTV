@@ -104,10 +104,11 @@ object PlayerLogic {
 
     /**
      * Where a movie or episode starts, in seconds: the request's `startPosition` when given, else a
-     * saved position that isn't past the watched mark, else 0.
+     * saved position that isn't past the watched mark, else 0. `fromStart` (the user asked for the
+     * beginning) and `watched` (the title is marked watched, by hand too) skip the saved position.
      */
-    fun resumeFrom(startPosition: Int, saved: Entry?): Int {
-        if (startPosition > 0) return startPosition
+    fun resumeFrom(startPosition: Int, saved: Entry?, fromStart: Boolean = false, watched: Boolean = false): Int {
+        if (startPosition > 0 || fromStart || watched) return startPosition.coerceAtLeast(0)
         val p = saved?.p ?: 0
         val d = saved?.d ?: 0
         if (p <= 0) return 0
@@ -617,8 +618,11 @@ class PlaybackPlan(
      */
     fun relayFailed(code: ErrorCode, answered: Boolean): List<PlayerAction> {
         val s = session
-        // The relay may hold a provider connection after a failed start.
-        val stop = listOf(PlayerAction.StopPlayer, PlayerAction.RelayStop(""))
+        // A start that never answered may still be running on the relay and holding the provider,
+        // so it is stopped by wildcard. One the relay answered as failed left nothing of this app
+        // there: a wildcard stop could then only end another device's session.
+        val relayStop = if (answered) emptyList() else listOf(PlayerAction.RelayStop(""))
+        val stop = listOf(PlayerAction.StopPlayer) + relayStop
         if (s != null && s.mode == "copy" && !compatTried && answered && code != ErrorCode.AUTH) {
             compatTried = true
             session = s.copy(sid = "", mode = "compat", loading = true)
@@ -626,7 +630,7 @@ class PlaybackPlan(
         }
         session = s?.copy(sid = "", loading = true, ended = true)
         // The message first: a relay that can't be reached takes as long to refuse the stop.
-        return listOf(PlayerAction.StopPlayer, PlayerAction.Fail(PlayerLogic.streamError(code)), PlayerAction.RelayStop(""))
+        return listOf(PlayerAction.StopPlayer, PlayerAction.Fail(PlayerLogic.streamError(code))) + relayStop
     }
 
     /**
@@ -650,11 +654,14 @@ class PlaybackPlan(
         return actions
     }
 
-    // A direct stream that has played for 30 s earned a new retry: each drop of a live stream gets
-    // its reconnect, while a stream that dies at once doesn't loop.
+    // A stream that has played for 30 s earned a new retry, direct or relayed: each drop of a live
+    // stream gets its reconnect, while a stream that dies at once doesn't loop.
     private fun settle() {
         val since = playingSince
-        if (since != null && clock() - since >= 30_000) directRetried = false
+        if (since != null && clock() - since >= 30_000) {
+            directRetried = false
+            relayRetried = false
+        }
         playingSince = null
     }
 
@@ -681,7 +688,10 @@ class PlaybackPlan(
         return actions
     }
 
-    /** A relayed stream errored or stalled: compat once, then one restart in the same mode. */
+    /**
+     * A relayed stream errored or stalled: compat once, then one restart in the same mode, earned
+     * again after 30 s of playing.
+     */
     private fun relayTrouble(s: Session, error: StreamError, at: Int): List<PlayerAction> {
         val from = if (s.loading) s.offset else at
         if (s.mode == "copy" && !compatTried && !PlayerLogic.isRefusal(error)) return toRelay(from, "compat")

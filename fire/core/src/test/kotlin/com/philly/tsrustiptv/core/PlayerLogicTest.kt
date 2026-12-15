@@ -36,6 +36,9 @@ class PlayerLogicTest {
         assertEquals("watched starts over", 0, PlayerLogic.resumeFrom(0, Entry("r", p = 950, d = 1000)))
         assertEquals(0, PlayerLogic.resumeFrom(0, null))
         assertEquals("unknown duration", 30, PlayerLogic.resumeFrom(0, Entry("r", p = 30, d = 0)))
+        assertEquals("play from start", 0, PlayerLogic.resumeFrom(0, Entry("r", p = 50, d = 1000), fromStart = true))
+        assertEquals("marked watched by hand", 0, PlayerLogic.resumeFrom(0, Entry("r", p = 50, d = 1000), watched = true))
+        assertEquals("a given position still wins", 120, PlayerLogic.resumeFrom(120, Entry("r", p = 50, d = 1000), fromStart = true))
         assertTrue(PlayerLogic.saveDue(100, 110))
         assertFalse(PlayerLogic.saveDue(100, 109))
     }
@@ -410,12 +413,13 @@ class PlayerLogicTest {
         val plan = PlaybackPlan("vod", relay = true)
         plan.start(0)
         plan.error(StreamError.UNKNOWN, 200)
-        // The relay couldn't convert it in copy mode: stop whatever it began, then compat.
+        // The relay couldn't convert it in copy mode: compat. The relay answered, so it holds nothing
+        // of this app, and a wildcard stop could only end another device's session.
         val compat = plan.relayFailed(ErrorCode.NETWORK, answered = true)
-        assertEquals(listOf(stop, PlayerAction.RelayStop(""), PlayerAction.Status(PlayerNote.COMPAT), PlayerAction.RelayStart(200, "compat")), compat)
+        assertEquals(listOf(stop, PlayerAction.Status(PlayerNote.COMPAT), PlayerAction.RelayStart(200, "compat")), compat)
         assertStopsFirst(compat)
-        // Giving up says so at once; the stop follows (a relay that can't be reached is slow to refuse it).
-        assertEquals(listOf(stop, PlayerAction.Fail(StreamError.NETWORK), PlayerAction.RelayStop("")), plan.relayFailed(ErrorCode.NETWORK, answered = true))
+        // Giving up after an answered failure: the message, no stop.
+        assertEquals(listOf(stop, PlayerAction.Fail(StreamError.NETWORK)), plan.relayFailed(ErrorCode.NETWORK, answered = true))
         assertEquals(200, plan.position(0))
         // Try again starts over direct; the ended session needs no second stop.
         assertEquals(listOf(stop, PlayerAction.Direct(200)), plan.start(200))
@@ -423,11 +427,51 @@ class PlayerLogicTest {
         val offline = PlaybackPlan("vod", relay = true)
         offline.start(0)
         offline.stalled(0)
+        // Giving up says so at once; the stop of a start that never answered follows (a relay that
+        // can't be reached is slow to refuse it).
         assertEquals(
             "a relay that can't be reached isn't asked twice",
             listOf(stop, PlayerAction.Fail(StreamError.NETWORK), PlayerAction.RelayStop("")),
             offline.relayFailed(ErrorCode.NETWORK, answered = false),
         )
+    }
+
+    @Test fun relayEarnsANewRestartAfterPlaying() {
+        var now = 0L
+        val live = PlaybackPlan("live", relay = true, clock = { now })
+        live.start(0)
+        live.error(StreamError.UNSUPPORTED, 0)
+        live.relayStarted(stream("L1", 0, "live", duration = 0))
+        live.playing()
+        now = 60_000
+        assertEquals(listOf(stop, PlayerAction.RelayStop("L1"), PlayerAction.Status(PlayerNote.RETRYING), PlayerAction.RelayStart(0, "live")), live.ended(0))
+        live.relayStarted(stream("L2", 0, "live", duration = 0))
+        live.playing()
+        now = 120_000
+        // It played for a minute again, so this drop gets its restart too.
+        assertEquals(listOf(stop, PlayerAction.RelayStop("L2"), PlayerAction.Status(PlayerNote.RETRYING), PlayerAction.RelayStart(0, "live")), live.error(StreamError.NETWORK, 0))
+        live.relayStarted(stream("L3", 0, "live", duration = 0))
+        live.playing()
+        now = 125_000
+        // A session that dies again within seconds isn't restarted in a loop.
+        assertEquals(listOf(stop, PlayerAction.RelayStop("L3"), PlayerAction.Fail(StreamError.NETWORK)), live.error(StreamError.NETWORK, 0))
+
+        now = 0
+        val movie = PlaybackPlan("vod", relay = true, startCompat = true, clock = { now })
+        movie.start(0)
+        movie.error(StreamError.UNKNOWN, 10)
+        movie.relayStarted(stream("c1", 10, "compat"))
+        movie.playing()
+        now = 60_000
+        assertEquals(listOf(stop, PlayerAction.RelayStop("c1"), PlayerAction.Status(PlayerNote.RETRYING), PlayerAction.RelayStart(70, "compat")), movie.stalled(70))
+        movie.relayStarted(stream("c2", 70, "compat"))
+        movie.playing()
+        now = 120_000
+        assertEquals(listOf(stop, PlayerAction.RelayStop("c2"), PlayerAction.Status(PlayerNote.RETRYING), PlayerAction.RelayStart(130, "compat")), movie.error(StreamError.NETWORK, 130))
+        movie.relayStarted(stream("c3", 130, "compat"))
+        movie.playing()
+        now = 125_000
+        assertEquals(listOf(stop, PlayerAction.RelayStop("c3"), PlayerAction.Fail(StreamError.NETWORK)), movie.error(StreamError.NETWORK, 135))
     }
 
     @Test fun relayEndingEarlyIsAnError() {
@@ -503,6 +547,8 @@ class PlayerLogicTest {
         all += plan.start(0)
         all += plan.error(StreamError.UNSUPPORTED, 10, parse = true)
         all += plan.error(StreamError.UNKNOWN, 10)
+        // The relay answers that start as failed: it holds nothing of this app any more.
+        val answered = all.size
         all += plan.relayFailed(ErrorCode.NETWORK, answered = true)
         all += plan.relayStarted(stream("a", 10, "compat"))
         all += plan.seek(2000, 60)
@@ -516,7 +562,8 @@ class PlayerLogicTest {
         // And across the whole run: a relay start never follows a session that wasn't stopped.
         var open: String? = null
         var playerOpen = false
-        for (action in all.flatten()) {
+        for ((n, step) in all.withIndex()) for ((k, action) in step.withIndex()) {
+            if (n == answered && k == 0) open = null
             when (action) {
                 PlayerAction.StopPlayer -> playerOpen = false
                 is PlayerAction.RelayStop -> open = null

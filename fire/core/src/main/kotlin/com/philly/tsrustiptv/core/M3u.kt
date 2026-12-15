@@ -226,7 +226,10 @@ internal object M3u {
         }
     }
 
-    /** A cancelled caller interrupts the worker thread; the Catalog turns this into CANCELLED. */
+    /**
+     * Stops a worker whose thread was interrupted. A cancelled caller then ends with a
+     * CancellationException; a call stopped by Catalog.clearAll answers Err(CANCELLED).
+     */
     fun checkCancelled() {
         if (Thread.currentThread().isInterrupted) throw InterruptedException()
     }

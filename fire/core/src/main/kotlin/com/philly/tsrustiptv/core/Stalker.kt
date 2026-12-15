@@ -9,7 +9,8 @@
 // so they never clash with other ids.
 //
 // Side files in the source's cache folder: stk-session.json (endpoint, token, random, so a
-// restart reuses the login) and the detail shards stk-{kind}-{n}.txt.
+// restart reuses the login), the detail shards stk-{kind}-{n}.txt, and stk-channels.tmp while a
+// sync reads get_all_channels (that answer can be tens of MB, so it is read a row at a time).
 //
 // The MAC (in the cookie), the token and stream links are secrets: never logged, never put in an
 // error message.
@@ -25,6 +26,8 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.put
+import java.io.File
+import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
@@ -260,6 +263,120 @@ object StalkerProvider : Provider {
         return Classified("js", js)
     }
 
+    /**
+     * [classify] for an answer saved to a file, read as a stream: the rows of `js` stay in the
+     * file for [forEachRow], so a "js" answer has no `js` here. A short head is read for the
+     * plain-text refusals and web pages; the JSON is then walked without building it.
+     */
+    internal fun classifyFile(file: File): Classified {
+        val head = StringBuilder()
+        file.reader(Charsets.UTF_8).use { r ->
+            val buf = CharArray(HEAD)
+            while (head.length < HEAD) {
+                val n = r.read(buf, 0, HEAD - head.length)
+                if (n < 0) break
+                head.append(buf, 0, n)
+            }
+        }
+        val text = Xt.stripBom(head.toString()).trim()
+        if (head.length < HEAD) {
+            if (text.isEmpty()) return Classified("empty")
+            if (isAuthBody(text)) return Classified("auth", message = text)
+        }
+        if (text.startsWith("<")) return Classified("html")
+        return try {
+            file.scanJson { js ->
+                when (js.peek()) {
+                    '"'.code -> {
+                        val v = js.element() as JsonPrimitive
+                        js.end()
+                        if (isAuthBody(v.content)) Classified("auth", message = v.content) else Classified("other")
+                    }
+                    '{'.code -> envelope(js)
+                    else -> Classified("other")
+                }
+            }
+        } catch (e: JsonScanner.NotJson) {
+            Classified("other")
+        }
+    }
+
+    private const val HEAD = 4096
+
+    /** The top-level object of a streamed answer: whether it has `js`, and the refusal `js` may hold. */
+    private fun envelope(js: JsonScanner): Classified {
+        var hasJs = false
+        var auth: String? = null
+        js.members { key ->
+            if (key != "js" || hasJs) {
+                js.skip()
+            } else {
+                hasJs = true
+                when (js.peek()) {
+                    '"'.code -> (js.element() as JsonPrimitive).content.let { if (isAuthPhrase(it)) auth = it }
+                    '{'.code -> js.members { k ->
+                        if (auth == null && (k == "error" || k == "msg") && js.peek() == '"'.code) {
+                            (js.element() as JsonPrimitive).content.let { if (isAuthPhrase(it)) auth = it }
+                        } else {
+                            js.skip()
+                        }
+                    }
+                    else -> js.skip()
+                }
+            }
+        }
+        js.end()
+        val refusal = auth
+        return when {
+            !hasJs -> Classified("other")
+            refusal != null -> Classified("auth", message = refusal)
+            else -> Classified("js")
+        }
+    }
+
+    /**
+     * Each row of a saved answer [classifyFile] took for "js", read one at a time: `js` itself when
+     * it is a list, else js.data (a list or an object keyed by id), as [rows] reads a tree. FORMAT
+     * when a row isn't JSON. Answers how many rows were read.
+     */
+    private inline fun forEachRow(file: File, label: String, each: (JsonElement) -> Unit): Outcome<Int> {
+        var n = 0
+        try {
+            file.scanJson { js ->
+                var found = false
+                js.members { key ->
+                    if (key != "js" || found) {
+                        js.skip()
+                    } else {
+                        found = true
+                        when (js.peek()) {
+                            '['.code -> js.rows {
+                                n++
+                                each(it)
+                            }
+                            '{'.code -> js.members { k ->
+                                if (k == "data") {
+                                    js.rows {
+                                        n++
+                                        each(it)
+                                    }
+                                } else {
+                                    js.skip()
+                                }
+                            }
+                            else -> js.skip()
+                        }
+                    }
+                }
+            }
+        } catch (e: JsonScanner.NotJson) {
+            return err(ErrorCode.FORMAT, "$label: not a Stalker answer")
+        } catch (e: IOException) {
+            return err(ErrorCode.STORAGE, "$label: the answer could not be read back")
+        }
+        return Outcome.Ok(n)
+    }
+
     private val authBodies = listOf(re("^authorization\\s+failed[.!]*(?:\\s+\\d+)?$"), re("^access\\s+denied[.!]*$"), re("^unauthorized\\s+request[.!]*$"))
     private val authPhrase = re("authorization|access\\s+denied|unauthorized|auth\\s+failed|invalid\\s+token")
 
@@ -287,19 +404,33 @@ object StalkerProvider : Provider {
 
     private fun stops(code: ErrorCode): Boolean = code == ErrorCode.AUTH || code == ErrorCode.CANCELLED
 
-    /** 401 and 403 count as auth refusals; an empty answer is NETWORK, a page or garbage FORMAT. */
-    private fun raw(env: ProviderEnv, sess: Session, endpoint: String, params: List<Pair<String, String>>, token: String, timeoutMs: Int, attempts: Int): Reply {
+    /**
+     * 401 and 403 count as auth refusals; an empty answer is NETWORK, a page or garbage FORMAT.
+     * With `saveTo`, the body goes to that file instead of memory (for answers with thousands of
+     * rows) and a "js" reply carries no `js`: read the rows with [forEachRow].
+     */
+    private fun raw(
+        env: ProviderEnv,
+        sess: Session,
+        endpoint: String,
+        params: List<Pair<String, String>>,
+        token: String,
+        timeoutMs: Int,
+        attempts: Int,
+        saveTo: File? = null,
+    ): Reply {
         val url = requestUrl(endpoint, params)
         val opts = HttpOptions(headers = headers(sess.mac, token), userAgent = sess.ua, timeoutMs = timeoutMs)
-        var res = env.http.get(url, opts)
+        fun fetch() = if (saveTo == null) env.http.get(url, opts) else env.http.download(url, saveTo, opts)
+        var res = fetch()
         if (!res.ok && attempts > 1 && XtreamProvider.retryable(res)) {
             Thread.sleep(XtreamProvider.retryDelayMs)
-            res = env.http.get(url, opts)
+            res = fetch()
         }
         if (res.status == 401 || res.status == 403) return Reply(auth = "HTTP ${res.status}")
         if (!res.ok) return Reply(error = res.error, noAnswer = res.status <= 0)
         val label = params.firstOrNull { it.first == "type" }?.second.orEmpty() + "/" + params.firstOrNull { it.first == "action" }?.second.orEmpty()
-        val c = classify(res.body)
+        val c = if (saveTo == null) classify(res.body) else classifyFile(saveTo)
         return when (c.kind) {
             "js" -> Reply(js = c.js)
             "auth" -> Reply(auth = c.message)
@@ -499,15 +630,15 @@ object StalkerProvider : Provider {
         return re(digits.chunked(2).joinToString("[:.-]?")).containsMatchIn(text)
     }
 
-    /** An authenticated call. An auth refusal re-handshakes once and asks again. */
-    private fun call(env: ProviderEnv, sess: Session, params: List<Pair<String, String>>, timeoutMs: Int): Reply {
+    /** An authenticated call. An auth refusal re-handshakes once and asks again. `saveTo` as in [raw]. */
+    private fun call(env: ProviderEnv, sess: Session, params: List<Pair<String, String>>, timeoutMs: Int, saveTo: File? = null): Reply {
         val e = ensure(env, sess)
         if (!e.ok) return e
-        var r = raw(env, sess, sess.endpoint, params, sess.token, timeoutMs, 2)
+        var r = raw(env, sess, sess.endpoint, params, sess.token, timeoutMs, 2, saveTo)
         if (!r.ok || r.auth == null) return r
         val again = reauth(env, sess)
         if (!again.ok) return again
-        r = raw(env, sess, sess.endpoint, params, sess.token, timeoutMs, 2)
+        r = raw(env, sess, sess.endpoint, params, sess.token, timeoutMs, 2, saveTo)
         if (!r.ok || r.auth == null) return r
         return fail(ErrorCode.AUTH, "the portal refused the request after a fresh login")
     }
@@ -809,27 +940,38 @@ object StalkerProvider : Provider {
         if (!genresRes.ok) return genresRes.error!!
         val genres = categories(rows(genresRes.js))
         progress.report(Kind.LIVE, 0, 0)
-        val allRes = call(env, sess, listOf("type" to "itv", "action" to "get_all_channels"), 120000)
-        var channels = rows(allRes.js)
-        allRes.error?.let { if (it.code != ErrorCode.FORMAT && it.code != ErrorCode.NOT_FOUND) return it }
-        if (channels.isEmpty()) {
+        // The whole channel list in one answer can be tens of MB: it goes to a file and each row
+        // becomes a Channel as it is read.
+        var live = LiveRows(endpoint, genres, progress)
+        val listFile = cache.file(source.id, "stk-channels.tmp")
+        try {
+            val action = "itv/get_all_channels"
+            val allRes = call(env, sess, listOf("type" to "itv", "action" to "get_all_channels"), 120000, listFile)
+            allRes.error?.let { if (it.code != ErrorCode.FORMAT && it.code != ErrorCode.NOT_FOUND) return it }
+            // Rows that aren't JSON count as no answer, as an unreadable reply does.
+            if (allRes.ok && !forEachRow(listFile, action, live::add).isOk) live = LiveRows(endpoint, genres, progress)
+        } finally {
+            listFile.delete()
+        }
+        if (live.rows == 0) {
             // Some portals turn get_all_channels off: page through the list instead.
             val params = listOf("type" to "itv", "action" to "get_ordered_list", "genre" to "*", "sortby" to "number")
-            channels = walk(env, sess, params, MAX_WALK_ITEMS, progress, Kind.LIVE, 0, 0).orElse { return it }
+            walk(env, sess, params, MAX_WALK_ITEMS, progress, Kind.LIVE, 0, 0) { page -> page.forEach(live::add) }.orElse { return it }
         }
         // Radio stations go in a "Radio" group; a portal without radio just has none.
         val radioParams = listOf("type" to "radio", "action" to "get_ordered_list", "sortby" to "number")
-        val radioRows = when (val radio = walk(env, sess, radioParams, MAX_WALK_ITEMS, progress, Kind.LIVE, 0, 0)) {
-            is Outcome.Ok -> radio.data
-            is Outcome.Err -> if (stops(radio.code)) return radio else emptyList()
+        when (val radio = walk(env, sess, radioParams, MAX_WALK_ITEMS, progress, Kind.LIVE, 0, 0) { page -> page.forEach(live::addStation) }) {
+            is Outcome.Ok -> {}
+            is Outcome.Err -> if (stops(radio.code)) return radio else live.dropStations()
         }
 
-        // Phase 1: the channels, with the last sync's movies and series.
+        // Phase 1: the channels, with the last sync's movies and series. Not the sync's last
+        // commit: a kind with nothing kept stays missing until phase 2 writes it.
         var w = cache.beginSync(source.id)
         if (!w.ok) return err(ErrorCode.STORAGE, "the cache folder could not be made")
-        var counts = Counts(live = writeChannels(w, endpoint, genres, channels, radioRows, progress))
+        var counts = Counts(live = live.write(w))
         counts = counts.copy(movie = XtreamProvider.keepKind(w, Kind.MOVIE), series = XtreamProvider.keepKind(w, Kind.SERIES))
-        if (!w.commit(counts)) return err(ErrorCode.STORAGE, "the catalog could not be saved")
+        if (!w.commit(counts, complete = false)) return err(ErrorCode.STORAGE, "the catalog could not be saved")
 
         // Phase 2: movies and series, a category at a time, committed with the channels.
         w = cache.beginSync(source.id)
@@ -853,6 +995,8 @@ object StalkerProvider : Provider {
                     w.abort()
                     return vod
                 }
+                // The categories read before the failure are taken back, index lines included.
+                w.dropKind(Kind.MOVIE)
                 counts = counts.copy(movie = XtreamProvider.keepKind(w, Kind.MOVIE))
             }
         }
@@ -866,6 +1010,7 @@ object StalkerProvider : Provider {
                     return series
                 }
                 dropParts(cache, source.id, Kind.SERIES)
+                w.dropKind(Kind.SERIES)
                 counts = counts.copy(series = XtreamProvider.keepKind(w, Kind.SERIES))
             }
         }
@@ -879,51 +1024,62 @@ object StalkerProvider : Provider {
     }
 
     /**
-     * Writes the channels into genre groups (genres in portal order, channels of unknown genres
-     * under "Uncategorized", then the radio stations under "Radio"). Station ids are "radio:{id}"
-     * (a station and a channel may share a portal id) and carry `radio`, which create_link needs.
-     * Answers the channels and stations written.
+     * The channels sorted into genre groups as their rows arrive, so no raw row outlives its
+     * conversion (genres in portal order, channels of unknown genres under "Uncategorized", then
+     * the radio stations under "Radio"). Station ids are "radio:{id}" (a station and a channel may
+     * share a portal id) and carry `radio`, which create_link needs.
      */
-    private fun writeChannels(
-        w: Cache.SyncWriter,
-        endpoint: String,
-        genres: List<XtreamProvider.Category>,
-        channels: List<JsonElement>,
-        radioRows: List<JsonElement>,
-        progress: SyncReporter,
-    ): Int {
-        val buckets = LinkedHashMap<String, Pair<String, ArrayList<Channel>>>()
-        for (g in genres) buckets[g.id] = g.name to ArrayList()
-        val seen = HashSet<String>()
-        for ((i, v) in channels.withIndex()) {
+    private class LiveRows(private val endpoint: String, genres: List<XtreamProvider.Category>, private val progress: SyncReporter) {
+        private val buckets = LinkedHashMap<String, Pair<String, ArrayList<Channel>>>()
+        private val seen = HashSet<String>()
+        private val stations = ArrayList<Channel>()
+
+        /** Channel rows read so far, usable or not. */
+        var rows = 0
+            private set
+
+        init {
+            for (g in genres) buckets[g.id] = g.name to ArrayList()
+        }
+
+        fun add(v: JsonElement) {
             if (v is JsonObject) {
                 val genre = Xt.s(v["tv_genre_id"]).takeIf { it in buckets } ?: "uncategorized"
                 val bucket = buckets.getOrPut(genre) { "Uncategorized" to ArrayList() }
                 val ch = channelItem(endpoint, v, genre)
                 if (ch != null && seen.add(ch.id)) bucket.second.add(ch)
             }
-            if (i % 500 == 499) progress.report(Kind.LIVE, i + 1, channels.size)
+            rows++
+            // The total is not known while the list streams in.
+            if (rows % 500 == 0) progress.report(Kind.LIVE, rows, 0)
         }
-        val stations = ArrayList<Channel>()
-        for (v in radioRows) {
-            val st = channelItem(endpoint, v, "radio") ?: continue
-            val id = "radio:" + st.id
-            if (seen.add(id)) stations.add(st.copy(id = id, archive = false, archiveDays = 0, archiveHours = null, radio = true))
+
+        fun addStation(v: JsonElement) {
+            val st = channelItem(endpoint, v, "radio") ?: return
+            stations.add(st.copy(id = "radio:" + st.id, archive = false, archiveDays = 0, archiveHours = null, radio = true))
         }
-        // A genre named "radio" shares the stations' group.
-        buckets.getOrPut("radio") { "Radio" to ArrayList() }.second.addAll(stations)
-        val groups = ArrayList<Group>()
-        var total = 0
-        for ((id, bucket) in buckets) {
-            val (name, items) = bucket
-            if (items.isEmpty()) continue
-            groups.add(Group(id, name, items.size, Kind.LIVE))
-            w.putItems(Kind.LIVE, groups.size - 1, items)
-            total += items.size
+
+        /** A radio list that failed part way leaves no stations, as one that failed at once. */
+        fun dropStations() = stations.clear()
+
+        /** Writes the groups and their items. Answers the channels and stations written. */
+        fun write(w: Cache.SyncWriter): Int {
+            val radio = buckets.getOrPut("radio") { "Radio" to ArrayList() }.second
+            // A genre named "radio" shares the stations' group.
+            for (st in stations) if (seen.add(st.id)) radio.add(st)
+            val groups = ArrayList<Group>()
+            var total = 0
+            for ((id, bucket) in buckets) {
+                val (name, items) = bucket
+                if (items.isEmpty()) continue
+                groups.add(Group(id, name, items.size, Kind.LIVE))
+                w.putItems(Kind.LIVE, groups.size - 1, items)
+                total += items.size
+            }
+            w.putGroups(Kind.LIVE, groups)
+            progress.report(Kind.LIVE, rows, rows)
+            return total
         }
-        w.putGroups(Kind.LIVE, groups)
-        progress.report(Kind.LIVE, channels.size, channels.size)
-        return total
     }
 
     private class Section(val count: Int, val vodSeries: List<Pair<Group, List<Series>>>)
@@ -959,7 +1115,31 @@ object StalkerProvider : Provider {
             params.add("category" to cat.id)
             if (isVod) params.add("genre" to "0")
             params.add("sortby" to "added")
-            when (val walked = walk(env, sess, params, MAX_WALK_ITEMS, progress, kind, i, cats.size)) {
+            // Each page is converted as it arrives; the category is written once all its pages
+            // are in. Ids count as seen only then, as a category that fails adds nothing.
+            val items = ArrayList<CatalogItem>()
+            val asSeries = ArrayList<Series>()
+            val movieLines = HashMap<Int, StringBuilder>()
+            val seriesLines = HashMap<Int, StringBuilder>()
+            val catSeen = HashSet<String>()
+            val walked = walk(env, sess, params, MAX_WALK_ITEMS, progress, kind, i, cats.size) { page ->
+                for (v in page) {
+                    if (v !is JsonObject) continue
+                    val id = vodId(v)
+                    if (id.isEmpty()) continue
+                    if (isVod && flag(v["is_series"])) {
+                        val sid = "vod:$id"
+                        if ("s$sid" !in seen && catSeen.add("s$sid")) {
+                            asSeries.add(seriesItem(sess.endpoint, v, sid, "vod-" + cat.id))
+                            addDetail(seriesLines, sid, detailOf(sess.endpoint, v))
+                        }
+                    } else if ("i$id" !in seen && catSeen.add("i$id")) {
+                        items.add(if (isVod) movieItem(sess.endpoint, v, id, cat.id) else seriesItem(sess.endpoint, v, id, cat.id))
+                        addDetail(if (isVod) movieLines else seriesLines, id, detailOf(sess.endpoint, v))
+                    }
+                }
+            }
+            when (walked) {
                 is Outcome.Err -> {
                     if (stops(walked.code)) return walked
                     failedInRow++
@@ -967,25 +1147,7 @@ object StalkerProvider : Provider {
                 }
                 is Outcome.Ok -> {
                     failedInRow = 0
-                    val items = ArrayList<CatalogItem>()
-                    val asSeries = ArrayList<Series>()
-                    val movieLines = HashMap<Int, StringBuilder>()
-                    val seriesLines = HashMap<Int, StringBuilder>()
-                    for (v in walked.data) {
-                        if (v !is JsonObject) continue
-                        val id = vodId(v)
-                        if (id.isEmpty()) continue
-                        if (isVod && flag(v["is_series"])) {
-                            val sid = "vod:$id"
-                            if (seen.add("s$sid")) {
-                                asSeries.add(seriesItem(sess.endpoint, v, sid, "vod-" + cat.id))
-                                addDetail(seriesLines, sid, detailOf(sess.endpoint, v))
-                            }
-                        } else if (seen.add("i$id")) {
-                            items.add(if (isVod) movieItem(sess.endpoint, v, id, cat.id) else seriesItem(sess.endpoint, v, id, cat.id))
-                            addDetail(if (isVod) movieLines else seriesLines, id, detailOf(sess.endpoint, v))
-                        }
-                    }
+                    seen.addAll(catSeen)
                     if (items.isNotEmpty()) {
                         groups.add(Group(cat.id, cat.name, items.size, kind))
                         w.putItems(kind, groups.size - 1, items)
@@ -1008,8 +1170,10 @@ object StalkerProvider : Provider {
     }
 
     /**
-     * Every page of a get_ordered_list style call (at most `maxItems` rows): page 1 gives the total
+     * Every page of a get_ordered_list style call (at most `maxItems` rows), each handed to
+     * `onPage` as it arrives so the rows of a long list are never all held: page 1 gives the total
      * and the page size, an empty page ends the list. Reports progress before each further page.
+     * Answers the rows read; on an error, pages already handed over are the caller's to drop.
      */
     private fun walk(
         env: ProviderEnv,
@@ -1020,13 +1184,16 @@ object StalkerProvider : Provider {
         stage: String,
         done: Int,
         total: Int,
-    ): Outcome<List<JsonElement>> {
+        onPage: (List<JsonElement>) -> Unit,
+    ): Outcome<Int> {
         val first = call(env, sess, params + ("p" to "1"), 60000)
         if (!first.ok) return first.error!!
-        val out = ArrayList(rows(first.js))
-        val perPage = out.size
+        val firstRows = rows(first.js)
+        val perPage = firstRows.size
         val count = Xt.i(first.js.obj()["total_items"]).coerceAtMost(maxItems)
-        if (perPage == 0 || count <= perPage) return Outcome.Ok(out)
+        onPage(firstRows)
+        var read = perPage
+        if (perPage == 0 || count <= perPage) return Outcome.Ok(read)
         val pages = (count + perPage - 1) / perPage
         for (p in 2..pages) {
             progress?.report(stage, done, total)
@@ -1034,9 +1201,16 @@ object StalkerProvider : Provider {
             if (!r.ok) return r.error!!
             val more = rows(r.js)
             if (more.isEmpty()) break
-            out.addAll(more)
+            onPage(more)
+            read += more.size
         }
-        return Outcome.Ok(out)
+        return Outcome.Ok(read)
+    }
+
+    /** [walk] for short lists (a series' seasons and episodes), as one list. */
+    private fun walkAll(env: ProviderEnv, sess: Session, params: List<Pair<String, String>>, maxItems: Int): Outcome<List<JsonElement>> {
+        val out = ArrayList<JsonElement>()
+        return walk(env, sess, params, maxItems, null, "", 0, 0) { out.addAll(it) }.map { out }
     }
 
     // ---- details ---------------------------------------------------------------------------------
@@ -1118,14 +1292,14 @@ object StalkerProvider : Provider {
     /** Seasons of a series listed with the movies: its season rows (is_season when flagged), then each season's episodes. */
     private fun vodSeriesPlan(env: ProviderEnv, sess: Session, portalId: String): Outcome<List<Season>> {
         val list = listOf("type" to "vod", "action" to "get_ordered_list")
-        val seasons = flagged(walk(env, sess, list + ("movie_id" to portalId), 30 * 14, null, "", 0, 0).orElse { return it }, "is_season")
+        val seasons = flagged(walkAll(env, sess, list + ("movie_id" to portalId), 30 * 14).orElse { return it }, "is_season")
         val plans = ArrayList<Season>()
         for ((i, season) in seasons.withIndex()) {
             if (season !is JsonObject) continue
             val seasonId = Xt.s(season["id"])
             val videoId = Xt.s(season["video_id"]).ifEmpty { portalId }
             val params = list + ("movie_id" to videoId) + ("season_id" to seasonId)
-            val rows = flagged(walk(env, sess, params, 30 * 14, null, "", 0, 0).orElse { return it }, "is_episode")
+            val rows = flagged(walkAll(env, sess, params, 30 * 14).orElse { return it }, "is_episode")
             val episodes = ArrayList<Episode>()
             for ((j, e) in rows.withIndex()) {
                 if (e !is JsonObject) continue

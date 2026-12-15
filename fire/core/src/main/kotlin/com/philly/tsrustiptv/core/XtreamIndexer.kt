@@ -5,12 +5,11 @@
 // series of the categories the Categories setting shows, then the live channels. When every live
 // group is in, the source gets its real channel count.
 //
-// Nothing starts it yet: the app has to build one and run it for its lifetime,
-//     val indexer = XtreamIndexer(catalog, store, cache)
-//     scope.launch { indexer.run() }
-// and the Catalog has no way to say how long it has been idle, so by default a fetch runs every
-// `idleMs` of the plan (3 s for series, 20 s for live) instead of that long after the last
-// foreground request, as on Roku. Pass `idleFor` when the Catalog can tell.
+// The app (App.kt) runs one for its lifetime on an IO thread and passes `idleFor`: the time since
+// a stream last played, the player was last open or the app was last in the background. A fetch
+// starts only once that is past the plan's `idleMs` (3 s for series, 20 s for live). Without
+// `idleFor`, a fetch runs every `idleMs`. `run` and `step` belong to that one thread; `current`,
+// `active` and `revision` may be read from any thread.
 package com.philly.tsrustiptv.core
 
 import kotlinx.coroutines.coroutineScope
@@ -40,7 +39,8 @@ class XtreamIndexer(
         var downloaded = 0
     }
 
-    internal var current: Plan? = null
+    /** Written by the indexing thread only; volatile so `active` reads right on the main thread. */
+    @Volatile internal var current: Plan? = null
         private set
     private var language = ""
 
@@ -49,7 +49,8 @@ class XtreamIndexer(
 
     /**
      * Goes up when series newly indexed can be found: after the first category, then every tenth,
-     * and when a pass ends. A search waiting on screen runs again on it.
+     * and when a pass ends. A search waiting on screen runs again on it. A StateFlow, so any
+     * thread may read or collect it.
      */
     val revision: StateFlow<Int> = revisionFlow
 
@@ -61,15 +62,17 @@ class XtreamIndexer(
      * current Categories language, or whose live channels aren't. Series come before live.
      */
     fun plan(skip: String = "") {
-        current = null
         language = store.str("groupLanguage")
+        // Set once at the end, so a reader on another thread never sees a plan half made.
+        var next: Plan? = null
         for (s in store.sources()) {
             if (s.id == skip) continue
             val meta = lazyMeta(s) ?: continue
             val needSeries = meta.seriesIndexed.orEmpty() != language
-            if (needSeries) current = Plan(s.id, Kind.SERIES, 3000) else if (meta.liveIndexed != true) current = Plan(s.id, Kind.LIVE, 20000)
-            if (current != null) return
+            if (needSeries) next = Plan(s.id, Kind.SERIES, 3000) else if (meta.liveIndexed != true) next = Plan(s.id, Kind.LIVE, 20000)
+            if (next != null) break
         }
+        current = next
     }
 
     /** The meta of a source whose catalog holds groups fetched on demand, else null. */

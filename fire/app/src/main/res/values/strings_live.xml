@@ -1,4 +1,74 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Text of the live area. Names start with "live_". -->
+<!-- Text of the live area (the Live TV part of the Roku channel's live_strings). Names start with "live_". -->
 <resources>
+    <string name="live_favorites">Favorites</string>
+    <string name="live_recent">Recently watched</string>
+    <string name="live_source_pick">Choose a source</string>
+    <string name="live_loading_groups">Loading channel groups…</string>
+    <string name="live_loading_channels">Loading channels…</string>
+    <string name="live_finding_channels">Finding your channels…</string>
+    <string name="live_syncing">%1$s: %2$d of %3$d</string>
+    <string name="live_syncing_no_total">%1$s…</string>
+
+    <string name="live_no_sources_title">No sources yet</string>
+    <string name="live_no_sources_body">Add an M3U playlist, an Xtream account or a Stalker portal to watch live TV.</string>
+    <string name="live_add_source">Add a source</string>
+    <string name="live_no_groups_title">No live channels</string>
+    <string name="live_no_groups_body">This source has no live channels. Pick another source, or refresh it if the provider added some.</string>
+    <string name="live_empty_group_title">No channels in this group</string>
+    <string name="live_empty_group_body">Pick another group on the left. Hidden channels and the quality filter in Settings can leave a group empty.</string>
+    <string name="live_no_favorites_title">No favorite channels</string>
+    <string name="live_no_favorites_body">Press Menu on a channel and choose Add to favorites. They show up here.</string>
+    <string name="live_no_recent_title">Nothing watched yet</string>
+    <string name="live_no_recent_body">Channels you watch show up here, newest first.</string>
+    <string name="live_locked_group_title">This group is locked</string>
+    <string name="live_locked_group_body">Enter the parental PIN to see its channels.</string>
+    <string name="live_unlock">Unlock</string>
+    <string name="live_load_failed">Couldn\'t load channels</string>
+
+    <string name="live_preview_idle">Press Select to preview</string>
+    <string name="live_preview_off">Press Select to watch</string>
+    <string name="live_preview_again">Press Select again for full screen</string>
+    <string name="live_preview_locked">Locked. Press Select and enter the PIN.</string>
+    <string name="live_no_guide">No guide information</string>
+    <string name="live_next">Next: %1$s</string>
+    <string name="live_min_left">%1$d min left</string>
+    <string name="live_next_at">%1$s %2$s</string>
+    <string name="live_archive">Catch-up</string>
+    <string name="live_archive_days">Catch-up %1$d days</string>
+
+    <string name="live_hint_preview">Preview</string>
+    <string name="live_hint_full">Full screen</string>
+    <string name="live_hint_groups">Groups</string>
+    <string name="live_hint_channels">Channels</string>
+    <string name="live_hint_source">Source</string>
+
+    <string name="live_menu_watch">Watch full screen</string>
+    <string name="live_menu_add_favorite">Add to favorites</string>
+    <string name="live_menu_remove_favorite">Remove from favorites</string>
+    <string name="live_menu_hide_channel">Hide channel</string>
+    <string name="live_menu_hide_group">Hide group</string>
+    <string name="live_menu_lock_channel">Lock channel</string>
+    <string name="live_menu_unlock_channel">Unlock channel</string>
+    <string name="live_menu_lock_group">Lock group</string>
+    <string name="live_menu_unlock_group">Unlock group</string>
+    <string name="live_menu_refresh">Refresh source</string>
+    <string name="live_menu_clear_recent">Clear recently watched</string>
+
+    <string name="live_toast_fav_added">Added %1$s to favorites</string>
+    <string name="live_toast_fav_removed">Removed %1$s from favorites</string>
+    <string name="live_toast_hidden">%1$s is hidden. Show it again in Settings, Parental.</string>
+    <string name="live_toast_locked">%1$s is locked</string>
+    <string name="live_toast_unlocked">%1$s is unlocked</string>
+    <string name="live_toast_lock_full">You have 500 locks already. Remove one in Settings first.</string>
+    <string name="live_toast_refreshing">Refreshing %1$s…</string>
+
+    <string name="live_stream_auth">The provider refused this stream. Check the account in Sources, then try again.</string>
+    <string name="live_stream_refused">The provider refused this stream. The account may be in use on another device, or the channel isn\'t in your package.</string>
+    <string name="live_stream_not_found">The provider has no stream for this right now. Try again later, or refresh the source.</string>
+    <string name="live_stream_limit">Too many devices are using this account. Stop playback on another device, then try again.</string>
+    <string name="live_stream_unsupported">This stream\'s format doesn\'t play on this device. Pick another channel.</string>
+    <string name="live_stream_network">The stream stopped arriving. Check that the TV is online, then try again.</string>
+    <string name="live_stream_drm">This stream is protected and can\'t play here.</string>
+    <string name="live_stream_unknown">The stream couldn\'t start. Try again, or pick another channel.</string>
 </resources>

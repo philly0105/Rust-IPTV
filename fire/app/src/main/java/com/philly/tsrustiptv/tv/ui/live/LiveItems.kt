@@ -1,0 +1,188 @@
+// The rows of Live TV (live area): LiveGroupRow for the groups column and LiveChannelRow for the
+// channel list, ports of the Roku LiveGroupItem and LiveChannelItem. A focused row is filled in
+// the selected colour and ringed in the accent; out of focus the list still shows softly where it
+// is, so coming back lands where expected.
+package com.philly.tsrustiptv.tv.ui.live
+
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Icon
+import androidx.tv.material3.Text
+import com.philly.tsrustiptv.core.Channel
+import com.philly.tsrustiptv.core.qualityLabel
+import com.philly.tsrustiptv.tv.R
+import com.philly.tsrustiptv.tv.ui.Tsr
+import com.philly.tsrustiptv.tv.ui.widgets.LogoPlate
+import com.philly.tsrustiptv.tv.ui.widgets.ProgressBar
+import com.philly.tsrustiptv.tv.ui.widgets.TsrShape
+import com.philly.tsrustiptv.tv.ui.widgets.focusRing
+
+/**
+ * The list's FocusRequester on the row focus should go to (`requester`), the row's own on the
+ * others, so the modifier chain keeps its shape when the target moves.
+ */
+@Composable
+private fun Modifier.target(requester: FocusRequester?): Modifier {
+    val own = remember { FocusRequester() }
+    return focusRequester(requester ?: own)
+}
+
+/**
+ * One row of the groups column: a glyph for Favorites and Recently watched, the name, a lock, the
+ * channel count, and an accent bar on the group whose channels show on the right.
+ */
+@Composable
+internal fun LiveGroupRow(
+    name: String,
+    count: Int,
+    @DrawableRes icon: Int?,
+    current: Boolean,
+    locked: Boolean,
+    target: FocusRequester?,
+    onFocus: () -> Unit,
+    onClick: () -> Unit,
+    onMenu: () -> Unit,
+) {
+    val colors = Tsr.colors
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(32.dp)
+            .target(target)
+            .focusRing(onClick, onMenu, onFocus = {
+                focused = it
+                if (it) onFocus()
+            })
+            .background(if (focused) colors.selected else Color.Transparent, TsrShape),
+    ) {
+        if (current) Box(Modifier.padding(vertical = 6.dp).width(3.dp).fillMaxHeight().background(colors.accent))
+        Row(Modifier.fillMaxSize().padding(start = 10.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) {
+                Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(14.dp), tint = colors.accent)
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(
+                name,
+                // The focused row's name scrolls when it is too long to show.
+                Modifier.weight(1f).then(if (focused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier),
+                style = Tsr.type.body,
+                fontWeight = if (current || focused) FontWeight.Bold else FontWeight.Normal,
+                color = if (current || focused) colors.fg else colors.fgMuted,
+                maxLines = 1,
+                overflow = if (focused) TextOverflow.Clip else TextOverflow.Ellipsis,
+            )
+            if (locked) {
+                Spacer(Modifier.width(4.dp))
+                Icon(painterResource(R.drawable.ic_lock), contentDescription = null, modifier = Modifier.size(12.dp), tint = colors.fgSubtle)
+            }
+            if (count >= 0) {
+                Text(count.toString(), Modifier.padding(start = 6.dp), style = Tsr.type.caption, color = colors.fgSubtle, maxLines = 1)
+            }
+        }
+    }
+}
+
+/**
+ * One channel: number, logo on the light plate, name, the programme on now with its progress, and
+ * marks for playing, catch-up, quality, favorite and lock. `soft` marks the row focus comes back
+ * to while it is elsewhere.
+ */
+@Composable
+internal fun LiveChannelRow(
+    channel: Channel,
+    nowTitle: String,
+    nowProgress: Float,
+    favorite: Boolean,
+    locked: Boolean,
+    playing: Boolean,
+    soft: Boolean,
+    target: FocusRequester?,
+    onFocus: () -> Unit,
+    onClick: () -> Unit,
+    onMenu: () -> Unit,
+) {
+    val colors = Tsr.colors
+    var focused by remember { mutableStateOf(false) }
+    val fill = when {
+        focused -> colors.selected
+        soft -> colors.surface2
+        else -> Color.Transparent
+    }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(Tsr.layout.rowH)
+            .target(target)
+            .focusRing(onClick, onMenu, onFocus = {
+                focused = it
+                if (it) onFocus()
+            })
+            .background(fill, TsrShape),
+    ) {
+        Row(Modifier.fillMaxSize().padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (channel.num > 0) channel.num.toString() else "", Modifier.width(36.dp), style = Tsr.type.caption,
+                color = colors.fgSubtle, textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Clip,
+            )
+            Spacer(Modifier.width(5.dp))
+            LogoPlate(channel.logo, channel.name, width = 60.dp, height = 34.dp)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    channel.name, style = Tsr.type.body, fontWeight = FontWeight.Bold, color = colors.fg,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                if (nowTitle.isNotEmpty()) {
+                    Text(
+                        nowTitle, style = Tsr.type.caption, color = if (focused) colors.fg else colors.fgMuted,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (nowProgress > 0f) ProgressBar(nowProgress, Modifier.padding(top = 2.dp).width(100.dp), height = 2.dp)
+            }
+            if (playing) Mark(R.drawable.ic_play, colors.live)
+            if (channel.archive) Mark(R.drawable.ic_live_catchup, colors.fgSubtle)
+            val quality = qualityLabel(channel.quality)
+            if (quality.isNotEmpty()) {
+                Spacer(Modifier.width(6.dp))
+                Text(quality, style = Tsr.type.caption, fontWeight = FontWeight.Bold, color = colors.fgSubtle, maxLines = 1)
+            }
+            if (favorite) Mark(R.drawable.ic_star, colors.accent)
+            if (locked) Mark(R.drawable.ic_lock, colors.fgSubtle)
+        }
+    }
+}
+
+@Composable
+private fun Mark(@DrawableRes icon: Int, tint: Color) {
+    Spacer(Modifier.width(6.dp))
+    Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(13.dp), tint = tint)
+}

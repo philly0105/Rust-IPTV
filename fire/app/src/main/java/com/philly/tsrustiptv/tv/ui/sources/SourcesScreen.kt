@@ -93,6 +93,9 @@ import kotlinx.coroutines.launch
 /** The list key of the "Add source" row (source ids never start with a plus). */
 private const val ADD = "+add"
 
+/** Asks for focus on whichever row is current. */
+private const val CURRENT = "+current"
+
 /** Rows a page of Rewind / Fast forward moves. */
 private const val PAGE = 6
 
@@ -212,7 +215,8 @@ fun SourcesScreen() {
     val panelFocus = remember { List(3) { FocusRequester() } }
     var panelAt by remember { mutableIntStateOf(0) }
     var inPanel by remember { mutableStateOf(false) }
-    var focusRow by remember { mutableStateOf(false) }
+    // The row that should take focus once the screen is on top again: a source's id, or CURRENT.
+    var focusRow by remember { mutableStateOf<String?>(null) }
     val latestKey by rememberUpdatedState(currentKey)
 
     fun requestFocus(requester: FocusRequester?) {
@@ -229,11 +233,13 @@ fun SourcesScreen() {
     }
 
     // Focus to the current row once the shell has put focus back (after a dialog or a pop).
+    // Its own state, not the current row: focus the shell hands back meanwhile moves that.
     LaunchedEffect(focusRow, active) {
-        if (focusRow && active) {
+        val row = focusRow
+        if (row != null && active) {
             delay(120)
-            requestFocus(rowFocus[latestKey])
-            focusRow = false
+            requestFocus(rowFocus[if (row == CURRENT) latestKey else row])
+            focusRow = null
         }
     }
 
@@ -257,7 +263,7 @@ fun SourcesScreen() {
         wantedKey = saved.sourceId
         model.accounts.remove(saved.sourceId)
         model.failed.remove(saved.sourceId)
-        focusRow = true
+        focusRow = saved.sourceId
     }
 
     fun addDemo() {
@@ -268,7 +274,7 @@ fun SourcesScreen() {
         }
         nav.toast(context.getString(R.string.sources_demo_added), ToastKind.Success)
         wantedKey = demo.id
-        focusRow = true
+        focusRow = demo.id
         model.refresh(demo)
     }
 
@@ -283,7 +289,7 @@ fun SourcesScreen() {
             if (yes) {
                 model.delete(source)
                 // The Delete button would get focus back when the dialog closes; the list is safer.
-                focusRow = true
+                focusRow = CURRENT
             }
         }
     }

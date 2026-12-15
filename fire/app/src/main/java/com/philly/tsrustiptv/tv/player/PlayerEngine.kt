@@ -7,6 +7,7 @@
 //     VideoSurface(engine, Modifier.fillMaxSize())
 //     engine.player.addListener(...)          // state, errors, tracks: the ExoPlayer itself
 //     engine.stop()                           // releases the stream (before asking the relay)
+//     engine.awaitClosed()                    // suspends until its connections are really closed
 //
 // Built for Fire TV: audio passthrough is whatever the platform reports for the TV or receiver
 // (nothing forces it), tunneling stays off, the buffer starts a channel quickly and rides out
@@ -39,8 +40,11 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -53,7 +57,9 @@ import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import com.philly.tsrustiptv.core.StreamAddress
 import com.philly.tsrustiptv.core.urlExtension
+import kotlinx.coroutines.delay
 import okhttp3.OkHttpClient
+import java.util.concurrent.atomic.AtomicInteger
 
 /** How ExoPlayer is told to read an address. */
 enum class StreamType { HLS, DASH, PROGRESSIVE }
@@ -66,6 +72,24 @@ enum class VideoScale { FIT, STRETCH, ZOOM }
 
 class PlayerEngine(private val context: Context, private val okHttp: OkHttpClient) {
     private var created: ExoPlayer? = null
+
+    /** Stream connections that are open right now (ExoPlayer closes them on its own threads). */
+    private val openConnections = AtomicInteger(0)
+
+    @UnstableApi
+    private val connections = object : TransferListener {
+        override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {}
+
+        override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
+            if (isNetwork) openConnections.incrementAndGet()
+        }
+
+        override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) {}
+
+        override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
+            if (isNetwork) openConnections.decrementAndGet()
+        }
+    }
 
     /** The ExoPlayer, built on first use. Add listeners to it; don't release it. */
     val player: ExoPlayer
@@ -106,6 +130,7 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
             headers?.origin?.takeIf { it.isNotEmpty() }?.let { put("Origin", it) }
         }
         if (extra.isNotEmpty()) http.setDefaultRequestProperties(extra)
+        http.setTransferListener(connections)
         val item = MediaItem.Builder().setUri(address.url)
             // Real speed only: ExoPlayer otherwise plays a live stream a little fast or slow to
             // hold its distance to the live edge.
@@ -115,15 +140,14 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
             StreamType.DASH -> item.setMimeType(MimeTypes.APPLICATION_MPD)
             StreamType.PROGRESSIVE -> {}
         }
-        // Live MPEG-TS is joined mid-stream: it must start on a keyframe that isn't an IDR, and
-        // without access unit delimiters.
-        val extractors = DefaultExtractorsFactory().setTsExtractorFlags(
-            DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS,
-        )
+        // Live MPEG-TS is joined mid-stream, and broadcast encoders rarely send IDR frames: it
+        // must start on any keyframe.
+        val extractors = DefaultExtractorsFactory().setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)
         val source = DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http), extractors)
             .setLoadErrorHandlingPolicy(RefusalsFailAtOnce)
             .createMediaSource(item.build())
         val p = player
+        openConnections.set(0)
         if (startMs > 0) p.setMediaSource(source, startMs) else p.setMediaSource(source)
         p.playWhenReady = true
         p.prepare()
@@ -134,6 +158,19 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
         created?.let {
             it.stop()
             it.clearMediaItems()
+        }
+    }
+
+    /**
+     * Suspends until the connections of the stream that [stop] dropped are closed (ExoPlayer closes
+     * them a moment later, on its loading thread), a second at most. Call it between `stop()` and
+     * asking a provider or the relay for the next stream, so the provider never counts two.
+     */
+    suspend fun awaitClosed() {
+        var waited = 0
+        while (openConnections.get() > 0 && waited < 1000) {
+            delay(10)
+            waited += 10
         }
     }
 

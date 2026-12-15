@@ -1,108 +1,127 @@
-// The full-screen player (player area). Placeholder: it asks the catalog for the address, plays it
-// through the shared PlayerEngine, shows the title, a spinner while it buffers and an error line,
-// and closes on Back. The player area replaces this body; the shell calls PlayerScreen(request)
-// and expects `nav.closePlayer(result)` once playback has been stopped.
+// The full-screen player for live TV, movies, episodes and catch-up (docs/design.md, Playback; a
+// port of the Roku PlayerView). The shell calls PlayerScreen(request); PlayerSession does the
+// work and calls `nav.closePlayer(result)` once playback has stopped. This file wires the session
+// to the composition (keys, focus, the app going to the background) and stacks the layers; the
+// layers themselves are in PlayerOverlays.kt.
+//
+// Live keys: Up/Down and Channel Up/Down zap (wrapping in the list), Select banner, Left channel
+// list, Right mini guide (Select on a past programme with catch-up plays it), Play pause, Menu
+// options. Movies, episodes and catch-up: Select or Play pauses, Left/Right seek 10 s and
+// Rewind/Fast forward 30 s (presses add up, a held key speeds up, then one seek), Down shows the
+// bar's buttons, Menu options, Back hides the bar or leaves and saves the position.
 package com.philly.tsrustiptv.tv.player
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
-import androidx.tv.material3.Text
-import com.philly.tsrustiptv.core.Outcome
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.media3.ui.SubtitleView
 import com.philly.tsrustiptv.tv.App
-import com.philly.tsrustiptv.tv.R
 import com.philly.tsrustiptv.tv.ui.LocalNav
+import com.philly.tsrustiptv.tv.ui.LocalScreenActive
 import com.philly.tsrustiptv.tv.ui.PlayRequest
-import com.philly.tsrustiptv.tv.ui.PlayerResult
-import com.philly.tsrustiptv.tv.ui.Tsr
-import com.philly.tsrustiptv.tv.ui.errorText
-import com.philly.tsrustiptv.tv.ui.isBackKey
-import com.philly.tsrustiptv.tv.ui.isRepeat
 import com.philly.tsrustiptv.tv.ui.onKeys
-import com.philly.tsrustiptv.tv.ui.widgets.Spinner
 import com.philly.tsrustiptv.tv.ui.widgets.defaultFocus
+import com.philly.tsrustiptv.tv.ui.widgets.focusRing
 
 @Composable
 fun PlayerScreen(request: PlayRequest) {
     val app = App.get()
     val nav = LocalNav.current
     val context = LocalContext.current
-    val engine = app.player
-    var buffering by remember { mutableStateOf(true) }
-    var error by remember { mutableStateOf("") }
-
-    LaunchedEffect(request) {
-        buffering = true
-        error = ""
-        when (val out = app.catalog.streamUrl(request.sourceId, request.kind, request.item, request.start, request.duration)) {
-            is Outcome.Ok -> engine.play(out.data, request.startPosition * 1000L)
-            is Outcome.Err -> {
-                buffering = false
-                error = errorText(context, out)
-            }
-        }
-    }
+    val scope = rememberCoroutineScope()
+    val session = remember { PlayerSession(app, nav, context, scope) }
+    val active = LocalScreenActive.current
+    val root = remember { FocusRequester() }
+    SideEffect { session.screenActive = active }
 
     DisposableEffect(Unit) {
-        val listener = object : Player.Listener {
-            override fun onPlaybackStateChanged(state: Int) {
-                buffering = state == Player.STATE_BUFFERING
-            }
-
-            override fun onPlayerError(e: PlaybackException) {
-                buffering = false
-                error = context.getString(R.string.placeholder_player_error)
-            }
-        }
-        engine.player.addListener(listener)
-        onDispose {
-            engine.player.removeListener(listener)
-            engine.stop()
+        session.attach()
+        onDispose { session.dispose() }
+    }
+    LaunchedEffect(request) {
+        // A debug check may swap the request for local test media (PlayerDebug).
+        val test = PlayerDebug.load(context)
+        if (test != null) {
+            session.backend = PlayerDebug.Backend(test, app.http)
+            session.open(PlayerDebug.request(test))
+        } else {
+            session.open(request)
         }
     }
 
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color.Black)
-            .onKeys { key ->
-                if (key.isBackKey) {
-                    if (!key.isRepeat) {
-                        engine.stop()
-                        nav.closePlayer(PlayerResult(request.item, request.index))
-                    }
-                    true
-                } else {
-                    false
-                }
+    // Nothing plays in the background: the stream and the relay session are given back when the
+    // app leaves the screen, and playback resumes where it was when it returns.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { session.onStop() }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { session.onStart() }
+
+    // The TV doesn't dim or start its screensaver while a picture plays.
+    val view = LocalView.current
+    val awake = session.keepAwake
+    DisposableEffect(awake) {
+        view.keepScreenOn = awake
+        onDispose { view.keepScreenOn = false }
+    }
+
+    // Focus sits on the picture unless a list, the bar's buttons or the Up next card has it. When
+    // one of those goes, it comes back here.
+    val onPicture = session.onPicture
+    LaunchedEffect(onPicture, active) {
+        if (onPicture && active) {
+            withFrameNanos { }
+            try {
+                root.requestFocus()
+            } catch (e: IllegalStateException) {
+                // Not placed yet: the shell gives the player focus.
             }
-            .defaultFocus()
-            .focusable(),
-    ) {
-        VideoSurface(engine, Modifier.fillMaxSize())
-        Column(Modifier.align(Alignment.TopStart).padding(start = Tsr.layout.safeX, top = Tsr.layout.safeY)) {
-            Text(request.title, style = Tsr.type.headline, color = Tsr.colors.fg)
-            if (request.subtitle.isNotEmpty()) Text(request.subtitle, style = Tsr.type.body, color = Tsr.colors.fgMuted)
-            Text(stringResource(R.string.placeholder_player_back), style = Tsr.type.caption, color = Tsr.colors.fgSubtle)
         }
-        if (buffering) Spinner(Modifier.align(Alignment.Center))
-        if (error.isNotEmpty()) Text(error, Modifier.align(Alignment.Center), style = Tsr.type.title, color = Tsr.colors.danger)
+    }
+
+    Box(Modifier.fillMaxSize().background(Color.Black).onKeys { session.onKey(it) }) {
+        VideoSurface(app.player, Modifier.fillMaxSize(), session.scale)
+        // The surface keeps the last frame of a stream that stopped: cover it until the next one draws.
+        if (!session.pictureOn) Box(Modifier.fillMaxSize().background(Color.Black))
+        AndroidView(factory = { SubtitleView(it) }, modifier = Modifier.fillMaxSize(), update = { it.setCues(session.cues) })
+        // The picture itself holds focus: Select and Menu (or a long press of Select) act on it.
+        Box(
+            Modifier
+                .fillMaxSize()
+                // Out of the D-pad's way while a list or a row of buttons has focus.
+                .focusProperties { canFocus = session.onPicture }
+                .focusRequester(root)
+                .defaultFocus()
+                .focusRing(onClick = { session.onSelect() }, onMenu = { session.openMenu() }, ring = false),
+        )
+        LoadArt(session)
+        VodTitle(session, Modifier.align(Alignment.TopStart))
+        LiveBanner(session, Modifier.align(Alignment.BottomStart))
+        VodBar(session, Modifier.align(Alignment.BottomStart))
+        LoadingSpinner(session, Modifier.align(Alignment.Center))
+        // A little above the middle, clear of the live banner.
+        ErrorPanel(session, Modifier.align(Alignment.Center).padding(bottom = 70.dp))
+        if (session.panel == PlayerPanel.CHANNELS) ChannelOverlay(session, Modifier.align(Alignment.TopStart))
+        if (session.panel == PlayerPanel.GUIDE) MiniGuide(session, Modifier.align(Alignment.TopEnd))
+        InfoPanel(session, Modifier.align(Alignment.TopEnd))
+        UpNextCard(session, Modifier.align(Alignment.BottomEnd))
+        if (session.fade > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = session.fade)))
     }
 }

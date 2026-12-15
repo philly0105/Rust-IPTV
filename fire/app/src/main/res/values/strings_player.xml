@@ -1,4 +1,117 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Text of the player area. Names start with "player_". -->
+<!-- Text of the player area (the player parts of the Roku channel's Live.brs table, with the
+     Fire TV remote's key names). Names start with "player_". -->
 <resources>
+    <string name="player_loading">Loading %1$s…</string>
+    <string name="player_buffering">Buffering…</string>
+    <string name="player_retrying">Trying again…</string>
+    <string name="player_relay_compat">Trying a more compatible version…</string>
+    <string name="player_relay_start">Starting a converted version…</string>
+
+    <string name="player_error_title">Can\'t play %1$s</string>
+    <string name="player_error_hint_live">"Select try again   Up/Down other channel   Back return"</string>
+    <string name="player_error_hint_one">"Select try again   Back return"</string>
+    <string name="player_stream_auth">The provider refused this stream. Check the account in Sources, then try again.</string>
+    <string name="player_stream_refused">The provider refused this stream. The account may be in use on another device, or the channel isn\'t in your package.</string>
+    <string name="player_stream_not_found">The provider has no stream for this right now. Try again later, or refresh the source.</string>
+    <string name="player_stream_limit">Too many devices are using this account. Stop playback on another device, then try again.</string>
+    <string name="player_stream_unsupported">This stream\'s format doesn\'t play on this Fire TV. Pick another channel or title.</string>
+    <string name="player_stream_network">The stream stopped arriving. Check that the TV is online, then try again.</string>
+    <string name="player_stream_drm">This stream is protected and can\'t play here.</string>
+    <string name="player_stream_unknown">The stream couldn\'t start. Try again, or pick another channel.</string>
+    <string name="player_no_seek">This stream can\'t be moved forward or back.</string>
+
+    <!-- Live banner. -->
+    <string name="player_live">LIVE</string>
+    <string name="player_paused">Paused</string>
+    <string name="player_favorite">Favorites</string>
+    <string name="player_archive">Catch-up</string>
+    <string name="player_no_guide">No guide information</string>
+    <string name="player_next">Next: %1$s %2$s</string>
+    <string name="player_min_left">%1$d min left</string>
+    <string name="player_hints_live">"Up/Down zap   Select info   Left channels   Right guide   Menu options"</string>
+    <string name="player_no_last_channel">No previous channel yet</string>
+
+    <!-- Channel list and mini guide over the picture. -->
+    <string name="player_channels_title">Channels</string>
+    <string name="player_channel_count">%1$d channels</string>
+    <string name="player_channels_hint">"Select watch   Rew/FF page   Back close"</string>
+    <string name="player_guide_title">On %1$s</string>
+    <string name="player_guide_empty">No guide for this channel.</string>
+    <string name="player_guide_loading">Loading the guide…</string>
+    <string name="player_guide_watch">Select watch from the start</string>
+    <string name="player_guide_close">Back close</string>
+
+    <!-- Options menu. -->
+    <string name="player_options_title">Player</string>
+    <string name="player_audio">Audio track</string>
+    <string name="player_subtitles">Subtitles</string>
+    <string name="player_sleep">Sleep timer</string>
+    <string name="player_sleep_on">Sleep timer: %1$s</string>
+    <string name="player_stream_info">Stream info</string>
+    <string name="player_hide_info">Hide stream info</string>
+    <string name="player_add_favorite">Add to favorites</string>
+    <string name="player_remove_favorite">Remove from favorites</string>
+    <string name="player_last_channel">Last channel</string>
+    <string name="player_watch_live">Watch live</string>
+    <string name="player_mark_watched">Mark as watched</string>
+    <string name="player_mark_unwatched">Mark as unwatched</string>
+    <string name="player_restart">Start over</string>
+    <string name="player_aspect">Picture shape</string>
+    <string name="player_aspect_fit">Fit the screen</string>
+    <string name="player_aspect_stretch">Stretch to fill</string>
+    <string name="player_aspect_zoom">Zoom and crop</string>
+    <string name="player_no_audio_tracks">This stream has one audio track.</string>
+    <string name="player_no_subtitles">This stream has no subtitles.</string>
+    <string name="player_subtitles_off">Off</string>
+    <string name="player_track">Track %1$d</string>
+    <string name="player_sleep_off">Off</string>
+    <string name="player_sleep_minutes">%1$d minutes</string>
+    <string name="player_sleep_set">Sleep timer set for %1$d minutes</string>
+    <string name="player_sleep_canceled">Sleep timer off</string>
+    <string name="player_sleep_warning">Playback stops in 1 minute. Press Menu to change the sleep timer.</string>
+    <string name="player_sleep_done">The sleep timer stopped playback</string>
+    <string name="player_sleep_left">%1$d min</string>
+    <string name="player_sleep_left_sec">%1$d s</string>
+    <string name="player_fav_added">Added %1$s to favorites</string>
+    <string name="player_fav_removed">Removed %1$s from favorites</string>
+    <string name="player_watched">Marked as watched</string>
+    <string name="player_unwatched">Marked as unwatched</string>
+
+    <!-- Stream info panel. -->
+    <string name="player_info_resolution">Resolution</string>
+    <string name="player_info_video">Video</string>
+    <string name="player_info_audio">Audio</string>
+    <string name="player_info_bitrate">Stream bitrate</string>
+    <string name="player_info_measured">Connection</string>
+    <string name="player_info_format">Format</string>
+    <string name="player_info_unknown">Not reported</string>
+    <string name="player_info_relay">%1$s, converted by the relay</string>
+
+    <!-- Movies, episodes and catch-up. -->
+    <string name="player_catchup">CATCH-UP</string>
+    <string name="player_pause">Pause</string>
+    <string name="player_play">Play</string>
+    <string name="player_back10">-10 s</string>
+    <string name="player_fwd30">+30 s</string>
+    <string name="player_bar_audio">Audio</string>
+    <string name="player_bar_subs">Subtitles</string>
+    <string name="player_more">More</string>
+    <string name="player_left">%1$s left</string>
+    <string name="player_bar_hint">"Left/Right: seek 10 s     Rew/FF: 30 s     Hold: faster     Up or Back: hide     Menu: more options"</string>
+    <string name="player_up_next">Up next</string>
+    <string name="player_up_next_in">Starts in %1$d</string>
+    <string name="player_play_now">Play now</string>
+    <string name="player_up_next_hint">"Select play now   Back keep watching"</string>
+
+    <!-- A file this device can't decode, or one that never starts. -->
+    <string name="player_no_sound_title">No sound on this movie</string>
+    <string name="player_no_sound_toast">This file\'s audio (usually DTS) can\'t play on this Fire TV. Another version of the movie often can.</string>
+    <string name="player_no_picture_title">No picture on this movie</string>
+    <string name="player_no_picture_toast">This file\'s video can\'t play on this Fire TV. Another version of the movie often can.</string>
+    <string name="player_stall_title">This movie isn\'t starting</string>
+    <string name="player_stall_toast">The provider is slow, or the file uses a format this Fire TV can\'t play.</string>
+    <string name="player_find_others">Find other versions</string>
+    <string name="player_keep_watching">Keep watching</string>
+    <string name="player_keep_waiting">Keep waiting</string>
 </resources>

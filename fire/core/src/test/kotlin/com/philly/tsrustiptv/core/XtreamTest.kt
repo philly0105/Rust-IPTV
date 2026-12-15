@@ -422,6 +422,8 @@ class XtreamTest {
         assertEquals("8.2", show.rating)
         assertEquals("2018", show.year)
         assertEquals("http://posters.example/show-bg.jpg", show.backdrop)
+        assertEquals("kept for a series the catalog no longer lists", "The Show", show.name)
+        assertEquals("http://posters.example/show.jpg", show.poster)
         assertEquals(2, show.seasons.size)
         assertEquals(1, show.seasons[0].num)
         assertEquals("Season 1", show.seasons[0].name)

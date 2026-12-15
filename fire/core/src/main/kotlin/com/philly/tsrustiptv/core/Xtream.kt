@@ -1278,6 +1278,9 @@ object XtreamProvider : Provider {
                 year = if (year > 0) year.toString() else "",
                 rating = Xt.ratingText(info["rating"], info["rating_5based"]),
                 seasons = seasons,
+                // Kept with the details: a series the catalog no longer lists is rebuilt from them.
+                name = Xt.s(info["name"]),
+                poster = Xt.firstHttp(info["cover"]),
             ),
         )
     }

@@ -138,7 +138,9 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
         when (type) {
             StreamType.HLS -> item.setMimeType(MimeTypes.APPLICATION_M3U8)
             StreamType.DASH -> item.setMimeType(MimeTypes.APPLICATION_MPD)
-            StreamType.PROGRESSIVE -> {}
+            // Said out loud, or ExoPlayer reads an address ending in .m3u8 or .mpd as a manifest
+            // whatever the caller asked for.
+            StreamType.PROGRESSIVE -> item.setMimeType("application/octet-stream")
         }
         // Live MPEG-TS is joined mid-stream, and broadcast encoders rarely send IDR frames: it
         // must start on any keyframe.

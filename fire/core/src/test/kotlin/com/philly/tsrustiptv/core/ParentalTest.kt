@@ -11,8 +11,23 @@ import org.junit.Test
 
 /** Port of roku/tests/parental.test.brs. The steps build on each other, as there. */
 class ParentalTest {
-    private val store = Store(Fixtures.tempDir("store"), async = false)
+    private val storeDir = Fixtures.tempDir("store")
+    private val store = Store(storeDir, async = false)
     private val par = Parental(store)
+
+    @Test fun clockWentBack() {
+        par.setPin("4821")
+        // A pause that ends far in the future can only come from a clock that went back.
+        store.setSetting("parentalTries", JsonObject(mapOf("f" to JsonPrimitive(9), "u" to JsonPrimitive(nowSec() + 86_400 * 365))))
+        assertEquals(300L, par.retryAfter())
+        assertFalse(par.checkPin("4821"))
+        assertEquals("the count is kept", 9, par.failedAttempts())
+        // The pause now ends 300 s from the new time, so it does run out.
+        val end = (store.setting("parentalTries") as JsonObject)["u"].num()
+        assertTrue(end - nowSec() in 295..300)
+        store.setSetting("parentalTries", JsonObject(mapOf("f" to JsonPrimitive(9), "u" to JsonPrimitive(nowSec() - 1))))
+        assertTrue(par.checkPin("4821"))
+    }
 
     @Test fun adultNames() {
         for (yes in listOf("XXX", "xxx movies", "Adult", "ADULTS ONLY", "adults", "18+", "Movies 18+", "+18 Channels", "[XXX] Hot", "|XXX| VOD", "VOD | ADULT", "(18+)", "Porn", "EROTIC", "Playboy TV", "HUSTLER HD", "Private", "US: Adult", "Adult Swim Adult", "Young Adult Fiction", "XXX-Rated")) {
@@ -90,6 +105,7 @@ class ParentalTest {
         par.setPin("4821")
         assertTrue(par.isEnabled())
         assertFalse(store.str("parentalPin").contains("4821"))
+        assertFalse("the PIN on disk is hashed", java.io.File(storeDir, "settings.json").readText().contains("4821"))
         assertFalse(par.isUnlocked())
         assertTrue(par.isLocked("s1|live|1", ""))
         assertFalse(par.isLocked("s1|live|9", "News"))

@@ -62,6 +62,9 @@ class Parental(private val store: Store) {
         /** Wrong PINs in a row before a pause. */
         const val LOCKOUT_AFTER = 5
 
+        /** The longest pause, in seconds. */
+        const val LOCKOUT_MAX_SECS = 300
+
         private val adultTokens = setOf("xxx", "adult", "adults", "18+", "+18", "porn", "erotic", "playboy", "hustler", "private")
         private val adultProbes = listOf("xxx", "adult", "18", "porn", "erotic", "playboy", "hustler", "private")
 
@@ -134,7 +137,7 @@ class Parental(private val store: Store) {
             var secs = 30
             repeat(failed - LOCKOUT_AFTER) {
                 secs *= 2
-                if (secs >= 300) return 300
+                if (secs >= LOCKOUT_MAX_SECS) return LOCKOUT_MAX_SECS
             }
             return secs
         }
@@ -318,8 +321,19 @@ class Parental(private val store: Store) {
         return false
     }
 
-    /** Seconds left of a wrong-PIN lockout (0 when there is none). */
-    fun retryAfter(): Long = (lockoutEnd() - nowSec()).coerceAtLeast(0)
+    /**
+     * Seconds left of a wrong-PIN lockout (0 when there is none). A pause longer than the longest
+     * one means the clock went back (a TV starts without the network time): it then ends the
+     * longest pause from now, instead of years away with no way to enter the PIN.
+     */
+    fun retryAfter(): Long {
+        val left = lockoutEnd() - nowSec()
+        if (left > LOCKOUT_MAX_SECS) {
+            setTries(failedAttempts(), nowSec() + LOCKOUT_MAX_SECS)
+            return LOCKOUT_MAX_SECS.toLong()
+        }
+        return left.coerceAtLeast(0)
+    }
 
     /** Wrong PINs in a row so far. */
     fun failedAttempts(): Int = (store.setting("parentalTries") as? JsonObject)?.get("f").int()

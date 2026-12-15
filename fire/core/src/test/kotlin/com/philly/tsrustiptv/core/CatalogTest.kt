@@ -7,15 +7,20 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 
 /** Port of roku/tests/catalog-task.test.brs, driven through the demo source. */
 class CatalogTest {
@@ -237,5 +242,158 @@ class CatalogTest {
         withTimeout(5000) { job.cancelAndJoin() }
         slow.gate = null
         withTimeout(5000) { assertTrue(app.catalog.account("s").isOk) }
+    }
+
+    /** Syncs live only and counts syncs; `commit` false answers Ok without writing anything. */
+    private class LiveOnlyProvider(private val commit: Boolean) : UnsupportedProvider() {
+        val syncs = AtomicInteger()
+
+        override fun sync(source: Source, env: ProviderEnv, progress: SyncReporter): Outcome<Counts> {
+            syncs.incrementAndGet()
+            if (commit) {
+                val w = env.cache.beginSync(source.id)
+                w.putGroups(Kind.LIVE, listOf(Group("g", "G", 0, Kind.LIVE)))
+                w.commit(Counts(movie = -1))
+            }
+            return Outcome.Ok(Counts(movie = -1))
+        }
+    }
+
+    @Test fun aKindTheProviderDidNotWriteDoesNotSyncOnEveryRead() = runBlocking {
+        for (commit in listOf(true, false)) {
+            val p = LiveOnlyProvider(commit)
+            val app = TestApp(ProviderRegistry(mapOf("p" to p)))
+            app.store.saveSource(Source(id = "s", type = "p"))
+            repeat(3) { assertEquals("commit=$commit", emptyList<Group>(), app.catalog.groups("s", Kind.MOVIE).getOrNull()) }
+            assertEquals("one sync, commit=$commit", 1, p.syncs.get())
+        }
+    }
+
+    @Test fun aCancelledSyncDoesNotStayActive() = runBlocking(Dispatchers.Default) {
+        val entered = CountDownLatch(1)
+        val p = object : UnsupportedProvider() {
+            override fun sync(source: Source, env: ProviderEnv, progress: SyncReporter): Outcome<Counts> {
+                progress.report("live", 10, 100)
+                entered.countDown()
+                CountDownLatch(1).await()
+                return Outcome.Ok(Counts())
+            }
+        }
+        val app = TestApp(ProviderRegistry(mapOf("p" to p)))
+        app.store.saveSource(Source(id = "s", type = "p"))
+        val job = launch { app.catalog.sync("s", force = true) }
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        assertTrue(app.catalog.syncProgress.value!!.active)
+        withTimeout(5000) { job.cancelAndJoin() }
+        assertEquals(SyncProgress("s", "error", 0, 0, false), app.catalog.syncProgress.value)
+    }
+
+    @Test fun aCancelledCallerAbortsARequestWaitingForItsAnswer() = runBlocking(Dispatchers.Default) {
+        // A server that takes the connection and never answers: a socket read an interrupt can't wake.
+        val server = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
+        val sockets = java.util.Collections.synchronizedList(ArrayList<Socket>())
+        val accepted = CountDownLatch(1)
+        thread(isDaemon = true) {
+            try {
+                while (true) {
+                    sockets.add(server.accept())
+                    accepted.countDown()
+                }
+            } catch (e: Exception) {
+                // closed
+            }
+        }
+        val p = object : UnsupportedProvider() {
+            override fun account(source: Source, env: ProviderEnv): Outcome<Account?> {
+                val res = env.http.request("http://127.0.0.1:${server.localPort}/silent", HttpOptions(timeoutMs = 60000))
+                return res.error ?: Outcome.Ok(null)
+            }
+        }
+        val store = Store(Fixtures.tempDir("store"), async = false)
+        val catalog = Catalog(store, Cache(Fixtures.tempDir("cache")), OkHttpHttp(OkHttpClient()), Parental(store), ProviderRegistry(mapOf("p" to p)))
+        store.saveSource(Source(id = "s", type = "p"))
+        try {
+            val job = launch { catalog.account("s") }
+            assertTrue(accepted.await(5, TimeUnit.SECONDS))
+            delay(300)
+            withTimeout(5000) { job.cancelAndJoin() }
+            withTimeout(5000) { assertTrue("the queue is free", catalog.forget("gone").isOk) }
+
+            // clearAll does the same without cancelling the caller, who gets CANCELLED.
+            val call = async { catalog.account("s") }
+            withTimeout(5000) { while (sockets.size < 2) delay(20) }
+            delay(300)
+            withTimeout(5000) { catalog.clearAll() }
+            assertEquals(ErrorCode.CANCELLED, code(withTimeout(5000) { call.await() }))
+        } finally {
+            server.close()
+            sockets.forEach { it.close() }
+        }
+    }
+
+    @Test fun clearAllStopsTheSyncInFlightAndWipesTheCache() = runBlocking(Dispatchers.Default) {
+        val slow = SlowProvider()
+        val app = TestApp(ProviderRegistry(mapOf("slow" to slow)))
+        app.store.saveSource(Source(id = "s", type = "slow"))
+        app.cache.writeText("other", "x.txt", "1")
+        slow.gate = CountDownLatch(1)
+        val sync = async { app.catalog.sync("s", force = true) }
+        assertTrue(slow.entered.await(5, TimeUnit.SECONDS))
+        withTimeout(5000) { app.catalog.clearAll() }
+        assertEquals("the caller is answered, not cancelled", ErrorCode.CANCELLED, code(sync.await()))
+        assertEquals("", app.cache.readText("other", "x.txt"))
+        assertFalse("nothing committed after the wipe", app.cache.hasCatalog("s"))
+        assertFalse(app.catalog.syncProgress.value!!.active)
+        slow.gate = null
+        assertTrue("later calls run", app.catalog.sync("s", force = true).isOk)
+    }
+
+    /** Builds addresses without a request, as Xtream does. */
+    private object LocalXtream : UnsupportedProvider() {
+        override val streamUrlIsLocal: Boolean get() = true
+
+        override fun streamUrl(source: Source, request: StreamRequest, env: ProviderEnv): Outcome<StreamAddress> =
+            Outcome.Ok(StreamAddress("http://panel/live/" + request.item.id + ".ts", "ts"))
+    }
+
+    @Test fun theRelaySourceWaitsForARelayStopButNotForSyncs() = runBlocking(Dispatchers.Default) {
+        val slow = SlowProvider()
+        val app = TestApp(ProviderRegistry(mapOf("slow" to slow, "xtream" to LocalXtream)))
+        app.store.saveSource(Source(id = "s", type = "slow"))
+        app.store.saveSource(Source(id = "wx", type = "xtream"))
+        app.relay = RelaySettings("http://relay", "k", "wx")
+        val stopGate = CountDownLatch(1)
+        app.http.on("/ping", body = """{"ok":true}""")
+        app.http.on("/stop") {
+            stopGate.await(10, TimeUnit.SECONDS)
+            HttpResult(200, """{"ok":true}""", null)
+        }
+        app.http.on("/start", body = """{"playlist":"/s/ab/index.m3u8"}""")
+        val channel = Channel(id = "1")
+
+        // A sync of another source holds the provider queue.
+        slow.gate = CountDownLatch(1)
+        val sync = async { app.catalog.sync("s", force = true) }
+        assertTrue(slow.entered.await(5, TimeUnit.SECONDS))
+        withTimeout(5000) {
+            assertTrue(app.catalog.relayPing("wx", "ab").isOk)
+            assertEquals("http://panel/live/1.ts", app.catalog.streamUrl("wx", Kind.LIVE, channel).getOrNull()!!.url)
+            assertEquals("ab", app.catalog.relayLive("wx", channel).getOrNull()!!.sid)
+        }
+
+        // A direct start still waits for a relay stop in flight.
+        val stop = async { app.catalog.relayStop("wx") }
+        withTimeout(5000) { while (app.http.calls.none { it.url.contains("/stop") }) delay(10) }
+        val address = async { app.catalog.streamUrl("wx", Kind.LIVE, channel) }
+        delay(200)
+        assertFalse(address.isCompleted)
+        stopGate.countDown()
+        withTimeout(5000) {
+            assertTrue(stop.await().isOk)
+            assertTrue(address.await().isOk)
+        }
+        assertFalse("all of it ran beside the sync", sync.isCompleted)
+        slow.gate!!.countDown()
+        assertTrue(sync.await().isOk)
     }
 }

@@ -110,6 +110,79 @@ class CacheTest {
         assertEquals(Recent(), cache.recent("none"))
     }
 
+    @Test fun aKindWithNoGroupsIsCommittedEmpty() {
+        val w = cache.beginSync("s1")
+        w.putGroups(Kind.LIVE, listOf(Group("g", "G", 1, Kind.LIVE)))
+        w.putItems(Kind.LIVE, 0, listOf(ch("1", "One")))
+        assertEquals("nothing committed to keep", 0, w.keepKind(Kind.MOVIE))
+        assertTrue(w.commit(Counts(live = 1, movie = -1)))
+        assertEquals(1, cache.groups("s1", Kind.LIVE)!!.size)
+        assertEquals("not missing: a reader would sync again", emptyList<Group>(), cache.groups("s1", Kind.MOVIE))
+        assertEquals(emptyList<Group>(), cache.groups("s1", Kind.SERIES))
+    }
+
+    @Test fun anIncompleteCommitLeavesAMissingKindMissing() {
+        // Stalker's phase 1: channels committed while movies and series are still being fetched.
+        val w = cache.beginSync("s1")
+        w.putGroups(Kind.LIVE, listOf(Group("g", "G", 1, Kind.LIVE)))
+        w.putItems(Kind.LIVE, 0, listOf(ch("1", "One")))
+        assertEquals(0, w.keepKind(Kind.MOVIE))
+        assertTrue(w.commit(Counts(live = 1), complete = false))
+        assertEquals(1, cache.groups("s1", Kind.LIVE)!!.size)
+        assertNull("still loading: a reader waits for the sync", cache.groups("s1", Kind.MOVIE))
+        assertNull(cache.groups("s1", Kind.SERIES))
+
+        // Phase 2 ends with no movies or series: now they read as empty.
+        val w2 = cache.beginSync("s1")
+        assertEquals(1, w2.keepKind(Kind.LIVE))
+        assertTrue(w2.commit(Counts(live = 1, movie = -1)))
+        assertEquals(emptyList<Group>(), cache.groups("s1", Kind.MOVIE))
+        assertEquals(emptyList<Group>(), cache.groups("s1", Kind.SERIES))
+    }
+
+    @Test fun dropKindTakesBackAFailedSection() {
+        // The last catalog: one movie group, one series group.
+        val w0 = cache.beginSync("s1")
+        w0.putGroups(Kind.MOVIE, listOf(Group("a", "Old", 1, Kind.MOVIE)))
+        w0.putItems(Kind.MOVIE, 0, listOf(Movie(id = "old", name = "Old one", added = 5)))
+        assertTrue(w0.commit(Counts(movie = 1)))
+
+        // This sync: live and series done, the movie section fails after two categories.
+        val w = cache.beginSync("s1")
+        w.putGroups(Kind.LIVE, listOf(Group("g", "G", 1, Kind.LIVE)))
+        w.putItems(Kind.LIVE, 0, listOf(ch("1", "One")))
+        w.putItems(Kind.MOVIE, 0, listOf(Movie(id = "p1", name = "Partial", added = 50)))
+        w.putItems(Kind.MOVIE, 1, listOf(Movie(id = "p2", name = "Orphan", added = 60)))
+        w.putItems(Kind.SERIES, 0, listOf(Series(id = "s", name = "Show", added = 7)))
+        w.putGroups(Kind.SERIES, listOf(Group("s", "S", 1, Kind.SERIES)))
+        w.dropKind(Kind.MOVIE)
+        assertEquals(1, w.keepKind(Kind.MOVIE))
+        w.putItems(Kind.LIVE, 1, listOf(ch("2", "Two")))
+        assertTrue(w.ok)
+        assertTrue(w.commit(Counts(live = 2, movie = 1, series = 1)))
+
+        assertFalse("orphan group file gone", File(cache.dir("s1"), "movie-g-1.json").exists())
+        assertEquals("Old one", cache.items("s1", Kind.MOVIE, 0)!![0].name)
+        assertEquals(
+            "live\t1\t0\tOne\nseries\ts\t0\tShow\nmovie\told\t0\tOld one\nlive\t2\t1\tTwo\n",
+            cache.readText("s1", "search.txt"),
+        )
+        val recent = cache.recent("s1")
+        assertEquals(listOf("old"), recent.movie.map { it.item.id })
+        assertEquals(listOf("s"), recent.series.map { it.item.id })
+
+        // First sync, nothing to keep: no movie rows at all.
+        val w2 = cache.beginSync("s2")
+        w2.putItems(Kind.MOVIE, 0, listOf(Movie(id = "p1", name = "Partial", added = 50)))
+        w2.dropKind(Kind.MOVIE)
+        assertEquals(0, w2.keepKind(Kind.MOVIE))
+        assertTrue(w2.commit(Counts(movie = -1)))
+        assertEquals("", cache.readText("s2", "search.txt"))
+        assertEquals(Recent(), cache.recent("s2"))
+        assertNull(cache.items("s2", Kind.MOVIE, 0))
+        assertEquals(emptyList<Group>(), cache.groups("s2", Kind.MOVIE))
+    }
+
     @Test fun onDemandGroupsJoinTheCommittedCatalog() {
         val w = cache.beginSync("s1")
         w.putGroups(Kind.MOVIE, listOf(Group("a", "A", -1, Kind.MOVIE, lazy = true)))

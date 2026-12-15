@@ -247,6 +247,8 @@ data class SeriesInfo(
     val year: String = "",
     val rating: String = "",
     val seasons: List<Season> = emptyList(),
+    val name: String = "",
+    val poster: String = "",
 )
 
 /** Movie details. Xtream adds `ext`, `poster` and `name`. */

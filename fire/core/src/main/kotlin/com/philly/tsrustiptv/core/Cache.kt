@@ -25,6 +25,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import java.io.BufferedWriter
 import java.io.File
+import java.io.FileOutputStream
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.read
 import kotlin.concurrent.write
@@ -260,16 +261,58 @@ class Cache(val root: File) {
         }
 
         /**
+         * Takes back everything staged for a kind: its groups and item files, its search.txt lines
+         * and its recent entries. For a section that failed partway; call [keepKind] after it to
+         * carry the last catalog's rows over instead.
+         */
+        fun dropKind(kind: String) {
+            try {
+                dir.listFiles()?.forEach { if (it.name == "$kind-groups.json" || it.name.startsWith("$kind-g-")) it.delete() }
+                when (kind) {
+                    Kind.MOVIE -> recentMovies.clear()
+                    Kind.SERIES -> recentSeries.clear()
+                }
+                index?.close()
+                index = null
+                val f = file("search.txt")
+                if (f.isFile) {
+                    val tmp = file("search.tmp")
+                    val prefix = "$kind\t"
+                    f.bufferedReader().use { r ->
+                        tmp.bufferedWriter().use { out ->
+                            while (true) {
+                                val line = r.readLine() ?: break
+                                if (line.isNotEmpty() && !line.startsWith(prefix)) {
+                                    out.write(line)
+                                    out.write("\n")
+                                }
+                            }
+                        }
+                    }
+                    if (!f.delete() || !tmp.renameTo(f)) ok = false
+                }
+                // Appends from here on: a fresh writer would truncate the lines kept.
+                index = FileOutputStream(f, true).bufferedWriter()
+            } catch (e: Exception) {
+                ok = false
+            }
+        }
+
+        /**
          * Swaps the staged catalog in: the old catalog files go (info caches, epg/ and provider
          * side files stay), the staged files move in with search.txt and recent.json, meta.json is
-         * written last. False (and the old catalog kept) when any staged write failed.
-         * `extra` may add fields, e.g. `{ it.copy(lazy = true) }`.
+         * written last. On a sync's final commit (`complete`), a kind the provider wrote no groups
+         * for gets an empty list, so a reader does not take it for a missing file and sync again;
+         * an earlier commit of a sync that is still fetching passes `complete = false` and leaves
+         * it missing. False (and the old catalog kept) when any staged write failed. `extra` may
+         * add fields, e.g. `{ it.copy(lazy = true) }`.
          */
-        fun commit(counts: Counts, extra: (Meta) -> Meta = { it }): Boolean {
+        fun commit(counts: Counts, complete: Boolean = true, extra: (Meta) -> Meta = { it }): Boolean {
             try {
                 (index ?: file("search.txt").bufferedWriter()).close()
                 index = null
                 write(file("recent.json"), json.encodeToString(Recent.serializer(), Recent(recentMovies, recentSeries)))
+                if (complete) for (kind in Kind.catalog) if (!file("$kind-groups.json").isFile) write(file("$kind-groups.json"), "[]")
             } catch (e: Exception) {
                 ok = false
             }

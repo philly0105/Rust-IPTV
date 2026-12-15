@@ -1,4 +1,94 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Text of the home area. Names start with "home_". -->
+<!-- Text of the home area (Home, Search, Library): the Roku channel's home_strings table. Names
+     start with "home_". -->
 <resources>
+    <string name="home_rail_resume">Continue watching</string>
+    <string name="home_rail_fav_channels">Favorite channels</string>
+    <string name="home_rail_recent_channels">Recently watched channels</string>
+    <string name="home_rail_my_list">My List</string>
+    <string name="home_rail_recent_movies">Recently added movies</string>
+    <string name="home_rail_recent_series">Recently added series</string>
+    <string name="home_kicker_resume">CONTINUE WATCHING</string>
+    <string name="home_kicker_new">RECENTLY ADDED</string>
+    <string name="home_left">%1$s left</string>
+    <string name="home_resume_at">Resume at %1$s</string>
+    <string name="home_empty_title">Your Home fills up as you watch</string>
+    <string name="home_empty_body">Channels you watch, titles you start and anything you add to My List show up here.</string>
+    <string name="home_browse_live">Browse Live TV</string>
+    <string name="home_preparing">Getting your lists ready…</string>
+    <string name="home_preparing_stage">%1$s: %2$s</string>
+    <string name="home_preparing_count">%1$s: %2$s %3$d of %4$d</string>
+    <string name="home_sync_failed">Couldn\'t load %1$s</string>
+    <string name="home_season">1 season</string>
+    <string name="home_seasons">%1$d seasons</string>
+    <string name="home_rated">Rated %1$s</string>
+
+    <string name="home_action_resume">Resume</string>
+    <string name="home_action_play">Play</string>
+    <string name="home_action_watch">Watch</string>
+    <string name="home_action_details">Details</string>
+    <string name="home_action_episodes">View episodes</string>
+    <string name="home_action_series">Go to series</string>
+    <string name="home_action_start">Play from the beginning</string>
+    <string name="home_action_add_my_list">Add to My List</string>
+    <string name="home_action_remove_my_list">Remove from My List</string>
+    <string name="home_action_add_fav">Add to Favorites</string>
+    <string name="home_action_remove_fav">Remove from Favorites</string>
+    <string name="home_action_remove_resume">Remove from Continue watching</string>
+    <string name="home_action_watched">Mark as watched</string>
+    <string name="home_action_remove_history">Remove from Recently watched</string>
+    <string name="home_action_open_live">Show in Live TV</string>
+
+    <string name="home_toast_added_my_list">Added to My List</string>
+    <string name="home_toast_removed_my_list">Removed from My List</string>
+    <string name="home_toast_added_fav">Added to Favorites</string>
+    <string name="home_toast_removed_fav">Removed from Favorites</string>
+    <string name="home_toast_removed">Removed</string>
+    <string name="home_toast_watched">Marked as watched</string>
+    <string name="home_toast_cleared">Cleared</string>
+    <string name="home_toast_gone">That\'s no longer in the list. Refresh its source in Sources.</string>
+
+    <string name="home_search_prompt">Find channels, movies and series</string>
+    <string name="home_search_prompt_body">Type with the keys on screen or a keyboard, or press Menu for the full keyboard.</string>
+    <string name="home_search_too_short">Type at least 2 letters</string>
+    <string name="home_search_searching">Searching…</string>
+    <string name="home_search_results">%1$d results for \"%2$s\"</string>
+    <string name="home_search_one_result">1 result for \"%1$s\"</string>
+    <string name="home_search_no_results">No matches for \"%1$s\"</string>
+    <string name="home_search_no_results_body">Check the spelling or try fewer words. A new title shows up after its source refreshes.</string>
+    <string name="home_search_channels">Channels</string>
+    <string name="home_search_movies">Movies</string>
+    <string name="home_search_series">Series</string>
+    <string name="home_search_section">%1$s %2$d</string>
+    <string name="home_search_recent">Recent searches</string>
+    <string name="home_search_full_keyboard">Full keyboard</string>
+    <string name="home_search_keyboard_body">Type a channel, movie or series</string>
+    <string name="home_search_remove_recent">Remove from recent searches</string>
+    <string name="home_search_clear_recent">Clear recent searches</string>
+    <string name="home_search_results_hint">Results</string>
+    <string name="home_search_keyboard_hint">Keyboard</string>
+    <string name="home_search_timeout">Search took too long. Press Play to try again.</string>
+    <string name="home_search_failed">Search didn\'t work</string>
+    <string name="home_search_space">Space</string>
+    <string name="home_search_delete">Delete</string>
+    <string name="home_search_clear">Clear</string>
+
+    <string name="home_library_favorites">Favorites</string>
+    <string name="home_library_mylist">My List</string>
+    <string name="home_library_resume">Continue watching</string>
+    <string name="home_library_recent">Recently watched</string>
+    <string name="home_library_loading">Loading your library…</string>
+    <string name="home_library_empty_favorites">No favorites yet</string>
+    <string name="home_library_empty_favorites_body">Press Menu on a channel, movie or series and choose Add to Favorites.</string>
+    <string name="home_library_empty_mylist">My List is empty</string>
+    <string name="home_library_empty_mylist_body">Press Menu on a movie or series and choose Add to My List.</string>
+    <string name="home_library_empty_resume">Nothing to continue</string>
+    <string name="home_library_empty_resume_body">Movies and episodes you stop partway through show up here.</string>
+    <string name="home_library_empty_recent">No channels watched yet</string>
+    <string name="home_library_empty_recent_body">Channels you watch show up here, newest first.</string>
+    <string name="home_library_clear">Clear %1$s</string>
+    <string name="home_library_clear_title">Clear %1$s?</string>
+    <string name="home_library_clear_body">This removes everything in %1$s. It can\'t be undone.</string>
+    <string name="home_library_clear_confirm">Clear</string>
+    <string name="home_hint_tabs">Tabs</string>
 </resources>

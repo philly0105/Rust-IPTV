@@ -752,9 +752,14 @@ internal class LiveState(
 
     private fun requestPreviewAddress(item: Channel) {
         val id = sourceId
+        val r = refOf(item)
         previewJob = scope.launch {
             when (val out = app.catalog.streamUrl(id, Kind.LIVE, item)) {
-                is Outcome.Ok -> app.player.play(out.data)
+                // Only for the preview still waiting on this address: a late answer after a stop
+                // (the app left, the screen covered, another channel) never starts a stream: every
+                // stop resets the preview. Not gated on the screen being shown, because a preview
+                // started by the PIN dialog's action can get its address before show() has run.
+                is Outcome.Ok -> if (preview.ref == r && preview.state == "loading") app.player.play(out.data)
                 is Outcome.Err -> if (out.code != ErrorCode.CANCELLED) previewFailed(errorText(app, out))
             }
         }
@@ -811,10 +816,13 @@ internal class LiveState(
         val w = Live.playWindow(list.size, index)
         val channels = if (w.first == 0 && w.last == list.size - 1) list.items else list.items.subList(w.first, w.last + 1)
         val group = groupNameOf(item)
+        // Favorites / Recently watched mix groups: the player checks each zapped channel's own group.
+        val names = if (Live.isSpecial(groupId)) channels.associate { it.id to (list.groupNameOf(it.id) ?: "") } else emptyMap()
         nav.play(
             PlayRequest(
                 mode = "live", sourceId = sourceId, item = item, list = channels, index = index - w.first,
                 title = item.name, subtitle = group, kind = Kind.LIVE, groupName = group, groupIndex = groupIndexOf(item),
+                groupNames = names,
             ),
         )
     }

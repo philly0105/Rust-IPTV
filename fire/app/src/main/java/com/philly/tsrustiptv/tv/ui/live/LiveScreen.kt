@@ -183,7 +183,8 @@ fun LiveScreen(params: Route.Live) {
                         .onKeys { key ->
                             when {
                                 key.isDownKey -> {
-                                    state.focusGroups()
+                                    // Back to the group last focused there, or to the pane while the column loads.
+                                    if (state.column.isNotEmpty()) state.focusGroups(state.groupFocus) else state.focusPane()
                                     true
                                 }
                                 key.isUpKey || key.isRightKey -> true
@@ -352,17 +353,18 @@ private fun emptyStateOf(kind: String): EmptyText = when (kind) {
 @Composable
 private fun ChannelsPane(state: LiveState, sourceVisible: Boolean) {
     // Keys of whatever stands in for the list: back to the groups, up to the source button.
+    // Without a groups column (no sources, the first load) Left goes on to the nav rail.
     val standInKeys: (KeyEvent) -> Boolean = { key ->
         when {
-            key.isLeftKey -> {
+            key.isLeftKey && state.column.isNotEmpty() -> {
                 state.focusGroups()
                 true
             }
-            key.isUpKey -> {
-                if (sourceVisible) state.focusSource()
+            key.isUpKey && sourceVisible -> {
+                state.focusSource()
                 true
             }
-            key.isRightKey || key.isDownKey -> true
+            key.isRightKey || key.isDownKey || key.isUpKey -> true
             else -> false
         }
     }

@@ -237,6 +237,7 @@ internal class LiveState(
     /** The screen is on top with no dialog over it: the first time it starts, later it catches up. */
     fun show(params: Route.Live) {
         shown = true
+        nowSec = nowSec()
         use24h = store.str("timeFormat") == "24h"
         previewOn = store.bool("preview")
         returning = true
@@ -341,8 +342,13 @@ internal class LiveState(
         groupsJob?.cancel()
         listJob?.cancel()
         guideJob?.cancel()
-        if (sourceId != id) stopPreview()
         val pane = at() == Area.PANE
+        if (sourceId != id) {
+            stopPreview()
+            // The old source's groups must not stay selectable: their indexes mean nothing here.
+            column = emptyList()
+            groupId = ""
+        }
         sourceId = id
         nowCache.clear()
         sources = store.sources()
@@ -912,7 +918,8 @@ internal class LiveState(
             } else {
                 list = after
                 val next = index.coerceAtMost(after.size - 1)
-                focusPane(next)
+                // Focus follows only when it is still in the list (it may have moved on meanwhile).
+                if (at() == Area.PANE) focusPane(next) else channelFocus = next
             }
         }
     }

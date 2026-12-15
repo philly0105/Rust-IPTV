@@ -348,6 +348,36 @@ class CatalogTest {
         assertTrue("later calls run", app.catalog.sync("s", force = true).isOk)
     }
 
+    @Test fun clearAllCancelsTheSyncsAlreadyQueued() = runBlocking(Dispatchers.Default) {
+        val slow = SlowProvider()
+        val app = TestApp(ProviderRegistry(mapOf("slow" to slow)))
+        app.store.saveSource(Source(id = "s", type = "slow"))
+        app.store.saveSource(Source(id = "t", type = "slow"))
+        slow.gate = CountDownLatch(1)
+        val first = async { app.catalog.sync("s", force = true) }
+        assertTrue(slow.entered.await(5, TimeUnit.SECONDS))
+        val queued = listOf(async { app.catalog.sync("s", force = true) }, async { app.catalog.sync("t", force = true) })
+        delay(200)
+        withTimeout(5000) { app.catalog.clearAll() }
+        assertEquals(ErrorCode.CANCELLED, code(first.await()))
+        queued.forEach { assertEquals("queued before the wipe", ErrorCode.CANCELLED, code(withTimeout(5000) { it.await() })) }
+        assertEquals("the queued syncs never ran", 1, slow.syncs.get())
+        assertFalse(app.cache.hasCatalog("s"))
+        assertFalse(app.cache.hasCatalog("t"))
+        slow.gate = null
+        assertTrue("later calls run", app.catalog.sync("t", force = true).isOk)
+    }
+
+    @Test fun anAnswerTooBigForTheHeapIsAFailedCall() = runBlocking {
+        val p = object : UnsupportedProvider() {
+            override fun sync(source: Source, env: ProviderEnv, progress: SyncReporter): Outcome<Counts> = throw OutOfMemoryError("test")
+        }
+        val app = TestApp(ProviderRegistry(mapOf("p" to p)))
+        app.store.saveSource(Source(id = "s", type = "p"))
+        assertEquals(ErrorCode.UNKNOWN, code(app.catalog.sync("s", force = true)))
+        assertFalse(app.catalog.syncProgress.value!!.active)
+    }
+
     /** Builds addresses without a request, as Xtream does. */
     private object LocalXtream : UnsupportedProvider() {
         override val streamUrlIsLocal: Boolean get() = true
@@ -395,5 +425,38 @@ class CatalogTest {
         assertFalse("all of it ran beside the sync", sync.isCompleted)
         slow.gate!!.countDown()
         assertTrue(sync.await().isOk)
+    }
+
+    @Test fun aRelayStartAnsweredForACancelledCallerIsStopped() = runBlocking(Dispatchers.Default) {
+        val app = TestApp(ProviderRegistry(mapOf("xtream" to LocalXtream)))
+        app.store.saveSource(Source(id = "wx", type = "xtream"))
+        app.relay = RelaySettings("http://relay", "k", "wx")
+        app.http.on("/stop", body = """{"ok":true}""")
+        app.http.on("/start", body = """{"playlist":"/s/ab/index.m3u8"}""")
+        fun stops() = app.http.calls.filter { it.url.contains("/stop") }.map { it.url.substringAfter("sid=") }
+
+        // A caller that waits for its answer keeps the session.
+        assertEquals("ab", app.catalog.relayStart("wx", Kind.MOVIE, Movie(id = "1", ext = "mkv")).getOrNull()!!.sid)
+        assertEquals(emptyList<String>(), stops())
+
+        for (live in listOf(false, true)) {
+            app.http.calls.clear()
+            val answer = CountDownLatch(1)
+            app.http.on("/start") {
+                answer.await(10, TimeUnit.SECONDS)
+                HttpResult(200, """{"playlist":"/s/cd/index.m3u8"}""", null)
+            }
+            val job = launch {
+                if (live) app.catalog.relayLive("wx", Channel(id = "1")) else app.catalog.relayStart("wx", Kind.MOVIE, Movie(id = "1", ext = "mkv"))
+            }
+            withTimeout(5000) { while (app.http.calls.none { it.url.contains("/start") }) delay(10) }
+            job.cancel()
+            delay(100)
+            assertFalse("the start is not aborted, live=$live", job.isCompleted)
+            answer.countDown()
+            withTimeout(5000) { job.join() }
+            // The job ends only after the relay lock is let go, so the stop went first.
+            assertEquals("live=$live", listOf("cd"), stops())
+        }
     }
 }

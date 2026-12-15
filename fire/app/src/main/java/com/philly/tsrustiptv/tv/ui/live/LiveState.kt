@@ -753,6 +753,9 @@ internal class LiveState(
     private fun requestPreviewAddress(item: Channel) {
         val id = sourceId
         val r = refOf(item)
+        // The stream never waits behind guide pages on the provider queue: the listings in flight
+        // are dropped (their rows unmarked) and asked again once the address is answered.
+        guideJob?.cancel()
         previewJob = scope.launch {
             when (val out = app.catalog.streamUrl(id, Kind.LIVE, item)) {
                 // Only for the preview still waiting on this address: a late answer after a stop
@@ -762,6 +765,7 @@ internal class LiveState(
                 is Outcome.Ok -> if (preview.ref == r && preview.state == "loading") app.player.play(out.data)
                 is Outcome.Err -> if (out.code != ErrorCode.CANCELLED) previewFailed(errorText(app, out))
             }
+            askGuideSoon()
         }
     }
 
@@ -976,7 +980,10 @@ internal class LiveState(
             syncing = false
             when (out) {
                 is Outcome.Ok -> nav.toast(app.getString(R.string.sync_done, source.name), ToastKind.Success)
-                is Outcome.Err -> nav.toast(app.getString(R.string.sync_failed, source.name) + " " + errorText(app, out), ToastKind.Error)
+                // Stopped by Clear cache or Reset, or the source deleted meanwhile: not a failure.
+                is Outcome.Err -> if (out.code != ErrorCode.CANCELLED && store.source(source.id) != null) {
+                    nav.toast(app.getString(R.string.sync_failed, source.name) + " " + errorText(app, out), ToastKind.Error)
+                }
             }
         }
     }

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -123,6 +124,8 @@ fun Shell(nav: Navigator) {
 
     val top = nav.top
     val playing = nav.playing
+    // The background index counts the open player as busy, a stream still being set up included.
+    SideEffect { app.playerOpen = playing != null }
     val topDialog = nav.dialogs.lastOrNull()
     val activeLayer: FocusLayer? = topDialog ?: if (playing != null) playerLayer else top
 
@@ -205,7 +208,12 @@ fun Shell(nav: Navigator) {
                         } else {
                             val taken = requestFocus(nav.dialogs.lastOrNull() ?: if (nav.playing != null) playerLayer else nav.top)
                             if (!taken && key.isLeftKey && nav.railAllowed && nav.playing == null && nav.dialogs.isEmpty()) {
-                                requestFocus(rail.focus)
+                                // Left, as the D-pad would, so the rail lands on the open screen's item.
+                                try {
+                                    rail.focus.requestFocus(FocusDirection.Left)
+                                } catch (e: IllegalStateException) {
+                                    // The rail isn't placed yet.
+                                }
                             }
                             true
                         }

@@ -13,7 +13,6 @@ package com.philly.tsrustiptv.tv
 
 import android.app.Application
 import android.util.Log
-import androidx.lifecycle.Lifecycle
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
@@ -92,8 +91,20 @@ class App : Application() {
      */
     var foreground: MainActivity? = null
 
-    /** When the background index last saw the player busy or the app away (`System.currentTimeMillis`). */
-    private var lastBusy = 0L
+    /** True while the activity that owns the player is started. Set on the main thread by MainActivity. */
+    @Volatile
+    var inFront = false
+
+    /** True while the player screen is open, setting a stream up included. Set on the main thread by the shell. */
+    @Volatile
+    var playerOpen = false
+
+    /**
+     * When the background index last saw the player busy or the app away (`System.currentTimeMillis`).
+     * Starts at launch, so the first fetch waits the plan's idle time as on Roku.
+     */
+    @Volatile
+    private var lastBusy = System.currentTimeMillis()
 
     override fun onCreate() {
         super.onCreate()
@@ -114,15 +125,17 @@ class App : Application() {
                 cache = Cache(File(filesDir, "tsr"))
                 parental = Parental(store)
                 catalog = Catalog(store, cache, http, parental, relay = { relay })
-                // Fetches only while nothing plays and the app is in front, so its requests never
-                // sit beside a stream on the account; each fetch queues behind the provider mutex.
+                // Starts a fetch only while nothing plays, the player is closed and the app is in
+                // front; each fetch queues behind the provider mutex. A fetch already running when
+                // a stream starts finishes beside it, as a sync does.
                 indexer = XtreamIndexer(catalog, store, cache, idleFor = ::idleMs)
                 epg = EpgService(catalog, cache, store, http)
                 importSources()
             }
             ready.complete(Unit)
             try {
-                indexer.run()
+                // Off the main thread: the index reads and writes the cache, which may wait on its lock.
+                withContext(Dispatchers.IO) { indexer.run() }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -132,11 +145,13 @@ class App : Application() {
         }
     }
 
-    /** Milliseconds since the player last held a stream or the app was last away. Main thread. */
+    /**
+     * Milliseconds since the player last held a stream or was open, or the app was last away. Reads
+     * only volatile flags, so any thread may call it.
+     */
     private fun idleMs(): Long {
         val now = System.currentTimeMillis()
-        val inFront = foreground?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true
-        if (player.streaming || !inFront) lastBusy = now
+        if (player.streaming || playerOpen || !inFront) lastBusy = now
         return now - lastBusy
     }
 

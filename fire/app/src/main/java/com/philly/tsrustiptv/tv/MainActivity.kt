@@ -42,13 +42,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        App.get().foreground = this
+        val app = App.get()
+        app.foreground = this
+        app.inFront = true
     }
 
     override fun onStop() {
         super.onStop()
         val app = App.get()
-        if (!app.ready.isCompleted || app.foreground !== this) return
+        if (app.foreground !== this) return
+        app.inFront = false
+        if (!app.ready.isCompleted) return
         // Nothing plays in the background: the provider connection is given back.
         app.player.stop()
     }

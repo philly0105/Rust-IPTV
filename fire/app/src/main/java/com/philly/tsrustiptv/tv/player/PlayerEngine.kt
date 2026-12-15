@@ -152,6 +152,13 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
             .setAudioAttributes(audio, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
+            .also {
+                it.addListener(object : Player.Listener {
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        streaming = playbackState != Player.STATE_IDLE
+                    }
+                })
+            }
     }
 
     /**
@@ -196,6 +203,7 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
         if (startMs > 0) p.setMediaSource(source, startMs) else p.setMediaSource(source)
         p.playWhenReady = true
         p.prepare()
+        streaming = true
     }
 
     /** Stops and drops the stream, closing its connection. */
@@ -205,6 +213,7 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
             it.clearMediaItems()
         }
         cancelCalls()
+        streaming = false
     }
 
     /**
@@ -224,11 +233,16 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
     fun release() {
         created?.release()
         created = null
+        streaming = false
     }
 
-    /** True while a stream is loaded (playing, buffering or paused); false once stopped. */
-    val streaming: Boolean
-        get() = created?.let { it.playbackState != Player.STATE_IDLE } == true
+    /**
+     * True while a stream is loaded (playing, buffering or paused); false once stopped. Set on the
+     * main thread, readable from any thread.
+     */
+    @Volatile
+    var streaming = false
+        private set
 
     /**
      * ExoPlayer asks again when a load fails. An HTTP 4xx, or one of the connection limit codes

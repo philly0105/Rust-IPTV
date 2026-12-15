@@ -1,26 +1,50 @@
-// Welcome: the first screen when there are no sources (sources area). Placeholder: it can add the
-// demo source, sync it and go Home, which proves store, catalog and navigation together. The area
-// replaces this body and keeps the function's name.
+// Welcome (sources area; a port of the Roku WelcomeScreen): the first screen while there are no
+// sources. Two choices side by side, Add from your phone (recommended) and Use the remote, and the
+// demo button under them. A source saved by the phone or the editor takes the person Home; the
+// demo is added, loaded with its progress shown, and then goes Home too.
 package com.philly.tsrustiptv.tv.ui.sources
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Text
 import com.philly.tsrustiptv.core.Outcome
 import com.philly.tsrustiptv.core.demoSource
 import com.philly.tsrustiptv.tv.App
 import com.philly.tsrustiptv.tv.R
+import com.philly.tsrustiptv.tv.ui.Hint
 import com.philly.tsrustiptv.tv.ui.LocalNav
-import com.philly.tsrustiptv.tv.ui.PlaceholderScreen
+import com.philly.tsrustiptv.tv.ui.OnResult
+import com.philly.tsrustiptv.tv.ui.Route
+import com.philly.tsrustiptv.tv.ui.ScreenHints
 import com.philly.tsrustiptv.tv.ui.ToastKind
+import com.philly.tsrustiptv.tv.ui.Tsr
 import com.philly.tsrustiptv.tv.ui.errorText
-import com.philly.tsrustiptv.tv.ui.syncStageText
 import com.philly.tsrustiptv.tv.ui.widgets.ActionButton
 import com.philly.tsrustiptv.tv.ui.widgets.Spinner
 import com.philly.tsrustiptv.tv.ui.widgets.defaultFocus
@@ -30,35 +54,89 @@ import kotlinx.coroutines.launch
 fun WelcomeScreen() {
     val app = App.get()
     val nav = LocalNav.current
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var syncing by remember { mutableStateOf(false) }
+    val context = LocalContext.current.applicationContext
+    val colors = Tsr.colors
+    var loadingDemo by remember { mutableStateOf(false) }
     val progress by app.catalog.syncProgress.collectAsState()
+    val cards = remember { List(2) { FocusRequester() } }
+    var lastCard by remember { mutableIntStateOf(0) }
 
-    PlaceholderScreen(stringResource(R.string.screen_welcome), focusFirst = false) {
-        ActionButton(
-            stringResource(R.string.welcome_try_demo),
-            onClick = {
-                if (!syncing) {
-                    syncing = true
-                    scope.launch {
-                        val demo = demoSource().copy(name = context.getString(R.string.demo_name))
-                        app.store.saveSource(demo)
-                        when (val out = app.catalog.sync(demo.id, force = true)) {
-                            is Outcome.Ok -> {
-                                nav.toast(context.getString(R.string.sync_done, demo.name), ToastKind.Success)
-                                nav.go("home")
-                            }
-                            is Outcome.Err -> {
-                                syncing = false
-                                nav.toast(context.getString(R.string.sync_failed, demo.name) + " " + errorText(context, out), ToastKind.Error)
-                            }
-                        }
-                    }
+    ScreenHints(
+        Hint(stringResource(R.string.hint_ok), stringResource(R.string.sources_hint_choose)),
+        Hint(stringResource(R.string.hint_back), stringResource(R.string.common_exit)),
+    )
+
+    // Back from the phone screen or the editor with a source saved: on to Home.
+    OnResult { result ->
+        if (result.value is SourceSaved || app.store.sources().isNotEmpty()) nav.go("home")
+    }
+
+    /** Adds the demo source and loads it, so the app can be tried before adding a provider. */
+    fun tryDemo() {
+        if (loadingDemo) return
+        loadingDemo = true
+        app.scope.launch {
+            val demo = demoSource().copy(name = context.getString(R.string.demo_name))
+            app.store.saveSource(demo)
+            when (val out = app.catalog.sync(demo.id, force = true)) {
+                is Outcome.Ok -> {
+                    nav.toast(context.getString(R.string.sync_done, demo.name), ToastKind.Success)
+                    // Still here: Home is the place to start. From a screen opened meanwhile, the
+                    // way back through Welcome goes Home.
+                    if (nav.top?.route == Route.Welcome) nav.go("home")
                 }
-            },
-            modifier = androidx.compose.ui.Modifier.defaultFocus(),
-        )
-        if (syncing) Spinner(text = syncStageText(context, progress?.stage ?: "connect"))
+                is Outcome.Err -> {
+                    app.store.deleteSource(demo.id)
+                    app.catalog.forget(demo.id)
+                    loadingDemo = false
+                    nav.toast(context.getString(R.string.sync_failed, demo.name) + " " + errorText(context, out), ToastKind.Error)
+                }
+            }
+        }
+    }
+
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = Tsr.layout.safeX, vertical = Tsr.layout.safeY),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(Modifier.height(18.dp))
+        Image(painterResource(R.drawable.ic_launcher), contentDescription = null, modifier = Modifier.size(80.dp))
+        Spacer(Modifier.height(14.dp))
+        Text(stringResource(R.string.sources_welcome_title), style = Tsr.type.display, color = colors.fg, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(6.dp))
+        Text(stringResource(R.string.sources_welcome_body), style = Tsr.type.title, color = colors.fgMuted, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(22.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            ChoiceCard(
+                title = stringResource(R.string.sources_welcome_phone),
+                text = stringResource(R.string.sources_welcome_phone_hint),
+                icon = R.drawable.ic_sources_phone,
+                onClick = { nav.push(Route.PhoneAdd) },
+                modifier = Modifier.size(300.dp, 132.dp).defaultFocus().focusRequester(cards[0]),
+                badge = stringResource(R.string.sources_welcome_recommended),
+                onFocus = { if (it) lastCard = 0 },
+            )
+            ChoiceCard(
+                title = stringResource(R.string.sources_welcome_remote),
+                text = stringResource(R.string.sources_welcome_remote_hint),
+                icon = R.drawable.ic_sources_keyboard,
+                onClick = { nav.push(Route.SourceEditor()) },
+                modifier = Modifier.size(300.dp, 132.dp).focusRequester(cards[1]),
+                onFocus = { if (it) lastCard = 1 },
+            )
+        }
+        Spacer(Modifier.height(22.dp))
+        // Up goes back to the card it came from. While the demo loads, its progress takes the
+        // button's place; the cards stay usable.
+        Box(Modifier.height(40.dp), contentAlignment = Alignment.Center) {
+            if (loadingDemo) {
+                Spinner(size = 22.dp, text = stringResource(R.string.sources_welcome_demo_loading) + ": " + progressText(context, progress?.takeIf { it.sourceId == demoSource().id }))
+            } else {
+                ActionButton(
+                    stringResource(R.string.sources_welcome_demo), ::tryDemo,
+                    Modifier.widthIn(min = 180.dp).focusProperties { up = cards[lastCard] }, icon = R.drawable.ic_play,
+                )
+            }
+        }
     }
 }

@@ -43,6 +43,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -266,6 +267,15 @@ fun PhoneAddScreen() {
     }
 
     val state = model.state
+
+    // Nobody touches the remote while the phone is used: the screensaver would cover the code
+    // and stop the app, and with it the server. A result on screen may let the TV sleep.
+    val view = LocalView.current
+    val awake = running && (state == "starting" || state == "waiting" || state == "syncing")
+    DisposableEffect(awake) {
+        view.keepScreenOn = awake
+        onDispose { view.keepScreenOn = false }
+    }
     val showDone = state == "done"
     val showAnother = state == "done" || state == "failed"
     val showRemote = state == "starting" || state == "waiting" || state == "failed" || state == "fatal"

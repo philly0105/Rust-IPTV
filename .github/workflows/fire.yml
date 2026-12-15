@@ -1,0 +1,46 @@
+# The Fire TV app in fire/: the JVM tests of the core module and the sideload APK, uploaded as an
+# artifact (fire/README.md). No secrets are used; the APK is signed with the debug key.
+name: Fire TV app
+
+on:
+  push:
+    paths:
+      - 'fire/**'
+      - 'roku/tests/fixtures/**'
+      - '.github/workflows/fire.yml'
+  pull_request:
+    paths:
+      - 'fire/**'
+      - 'roku/tests/fixtures/**'
+      - '.github/workflows/fire.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fire-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    name: Build the Fire TV app (test, sideload APK)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: fire
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew :core:test
+      - run: ./gradlew :app:assembleDebug
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tsrust-iptv-fire
+          path: fire/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

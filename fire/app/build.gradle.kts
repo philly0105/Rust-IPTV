@@ -12,6 +12,8 @@ android {
 
     defaultConfig {
         applicationId = "com.philly.tsrustiptv.tv"
+        // -PidSuffix=.live installs a second copy beside the real one (parallel work on one emulator).
+        applicationIdSuffix = providers.gradleProperty("idSuffix").orNull
         minSdk = 24
         targetSdk = 34
         versionCode = 1

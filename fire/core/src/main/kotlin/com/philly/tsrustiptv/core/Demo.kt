@@ -3,15 +3,24 @@
 //
 // Streams are public test streams, fetched only when the demo source exists and something plays:
 // Apple's HLS examples (devstreaming-cdn.apple.com), Mux (test-streams.mux.dev), Unified Streaming
-// (demo.unified-streaming.com) and Google's sample videos and their images
-// (storage.googleapis.com/gtv-videos-bucket). One channel points at a missing stream on purpose,
-// to show the playback error.
+// (demo.unified-streaming.com). The Roku channel's Google sample videos and posters
+// (storage.googleapis.com/gtv-videos-bucket) stopped answering, so movies and episodes play the
+// same three hosts' on-demand HLS streams and have no artwork. One channel points at a missing
+// stream on purpose, to show the playback error.
 package com.philly.tsrustiptv.core
 
 object DemoProvider : Provider {
     override val streamUrlIsLocal: Boolean get() = true
 
-    private fun gtv(name: String): String = "https://storage.googleapis.com/gtv-videos-bucket/sample/$name"
+    private val onDemand = listOf(
+        "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
+        "https://demo.unified-streaming.com/k8s/features/stable/video/tears-of-steel/tears-of-steel.ism/.m3u8",
+        "https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_16x9/bipbop_16x9_variant.m3u8",
+    )
+
+    /** A stream for a sample title, the same one each time; no artwork. */
+    private fun gtv(name: String): String =
+        if (name.endsWith(".jpg")) "" else onDemand[name.sumOf { it.code } % onDemand.size]
 
     /** The live groups and their channels. */
     fun live(): List<Pair<Group, List<Channel>>> {
@@ -43,7 +52,7 @@ object DemoProvider : Provider {
         val added = 1704067200L
         fun movie(n: Int, name: String, file: String, group: String, year: String, rating: String = "") = Movie(
             id = "d-m-$n", name = name, poster = gtv("images/$file.jpg"), groupId = group, year = year, rating = rating,
-            added = added + (n - 1) * 3600, ext = "mp4", url = gtv("$file.mp4"),
+            added = added + (n - 1) * 3600, ext = "m3u8", url = gtv("$file.mp4"),
         )
         val films = listOf(
             movie(1, "Big Buck Bunny", "BigBuckBunny", "d-g-open", "2008", "6.5"),
@@ -109,7 +118,7 @@ object DemoProvider : Provider {
     }
 
     private fun episode(id: String, num: Int, title: String, file: String) = Episode(
-        id = id, num = num, title = title, still = gtv("images/$file.jpg"), duration = 15, ext = "mp4", url = gtv("$file.mp4"),
+        id = id, num = num, title = title, still = gtv("images/$file.jpg"), duration = 15, ext = "m3u8", url = gtv("$file.mp4"),
     )
 
     override fun seriesInfo(source: Source, id: String, env: ProviderEnv): Outcome<SeriesInfo> = when (id) {

@@ -30,6 +30,12 @@ object Epg {
     /** A failed automatic guide download is tried again after this long. */
     const val RETRY_AFTER = 1800L
 
+    /**
+     * A guide kept from an on-demand catalog that was only partly loaded is downloaded again once
+     * more channels are loaded (or the catalog is complete), but not sooner than this after it.
+     */
+    const val PARTIAL_MAX_AGE = 3600L
+
     // ---- time maths ------------------------------------------------------------------------------
 
     /** The device's local offset from UTC at `sec`, in seconds (east positive). */

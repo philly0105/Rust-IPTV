@@ -1,5 +1,8 @@
 package com.philly.tsrustiptv.core
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -209,9 +212,219 @@ class EpgServiceTest {
         assertNotNull(svc.ingestFailedAt[source.id])
         assertEquals("the guide from before is still served", 5, svc.range(source.id, channels, now - 3600, now + 3600).getOrNull()!!["c1"]!!.size)
 
-        // A source with no live channels has nothing to match a guide against.
+        // A synced source with no live channels has nothing to match a guide against.
         app.store.saveSource(Source(id = "bare", type = "m3u", epgUrl = "http://guide.test/a.xml"))
+        app.cache.beginSync("bare").apply { putGroups(Kind.LIVE, emptyList()) }.commit(Counts())
         assertEquals(ErrorCode.NOT_FOUND, svc.ingestNow("bare").errOrNull()?.code)
+
+        // With no catalog yet (a sync is on its way) there is nothing to match either, and that is
+        // no failure: no error, no retry delay, no download.
+        app.store.saveSource(Source(id = "unsynced", type = "m3u", epgUrl = "http://guide.test/a.xml"))
+        val calls = app.http.calls.size
+        val shown = svc.progress.value
+        assertEquals(IngestResult(skipped = true), svc.ingestNow("unsynced").getOrNull())
+        assertNull(svc.ingestFailedAt["unsynced"])
+        assertEquals(calls, app.http.calls.size)
+        assertEquals("no progress published", shown, svc.progress.value)
+    }
+
+    /** An Xtream catalog loads its groups on demand: the guide follows what is loaded. */
+    @Test fun lazyCatalog() = runBlocking {
+        val now = 1704106800L
+        val fake = FakeListings(now)
+        val app = TestApp(ProviderRegistry(mapOf("xtream" to fake, "demo" to DemoProvider)))
+        val svc = service(app)
+        val source = Source(id = "lazy", type = "xtream", epgUrl = "http://guide.test/x.xml")
+        app.store.saveSource(source)
+        app.http.on("x.xml", body = guideXml(nowSec()))
+        val news = listOf(Channel(id = "c1", name = "BBC One HD", epgId = "BBC1.uk"))
+        val sport = listOf(Channel(id = "c2", name = "UK | Sky Sports 1"), Channel(id = "c9", name = "Local Nine"))
+        val w = app.cache.beginSync(source.id)
+        w.putGroups(
+            Kind.LIVE,
+            listOf(
+                Group("1", "News", -1, Kind.LIVE, lazy = true),
+                Group("2", "Sport", -1, Kind.LIVE, lazy = true),
+                Group("3", "AR | Arabic", -1, Kind.LIVE, lazy = true),
+            ),
+        )
+        assertTrue(w.commit(Counts()) { it.copy(lazy = true) })
+
+        // No group loaded: skipped, not a failure.
+        assertEquals(IngestResult(skipped = true), svc.ingestNow(source.id).getOrNull())
+        assertNull(svc.ingestFailedAt[source.id])
+        assertEquals("nothing downloaded", 0, app.http.calls.size)
+        assertTrue("asked again by itself", svc.needsIngest(source, nowSec()))
+
+        // One group loaded: a partial guide.
+        assertTrue(app.cache.writeLazyItems(source.id, Kind.LIVE, 0, news))
+        val first = svc.ingestNow(source.id).getOrNull()!!
+        assertEquals("only the loaded group's channel", 1, first.channels)
+        val idx = svc.readIndex(source.id)!!
+        assertTrue(idx.partial)
+        assertEquals(1, idx.live)
+
+        // A channel of a group loaded later falls back to the provider's listing.
+        assertTrue(app.cache.writeLazyItems(source.id, Kind.LIVE, 1, sport))
+        val data = svc.rangeAt(source.id, news + sport, now - 3600, now + 7200, true, 12, now).getOrNull()!!
+        assertEquals("c2 and c9 asked the provider, c1 read from the guide", 2, fake.calls)
+        assertEquals("On c2", data["c2"]!![0].title)
+        assertEquals("On c9", data["c9"]!![0].title)
+        assertTrue("c1 from the stored guide", data.containsKey("c1"))
+
+        // Downloaded again once more channels are loaded, but not within the hour.
+        val at = idx.at
+        assertFalse("fresh within the hour", svc.needsIngest(source, at + 600))
+        assertTrue("more channels loaded", svc.needsIngest(source, at + Epg.PARTIAL_MAX_AGE))
+        // The indexer marks live indexed once the groups the Categories setting shows are loaded;
+        // the Arabic group isn't, so the guide stays partial.
+        app.cache.updateMeta(source.id) { it.copy(liveIndexed = true) }
+        // (The clock can't move here: forced stands in for the hour gone by.)
+        val second = svc.ingestNow(source.id, force = true).getOrNull()!!
+        assertFalse(second.fresh)
+        assertEquals("both guide channels now", 2, second.channels)
+        assertEquals(3, svc.readIndex(source.id)!!.live)
+        assertTrue("a group is still unloaded", svc.readIndex(source.id)!!.partial)
+        assertFalse("nothing new loaded", svc.needsIngest(source, nowSec() + Epg.PARTIAL_MAX_AGE))
+        assertTrue(app.cache.writeLazyItems(source.id, Kind.LIVE, 2, emptyList()))
+        assertTrue("the catalog is complete", svc.needsIngest(source, nowSec() + Epg.PARTIAL_MAX_AGE))
+        svc.ingestNow(source.id, force = true)
+        val full = svc.readIndex(source.id)!!
+        assertFalse(full.partial)
+        assertFalse("a complete guide waits while nothing new is loaded", svc.needsIngest(source, nowSec() + Epg.PARTIAL_MAX_AGE))
+        // A group loaded again with more channels (say after a sync) catches up after the hour.
+        assertTrue(app.cache.writeLazyItems(source.id, Kind.LIVE, 2, listOf(Channel(id = "c3", name = "Al Jazeera"))))
+        assertFalse("not within the hour", svc.needsIngest(source, nowSec() + 600))
+        assertTrue("more channels loaded", svc.needsIngest(source, nowSec() + Epg.PARTIAL_MAX_AGE))
+
+        // A complete guide doesn't ask the provider for a channel it lacks.
+        val calls = fake.calls
+        val nine = svc.rangeAt(source.id, listOf(Channel(id = "c10", name = "Ten")), now, now + 3600, true, 12, now).getOrNull()!!
+        assertEquals(emptyList<Programme>(), nine["c10"])
+        assertEquals(calls, fake.calls)
+    }
+
+    /** Within 30 minutes of a failure an unforced ingest answers it without downloading. */
+    @Test fun failureIsRemembered() = runBlocking {
+        val app = TestApp()
+        val svc = service(app)
+        val source = Source(id = "dead", type = "m3u", epgUrl = "http://guide.test/dead.xml")
+        app.store.saveSource(source)
+        writeCatalog(app, source.id)
+        app.http.fail("dead.xml")
+        assertEquals(ErrorCode.NETWORK, svc.ingestNow(source.id).errOrNull()?.code)
+        assertEquals(1, app.http.calls.size)
+        val shown = svc.progress.value
+        assertEquals("error", shown?.stage)
+
+        val again = svc.ingestNow(source.id).errOrNull()
+        assertEquals("the same error", ErrorCode.NETWORK, again?.code)
+        assertEquals("no new download", 1, app.http.calls.size)
+        assertTrue("no new progress", shown === svc.progress.value)
+
+        assertEquals(ErrorCode.NETWORK, svc.ingestNow(source.id, force = true).errOrNull()?.code)
+        assertEquals("forced downloads", 2, app.http.calls.size)
+
+        svc.ingestFailedAt[source.id] = nowSec() - Epg.RETRY_AFTER - 1
+        svc.ingestNow(source.id)
+        assertEquals("an old failure downloads again", 3, app.http.calls.size)
+
+        // A changed address isn't held back by the old one's failure.
+        val moved = source.copy(epgUrl = "http://guide.test/new.xml")
+        app.store.saveSource(moved)
+        app.http.on("new.xml", body = guideXml(nowSec()))
+        assertTrue(svc.maybeIngest(moved, nowSec()))
+        assertEquals(2, svc.ingestNow(source.id).getOrNull()!!.channels)
+    }
+
+    /** Refresh pressed during a download joins it; one pressed while queued makes it download. */
+    @Test fun forcedJoins() = runBlocking {
+        val app = TestApp()
+        val svc = service(app)
+        val source = Source(id = "busy", type = "m3u", epgUrl = "http://guide.test/busy.xml")
+        app.store.saveSource(source)
+        writeCatalog(app, source.id)
+        val xml = guideXml(nowSec())
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        app.http.on("busy.xml") {
+            started.countDown()
+            release.await(10, TimeUnit.SECONDS)
+            HttpResult(200, xml, null)
+        }
+        val first = async(Dispatchers.IO) { svc.ingestNow(source.id) }
+        assertTrue(started.await(10, TimeUnit.SECONDS))
+        val presses = (1..3).map { async(Dispatchers.IO) { svc.ingestNow(source.id, force = true) } }
+        delay(100)
+        release.countDown()
+        assertEquals(2, first.await().getOrNull()!!.channels)
+        presses.forEach { assertEquals(2, it.await().getOrNull()!!.channels) }
+        assertEquals("one download however often Refresh was pressed", 1, app.http.calls.size)
+
+        // Fresh now. Queued behind another source's download, an unforced ask that a Refresh
+        // joins still downloads.
+        val other = Source(id = "other", type = "m3u", epgUrl = "http://guide.test/other.xml")
+        app.store.saveSource(other)
+        writeCatalog(app, other.id)
+        val otherStarted = CountDownLatch(1)
+        val otherRelease = CountDownLatch(1)
+        app.http.on("other.xml") {
+            otherStarted.countDown()
+            otherRelease.await(10, TimeUnit.SECONDS)
+            HttpResult(200, xml, null)
+        }
+        val blocker = async(Dispatchers.IO) { svc.ingestNow(other.id) }
+        assertTrue(otherStarted.await(10, TimeUnit.SECONDS))
+        val plain = async(Dispatchers.IO) { svc.ingestNow(source.id) }
+        delay(100)
+        val forced = async(Dispatchers.IO) { svc.ingestNow(source.id, force = true) }
+        delay(100)
+        otherRelease.countDown()
+        blocker.await()
+        assertFalse("downloaded, not fresh", forced.await().getOrNull()!!.fresh)
+        assertFalse(plain.await().getOrNull()!!.fresh)
+        assertEquals(2, app.http.calls.count { it.url.contains("busy.xml") })
+    }
+
+    /** reset stops the download in flight and the queued ones, writes nothing and forgets everything. */
+    @Test fun resetStopsIngests() = runBlocking {
+        val app = TestApp()
+        val svc = service(app)
+        val a = Source(id = "ra", type = "m3u", epgUrl = "http://guide.test/ra.xml")
+        val b = Source(id = "rb", type = "m3u", epgUrl = "http://guide.test/rb.xml")
+        app.store.saveSource(a)
+        app.store.saveSource(b)
+        writeCatalog(app, a.id)
+        writeCatalog(app, b.id)
+        val xml = guideXml(nowSec())
+        app.http.on("rb.xml", body = xml)
+        val started = CountDownLatch(1)
+        app.http.on("ra.xml") {
+            started.countDown()
+            // Like a socket read, it ends when the request is aborted (here: the thread interrupted).
+            CountDownLatch(1).await(20, TimeUnit.SECONDS)
+            HttpResult(200, xml, null)
+        }
+        svc.ingestFailedAt["elsewhere"] = nowSec()
+        val running = async(Dispatchers.IO) { svc.ingestNow(a.id) }
+        assertTrue(started.await(10, TimeUnit.SECONDS))
+        val queued = async(Dispatchers.IO) { svc.ingestNow(b.id) }
+        delay(100)
+
+        val t0 = System.currentTimeMillis()
+        svc.reset()
+        assertTrue("returns once the download stopped", System.currentTimeMillis() - t0 < 10_000)
+        assertEquals(ErrorCode.CANCELLED, running.await().errOrNull()?.code)
+        assertEquals(ErrorCode.CANCELLED, queued.await().errOrNull()?.code)
+        assertEquals("the queued one never downloaded", 0, app.http.calls.count { it.url.contains("rb.xml") })
+        assertNull("nothing stored", svc.readIndex(a.id))
+        assertNull(svc.readIndex(b.id))
+        assertTrue("no failure remembered", svc.ingestFailedAt.isEmpty())
+        assertNull("progress inactive", svc.progress.value)
+        assertTrue("no partial generation left", app.cache.epgDir(a.id).listFiles()!!.none { it.isDirectory })
+
+        // Afterwards guides download as before.
+        assertEquals(2, svc.ingestNow(b.id).getOrNull()!!.channels)
     }
 
     /** A source with XMLTV and no guide yet starts one ingest, not two, and none right after a failure. */

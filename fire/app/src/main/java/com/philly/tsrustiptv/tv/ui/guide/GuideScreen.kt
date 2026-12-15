@@ -59,6 +59,7 @@ import com.philly.tsrustiptv.core.ref
 import com.philly.tsrustiptv.tv.App
 import com.philly.tsrustiptv.tv.R
 import com.philly.tsrustiptv.tv.ui.LocalNav
+import com.philly.tsrustiptv.tv.ui.LocalScreen
 import com.philly.tsrustiptv.tv.ui.LocalScreenActive
 import com.philly.tsrustiptv.tv.ui.OnResult
 import com.philly.tsrustiptv.tv.ui.PlayerResult
@@ -108,11 +109,12 @@ fun GuideScreen() {
     val emptyFocus = remember { FocusRequester() }
     val groupList = rememberLazyListState()
 
-    // Focus goes where the state asks. A wish made while a dialog or the player covers the screen
-    // waits until the screen shows again.
-    LaunchedEffect(state.focusRequest, active) {
+    // Focus goes where the state asks. A wish made while a dialog or the player covers the screen,
+    // or while the nav rail holds focus, waits until the screen has it again.
+    val railOpen = LocalScreen.current.railOpen
+    LaunchedEffect(state.focusRequest, active, railOpen) {
         val wish = state.focusRequest ?: return@LaunchedEffect
-        if (!active) return@LaunchedEffect
+        if (!active || railOpen) return@LaunchedEffect
         if (wish.area == GuideArea.GROUPS && state.groupIdx >= 0 && groupList.layoutInfo.visibleItemsInfo.none { it.index == state.groupIdx }) {
             groupList.scrollToItem(state.groupIdx)
         }

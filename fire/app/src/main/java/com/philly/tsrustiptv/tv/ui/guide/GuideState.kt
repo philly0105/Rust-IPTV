@@ -152,6 +152,9 @@ internal class GuideState(
     private var wantGrid = false
     private var statusClear = 0L
 
+    /** The last ingest answer was "skipped" (nothing to match yet). */
+    private var ingestSkipped = false
+
     private val now: Long get() = view.now
     private val sep = "  ·  "
 
@@ -372,7 +375,8 @@ internal class GuideState(
             if (prior?.isActive == true) {
                 scope.launch {
                     prior.join()
-                    startIngest(false)
+                    // Only when that ask had no channels to match; a download it did stands.
+                    if (ingestSkipped) startIngest(false)
                 }
             } else {
                 startIngest(false)
@@ -488,7 +492,9 @@ internal class GuideState(
             when (val out = app.epg.ingestNow(s.id, force)) {
                 is Outcome.Ok -> {
                     ingesting = false
-                    if (out.data.fresh || out.data.skipped) status = GuideStatus()
+                    ingestSkipped = out.data.skipped
+                    // A line with its own timer ("Guide updated") stays until it runs out.
+                    if ((out.data.fresh || out.data.skipped) && statusClear == 0L) status = GuideStatus()
                 }
                 is Outcome.Err -> {
                     ingesting = false

@@ -463,6 +463,15 @@ class EpgService(
     }
 
     /**
+     * For Settings' Clear cache and Reset, called before the cache is wiped: stops every guide
+     * download that is running or queued and returns once none can write any more, then forgets
+     * what is held in memory and the remembered failures, so the next ask starts from nothing.
+     */
+    suspend fun reset() {
+        dropMemory()
+    }
+
+    /**
      * The XMLTV id a channel's guide is stored under: its epgId when the guide has it, else the
      * guide channel whose display name matches its name; "" for none.
      */

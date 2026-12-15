@@ -756,8 +756,10 @@ internal class LiveState(
         previewJob = scope.launch {
             when (val out = app.catalog.streamUrl(id, Kind.LIVE, item)) {
                 // Only for the preview still waiting on this address: a late answer after a stop
-                // (the app left, the screen covered, another channel) never starts a stream.
-                is Outcome.Ok -> if (shown && preview.ref == r && preview.state == "loading") app.player.play(out.data)
+                // (the app left, the screen covered, another channel) never starts a stream: every
+                // stop resets the preview. Not gated on the screen being shown, because a preview
+                // started by the PIN dialog's action can get its address before show() has run.
+                is Outcome.Ok -> if (preview.ref == r && preview.state == "loading") app.player.play(out.data)
                 is Outcome.Err -> if (out.code != ErrorCode.CANCELLED) previewFailed(errorText(app, out))
             }
         }

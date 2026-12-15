@@ -101,6 +101,15 @@ class SearchTest {
         assertEquals(listOf("fx2|movie|extra"), search(cache, "leon professional", listOf(fx2), 10).map { it.ref })
     }
 
+    @Test fun aTitleWrittenTwiceIsOneResult() {
+        // A group fetched twice appends its lines twice; the copy neither shows nor takes a place.
+        val cache = fixtureCache()
+        val films = listOf(Movie(id = "z1", name = "Zebra Crossing"), Movie(id = "z2", name = "Zebra Crossing Two"))
+        assertTrue(cache.writeLazyItems("fx2", Kind.MOVIE, 0, films))
+        assertTrue(cache.writeLazyItems("fx2", Kind.MOVIE, 0, films))
+        assertEquals(listOf("fx2|movie|z1", "fx2|movie|z2"), search(cache, "zebra", listOf(fx2), 2).map { it.ref })
+    }
+
     @Test fun scores() {
         val q = CatalogSearch.query("BBC One")!!
         assertEquals(2, q.words.size)

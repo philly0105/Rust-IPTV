@@ -29,7 +29,10 @@
     <string name="guide_no_data">No guide information for this time.</string>
     <string name="guide_loading_data">Loading the guide…</string>
     <string name="guide_gap_hint">Press Select to watch the channel live.</string>
-    <string name="guide_channels">%1$d channels</string>
+    <plurals name="guide_channels">
+        <item quantity="one">%1$d channel</item>
+        <item quantity="other">%1$d channels</item>
+    </plurals>
     <string name="guide_group_hint">Press Right to see this group\'s guide.</string>
 
     <!-- The guide download's status line. -->

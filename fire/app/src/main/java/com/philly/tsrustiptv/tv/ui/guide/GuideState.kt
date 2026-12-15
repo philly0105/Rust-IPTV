@@ -616,8 +616,8 @@ internal class GuideState(
                 val meta = when {
                     // A group fetched on demand: its size is known once it is opened.
                     g.isGroup && g.count < 0 -> ""
-                    g.isGroup -> t(R.string.guide_channels, g.count)
-                    else -> t(R.string.guide_channels, g.refs.size)
+                    g.isGroup -> context.resources.getQuantityString(R.plurals.guide_channels, g.count, g.count)
+                    else -> context.resources.getQuantityString(R.plurals.guide_channels, g.refs.size, g.refs.size)
                 }
                 return GuideDetail(g.name, meta, t(R.string.guide_group_hint))
             }

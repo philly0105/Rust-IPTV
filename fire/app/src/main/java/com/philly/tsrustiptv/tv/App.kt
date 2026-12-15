@@ -19,6 +19,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import com.philly.tsrustiptv.core.Cache
 import com.philly.tsrustiptv.core.Catalog
 import com.philly.tsrustiptv.core.EpgService
+import com.philly.tsrustiptv.core.ErrorCode
 import com.philly.tsrustiptv.core.Http
 import com.philly.tsrustiptv.core.Import
 import com.philly.tsrustiptv.core.OkHttpHttp
@@ -192,9 +193,15 @@ class App : Application() {
             ToastKind.Info,
         )
         for (source in stale) {
+            // Deleted meanwhile (Reset, the Sources screen): nothing to update or report.
+            if (store.source(source.id) == null) continue
             when (val out = catalog.sync(source.id)) {
                 is Outcome.Ok -> toast(getString(R.string.sync_done, source.name), ToastKind.Success)
-                is Outcome.Err -> toast(getString(R.string.sync_failed, source.name) + " " + errorText(this, out), ToastKind.Error)
+                is Outcome.Err -> {
+                    // Stopped by Clear cache or Reset, or deleted while it waited: not a failure.
+                    if (out.code == ErrorCode.CANCELLED || store.source(source.id) == null) continue
+                    toast(getString(R.string.sync_failed, source.name) + " " + errorText(this, out), ToastKind.Error)
+                }
             }
         }
     }

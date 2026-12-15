@@ -148,6 +148,8 @@ private class SourcesModel(private val app: App, private val nav: Navigator, pri
                     nav.toast(context.getString(R.string.sync_done, name), ToastKind.Success)
                 }
                 is Outcome.Err -> {
+                    // Stopped by Clear cache or Reset, or deleted meanwhile: nothing failed.
+                    if (out.code == ErrorCode.CANCELLED || app.store.source(source.id) == null) return@launch
                     val text = fixText(context, source, out.code)
                     failed[source.id] = text
                     nav.toast(context.getString(R.string.sync_failed, name) + " " + text, ToastKind.Error)

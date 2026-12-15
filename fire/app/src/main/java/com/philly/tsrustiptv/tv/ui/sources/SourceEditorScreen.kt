@@ -251,7 +251,10 @@ private class EditorModel(private val app: App, private val nav: Navigator, priv
                 is SaveResult.Failed -> {
                     val text = fixText(context, source, out.code)
                     if (leaving) {
-                        nav.toast(context.getString(R.string.sources_editor_failed, source.name) + ". " + text, ToastKind.Error)
+                        // Stopped by Clear cache or Reset: the source is refreshed again or gone.
+                        if (out.code != ErrorCode.CANCELLED) {
+                            nav.toast(context.getString(R.string.sources_editor_failed, source.name) + ". " + text, ToastKind.Error)
+                        }
                     } else {
                         failField = Sources.fieldForError(source.type, out.code)
                         // A type this app can't load yet can still be kept for later.

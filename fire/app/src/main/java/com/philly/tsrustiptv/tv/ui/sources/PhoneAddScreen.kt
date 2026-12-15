@@ -50,6 +50,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.tv.material3.Text
 import com.google.zxing.common.BitMatrix
+import com.philly.tsrustiptv.core.ErrorCode
 import com.philly.tsrustiptv.core.PhoneStatus
 import com.philly.tsrustiptv.core.PhoneSubmission
 import com.philly.tsrustiptv.core.SaveResult
@@ -203,7 +204,10 @@ private class PhoneAddModel(private val app: App, private val nav: Navigator, pr
                     if (out.kept) {
                         // Gone from this screen: the source stays (Sources shows the failed update).
                         savedId = source.id
-                        nav.toast(context.getString(R.string.sources_phone_failed, source.name) + ". " + text, ToastKind.Error)
+                        // Stopped by Clear cache or Reset: the source is refreshed again or gone.
+                        if (out.code != ErrorCode.CANCELLED) {
+                            nav.toast(context.getString(R.string.sources_phone_failed, source.name) + ". " + text, ToastKind.Error)
+                        }
                     }
                     fail(sid, text)
                 }

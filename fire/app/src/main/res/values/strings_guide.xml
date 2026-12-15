@@ -1,4 +1,74 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Text of the guide area. Names start with "guide_". -->
+<!-- Text of the guide area (the Roku channel's gd_strings). Names start with "guide_". -->
 <resources>
+    <string name="guide_groups">Groups</string>
+    <string name="guide_favorites">Favorites</string>
+    <string name="guide_recent">Recently watched</string>
+    <string name="guide_loading_channels">Loading channels…</string>
+    <string name="guide_finding">Finding your channels…</string>
+    <string name="guide_loading">Loading…</string>
+    <string name="guide_no_info">No information</string>
+    <string name="guide_untitled">Untitled</string>
+
+    <string name="guide_no_sources_title">No sources yet</string>
+    <string name="guide_no_sources_body">Add a playlist or a provider account to see its TV guide.</string>
+    <string name="guide_no_sources_action">Add a source</string>
+    <string name="guide_no_channels_title">No live channels</string>
+    <string name="guide_no_channels_body">%1$s has no live TV channels. Pick another source, or refresh this one in Sources.</string>
+    <string name="guide_empty_group_title">No channels here</string>
+    <string name="guide_empty_group_body">This group is empty. Pick another group on the left.</string>
+    <string name="guide_gone_body">These channels are no longer in %1$s. Pick another group on the left.</string>
+    <string name="guide_error_title">Couldn\'t load the channels</string>
+
+    <!-- The detail strip above the grid. -->
+    <string name="guide_left">%1$s left</string>
+    <string name="guide_starts_in">Starts in %1$s</string>
+    <string name="guide_ended">Ended</string>
+    <string name="guide_catchup">Catch-up available</string>
+    <string name="guide_no_catchup">This programme has ended, and this channel has no catch-up.</string>
+    <string name="guide_no_data">No guide information for this time.</string>
+    <string name="guide_loading_data">Loading the guide…</string>
+    <string name="guide_gap_hint">Press Select to watch the channel live.</string>
+    <plurals name="guide_channels">
+        <item quantity="one">%1$d channel</item>
+        <item quantity="other">%1$d channels</item>
+    </plurals>
+    <string name="guide_group_hint">Press Right to see this group\'s guide.</string>
+
+    <!-- The guide download's status line. -->
+    <string name="guide_status_prepare">Preparing the guide…</string>
+    <string name="guide_status_download">Downloading the guide…</string>
+    <string name="guide_status_parse">Reading the guide %1$d%%</string>
+    <string name="guide_status_parse_bytes">Reading the guide (%1$d MB)</string>
+    <string name="guide_status_save">Saving the guide…</string>
+    <string name="guide_status_updated">Guide updated</string>
+    <string name="guide_status_failed">Guide update failed</string>
+
+    <string name="guide_end_of_guide">That\'s as far ahead as the guide goes.</string>
+    <string name="guide_day_limit">The guide covers yesterday to 3 days ahead.</string>
+
+    <string name="guide_menu_live">Watch %1$s live</string>
+    <string name="guide_menu_start_over">Watch from the start</string>
+    <string name="guide_menu_catchup">Watch this programme</string>
+    <string name="guide_menu_details">Programme details</string>
+    <string name="guide_menu_fav_add">Add to favorites</string>
+    <string name="guide_menu_fav_remove">Remove from favorites</string>
+    <string name="guide_menu_now">Jump to now</string>
+    <string name="guide_menu_refresh">Refresh guide</string>
+    <string name="guide_menu_source">Change source</string>
+    <string name="guide_menu_source_title">Show the guide of</string>
+    <string name="guide_menu_current">showing</string>
+    <string name="guide_dialog_watch">Watch live</string>
+    <string name="guide_fav_added">%1$s added to favorites</string>
+    <string name="guide_fav_removed">%1$s removed from favorites</string>
+
+    <!-- Key hint footer. -->
+    <string name="guide_hint_watch">Watch</string>
+    <string name="guide_hint_catchup">Catch-up</string>
+    <string name="guide_hint_details">Details</string>
+    <string name="guide_hint_live">Live</string>
+    <string name="guide_hint_options">Options</string>
+    <string name="guide_hint_day">Day</string>
+    <string name="guide_hint_groups">Groups</string>
+    <string name="guide_hint_guide">Guide</string>
 </resources>

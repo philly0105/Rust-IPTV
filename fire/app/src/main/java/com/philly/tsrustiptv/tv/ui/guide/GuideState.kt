@@ -1,0 +1,880 @@
+// What the Guide screen holds and does (a port of roku/app/components/screens/GuideScreen.brs):
+// the source, its groups (Favorites and Recently watched first), the group's channels, where the
+// grid looks (a GuideView from :core), the programmes loaded for the rows on screen, and the
+// guide download's status. GuideScreen.kt draws it and sends it the keys.
+//
+// Loading: a range request with fetch off gets what is cached for the visible rows at once;
+// channels left out of its answer queue up and are fetched one request at a time, skipping rows
+// that scrolled away, so a provider never sees more than one guide request from this screen.
+package com.philly.tsrustiptv.tv.ui.guide
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.key.KeyEvent
+import com.philly.tsrustiptv.core.CellMove
+import com.philly.tsrustiptv.core.Channel
+import com.philly.tsrustiptv.core.Epg
+import com.philly.tsrustiptv.core.EpgGuide
+import com.philly.tsrustiptv.core.EpgProgress
+import com.philly.tsrustiptv.core.ErrorCode
+import com.philly.tsrustiptv.core.Group
+import com.philly.tsrustiptv.core.GuideAction
+import com.philly.tsrustiptv.core.GuideCell
+import com.philly.tsrustiptv.core.GuideView
+import com.philly.tsrustiptv.core.Kind
+import com.philly.tsrustiptv.core.Outcome
+import com.philly.tsrustiptv.core.Programme
+import com.philly.tsrustiptv.core.ProgrammeWhen
+import com.philly.tsrustiptv.core.Source
+import com.philly.tsrustiptv.core.Store
+import com.philly.tsrustiptv.core.clockText
+import com.philly.tsrustiptv.core.durationText
+import com.philly.tsrustiptv.core.localDay
+import com.philly.tsrustiptv.core.nowSec
+import com.philly.tsrustiptv.core.ref
+import com.philly.tsrustiptv.tv.App
+import com.philly.tsrustiptv.tv.R
+import com.philly.tsrustiptv.tv.ui.Hint
+import com.philly.tsrustiptv.tv.ui.Navigator
+import com.philly.tsrustiptv.tv.ui.PlayRequest
+import com.philly.tsrustiptv.tv.ui.ToastKind
+import com.philly.tsrustiptv.tv.ui.dayText
+import com.philly.tsrustiptv.tv.ui.errorText
+import com.philly.tsrustiptv.tv.ui.isBackKey
+import com.philly.tsrustiptv.tv.ui.isChannelDownKey
+import com.philly.tsrustiptv.tv.ui.isChannelUpKey
+import com.philly.tsrustiptv.tv.ui.isDownKey
+import com.philly.tsrustiptv.tv.ui.isFwdKey
+import com.philly.tsrustiptv.tv.ui.isLastChannelKey
+import com.philly.tsrustiptv.tv.ui.isLeftKey
+import com.philly.tsrustiptv.tv.ui.isPlayKey
+import com.philly.tsrustiptv.tv.ui.isRepeat
+import com.philly.tsrustiptv.tv.ui.isRewKey
+import com.philly.tsrustiptv.tv.ui.isRightKey
+import com.philly.tsrustiptv.tv.ui.isUpKey
+import com.philly.tsrustiptv.tv.ui.widgets.MenuItem
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** A row of the groups column: a provider group, or the source's favorites or recent channels. */
+internal class GuideGroup(val kind: String, val name: String, val index: Int = -1, val count: Int = 0, val refs: List<String> = emptyList()) {
+    val isGroup: Boolean get() = kind == "group"
+    val key: String get() = if (isGroup) "g$index" else kind
+}
+
+/** What shows instead of the grid. `action` is what its button does ("" = no button). */
+internal class GuideEmpty(val action: String, val title: String, val message: String, val actionLabel: String) {
+    val isError: Boolean get() = action == "retryGroups" || action == "retryGroup"
+}
+
+/** The guide download's status line: `fraction` 0..1 draws a bar. */
+internal class GuideStatus(val text: String = "", val fraction: Float = -1f, val isError: Boolean = false)
+
+/** The strip above the grid: what focus is on. */
+internal class GuideDetail(val title: String = "", val meta: String = "", val desc: String = "", val progress: Float? = null)
+
+internal enum class GuideArea { NONE, GROUPS, GRID, EMPTY }
+
+/** A wish to move focus; a new object each time, so the screen acts on every one. */
+internal class GuideFocus(val area: GuideArea)
+
+internal class GuideState(
+    private val app: App,
+    private val nav: Navigator,
+    private val context: Context,
+    private val scope: CoroutineScope,
+) {
+    var source by mutableStateOf<Source?>(null)
+        private set
+    var groups by mutableStateOf<List<GuideGroup>?>(null)
+        private set
+    var groupIdx by mutableIntStateOf(-1)
+        private set
+    var channels by mutableStateOf<List<Channel>>(emptyList())
+        private set
+
+    /** The row of focus and the first row on screen, as positions in [channels]. */
+    var focusRow by mutableIntStateOf(0)
+        private set
+    var rowTop by mutableIntStateOf(0)
+        private set
+    var view by mutableStateOf(nowSec().let { EpgGuide.atNow(it, Epg.tzOffset(it)) })
+        private set
+
+    /** Programmes by channel id for the span the view holds; a channel missing here isn't loaded yet. */
+    val progs = mutableStateMapOf<String, List<Programme>>()
+    var busy by mutableStateOf("")
+        private set
+    var empty by mutableStateOf<GuideEmpty?>(null)
+        private set
+    var ingesting by mutableStateOf(false)
+        private set
+    var status by mutableStateOf(GuideStatus())
+        private set
+    var use24h by mutableStateOf(app.store.str("timeFormat") == "24h")
+        private set
+
+    /** The area focus was in last (it stays while focus is in the rail or a dialog). */
+    var area by mutableStateOf(GuideArea.NONE)
+        private set
+    var focusedGroup by mutableIntStateOf(-1)
+        private set
+    var focusRequest by mutableStateOf<GuideFocus?>(null)
+        private set
+
+    private var started = false
+    private var chanIndex: Map<String, Int> = emptyMap()
+    private var realGroups: List<Group> = emptyList()
+    private val virtualCache = HashMap<String, List<Channel>>()
+    private val asked = HashSet<String>()
+    private val fetchQueue = ArrayDeque<String>()
+    private val rangeJobs = ArrayList<Job>()
+    private var groupsJob: Job? = null
+    private var channelsJob: Job? = null
+    private var fetchJob: Job? = null
+    private var ingestJob: Job? = null
+    private var loadTimer: Job? = null
+    private var groupTimer: Job? = null
+    private var wantGrid = false
+    private var statusClear = 0L
+
+    private val now: Long get() = view.now
+    private val sep = "  ·  "
+
+    private fun t(id: Int, vararg args: Any): String = context.getString(id, *args)
+
+    val loadingChannels: Boolean get() = busy.isNotEmpty()
+
+    // ---- start, source, groups -------------------------------------------------------------------
+
+    /** Shows `sourceId`'s guide, else the source picked last time, else the first with live channels. */
+    fun start(sourceId: String? = null) {
+        started = true
+        cancelAll()
+        groups = null
+        setChannelList(emptyList())
+        groupIdx = -1
+        focusedGroup = -1
+        virtualCache.clear()
+        realGroups = emptyList()
+        empty = null
+        busy = ""
+        status = GuideStatus()
+        ingesting = false
+        resetLoads()
+        view = nowSec().let { EpgGuide.atNow(it, Epg.tzOffset(it)) }
+        val picked = pickSource(sourceId)
+        source = picked
+        if (picked == null) {
+            showEmpty("sources", t(R.string.guide_no_sources_title), t(R.string.guide_no_sources_body), t(R.string.guide_no_sources_action))
+            return
+        }
+        loadGroups()
+        startIngest(false)
+    }
+
+    private fun pickSource(sourceId: String?): Source? {
+        val sources = app.store.sources()
+        val want = sourceId ?: app.store.str("guideSource")
+        return sources.firstOrNull { it.id == want } ?: sources.firstOrNull { it.counts.live != 0 } ?: sources.firstOrNull()
+    }
+
+    /** Sources worth offering in "Change source". */
+    private fun liveSources(): List<Source> = app.store.sources().filter { it.counts.live != 0 || it.lastSync == 0L }
+
+    private fun hasXmltv(): Boolean = source?.let { app.epg.hasXmltv(it) } == true
+
+    private fun loadGroups() {
+        val s = source ?: return
+        empty = null
+        busy = t(R.string.guide_loading_channels)
+        groupsJob?.cancel()
+        groupsJob = scope.launch {
+            val out = app.catalog.groups(s.id, Kind.LIVE)
+            busy = ""
+            when (out) {
+                is Outcome.Err -> showEmpty("retryGroups", t(R.string.guide_error_title), errorText(context, out), t(R.string.common_retry))
+                is Outcome.Ok -> {
+                    // Parental Hide mode and hidden groups apply here as in Live TV.
+                    val real = app.parental.filterGroups(out.data, s.id, Kind.LIVE)
+                    realGroups = real
+                    if (real.isEmpty()) {
+                        groups = emptyList()
+                        showEmpty("source", t(R.string.guide_no_channels_title), t(R.string.guide_no_channels_body, s.name), t(R.string.guide_menu_source))
+                        return@launch
+                    }
+                    val list = ArrayList<GuideGroup>()
+                    val favorites = refsFor(app.store.newestFirst(Store.FAVORITES).map { it.r }, s.id)
+                    if (favorites.isNotEmpty()) list.add(GuideGroup("fav", t(R.string.guide_favorites), refs = favorites))
+                    val recent = refsFor(app.store.history().map { it.r }, s.id)
+                    if (recent.isNotEmpty()) list.add(GuideGroup("recent", t(R.string.guide_recent), refs = recent))
+                    real.mapTo(list) { GuideGroup("group", it.name, it.index, it.count) }
+                    groups = list
+                    selectGroup(0, true)
+                }
+            }
+        }
+    }
+
+    /** The ids, in order, of the live entries of this source among refs. */
+    private fun refsFor(refs: List<String>, sourceId: String): List<String> {
+        val prefix = "$sourceId|${Kind.LIVE}|"
+        return refs.filter { it.startsWith(prefix) }.map { it.substring(prefix.length) }
+    }
+
+    fun onGroupFocused(i: Int) {
+        area = GuideArea.GROUPS
+        focusedGroup = i
+        groupTimer?.cancel()
+        if (i == groupIdx) return
+        // Resting on a group shows its guide; passing over it doesn't load it.
+        groupTimer = scope.launch {
+            delay(400)
+            if (area == GuideArea.GROUPS && focusedGroup == i && i != groupIdx) selectGroup(i, false)
+        }
+    }
+
+    fun onGroupSelected(i: Int) {
+        val list = groups ?: return
+        if (i !in list.indices) return
+        groupTimer?.cancel()
+        when {
+            i != groupIdx -> selectGroup(i, true)
+            channels.isNotEmpty() -> focus(GuideArea.GRID)
+            // This group failed to load: Select on it tries again.
+            empty?.action == "retryGroup" -> selectGroup(i, true)
+        }
+    }
+
+    /**
+     * The keys of the groups column besides Select and Menu. Right opens the grid; Up on the first
+     * group and Down on the last stay put (focus would otherwise wander into the grid beside them).
+     */
+    fun groupsKey(key: KeyEvent): Boolean = when {
+        key.isRightKey -> {
+            if (!key.isRepeat) onGroupRight()
+            true
+        }
+        key.isUpKey -> focusedGroup <= 0
+        key.isDownKey -> focusedGroup >= (groups?.size ?: 0) - 1
+        else -> false
+    }
+
+    private fun onGroupRight() {
+        when {
+            channels.isNotEmpty() ->
+                if (focusedGroup >= 0 && focusedGroup != groupIdx) selectGroup(focusedGroup, true) else focus(GuideArea.GRID)
+            channelsJob?.isActive == true -> wantGrid = true
+            // The group failed or is empty with an action (Retry): its button.
+            empty?.actionLabel?.isNotEmpty() == true -> focus(GuideArea.EMPTY)
+        }
+    }
+
+    /** Loads a group's channels. `focusGrid` moves focus into the grid once they are there. */
+    private fun selectGroup(i: Int, focusGrid: Boolean) {
+        val list = groups ?: return
+        val s = source ?: return
+        if (i !in list.indices) return
+        cancelLoads()
+        channelsJob?.cancel()
+        groupIdx = i
+        wantGrid = focusGrid
+        setChannelList(emptyList())
+        focusRow = 0
+        rowTop = 0
+        empty = null
+        val g = list[i]
+        virtualCache[g.kind]?.takeIf { !g.isGroup }?.let {
+            busy = ""
+            setChannels(it, 0)
+            return
+        }
+        busy = t(if (g.isGroup) R.string.guide_loading_channels else R.string.guide_finding)
+        channelsJob = scope.launch {
+            val found: Outcome<List<Channel>> = if (g.isGroup) {
+                app.catalog.channels(s.id, g.index).map { app.parental.filterItems(it, s.id, Kind.LIVE, g.name) }
+            } else {
+                // Favorites and Recently watched look their channels up through the search index.
+                // Channels of groups this guide doesn't list (hidden by parental controls) are left out.
+                app.catalog.itemsByRef(s.id, Kind.LIVE, g.refs).map { hits ->
+                    val byId = HashMap<String, Channel>()
+                    for (hit in hits) {
+                        val channel = hit.item as? Channel ?: continue
+                        val group = realGroups.firstOrNull { it.index == hit.groupIndex } ?: continue
+                        if (!app.parental.isHidden(ref(s.id, Kind.LIVE, channel.id), group.name)) byId[channel.id] = channel
+                    }
+                    g.refs.mapNotNull { byId[it] }
+                }
+            }
+            busy = ""
+            when (found) {
+                // A catalog error is not "your channels are gone": say what failed and offer Retry.
+                is Outcome.Err -> {
+                    showEmpty("retryGroup", t(R.string.guide_error_title), errorText(context, found), t(R.string.common_retry))
+                    if (area == GuideArea.GRID) focus(GuideArea.GROUPS)
+                }
+                is Outcome.Ok -> {
+                    if (!g.isGroup) virtualCache[g.kind] = found.data
+                    setChannels(found.data, 0)
+                }
+            }
+        }
+    }
+
+    private fun setChannelList(list: List<Channel>) {
+        channels = list
+        chanIndex = list.withIndex().associate { (i, c) -> c.id to i }
+    }
+
+    /** The group's channels are here: reset the rows and view, then load the visible rows' guide. */
+    private fun setChannels(list: List<Channel>, focusIndex: Int) {
+        setChannelList(list)
+        resetLoads()
+        focusRow = focusIndex.coerceIn(0, (list.size - 1).coerceAtLeast(0))
+        rowTop = Epg.scrollTop(focusRow, 0, EpgGuide.ROWS, list.size)
+        goNow(false)
+        if (list.isEmpty()) {
+            val g = groups?.getOrNull(groupIdx)
+            val body = if (g == null || g.isGroup) t(R.string.guide_empty_group_body) else t(R.string.guide_gone_body, source?.name ?: "")
+            showEmpty("", t(R.string.guide_empty_group_title), body, "")
+            if (area != GuideArea.GROUPS) focus(GuideArea.GROUPS)
+            return
+        }
+        empty = null
+        loadVisible()
+        if (wantGrid || area == GuideArea.NONE || area == GuideArea.EMPTY) focus(GuideArea.GRID)
+        wantGrid = false
+    }
+
+    // ---- guide data ------------------------------------------------------------------------------
+
+    private fun resetLoads() {
+        cancelLoads()
+        progs.clear()
+        asked.clear()
+    }
+
+    private fun cancelLoads() {
+        rangeJobs.forEach { it.cancel() }
+        rangeJobs.clear()
+        fetchJob?.cancel()
+        fetchJob = null
+        fetchQueue.clear()
+        loadTimer?.cancel()
+        // Channels asked for but not answered are asked again later.
+        asked.retainAll(progs.keys)
+    }
+
+    private fun cancelAll() {
+        cancelLoads()
+        groupsJob?.cancel()
+        channelsJob?.cancel()
+        groupTimer?.cancel()
+        ingestJob?.cancel()
+    }
+
+    private fun scheduleLoad() {
+        loadTimer?.cancel()
+        loadTimer = scope.launch {
+            delay(150)
+            loadVisible()
+        }
+    }
+
+    /** Asks for the guide of the visible rows (and a couple either side) that isn't held yet. */
+    private fun loadVisible() {
+        val s = source ?: return
+        val list = channels
+        if (list.isEmpty()) return
+        val ask = ArrayList<Channel>()
+        for (i in EpgGuide.loadRows(rowTop, list.size)) {
+            val ch = list[i]
+            if (ch.id.isNotEmpty() && !progs.containsKey(ch.id) && asked.add(ch.id)) ask.add(ch)
+        }
+        if (ask.isNotEmpty()) {
+            val v = view
+            rangeJobs.removeAll { !it.isActive }
+            rangeJobs += scope.launch {
+                val out = app.epg.range(s.id, ask, v.loadFrom, v.loadTo, fetch = false)
+                val data = out.getOrNull()
+                for (ch in ask) {
+                    val got = data?.get(ch.id)
+                    when {
+                        data == null -> progs[ch.id] = emptyList()
+                        got != null -> progs[ch.id] = got
+                        else -> fetchQueue.addLast(ch.id)
+                    }
+                }
+                pumpFetch()
+            }
+        }
+        pumpFetch()
+    }
+
+    /** One provider fetch at a time, for rows still on screen. */
+    private fun pumpFetch() {
+        if (fetchJob?.isActive == true) return
+        val s = source ?: return
+        fetchJob = scope.launch {
+            while (true) {
+                val id = fetchQueue.removeFirstOrNull() ?: break
+                if (progs.containsKey(id)) continue
+                val index = chanIndex[id] ?: -1
+                if (index < 0 || !EpgGuide.worthFetching(index, rowTop)) {
+                    asked.remove(id)
+                    continue
+                }
+                val v = view
+                val out = app.epg.range(s.id, listOf(channels[index]), v.loadFrom, v.loadTo, fetch = true)
+                progs[id] = out.getOrNull()?.get(id) ?: emptyList()
+            }
+        }
+    }
+
+    // ---- XMLTV ingest ----------------------------------------------------------------------------
+
+    private fun startIngest(force: Boolean) {
+        val s = source ?: return
+        if (!hasXmltv()) {
+            status = GuideStatus()
+            return
+        }
+        if (ingestJob?.isActive == true && !force) return
+        ingestJob?.cancel()
+        if (force) {
+            ingesting = true
+            status = GuideStatus(t(R.string.guide_status_prepare))
+        }
+        ingestJob = scope.launch {
+            // A guide that was downloaded announces itself through the worker's progress ("done"),
+            // which reloads the rows; here only "still fresh" and failures matter.
+            when (val out = app.epg.ingestNow(s.id, force)) {
+                is Outcome.Ok -> {
+                    ingesting = false
+                    if (out.data.fresh || out.data.skipped) status = GuideStatus()
+                }
+                is Outcome.Err -> {
+                    ingesting = false
+                    ingestFailed(out.code, toast = false)
+                }
+            }
+        }
+    }
+
+    fun onEpgProgress(p: EpgProgress) {
+        if (p.sourceId != source?.id) return
+        when (p.stage) {
+            "done" -> {
+                if (ingesting || status.text.isNotEmpty()) {
+                    ingesting = false
+                    status = GuideStatus(t(R.string.guide_status_updated))
+                    statusClear = now + 60
+                }
+                resetLoads()
+                loadVisible()
+            }
+            "error" -> {
+                ingesting = false
+                ingestFailed(p.code ?: ErrorCode.UNKNOWN, toast = true)
+            }
+            else -> {
+                ingesting = true
+                statusClear = 0
+                status = when (p.stage) {
+                    "parse" ->
+                        if (p.total > 0) {
+                            GuideStatus(t(R.string.guide_status_parse, (p.done * 100 / p.total).toInt()), p.done.toFloat() / p.total)
+                        } else {
+                            GuideStatus(t(R.string.guide_status_parse_bytes, (p.done / 1048576).toInt()))
+                        }
+                    "download" -> GuideStatus(t(R.string.guide_status_download))
+                    "save" -> GuideStatus(t(R.string.guide_status_save))
+                    else -> GuideStatus(t(R.string.guide_status_prepare))
+                }
+            }
+        }
+    }
+
+    /** A failed guide download: the status line keeps what went wrong and what to do. */
+    private fun ingestFailed(code: ErrorCode, toast: Boolean) {
+        val text = t(R.string.guide_status_failed) + ". " + errorText(context, code)
+        status = GuideStatus(text, isError = true)
+        statusClear = 0
+        if (toast) nav.toast(text, ToastKind.Error)
+    }
+
+    // ---- clock, store, sources -------------------------------------------------------------------
+
+    /** Every half minute while the screen shows. */
+    fun onClock() {
+        val t = nowSec()
+        use24h = app.store.str("timeFormat") == "24h"
+        view = EpgGuide.tick(view, t, Epg.tzOffset(t))
+        if (statusClear in 1..t) {
+            statusClear = 0
+            status = GuideStatus()
+        }
+    }
+
+    /** The screen was covered (a dialog, the player) or shows again. */
+    fun onActive(active: Boolean) {
+        if (!started) return
+        if (!active) {
+            // Nothing asks a provider for listings while the player may be on.
+            cancelLoads()
+            groupTimer?.cancel()
+            return
+        }
+        onClock()
+        if (source == null) return
+        startIngest(false)
+        loadVisible()
+    }
+
+    fun onStoreChanged(section: String) {
+        when (section) {
+            Store.FAVORITES, Store.HISTORY -> virtualCache.clear()
+            Store.SETTINGS -> use24h = app.store.str("timeFormat") == "24h"
+        }
+    }
+
+    fun onSourcesChanged() {
+        if (!started) return
+        val current = source
+        if (current == null) {
+            if (app.store.sources().isNotEmpty()) start()
+            return
+        }
+        val fresh = app.store.source(current.id)
+        if (fresh == null) {
+            area = GuideArea.NONE
+            start()
+            return
+        }
+        source = fresh
+        // A finished sync may have filled a source that had nothing to show.
+        val action = empty?.action
+        if (groupsJob?.isActive != true && (action == "retryGroups" || action == "source")) loadGroups()
+    }
+
+    /** Focus follows the channel the player ended on (it may have zapped). */
+    fun focusPlayed(channelId: String) {
+        val index = chanIndex[channelId] ?: return
+        if (index == focusRow) return
+        focusRow = index
+        rowTop = Epg.scrollTop(index, rowTop, EpgGuide.ROWS, channels.size)
+        goNow(false)
+    }
+
+    // ---- focus -----------------------------------------------------------------------------------
+
+    private fun focus(target: GuideArea) {
+        focusRequest = GuideFocus(target)
+    }
+
+    /** The screen acted on a focus wish. */
+    fun focusHandled(wish: GuideFocus) {
+        if (focusRequest === wish) focusRequest = null
+    }
+
+    fun toGroups() = focus(GuideArea.GROUPS)
+
+    fun onGridFocused() {
+        area = GuideArea.GRID
+        groupTimer?.cancel()
+        // Nothing to stand on: an empty or failed group keeps focus on the groups.
+        if (channels.isEmpty() && channelsJob?.isActive != true && groupsJob?.isActive != true) focus(GuideArea.GROUPS)
+    }
+
+    fun onEmptyFocused() {
+        area = GuideArea.EMPTY
+    }
+
+    val focusChannel: Channel? get() = channels.getOrNull(focusRow)
+
+    /** The focused cell, null when there is no row. */
+    val focusCell: GuideCell?
+        get() = focusChannel?.let { EpgGuide.focusCell(view, progs[it.id]) }
+
+    fun titleOf(p: Programme): String = p.title.ifEmpty { t(R.string.guide_untitled) }
+
+    /** "9:00 PM – 9:30 PM": the clock texts of start and stop. */
+    fun rangeText(p: Programme): String = clockText(p.start, use24h) + " – " + clockText(p.stop, use24h)
+
+    /** What the strip above the grid says about the thing in focus. */
+    fun detail(): GuideDetail {
+        val list = groups
+        if (area == GuideArea.GROUPS && list != null) {
+            val g = list.getOrNull(focusedGroup) ?: list.getOrNull(groupIdx)
+            if (g != null) {
+                val meta = when {
+                    // A group fetched on demand: its size is known once it is opened.
+                    g.isGroup && g.count < 0 -> ""
+                    g.isGroup -> context.resources.getQuantityString(R.plurals.guide_channels, g.count, g.count)
+                    else -> context.resources.getQuantityString(R.plurals.guide_channels, g.refs.size, g.refs.size)
+                }
+                return GuideDetail(g.name, meta, t(R.string.guide_group_hint))
+            }
+        }
+        val ch = focusChannel
+        val cell = focusCell
+        if (ch == null || cell == null || area == GuideArea.EMPTY) return GuideDetail()
+        val p = cell.p
+        if (p == null) {
+            val loaded = progs.containsKey(ch.id) && !ingesting
+            return GuideDetail(ch.name, t(if (loaded) R.string.guide_no_data else R.string.guide_loading_data), t(R.string.guide_gap_hint))
+        }
+        val parts = ArrayList<String>()
+        if (localDay(p.start) != localDay(now)) parts.add(dayText(context, p.start, now))
+        parts.add(rangeText(p))
+        parts.add(durationText(p.stop - p.start))
+        var progress: Float? = null
+        val at = Epg.whenOf(p, now)
+        when (at) {
+            ProgrammeWhen.NOW -> {
+                parts.add(t(R.string.guide_left, durationText(p.stop - now)))
+                progress = Epg.progress(p, now).toFloat()
+            }
+            ProgrammeWhen.FUTURE -> parts.add(t(R.string.guide_starts_in, durationText(p.start - now)))
+            ProgrammeWhen.PAST -> parts.add(t(R.string.guide_ended))
+        }
+        if (at != ProgrammeWhen.FUTURE && Epg.canCatchUp(ch, p, now)) parts.add(t(R.string.guide_catchup))
+        parts.add(ch.name)
+        return GuideDetail(titleOf(p), parts.joinToString(sep), p.desc, progress)
+    }
+
+    /** The key hint footer for the area in use; Select's label follows the focused programme. */
+    fun hints(): List<Hint> {
+        val list = ArrayList<Hint>()
+        val hasGroups = !groups.isNullOrEmpty()
+        when {
+            area == GuideArea.GRID && channels.isNotEmpty() -> {
+                val ch = focusChannel
+                val label = when (if (ch == null) GuideAction.LIVE else EpgGuide.action(ch, focusCell?.p, now, live = false)) {
+                    GuideAction.LIVE -> R.string.guide_hint_watch
+                    GuideAction.CATCH_UP -> R.string.guide_hint_catchup
+                    GuideAction.DETAILS -> R.string.guide_hint_details
+                }
+                list.add(Hint(t(R.string.hint_ok), t(label)))
+                list.add(Hint(t(R.string.hint_play), t(R.string.guide_hint_live)))
+                list.add(Hint(t(R.string.hint_options), t(R.string.guide_hint_options)))
+                list.add(Hint(t(R.string.hint_revfwd), t(R.string.guide_hint_day)))
+                list.add(Hint(t(R.string.hint_back), t(R.string.guide_hint_groups)))
+            }
+            area == GuideArea.GROUPS && hasGroups -> {
+                list.add(Hint(t(R.string.hint_ok), t(R.string.hint_open)))
+                list.add(Hint(t(R.string.hint_right), t(R.string.guide_hint_guide)))
+                list.add(Hint(t(R.string.hint_options), t(R.string.guide_hint_options)))
+                list.add(Hint(t(R.string.hint_left), t(R.string.hint_menu)))
+                list.add(Hint(t(R.string.hint_back), t(R.string.nav_home)))
+            }
+            else -> {
+                empty?.actionLabel?.takeIf { it.isNotEmpty() }?.let { list.add(Hint(t(R.string.hint_ok), it)) }
+                if (hasGroups) {
+                    list.add(Hint(t(R.string.hint_left), t(R.string.guide_hint_groups)))
+                } else {
+                    list.add(Hint(t(R.string.hint_left), t(R.string.hint_menu)))
+                    list.add(Hint(t(R.string.hint_back), t(R.string.nav_home)))
+                }
+            }
+        }
+        return list
+    }
+
+    // ---- keys ------------------------------------------------------------------------------------
+
+    /** The keys of the grid besides Select and Menu. True when the key was used. */
+    fun gridKey(key: KeyEvent): Boolean {
+        if (channels.isEmpty()) {
+            // Still loading, or nothing to show: only the way back to the groups works.
+            if (key.isBackKey || key.isLeftKey) {
+                if (!key.isRepeat) focus(GuideArea.GROUPS)
+                return true
+            }
+            return key.isUpKey || key.isDownKey || key.isRightKey
+        }
+        when {
+            key.isUpKey -> moveRow(-1)
+            key.isDownKey -> moveRow(1)
+            key.isChannelUpKey -> moveRow(-EpgGuide.ROWS)
+            key.isChannelDownKey -> moveRow(EpgGuide.ROWS)
+            key.isLeftKey -> moveCell(-1)
+            key.isRightKey -> moveCell(1)
+            key.isPlayKey -> if (!key.isRepeat) activate(true)
+            key.isRewKey -> jumpDay(-1)
+            key.isFwdKey -> jumpDay(1)
+            key.isLastChannelKey -> goNow(true)
+            key.isBackKey -> if (!key.isRepeat) focus(GuideArea.GROUPS)
+            else -> return false
+        }
+        return true
+    }
+
+    private fun moveRow(delta: Int) {
+        val count = channels.size
+        if (count == 0) return
+        val target = (focusRow + delta).coerceIn(0, count - 1)
+        if (target == focusRow) return
+        val oldTop = rowTop
+        focusRow = target
+        rowTop = Epg.scrollTop(target, rowTop, EpgGuide.ROWS, count)
+        if (rowTop != oldTop) scheduleLoad()
+    }
+
+    private fun moveCell(delta: Int) {
+        val ch = focusChannel ?: return
+        when (val move = EpgGuide.moveCell(view, progs[ch.id], delta)) {
+            // The start of the guide: Left goes on to the groups.
+            CellMove.Groups -> focus(GuideArea.GROUPS)
+            CellMove.End -> nav.toast(t(R.string.guide_end_of_guide), ToastKind.Info)
+            is CellMove.To -> moveTo(move.view)
+        }
+    }
+
+    /** Rewind and Fast forward: the same time a day earlier or later, inside the guide's days. */
+    private fun jumpDay(direction: Int) {
+        val next = EpgGuide.jumpDay(view, direction)
+        if (next == null) nav.toast(t(R.string.guide_day_limit), ToastKind.Info) else moveTo(next)
+    }
+
+    /** The view moved in time; when it holds another span of data the rows load again. */
+    private fun moveTo(next: GuideView) {
+        val old = view
+        view = next
+        if (!EpgGuide.sameSpan(old, next)) {
+            resetLoads()
+            scheduleLoad()
+        }
+    }
+
+    /** Back to the current half hour, focus on what is on now. */
+    private fun goNow(reload: Boolean) {
+        val old = view
+        val t = nowSec()
+        view = EpgGuide.atNow(t, Epg.tzOffset(t))
+        if (!EpgGuide.sameSpan(old, view)) resetLoads()
+        if (reload) loadVisible()
+    }
+
+    /** Select (`live` false) or Play (`live` true) on the focused cell. */
+    fun activate(live: Boolean) {
+        val ch = focusChannel ?: return
+        val p = focusCell?.p
+        when (EpgGuide.action(ch, p, now, live)) {
+            GuideAction.LIVE -> playLive(ch)
+            GuideAction.CATCH_UP -> playCatchUp(ch, p!!)
+            GuideAction.DETAILS -> showDetails(ch, p!!)
+        }
+    }
+
+    private fun request(mode: String, ch: Channel, title: String, subtitle: String): PlayRequest {
+        val g = groups?.getOrNull(groupIdx)?.takeIf { it.isGroup }
+        return PlayRequest(
+            mode = mode, sourceId = source?.id ?: "", item = ch, list = channels, index = chanIndex[ch.id] ?: 0,
+            title = title, subtitle = subtitle, kind = Kind.LIVE, groupName = g?.name ?: "", groupIndex = g?.index,
+        )
+    }
+
+    private fun playLive(ch: Channel) {
+        val on = progs[ch.id]?.let { Epg.nowNextOf(it, now).now }
+        nav.play(request("live", ch, ch.name, if (on == null) "" else titleOf(on)))
+    }
+
+    /** Catch-up: the programme from its start. */
+    private fun playCatchUp(ch: Channel, p: Programme) {
+        val subtitle = ch.name + sep + dayText(context, p.start, now) + " " + rangeText(p)
+        nav.play(request("catchup", ch, titleOf(p), subtitle).copy(start = p.start, duration = (p.stop - p.start).toInt(), programme = p))
+    }
+
+    private fun showDetails(ch: Channel, p: Programme) {
+        var lines = dayText(context, p.start, now) + "  " + rangeText(p) + sep + durationText(p.stop - p.start) + sep + ch.name
+        if (Epg.whenOf(p, now) == ProgrammeWhen.PAST && !Epg.canCatchUp(ch, p, now)) lines += "\n" + t(R.string.guide_no_catchup)
+        if (p.desc.isNotEmpty()) lines += "\n" + p.desc
+        nav.confirm(titleOf(p), lines, confirmLabel = t(R.string.guide_dialog_watch), cancelLabel = t(R.string.common_close)) { watch ->
+            if (watch && chanIndex.containsKey(ch.id)) playLive(ch)
+        }
+    }
+
+    // ---- options menu ----------------------------------------------------------------------------
+
+    /** The Menu key: for the focused cell (`forCell`), or the screen's own options from the groups. */
+    fun showMenu(forCell: Boolean) {
+        val s = source ?: return
+        val ch = if (forCell) focusChannel else null
+        val p = if (ch != null) focusCell?.p else null
+        val items = ArrayList<MenuItem>()
+        if (ch != null) {
+            items.add(MenuItem("live", t(R.string.guide_menu_live, ch.name)))
+            if (p != null && Epg.canCatchUp(ch, p, now)) {
+                val startOver = Epg.whenOf(p, now) == ProgrammeWhen.NOW
+                items.add(MenuItem("catchup", t(if (startOver) R.string.guide_menu_start_over else R.string.guide_menu_catchup)))
+            }
+            if (p != null) items.add(MenuItem("details", t(R.string.guide_menu_details)))
+            val favorite = app.store.isFavorite(ref(s.id, Kind.LIVE, ch.id))
+            items.add(MenuItem("fav", t(if (favorite) R.string.guide_menu_fav_remove else R.string.guide_menu_fav_add)))
+            items.add(MenuItem("now", t(R.string.guide_menu_now)))
+        }
+        if (hasXmltv()) items.add(MenuItem("refresh", t(R.string.guide_menu_refresh)))
+        if (liveSources().size > 1) items.add(MenuItem("source", t(R.string.guide_menu_source)))
+        if (items.isEmpty()) return
+        nav.menu(ch?.name ?: t(R.string.nav_guide), items) { chosen ->
+            when {
+                chosen == "live" && ch != null -> playLive(ch)
+                chosen == "catchup" && ch != null && p != null -> playCatchUp(ch, p)
+                chosen == "details" && ch != null && p != null -> showDetails(ch, p)
+                chosen == "fav" && ch != null -> {
+                    val g = groups?.getOrNull(groupIdx)?.takeIf { it.isGroup }
+                    val added = app.store.toggleFavorite(ref(s.id, Kind.LIVE, ch.id), ch.name, g = g?.index)
+                    if (added) {
+                        nav.toast(t(R.string.guide_fav_added, ch.name), ToastKind.Success)
+                    } else {
+                        nav.toast(t(R.string.guide_fav_removed, ch.name), ToastKind.Info)
+                    }
+                }
+                chosen == "now" -> goNow(true)
+                chosen == "refresh" -> startIngest(true)
+                chosen == "source" -> showSourceMenu()
+            }
+        }
+    }
+
+    private fun showSourceMenu() {
+        val items = liveSources().map { s ->
+            MenuItem(s.id, if (s.id == source?.id) s.name + sep + t(R.string.guide_menu_current) else s.name, checked = s.id == source?.id)
+        }
+        if (items.isEmpty()) return
+        nav.menu(t(R.string.guide_menu_source_title), items) { id ->
+            if (id == source?.id) return@menu
+            app.store.setSetting("guideSource", id)
+            area = GuideArea.NONE
+            start(id)
+        }
+    }
+
+    // ---- empty states ----------------------------------------------------------------------------
+
+    private fun showEmpty(action: String, title: String, message: String, actionLabel: String) {
+        busy = ""
+        empty = GuideEmpty(action, title, message, actionLabel)
+        if (actionLabel.isNotEmpty() && (groups.isNullOrEmpty() || area == GuideArea.NONE || area == GuideArea.EMPTY)) focus(GuideArea.EMPTY)
+    }
+
+    /** The empty state's button. */
+    fun onEmptyAction() {
+        when (empty?.action) {
+            "sources" -> nav.go("sources")
+            "retryGroups" -> {
+                area = GuideArea.NONE
+                loadGroups()
+            }
+            "retryGroup" -> selectGroup(groupIdx, true)
+            "source" -> showSourceMenu()
+        }
+    }
+}

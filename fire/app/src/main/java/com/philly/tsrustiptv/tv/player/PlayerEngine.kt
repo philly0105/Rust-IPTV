@@ -58,7 +58,11 @@ import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import com.philly.tsrustiptv.core.StreamAddress
 import com.philly.tsrustiptv.core.urlExtension
 import kotlinx.coroutines.delay
+import okhttp3.Call
+import okhttp3.EventListener
 import okhttp3.OkHttpClient
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 /** How ExoPlayer is told to read an address. */
@@ -89,6 +93,36 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
         override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
             if (isNetwork) openConnections.decrementAndGet()
         }
+    }
+
+    /**
+     * The stream's HTTP calls that are still running. Stopping ExoPlayer leaves a read that waits
+     * for data blocked until the read timeout (20 s), so a stalled stream would keep its provider
+     * connection open after it was stopped; cancelling the call closes it at once.
+     */
+    private val calls: MutableSet<Call> = ConcurrentHashMap.newKeySet()
+
+    private val streamClient: OkHttpClient by lazy {
+        okHttp.newBuilder().eventListenerFactory { call ->
+            calls.add(call)
+            object : EventListener() {
+                override fun callEnd(call: Call) {
+                    calls.remove(call)
+                }
+
+                override fun callFailed(call: Call, ioe: IOException) {
+                    calls.remove(call)
+                }
+
+                override fun canceled(call: Call) {
+                    calls.remove(call)
+                }
+            }
+        }.build()
+    }
+
+    private fun cancelCalls() {
+        calls.toList().forEach { it.cancel() }
     }
 
     /** The ExoPlayer, built on first use. Add listeners to it; don't release it. */
@@ -122,7 +156,7 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
      */
     @OptIn(UnstableApi::class)
     fun play(address: StreamAddress, startMs: Long = 0, type: StreamType = typeOf(address)) {
-        val http = OkHttpDataSource.Factory(okHttp)
+        val http = OkHttpDataSource.Factory(streamClient)
         val headers = address.headers
         headers?.userAgent?.takeIf { it.isNotEmpty() }?.let { http.setUserAgent(it) }
         val extra = buildMap {
@@ -149,6 +183,10 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
             .setLoadErrorHandlingPolicy(RefusalsFailAtOnce)
             .createMediaSource(item.build())
         val p = player
+        // What played before lets go of its connections now, before the new stream asks. (Stopped
+        // first, so the cancelled reads aren't taken for errors and asked again.)
+        p.stop()
+        cancelCalls()
         openConnections.set(0)
         if (startMs > 0) p.setMediaSource(source, startMs) else p.setMediaSource(source)
         p.playWhenReady = true
@@ -161,6 +199,7 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
             it.stop()
             it.clearMediaItems()
         }
+        cancelCalls()
     }
 
     /**

@@ -40,6 +40,10 @@
     <string name="vod_no_kind_series">No series yet</string>
     <string name="vod_no_kind_body">None of your sources has any. Add one that does in Sources, or refresh a source.</string>
     <string name="vod_open_sources">Open Sources</string>
+    <string name="vod_no_groups_movie">No movies on %1$s</string>
+    <string name="vod_no_groups_series">No series on %1$s</string>
+    <string name="vod_no_groups_body">The provider listed no categories in the last update. Refresh to ask again.</string>
+    <string name="vod_refresh_short">Refresh</string>
     <string name="vod_empty_group">This category is empty</string>
     <string name="vod_empty_group_body">The provider lists nothing here. Pick another category.</string>
     <string name="vod_empty_continue">Nothing to continue</string>

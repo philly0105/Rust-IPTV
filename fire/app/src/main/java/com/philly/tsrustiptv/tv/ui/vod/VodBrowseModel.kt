@@ -207,6 +207,9 @@ class VodBrowseModel(
                 showError(out, "retryGroups")
             }
             is Outcome.Ok -> {
+                // The provider has no groups of this kind: say so and offer a refresh. Nothing
+                // syncs by itself here, so a "sources changed" reload cannot loop.
+                if (out.data.isEmpty()) return showNoGroups(s)
                 // -1: a group fetched on demand, not opened yet.
                 groups = app.parental.filterGroups(out.data, s.id, kind).filter { it.count != 0 }
                 marks = Vod.marks(app.store, kind, s.id)
@@ -468,9 +471,37 @@ class VodBrowseModel(
         focusEmpty = true
     }
 
+    /** The source's last sync listed no groups of this kind. */
+    private fun showNoGroups(s: Source) {
+        viewJob?.cancel()
+        groups = emptyList()
+        categories = emptyList()
+        catIndex = -1
+        catId = ""
+        titles = emptyList()
+        viewReady = false
+        spinner = ""
+        val icon = if (kind == Kind.SERIES) R.drawable.ic_series else R.drawable.ic_movies
+        val title = text(if (kind == Kind.SERIES) R.string.vod_no_groups_series else R.string.vod_no_groups_movie, nameOf(s))
+        showEmpty(VodEmpty(icon, title, text(R.string.vod_no_groups_body), text(R.string.vod_refresh_short), "refresh"))
+    }
+
+    /** Syncs the source again; the screen reloads on the "sources changed" signal that follows. */
+    private fun refresh(s: Source) {
+        nav.toast(text(R.string.vod_refreshing, nameOf(s)))
+        // On the app's scope: the sync goes on when this screen is left.
+        app.scope.launch {
+            when (val out = app.catalog.sync(s.id, force = true)) {
+                is Outcome.Ok -> nav.toast(text(R.string.sync_done, nameOf(s)), ToastKind.Success)
+                is Outcome.Err -> nav.toast(text(R.string.sync_failed, nameOf(s)) + " " + errorText(context, out), ToastKind.Error)
+            }
+        }
+    }
+
     fun onEmptyAction() {
         when (empty?.action) {
             "sources" -> nav.go("sources")
+            "refresh" -> source?.let { refresh(it) }
             "retryGroups" -> loadGroups(quiet = false)
             "retryOpen" -> {
                 focusGridOnLoad = true
@@ -560,16 +591,7 @@ class VodBrowseModel(
                 reopen(fromGrid)
             }
             "source" -> showSourceMenu()
-            "refresh" -> {
-                nav.toast(text(R.string.vod_refreshing, nameOf(s)))
-                // On the app's scope: the sync goes on when this screen is left.
-                app.scope.launch {
-                    when (val out = app.catalog.sync(s.id, force = true)) {
-                        is Outcome.Ok -> nav.toast(text(R.string.sync_done, nameOf(s)), ToastKind.Success)
-                        is Outcome.Err -> nav.toast(text(R.string.sync_failed, nameOf(s)) + " " + errorText(context, out), ToastKind.Error)
-                    }
-                }
-            }
+            "refresh" -> refresh(s)
         }
     }
 

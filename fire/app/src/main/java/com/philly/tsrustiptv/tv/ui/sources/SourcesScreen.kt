@@ -338,6 +338,7 @@ fun SourcesScreen() {
             Hint(stringResource(R.string.hint_options), stringResource(R.string.hint_more)),
             left,
         )
+        full -> ScreenHints(left)
         else -> ScreenHints(Hint(ok, stringResource(R.string.hint_open)), left)
     }
 

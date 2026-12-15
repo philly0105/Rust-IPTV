@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -215,7 +216,8 @@ fun SourceListRow(
             }
             if (status.isNotEmpty()) {
                 Spacer(Modifier.width(10.dp))
-                Column(Modifier.width(132.dp), horizontalAlignment = Alignment.End) {
+                // As wide as its text; the bar needs the full width.
+                Column(Modifier.widthIn(min = if (progress >= 0f) 132.dp else 0.dp, max = 132.dp), horizontalAlignment = Alignment.End) {
                     val statusColor = when (tone) {
                         "bad" -> colors.danger
                         "accent" -> colors.accent

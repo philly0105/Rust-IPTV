@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
+import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -15,6 +16,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
@@ -60,6 +62,12 @@ interface Http {
         opts: HttpOptions = HttpOptions(),
         onProgress: ((read: Long, total: Long) -> Unit)? = null,
     ): HttpResult
+
+    /**
+     * Aborts the request `thread` is waiting on, which then answers CANCELLED. Interrupt the thread
+     * first: a blocked socket read does not notice an interrupt by itself.
+     */
+    fun abort(thread: Thread) {}
 }
 
 /** GET as text. */
@@ -95,6 +103,12 @@ fun httpErrorFor(status: Int, failure: String = ""): Outcome.Err = when {
 
 /** [Http] over the app's shared OkHttpClient. */
 class OkHttpHttp(private val client: OkHttpClient) : Http {
+    /** The call each thread is waiting on, for [abort]. */
+    private val inFlight = ConcurrentHashMap<Thread, Call>()
+
+    override fun abort(thread: Thread) {
+        inFlight[thread]?.cancel()
+    }
 
     override fun request(url: String, opts: HttpOptions): HttpResult = run(url, opts) { status, body ->
         HttpResult(status, body.string(), if (status in 200..299) null else httpErrorFor(status))
@@ -148,7 +162,11 @@ class OkHttpHttp(private val client: OkHttpClient) : Http {
             .readTimeout(timeout, TimeUnit.MILLISECONDS)
             .build()
             .newCall(request)
+        val thread = Thread.currentThread()
+        inFlight[thread] = call
         return try {
+            // Cancelled before the call was registered: an abort would have found nothing.
+            if (thread.isInterrupted) return HttpResult(0, "", err(ErrorCode.CANCELLED, "cancelled"))
             call.execute().use { response -> read(response.code, response.body) }
         } catch (e: IOException) {
             // The exception's own message may name the host, so only its kind is kept.
@@ -158,6 +176,8 @@ class OkHttpHttp(private val client: OkHttpClient) : Http {
                 e is InterruptedIOException -> HttpResult(0, "", httpErrorFor(0, "timed out"))
                 else -> HttpResult(0, "", httpErrorFor(0, e.javaClass.simpleName))
             }
+        } finally {
+            inFlight.remove(thread)
         }
     }
 }

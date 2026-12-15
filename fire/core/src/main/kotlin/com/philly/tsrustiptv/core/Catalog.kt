@@ -2,18 +2,28 @@
 // roku/app/components/tasks/CatalogTask.brs. One per app. Every function is `suspend`, runs its
 // work on the IO dispatcher and answers an Outcome. Functions that reach a provider take the one
 // provider mutex (that is the connection budget); reads answered from the cache do not, so a long
-// sync never freezes browsing. A cancelled caller interrupts its request.
+// sync never freezes browsing. Relay calls have their own queue (see the relay section). A
+// cancelled caller aborts its provider request and frees the queue.
 //
 // Never logs addresses, credentials or MAC addresses.
 package com.philly.tsrustiptv.core
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * A running sync: `stage` is connect, live, movie, series, done or error; `active` turns false
@@ -33,6 +43,15 @@ class Catalog(
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val mutex = Mutex()
+
+    /** Relay calls and the relay source's addresses: their own queue, see the relay section. */
+    private val relayMutex = Mutex()
+
+    /** The provider call holding [mutex], for [clearAll]. */
+    @Volatile private var inFlight: Job? = null
+
+    /** "id|kind|syncedAt" of catalogs a forced sync left without that kind's groups; under [mutex]. */
+    private val noGroups = HashSet<String>()
     private val env = ProviderEnv(http, cache, store)
     private val progress = MutableStateFlow<SyncProgress?>(null)
     private var progressAt = 0L
@@ -56,17 +75,24 @@ class Catalog(
         val current = store.source(source.id) ?: return unknownSource
         if (!force && !isStale(current, nowSec())) cache.meta(current.id)?.let { return Outcome.Ok(it.counts) }
         publish(SyncProgress(current.id, "connect", 0, 0, true), always = true)
-        val out = registry.get(current.type).sync(current, env) { stage, done, total ->
-            publish(SyncProgress(current.id, stage, done, total, true), always = false)
-        }
-        when (out) {
-            is Outcome.Ok -> {
-                store.updateSource(current.id) { it.copy(lastSync = nowSec(), counts = out.data) }
-                publish(SyncProgress(current.id, "done", 1, 1, false), always = true)
+        var closed = false
+        try {
+            val out = registry.get(current.type).sync(current, env) { stage, done, total ->
+                publish(SyncProgress(current.id, stage, done, total, true), always = false)
             }
-            is Outcome.Err -> publish(SyncProgress(current.id, "error", 0, 0, false), always = true)
+            when (out) {
+                is Outcome.Ok -> {
+                    store.updateSource(current.id) { it.copy(lastSync = nowSec(), counts = out.data) }
+                    publish(SyncProgress(current.id, "done", 1, 1, false), always = true)
+                }
+                is Outcome.Err -> publish(SyncProgress(current.id, "error", 0, 0, false), always = true)
+            }
+            closed = true
+            return out
+        } finally {
+            // A provider that ended with an exception (an interrupt included) left it active.
+            if (!closed) publish(SyncProgress(current.id, "error", 0, 0, false), always = true)
         }
-        return out
     }
 
     /** At most every 250 ms unless the stage changes or `always`. */
@@ -90,10 +116,14 @@ class Catalog(
         return provider {
             var groups = cache.groups(source.id, kind)
             if (groups == null) {
-                // A category file can disappear independently of the catalog's meta.
+                // A category file can disappear independently of the catalog's meta: one sync
+                // repairs it. A catalog that still has none after that has no such groups, until
+                // the next sync; syncing again on every read would never end.
+                val key = { "${source.id}|$kind|${cache.meta(source.id)?.syncedAt}" }
+                if (key() in noGroups) return@provider Outcome.Ok(emptyList())
                 val synced = syncNow(source, force = true)
                 if (synced is Outcome.Err) return@provider synced
-                groups = cache.groups(source.id, kind) ?: return@provider err(ErrorCode.STORAGE, "categories unavailable after refresh")
+                groups = cache.groups(source.id, kind) ?: emptyList<Group>().also { noGroups.add(key()) }
             }
             Outcome.Ok(shown(groups))
         }
@@ -195,10 +225,16 @@ class Catalog(
     suspend fun streamUrl(sourceId: String, kind: String, item: Playable, start: Long? = null, duration: Int? = null): Outcome<StreamAddress> {
         val source = store.source(sourceId) ?: return unknownSource
         val request = StreamRequest(kind, item, start, duration)
+        if (!Relay.isOn(relay(), source.id)) return directAddress(source, request)
+        // The relay's source: a direct player waits for a relay call in flight (a stop above all),
+        // so the provider never sees the relay's connection and a direct one together.
+        return relayMutex.withLock { directAddress(source, request) }
+    }
+
+    /** Built locally when the provider can, else behind the provider queue. */
+    private suspend fun directAddress(source: Source, request: StreamRequest): Outcome<StreamAddress> {
         val p = registry.get(source.type)
-        // A direct player waits for a relay stop even though building its address is local.
-        val isLocal = p.streamUrlIsLocal && !needsInfo(request) && !Relay.isOn(relay(), source.id)
-        return if (isLocal) local { p.streamUrl(source, request, env) } else provider { streamUrlNow(source, request) }
+        return if (p.streamUrlIsLocal && !needsInfo(request)) local { p.streamUrl(source, request, env) } else provider { streamUrlNow(source, request) }
     }
 
     private fun needsInfo(r: StreamRequest): Boolean {
@@ -231,8 +267,12 @@ class Catalog(
     }
 
     // ---- relay -----------------------------------------------------------------------------------
-    // Relay calls wait in the same queue as provider requests, so they never overlap; the relay
-    // holds the one provider connection. Only for the Xtream source the relay settings name.
+    // The relay holds the one provider connection of its source while it plays. Starts and stops
+    // queue on their own lock with that source's stream addresses, so a direct start waits for a
+    // relay stop, but not behind syncs or other provider calls (a direct stream of any Xtream
+    // source starts during a sync too). A relay request is never aborted: the relay would keep the
+    // provider connection while the direct start went ahead. The two locks nest only relay first.
+    // Only for the Xtream source the relay settings name.
 
     /**
      * Starts a movie or episode on the relay from `ss` seconds in; `mode` is copy or compat.
@@ -241,10 +281,10 @@ class Catalog(
     suspend fun relayStart(sourceId: String, kind: String, item: Playable, ss: Int = 0, mode: String = "copy"): Outcome<RelayStream> {
         val (source, settings) = relayFor(sourceId) ?: return noRelay
         if (kind != Kind.MOVIE && kind != Kind.EPISODE) return err(ErrorCode.UNSUPPORTED, "the relay plays movies and episodes")
-        return provider {
-            when (val direct = streamUrlNow(source, StreamRequest(kind, item))) {
+        return relayMutex.withLock {
+            when (val direct = directAddress(source, StreamRequest(kind, item))) {
                 is Outcome.Err -> direct
-                is Outcome.Ok -> Relay.start(http, settings, direct.data.url, ss.coerceAtLeast(0), Relay.mode(mode))
+                is Outcome.Ok -> local { Relay.start(http, settings, direct.data.url, ss.coerceAtLeast(0), Relay.mode(mode)) }
             }
         }
     }
@@ -253,24 +293,24 @@ class Catalog(
     suspend fun relayLive(sourceId: String, item: Channel): Outcome<RelayStream> {
         val (source, settings) = relayFor(sourceId) ?: return noRelay
         if (item.id.isEmpty()) return err(ErrorCode.NOT_FOUND, "no channel id")
-        return provider {
-            when (val direct = streamUrlNow(source, StreamRequest(Kind.LIVE, item))) {
+        return relayMutex.withLock {
+            when (val direct = directAddress(source, StreamRequest(Kind.LIVE, item))) {
                 is Outcome.Err -> direct
-                is Outcome.Ok -> Relay.start(http, settings, direct.data.url, 0, "live")
+                is Outcome.Ok -> local { Relay.start(http, settings, direct.data.url, 0, "live") }
             }
         }
     }
 
-    /** Keeps a relay session alive (every 15 s while it plays). NOT_FOUND when it has ended. */
+    /** Keeps a relay session alive (every 15 s while it plays). NOT_FOUND when it has ended. Not queued. */
     suspend fun relayPing(sourceId: String, sid: String): Outcome<Unit> {
         val (_, settings) = relayFor(sourceId) ?: return noRelay
-        return provider { Relay.call(http, settings, "/ping", sid) }
+        return local { Relay.call(http, settings, "/ping", sid) }
     }
 
     /** Ends a relay session (`sid` "" ends whichever runs). */
     suspend fun relayStop(sourceId: String, sid: String = ""): Outcome<Unit> {
         val (_, settings) = relayFor(sourceId) ?: return noRelay
-        return provider { Relay.call(http, settings, "/stop", sid) }
+        return relayMutex.withLock { local { Relay.call(http, settings, "/stop", sid) } }
     }
 
     private fun relayFor(sourceId: String): Pair<Source, RelaySettings>? {
@@ -304,6 +344,19 @@ class Catalog(
         }
     }
 
+    /**
+     * Removes every source's cache (Clear cache, Reset). The provider call in flight is cancelled
+     * first, without cancelling its caller (it gets CANCELLED), so the wipe does not wait for a
+     * long sync and no sync commits into the wiped cache; calls queued later run after the wipe.
+     */
+    suspend fun clearAll() {
+        inFlight?.cancel()
+        mutex.withLock {
+            withContext(io) { cache.clearAll() }
+            noGroups.clear()
+        }
+    }
+
     // ---- internals -------------------------------------------------------------------------------
 
     private val unknownSource = err(ErrorCode.NOT_FOUND, "unknown source")
@@ -313,8 +366,60 @@ class Catalog(
     /** Work that needs no provider: off the main thread, not queued. */
     private suspend fun <T> local(block: () -> Outcome<T>): Outcome<T> = runInterruptible(io) { guarded(block) }
 
-    /** Work that may reach a provider or the relay: one at a time for the whole app. */
-    private suspend fun <T> provider(block: () -> Outcome<T>): Outcome<T> = mutex.withLock { runInterruptible(io) { guarded(block) } }
+    /**
+     * Work that may reach a provider: one at a time for the whole app. A cancelled caller aborts
+     * the request in flight and frees the queue; [clearAll] does the same without cancelling the
+     * caller, which then gets CANCELLED.
+     */
+    private suspend fun <T> provider(block: () -> Outcome<T>): Outcome<T> = mutex.withLock {
+        coroutineScope {
+            val work = async(start = CoroutineStart.LAZY) { abortable(block) }
+            inFlight = work
+            try {
+                work.await()
+            } catch (e: CancellationException) {
+                ensureActive()
+                err(ErrorCode.CANCELLED, "cancelled")
+            } finally {
+                inFlight = null
+            }
+        }
+    }
+
+    /**
+     * Runs `block` on [io]. Cancelling interrupts the thread and also aborts the HTTP request it
+     * waits on: a blocked socket read does not notice an interrupt, so the queue would stay held
+     * until the server answered or timed out.
+     */
+    private suspend fun <T> abortable(block: () -> Outcome<T>): Outcome<T> = coroutineScope {
+        val lock = Any()
+        var worker: Thread? = null
+        val watcher = launch(io, start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                // Only while the block runs: the thread goes back to the pool after it.
+                synchronized(lock) {
+                    worker?.let {
+                        it.interrupt()
+                        http.abort(it)
+                    }
+                }
+            }
+        }
+        try {
+            runInterruptible(io) {
+                synchronized(lock) { worker = Thread.currentThread() }
+                try {
+                    guarded(block)
+                } finally {
+                    synchronized(lock) { worker = null }
+                }
+            }
+        } finally {
+            watcher.cancel()
+        }
+    }
 
     /** An exception inside a provider becomes an error answer instead of ending the caller. */
     private fun <T> guarded(block: () -> Outcome<T>): Outcome<T> = try {

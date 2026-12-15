@@ -254,8 +254,11 @@ private fun LiveHints(state: LiveState, sourceVisible: Boolean) {
             hints.add(Hint(stringResource(R.string.hint_updown), groups))
             hints.add(Hint(left, menu))
         }
-        area == Area.PANE && ListState.hasAction(state.listState) -> {
-            hints.add(Hint(ok, emptyStateOf(state.listState).action?.let { stringResource(it) } ?: ""))
+        // What stands in for the list: its button when it has one, and the way back to the groups.
+        area == Area.PANE && (ListState.hasAction(state.listState) || state.column.isNotEmpty()) -> {
+            if (ListState.hasAction(state.listState)) {
+                hints.add(Hint(ok, emptyStateOf(state.listState).action?.let { stringResource(it) } ?: ""))
+            }
             if (state.column.isNotEmpty()) hints.add(Hint(left, groups))
         }
         else -> {

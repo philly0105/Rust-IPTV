@@ -144,7 +144,7 @@ fun SeriesDetailScreen(params: Route.SeriesDetail) {
     fun playIndex(index: Int, fromStart: Boolean) {
         val e = order.getOrNull(index) ?: return
         val startAt = if (fromStart) 0 else Vod.resumeOf(marks.positions, marks.watched, Vod.episodeRef(sourceId, e.episode))
-        Vod.episodeRequest(sourceId, series, order, index, startAt)?.let { nav.play(it.toRequest(groupName)) }
+        Vod.episodeRequest(sourceId, series, order, index, startAt, fromStart)?.let { nav.play(it.toRequest(groupName)) }
     }
 
     fun playTarget() {

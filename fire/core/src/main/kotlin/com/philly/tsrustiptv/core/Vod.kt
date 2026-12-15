@@ -94,6 +94,8 @@ data class VodPlay(
     val seriesRef: String? = null,
     val series: Series? = null,
     val season: Int? = null,
+    /** The person asked for the beginning: the player must not resume a saved position. */
+    val fromStart: Boolean = false,
 )
 
 object Vod {
@@ -525,7 +527,7 @@ object Vod {
      * A movie's play request. Xtream lists some movies without a container; the details know it
      * (else mp4 is asked), so a movie without `ext` takes it from `info`.
      */
-    fun movieRequest(sourceId: String, movie: Movie, info: MovieInfo?, startPosition: Int): VodPlay {
+    fun movieRequest(sourceId: String, movie: Movie, info: MovieInfo?, startPosition: Int, fromStart: Boolean = false): VodPlay {
         val ext = info?.ext ?: ""
         val item = if (movie.ext.isEmpty() && ext.isNotEmpty()) movie.copy(ext = ext) else movie
         return VodPlay(
@@ -538,6 +540,7 @@ object Vod {
             startPosition = startPosition,
             title = movie.name,
             subtitle = metaLine(movie, info?.duration ?: 0),
+            fromStart = fromStart,
         )
     }
 
@@ -545,7 +548,7 @@ object Vod {
      * An episode's play request, null when `index` names no episode. The list holds the episodes
      * of its season, which Up next walks; an episode without a still gets the series poster.
      */
-    fun episodeRequest(sourceId: String, series: Series, order: List<SeasonEpisode>, index: Int, startPosition: Int): VodPlay? {
+    fun episodeRequest(sourceId: String, series: Series, order: List<SeasonEpisode>, index: Int, startPosition: Int, fromStart: Boolean = false): VodPlay? {
         val walk = seasonRun(order, index)
         if (walk.list.isEmpty()) return null
         val list = walk.list.map { if (it.episode.still.isEmpty()) it.episode.copy(still = series.poster) else it.episode }
@@ -563,6 +566,7 @@ object Vod {
             seriesRef = ref(sourceId, Kind.SERIES, series.id),
             series = series,
             season = at.season,
+            fromStart = fromStart,
         )
     }
 }
@@ -714,7 +718,10 @@ class VodViews(private val cache: Cache, private val store: Store, private val p
             // The entry is an episode's: "Show S1 E2".
             val label = entry.e ?: ""
             val name = if (label.isNotEmpty()) entry.n.removeSuffix(" $label") else entry.n
-            return Series(id = id, name = name, year = info?.year ?: "", rating = info?.rating ?: "")
+            return Series(
+                id = id, name = info?.name?.takeIf { it.isNotEmpty() } ?: name, poster = info?.poster ?: "",
+                year = info?.year ?: "", rating = info?.rating ?: "",
+            )
         }
         val info = cache.readMovieInfo(sourceId, id)
         return Movie(

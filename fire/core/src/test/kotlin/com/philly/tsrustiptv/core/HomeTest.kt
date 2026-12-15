@@ -220,12 +220,23 @@ class HomeTest {
         assertEquals(1, req.index)
         assertEquals("d-l-1", req.item.id)
         assertEquals(1, w.home.playRequest(hist, "play", emptyList())!!.list.size)
+        // A rail mixes groups: each channel carries its own, for the player's parental checks.
+        val news = HomeCard(key = "demo|live|n", kind = Kind.LIVE, sourceId = "demo", id = "n", listId = "favLive", item = Channel(id = "n"), group = "News")
+        val adult = HomeCard(key = "demo|live|a", kind = Kind.LIVE, sourceId = "demo", id = "a", listId = "favLive", item = Channel(id = "a"), group = "Adult")
+        val mixed = w.home.playRequest(news, "play", listOf(news, adult, other))!!
+        assertEquals("News", mixed.groupName)
+        assertEquals(mapOf("n" to "News", "a" to "Adult"), mixed.groupNames)
         req = w.home.playRequest(resume[1], "resume", emptyList())!!
         assertEquals(300, req.startPosition)
         assertEquals(Kind.MOVIE, req.kind)
+        assertFalse(req.fromStart)
         assertEquals(0, w.home.playRequest(resume[1], "start", emptyList())!!.startPosition)
+        assertTrue("start asks for the beginning", w.home.playRequest(resume[1], "start", emptyList())!!.fromStart)
+        assertTrue(w.home.playRequest(resume[0], "start", emptyList())!!.fromStart)
+        assertFalse(w.home.playRequest(resume[0], "resume", emptyList())!!.fromStart)
         // Play on a movie resumes a saved position.
         assertEquals(300, w.home.playRequest(sintel, "play", emptyList())!!.startPosition)
+        assertFalse(w.home.playRequest(sintel, "play", emptyList())!!.fromStart)
         req = w.home.playRequest(resume[0], "resume", emptyList())!!
         assertEquals(Kind.EPISODE, req.kind)
         assertEquals("S2 E2 · For Bigger Meltdowns", req.subtitle)
@@ -355,6 +366,31 @@ class HomeTest {
         assertEquals(29, w.home.homeRails(w.load(listOf(Home.RESUME), listOf("panel"), 0))[0].cards.size)
     }
 
+    @Test fun anEpisodeOfASeriesTheCatalogLostNeedsARestore() {
+        // Its category is unknown, so a locked or hidden category couldn't be checked.
+        val w = World()
+        w.app.store.setPosition("demo|episode|x1", "Lost Show S1 E1", 50, 600, s = "demo|series|zz", e = "S1 E1")
+        w.app.cache.writeSeriesInfo("demo", "zz", SeriesInfo(seasons = listOf(Season(1, episodes = listOf(Episode("x1", 1))))))
+        val cards = w.home.homeRails(w.load(listOf(Home.RESUME), listOf("demo"), 0))[0].cards
+        assertTrue(cards.none { it.key == "demo|episode|x1" })
+    }
+
+    @Test fun restoredSeriesTakesItsNameAndPosterFromTheDetails() {
+        val w = World()
+        val s = w.app.store
+        s.saveSource(Source(id = "panel", type = "xtream"))
+        s.setPosition("panel|episode|92", "Show S1 E3", 50, 600, s = "panel|series|93", e = "S1 E3")
+        fun card() = w.home.homeRails(w.load(listOf(Home.RESUME), listOf("panel"), 0))[0].cards.single { it.key == "panel|episode|92" }
+        // Without details: the saved name without the episode label.
+        assertEquals("Show", card().title)
+        assertEquals("Show", card().series!!.name)
+        w.app.cache.writeSeriesInfo("panel", "93", SeriesInfo(name = "The Show", poster = "http://img/show.jpg"))
+        val c = card()
+        assertEquals("The Show", c.title)
+        assertEquals("http://img/show.jpg", c.image)
+        assertEquals("http://img/show.jpg", c.series!!.poster)
+    }
+
     @Test fun recentSearches() {
         assertEquals(listOf("news", "bbc", "sky"), Home.pushRecent(listOf("bbc", "News", "sky"), "news ", 3))
         assertEquals(listOf("d", "a", "b"), Home.pushRecent(listOf("a", "b", "c"), "d", 3))
@@ -427,6 +463,26 @@ class HomeTest {
         assertEquals(2, s.count)
         assertEquals(listOf("searchLive" to 1, "searchSeries" to 1), s.breakdown)
         assertEquals("sports", s.shownQuery)
+
+        // The index grew: the shown query runs again, its results stay meanwhile.
+        val shown = s.rails
+        s = SearchFlow.refresh(s)
+        assertNotEquals(0, s.request)
+        assertTrue(s.quiet)
+        assertEquals("results", s.phase)
+        assertEquals(shown, s.rails)
+        assertEquals("one rerun at a time", s, SearchFlow.refresh(s))
+        // A failed or lost rerun keeps what is shown.
+        assertEquals(shown, SearchFlow.onResults(s, s.request, err(ErrorCode.NETWORK), w.home).rails)
+        assertEquals("results", SearchFlow.timeout(s).phase)
+        val more = hits + ItemHit("s|movie|c", Kind.MOVIE, "Sports Movie", "s", 0, "", Movie(id = "c", name = "Sports Movie"))
+        s = SearchFlow.onResults(s, s.request, Outcome.Ok(more), w.home)
+        assertEquals(3, s.count)
+        assertTrue("the screen keeps focus on a result still listed", s.quiet)
+        assertFalse(SearchFlow.onText(s, "sportsx").quiet)
+        // Not while the text differs from the shown query, or nothing is shown.
+        assertEquals(0, SearchFlow.refresh(SearchFlow.onText(s, "sportsx")).request)
+        assertEquals(0, SearchFlow.refresh(SearchUi()).request)
 
         // An error clears the results.
         s = SearchFlow.start(SearchFlow.onText(s, "sport"))

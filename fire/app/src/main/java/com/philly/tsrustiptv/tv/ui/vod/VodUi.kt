@@ -41,6 +41,7 @@ fun VodPlay.toRequest(groupName: String = ""): PlayRequest = PlayRequest(
     series = series,
     seriesId = series?.id,
     season = season,
+    fromStart = fromStart,
 )
 
 fun toastMyList(nav: Navigator, context: Context, on: Boolean) {

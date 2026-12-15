@@ -9,6 +9,7 @@
 // comes back to the keys. Left from the keys' left edge opens the nav rail.
 package com.philly.tsrustiptv.tv.ui.home
 
+import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyCharacterMap
 import androidx.compose.animation.core.animateDpAsState
@@ -32,6 +33,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -130,6 +132,10 @@ fun SearchScreen(query: String) {
     var recents by remember { mutableStateOf(home.recentSearches()) }
     val states = remember { searchRails.associate { it.first to RailState() } }
     var row by remember { mutableIntStateOf(0) }
+    val revision by app.indexer.revision.collectAsState()
+    // The index revision the last search ran against, and when a key was last pressed.
+    var searchedRevision by remember { mutableIntStateOf(app.indexer.revision.value) }
+    val lastKeyAt = remember { longArrayOf(0L) }
 
     val keyFocus = remember { HashMap<String, FocusRequester>() }
     val recentFocus = remember { HashMap<String, FocusRequester>() }
@@ -217,15 +223,29 @@ fun SearchScreen(query: String) {
     LaunchedEffect(ui.request) {
         val id = ui.request
         if (id == 0) return@LaunchedEffect
+        searchedRevision = app.indexer.revision.value
         val answer = withTimeoutOrNull(15_000) { app.catalog.search(ui.pending, 30) }
         ui = if (answer == null) SearchFlow.timeout(ui) else SearchFlow.onResults(ui, id, answer, home)
     }
 
-    // Results on screen (empty rails hidden). Focus that sat in results that are gone returns to the keys.
+    // The background index found more titles: the shown query runs again, once the index has
+    // stopped growing for a moment and the remote has been left alone for a few seconds, so
+    // results don't move while the person browses them.
+    LaunchedEffect(revision, active) {
+        if (!active || revision == searchedRevision) return@LaunchedEffect
+        delay(2_000)
+        while (SystemClock.uptimeMillis() - lastKeyAt[0] < 3_000) delay(500)
+        ui = SearchFlow.refresh(ui)
+    }
+
+    // Results on screen (empty rails hidden). Focus that sat in results that are gone returns to
+    // the keys; after a rerun it stays on the result it was on while that one is still listed.
     LaunchedEffect(ui.rails) {
-        val had = states.values.any { it.hasFocus }
-        for ((id, _) in searchRails) states.getValue(id).setCards(ui.rails.firstOrNull { it.id == id }?.cards ?: emptyList(), fresh = true)
-        if (had) focusKeys()
+        val focusedRail = searchRails.map { it.first }.firstOrNull { states.getValue(it).hasFocus }?.let { states.getValue(it) }
+        val rerun = ui.quiet
+        for ((id, _) in searchRails) states.getValue(id).setCards(ui.rails.firstOrNull { it.id == id }?.cards ?: emptyList(), fresh = !rerun)
+        if (focusedRail == null) return@LaunchedEffect
+        if (rerun && focusedRail.cards.isNotEmpty()) focusedRail.focusAt(focusedRail.focusIndex, 1) else focusKeys()
     }
 
     // ---- hints ----
@@ -269,7 +289,10 @@ fun SearchScreen(query: String) {
     val resultsW = layout.contentRight - RESULTS_X.dp
 
     Box(
-        Modifier.fillMaxSize().onKeys { key ->
+        Modifier.fillMaxSize().onPreviewKeys {
+            lastKeyAt[0] = SystemClock.uptimeMillis()
+            false
+        }.onKeys { key ->
             val focused = resultRow()
             when {
                 ui.phase == "timeout" && key.isPlayKey -> {

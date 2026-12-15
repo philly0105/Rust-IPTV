@@ -67,7 +67,7 @@ web remote, IPTVnator backups, watch statistics, languages other than English.
 | Rewind / Fast forward | `MEDIA_REWIND` / `MEDIA_FAST_FORWARD` | `isRewKey`, `isFwdKey` |
 | Replay | none; `KEYCODE_LAST_CHANNEL` where present | `isLastChannelKey` |
 | (none) | `CHANNEL_UP` / `CHANNEL_DOWN` zap in the live player, page in lists | |
-| (none) | `KEYCODE_GUIDE` opens the Guide | |
+| (none) | `KEYCODE_GUIDE` opens the Guide | `isGuideKey` |
 
 Everything else in the Roku design's "Remote control model" holds: focus is always visible
 (accent ring or accent fill, never colour alone), Left from the leftmost column of a top-level
@@ -75,6 +75,17 @@ screen opens the nav rail, Back on a top-level screen goes Home and on Home asks
 IPTV?", pushed screens pop on Back and restore focus, Menu opens a context menu for the focused
 thing, every screen shows a one-line key hint footer, Rewind and Fast forward jump a page in
 lists and grids.
+
+How keys are handled (`ui/Keys.kt`): act on key down, and consume the key up of a key you used.
+`Modifier.onKeys { key -> ... }` does both; it sees the keys the focused element didn't use, on
+their way up to the shell. Select and Menu on a focusable go through `Modifier.focusRing(onClick,
+onMenu)`: Select clicks on release, holding Select or pressing Menu calls `onMenu`. A screen
+returns false for the keys it doesn't use; the shell then answers Back. Left into the rail is
+plain focus movement: the rail sits left of the content, so Left from a screen's leftmost column
+lands in it, and a screen that uses Left itself consumes the key.
+
+Android TV routes `KEYCODE_GUIDE` to its own Live TV app before any app sees it (so does the
+emulator); the shell's handling works only where the system delivers the key.
 
 ## Look
 
@@ -117,6 +128,7 @@ fire/
   app/src/main/java/com/philly/tsrustiptv/tv/
     MainActivity.kt, App.kt       start-up, the object graph (`App.get()`)      (foundation)
     ui/Theme.kt, Keys.kt, Text.kt, Nav.kt, Shell.kt                             (foundation)
+    ui/Placeholder.kt             what unbuilt screens show; goes when unused   (foundation)
     ui/widgets/                   shared widgets                                (foundation)
     player/PlayerEngine.kt        ExoPlayer construction and the video surface  (foundation)
     player/                       PlayerScreen and its overlays                 (player)
@@ -126,7 +138,9 @@ fire/
     ui/home/                      HomeScreen, SearchScreen, LibraryScreen       (home)
     ui/sources/                   Sources, SourceEditor, PhoneAdd, Welcome, PhoneServer  (sources)
     ui/settings/                  SettingsScreen, PIN flows                     (settings)
-  app/src/main/res/values/strings_<area>.xml   one per owner
+  app/src/main/res/values/strings.xml          shared text                      (foundation)
+  app/src/main/res/values/strings_<area>.xml   one per owner; names start with the area
+  app/src/main/res/drawable/ic_*.xml           24 dp white glyphs, tinted when drawn
   app/src/main/assets/import/sources.json      private, git-ignored
 ```
 
@@ -292,44 +306,78 @@ XMLTV is streamed and parsed in chunks; it never holds a whole feed in memory.
 ## Navigation and screens (`ui/Nav.kt`, `ui/Shell.kt`)
 
 `Navigator` holds the screen stack as state. A screen is a `@Composable` taking its params and
-gets the navigator from `LocalNav.current`:
+gets the navigator from `LocalNav.current`. A `Route` is a screen with its params:
+`Route.Home`, `Route.Live(sourceId, groupId, channelRef, playLast)`, `Route.Guide`,
+`Route.VodBrowse(kind)`, `Route.Search(query)`, `Route.Library`, `Route.Sources`,
+`Route.Settings`, `Route.MovieDetail(sourceId, item, groupName, unlocked)`,
+`Route.SeriesDetail(sourceId, item, groupName, unlocked)`, `Route.SourceEditor(sourceId)`,
+`Route.PhoneAdd`, `Route.Welcome`.
 
-- `nav.push(Route, params)`, `nav.replace`, `nav.go(railId, params)` (clears the stack),
-  `nav.close(result)`; the screen below reads the result with `nav.resultFor(...)`.
-- `nav.play(PlayRequest)` opens the player over everything; the screen below is told when it
-  returns (`from = "player"`, the item and index it ended on).
-- `nav.toast(text, kind)`, `nav.hints(list)` for the footer, `nav.dialog { ... }` for a
-  `ContextMenu`, `ConfirmDialog`, `KeyboardDialog` or `PinDialog`.
-- Rail ids: `home live guide movies series search library sources settings`.
+- `nav.push(route)`, `nav.replace(route)`, `nav.go(route)` or `nav.go(railId)` (clears the
+  stack), `nav.close(result)`; the screen below reads the result with `OnResult { result -> }`
+  (`result.from == "screen"`, `result.value` what was passed to `close`).
+- `nav.play(PlayRequest)` opens the player over everything; the screen below gets
+  `OnResult` with `from == "player"` and a `PlayerResult` (the item and index it ended on).
+- `nav.toast(text, kind)`; `ScreenHints(Hint(key, label), ...)` for the footer.
+- Dialogs: `nav.menu(title, items) { id -> }`, `nav.confirm(title, message, confirmLabel,
+  cancelLabel, danger) { yes -> }`, `nav.keyboard(title, message, text, secure) { text -> }`,
+  `nav.pin(title, message, length) { pin -> error or null }`, or `nav.dialog { dismiss -> ... }`
+  for anything else. A dialog is closed before its choice is reported, so the choice may push a
+  screen, start the player or open the next dialog.
+- Rail ids: `home live guide movies series search library sources settings` (`Rail.items`).
 
-A screen that is covered stays composed but is not focusable; previews and timers stop when
-`LocalScreenActive.current` turns false. Focus is restored to the last focused node of the
-screen when it comes back (the shell's `FocusRestorer`).
+Back that no screen used pops a pushed screen, goes Home from another top-level screen, and asks
+"Exit Tsrust IPTV?" on Home and Welcome (`Navigator.back`). With the rail focused, Right or Back
+closes it; Select on the open screen's item closes it too.
+
+A screen that is covered stays composed but is not drawn and not focusable; previews and timers
+stop when `LocalScreenActive.current` turns false (it is also false while a dialog is open).
+
+Focus. Every layer (a screen, a dialog, the player) is a `FocusLayer`: the D-pad cannot leave the
+layer on top, and each `focusRing` element reports itself to its layer when it gains focus
+(`Modifier.trackFocus()` does the same for a focusable built another way). When a layer comes
+back on top, focus returns to that element unless something took focus meanwhile. A new layer
+gets focus on the element marked `Modifier.defaultFocus()`, else on its first focusable; while a
+layer has nothing focusable (a list still loading), the shell holds focus itself and offers it
+again until the layer takes it, so keys always reach the shell. Opening the rail lands on the
+open screen's item.
 
 `PlayRequest` has the Roku fields: `mode` (live, vod, catchup), `sourceId`, `item`, `list`,
 `index`, `startPosition`, `title`, `subtitle`, `kind`, `groupName`, `groupIndex`, catch-up
 `start`, `duration`, `programme`, and for episodes `seriesRef`, `series`, `seriesId`, `season`.
 
 App-wide state hangs off `App.get()`: `store`, `cache`, `catalog`, `epg`, `relay` (the relay
-settings or null), `parental` (session unlock), `http`.
+settings or null), `parental` (session unlock), `http`, `okHttp` (the shared client), `player`
+(the one `PlayerEngine`) and `scope` (a main-thread scope that outlives screens). The graph is
+built off the main thread; `MainActivity` shows the shell once `App.ready` completes.
 
 ### Widgets (`ui/widgets/`)
 
-`ActionButton`, `NavRail`, `KeyHints`, `Toast`, `ContextMenu`, `ConfirmDialog`,
-`KeyboardDialog` (an on-screen keyboard driven by the D-pad, plus the system keyboard for a
-paired one), `PinDialog`, `Spinner`, `ProgressBar`, `LogoPlate`, `PosterCard`, `ChannelRow`,
-`EmptyState`, `FocusRing` (the modifier every focusable uses). Lists are `LazyColumn`,
-`LazyRow` and `LazyVerticalGrid` with stable keys.
+`FocusRing.kt`: `Modifier.focusRing` (the modifier every focusable uses), `FocusBox`,
+`Modifier.defaultFocus`, `Modifier.trackFocus`. `Basics.kt`: `ActionButton`, `Spinner`,
+`ProgressBar`, `LogoPlate`, `EmptyState`, `KeyHints`, `Toast`. `Items.kt`: `PosterCard`,
+`ChannelRow`. `NavRail.kt`. `Dialogs.kt`: `ContextMenu` (with `MenuItem`), `ConfirmDialog`,
+`DialogScrim`. `KeyboardDialog.kt`: `KeyboardDialog` (an on-screen keyboard driven by the D-pad;
+a paired keyboard types into it directly, Enter on it is Done, Play/Pause is Done, Rewind
+deletes) and `PinDialog`. Lists are `LazyColumn`, `LazyRow` and `LazyVerticalGrid` with stable
+keys.
 
 ## Playback (`player/`, `core/PlayerLogic.kt`)
 
-`PlayerEngine` (foundation) builds the one ExoPlayer with the shared `OkHttpClient`, provider
-headers (`User-Agent`, `Referer`, `Origin`), and exposes a `VideoSurface` composable. Live TV's
-preview and the full-screen `PlayerScreen` both use it; only one plays at a time.
+`PlayerEngine` (foundation, `App.get().player`) builds the one ExoPlayer with the shared
+`OkHttpClient` and provider headers (`User-Agent`, `Referer`, `Origin`), and `VideoSurface(engine)`
+draws it. Live TV's preview and the full-screen `PlayerScreen` both use it; only one plays at a
+time: `engine.play(address, startMs)` replaces whatever played, `engine.stop()` gives the
+connection back, `engine.player` is the ExoPlayer for listeners and tracks.
 
-The player asks `Catalog.streamUrl`, sets the MIME type from the address (`.m3u8` HLS, `.mpd`
-DASH, `.ts` MPEG-TS, else progressive), and plays. Xtream live is asked for `.ts` (ExoPlayer
-plays it and it is the panel's cheapest output), catch-up as the provider gives it.
+The player asks `Catalog.streamUrl` and plays the address as `PlayerEngine.typeOf(address)` says:
+`.m3u8` is HLS, `.mpd` is DASH, `.ts` and the file containers are progressive (ExoPlayer tells
+MPEG-TS, MP4 and MKV apart by their content). An address whose extension tells nothing follows
+`format`: `dash`, `hls` (the Roku channel's guess), else progressive; when such a stream fails
+to open, `play(address, startMs, type)` retries it as the other type. Xtream live is asked for
+`.ts` (ExoPlayer plays it and it is the panel's cheapest output), catch-up as the provider gives
+it. The shell calls `PlayerScreen(request)`; it stops playback and then calls
+`nav.closePlayer(PlayerResult(item, index))`.
 
 Relay fallback, only for the source the relay settings name and only when they exist:
 
@@ -379,3 +427,122 @@ after 10 wrong codes, no outside connections. The pages are the Roku's (`Sources
 - Device checks run on the Android TV emulator and on the Fire TV over `adb` (`fire/README.md`).
 - Run only the tests that cover your change while you work; run the whole `:core:test` once
   before handing off.
+
+## Foundation API
+
+What an area needs, with the file to read for the rest. Everything here is used by the
+placeholder screens, so each has a working example in the tree.
+
+The object graph (`App.kt`):
+
+```kotlin
+val app = App.get()          // store, cache, catalog, epg, parental, relay, http, okHttp, player, scope
+```
+
+Call the catalog (`core/Catalog.kt`). It is `suspend` and safe from the main thread:
+
+```kotlin
+LaunchedEffect(sourceId) {
+    when (val out = app.catalog.groups(sourceId, Kind.LIVE)) {
+        is Outcome.Ok -> groups = app.parental.filterGroups(out.data, sourceId, Kind.LIVE)
+        is Outcome.Err -> error = errorText(context, out)        // ui/Text.kt
+    }
+}
+val channels = app.catalog.channels(sourceId, group.index).getOrNull() ?: emptyList()
+```
+
+A sync that must outlive the screen runs on `app.scope`; progress is `app.catalog.syncProgress`:
+
+```kotlin
+app.scope.launch { app.catalog.sync(source.id, force = true) }
+val progress by app.catalog.syncProgress.collectAsState()       // syncStageText(context, stage)
+```
+
+Read and write user state, and redraw when it changes (`core/Store.kt`):
+
+```kotlin
+val change by app.store.changes.collectAsState()                // any write
+val sources by app.store.sourcesChanged.collectAsState()        // sources added, edited, synced
+val favorite = remember(change, ref) { app.store.isFavorite(ref) }
+app.store.toggleFavorite(ref(sourceId, Kind.LIVE, channel.id), channel.name, g = group.index)
+app.store.setSetting("timeFormat", "24h"); val use24h = app.store.str("timeFormat") == "24h"
+```
+
+Navigate (`ui/Nav.kt`):
+
+```kotlin
+val nav = LocalNav.current
+nav.push(Route.MovieDetail(sourceId, movie, group.name))
+nav.go("live")                                                  // or nav.go(Route.Live(playLast = true))
+nav.close("saved")                                              // the screen below: OnResult { it.value }
+OnResult { result -> if (result.from == "player") last = (result.value as PlayerResult).item }
+```
+
+Show a dialog and a toast:
+
+```kotlin
+nav.menu(channel.name, listOf(MenuItem("fav", label, checked = favorite))) { id -> ... }
+nav.confirm(title, message, confirmLabel = delete, danger = true) { yes -> if (yes) ... }
+nav.keyboard(title, text = source.url) { typed -> ... }
+nav.pin(context.getString(R.string.par_unlock_title), unlockPromptText(context, name)) { pin ->
+    if (app.parental.checkPin(pin)) { open(); null } else pinErrorText(context, app.parental.pinError())
+}
+nav.toast(text, ToastKind.Success)
+```
+
+Set the key hint footer (in the screen's composable):
+
+```kotlin
+ScreenHints(
+    Hint(stringResource(R.string.hint_ok), stringResource(R.string.hint_open)),
+    Hint(stringResource(R.string.hint_options), stringResource(R.string.hint_options_label)),
+)
+```
+
+Make something focusable (`ui/widgets/FocusRing.kt`). Accent ring by default, accent fill with
+`FocusBox(fill = true)`:
+
+```kotlin
+Box(Modifier.size(110.dp, 165.dp).defaultFocus(index == 0).focusRing(onClick = { open(item) }, onMenu = { menu(item) }))
+FocusBox(onClick = { play(channel) }, fill = true) { focused ->
+    Text(channel.name, color = if (focused) Tsr.colors.accentFg else Tsr.colors.fg)
+}
+Modifier.onKeys { key -> if (key.isFwdKey) { pageDown(); true } else false }    // ui/Keys.kt
+```
+
+Play something. Full screen through the navigator; a preview through the engine directly:
+
+```kotlin
+nav.play(PlayRequest(mode = "live", sourceId = sourceId, item = channel, list = channels, index = i, title = channel.name))
+
+val engine = app.player                                         // player/PlayerEngine.kt
+if (LocalScreenActive.current) VideoSurface(engine, Modifier.size(320.dp, 180.dp))
+when (val out = app.catalog.streamUrl(sourceId, Kind.LIVE, channel)) {
+    is Outcome.Ok -> engine.play(out.data)
+    is Outcome.Err -> ...
+}
+DisposableEffect(Unit) { onDispose { engine.stop() } }           // and when LocalScreenActive turns false
+```
+
+Look and text: `Tsr.colors`, `Tsr.type`, `Tsr.layout` (`ui/Theme.kt`); `errorText`,
+`pinErrorText`, `unlockPromptText`, `dayText`, `syncStageText` (`ui/Text.kt`); the widgets of
+`ui/widgets/`.
+
+Write a provider or a test (`core/Provider.kt`, `core/src/test/.../Fixtures.kt`):
+
+```kotlin
+object XtreamProvider : Provider {
+    override val streamUrlIsLocal get() = true
+    override fun sync(source: Source, env: ProviderEnv, progress: SyncReporter): Outcome<Counts> {
+        val res = env.http.getJson(url, HttpOptions(userAgent = source.userAgent))
+        if (!res.ok) return res.error!!
+        val w = env.cache.beginSync(source.id)
+        w.putGroups(Kind.LIVE, groups); w.putItems(Kind.LIVE, 0, channels)
+        return if (w.commit(counts)) Outcome.Ok(counts) else err(ErrorCode.STORAGE)
+    }
+}
+
+val app = TestApp()                                             // store, cache, catalog, FakeHttp, demo source
+app.http.on("player_api.php", body = Fixtures.text("xtream/account.json"))
+runBlocking { assertTrue(app.catalog.sync("demo").isOk) }
+```

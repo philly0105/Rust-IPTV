@@ -1,0 +1,241 @@
+package com.philly.tsrustiptv.core
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+/** Port of roku/tests/catalog-task.test.brs, driven through the demo source. */
+class CatalogTest {
+    private fun code(o: Outcome<*>): ErrorCode? = o.errOrNull()?.code
+
+    @Test fun demoSourceEndToEnd() = runBlocking {
+        val app = TestApp()
+        val cat = app.catalog
+
+        val groups = cat.groups("demo", Kind.LIVE).getOrNull()!!
+        assertEquals("synced on the first read", 3, groups.size)
+        assertEquals(2, groups[2].index)
+        assertEquals("News", groups[0].name)
+        val src = app.store.source("demo")!!
+        assertTrue(src.lastSync > 0)
+        assertEquals(7, src.counts.live)
+        assertEquals(SyncProgress("demo", "done", 1, 1, false), cat.syncProgress.value)
+
+        val sports = cat.channels("demo", 1).getOrNull()!!
+        assertEquals(2, sports.size)
+        assertEquals("hd", sports[0].quality)
+        assertEquals(ErrorCode.NOT_FOUND, code(cat.items("demo", Kind.LIVE, 9)))
+
+        assertEquals(2, cat.groups("demo", Kind.MOVIE).getOrNull()!!.size)
+        assertEquals(1, cat.groups("demo", Kind.SERIES).getOrNull()!!.size)
+        assertEquals(4, cat.movies("demo", 0).getOrNull()!!.size)
+        assertEquals("d-s-1", cat.series("demo", 0).getOrNull()!![0].id)
+        assertEquals("d-m-7", cat.recent("demo").getOrNull()!!.movie[0].item.id)
+
+        assertTrue(cat.movieInfo("demo", "d-m-3").getOrNull()!!.plot.contains("dragon"))
+        assertNotNull("movie info is cached", app.cache.readMovieInfo("demo", "d-m-3"))
+        val info = cat.seriesInfo("demo", "d-s-1").getOrNull()!!
+        assertEquals(2, info.seasons.size)
+        assertEquals(2, info.seasons[1].episodes.size)
+        assertNotNull(app.cache.readSeriesInfo("demo", "d-s-1"))
+        assertEquals(ErrorCode.NOT_FOUND, code(cat.seriesInfo("demo", "nope")))
+
+        val channel = cat.channels("demo", 0).getOrNull()!![0]
+        val address = cat.streamUrl("demo", Kind.LIVE, channel).getOrNull()!!
+        assertEquals("hls", address.format)
+        assertTrue(address.url.startsWith("https://"))
+        val episode = info.seasons[0].episodes[0]
+        assertEquals("mp4", cat.streamUrl("demo", Kind.EPISODE, episode).getOrNull()!!.format)
+        assertEquals(ErrorCode.NOT_FOUND, code(cat.streamUrl("demo", Kind.LIVE, Channel(id = "x"))))
+        assertEquals(1, cat.account("demo").getOrNull()!!.maxConnections)
+        val epg = cat.shortEpg("demo", channel).getOrNull()!!
+        assertEquals(4, epg.size)
+        assertTrue(epg[0].start <= nowSec() && epg[0].stop > nowSec())
+        assertTrue(cat.search("news", 5).isOk)
+
+        // itemsByRef finds items through search.txt, in the order asked, skipping unknown ids.
+        val ids = listOf(sports[1].id, "nope", channel.id)
+        val hits = cat.itemsByRef("demo", Kind.LIVE, ids).getOrNull()!!
+        assertEquals(2, hits.size)
+        assertEquals(ids[0], hits[0].item.id)
+        assertEquals(1, hits[0].groupIndex)
+        assertEquals("Sports", hits[0].group)
+        assertEquals("News", hits[1].group)
+
+        // Fresh catalog: a non-forced sync answers from meta without syncing again.
+        val before = app.store.source("demo")!!.lastSync
+        app.store.updateSource("demo") { it.copy(lastSync = before - 60) }
+        assertEquals(7, cat.sync("demo").getOrNull()!!.movie)
+        assertEquals(before - 60, app.store.source("demo")!!.lastSync)
+        assertTrue(cat.sync("demo", force = true).isOk)
+        assertTrue(app.store.source("demo")!!.lastSync >= before)
+
+        // Errors.
+        assertEquals(ErrorCode.NOT_FOUND, code(cat.groups("missing", Kind.LIVE)))
+        app.store.saveSource(Source(id = "x1", type = "xtream", name = "X"))
+        assertEquals("a provider's error passes through", ErrorCode.UNSUPPORTED, code(cat.groups("x1", Kind.LIVE)))
+        assertEquals("error", cat.syncProgress.value?.stage)
+        assertFalse(cat.syncProgress.value!!.active)
+
+        // A category file can disappear while the meta stays: the groups come back with a sync.
+        app.cache.file("demo", "movie-groups.json").delete()
+        assertTrue(app.cache.hasCatalog("demo"))
+        assertEquals(2, cat.groups("demo", Kind.MOVIE).getOrNull()!!.size)
+
+        // forget clears a deleted source's cache, and only a deleted one's.
+        assertEquals(ErrorCode.NOT_FOUND, code(cat.forget("demo")))
+        app.cache.writeText("gone", "search.txt", "x")
+        assertTrue(cat.forget("gone").isOk)
+        assertEquals("", app.cache.readText("gone", "search.txt"))
+    }
+
+    @Test fun categoriesSettingAndSearchHook() = runBlocking {
+        var asked = ""
+        val engine = SearchEngine { query, sources, limit, _, keep ->
+            asked = "$query/${sources.size}/$limit"
+            listOf("demo|live|d-l-1" to "News", "demo|live|d-l-6" to "Kids", "demo|live|x" to "DE | Sport")
+                .filter { keep(it.first, it.second) }
+                .map { ItemHit(it.first, Kind.LIVE, "n", "demo", 0, it.second, Channel(id = it.first)) }
+        }
+        val app = TestApp(searchEngine = engine)
+        app.store.setHidden("demo|live|d-l-6", "Demo Kids", true)
+        assertEquals(listOf("demo|live|d-l-1"), app.catalog.search("news", 0).getOrNull()!!.map { it.ref })
+        assertEquals("news/1/50", asked)
+
+        // A sync that names groups in other languages: English only by default.
+        val w = app.cache.beginSync("demo")
+        w.putGroups(Kind.LIVE, listOf(Group("a", "UK | Sports"), Group("b", "DE | Sport"), Group("c", "Kids ⁴ᴷ")))
+        w.commit(Counts())
+        assertEquals(listOf("UK | Sports" to 0, "Kids" to 2), app.catalog.groups("demo", Kind.LIVE).getOrNull()!!.map { it.name to it.index })
+        app.store.setSetting("groupLanguage", "all")
+        assertEquals(3, app.catalog.groups("demo", Kind.LIVE).getOrNull()!!.size)
+        assertEquals(2, app.catalog.search("news").getOrNull()!!.size)
+    }
+
+    /** A provider that counts calls and can hold a sync open. */
+    private class SlowProvider : UnsupportedProvider() {
+        val running = AtomicInteger()
+        val most = AtomicInteger()
+        val syncs = AtomicInteger()
+        var gate: CountDownLatch? = null
+        var entered = CountDownLatch(1)
+
+        private fun <T> counted(block: () -> T): T {
+            most.accumulateAndGet(running.incrementAndGet()) { a, b -> maxOf(a, b) }
+            try {
+                return block()
+            } finally {
+                running.decrementAndGet()
+            }
+        }
+
+        override fun sync(source: Source, env: ProviderEnv, progress: SyncReporter): Outcome<Counts> = counted {
+            syncs.incrementAndGet()
+            entered.countDown()
+            gate?.await(10, TimeUnit.SECONDS)
+            val w = env.cache.beginSync(source.id)
+            w.putGroups(Kind.MOVIE, listOf(Group("g", "G", 1, Kind.MOVIE), Group("lazy", "Later", -1, Kind.MOVIE, lazy = true)))
+            w.putItems(Kind.MOVIE, 0, listOf(Movie(id = "m1", name = "One")))
+            w.commit(Counts(movie = 1)) { it.copy(lazy = true) }
+            Outcome.Ok(Counts(movie = 1))
+        }
+
+        override fun account(source: Source, env: ProviderEnv): Outcome<Account?> = counted {
+            Thread.sleep(30)
+            Outcome.Ok(null)
+        }
+
+        override fun movieInfo(source: Source, id: String, env: ProviderEnv): Outcome<MovieInfo> = counted {
+            if (id == "boom") error("provider bug") else Outcome.Ok(MovieInfo(plot = "P", ext = "mkv"))
+        }
+
+        override fun streamUrl(source: Source, request: StreamRequest, env: ProviderEnv): Outcome<StreamAddress> =
+            Outcome.Ok(StreamAddress("http://x/" + request.item.id + "." + (request.item as Movie).ext, "mkv"))
+
+        override fun loadGroup(source: Source, kind: String, groupIndex: Int, env: ProviderEnv): Outcome<List<CatalogItem>> = counted {
+            if (groupIndex != 1) return@counted err(ErrorCode.NOT_FOUND, "no such group")
+            val items = listOf(Movie(id = "m2", name = "Two"))
+            env.cache.writeLazyItems(source.id, kind, groupIndex, items)
+            Outcome.Ok(items)
+        }
+    }
+
+    @Test fun providerCallsRunOneAtATimeAndCachedReadsDoNotWait() = runBlocking(Dispatchers.Default) {
+        val slow = SlowProvider()
+        val app = TestApp(ProviderRegistry(mapOf("slow" to slow, "demo" to DemoProvider)))
+        app.store.saveSource(Source(id = "s", type = "slow"))
+        app.catalog.groups("demo", Kind.LIVE)
+
+        // Ten provider calls from ten coroutines never overlap.
+        val calls = (1..10).map { async { app.catalog.account("s") } }
+        calls.forEach { it.await() }
+        assertEquals(1, slow.most.get())
+
+        // While a sync is held open, cached reads of another source still answer.
+        slow.gate = CountDownLatch(1)
+        val sync = async { app.catalog.sync("s", force = true) }
+        assertTrue(slow.entered.await(5, TimeUnit.SECONDS))
+        withTimeout(5000) {
+            assertEquals(3, app.catalog.groups("demo", Kind.LIVE).getOrNull()!!.size)
+            assertEquals(2, app.catalog.channels("demo", 1).getOrNull()!!.size)
+            assertTrue(app.catalog.streamUrl("demo", Kind.LIVE, DemoProvider.live()[0].second[0]).isOk)
+        }
+        // A provider call queues behind the sync.
+        val queued = async { app.catalog.account("s") }
+        delay(100)
+        assertFalse(queued.isCompleted)
+        slow.gate!!.countDown()
+        assertTrue(sync.await().isOk)
+        assertTrue(queued.await().isOk)
+        assertEquals(1, slow.most.get())
+
+        // Two readers of a source with no catalog cause one sync, not two.
+        app.cache.clearSource("s")
+        app.store.updateSource("s") { it.copy(lastSync = 0) }
+        val before = slow.syncs.get()
+        val a = async { app.catalog.items("s", Kind.MOVIE, 0) }
+        val b = async { app.catalog.items("s", Kind.MOVIE, 0) }
+        assertEquals(1, a.await().getOrNull()!!.size)
+        assertEquals(1, b.await().getOrNull()!!.size)
+        assertEquals(before + 1, slow.syncs.get())
+
+        // An on-demand group is fetched the first time and read from the cache after.
+        assertEquals("m2", app.catalog.items("s", Kind.MOVIE, 1).getOrNull()!![0].id)
+        assertEquals("m2", app.cache.items("s", Kind.MOVIE, 1)!![0].id)
+        assertEquals(ErrorCode.NOT_FOUND, code(app.catalog.items("s", Kind.MOVIE, 5)))
+
+        // A title rebuilt from a saved ref takes its extension from the details.
+        val rebuilt = Movie(id = "m9", needsInfo = true)
+        assertEquals("http://x/m9.mkv", app.catalog.streamUrl("s", Kind.MOVIE, rebuilt).getOrNull()!!.url)
+
+        // An exception inside a provider is an answer, and the worker keeps working.
+        assertEquals(ErrorCode.UNKNOWN, code(app.catalog.movieInfo("s", "boom")))
+        assertNull(app.cache.readMovieInfo("s", "boom"))
+        assertTrue(app.catalog.movieInfo("s", "fine").isOk)
+    }
+
+    @Test fun aCancelledCallerFreesTheQueue() = runBlocking(Dispatchers.Default) {
+        val slow = SlowProvider()
+        val app = TestApp(ProviderRegistry(mapOf("slow" to slow)))
+        app.store.saveSource(Source(id = "s", type = "slow"))
+        slow.gate = CountDownLatch(1)
+        val job = launch { app.catalog.sync("s", force = true) }
+        assertTrue(slow.entered.await(5, TimeUnit.SECONDS))
+        withTimeout(5000) { job.cancelAndJoin() }
+        slow.gate = null
+        withTimeout(5000) { assertTrue(app.catalog.account("s").isOk) }
+    }
+}

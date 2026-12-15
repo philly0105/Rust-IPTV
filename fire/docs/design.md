@@ -113,6 +113,7 @@ fire/
     Sources.kt, SourcesWeb.kt                                                   (sources)
     SettingsModel.kt                                                            (settings)
   core/src/test/kotlin/...        one test file per source file, same owner
+                                  (Fixtures.kt: the shared fixtures and TestApp, foundation)
   app/src/main/java/com/philly/tsrustiptv/tv/
     MainActivity.kt, App.kt       start-up, the object graph (`App.get()`)      (foundation)
     ui/Theme.kt, Keys.kt, Text.kt, Nav.kt, Shell.kt                             (foundation)
@@ -135,29 +136,72 @@ integration pass moves it if it belongs in the foundation. The foundation ships 
 a placeholder composable in the owner's folder, already wired into the router, so an area
 replaces the body of its own file and never touches `Shell.kt`.
 
+The same holds in `:core`. `Xtream.kt`, `Stalker.kt`, `M3u.kt`, `Search.kt` and `EpgService.kt`
+exist as placeholders that the foundation has already wired in: the objects `XtreamProvider`,
+`StalkerProvider` and `M3uProvider` (registered by `ProviderRegistry.default()`, answering
+`unsupported`), the object `CatalogSearch` (the catalog's `SearchEngine`, finding nothing) and the
+class `EpgService(catalog, cache, store, http)` (built by `App`). Their areas replace the bodies
+and keep those names and that constructor.
+
 ## Data model (`core/Model.kt`)
 
 Kotlin data classes with `kotlinx.serialization`, one class per Roku item, with the same field
-names as `roku/docs/design.md`, Data model: `Source`, `Group`, `Channel`, `Movie`, `Series`,
-`Episode`, `Season`, `SeriesInfo`, `MovieInfo`, `Programme`, `StreamHeaders`. Ids are strings.
-Provider keys (Stalker `cmd`, `direct`, `radio`, `hasFiles`, `series`, `mediaId`; M3U `catchup`,
-`tvgShift`, `fmt`, `headers`, `ef`; Xtream `ext`) are nullable fields on the same classes, so a
-screen passes the item back to `streamUrl` unchanged. The JSON codec is `Model.json`
-(`ignoreUnknownKeys`, `explicitNulls = false`, `encodeDefaults = false`).
+names as `roku/docs/design.md`, Data model: `Source` (with `Counts`), `Group`, `Channel`, `Movie`,
+`Series`, `Episode`, `Season`, `SeriesInfo`, `MovieInfo`, `Programme`, `StreamHeaders`, `Catchup`,
+`Account`, `StreamAddress`. Ids are strings; times are `Long` Unix seconds. Provider keys (Stalker
+`cmd`, `direct`, `radio`, `hasFiles`, `series`, `mediaId`; M3U `catchup`, `tvgShift`, `fmt`,
+`headers`, `ef`; Xtream `ext`; `needsInfo` on a movie rebuilt from a saved ref) are nullable
+fields on the same classes, so a screen passes the item back to `streamUrl` unchanged. The JSON
+codec is `Model.json` (`ignoreUnknownKeys`, `explicitNulls = false`, `encodeDefaults = false`).
+The Roku normalisers (`mdl_channel` and friends) are the constructors; `Channel.withQuality()`
+fills `quality` from the name.
 
-A ref is `sourceId|kind|id` with kind `live`, `movie`, `series`, `episode` (`ref`, `parseRef`).
-`CatalogItem` is the sealed parent of Channel, Movie and Series for mixed lists.
+A ref is `sourceId|kind|id` with kind `live`, `movie`, `series`, `episode` (`ref`, `parseRef`,
+kind names in `Kind`). `CatalogItem` is the sealed parent of Channel, Movie and Series for mixed
+lists and group files; `Playable` is the sealed parent of Channel, Movie and Episode, what
+`streamUrl` and a `PlayRequest` take. `ItemHit` (`ref`, `kind`, `name`, `sourceId`, `groupIndex`,
+`group`, `item`) is an item found through the search index.
+
+`Util.kt` holds the Roku `u_` helpers under plain names (`cleanLabel`, `truncate`, `initials`,
+`safeName`, `urlEncode`, `urlDecode`, `urlExtension`, `streamFormat`, `mergeHeaders`,
+`parseOrigin`, `zapIndex`, `pageIndex`, `clockText`, `dayLabel`, `durationText`, `positionText`,
+`fraction`, `uid`, `httpQuery`) and the lenient JSON reads providers need (`JsonElement?.text()`,
+`.num()`, `.int()`, `.bool()`, `.obj()`, `.arr()`). Time helpers use `java.util.Calendar`:
+`java.time` is missing on Fire OS 6.
+
+## Outcome and HTTP (`core/Outcome.kt`, `core/Http.kt`)
+
+`Outcome<T>` is `Outcome.Ok(data)` or `Outcome.Err(code, message)`; `err(code, message)` builds
+the error, `getOrNull()`, `errOrNull()`, `map` and `then` read it. Messages are for the log and
+never hold an address.
+
+`Http` is blocking and has the Roku shape, so provider ports stay mechanical:
+`http.get(url, opts)` gives `HttpResult(status, body, error)` (the body is kept for error
+statuses), `http.getJson(url, opts)` gives `JsonResult(status, data, error)` (`format` when the
+body isn't JSON), `http.download(url, file, opts, onProgress)` streams to a file. `HttpOptions`
+carries `headers`, `userAgent`, `timeoutMs` (20 s; the whole request), `method`, `body`,
+`contentType` and `isCancelled`. `httpErrorFor(status, failure)` is the Roku error mapping.
+`OkHttpHttp` runs on the shared `OkHttpClient`; `FakeHttp` (in main, for every area's tests)
+answers routes: `http.on("player_api.php", body = Fixtures.text("xtream/account.json"))`,
+`http.on(match) { call -> HttpResult(...) }`, `http.onBytes(match, bytes)`, `http.fail(match)`,
+and records `calls`.
 
 ## Cache (`core/Cache.kt`)
 
 Same files as the Roku cache, under `<filesDir>/tsr/{sourceId}/`: `meta.json`,
 `{kind}-groups.json`, `{kind}-g-{n}.json`, `search.txt` (`kind\tid\tgroupIndex\tname`),
 `recent.json`, `episode-g-{n}.json` (M3U), `info-series-{id}.json`, `info-movie-{id}.json`,
-`epg/` (owned by epg), and provider side files through `readText`/`writeText`. A sync writes
-into `{sourceId}~new/` through a `SyncWriter` (`putGroups`, `putItems`, `keepKind`, `commit`,
-`abort`) and the commit swaps it in, so readers never see half a catalog. The commit writes
-`search.txt` and `recent.json` itself from what was put. `Cache` takes the root `File` in its
-constructor, so tests run in a temp directory.
+`epg/` (owned by epg; `epgDir`), and provider side files through `readText`/`writeText`/`file`.
+A sync writes into `{sourceId}~new/` through `cache.beginSync(sourceId)`, a `SyncWriter`
+(`putGroups` sets each group's `index` and cleans its name, `putItems`, `keepKind`, `file(name)`
+for provider catalog files, `commit(counts) { meta -> meta }`, `abort`), and the commit swaps it
+in under a write lock, so readers never see half a catalog. The writer builds `search.txt` and
+`recent.json` itself as items are put. Reads are typed: `meta` (a `Meta`), `groups`, `items`
+(a `List<CatalogItem>` of the kind's class), `readMovieInfo`, `readSeriesInfo`, `recent`,
+`findByIds` (items by id through `search.txt`), `forEachIndexLine`. For a provider that fetches
+groups on demand (meta `lazy`): `writeLazyItems` adds one group to the committed catalog and its
+index, `updateMeta` changes the meta. `Cache` takes the root `File` in its constructor, so tests
+run in a temp directory.
 
 ## Store (`core/Store.kt`)
 
@@ -165,13 +209,18 @@ User state in `<filesDir>/store/{section}.json`, loaded once, kept in memory, wr
 atomically (temp file, then rename) off the main thread. Sections and caps: sources (20),
 settings, favorites (1,000), history (live, 50), positions (300), mylist (500), watched (5,000),
 locks (500), hidden (1,000). A full list drops its oldest entry, except `locks` and `sources`,
-which refuse. Entries have the Roku shape (`r` ref, `n` name, `t` unix seconds, short extra
-keys such as `g` the group index and the episode keys `s`, `e`). The function set is the Roku
-`st_*` set as methods (`sources()`, `saveSource`, `toggleFavorite`, `addHistory`,
-`setPosition`, `continueWatching`, `toggleMyList`, `setWatchedMany`, `setLocked`, `setHidden`,
-`setting`, `setSetting`, ...). `Store.changes` is a `StateFlow<StoreChange>` (`section`,
-`stamp`) screens collect to redraw; `Store.sourcesChanged` is a `StateFlow<Int>`.
-Settings defaults are the Roku `st_defaultSettings` keys.
+which refuse. Entries are `Entry` with the Roku shape (`r` ref, `n` name, `t` unix seconds, `p`
+and `d` position and duration, `g` the group index, and the episode keys `s`, `e`). The function
+set is the Roku `st_*` set as methods (`sources()`, `saveSource`, `updateSource(id) {
+it.copy(...) }`, `deleteSource`, `toggleFavorite(ref, name, g)`, `addHistory`, `setPosition(ref,
+name, position, duration, s, e)`, `continueWatching`, `toggleMyList`, `setWatchedMany`,
+`setLocked`, `setHidden`, `list`, `keys`, ...). Settings are JSON values: `setting(key)`, the
+typed reads `str`, `bool`, `int`, and `setSetting(key, value)`. `Store.changes` is a
+`StateFlow<StoreChange>` (`section`, `stamp`) screens collect to redraw; `Store.sourcesChanged`
+is a `StateFlow<Int>`. Settings defaults are the Roku `st_defaultSettings` keys. The constructor
+reads the files, so the Store is built off the main thread; every method after that works in
+memory and is safe from any thread. `Store(dir, async = false)` writes before a setter returns,
+for tests.
 
 Passwords and MAC addresses sit in the app's private files, which other apps cannot read.
 
@@ -180,36 +229,59 @@ Passwords and MAC addresses sit in the app's private files, which other apps can
 One `Catalog` for the app. Every function is `suspend`, switches to `Dispatchers.IO` itself and
 returns `Outcome<T>` (`Outcome.Ok(data)` or `Outcome.Err(code, message)`). Functions that reach
 a provider take the one provider `Mutex`; reads answered from the cache do not, so a long sync
-never freezes browsing. Functions mirror the Roku ops:
+never freezes browsing. A cancelled caller interrupts its request (the code is `cancelled`) and
+frees the queue. An exception inside a provider becomes an `unknown` error. Functions mirror the
+Roku ops:
 
 | function | answers |
 | --- | --- |
 | `sync(sourceId, force)` | counts; progress on `Catalog.syncProgress: StateFlow<SyncProgress?>` |
-| `groups(sourceId, kind)` | groups with `index` |
-| `items(sourceId, kind, groupIndex)` | the group's items |
-| `itemsByRef(sourceId, kind, ids)` | resolved items in the order asked, through `search.txt` |
+| `groups(sourceId, kind)` | groups with `index`, names cleaned, other languages left out per the `groupLanguage` setting |
+| `items(sourceId, kind, groupIndex)` | the group's items; `channels`, `movies`, `series` are the typed forms |
+| `itemsByRef(sourceId, kind, ids)` | `ItemHit`s in the order asked, through `search.txt` |
+| `recent(sourceId)` | the newest movies and series (`recent.json`) |
 | `movieInfo`, `seriesInfo` | cached after the first answer (M3U series info rebuilt each time) |
 | `streamUrl(sourceId, kind, item, start?, duration?)` | `StreamAddress(url, format, headers)` |
 | `account(sourceId)` | `Account?` |
 | `shortEpg(sourceId, channel)` | the provider's own listing, for the guide |
-| `relayStart`, `relayLive`, `relayPing`, `relayStop` | see Playback |
+| `relayStart(sourceId, kind, item, ss, mode)`, `relayLive(sourceId, channel)`, `relayPing(sourceId, sid)`, `relayStop(sourceId, sid)` | a `RelayStream`, or nothing; see Playback |
+| `search(query, limit)` | `ItemHit`s from the `SearchEngine` |
 | `forget(sourceId)` | removes a deleted source's cache |
 
-Providers implement `Provider` (`sync`, `movieInfo`, `seriesInfo`, `streamUrl`, `account`,
-`shortEpg`) as plain blocking functions taking the `Source`, an `Http` and the `Cache`; the
-worker calls them on its own dispatcher. `ProviderRegistry` maps `source.type` to one. The
-foundation registers `demo`; `xtream`, `stalker` and `m3u` answer `unsupported` until their
-areas land. `XtreamProvider.streamUrl` and `M3uProvider.streamUrl` build the address without a
-request, as on Roku.
+The Roku `liveList` op has no counterpart: a screen holds its channel list itself. Parental
+filtering stays with the caller, as on Roku (`Parental.filterGroups`, `filterItems`); only
+`search` applies it, before the limit.
 
-Error codes: `network`, `auth`, `expired`, `notFound`, `format`, `unsupported`, `parse`,
-`storage`, `limit`, `unknown`.
+Providers implement `Provider` (`sync`, `movieInfo`, `seriesInfo`, `streamUrl`, `account`,
+`shortEpg`, and `loadGroup` for catalogs whose meta says `lazy`) as plain blocking functions
+taking the `Source` and a `ProviderEnv` (`http`, `cache`, `store`); `sync` also takes a
+`SyncReporter` (`progress.report(stage, done, total)`) and `streamUrl` a `StreamRequest` (`kind`,
+`item`, `start`, `duration`). The worker calls them on its own dispatcher. A provider sets
+`streamUrlIsLocal` when it builds the address without a request (demo, Xtream, M3U), so
+`streamUrl` then answers without waiting behind a sync, and `cachesSeriesInfo = false` when its
+series info must be rebuilt each time (M3U). `ProviderRegistry.default()` maps `source.type` to
+one: `demo` works; `xtream`, `stalker` and `m3u` answer `unsupported` until their areas land.
+
+Error codes (`ErrorCode`, with the Roku name in `id`): `network`, `auth`, `expired`, `notFound`,
+`format`, `unsupported`, `parse`, `storage`, `limit`, `cancelled` (the caller went away; never
+shown), `unknown`.
 
 After a successful sync the worker stores `lastSync` and `counts` on the source. At start-up
 and every hour while the app is open, sources older than 12 hours sync in the background.
 
-Search matching and ranking (`Search.kt`, home) reads `search.txt` through the cache; the
-worker exposes it as `search(query, limit)` by calling the registered `SearchEngine`.
+Search matching and ranking (`Search.kt`, home) reads `search.txt` through the cache
+(`cache.forEachIndexLine`, `parseIndexLine`); the worker exposes it as `search(query, limit)` by
+calling its `SearchEngine`, `search(query, sources, limit, cache, keep)`, where
+`keep(ref, groupName)` refuses what parental controls and the Categories setting hide.
+
+## Parental controls (`core/Parental.kt`)
+
+The Roku `par_*` set on one `Parental(store)`: `isLocked`, `isHidden`, `needsPin`,
+`isGroupLocked`, `groupNeedsPin`, `filterGroups`, `filterItems`, `snapshot()` for long lists,
+`setPin`, `clearPin`, `checkPin` (unlocks the session), `verifyPin`, `lock`, `retryAfter`, and the
+statics `Parental.groupKey`, `isAdultGroup`, `describeKey`, `isValidPin`, `isWeakPin`. The session
+unlock is `parental.unlocked`, a `StateFlow<Boolean>`. `pinError()` answers a `PinError` code
+that `ui/Text.kt` words (`pinErrorText`). The PIN is stored as a salted SHA-256.
 
 ## Guide (`core/EpgService.kt`, epg)
 
@@ -284,9 +356,10 @@ Up next 20 s before the end of an episode with a 10 s countdown.
 
 `assets/import/sources.json` has the Roku format: a list of sources, or
 `{"sources": [...], "relay": {"url", "key", "sourceName" | "sourceId"}}`. On first start (and
-when the file's hash changes) its sources are added if no saved source has the same type and
-address, and the relay settings are kept in `App.relay`. Without the file the app starts at the
-Welcome screen. Nothing logs the relay address or key.
+when the file's hash, kept in the setting `importHash`, changes) its sources are added if no
+saved source has the same type, address and user, and the relay settings are worked out on every
+start (`Import.run`) and kept in `App.relay`. Without the file the app starts at the Welcome
+screen. Nothing logs the relay address or key.
 
 ## Add from phone (`ui/sources/PhoneServer.kt`, sources)
 
@@ -298,8 +371,9 @@ after 10 wrong codes, no outside connections. The pages are the Roku's (`Sources
 
 - `./gradlew :core:test` runs the JVM tests. Port the Roku tests of the file you port
   (`roku/tests/*.test.brs`); the fixtures are shared and reached through the `fixtures` system
-  property (`Fixtures.text("xtream/...")` in `core/src/test`). Network code is tested against
-  `FakeHttp`.
+  property (`Fixtures.text("xtream/...")`, `Fixtures.json`, `Fixtures.bytes`, `Fixtures.tempDir()`
+  in `core/src/test`). Network code is tested against `FakeHttp`. `TestApp()` is a store, cache,
+  parental and catalog in temp folders with the demo source saved and a `FakeHttp`.
 - `./gradlew :app:assembleDebug` must build with no warnings turned into errors; run it before
   handing off.
 - Device checks run on the Android TV emulator and on the Fire TV over `adb` (`fire/README.md`).

@@ -1,0 +1,327 @@
+// The catalog worker (docs/design.md, Catalog worker), a port of the request handling of
+// roku/app/components/tasks/CatalogTask.brs. One per app. Every function is `suspend`, runs its
+// work on the IO dispatcher and answers an Outcome. Functions that reach a provider take the one
+// provider mutex (that is the connection budget); reads answered from the cache do not, so a long
+// sync never freezes browsing. A cancelled caller interrupts its request.
+//
+// Never logs addresses, credentials or MAC addresses.
+package com.philly.tsrustiptv.core
+
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/**
+ * A running sync: `stage` is connect, live, movie, series, done or error; `active` turns false
+ * with done and error.
+ */
+data class SyncProgress(val sourceId: String, val stage: String, val done: Int, val total: Int, val active: Boolean)
+
+class Catalog(
+    private val store: Store,
+    private val cache: Cache,
+    private val http: Http,
+    private val parental: Parental,
+    private val registry: ProviderRegistry = ProviderRegistry.default(),
+    private val searchEngine: SearchEngine = CatalogSearch,
+    /** The relay settings of this install, null when it has none. */
+    private val relay: () -> RelaySettings? = { null },
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+) {
+    private val mutex = Mutex()
+    private val env = ProviderEnv(http, cache, store)
+    private val progress = MutableStateFlow<SyncProgress?>(null)
+    private var progressAt = 0L
+
+    /** The sync in flight (or the last one's end), for progress bars. */
+    val syncProgress: StateFlow<SyncProgress?> = progress
+
+    // ---- sync ------------------------------------------------------------------------------------
+
+    /**
+     * Syncs a source unless its cached catalog is fresh and `force` is off. Answers the counts and
+     * stores `lastSync` and `counts` on the source.
+     */
+    suspend fun sync(sourceId: String, force: Boolean = false): Outcome<Counts> {
+        val source = store.source(sourceId) ?: return unknownSource
+        return provider { syncNow(source, force) }
+    }
+
+    private fun syncNow(source: Source, force: Boolean): Outcome<Counts> {
+        // Read again: an earlier sync in the queue may have just finished.
+        val current = store.source(source.id) ?: return unknownSource
+        if (!force && !isStale(current, nowSec())) cache.meta(current.id)?.let { return Outcome.Ok(it.counts) }
+        publish(SyncProgress(current.id, "connect", 0, 0, true), always = true)
+        val out = registry.get(current.type).sync(current, env) { stage, done, total ->
+            publish(SyncProgress(current.id, stage, done, total, true), always = false)
+        }
+        when (out) {
+            is Outcome.Ok -> {
+                store.updateSource(current.id) { it.copy(lastSync = nowSec(), counts = out.data) }
+                publish(SyncProgress(current.id, "done", 1, 1, false), always = true)
+            }
+            is Outcome.Err -> publish(SyncProgress(current.id, "error", 0, 0, false), always = true)
+        }
+        return out
+    }
+
+    /** At most every 250 ms unless the stage changes or `always`. */
+    private fun publish(p: SyncProgress, always: Boolean) {
+        val now = System.currentTimeMillis()
+        if (!always && p.stage == progress.value?.stage && now - progressAt < 250) return
+        progressAt = now
+        progress.value = p
+    }
+
+    // ---- reads -----------------------------------------------------------------------------------
+
+    /**
+     * A kind's groups, each with its `index`, names cleaned, other languages left out per the
+     * Categories setting (`groupLanguage`). Syncs when the cache has none. Apply
+     * `Parental.filterGroups` before showing them.
+     */
+    suspend fun groups(sourceId: String, kind: String): Outcome<List<Group>> {
+        val source = store.source(sourceId) ?: return unknownSource
+        local { cache.groups(source.id, kind)?.let { Outcome.Ok(shown(it)) } ?: notCached }.let { if (it.isOk) return it }
+        return provider {
+            var groups = cache.groups(source.id, kind)
+            if (groups == null) {
+                // A category file can disappear independently of the catalog's meta.
+                val synced = syncNow(source, force = true)
+                if (synced is Outcome.Err) return@provider synced
+                groups = cache.groups(source.id, kind) ?: return@provider err(ErrorCode.STORAGE, "categories unavailable after refresh")
+            }
+            Outcome.Ok(shown(groups))
+        }
+    }
+
+    private fun shown(groups: List<Group>): List<Group> {
+        val all = store.str("groupLanguage") == "all"
+        return groups.map { it.copy(name = cleanLabel(it.name)) }.filter { all || isEnglishGroup(it.name) }
+    }
+
+    private fun groupShown(name: String): Boolean = store.str("groupLanguage") == "all" || isEnglishGroup(name)
+
+    /**
+     * The items of the group at `groupIndex` (a Group's `index`). A group of an on-demand source
+     * is fetched the first time. Apply `Parental.filterItems` before showing them.
+     */
+    suspend fun items(sourceId: String, kind: String, groupIndex: Int): Outcome<List<CatalogItem>> {
+        val source = store.source(sourceId) ?: return unknownSource
+        local { cache.items(source.id, kind, groupIndex)?.let { Outcome.Ok(it) } ?: notCached }.let { if (it.isOk) return it }
+        return provider {
+            var items = cache.items(source.id, kind, groupIndex)
+            if (items == null && !cache.hasCatalog(source.id)) {
+                val synced = syncNow(source, force = false)
+                if (synced is Outcome.Err) return@provider synced
+                items = cache.items(source.id, kind, groupIndex)
+            }
+            when {
+                items != null -> Outcome.Ok(items)
+                cache.meta(source.id)?.lazy == true -> registry.get(source.type).loadGroup(source, kind, groupIndex, env)
+                else -> err(ErrorCode.NOT_FOUND, "no such group")
+            }
+        }
+    }
+
+    /** [items] of a live group. */
+    suspend fun channels(sourceId: String, groupIndex: Int): Outcome<List<Channel>> =
+        items(sourceId, Kind.LIVE, groupIndex).map { it.filterIsInstance<Channel>() }
+
+    /** [items] of a movie group. */
+    suspend fun movies(sourceId: String, groupIndex: Int): Outcome<List<Movie>> =
+        items(sourceId, Kind.MOVIE, groupIndex).map { it.filterIsInstance<Movie>() }
+
+    /** [items] of a series group. */
+    suspend fun series(sourceId: String, groupIndex: Int): Outcome<List<Series>> =
+        items(sourceId, Kind.SERIES, groupIndex).map { it.filterIsInstance<Series>() }
+
+    /**
+     * The cached items with those ids, in the order asked, each with its group index and name,
+     * found through search.txt (for refs saved without a group hint). Unknown ids are left out.
+     */
+    suspend fun itemsByRef(sourceId: String, kind: String, ids: List<String>): Outcome<List<ItemHit>> {
+        val source = store.source(sourceId) ?: return unknownSource
+        return local { Outcome.Ok(cache.findByIds(source.id, kind, ids)) }
+    }
+
+    /** The newest movies and series of a source (Home's Recently added), from the cache. */
+    suspend fun recent(sourceId: String): Outcome<Recent> {
+        val source = store.source(sourceId) ?: return unknownSource
+        return local { Outcome.Ok(cache.recent(source.id)) }
+    }
+
+    /** Movie details, cached after the first answer. */
+    suspend fun movieInfo(sourceId: String, id: String): Outcome<MovieInfo> {
+        val source = store.source(sourceId) ?: return unknownSource
+        local { cache.readMovieInfo(source.id, id)?.let { Outcome.Ok(it) } ?: notCached }.let { if (it.isOk) return it }
+        return provider { movieInfoNow(source, id) }
+    }
+
+    private fun movieInfoNow(source: Source, id: String): Outcome<MovieInfo> {
+        cache.readMovieInfo(source.id, id)?.let { return Outcome.Ok(it) }
+        val out = registry.get(source.type).movieInfo(source, id, env)
+        if (out is Outcome.Ok) cache.writeMovieInfo(source.id, id, out.data)
+        return out
+    }
+
+    /**
+     * Series details with seasons and episodes, cached after the first answer (M3U series info is
+     * rebuilt from the source's own files each time, so a re-sync's new episodes show).
+     */
+    suspend fun seriesInfo(sourceId: String, id: String): Outcome<SeriesInfo> {
+        val source = store.source(sourceId) ?: return unknownSource
+        val p = registry.get(source.type)
+        if (!p.cachesSeriesInfo) return local { p.seriesInfo(source, id, env) }
+        local { cache.readSeriesInfo(source.id, id)?.let { Outcome.Ok(it) } ?: notCached }.let { if (it.isOk) return it }
+        return provider {
+            cache.readSeriesInfo(source.id, id)?.let { return@provider Outcome.Ok(it) }
+            val out = p.seriesInfo(source, id, env)
+            if (out is Outcome.Ok) cache.writeSeriesInfo(source.id, id, out.data)
+            out
+        }
+    }
+
+    // ---- provider calls --------------------------------------------------------------------------
+
+    /**
+     * The address to play. `kind` is live, movie or episode; pass the item as the catalog gave it.
+     * Catch-up sets `start` (Unix seconds) and `duration` (seconds).
+     */
+    suspend fun streamUrl(sourceId: String, kind: String, item: Playable, start: Long? = null, duration: Int? = null): Outcome<StreamAddress> {
+        val source = store.source(sourceId) ?: return unknownSource
+        val request = StreamRequest(kind, item, start, duration)
+        val p = registry.get(source.type)
+        // A direct player waits for a relay stop even though building its address is local.
+        val isLocal = p.streamUrlIsLocal && !needsInfo(request) && !Relay.isOn(relay(), source.id)
+        return if (isLocal) local { p.streamUrl(source, request, env) } else provider { streamUrlNow(source, request) }
+    }
+
+    private fun needsInfo(r: StreamRequest): Boolean {
+        val item = r.item
+        return r.kind == Kind.MOVIE && item is Movie && item.needsInfo == true && item.ext.isEmpty()
+    }
+
+    private fun streamUrlNow(source: Source, request: StreamRequest): Outcome<StreamAddress> {
+        var r = request
+        if (needsInfo(r)) {
+            // A title rebuilt from a saved ref: its extension comes from the details.
+            val movie = r.item as Movie
+            val details = movieInfoNow(source, movie.id)
+            if (details is Outcome.Err) return details
+            r = r.copy(item = movie.copy(ext = (details as Outcome.Ok).data.ext ?: ""))
+        }
+        return registry.get(source.type).streamUrl(source, r, env)
+    }
+
+    /** The account's state, null for a source type without accounts. */
+    suspend fun account(sourceId: String): Outcome<Account?> {
+        val source = store.source(sourceId) ?: return unknownSource
+        return provider { registry.get(source.type).account(source, env) }
+    }
+
+    /** The provider's own listing for one channel. Only the guide (EpgService) calls this. */
+    suspend fun shortEpg(sourceId: String, channel: Channel): Outcome<List<Programme>> {
+        val source = store.source(sourceId) ?: return unknownSource
+        return provider { registry.get(source.type).shortEpg(source, channel, env) }
+    }
+
+    // ---- relay -----------------------------------------------------------------------------------
+    // Relay calls wait in the same queue as provider requests, so they never overlap; the relay
+    // holds the one provider connection. Only for the Xtream source the relay settings name.
+
+    /**
+     * Starts a movie or episode on the relay from `ss` seconds in; `mode` is copy or compat.
+     * Release the direct stream before calling this.
+     */
+    suspend fun relayStart(sourceId: String, kind: String, item: Playable, ss: Int = 0, mode: String = "copy"): Outcome<RelayStream> {
+        val (source, settings) = relayFor(sourceId) ?: return noRelay
+        if (kind != Kind.MOVIE && kind != Kind.EPISODE) return err(ErrorCode.UNSUPPORTED, "the relay plays movies and episodes")
+        return provider {
+            when (val direct = streamUrlNow(source, StreamRequest(kind, item))) {
+                is Outcome.Err -> direct
+                is Outcome.Ok -> Relay.start(http, settings, direct.data.url, ss.coerceAtLeast(0), Relay.mode(mode))
+            }
+        }
+    }
+
+    /** Live fallback: the relay turns the channel's one MPEG-TS connection into a sliding HLS playlist. */
+    suspend fun relayLive(sourceId: String, item: Channel): Outcome<RelayStream> {
+        val (source, settings) = relayFor(sourceId) ?: return noRelay
+        if (item.id.isEmpty()) return err(ErrorCode.NOT_FOUND, "no channel id")
+        return provider {
+            when (val direct = streamUrlNow(source, StreamRequest(Kind.LIVE, item))) {
+                is Outcome.Err -> direct
+                is Outcome.Ok -> Relay.start(http, settings, direct.data.url, 0, "live")
+            }
+        }
+    }
+
+    /** Keeps a relay session alive (every 15 s while it plays). NOT_FOUND when it has ended. */
+    suspend fun relayPing(sourceId: String, sid: String): Outcome<Unit> {
+        val (_, settings) = relayFor(sourceId) ?: return noRelay
+        return provider { Relay.call(http, settings, "/ping", sid) }
+    }
+
+    /** Ends a relay session (`sid` "" ends whichever runs). */
+    suspend fun relayStop(sourceId: String, sid: String = ""): Outcome<Unit> {
+        val (_, settings) = relayFor(sourceId) ?: return noRelay
+        return provider { Relay.call(http, settings, "/stop", sid) }
+    }
+
+    private fun relayFor(sourceId: String): Pair<Source, RelaySettings>? {
+        val source = store.source(sourceId) ?: return null
+        val settings = relay() ?: return null
+        if (source.type != "xtream" || !Relay.isOn(settings, source.id)) return null
+        return source to settings
+    }
+
+    // ---- search, housekeeping --------------------------------------------------------------------
+
+    /**
+     * Matches across every source, best first, at most `limit` per kind. What parental controls
+     * and the Categories setting hide is left out before the limit.
+     */
+    suspend fun search(query: String, limit: Int = 50): Outcome<List<ItemHit>> = local {
+        Outcome.Ok(
+            searchEngine.search(query, store.sources(), if (limit <= 0) 50 else limit, cache) { ref, groupName ->
+                groupShown(groupName) && !parental.isHidden(ref, groupName)
+            },
+        )
+    }
+
+    /** Removes a deleted source's cache. Refused while the source is saved. */
+    suspend fun forget(sourceId: String): Outcome<Unit> {
+        if (sourceId.isEmpty() || store.source(sourceId) != null) return err(ErrorCode.NOT_FOUND, "not a deleted source")
+        // Behind the queue: a sync of the source that is still running writes to its folder.
+        return provider {
+            cache.clearSource(sourceId)
+            Outcome.Ok(Unit)
+        }
+    }
+
+    // ---- internals -------------------------------------------------------------------------------
+
+    private val unknownSource = err(ErrorCode.NOT_FOUND, "unknown source")
+    private val noRelay = err(ErrorCode.UNSUPPORTED, "no relay for this source")
+    private val notCached = err(ErrorCode.NOT_FOUND, "not cached")
+
+    /** Work that needs no provider: off the main thread, not queued. */
+    private suspend fun <T> local(block: () -> Outcome<T>): Outcome<T> = runInterruptible(io) { guarded(block) }
+
+    /** Work that may reach a provider or the relay: one at a time for the whole app. */
+    private suspend fun <T> provider(block: () -> Outcome<T>): Outcome<T> = mutex.withLock { runInterruptible(io) { guarded(block) } }
+
+    /** An exception inside a provider becomes an error answer instead of ending the caller. */
+    private fun <T> guarded(block: () -> Outcome<T>): Outcome<T> = try {
+        block()
+    } catch (e: InterruptedException) {
+        throw e
+    } catch (e: Exception) {
+        err(ErrorCode.UNKNOWN, "worker error: " + e.javaClass.simpleName)
+    }
+}

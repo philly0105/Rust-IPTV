@@ -1,0 +1,143 @@
+package com.philly.tsrustiptv.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/** Port of roku/tests/cache.test.brs, plus the index the commit writes. */
+class CacheTest {
+    private val root = Fixtures.tempDir("cache")
+    private val cache = Cache(root)
+
+    private fun ch(id: String, name: String) = Channel(id = id, name = name)
+
+    @Test fun syncSwapsACatalogIn() {
+        assertEquals(File(root, "a~2Fb"), cache.dir("a/b"))
+        assertNull(cache.meta("s1"))
+        assertFalse(cache.hasCatalog("s1"))
+        assertNull(cache.groups("s1", Kind.LIVE))
+        assertNull(cache.items("s1", Kind.LIVE, 0))
+
+        val w = cache.beginSync("s1")
+        assertTrue(w.ok)
+        val groups = w.putGroups(Kind.LIVE, listOf(Group("g1", "News ⁴ᴷ", 2, Kind.LIVE), Group("g2", "Sports", 1, Kind.LIVE)))
+        assertEquals(1, groups[1].index)
+        assertEquals("names are cleaned", "News", groups[0].name)
+        w.putItems(Kind.LIVE, 0, listOf(ch("1", "One"), ch("2", "Two")))
+        w.putItems(Kind.LIVE, 1, listOf(ch("3", "Three"), ch("4", "##### SPORTS #####")))
+        assertNull("staged catalog not visible", cache.groups("s1", Kind.LIVE))
+        assertTrue(w.commit(Counts(live = 3)))
+        val meta = cache.meta("s1")!!
+        assertEquals(3, meta.counts.live)
+        assertTrue(meta.syncedAt > 0)
+        assertEquals(2, cache.groups("s1", Kind.LIVE)!!.size)
+        assertEquals(0, cache.groups("s1", Kind.LIVE)!![0].index)
+        assertEquals("Two", cache.items("s1", Kind.LIVE, 0)!![1].name)
+        assertTrue(cache.hasItems("s1", Kind.LIVE, 1))
+        assertFalse(File(root, "s1~new").exists())
+
+        // The commit wrote the search index, heading rows left out.
+        assertEquals("live\t1\t0\tOne\nlive\t2\t0\tTwo\nlive\t3\t1\tThree\n", cache.readText("s1", "search.txt"))
+        val hits = cache.findByIds("s1", Kind.LIVE, listOf("3", "nope", "1"))
+        assertEquals(listOf("3", "1"), hits.map { it.item.id })
+        assertEquals(1, hits[0].groupIndex)
+        assertEquals("Sports", hits[0].group)
+        assertEquals("s1|live|3", hits[0].ref)
+
+        // Info caches and side files survive a re-sync; old group files don't.
+        assertTrue(cache.writeMovieInfo("s1", "m/1", MovieInfo(plot = "P")))
+        assertEquals("P", cache.readMovieInfo("s1", "m/1")!!.plot)
+        assertNull(cache.readSeriesInfo("s1", "9"))
+        assertTrue(cache.writeText("s1", "xt-meta.json", "{}"))
+
+        val w2 = cache.beginSync("s1")
+        w2.putGroups(Kind.LIVE, listOf(Group("g9", "Only", 1, Kind.LIVE)))
+        w2.putItems(Kind.LIVE, 0, listOf(ch("9", "Nine")))
+        assertTrue(w2.commit(Counts(live = 1)) { it.copy(lazy = true) })
+        assertEquals(true, cache.meta("s1")!!.lazy)
+        assertEquals(1, cache.groups("s1", Kind.LIVE)!!.size)
+        assertNull("old group file removed", cache.items("s1", Kind.LIVE, 1))
+        assertEquals("Nine", cache.items("s1", Kind.LIVE, 0)!![0].name)
+        assertEquals("P", cache.readMovieInfo("s1", "m/1")!!.plot)
+        assertEquals("{}", cache.readText("s1", "xt-meta.json"))
+        assertEquals("live\t9\t0\tNine\n", cache.readText("s1", "search.txt"))
+
+        // A kind kept from the last sync keeps its groups, indexes, items and index lines.
+        val w5 = cache.beginSync("s1")
+        assertEquals(1, w5.keepKind(Kind.LIVE))
+        assertEquals(0, w5.keepKind(Kind.MOVIE))
+        assertTrue(w5.commit(Counts(live = 1)))
+        assertEquals("Only", cache.groups("s1", Kind.LIVE)!![0].name)
+        assertEquals("Nine", cache.items("s1", Kind.LIVE, 0)!![0].name)
+        assertEquals("live\t9\t0\tNine\n", cache.readText("s1", "search.txt"))
+
+        // A failed write keeps the old catalog.
+        val w3 = cache.beginSync("s1")
+        w3.ok = false
+        assertFalse(w3.commit(Counts()))
+        assertEquals(1, cache.groups("s1", Kind.LIVE)!!.size)
+
+        // Items of another kind than the file's fail the sync instead of writing a broken file.
+        val w6 = cache.beginSync("s1")
+        w6.putItems(Kind.LIVE, 0, listOf(Movie(id = "m")))
+        assertFalse(w6.ok)
+        w6.abort()
+
+        val w4 = cache.beginSync("s2")
+        w4.abort()
+        assertFalse(File(root, "s2~new").exists())
+        assertFalse(cache.hasCatalog("s2"))
+    }
+
+    @Test fun recentKeepsTheNewestMoviesAndSeries() {
+        val w = cache.beginSync("s1")
+        w.putGroups(Kind.MOVIE, listOf(Group("a", "A", 50, Kind.MOVIE), Group("b", "B", 1, Kind.MOVIE)))
+        w.putItems(Kind.MOVIE, 0, (1..50).map { Movie(id = "m$it", name = "Movie $it", added = 1000L + it) } + Movie(id = "old", name = "No date"))
+        w.putItems(Kind.MOVIE, 1, listOf(Movie(id = "new", name = "Newest", added = 9999)))
+        w.putGroups(Kind.SERIES, listOf(Group("s", "S", 1, Kind.SERIES)))
+        w.putItems(Kind.SERIES, 0, listOf(Series(id = "x", name = "Show", added = 5)))
+        assertTrue(w.commit(Counts(movie = 52, series = 1)))
+        val recent = cache.recent("s1")
+        assertEquals(RECENT_MAX, recent.movie.size)
+        assertEquals("new", recent.movie[0].item.id)
+        assertEquals(1, recent.movie[0].groupIndex)
+        assertEquals("m50", recent.movie[1].item.id)
+        assertEquals("m12", recent.movie.last().item.id)
+        assertEquals("x", recent.series[0].item.id)
+        assertEquals(Recent(), cache.recent("none"))
+    }
+
+    @Test fun onDemandGroupsJoinTheCommittedCatalog() {
+        val w = cache.beginSync("s1")
+        w.putGroups(Kind.MOVIE, listOf(Group("a", "A", -1, Kind.MOVIE, lazy = true)))
+        assertTrue(w.commit(Counts()) { it.copy(lazy = true) })
+        assertNull(cache.items("s1", Kind.MOVIE, 0))
+        assertTrue(cache.writeLazyItems("s1", Kind.MOVIE, 0, listOf(Movie(id = "m1", name = "One", added = 7))))
+        assertEquals(1, cache.groups("s1", Kind.MOVIE)!![0].count)
+        assertEquals("One", cache.items("s1", Kind.MOVIE, 0)!![0].name)
+        assertEquals("m1", cache.findByIds("s1", Kind.MOVIE, listOf("m1"))[0].item.id)
+        assertEquals("m1", cache.recent("s1").movie[0].item.id)
+        assertTrue(cache.updateMeta("s1") { it.copy(liveIndexed = true) })
+        assertEquals(true, cache.meta("s1")!!.liveIndexed)
+        assertFalse(cache.updateMeta("nope") { it })
+    }
+
+    @Test fun housekeeping() {
+        val epg = cache.epgDir("s1")
+        assertEquals(File(root, "s1/epg"), epg)
+        assertTrue(epg.isDirectory)
+        cache.writeText("s1", "x.txt", "1")
+        cache.clearSource("s1")
+        assertEquals("", cache.readText("s1", "x.txt"))
+        cache.writeText("s3", "x.txt", "1")
+        cache.clearAll()
+        assertEquals("", cache.readText("s3", "x.txt"))
+        assertTrue(Cache.isCatalogFile("movie-g-12.json") && Cache.isCatalogFile("series-groups.json") && !Cache.isCatalogFile("series-12.json"))
+        assertTrue(Cache.isCatalogFile("episode-g-3.json") && Cache.isCatalogFile("recent.json") && !Cache.isCatalogFile("xt-meta.json"))
+        assertTrue(isSeparatorName("##### SPORTS #####") && isSeparatorName("=== UK") && !isSeparatorName("BBC One"))
+        assertEquals(IndexLine("live", "7", 2, "BBC\tOne"), parseIndexLine("live\t7\t2\tBBC\tOne"))
+    }
+}

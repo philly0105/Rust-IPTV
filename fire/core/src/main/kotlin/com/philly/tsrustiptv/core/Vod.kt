@@ -1,0 +1,727 @@
+// Movies, Series and their detail pages (vod area): a port of roku/app/components/lib/VodLogic.brs
+// (categories, sorting, filters, marks, episode order, Up next, the series Play target, watched
+// writes, episode titles, play requests) and of tasks/VodTask.brs (the poster grid's view, built
+// from the cached catalog off the main thread).
+//
+// Marks: screens read the Store once (`Vod.marks`) and hand these pure functions
+//   watched    a set of refs
+//   positions  Store "positions" entries, newest first; an episode's entry carries `s`, the
+//              series ref
+// Words stay in the app's strings: a special category has no name here, and an episode without a
+// title of its own answers "".
+package com.philly.tsrustiptv.core
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
+
+/**
+ * A row of the category column. `id` is "all", "continue", "mylist", "recent" (their names are
+ * the app's) or "g{index}" for a provider group; `count` is -1 when unknown.
+ */
+data class VodCategory(
+    val id: String,
+    val name: String = "",
+    val groupIndex: Int = -1,
+    val groupName: String = "",
+    val count: Int = -1,
+    /** The group's titles are fetched when it is opened. */
+    val lazy: Boolean = false,
+)
+
+/** The caller's best guesses for the special categories; -1 hides one. */
+data class VodCounts(val all: Int = -1, val continueWatching: Int = -1, val myList: Int = -1)
+
+/** A title of the grid with the name of the group it came from (for parental checks). */
+data class VodTitle(val item: CatalogItem, val groupName: String = "")
+
+data class DecadeCount(val decade: Int, val count: Int)
+
+/** What [Vod.buildView] filters and sorts by. `order`: refs for continue and mylist, in their order. */
+data class VodViewOptions(
+    val sourceId: String,
+    val kind: String,
+    val category: String,
+    val order: List<String> = emptyList(),
+    val sort: String = "added",
+    val hideWatched: Boolean = false,
+    /** 0 for every year, or a decade such as 1990. */
+    val decade: Int = 0,
+    val watched: Set<String> = emptySet(),
+)
+
+/** The titles a category shows, and the decades they cover before the decade filter. */
+data class VodView(val items: List<VodTitle>, val decades: List<DecadeCount>)
+
+/** The Store's marks for one kind of one source (see [Vod.marks]). */
+class VodMarks(
+    val watched: Set<String>,
+    /** Newest first. */
+    val positions: List<Entry>,
+    /** Poster progress, 0..1 by ref. */
+    val progress: Map<String, Double>,
+    val continueRefs: List<String>,
+    val myListRefs: List<String>,
+)
+
+/** An episode with the number of its season. */
+data class SeasonEpisode(val season: Int, val episode: Episode)
+
+/** A list to walk for Up next and where in it to start. */
+data class EpisodeWalk(val list: List<SeasonEpisode>, val index: Int)
+
+/** Where a series' Play button starts: `index` into the play order; `position` in seconds. */
+data class ResumeTarget(val index: Int, val resume: Boolean, val position: Int)
+
+/** The writes behind a watched mark: set `refs` to `watched`, and the series' own mark too when `series`. */
+data class WatchedWrite(val watched: Boolean, val refs: List<String>, val series: Boolean)
+
+/**
+ * What to play, for the app to turn into its PlayRequest. `list` and `index` are what Up next
+ * walks. Episodes carry the series and the season every episode of `list` is in.
+ */
+data class VodPlay(
+    /** movie or episode. */
+    val kind: String,
+    val sourceId: String,
+    val ref: String,
+    val item: Playable,
+    val list: List<Playable>,
+    val index: Int,
+    /** Seconds. */
+    val startPosition: Int,
+    val title: String,
+    val subtitle: String,
+    val seriesRef: String? = null,
+    val series: Series? = null,
+    val season: Int? = null,
+)
+
+object Vod {
+    // ---- settings --------------------------------------------------------------------------------
+
+    val sortKeys = listOf("added", "name", "year", "rating")
+
+    /** A sort key from a setting value; "added" for anything unknown. */
+    fun sortKey(v: String?): String = if (v != null && v in sortKeys) v else "added"
+
+    // ---- categories ------------------------------------------------------------------------------
+
+    /**
+     * The category column: All, Continue watching, My List, Recently added, then the provider's
+     * groups (already filtered for parental controls). A source whose groups are fetched on demand
+     * has no All or Recently added: they would need every group, hundreds of provider requests.
+     */
+    fun categories(kind: String, groups: List<Group>, counts: VodCounts = VodCounts()): List<VodCategory> {
+        val lazy = isLazy(groups)
+        val out = ArrayList<VodCategory>(groups.size + 4)
+        if (!lazy) out.add(VodCategory("all", count = counts.all))
+        out.add(VodCategory("continue", count = counts.continueWatching))
+        out.add(VodCategory("mylist", count = counts.myList))
+        if (!lazy) out.add(VodCategory("recent"))
+        for (g in groups) {
+            var label = sectionlessName(g.name, kind)
+            if (g.is4k == true && !label.uppercase().contains("4K")) label = "4K $label"
+            out.add(VodCategory("g${g.index}", label, g.index, g.name, g.count, g.lazy == true))
+        }
+        return out
+    }
+
+    /** The sum of the groups' counts (the All category). */
+    fun totalCount(groups: List<Group>): Int = groups.sumOf { if (it.count > 0) it.count else 0 }
+
+    /** True when the groups are fetched on demand. */
+    fun isLazy(groups: List<Group>): Boolean = groups.any { it.lazy == true }
+
+    /** The index of a category by id, or -1. */
+    fun categoryIndex(categories: List<VodCategory>, id: String): Int = categories.indexOfFirst { it.id == id }
+
+    fun isSpecialCategory(id: String): Boolean = id == "all" || id == "continue" || id == "mylist" || id == "recent"
+
+    /**
+     * "Movies | Action" reads "Action" on the Movies page: a leading section word followed by "|",
+     * ":" or "-" goes when something is left; a country tag ("EN |") stays.
+     */
+    fun sectionlessName(name: String, kind: String): String {
+        val words = if (kind == Kind.SERIES) {
+            listOf("tv series", "tv shows", "tv show", "series", "vod")
+        } else {
+            listOf("movies", "movie", "films", "film", "vod")
+        }
+        val lower = name.lowercase()
+        var lead = 0
+        while (lead < name.length && name[lead] == ' ') lead++
+        for (w in words) {
+            if (!lower.startsWith(w, lead)) continue
+            var i = lead + w.length
+            while (i < name.length && name[i] == ' ') i++
+            if (i < name.length && name[i] in "|:-–") {
+                val rest = name.substring(i + 1).trim()
+                if (rest.isNotEmpty()) return rest
+            }
+            return name
+        }
+        return name
+    }
+
+    // ---- marks -----------------------------------------------------------------------------------
+
+    /** The Store's marks for a kind (movie or series) of a source, read once. */
+    fun marks(store: Store, kind: String, sourceId: String): VodMarks {
+        val watched = store.watched().toHashSet()
+        val positions = store.newestFirst(Store.POSITIONS)
+        return VodMarks(
+            watched,
+            positions,
+            progressMap(positions, watched, kind, sourceId),
+            continueRefs(positions, watched, kind, sourceId),
+            myListRefs(store.list(Store.MYLIST), kind, sourceId),
+        )
+    }
+
+    /** The player's own resume threshold, in seconds. */
+    const val MIN_RESUME_SEC = 5
+
+    /** A saved position worth offering Resume for: past 5 s and before 95 % (or no known duration). */
+    fun isResumable(entry: Entry?): Boolean {
+        val p = entry?.p ?: return false
+        if (p <= MIN_RESUME_SEC) return false
+        val d = entry.d ?: 0
+        return d <= 0 || p < d * 0.95
+    }
+
+    /** The resume position of a ref in seconds, 0 when it isn't resumable (or watched). */
+    fun resumeOf(positions: List<Entry>, watched: Set<String>, ref: String): Int {
+        if (ref in watched) return 0
+        val e = positionEntry(positions, ref)
+        return if (isResumable(e)) e?.p ?: 0 else 0
+    }
+
+    fun positionEntry(positions: List<Entry>, ref: String): Entry? = positions.firstOrNull { it.r == ref }
+
+    /**
+     * Poster progress per ref: movies by their own resume point, series by the newest resumable
+     * episode. Watched titles get no bar (they get a tick).
+     */
+    fun progressMap(positions: List<Entry>, watched: Set<String>, kind: String, sourceId: String): Map<String, Double> {
+        val out = HashMap<String, Double>()
+        val moviePrefix = "$sourceId|movie|"
+        val seriesPrefix = "$sourceId|series|"
+        for (e in positions) {
+            if (!isResumable(e) || e.r in watched) continue
+            if (kind == Kind.MOVIE) {
+                if (e.r.startsWith(moviePrefix)) out[e.r] = fraction(e.p ?: 0, e.d ?: 0)
+            } else {
+                val s = e.s ?: ""
+                if (s.startsWith(seriesPrefix) && s !in out) out[s] = fraction(e.p ?: 0, e.d ?: 0)
+            }
+        }
+        return out
+    }
+
+    /**
+     * The Continue watching category: refs of this source's movies with a resume point, or of the
+     * series one of whose episodes has one, newest first, none watched.
+     */
+    fun continueRefs(positions: List<Entry>, watched: Set<String>, kind: String, sourceId: String): List<String> {
+        val out = ArrayList<String>()
+        val seen = HashSet<String>()
+        val moviePrefix = "$sourceId|movie|"
+        val seriesPrefix = "$sourceId|series|"
+        for (e in positions) {
+            if (!isResumable(e) || e.r in watched) continue
+            if (kind == Kind.MOVIE) {
+                if (e.r.startsWith(moviePrefix) && seen.add(e.r)) out.add(e.r)
+            } else {
+                val s = e.s ?: ""
+                if (s.startsWith(seriesPrefix) && s !in watched && seen.add(s)) out.add(s)
+            }
+        }
+        return out
+    }
+
+    /** My List refs of this source and kind, newest first (entries come oldest first from the Store). */
+    fun myListRefs(entries: List<Entry>, kind: String, sourceId: String): List<String> {
+        val prefix = "$sourceId|$kind|"
+        return entries.asReversed().map { it.r }.filter { it.startsWith(prefix) }
+    }
+
+    // ---- years -----------------------------------------------------------------------------------
+
+    /** A year as a number (1900..2100), 0 when there is none: "2010", "2010-05-01". */
+    fun yearOf(year: String): Int {
+        val text = year.trim()
+        if (text.length < 4) return 0
+        val head = text.substring(0, 4)
+        if (!head.all { it in '0'..'9' }) return 0
+        val y = head.toInt()
+        return if (y < 1900 || y > 2100) 0 else y
+    }
+
+    fun yearOf(item: CatalogItem): Int = yearOf(item.year)
+
+    fun decadeOf(year: Int): Int = if (year <= 0) 0 else (year / 10) * 10
+
+    /** The decades the items cover with their counts, newest first. */
+    fun decades(items: List<CatalogItem>): List<DecadeCount> {
+        val counts = HashMap<Int, Int>()
+        for (item in items) {
+            val d = decadeOf(yearOf(item))
+            if (d > 0) counts[d] = (counts[d] ?: 0) + 1
+        }
+        return counts.map { DecadeCount(it.key, it.value) }.sortedByDescending { it.decade }
+    }
+
+    // ---- the grid view ---------------------------------------------------------------------------
+
+    /** How many titles Recently added shows. */
+    const val RECENT_LIMIT = 100
+
+    /**
+     * The titles a category shows, filtered and sorted. `titles`: every title the category draws
+     * from (one group's, or every group's for the special categories).
+     */
+    fun buildView(titles: List<VodTitle>, opts: VodViewOptions): VodView {
+        var picked: List<VodTitle>
+        var natural = false
+        when (opts.category) {
+            "continue", "mylist" -> {
+                val byId = HashMap<String, VodTitle>(titles.size * 2)
+                for (t in titles) byId[t.item.id] = t
+                val prefix = "${opts.sourceId}|${opts.kind}|"
+                picked = opts.order.filter { it.startsWith(prefix) }.mapNotNull { byId.remove(it.substring(prefix.length)) }
+                natural = true
+            }
+            "recent" -> {
+                picked = sortTitles(titles.filter { it.item.added > 0 }, "added").take(RECENT_LIMIT)
+                natural = true
+            }
+            else -> picked = titles
+        }
+        if (opts.hideWatched) picked = picked.filter { ref(opts.sourceId, opts.kind, it.item.id) !in opts.watched }
+        val decades = decades(picked.map { it.item })
+        if (opts.decade > 0) picked = picked.filter { decadeOf(yearOf(it.item)) == opts.decade }
+        val sort = sortKey(opts.sort)
+        if (!(natural && sort == "added")) picked = sortTitles(picked, sort)
+        return VodView(picked, decades)
+    }
+
+    /** [sortItems] for titles. */
+    fun sortTitles(titles: List<VodTitle>, key: String): List<VodTitle> = sortedBy(titles, key) { it.item }
+
+    /**
+     * Sorted copies: added, year and rating highest first, A-Z by name (case-insensitive). Ties go
+     * A-Z; items without a year or rating come last.
+     */
+    fun <T : CatalogItem> sortItems(items: List<T>, key: String): List<T> = sortedBy(items, key) { it }
+
+    private fun <T> sortedBy(list: List<T>, key: String, item: (T) -> CatalogItem): List<T> {
+        // The keys are worked out once: a catalog can hold 50,000 titles.
+        class Keyed(val value: T, val rank: Long, val name: String)
+        val keyed = list.map { v ->
+            val c = item(v)
+            val rank = when (key) {
+                "name" -> 0L
+                "year" -> -yearOf(c).toLong()
+                "rating" -> -Math.round(ratingOf(c.rating) * 100)
+                else -> -c.added.coerceAtLeast(0)
+            }
+            Keyed(v, rank, c.name.lowercase())
+        }
+        return keyed.sortedWith(compareBy<Keyed> { it.rank }.thenBy { it.name }).map { it.value }
+    }
+
+    /** The index a Rewind / Fast forward page jump lands on in a grid: whole rows, clamped to the list. */
+    fun pageJump(current: Int, pages: Int, columns: Int, rows: Int, count: Int): Int = pageIndex(current, pages, columns * rows, count)
+
+    // ---- text ------------------------------------------------------------------------------------
+
+    private fun ratingOf(rating: String): Double {
+        val v = rating.trim().toDoubleOrNull() ?: return 0.0
+        return if (v.isNaN() || v <= 0) 0.0 else v.coerceAtMost(10.0)
+    }
+
+    /** A provider rating (0..10) to one decimal: "7.4"; "" for none or 0. */
+    fun ratingText(rating: String): String {
+        val v = ratingOf(rating)
+        if (v <= 0) return ""
+        val tenths = Math.floor(v * 10 + 0.5).toInt()
+        return "${tenths / 10}.${tenths % 10}"
+    }
+
+    /**
+     * The line under a focused poster or a detail title: "2010 · 1h 32m · 7.4/10" (parts left out
+     * when unknown).
+     */
+    fun metaLine(year: String, rating: String, durationSec: Int = 0): String {
+        val parts = ArrayList<String>(3)
+        val y = yearOf(year)
+        if (y > 0) parts.add(y.toString())
+        if (durationSec > 0) parts.add(durationText(durationSec.toLong()))
+        val r = ratingText(rating)
+        if (r.isNotEmpty()) parts.add("$r/10")
+        return parts.joinToString(" · ")
+    }
+
+    fun metaLine(item: CatalogItem, durationSec: Int = 0): String = metaLine(item.year, item.rating, durationSec)
+
+    /** The poster of a movie or series. */
+    fun posterOf(item: CatalogItem): String = item.poster
+
+    /** 1234567 as "1,234,567". */
+    fun thousands(n: Int): String {
+        var s = Math.abs(n.toLong()).toString()
+        val out = StringBuilder()
+        while (s.length > 3) {
+            out.insert(0, "," + s.takeLast(3))
+            s = s.dropLast(3)
+        }
+        out.insert(0, s)
+        return if (n < 0) "-$out" else out.toString()
+    }
+
+    // ---- episodes --------------------------------------------------------------------------------
+
+    /** Seasons ascending with their episodes by number, season 0 (specials) last. */
+    fun sortedSeasons(seasons: List<Season>?): List<Season> =
+        (seasons ?: emptyList())
+            .map { s -> s.copy(episodes = s.episodes.sortedBy { it.num }) }
+            .sortedBy { if (it.num <= 0) 999999 else it.num }
+
+    /** Every episode in play order, from [sortedSeasons]. */
+    fun episodeOrder(sorted: List<Season>): List<SeasonEpisode> = sorted.flatMap { s -> s.episodes.map { SeasonEpisode(s.num, it) } }
+
+    fun episodeRef(sourceId: String, episode: Episode): String = ref(sourceId, Kind.EPISODE, episode.id)
+
+    /**
+     * The index in `order` of the episode after `index`, or -1: the next episode to offer. A
+     * regular season never runs on into the specials.
+     */
+    fun nextEpisode(order: List<SeasonEpisode>, index: Int): Int {
+        if (index < 0 || index + 1 >= order.size) return -1
+        if (order[index + 1].season <= 0 && order[index].season > 0) return -1
+        return index + 1
+    }
+
+    /**
+     * The episodes that follow on from order[index] across seasons: the regular seasons for a
+     * regular episode, the specials for a special.
+     */
+    fun playList(order: List<SeasonEpisode>, index: Int): EpisodeWalk {
+        if (index !in order.indices) return EpisodeWalk(emptyList(), 0)
+        val special = order[index].season <= 0
+        val list = ArrayList<SeasonEpisode>()
+        var at = 0
+        for ((i, e) in order.withIndex()) {
+            if ((e.season <= 0) != special) continue
+            if (i == index) at = list.size
+            list.add(e)
+        }
+        return EpisodeWalk(list, at)
+    }
+
+    /** The episodes of order[index]'s own season: what one play request can carry (it names one season). */
+    fun seasonRun(order: List<SeasonEpisode>, index: Int): EpisodeWalk {
+        if (index !in order.indices) return EpisodeWalk(emptyList(), 0)
+        val season = order[index].season
+        val first = order.indexOfFirst { it.season == season }
+        return EpisodeWalk(order.filter { it.season == season }, index - first)
+    }
+
+    /**
+     * Where the series' Play button starts: the newest unfinished episode (resumed); after the
+     * newest finished one, the next episode not watched; else the first unwatched episode; else
+     * the first. Null for no episodes.
+     */
+    fun resumeTarget(order: List<SeasonEpisode>, positions: List<Entry>, watched: Set<String>, sourceId: String): ResumeTarget? {
+        if (order.isEmpty()) return null
+        val indexByRef = HashMap<String, Int>()
+        for ((i, e) in order.withIndex()) indexByRef[episodeRef(sourceId, e.episode)] = i
+        val latest = positions.firstOrNull { it.r in indexByRef }
+        if (latest != null) {
+            val i = indexByRef.getValue(latest.r)
+            val seen = latest.r in watched
+            if (isResumable(latest) && !seen) return ResumeTarget(i, true, latest.p ?: 0)
+            val finished = seen || (latest.p ?: 0) > MIN_RESUME_SEC
+            val after = firstUnwatched(order, watched, sourceId, if (finished) i + 1 else i)
+            if (after >= 0) return ResumeTarget(after, false, 0)
+        }
+        return ResumeTarget(firstUnwatched(order, watched, sourceId, 0).coerceAtLeast(0), false, 0)
+    }
+
+    fun firstUnwatched(order: List<SeasonEpisode>, watched: Set<String>, sourceId: String, start: Int): Int {
+        for (i in start.coerceAtLeast(0) until order.size) {
+            if (episodeRef(sourceId, order[i].episode) !in watched) return i
+        }
+        return -1
+    }
+
+    /** True when every episode of a list is watched (false for none). */
+    fun allWatched(episodes: List<Episode>, watched: Set<String>, sourceId: String): Boolean =
+        episodes.isNotEmpty() && episodes.all { episodeRef(sourceId, it) in watched }
+
+    /**
+     * The writes behind a watched mark on a series: for the whole series (`refs` null) or some
+     * episodes. `allRefs`: every episode ref; `seriesWatched`: the series' own mark.
+     *   - the whole series: every episode not already in that state, and the series mark;
+     *   - unmarking episodes clears the series mark when it is set;
+     *   - marking episodes sets the series mark when that leaves no known episode unwatched.
+     */
+    fun seriesWatchedWrite(allRefs: List<String>, watched: Set<String>, seriesWatched: Boolean, refs: List<String>?, on: Boolean): WatchedWrite {
+        if (refs == null) return WatchedWrite(on, allRefs.filter { (it in watched) != on }, true)
+        if (!on) return WatchedWrite(false, refs, seriesWatched)
+        val marked = refs.toHashSet()
+        val series = !seriesWatched && allRefs.isNotEmpty() && allRefs.all { it in watched || it in marked }
+        return WatchedWrite(true, refs, series)
+    }
+
+    private const val TITLE_SEP = "[\\s\\-–—:·|.,_]*"
+    private const val TITLE_CODE = "(?:[Ss]0*([0-9]+)\\s*[.\\-_ ]?\\s*[Ee]0*([0-9]+)|0*([0-9]+)[xX]0*([0-9]+))(?![0-9])"
+    private val leadCode = Regex("^$TITLE_CODE$TITLE_SEP")
+    private val trailCode = Regex("$TITLE_SEP$TITLE_CODE$")
+
+    /**
+     * An episode title without the noise panels wrap around it: "Captain Kindling - S01E02 - Last
+     * Call" gives "Last Call". Strips a leading series name and a leading or trailing code for
+     * this season and episode (S01E02, 1x02); "" when nothing else is left.
+     */
+    fun cleanEpisodeTitle(title: String, seriesName: String, season: Int, episode: Int): String {
+        var t = title.trim()
+        val series = seriesName.trim()
+        if (series.isNotEmpty()) {
+            if (t.equals(series, ignoreCase = true)) return ""
+            if (t.startsWith(series, ignoreCase = true)) {
+                val rest = t.substring(series.length)
+                var i = 0
+                while (i < rest.length && rest[i] == ' ') i++
+                if (i < rest.length && rest[i] in "-–—:·|") t = rest.substring(i + 1).trim()
+            }
+        }
+        leadCode.find(t)?.let { if (codeMatches(it, season, episode)) t = t.substring(it.value.length) }
+        trailCode.find(t)?.let { if (codeMatches(it, season, episode)) t = t.substring(0, it.range.first) }
+        t = t.trim()
+        return if (series.isNotEmpty() && t.equals(series, ignoreCase = true)) "" else t
+    }
+
+    private fun codeMatches(found: MatchResult, season: Int, episode: Int): Boolean {
+        val g = found.groupValues
+        val (s, e) = if (g[1].isNotEmpty()) g[1] to g[2] else g[3] to g[4]
+        return s.isNotEmpty() && e.isNotEmpty() && s.toIntOrNull() == season && e.toIntOrNull() == episode
+    }
+
+    /** The title an episode row shows, "" when the provider's title holds nothing of its own. */
+    fun episodeTitle(e: SeasonEpisode, seriesName: String): String =
+        cleanEpisodeTitle(e.episode.title, seriesName, e.season, e.episode.num)
+
+    /** "S1 E2 · Title" (the player's subtitle), or the code alone. */
+    fun episodeSubtitle(e: SeasonEpisode, seriesName: String): String {
+        val code = episodeLabel(e.season, e.episode.num)
+        val t = episodeTitle(e, seriesName)
+        return if (t.isEmpty()) code else "$code · $t"
+    }
+
+    // ---- play requests ---------------------------------------------------------------------------
+
+    /**
+     * A movie's play request. Xtream lists some movies without a container; the details know it
+     * (else mp4 is asked), so a movie without `ext` takes it from `info`.
+     */
+    fun movieRequest(sourceId: String, movie: Movie, info: MovieInfo?, startPosition: Int): VodPlay {
+        val ext = info?.ext ?: ""
+        val item = if (movie.ext.isEmpty() && ext.isNotEmpty()) movie.copy(ext = ext) else movie
+        return VodPlay(
+            kind = Kind.MOVIE,
+            sourceId = sourceId,
+            ref = ref(sourceId, Kind.MOVIE, movie.id),
+            item = item,
+            list = listOf(item),
+            index = 0,
+            startPosition = startPosition,
+            title = movie.name,
+            subtitle = metaLine(movie, info?.duration ?: 0),
+        )
+    }
+
+    /**
+     * An episode's play request, null when `index` names no episode. The list holds the episodes
+     * of its season, which Up next walks; an episode without a still gets the series poster.
+     */
+    fun episodeRequest(sourceId: String, series: Series, order: List<SeasonEpisode>, index: Int, startPosition: Int): VodPlay? {
+        val walk = seasonRun(order, index)
+        if (walk.list.isEmpty()) return null
+        val list = walk.list.map { if (it.episode.still.isEmpty()) it.episode.copy(still = series.poster) else it.episode }
+        val at = walk.list[walk.index]
+        return VodPlay(
+            kind = Kind.EPISODE,
+            sourceId = sourceId,
+            ref = episodeRef(sourceId, at.episode),
+            item = list[walk.index],
+            list = list,
+            index = walk.index,
+            startPosition = startPosition,
+            title = series.name,
+            subtitle = episodeSubtitle(at, series.name),
+            seriesRef = ref(sourceId, Kind.SERIES, series.id),
+            series = series,
+            season = at.season,
+        )
+    }
+}
+
+// The year, rating, added time and poster of a movie or series ("" and 0 for a channel).
+private val CatalogItem.year: String
+    get() = when (this) {
+        is Movie -> year
+        is Series -> year
+        is Channel -> ""
+    }
+
+private val CatalogItem.rating: String
+    get() = when (this) {
+        is Movie -> rating
+        is Series -> rating
+        is Channel -> ""
+    }
+
+private val CatalogItem.added: Long
+    get() = when (this) {
+        is Movie -> added
+        is Series -> added
+        is Channel -> 0
+    }
+
+private val CatalogItem.poster: String
+    get() = when (this) {
+        is Movie -> poster
+        is Series -> poster
+        is Channel -> logo
+    }
+
+// ---- the grid's worker -------------------------------------------------------------------------------
+
+/**
+ * What [VodViews.open] is asked: the category, its group (for a provider category), the groups
+ * the screen shows (for the special categories), the sort and filters, and the marks.
+ */
+data class VodOpen(
+    val sourceId: String,
+    val kind: String,
+    val category: String,
+    val groupIndex: Int = -1,
+    val groupName: String = "",
+    val groups: List<Group> = emptyList(),
+    val sort: String = "added",
+    val hideWatched: Boolean = false,
+    val decade: Int = 0,
+    val watched: Set<String> = emptySet(),
+    val order: List<String> = emptyList(),
+    /** The group's items when the caller just got them from the Catalog (an on-demand group). */
+    val items: List<CatalogItem>? = null,
+)
+
+/**
+ * Builds the Movies / Series grid off the main thread. It reads the catalog files the Catalog
+ * worker wrote (no provider traffic happens here), applies parental filtering, the category, Hide
+ * watched, the decade filter and the sort. One per browse screen; it keeps the whole catalog of
+ * the last source between opens while the catalog and the visible groups stay the same.
+ */
+class VodViews(private val cache: Cache, private val store: Store, private val parental: Parental) {
+    private class All(val key: String, val titles: List<VodTitle>)
+
+    private var all: All? = null
+
+    /** True while the whole catalog of a source is kept (for tests). */
+    val holdsCatalog: Boolean get() = synchronized(this) { all != null }
+
+    /** Forgets the loaded catalog (after a sync). */
+    fun reset() = synchronized(this) { all = null }
+
+    /**
+     * The view of a category. NOT_FOUND when the catalog files are gone (the cache can vanish):
+     * ask the Catalog again, which syncs. `onProgress(done, total)` counts group files while an
+     * open reads many; it is called on the worker's thread.
+     */
+    suspend fun open(args: VodOpen, onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }): Outcome<VodView> =
+        runInterruptible(Dispatchers.IO) {
+            try {
+                titles(args, onProgress).map { Vod.buildView(it, VodViewOptions(args.sourceId, args.kind, args.category, args.order, args.sort, args.hideWatched, args.decade, args.watched)) }
+            } catch (e: InterruptedException) {
+                throw e
+            } catch (e: Exception) {
+                err(ErrorCode.UNKNOWN, "worker error: " + e.javaClass.simpleName)
+            }
+        }
+
+    /**
+     * The titles a category draws from: one group's, or every visible group's for the special
+     * categories. Hidden items are left out; no id comes twice.
+     */
+    fun titles(args: VodOpen, onProgress: (Int, Int) -> Unit = { _, _ -> }): Outcome<List<VodTitle>> = synchronized(this) {
+        val sourceId = args.sourceId
+        val kind = args.kind
+        if (!Vod.isSpecialCategory(args.category)) {
+            val list = args.items ?: cache.items(sourceId, kind, args.groupIndex) ?: return missing
+            return Outcome.Ok(parental.filterItems(list, sourceId, kind, args.groupName).distinctBy { it.id }.map { VodTitle(it, args.groupName) })
+        }
+
+        val meta = cache.meta(sourceId) ?: return missing
+        val key = "$sourceId|$kind|${meta.syncedAt}|" + args.groups.joinToString(",") { it.index.toString() }
+        all?.let { if (it.key == key) return Outcome.Ok(it.titles) }
+        all = null
+        // Continue watching and My List often need only a few titles: stop reading groups once
+        // they are found, and keep the whole catalog for All and Recently added only.
+        val savedOnly = args.category == "continue" || args.category == "mylist"
+        val wanted = HashSet<String>()
+        if (savedOnly) {
+            for (r in args.order) parseRef(r)?.let { if (it.sourceId == sourceId && it.kind == kind) wanted.add(it.id) }
+            if (wanted.isEmpty()) return Outcome.Ok(emptyList())
+        }
+        val out = ArrayList<VodTitle>()
+        val seen = HashSet<String>()
+        val total = args.groups.size
+        for ((i, g) in args.groups.withIndex()) {
+            if (Thread.interrupted()) throw InterruptedException()
+            // A source whose groups are fetched on demand has hundreds of groups and few files.
+            val list = if (cache.hasItems(sourceId, kind, g.index)) cache.items(sourceId, kind, g.index) else null
+            if (list != null) {
+                for (item in parental.filterItems(list, sourceId, kind, g.name)) {
+                    if ((savedOnly && item.id !in wanted) || !seen.add(item.id)) continue
+                    out.add(VodTitle(item, g.name))
+                    if (savedOnly && out.size == wanted.size) return Outcome.Ok(out)
+                }
+            }
+            if (i % 5 == 4) onProgress(i + 1, total)
+        }
+        // An Xtream group that was never opened on this device (or whose file is gone) still
+        // lists what was being watched, rebuilt from the saved position and the cached details.
+        if (args.category == "continue" && out.size < wanted.size && store.source(sourceId)?.type == "xtream" && parental.canRestore(sourceId, kind)) {
+            for (entry in store.newestFirst(Store.POSITIONS)) {
+                val r = if (kind == Kind.SERIES) entry.s ?: "" else entry.r
+                val p = parseRef(r) ?: continue
+                if (p.sourceId != sourceId || p.kind != kind || p.id !in wanted || p.id in seen) continue
+                if (parental.isHidden(r, "")) continue
+                out.add(VodTitle(resumeItem(sourceId, kind, p.id, entry)))
+                seen.add(p.id)
+            }
+        }
+        if (!savedOnly) all = All(key, out)
+        Outcome.Ok(out)
+    }
+
+    /** A title rebuilt from a saved position: its name from the entry, the rest from cached details. */
+    private fun resumeItem(sourceId: String, kind: String, id: String, entry: Entry): CatalogItem {
+        if (kind == Kind.SERIES) {
+            val info = cache.readSeriesInfo(sourceId, id)
+            // The entry is an episode's: "Show S1 E2".
+            val label = entry.e ?: ""
+            val name = if (label.isNotEmpty()) entry.n.removeSuffix(" $label") else entry.n
+            return Series(id = id, name = name, year = info?.year ?: "", rating = info?.rating ?: "")
+        }
+        val info = cache.readMovieInfo(sourceId, id)
+        return Movie(
+            id = id, name = info?.name?.takeIf { it.isNotEmpty() } ?: entry.n, poster = info?.poster ?: "", year = info?.year ?: "",
+            rating = info?.rating ?: "", ext = info?.ext ?: "", needsInfo = if (info == null) true else null,
+        )
+    }
+
+    private val missing = err(ErrorCode.NOT_FOUND, "catalog not cached")
+}

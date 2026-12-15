@@ -56,6 +56,7 @@ import com.philly.tsrustiptv.tv.ui.isRepeat
 import com.philly.tsrustiptv.tv.ui.isRewKey
 import com.philly.tsrustiptv.tv.ui.isRightKey
 import com.philly.tsrustiptv.tv.ui.isUpKey
+import com.philly.tsrustiptv.tv.ui.settings.unlockWithPin
 import com.philly.tsrustiptv.tv.ui.widgets.MenuItem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -67,6 +68,9 @@ internal class GuideGroup(val kind: String, val name: String, val index: Int = -
     val isGroup: Boolean get() = kind == "group"
     val key: String get() = if (isGroup) "g$index" else kind
 }
+
+/** The channels of Favorites or Recently watched, with each one's real group by channel id. */
+internal class VirtualList(val channels: List<Channel>, val groups: Map<String, Group>)
 
 /** What shows instead of the grid. `action` is what its button does ("" = no button). */
 internal class GuideEmpty(val action: String, val title: String, val message: String, val actionLabel: String) {
@@ -131,7 +135,11 @@ internal class GuideState(
     private var started = false
     private var chanIndex: Map<String, Int> = emptyMap()
     private var realGroups: List<Group> = emptyList()
-    private val virtualCache = HashMap<String, List<Channel>>()
+    private val virtualCache = HashMap<String, VirtualList>()
+
+    /** For Favorites and Recently watched: each channel's real group, by channel id. */
+    private var channelGroups: Map<String, Group> = emptyMap()
+    private var ingestOnChannels = false
     private val asked = HashSet<String>()
     private val fetchQueue = ArrayDeque<String>()
     private val rangeJobs = ArrayList<Job>()
@@ -175,8 +183,8 @@ internal class GuideState(
             showEmpty("sources", t(R.string.guide_no_sources_title), t(R.string.guide_no_sources_body), t(R.string.guide_no_sources_action))
             return
         }
+        ingestOnChannels = true
         loadGroups()
-        startIngest(false)
     }
 
     private fun pickSource(sourceId: String?): Source? {
@@ -216,6 +224,9 @@ internal class GuideState(
                     if (recent.isNotEmpty()) list.add(GuideGroup("recent", t(R.string.guide_recent), refs = recent))
                     real.mapTo(list) { GuideGroup("group", it.name, it.index, it.count) }
                     groups = list
+                    // The guide matches the cached channels: asked once the groups are there, and
+                    // again when the first group's channels are (an on-demand catalog has none before).
+                    startIngest(false)
                     selectGroup(0, true)
                 }
             }
@@ -286,30 +297,36 @@ internal class GuideState(
         groupIdx = i
         wantGrid = focusGrid
         setChannelList(emptyList())
+        channelGroups = emptyMap()
         focusRow = 0
         rowTop = 0
         empty = null
         val g = list[i]
         virtualCache[g.kind]?.takeIf { !g.isGroup }?.let {
             busy = ""
-            setChannels(it, 0)
+            channelGroups = it.groups
+            setChannels(it.channels, 0)
             return
         }
         busy = t(if (g.isGroup) R.string.guide_loading_channels else R.string.guide_finding)
         channelsJob = scope.launch {
-            val found: Outcome<List<Channel>> = if (g.isGroup) {
-                app.catalog.channels(s.id, g.index).map { app.parental.filterItems(it, s.id, Kind.LIVE, g.name) }
+            val found: Outcome<VirtualList> = if (g.isGroup) {
+                app.catalog.channels(s.id, g.index).map { VirtualList(app.parental.filterItems(it, s.id, Kind.LIVE, g.name), emptyMap()) }
             } else {
                 // Favorites and Recently watched look their channels up through the search index.
                 // Channels of groups this guide doesn't list (hidden by parental controls) are left out.
                 app.catalog.itemsByRef(s.id, Kind.LIVE, g.refs).map { hits ->
                     val byId = HashMap<String, Channel>()
+                    val groupOf = HashMap<String, Group>()
                     for (hit in hits) {
                         val channel = hit.item as? Channel ?: continue
                         val group = realGroups.firstOrNull { it.index == hit.groupIndex } ?: continue
-                        if (!app.parental.isHidden(ref(s.id, Kind.LIVE, channel.id), group.name)) byId[channel.id] = channel
+                        if (!app.parental.isHidden(ref(s.id, Kind.LIVE, channel.id), group.name)) {
+                            byId[channel.id] = channel
+                            groupOf[channel.id] = group
+                        }
                     }
-                    g.refs.mapNotNull { byId[it] }
+                    VirtualList(g.refs.mapNotNull { byId[it] }, groupOf)
                 }
             }
             busy = ""
@@ -321,7 +338,8 @@ internal class GuideState(
                 }
                 is Outcome.Ok -> {
                     if (!g.isGroup) virtualCache[g.kind] = found.data
-                    setChannels(found.data, 0)
+                    channelGroups = found.data.groups
+                    setChannels(found.data.channels, 0)
                 }
             }
         }
@@ -347,6 +365,19 @@ internal class GuideState(
             return
         }
         empty = null
+        if (ingestOnChannels) {
+            ingestOnChannels = false
+            // After the ask that may still be reading an empty catalog.
+            val prior = ingestJob
+            if (prior?.isActive == true) {
+                scope.launch {
+                    prior.join()
+                    startIngest(false)
+                }
+            } else {
+                startIngest(false)
+            }
+        }
         loadVisible()
         if (wantGrid || area == GuideArea.NONE || area == GuideArea.EMPTY) focus(GuideArea.GRID)
         wantGrid = false
@@ -461,7 +492,8 @@ internal class GuideState(
                 }
                 is Outcome.Err -> {
                     ingesting = false
-                    ingestFailed(out.code, toast = false)
+                    // CANCELLED: Settings cleared the cache meanwhile; nothing failed.
+                    if (out.code == ErrorCode.CANCELLED) status = GuideStatus() else ingestFailed(out.code, toast = false)
                 }
             }
         }
@@ -558,9 +590,11 @@ internal class GuideState(
             return
         }
         source = fresh
-        // A finished sync may have filled a source that had nothing to show.
+        // A finished sync may have filled a source that had nothing to show, or brought the
+        // channels a guide download had nothing to match against.
         val action = empty?.action
         if (groupsJob?.isActive != true && (action == "retryGroups" || action == "source")) loadGroups()
+        startIngest(false)
     }
 
     /** Focus follows the channel the player ended on (it may have zapped). */
@@ -773,23 +807,49 @@ internal class GuideState(
         }
     }
 
+    /**
+     * The provider group a channel belongs to: the open group, or for Favorites and Recently
+     * watched the channel's own (never the list's title): name and index, null when not known.
+     */
+    private fun groupOf(ch: Channel): Pair<String, Int>? {
+        val g = groups?.getOrNull(groupIdx) ?: return null
+        if (g.isGroup) return g.name to g.index
+        return channelGroups[ch.id]?.let { it.name to it.index }
+    }
+
     private fun request(mode: String, ch: Channel, title: String, subtitle: String): PlayRequest {
-        val g = groups?.getOrNull(groupIdx)?.takeIf { it.isGroup }
+        val g = groupOf(ch)
+        val open = groups?.getOrNull(groupIdx)
+        // A list that mixes groups names each channel's group, so the player checks the parental
+        // lock of the channel it zaps to rather than the first one's.
+        val names = if (open != null && !open.isGroup) channelGroups.mapValues { it.value.name } else emptyMap()
         return PlayRequest(
             mode = mode, sourceId = source?.id ?: "", item = ch, list = channels, index = chanIndex[ch.id] ?: 0,
-            title = title, subtitle = subtitle, kind = Kind.LIVE, groupName = g?.name ?: "", groupIndex = g?.index,
+            title = title, subtitle = subtitle, kind = Kind.LIVE, groupName = g?.first ?: "", groupIndex = g?.second,
+            groupNames = names,
         )
+    }
+
+    /** Opens the player, after the parental PIN when the channel or its group is locked (Ask mode). */
+    private fun play(ch: Channel, req: PlayRequest) {
+        val s = source ?: return
+        if (!app.parental.needsPin(ref(s.id, Kind.LIVE, ch.id), req.groupName)) {
+            nav.play(req)
+            return
+        }
+        // After the dialog has closed, so the player takes focus from the screen, not the dialog.
+        unlockWithPin(nav, context, ch.name) { scope.launch { if (source?.id == s.id) nav.play(req) } }
     }
 
     private fun playLive(ch: Channel) {
         val on = progs[ch.id]?.let { Epg.nowNextOf(it, now).now }
-        nav.play(request("live", ch, ch.name, if (on == null) "" else titleOf(on)))
+        play(ch, request("live", ch, ch.name, if (on == null) "" else titleOf(on)))
     }
 
     /** Catch-up: the programme from its start. */
     private fun playCatchUp(ch: Channel, p: Programme) {
         val subtitle = ch.name + sep + dayText(context, p.start, now) + " " + rangeText(p)
-        nav.play(request("catchup", ch, titleOf(p), subtitle).copy(start = p.start, duration = (p.stop - p.start).toInt(), programme = p))
+        play(ch, request("catchup", ch, titleOf(p), subtitle).copy(start = p.start, duration = (p.stop - p.start).toInt(), programme = p))
     }
 
     private fun showDetails(ch: Channel, p: Programme) {

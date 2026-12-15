@@ -47,6 +47,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import com.philly.tsrustiptv.tv.ui.FocusLayer
+import com.philly.tsrustiptv.tv.ui.ScreenEntry
 import com.philly.tsrustiptv.tv.ui.Tsr
 import com.philly.tsrustiptv.tv.ui.isMenuKey
 import com.philly.tsrustiptv.tv.ui.isSelectKey
@@ -174,8 +175,8 @@ fun FocusBox(
 
 /**
  * Marks the element that takes focus when its screen (or dialog) opens, or when it appears later
- * while nothing on the screen has focus (a list that just loaded). Goes in front of the modifier
- * that makes the element focusable:
+ * while nothing on the screen has focus (a list that just loaded), unless the nav rail opened from
+ * the screen holds focus. Goes in front of the modifier that makes the element focusable:
  *
  *     Modifier.defaultFocus().focusRing(onClick = ...)
  */
@@ -184,7 +185,7 @@ fun Modifier.defaultFocus(enabled: Boolean = true): Modifier = composed {
     val layer = LocalFocusLayer.current
     if (enabled) {
         LaunchedEffect(Unit) {
-            if (layer?.hasFocus != true) {
+            if (layer?.hasFocus != true && (layer as? ScreenEntry)?.railOpen != true) {
                 try {
                     requester.requestFocus()
                 } catch (e: IllegalStateException) {

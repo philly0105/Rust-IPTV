@@ -38,6 +38,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.philly.tsrustiptv.tv.App
 import com.philly.tsrustiptv.tv.R
 import com.philly.tsrustiptv.tv.player.PlayerScreen
@@ -60,6 +62,7 @@ import com.philly.tsrustiptv.tv.ui.widgets.NavRail
 import com.philly.tsrustiptv.tv.ui.widgets.Toast
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 
 /** The route's screen. An area replaces the body of its own screen file, never this. */
 @Composable
@@ -107,9 +110,12 @@ fun Shell(nav: Navigator) {
         if (nav.stack.isEmpty()) nav.go(startRoute(app))
     }
 
-    // Sources whose catalog is older than 12 hours refresh at start and every hour while open.
+    // Sources whose catalog is older than 12 hours refresh at start and every hour while the app
+    // is in front. No new round starts while it is away; one already running finishes.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(Unit) {
         while (true) {
+            lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.STARTED) }
             app.refreshStale { text, kind -> nav.toast(text, kind) }
             delay(3_600_000)
         }
@@ -129,12 +135,17 @@ fun Shell(nav: Navigator) {
         ) { if (it) nav.onExit() }
     }
 
+    /** Focus back to where it was on the screen; to the sink while the screen has nothing focusable. */
+    fun closeRail() {
+        if (!requestFocus(nav.top)) requestFocus(sink)
+    }
+
     /** Back that nothing above used. */
     fun back() {
         when {
             nav.dialogs.isNotEmpty() -> nav.dismiss(nav.dialogs.last())
             nav.playing != null -> nav.closePlayer()
-            rail.hasFocus -> requestFocus(nav.top)
+            rail.hasFocus -> closeRail()
             else -> nav.back(::confirmExit)
         }
     }
@@ -144,10 +155,12 @@ fun Shell(nav: Navigator) {
     // element that had it last. A layer with nothing focusable yet (a screen still loading) leaves
     // focus on the sink, so keys keep reaching the shell, and is offered focus again until it
     // takes it. The same happens when the layer loses focus later (its focused element went away).
+    // A screen chosen in the rail that is still loading leaves focus in the rail instead, so
+    // another item can be picked straight away.
     LaunchedEffect(activeLayer) {
         val layer = activeLayer ?: return@LaunchedEffect
         withFrameNanos { }
-        if (!layer.hasFocus && !requestFocus(layer)) requestFocus(sink)
+        if (!layer.hasFocus && !requestFocus(layer) && !(layer is ScreenEntry && rail.hasFocus)) requestFocus(sink)
         snapshotFlow { layer.hasFocus || (layer is ScreenEntry && rail.hasFocus) }.collectLatest { has ->
             if (!has) {
                 delay(60)
@@ -181,7 +194,8 @@ fun Shell(nav: Navigator) {
                 },
         ) {
             // Holds focus while the top layer has nothing focusable. The D-pad can't walk from here
-            // into a full-screen layer, so any key but Back offers the layer focus again.
+            // into a full-screen layer, so any key but Back offers the layer focus again; Left on a
+            // top-level screen that can't take it opens the rail.
             Box(
                 Modifier
                     .size(1.dp)
@@ -189,7 +203,10 @@ fun Shell(nav: Navigator) {
                         if (key.isBackKey || key.isGuideKey) {
                             false
                         } else {
-                            requestFocus(nav.dialogs.lastOrNull() ?: if (nav.playing != null) playerLayer else nav.top)
+                            val taken = requestFocus(nav.dialogs.lastOrNull() ?: if (nav.playing != null) playerLayer else nav.top)
+                            if (!taken && key.isLeftKey && nav.railAllowed && nav.playing == null && nav.dialogs.isEmpty()) {
+                                requestFocus(rail.focus)
+                            }
                             true
                         }
                     }
@@ -209,13 +226,17 @@ fun Shell(nav: Navigator) {
                             // Right closes the rail: focus goes back to where it was on the screen.
                             .onKeys { key ->
                                 if (key.isRightKey) {
-                                    requestFocus(nav.top)
+                                    closeRail()
                                     true
                                 } else {
                                     false
                                 }
                             }
-                            .onFocusChanged { rail.hasFocus = it.hasFocus }
+                            .onFocusChanged {
+                                // Marks the screen the rail was opened from (see ScreenEntry.railOpen).
+                                if (it.hasFocus != rail.hasFocus) nav.top?.railOpen = it.hasFocus
+                                rail.hasFocus = it.hasFocus
+                            }
                             .focusProperties {
                                 // In from a screen with Left only; the D-pad never leaves it.
                                 onEnter = {
@@ -231,7 +252,7 @@ fun Shell(nav: Navigator) {
                             items = Rail.items,
                             selectedId = nav.rootRailId,
                             onChosen = { id ->
-                                if (id == nav.rootRailId && nav.stack.size == 1) requestFocus(nav.top) else nav.go(id)
+                                if (id == nav.rootRailId && nav.stack.size == 1) closeRail() else nav.go(id)
                             },
                             onFocusChanged = { announcedRailFocus = it },
                         )

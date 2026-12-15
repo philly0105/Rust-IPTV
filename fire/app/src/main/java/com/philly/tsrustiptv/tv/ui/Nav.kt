@@ -182,6 +182,13 @@ class ScreenEntry internal constructor(val key: Int, val route: Route) : FocusLa
 
     /** Set when a screen above closed or the player stopped (read it with [OnResult]). */
     var result by mutableStateOf<NavResult?>(null)
+
+    /**
+     * True while the nav rail, opened from this screen, holds focus. Late focus requests of the
+     * screen (a list that loaded, a timer) must not take focus then. A screen chosen in the rail
+     * starts with false, so it takes focus from the rail when it opens.
+     */
+    var railOpen by mutableStateOf(false)
 }
 
 /** An open dialog. */

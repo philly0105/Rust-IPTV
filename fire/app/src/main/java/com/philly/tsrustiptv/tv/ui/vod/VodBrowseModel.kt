@@ -42,9 +42,11 @@ import com.philly.tsrustiptv.tv.ui.errorText
 import com.philly.tsrustiptv.tv.ui.syncStageText
 import com.philly.tsrustiptv.tv.ui.widgets.MenuItem
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** What the grid's place shows instead of posters. `action` is what its button does ("" for none). */
 class VodEmpty(@DrawableRes val icon: Int?, val title: String, val message: String, val actionLabel: String = "", val action: String = "")
@@ -195,11 +197,15 @@ class VodBrowseModel(
             }
             val out = app.catalog.groups(s.id, kind)
             progress.cancel()
-            onGroups(s, out, keep)
+            // An empty answer is either a provider with no such groups or the Categories setting
+            // hiding all of them: only the raw list tells them apart.
+            val noneListed = out is Outcome.Ok && out.data.isEmpty() &&
+                withContext(Dispatchers.IO) { app.cache.groups(s.id, kind) }.isNullOrEmpty()
+            onGroups(s, out, keep, noneListed)
         }
     }
 
-    private fun onGroups(s: Source, out: Outcome<List<Group>>, quiet: Boolean) {
+    private fun onGroups(s: Source, out: Outcome<List<Group>>, quiet: Boolean, noneListed: Boolean) {
         when (out) {
             is Outcome.Err -> {
                 if (quiet || out.code == ErrorCode.CANCELLED) return
@@ -208,8 +214,9 @@ class VodBrowseModel(
             }
             is Outcome.Ok -> {
                 // The provider has no groups of this kind: say so and offer a refresh. Nothing
-                // syncs by itself here, so a "sources changed" reload cannot loop.
-                if (out.data.isEmpty()) return showNoGroups(s)
+                // syncs by itself here, so a "sources changed" reload cannot loop. Groups that the
+                // Categories setting hides fall through to the special categories, as before.
+                if (noneListed) return showNoGroups(s)
                 // -1: a group fetched on demand, not opened yet.
                 groups = app.parental.filterGroups(out.data, s.id, kind).filter { it.count != 0 }
                 marks = Vod.marks(app.store, kind, s.id)

@@ -111,6 +111,8 @@ class RailState {
         val at = if (old == null || fresh) -1 else next.indexOfFirst { it.key == old }
         focusIndex = if (at >= 0) at else if (fresh) 0 else focusIndex.coerceIn(0, (next.size - 1).coerceAtLeast(0))
         cards = next
+        // An emptied rail leaves the screen without a focus event.
+        if (next.isEmpty()) hasFocus = false
         val keys = next.mapTo(HashSet()) { it.key }
         requesters.keys.retainAll(keys)
         return at >= 0

@@ -39,6 +39,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -131,6 +132,7 @@ fun SearchScreen(query: String) {
     var row by remember { mutableIntStateOf(0) }
 
     val keyFocus = remember { HashMap<String, FocusRequester>() }
+    val recentFocus = remember { HashMap<String, FocusRequester>() }
     var lastKey by remember { mutableStateOf("a") }
     var keysFocused by remember { mutableStateOf(false) }
     var recentFocused by remember { mutableStateOf(false) }
@@ -181,8 +183,15 @@ fun SearchScreen(query: String) {
             MenuItem("clear", context.getString(R.string.home_search_clear_recent)),
         )
         nav.menu(text, items) { id ->
+            val at = recents.indexOf(text)
             if (id == "remove") home.removeRecentSearch(text) else home.clearRecentSearches()
             recents = home.recentSearches()
+            // Focus stays in the list, on the search that took the removed one's place.
+            val next = recents.getOrNull(at.coerceIn(0, (recents.size - 1).coerceAtLeast(0)))
+            scope.launch {
+                repeat(2) { withFrameNanos { } }
+                if (next == null || recentFocus[next]?.let { tryFocus(it) } != true) focusKeys()
+            }
         }
     }
 
@@ -385,7 +394,7 @@ fun SearchScreen(query: String) {
                     itemsIndexed(recents, key = { _, text -> text }) { _, text ->
                         FocusBox(
                             onClick = { searchNow(text) },
-                            modifier = Modifier.fillMaxWidth().height(28.dp),
+                            modifier = Modifier.fillMaxWidth().height(28.dp).focusRequester(recentFocus.getOrPut(text) { FocusRequester() }),
                             onMenu = { recentMenu(text) },
                             fill = true,
                         ) { focused ->

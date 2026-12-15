@@ -58,7 +58,7 @@ fun homeLabel(context: Context, key: String): String = context.getString(
     },
 )
 
-/** A rail's title by its id (Home, Library and Search rails). */
+/** A rail's title by its id (Home and Search rails). */
 fun railTitle(context: Context, id: String): String = context.getString(
     when (id) {
         Home.RESUME -> R.string.home_rail_resume
@@ -67,8 +67,8 @@ fun railTitle(context: Context, id: String): String = context.getString(
         Home.MYLIST -> R.string.home_rail_my_list
         "recentMovie" -> R.string.home_rail_recent_movies
         "recentSeries" -> R.string.home_rail_recent_series
-        "favMovie", "mylistMovie", "searchMovie" -> R.string.home_search_movies
-        "favSeries", "mylistSeries", "searchSeries" -> R.string.home_search_series
+        "searchMovie" -> R.string.home_search_movies
+        "searchSeries" -> R.string.home_search_series
         else -> R.string.home_search_channels
     },
 )

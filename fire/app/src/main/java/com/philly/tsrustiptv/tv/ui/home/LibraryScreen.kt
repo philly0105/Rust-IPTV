@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -82,6 +81,14 @@ private fun tabLabel(tab: String): Int = when (tab) {
     "resume" -> R.string.home_library_resume
     "recent" -> R.string.home_library_recent
     else -> R.string.home_library_favorites
+}
+
+/** A rail's title inside a tab: the kind it holds. */
+private fun sectionTitle(id: String): Int = when (id) {
+    "favLive", Home.HISTORY -> R.string.home_search_channels
+    "favMovie", "mylistMovie" -> R.string.home_search_movies
+    "favSeries", "mylistSeries" -> R.string.home_search_series
+    else -> R.string.home_library_resume
 }
 
 @Composable
@@ -251,7 +258,7 @@ fun LibraryScreen() {
                         key(section.id) {
                             HomeRailRow(
                                 state = state,
-                                title = railTitle(context, section.id),
+                                title = stringResource(sectionTitle(section.id)),
                                 cardType = section.cardType,
                                 viewWidth = layout.contentRight - layout.contentX,
                                 rowWidth = layout.screenW - layout.contentX,

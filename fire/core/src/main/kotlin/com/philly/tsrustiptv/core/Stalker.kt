@@ -965,12 +965,13 @@ object StalkerProvider : Provider {
             is Outcome.Err -> if (stops(radio.code)) return radio else live.dropStations()
         }
 
-        // Phase 1: the channels, with the last sync's movies and series.
+        // Phase 1: the channels, with the last sync's movies and series. Not the sync's last
+        // commit: a kind with nothing kept stays missing until phase 2 writes it.
         var w = cache.beginSync(source.id)
         if (!w.ok) return err(ErrorCode.STORAGE, "the cache folder could not be made")
         var counts = Counts(live = live.write(w))
         counts = counts.copy(movie = XtreamProvider.keepKind(w, Kind.MOVIE), series = XtreamProvider.keepKind(w, Kind.SERIES))
-        if (!w.commit(counts)) return err(ErrorCode.STORAGE, "the catalog could not be saved")
+        if (!w.commit(counts, complete = false)) return err(ErrorCode.STORAGE, "the catalog could not be saved")
 
         // Phase 2: movies and series, a category at a time, committed with the channels.
         w = cache.beginSync(source.id)
@@ -994,6 +995,8 @@ object StalkerProvider : Provider {
                     w.abort()
                     return vod
                 }
+                // The categories read before the failure are taken back, index lines included.
+                w.dropKind(Kind.MOVIE)
                 counts = counts.copy(movie = XtreamProvider.keepKind(w, Kind.MOVIE))
             }
         }
@@ -1007,6 +1010,7 @@ object StalkerProvider : Provider {
                     return series
                 }
                 dropParts(cache, source.id, Kind.SERIES)
+                w.dropKind(Kind.SERIES)
                 counts = counts.copy(series = XtreamProvider.keepKind(w, Kind.SERIES))
             }
         }

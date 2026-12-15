@@ -453,6 +453,64 @@ class StalkerTest {
         assertTrue("held ${heap.megabytes} MB", heap.megabytes < 40)
     }
 
+    private fun Fixture.indexLines(s: Source): List<String> {
+        val lines = ArrayList<String>()
+        cache.forEachIndexLine(s.id) { lines.add(it) }
+        return lines
+    }
+
+    /** Vod categories 5 (the fixture's), then three that fail: the section fails after one category. */
+    private fun Fixture.failMoviesPartway() {
+        portal.override["vod/get_categories"] = """{"js":[{"id":"5","title":"Action"},{"id":"81","title":"A"},{"id":"82","title":"B"},{"id":"83","title":"C"}]}"""
+        for (c in listOf("81", "82", "83")) app.http.fail("category=$c&")
+    }
+
+    /** F39: on a first sync, a movie section that fails part way leaves no movies anywhere. */
+    @Test fun aFailedMovieSectionLeavesNothingBehind() {
+        val f = Fixture()
+        val s = source()
+        f.failMoviesPartway()
+        val res = f.sync(s).getOrNull()!!
+        assertEquals(-1, res.movie)
+        assertEquals(emptyList<Group>(), f.cache.groups(s.id, Kind.MOVIE))
+        assertTrue("no movie in the search index", f.indexLines(s).none { it.startsWith("movie\t") })
+        assertTrue("none in Recently added", f.cache.recent(s.id).movie.isEmpty())
+        assertTrue("no orphan group files", f.cache.dir(s.id).listFiles()!!.none { it.name.startsWith("movie-g-") })
+        assertEquals("the series still sync", 1, res.series)
+    }
+
+    /** F39: a refresh whose movie section fails part way keeps the last movies, indexed once. */
+    @Test fun aFailedMovieSectionKeepsTheLastMoviesOnce() {
+        val f = Fixture()
+        val s = source()
+        assertEquals(2, f.sync(s).getOrNull()!!.movie)
+        f.portal.reset()
+        f.failMoviesPartway()
+        assertEquals(2, f.sync(s).getOrNull()!!.movie)
+        val lines = f.indexLines(s).filter { it.startsWith("movie\t") }
+        assertEquals(listOf("movie\t900\t0\tHeat (1995)", "movie\t902\t0\tSecond Film"), lines)
+        assertEquals(listOf("900"), f.cache.recent(s.id).movie.map { it.item.id })
+        assertEquals(0, f.cache.recent(s.id).movie[0].groupIndex)
+        assertEquals(1, f.cache.groups(s.id, Kind.MOVIE)!!.size)
+    }
+
+    /** F39: while movies and series are fetched, a first sync's Movies and Series read as not there yet, not as empty. */
+    @Test fun moviesAreMissingNotEmptyWhileTheyAreFetched() {
+        val f = Fixture()
+        val s = source()
+        var during: List<Group>? = listOf(Group("x", "unset"))
+        var liveDuring: List<Group>? = null
+        f.app.http.on("type=vod&action=get_categories") {
+            during = f.cache.groups(s.id, Kind.MOVIE)
+            liveDuring = f.cache.groups(s.id, Kind.LIVE)
+            HttpResult(200, """{"js":[{"id":"5","title":"Action"}]}""", null)
+        }
+        assertTrue(f.sync(s).isOk)
+        assertEquals("the channels are in", 4, liveDuring?.size)
+        assertNull(during)
+        assertEquals(1, f.cache.groups(s.id, Kind.MOVIE)!!.size)
+    }
+
     @Test fun details() {
         val f = Fixture()
         val s = source()

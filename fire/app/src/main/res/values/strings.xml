@@ -103,27 +103,4 @@
     <string name="kb_symbols">#+=</string>
     <string name="kb_letters">abc</string>
     <string name="kb_hint_type">Type</string>
-
-    <!-- Placeholder screens (replaced as each area lands). -->
-    <string name="placeholder_note">This screen is a placeholder.</string>
-    <string name="placeholder_action">Focus test</string>
-    <string name="placeholder_menu">Open a menu</string>
-    <string name="placeholder_confirm">Ask to confirm</string>
-    <string name="placeholder_keyboard">Open the keyboard</string>
-    <string name="placeholder_pin">Ask for a PIN</string>
-    <string name="placeholder_push">Open a pushed screen</string>
-    <string name="placeholder_close">Close this screen</string>
-    <string name="placeholder_typed">Typed: %1$s</string>
-    <string name="placeholder_pin_is">The test PIN is 1234.</string>
-    <string name="placeholder_chose">Chose: %1$s</string>
-    <string name="placeholder_confirmed">Confirmed</string>
-    <string name="placeholder_cancelled">Cancelled</string>
-    <string name="placeholder_first">First choice</string>
-    <string name="placeholder_second">Second choice</string>
-    <string name="placeholder_third">Third choice</string>
-    <string name="placeholder_confirm_message">Nothing is deleted. This only shows the dialog.</string>
-    <string name="placeholder_player_back">Back returns</string>
-    <string name="placeholder_player_error">This stream didn\'t play.</string>
-    <string name="placeholder_result">Came back with: %1$s</string>
-    <string name="placeholder_watched">Mark watched or unwatched</string>
 </resources>

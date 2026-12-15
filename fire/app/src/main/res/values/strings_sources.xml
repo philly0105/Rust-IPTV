@@ -1,4 +1,187 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Text of the sources area. Names start with "sources_". -->
+<!-- Sources area: the Roku channel's src_strings (Sources.brs) and src_webStrings (SourcesWeb.brs)
+     tables. ui/sources/SourcesText.kt maps the Roku keys to these. -->
 <resources>
+    <string name="sources_type_m3u">M3U playlist</string>
+    <string name="sources_type_xtream">Xtream Codes</string>
+    <string name="sources_type_stalker">Stalker portal</string>
+    <string name="sources_type_demo">Demo</string>
+    <string name="sources_type_hint_m3u">A playlist address (.m3u or .m3u8), with an optional guide address.</string>
+    <string name="sources_type_hint_xtream">A server address, user name and password from your provider.</string>
+    <string name="sources_type_hint_stalker">A portal address and the MAC address your provider registered.</string>
+    <string name="sources_type_hint_demo">Free test streams, to try the app without a provider.</string>
+
+    <string name="sources_field_name">Name</string>
+    <string name="sources_field_url">Playlist URL</string>
+    <string name="sources_field_epg_url">Guide (XMLTV) URL</string>
+    <string name="sources_field_user_agent">User agent</string>
+    <string name="sources_field_server">Server</string>
+    <string name="sources_field_username">User name</string>
+    <string name="sources_field_password">Password</string>
+    <string name="sources_field_portal">Portal URL</string>
+    <string name="sources_field_mac">MAC address</string>
+    <string name="sources_field_hint_name">Leave it empty to name the source after its address.</string>
+    <string name="sources_field_hint_url">The full address, for example http://example.com/playlist.m3u</string>
+    <string name="sources_field_hint_epg_url">Optional. Leave it empty if the playlist names its own guide.</string>
+    <string name="sources_field_hint_user_agent">Optional. Only if your provider asks for a particular one.</string>
+    <string name="sources_field_hint_server">For example http://example.com:8080. You can paste a whole get.php link here.</string>
+    <string name="sources_field_hint_username">The user name from your provider.</string>
+    <string name="sources_field_hint_password">The password from your provider.</string>
+    <string name="sources_field_hint_portal">For example http://example.com/c/</string>
+    <string name="sources_field_hint_mac">Twelve letters and digits, like 00:1A:79:12:34:56.</string>
+    <string name="sources_value_optional">Optional</string>
+    <string name="sources_value_required">Required</string>
+    <string name="sources_value_auto">Named after the address</string>
+
+    <string name="sources_err_required">Fill this in.</string>
+    <string name="sources_err_url_spaces">An address can\'t contain spaces or line breaks.</string>
+    <string name="sources_err_url_invalid">This isn\'t a web address. Check it and type it again.</string>
+    <string name="sources_err_url_scheme">The address must start with http:// or https://.</string>
+    <string name="sources_err_mac">A MAC address is 12 letters (A-F) and digits, like 00:1A:79:12:34:56.</string>
+    <string name="sources_err_name_long">Use a name of 120 characters or fewer.</string>
+    <string name="sources_err_too_long">This is too long for the TV to keep. Shorten it and try again.</string>
+    <string name="sources_err_header_value">This can\'t contain line breaks or control characters.</string>
+    <string name="sources_warn_mac_oui">Most portals only accept MACs that start with 00:1A:79.</string>
+
+    <string name="sources_count_live_one">1 channel</string>
+    <string name="sources_count_live">%1$s channels</string>
+    <string name="sources_count_movie_one">1 movie</string>
+    <string name="sources_count_movie">%1$s movies</string>
+    <string name="sources_count_series_one">1 series</string>
+    <string name="sources_count_series">%1$s series</string>
+    <string name="sources_count_none">Not loaded yet</string>
+    <string name="sources_age_never">Never updated</string>
+    <string name="sources_age_now">Updated just now</string>
+    <string name="sources_age_min">Updated %1$s min ago</string>
+    <string name="sources_age_hours">Updated %1$s h ago</string>
+    <string name="sources_age_yesterday">Updated yesterday</string>
+    <string name="sources_age_days">Updated %1$s days ago</string>
+
+    <string name="sources_acct_none">This provider doesn\'t share account details.</string>
+    <string name="sources_acct_loading">Checking the account…</string>
+    <string name="sources_acct_failed">Couldn\'t check the account.</string>
+    <string name="sources_acct_status">%1$s</string>
+    <string name="sources_acct_never">Never expires</string>
+    <string name="sources_acct_expires">Expires %1$s</string>
+    <string name="sources_acct_expires_soon">Expires %1$s, in %2$s days</string>
+    <string name="sources_acct_expires_today">Expires today</string>
+    <string name="sources_acct_expired">Expired %1$s</string>
+    <string name="sources_acct_connections">%1$s of %2$s connections in use</string>
+
+    <string name="sources_progress_stage">%1$s…</string>
+    <string name="sources_progress_count">%1$s: %2$s</string>
+    <string name="sources_progress_of">%1$s: %2$s of %3$s</string>
+    <string name="sources_progress_done">%1$s</string>
+
+    <string name="sources_fix_xtream_auth">The server refused this user name or password. Check both, then try again.</string>
+    <string name="sources_fix_stalker_auth">The portal refused this MAC address. Check that it\'s the MAC your provider registered.</string>
+    <string name="sources_fix_network">Can\'t reach %1$s. Check the address and that the TV is online, then try again.</string>
+    <string name="sources_fix_m3u_not_found">There\'s no playlist at this address. Check the playlist URL.</string>
+    <string name="sources_fix_m3u_format">This address didn\'t send an M3U playlist. Check the playlist URL.</string>
+    <string name="sources_fix_stalker_format">This doesn\'t answer like a Stalker portal. Check the portal URL (it often ends in /c/).</string>
+    <string name="sources_fix_xtream_format">This server doesn\'t answer like an Xtream Codes server. Check the server address.</string>
+    <string name="sources_fix_full">This TV keeps up to %1$d sources. Delete one in Sources, then add this one.</string>
+
+    <string name="sources_count_of">%1$d of %2$d sources</string>
+    <string name="sources_add">Add source</string>
+    <string name="sources_add_hint">From your phone or with the remote</string>
+    <string name="sources_refresh">Refresh</string>
+    <string name="sources_edit">Edit</string>
+    <string name="sources_delete">Delete</string>
+    <string name="sources_delete_title">Delete %1$s?</string>
+    <string name="sources_delete_body">Its channels, favorites, history and resume points on this TV go too.</string>
+    <string name="sources_deleted">%1$s deleted</string>
+    <string name="sources_refreshing">Updating %1$s…</string>
+    <string name="sources_queued">Waiting to update…</string>
+    <string name="sources_full">%1$d of %1$d sources. Delete one to add another.</string>
+    <string name="sources_live">Live</string>
+    <string name="sources_movies">Movies</string>
+    <string name="sources_series">Series</string>
+    <string name="sources_account">Account</string>
+    <string name="sources_updated">Last update</string>
+    <string name="sources_last_error">Last update failed</string>
+    <string name="sources_add_phone">Add from your phone</string>
+    <string name="sources_add_phone_hint">Recommended: type on your phone, no remote typing</string>
+    <string name="sources_add_remote">Use the remote</string>
+    <string name="sources_add_remote_hint">Type each field with the on-screen keyboard</string>
+    <string name="sources_add_demo">Add the demo</string>
+    <string name="sources_add_demo_hint">Free test streams, no provider needed</string>
+    <string name="sources_demo_added">Demo added</string>
+    <string name="sources_hint_actions">Actions</string>
+    <string name="sources_hint_list">Sources</string>
+
+    <string name="sources_welcome_title">Welcome to Tsrust IPTV</string>
+    <string name="sources_welcome_body">Add your IPTV playlist, Xtream account or Stalker portal to start watching.</string>
+    <string name="sources_welcome_phone">Add from your phone</string>
+    <string name="sources_welcome_phone_hint">Recommended. Scan a code and type on your phone.</string>
+    <string name="sources_welcome_remote">Use the remote</string>
+    <string name="sources_welcome_remote_hint">Type the details with the on-screen keyboard.</string>
+    <string name="sources_welcome_demo">Try the demo first</string>
+    <string name="sources_welcome_recommended">Recommended</string>
+    <string name="sources_welcome_demo_loading">Loading the demo</string>
+
+    <string name="sources_editor_title_new">Add a source</string>
+    <string name="sources_editor_title_edit">Edit %1$s</string>
+    <string name="sources_editor_pick_type">What does your provider give you?</string>
+    <string name="sources_editor_save">Test and save</string>
+    <string name="sources_editor_cancel">Cancel</string>
+    <string name="sources_editor_testing">Checking %1$s</string>
+    <string name="sources_editor_testing_hint">Back leaves this running and goes back. The source is saved.</string>
+    <string name="sources_editor_ok">%1$s is ready</string>
+    <string name="sources_editor_failed">Couldn\'t load %1$s</string>
+    <string name="sources_editor_fix">Fix the details</string>
+    <string name="sources_editor_save_anyway">Save anyway</string>
+    <string name="sources_editor_done">Done</string>
+    <string name="sources_editor_check_fields">Some details need fixing. They\'re marked in red.</string>
+    <string name="sources_editor_xtream_link_title">This is an Xtream Codes link</string>
+    <string name="sources_editor_xtream_link_body">Add it as an Xtream Codes account? That loads movies, series and account details too.</string>
+    <string name="sources_editor_xtream_link_yes">Use Xtream Codes</string>
+    <string name="sources_editor_xtream_link_no">Keep as playlist</string>
+    <string name="sources_editor_filled_from_link">Filled the server, user name and password from the link</string>
+    <string name="sources_editor_keep_running">%1$s keeps loading in the background</string>
+    <string name="sources_editor_saved">%1$s saved</string>
+    <string name="sources_editor_discard_title">Leave without saving?</string>
+    <string name="sources_editor_discard_body">The changes you made here will be lost.</string>
+    <string name="sources_editor_discard">Leave</string>
+    <string name="sources_editor_keep_editing">Keep editing</string>
+    <string name="sources_editor_tip_new">Long addresses are easier to type on a phone: press Back, then choose Add from your phone.</string>
+    <string name="sources_editor_tip_edit">Only a new address, user name, password or MAC reloads the channels. A new name saves at once.</string>
+
+    <string name="sources_phone_title">Add from your phone</string>
+    <string name="sources_phone_step1">Connect your phone to the same Wi-Fi as this TV.</string>
+    <string name="sources_phone_step2">Scan the code, or open this address in the phone\'s browser:</string>
+    <string name="sources_phone_step3">Fill in the form and tap Send to TV.</string>
+    <string name="sources_phone_starting">Starting the connection…</string>
+    <string name="sources_phone_waiting">Waiting for your phone…</string>
+    <string name="sources_phone_loading">Loading %1$s</string>
+    <string name="sources_phone_done">%1$s is ready</string>
+    <string name="sources_phone_failed">Couldn\'t load %1$s</string>
+    <string name="sources_phone_another">Add another</string>
+    <string name="sources_phone_use_remote">Use the remote instead</string>
+    <string name="sources_phone_no_network">This TV isn\'t connected to a network. Connect it in the TV\'s network settings, then open this screen again.</string>
+    <string name="sources_phone_port_busy">Couldn\'t start the connection. Close this screen and open it again in a few seconds.</string>
+    <string name="sources_phone_locked">Too many wrong addresses were tried, so the connection closed. Open this screen again for a new code.</string>
+    <string name="sources_phone_privacy">Only phones on your network that know this code can reach the form. It closes when you leave this screen.</string>
+    <string name="sources_phone_queued">%1$d more waiting</string>
+    <string name="sources_hint_choose">Choose</string>
+    <string name="sources_hint_type">Type</string>
+    <string name="sources_hint_leave">Leave</string>
+
+    <!-- The pages the phone sees (SourcesWeb.kt). -->
+    <string name="sources_web_title">Add a source to your TV</string>
+    <string name="sources_web_lead">Fill this in and tap Send to TV. Your TV adds the source and loads its channels.</string>
+    <string name="sources_web_type">What does your provider give you?</string>
+    <string name="sources_web_send">Send to TV</string>
+    <string name="sources_web_optional">optional</string>
+    <string name="sources_web_fix">Some details need fixing:</string>
+    <string name="sources_web_sent_title">Sent to your TV</string>
+    <string name="sources_web_sent_lead">Watch the TV: it is loading the source now. This page follows along.</string>
+    <string name="sources_web_another">Add another source</string>
+    <string name="sources_web_fix_again">Fix and send again</string>
+    <string name="sources_web_lost">The TV closed the form. Open Add from phone on the TV again for a new code.</string>
+    <string name="sources_web_gone_title">This link has expired</string>
+    <string name="sources_web_gone_lead">Open Add from phone on your TV and scan the new code.</string>
+    <string name="sources_web_privacy">This form only works while Add from phone is open on your TV. What you type goes straight to the TV.</string>
+    <string name="sources_web_waiting">Waiting for the TV…</string>
+    <string name="sources_web_noscript">Keep this page open, then check the TV.</string>
 </resources>

@@ -424,6 +424,8 @@ after 10 wrong codes, no outside connections. The pages are the Roku's (`Sources
   parental and catalog in temp folders with the demo source saved and a `FakeHttp`.
 - `./gradlew :app:assembleDebug` must build with no warnings turned into errors; run it before
   handing off.
+- `./gradlew :app:testDebugUnitTest` runs the app's JVM tests (`app/src/test`): navigation rules
+  and other app code that needs no device (`NavigatorTest`).
 - Device checks run on the Android TV emulator and on the Fire TV over `adb` (`fire/README.md`).
 - Run only the tests that cover your change while you work; run the whole `:core:test` once
   before handing off.

@@ -14,8 +14,16 @@
 //   `p-{channelId}.json` (an empty one for 1 hour, a failure not at all). M3U has none.
 //
 // A range or nowNext for a source whose XMLTV guide is missing or stale starts an ingest in the
-// background (not again within 30 minutes of a failure). An ingest outlives the caller that
-// started it. Never logs addresses or credentials.
+// background. Within 30 minutes of a failure no ingest downloads again unless forced (Refresh
+// guide); it answers the failure. One ingest per source at a time: a second call, forced or not,
+// joins the one queued or running. An ingest outlives the caller that started it.
+//
+// Channels are matched against the cached catalog. With no catalog yet, or an on-demand one
+// (Xtream) where no group is loaded, an ingest has nothing to match: it is skipped, not a failure.
+// A guide kept from a partly loaded on-demand catalog is `partial`: channels it doesn't hold fall
+// back to provider listings, and it is downloaded again once more channels are loaded.
+//
+// Never logs addresses or credentials.
 package com.philly.tsrustiptv.core
 
 import kotlinx.coroutines.CancellationException
@@ -65,7 +73,11 @@ data class EpgProgress(
  */
 data class IngestResult(val channels: Int = 0, val programmes: Int = 0, val fresh: Boolean = false, val skipped: Boolean = false)
 
-/** A source's stored XMLTV guide: `ids` are the XMLTV channel ids it holds (lowercased), `names` name key to id. */
+/**
+ * A source's stored XMLTV guide: `ids` are the XMLTV channel ids it holds (lowercased), `names`
+ * name key to id. `live` is how many catalog channels were loaded when it was kept, `partial` that
+ * the catalog was on-demand and not fully loaded then.
+ */
 @Serializable
 internal data class EpgIndex(
     val at: Long = 0,
@@ -77,6 +89,8 @@ internal data class EpgIndex(
     val names: Map<String, String> = emptyMap(),
     val channels: Int = 0,
     val programmes: Int = 0,
+    val live: Int = 0,
+    val partial: Boolean = false,
 )
 
 @Serializable
@@ -88,6 +102,10 @@ internal class IngestJob(val sourceId: String, val root: File, val gen: String, 
     val ids = HashSet<String>()
     val nameKeys = HashSet<String>()
     var channelCount = 0
+    var partial = false
+
+    /** True once the ingest was called off ([EpgService.reset]): reading stops. */
+    var cancelled: () -> Boolean = { false }
     val fromSec = now - Epg.PAST
     val toSec = now + Epg.FUTURE
     val files = HashSet<String>()
@@ -111,13 +129,32 @@ class EpgService(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val ingestLock = Mutex()
     private val fetchLock = Mutex()
-    private val pending = HashMap<String, Deferred<Outcome<IngestResult>>>()
+    private val pending = HashMap<String, Pending>()
     private val indexes = ConcurrentHashMap<String, EpgIndex>()
     private val mem = HashMap<String, List<Programme>>()
     private var progressAt = 0L
 
+    /** Raised by [reset]: an ingest started before it stops and writes nothing. */
+    @Volatile private var epoch = 0
+
+    /**
+     * A source's ingest, queued or running. Its fields are read and written under
+     * `synchronized(pending)`: `force` may be raised by a later Refresh until the job is past its
+     * freshness check (`downloading`); `thread` is the thread running it then, for [reset].
+     */
+    private class Pending(val epoch: Int, var force: Boolean) {
+        lateinit var job: Deferred<Outcome<IngestResult>>
+        var downloading = false
+        var thread: Thread? = null
+    }
+
     /** When a source's guide download last failed (unix seconds). */
     internal val ingestFailedAt = ConcurrentHashMap<String, Long>()
+
+    /** The urlKey and error of a source's last failed download, answered while it is recent. */
+    private val lastFailure = ConcurrentHashMap<String, Pair<String, Outcome.Err>>()
+
+    private val cancelled = err(ErrorCode.CANCELLED, "guide download stopped")
 
     /** Tests turn the background ingest of [range] off and read XMLTV in small chunks. */
     internal var autoIngest = true
@@ -168,26 +205,29 @@ class EpgService(
             try {
                 val out = LinkedHashMap<String, List<Programme>>()
                 val idx = if (xmltvUrls(source).isNotEmpty()) readIndex(source.id) else null
-                if (idx != null) {
-                    for (ch in channels) {
-                        if (ch.id.isEmpty()) continue
-                        out[ch.id] = Epg.between(Epg.shift(xmltvList(source.id, idx, ch), Epg.shiftSecs(ch.tvgShift)), from, to)
-                    }
-                } else {
-                    // An M3U source has no provider listings: only XMLTV.
-                    val noListings = source.type == "m3u"
-                    val max = if (fetchMax > 0) fetchMax else 12
-                    var fetched = 0
-                    for (ch in channels) {
-                        if (ch.id.isEmpty()) continue
-                        if (noListings) {
-                            out[ch.id] = emptyList()
+                // An M3U source has no provider listings: only XMLTV.
+                val noListings = source.type == "m3u"
+                // A guide kept from a partly loaded catalog may lack a channel only because its
+                // group wasn't loaded then: such a channel gets its provider listing.
+                val fallback = idx != null && idx.partial && !noListings
+                val max = if (fetchMax > 0) fetchMax else 12
+                var fetched = 0
+                for (ch in channels) {
+                    if (ch.id.isEmpty()) continue
+                    if (idx != null) {
+                        val xid = xmltvIdOf(idx, ch)
+                        if (xid.isNotEmpty() || !fallback) {
+                            out[ch.id] = Epg.between(Epg.shift(xmltvList(source.id, idx, xid), Epg.shiftSecs(ch.tvgShift)), from, to)
                             continue
                         }
-                        val listing = listing(source, ch, now, fetch && fetched < max) ?: continue
-                        if (listing.fetched) fetched++
-                        out[ch.id] = Epg.between(listing.list, from, to)
                     }
+                    if (noListings) {
+                        out[ch.id] = emptyList()
+                        continue
+                    }
+                    val listing = listing(source, ch, now, fetch && fetched < max) ?: continue
+                    if (listing.fetched) fetched++
+                    out[ch.id] = Epg.between(listing.list, from, to)
                 }
                 if (autoIngest) maybeIngest(source, nowSec())
                 Outcome.Ok(out)
@@ -241,7 +281,10 @@ class EpgService(
 
     /**
      * [ingest], answering what it did. The download runs on the service's own scope: it goes on
-     * when the caller leaves, and a second call for the same source waits for the one running.
+     * when the caller leaves, and a second call for the same source, forced or not, waits for the
+     * one queued or running (a forced call makes a queued one download). Within
+     * [Epg.RETRY_AFTER] of a failure an unforced call answers that failure without downloading.
+     * CANCELLED when [reset] stopped it.
      */
     suspend fun ingestNow(sourceId: String, force: Boolean = false): Outcome<IngestResult> {
         val source = store.source(sourceId) ?: return unknownSource
@@ -253,83 +296,150 @@ class EpgService(
     /** True when the source has XMLTV (so [ingest] has something to do). */
     fun hasXmltv(source: Source): Boolean = xmltvUrls(source).isNotEmpty()
 
+    /** The source's ingest: the one queued or running, else a new one. Never two for a source. */
     private fun startIngest(source: Source, force: Boolean): Deferred<Outcome<IngestResult>> = synchronized(pending) {
         val running = pending[source.id]
-        if (running != null && running.isActive && !force) return running
-        scope.async {
+        if (running != null && running.job.isActive) {
+            // A queued job not yet past its freshness check downloads when one caller forced it;
+            // one already downloading fetches the newest file anyway.
+            if (force && !running.downloading) running.force = true
+            return running.job
+        }
+        val entry = Pending(epoch, force)
+        entry.job = scope.async {
             ingestLock.withLock {
                 try {
-                    runIngest(source, force)
+                    runIngest(source, entry)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    failed(source.id, err(ErrorCode.UNKNOWN, "worker error: " + e.javaClass.simpleName))
+                    if (entry.epoch != epoch) cancelled else failed(source, err(ErrorCode.UNKNOWN, "worker error: " + e.javaClass.simpleName))
+                } finally {
+                    synchronized(pending) { entry.thread = null }
+                    // reset() may have interrupted this pool thread: it goes back clean.
+                    Thread.interrupted()
                 }
             }
-        }.also { pending[source.id] = it }
+        }
+        pending[source.id] = entry
+        entry.job
     }
 
     /** Starts a background ingest when the source's XMLTV guide is missing or stale. True when it did. */
     internal fun maybeIngest(source: Source, now: Long): Boolean {
-        val failedAt = ingestFailedAt[source.id] ?: 0
-        if (failedAt > 0 && now - failedAt < Epg.RETRY_AFTER) return false
+        val urls = xmltvUrls(source)
+        if (urls.isEmpty() || recentFailure(source.id, Epg.urlKey(urls), now) != null) return false
         if (!needsIngest(source, now)) return false
         synchronized(pending) {
-            if (pending[source.id]?.isActive == true) return false
+            if (pending[source.id]?.job?.isActive == true) return false
             startIngest(source, false)
         }
         return true
     }
 
-    /** True when the source has XMLTV and no fresh guide for its current addresses. */
+    /**
+     * True when the source has XMLTV and no fresh guide for its current addresses. A partial guide
+     * (see [EpgIndex]) is stale once it is [Epg.PARTIAL_MAX_AGE] old and the catalog has more live
+     * channels loaded than it was kept with, or is complete.
+     */
     internal fun needsIngest(source: Source, now: Long): Boolean {
         val urls = xmltvUrls(source)
         if (urls.isEmpty()) return false
         val idx = readIndex(source.id) ?: return true
-        return !Epg.isFresh(idx.at, now) || idx.urlKey != Epg.urlKey(urls)
+        if (!Epg.isFresh(idx.at, now) || idx.urlKey != Epg.urlKey(urls)) return true
+        if (!idx.partial || now - idx.at < Epg.PARTIAL_MAX_AGE) return false
+        val meta = cache.meta(source.id) ?: return false
+        if (meta.lazy != true || meta.liveIndexed == true) return true
+        return loadedLive(source.id) > idx.live
     }
 
-    private fun runIngest(source: Source, force: Boolean): Outcome<IngestResult> {
+    /** Live channels whose group is loaded, by the counts in the groups file (-1 for not loaded). */
+    private fun loadedLive(sourceId: String): Int = cache.groups(sourceId, Kind.LIVE)?.sumOf { if (it.count > 0) it.count else 0 } ?: 0
+
+    /** The source's last failure while it is recent and for the same addresses, else null. */
+    private fun recentFailure(sourceId: String, key: String, now: Long): Outcome.Err? {
+        val at = ingestFailedAt[sourceId] ?: return null
+        if (now - at >= Epg.RETRY_AFTER) return null
+        val last = lastFailure[sourceId] ?: return err(ErrorCode.UNKNOWN, "guide download failed")
+        return if (last.first == key) last.second else null
+    }
+
+    private fun runIngest(source: Source, entry: Pending): Outcome<IngestResult> {
         val urls = xmltvUrls(source)
         if (urls.isEmpty()) return Outcome.Ok(IngestResult(skipped = true))
         val now = nowSec()
         val key = Epg.urlKey(urls)
-        val idx = readIndex(source.id)
-        if (!force && idx != null && Epg.isFresh(idx.at, now) && idx.urlKey == key) {
-            return Outcome.Ok(IngestResult(idx.channels, idx.programmes, fresh = true))
+        val stale = { entry.epoch != epoch }
+        val fresh = !needsIngest(source, now)
+        val failure = recentFailure(source.id, key, now)
+        // `force` is read and `downloading` set in one step, so a Refresh that joins this job
+        // either makes it download or finds it already downloading.
+        synchronized(pending) {
+            if (stale()) return cancelled
+            if (!entry.force) {
+                if (fresh) readIndex(source.id)?.let { return Outcome.Ok(IngestResult(it.channels, it.programmes, fresh = true)) }
+                // Not within 30 minutes of a failure; answered without a new "error" progress.
+                if (failure != null) return failure
+            }
+            entry.downloading = true
+            entry.thread = Thread.currentThread()
         }
-        publish(source.id, "prepare", 0, 0, always = true)
+        // Nothing to match a guide against yet: no catalog (a sync is on its way), or an on-demand
+        // one with no group loaded. Not a failure; the next range or Guide visit asks again.
+        if (cache.groups(source.id, Kind.LIVE) == null) return Outcome.Ok(IngestResult(skipped = true))
+        val lazy = cache.meta(source.id)?.lazy == true
+        if (!lazy) publish(source.id, "prepare", 0, 0, always = true)
         val job = beginIngest(source.id, now)
+        job.cancelled = stale
         if (job.channelCount == 0) {
             abortIngest(job)
-            return failed(source.id, err(ErrorCode.NOT_FOUND, "no live channels to match"))
+            if (lazy) return Outcome.Ok(IngestResult(skipped = true))
+            return failed(source, err(ErrorCode.NOT_FOUND, "no live channels to match"))
         }
+        if (lazy) publish(source.id, "prepare", 0, 0, always = true)
+        return try {
+            download(source, urls, key, job, stale)
+        } catch (e: Exception) {
+            // Interrupted by reset(), or a worker error: no half generation stays behind.
+            abortIngest(job)
+            throw e
+        }
+    }
+
+    private fun download(source: Source, urls: List<String>, key: String, job: IngestJob, stale: () -> Boolean): Outcome<IngestResult> {
         var lastError: Outcome.Err? = null
         var good = 0
         val file = File(job.root, "download.xml")
         for ((i, url) in urls.withIndex()) {
+            if (stale()) break
             publish(source.id, "download", i.toLong(), urls.size.toLong(), always = true)
             file.delete()
-            val res = http.download(url, file, HttpOptions(userAgent = source.userAgent, timeoutMs = 300_000))
+            val res = http.download(url, file, HttpOptions(userAgent = source.userAgent, timeoutMs = 300_000, isCancelled = stale))
             val out = res.error ?: ingestFile(job, file) { done, total -> publish(source.id, "parse", done, total, always = false) }
             file.delete()
             if (out is Outcome.Err) lastError = out else good++
         }
+        if (stale()) {
+            abortIngest(job)
+            return cancelled
+        }
         if (good == 0) {
             abortIngest(job)
-            return failed(source.id, lastError ?: err(ErrorCode.UNKNOWN))
+            return failed(source, lastError ?: err(ErrorCode.UNKNOWN))
         }
         publish(source.id, "save", 0, 0, always = true)
         val committed = commitIngest(job, key)
-        if (committed is Outcome.Err) return failed(source.id, committed)
+        if (committed is Outcome.Err) return failed(source, committed)
         ingestFailedAt.remove(source.id)
+        lastFailure.remove(source.id)
         _progress.value = EpgProgress(source.id, "done", 1, 1, active = false)
         return committed
     }
 
-    private fun failed(sourceId: String, error: Outcome.Err): Outcome.Err {
-        ingestFailedAt[sourceId] = nowSec()
-        _progress.value = EpgProgress(sourceId, "error", active = false, code = error.code)
+    private fun failed(source: Source, error: Outcome.Err): Outcome.Err {
+        ingestFailedAt[source.id] = nowSec()
+        lastFailure[source.id] = Epg.urlKey(xmltvUrls(source)) to error
+        _progress.value = EpgProgress(source.id, "error", active = false, code = error.code)
         return error
     }
 
@@ -347,6 +457,7 @@ class EpgService(
      */
     internal fun beginIngest(sourceId: String, now: Long, gen: String = "x" + base36(now) + randomChars(3)): IngestJob {
         val job = IngestJob(sourceId, cache.epgDir(sourceId), gen, now)
+        job.partial = cache.meta(sourceId)?.let { it.lazy == true && it.liveIndexed != true } == true
         for (g in cache.groups(sourceId, Kind.LIVE) ?: emptyList()) {
             for (c in cache.items(sourceId, Kind.LIVE, g.index) ?: emptyList()) {
                 job.channelCount++
@@ -384,6 +495,7 @@ class EpgService(
             InputStreamReader(if (gzip) GZIPInputStream(raw, 64 * 1024) else raw, Charsets.UTF_8).use { reader ->
                 val buf = CharArray(chunkSize)
                 while (parser.error == null) {
+                    if (job.cancelled()) return cancelled
                     val n = reader.read(buf)
                     if (n < 0) break
                     parser.feed(String(buf, 0, n))
@@ -423,7 +535,10 @@ class EpgService(
 
     /** Swaps the new generation in: index.json points at it, older generations go. */
     internal fun commitIngest(job: IngestJob, urlKey: String): Outcome<IngestResult> {
-        val index = EpgIndex(job.now, job.gen, urlKey, job.fromSec, job.toSec, job.files.toSet(), job.names.toMap(), job.files.size, job.programmes)
+        val index = EpgIndex(
+            job.now, job.gen, urlKey, job.fromSec, job.toSec, job.files.toSet(), job.names.toMap(), job.files.size, job.programmes,
+            live = job.channelCount, partial = job.partial,
+        )
         if (!writeJson(File(job.root, "index.json"), EpgIndex.serializer(), index)) {
             abortIngest(job)
             return err(ErrorCode.STORAGE, "guide index write failed")
@@ -468,7 +583,24 @@ class EpgService(
      * what is held in memory and the remembered failures, so the next ask starts from nothing.
      */
     suspend fun reset() {
-        dropMemory()
+        synchronized(pending) {
+            epoch++
+            // A download in flight is aborted; one queued sees the new epoch and ends unread.
+            for (p in pending.values) {
+                p.thread?.let {
+                    it.interrupt()
+                    http.abort(it)
+                }
+            }
+            pending.clear()
+        }
+        // Every ingest runs under this lock: once it is held, none started before is running.
+        ingestLock.withLock {
+            dropMemory()
+            ingestFailedAt.clear()
+            lastFailure.clear()
+            _progress.value = null
+        }
     }
 
     /**
@@ -482,9 +614,8 @@ class EpgService(
         return if (key.isNotEmpty()) idx.names[key] ?: "" else ""
     }
 
-    /** A channel's stored XMLTV programmes (sorted), empty when the guide doesn't have it. */
-    private fun xmltvList(sourceId: String, idx: EpgIndex, channel: Channel): List<Programme> {
-        val xid = xmltvIdOf(idx, channel)
+    /** The stored XMLTV programmes (sorted) of guide channel `xid`, empty for "". */
+    private fun xmltvList(sourceId: String, idx: EpgIndex, xid: String): List<Programme> {
         if (xid.isEmpty()) return emptyList()
         val file = File(File(cache.epgDir(sourceId), idx.gen), safeName(xid) + ".txt")
         synchronized(mem) { mem[file.path] }?.let { return it }

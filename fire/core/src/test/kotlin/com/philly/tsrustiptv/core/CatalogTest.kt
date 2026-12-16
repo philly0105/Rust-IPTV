@@ -378,6 +378,47 @@ class CatalogTest {
         assertFalse(app.catalog.syncProgress.value!!.active)
     }
 
+    @Test fun xtreamSeriesDetailsOfTheEarlierFormatAreAskedForOnce() = runBlocking {
+        var answer: Outcome<SeriesInfo> = Outcome.Ok(SeriesInfo(name = "Show", poster = "http://p/1.jpg", v = 1))
+        val calls = AtomicInteger()
+        val p = object : UnsupportedProvider() {
+            override fun seriesInfo(source: Source, id: String, env: ProviderEnv): Outcome<SeriesInfo> {
+                calls.incrementAndGet()
+                return answer
+            }
+        }
+        val app = TestApp(ProviderRegistry(mapOf("xtream" to p, "stalker" to p)))
+        app.store.saveSource(Source(id = "x", type = "xtream"))
+        app.store.saveSource(Source(id = "k", type = "stalker"))
+        val old = SeriesInfo(plot = "old")
+        for (id in listOf("1", "2", "3")) app.cache.writeSeriesInfo("x", id, old)
+        app.cache.writeSeriesInfo("k", "1", old)
+
+        // Fetched again, then answered from the cache.
+        assertTrue(app.catalog.seriesInfoOutdated("x", old))
+        assertEquals("Show", app.catalog.seriesInfo("x", "1").getOrNull()!!.name)
+        assertEquals("Show", app.catalog.seriesInfo("x", "1").getOrNull()!!.name)
+        assertEquals(1, calls.get())
+
+        // The panel dropped it: the old details stay, asked for once only.
+        answer = err(ErrorCode.NOT_FOUND)
+        assertEquals("old", app.catalog.seriesInfo("x", "2").getOrNull()!!.plot)
+        assertEquals("old", app.catalog.seriesInfo("x", "2").getOrNull()!!.plot)
+        assertEquals(2, calls.get())
+        assertFalse(app.catalog.seriesInfoOutdated("x", app.cache.readSeriesInfo("x", "2")!!))
+
+        // Offline: the old details serve, and are asked for again next time.
+        answer = err(ErrorCode.NETWORK)
+        assertEquals("old", app.catalog.seriesInfo("x", "3").getOrNull()!!.plot)
+        assertEquals("old", app.catalog.seriesInfo("x", "3").getOrNull()!!.plot)
+        assertEquals(4, calls.get())
+
+        // Other source types never had the fields' format change.
+        assertFalse(app.catalog.seriesInfoOutdated("k", old))
+        assertEquals("old", app.catalog.seriesInfo("k", "1").getOrNull()!!.plot)
+        assertEquals(4, calls.get())
+    }
+
     /** Builds addresses without a request, as Xtream does. */
     private object LocalXtream : UnsupportedProvider() {
         override val streamUrlIsLocal: Boolean get() = true

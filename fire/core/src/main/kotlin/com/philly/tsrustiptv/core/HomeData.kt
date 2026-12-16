@@ -118,7 +118,8 @@ class HomeResolver(private val catalog: Catalog, private val cache: Cache) {
                         id = seriesId, name = info?.name?.takeIf { it.isNotEmpty() } ?: saved, poster = info?.poster ?: "",
                         year = info?.year ?: "", rating = info?.rating ?: "",
                     )
-                    out = out.copy(series = series, needsInfo = info == null)
+                    // Details cached before they held the name and poster are asked for again.
+                    out = out.copy(series = series, needsInfo = info == null || catalog.seriesInfoOutdated(p.sourceId, info))
                 } else if (info == null) {
                     // The poster can outlive the episode list that Resume needs.
                     out = out.copy(needsInfo = true)

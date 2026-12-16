@@ -43,6 +43,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.tv.material3.Text
 import com.philly.tsrustiptv.core.AccentName
 import com.philly.tsrustiptv.core.Outcome
@@ -93,7 +95,11 @@ private object RefreshAll {
     var job: Job? = null
     var running by mutableStateOf(false)
 
-    fun start(nav: Navigator, context: Context, set: SettingsModel, quiet: Boolean) {
+    /**
+     * `force`: sync a source even when its catalog is fresh. After Clear cache it is false: a screen
+     * that already synced a source again (Home, Live TV) isn't followed by a second sync of it.
+     */
+    fun start(nav: Navigator, context: Context, set: SettingsModel, quiet: Boolean, force: Boolean = true) {
         val app = App.get()
         val sources = app.store.sources()
         if (sources.isEmpty()) {
@@ -110,7 +116,7 @@ private object RefreshAll {
             try {
                 val failed = ArrayList<Outcome.Err>()
                 for (source in sources) {
-                    val out = app.catalog.sync(source.id, force = true)
+                    val out = app.catalog.sync(source.id, force = force)
                     if (out is Outcome.Err) failed.add(out)
                 }
                 if (failed.isEmpty()) {
@@ -223,6 +229,9 @@ fun SettingsScreen() {
         if (active && pane == "options" && focusedRowId.isNotEmpty() && focusedRowId !in rowIds) focusRow(focusedRow)
     }
 
+    // Leaving the app ends this visit's PIN authorization, as it ends the session unlock.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { flows.authOk = false }
+
     // The wrong-PIN wait counts down on the Parental status row.
     LaunchedEffect(sectionId, change) {
         if (sectionId != "parental") return@LaunchedEffect
@@ -312,7 +321,7 @@ fun SettingsScreen() {
             busy = ""
             if (app.store.sources().isNotEmpty()) {
                 nav.toast(set.t("set.cleared"), ToastKind.Success)
-                RefreshAll.start(nav, context, set, quiet = true)
+                RefreshAll.start(nav, context, set, quiet = true, force = false)
             } else {
                 nav.toast(set.t("set.clearedNoSources"), ToastKind.Success)
             }

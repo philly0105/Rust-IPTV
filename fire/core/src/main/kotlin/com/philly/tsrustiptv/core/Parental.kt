@@ -6,7 +6,7 @@
 //             items stay out of lists whatever the PIN.
 //   settings  parentalEnabled, parentalMode ("hide" | "ask"), parentalPin (a salted hash, never
 //             the PIN), autoLockAdult, parentalTries ({ f: wrong PINs in a row, u: lockout end }).
-//   session   the unlock lasts until the app closes (or lock()); it lives in `unlocked`.
+//   session   the unlock lasts until the app is left (or lock()); it lives in `unlocked`.
 //
 // Controls are on when a PIN is set. With controls off nothing is locked, hidden by a lock or
 // asked for, but the locks are kept for when a PIN is set again.

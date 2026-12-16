@@ -59,12 +59,22 @@ import com.philly.tsrustiptv.tv.ui.isUpKey
 import com.philly.tsrustiptv.tv.ui.settings.unlockWithPin
 import com.philly.tsrustiptv.tv.ui.widgets.MenuItem
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** A row of the groups column: a provider group, or the source's favorites or recent channels. */
-internal class GuideGroup(val kind: String, val name: String, val index: Int = -1, val count: Int = 0, val refs: List<String> = emptyList()) {
+internal class GuideGroup(
+    val kind: String,
+    val name: String,
+    val index: Int = -1,
+    val count: Int = 0,
+    val refs: List<String> = emptyList(),
+    /** The provider group's id: a sync may move another group to `index`. */
+    val id: String = "",
+) {
     val isGroup: Boolean get() = kind == "group"
     val key: String get() = if (isGroup) "g$index" else kind
 }
@@ -152,6 +162,15 @@ internal class GuideState(
     private var wantGrid = false
     private var statusClear = 0L
 
+    /** The channel to put focus on when the group loading now arrives (a reload keeps its place). */
+    private var keepChannel: String? = null
+
+    /** The screen is covered (the player may be on). */
+    private var covered = false
+
+    /** The catalog was written again while the screen was covered: groups reload when it shows. */
+    private var catalogDirty = false
+
     /** The last ingest answer was "skipped" (nothing to match yet). */
     private var ingestSkipped = false
 
@@ -201,7 +220,7 @@ internal class GuideState(
 
     private fun hasXmltv(): Boolean = source?.let { app.epg.hasXmltv(it) } == true
 
-    private fun loadGroups() {
+    private fun loadGroups(keep: Keep? = null) {
         val s = source ?: return
         empty = null
         busy = t(R.string.guide_loading_channels)
@@ -225,15 +244,59 @@ internal class GuideState(
                     if (favorites.isNotEmpty()) list.add(GuideGroup("fav", t(R.string.guide_favorites), refs = favorites))
                     val recent = refsFor(app.store.history().map { it.r }, s.id)
                     if (recent.isNotEmpty()) list.add(GuideGroup("recent", t(R.string.guide_recent), refs = recent))
-                    real.mapTo(list) { GuideGroup("group", it.name, it.index, it.count) }
+                    real.mapTo(list) { GuideGroup("group", it.name, it.index, it.count, id = it.id) }
                     groups = list
                     // The guide matches the cached channels: asked once the groups are there, and
                     // again when the first group's channels are (an on-demand catalog has none before).
                     startIngest(false)
-                    selectGroup(0, true)
+                    val k = keep
+                    if (k == null) {
+                        selectGroup(0, true)
+                    } else {
+                        // A reload after a sync: the same row by kind and name, focus where it was.
+                        val i = list.indexOfFirst { it.kind == k.kind && it.name == k.name }
+                        if (i >= 0) keepChannel = k.channelId
+                        selectGroup(i.coerceAtLeast(0), k.grid)
+                        if (!k.grid) focus(GuideArea.GROUPS)
+                    }
                 }
             }
         }
+    }
+
+    /** Where the guide was before a reload: the open row's kind and name, the channel, grid focus. */
+    private class Keep(val kind: String, val name: String, val channelId: String?, val grid: Boolean)
+
+    /**
+     * The catalog was written again (a sync): group indexes may now point at other groups, so the
+     * groups are read again and the open row and channel kept where they still exist. Until then no
+     * row of the old list can be opened.
+     */
+    private fun reloadGroups() {
+        val open = groups?.getOrNull(groupIdx)
+        val keep = open?.let { Keep(it.kind, it.name, focusChannel?.id, area == GuideArea.GRID) }
+        cancelLoads()
+        channelsJob?.cancel()
+        groupTimer?.cancel()
+        virtualCache.clear()
+        realGroups = emptyList()
+        channelGroups = emptyMap()
+        groups = null
+        groupIdx = -1
+        focusedGroup = -1
+        setChannelList(emptyList())
+        loadGroups(keep)
+    }
+
+    /**
+     * The open group is still the one the provider has at its index (a commit may move it there
+     * while this screen shows the old list). A local read.
+     */
+    private suspend fun groupStillAt(sourceId: String, g: GuideGroup): Boolean {
+        if (!g.isGroup) return true
+        val now = withContext(Dispatchers.IO) { app.cache.groups(sourceId, Kind.LIVE) } ?: return false
+        val at = now.firstOrNull { it.index == g.index } ?: return false
+        return at.id == g.id && at.name == g.name
     }
 
     /** The ids, in order, of the live entries of this source among refs. */
@@ -297,6 +360,8 @@ internal class GuideState(
         if (i !in list.indices) return
         cancelLoads()
         channelsJob?.cancel()
+        val keepId = keepChannel
+        keepChannel = null
         groupIdx = i
         wantGrid = focusGrid
         setChannelList(emptyList())
@@ -332,6 +397,13 @@ internal class GuideState(
                     VirtualList(g.refs.mapNotNull { byId[it] }, groupOf)
                 }
             }
+            // Another group now sits at this index (a sync committed under this screen): the
+            // channels read belong to it, so they are dropped and the groups read again.
+            if (found is Outcome.Ok && !groupStillAt(s.id, g)) {
+                busy = ""
+                reloadGroups()
+                return@launch
+            }
             busy = ""
             when (found) {
                 // A catalog error is not "your channels are gone": say what failed and offer Retry.
@@ -342,7 +414,8 @@ internal class GuideState(
                 is Outcome.Ok -> {
                     if (!g.isGroup) virtualCache[g.kind] = found.data
                     channelGroups = found.data.groups
-                    setChannels(found.data.channels, 0)
+                    val at = keepId?.let { id -> found.data.channels.indexOfFirst { it.id == id } } ?: -1
+                    setChannels(found.data.channels, at.coerceAtLeast(0))
                 }
             }
         }

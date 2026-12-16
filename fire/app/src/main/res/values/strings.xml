@@ -92,7 +92,7 @@
     <string name="par_unlock_title">Enter the parental PIN</string>
     <string name="par_unlock_text">This is locked by parental controls.</string>
     <string name="par_unlock_named_text">%1$s is locked by parental controls.</string>
-    <string name="par_unlock_session">Locked content stays open until the app closes, or until you lock it again in Settings.</string>
+    <string name="par_unlock_session">Locked content stays open until you leave the app, or until you lock it again in Settings.</string>
 
     <!-- On-screen keyboard and PIN pad. -->
     <string name="kb_space">Space</string>

@@ -699,9 +699,17 @@ internal class LiveState(
         val id = sourceId
         guideJob = scope.launch {
             try {
-                val data = app.epg.nowNext(id, stale).getOrNull() ?: return@launch
-                val at = nowSec()
-                for ((channelId, v) in data) nowCache[channelId] = NowEntry(at, v.now, v.next)
+                var ask = stale
+                while (true) {
+                    val data = app.epg.nowNext(id, ask).getOrNull() ?: return@launch
+                    val at = nowSec()
+                    for ((channelId, v) in data) nowCache[channelId] = NowEntry(at, v.now, v.next)
+                    // Channels past the guide's fetch cap are left out of the answer: they are asked
+                    // again while answers make progress (a channel without an id never is answered).
+                    val left = ask.filter { it.id.isNotEmpty() && it.id !in data && nowCache[it.id] === mark }
+                    if (left.isEmpty() || data.isEmpty()) return@launch
+                    ask = left
+                }
             } catch (e: CancellationException) {
                 // Dropped before its answer: these rows are asked again when they come back.
                 for (channel in stale) if (nowCache[channel.id] === mark) nowCache.remove(channel.id)

@@ -70,6 +70,7 @@ import com.philly.tsrustiptv.tv.ui.LocalScreenActive
 import com.philly.tsrustiptv.tv.ui.OnResult
 import com.philly.tsrustiptv.tv.ui.PlayerResult
 import com.philly.tsrustiptv.tv.ui.Route
+import com.philly.tsrustiptv.tv.ui.ScreenEntry
 import com.philly.tsrustiptv.tv.ui.ScreenHints
 import com.philly.tsrustiptv.tv.ui.Tsr
 import com.philly.tsrustiptv.tv.ui.isChannelDownKey
@@ -136,8 +137,8 @@ fun LiveScreen(params: Route.Live) {
             state.sourcesChanged()
         }
     }
-    // The guide tick runs only while the screen is on top and the app is in front. Compose stops
-    // recomposing while the app is stopped, so the loop also waits on the lifecycle itself.
+    // The guide tick runs only while the screen is on top and the app is in front. While the app is
+    // stopped Compose still recomposes (only frame waits pause), so the loop waits on the lifecycle.
     val stateFlow = LocalLifecycleOwner.current.lifecycle.currentStateFlow
     val lifecycle by stateFlow.collectAsState()
     val ticking = active && lifecycle.isAtLeast(Lifecycle.State.STARTED)
@@ -149,10 +150,12 @@ fun LiveScreen(params: Route.Live) {
         }
     }
 
-    // Focus goes where the state wants it, once that row or button is there to take it.
+    // Focus goes where the state wants it, once that row or button is there to take it. Not while
+    // the nav rail is open: the wish waits until it closes.
     val want = state.want
-    LaunchedEffect(want, active) {
-        if (want == null || !active) return@LaunchedEffect
+    val railOpen = (layer as? ScreenEntry)?.railOpen == true
+    LaunchedEffect(want, active, railOpen) {
+        if (want == null || !active || railOpen) return@LaunchedEffect
         val requester = when (want.area) {
             Area.SOURCE -> state.sourceFocus
             Area.GROUPS -> {

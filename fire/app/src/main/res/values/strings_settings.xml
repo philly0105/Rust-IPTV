@@ -56,7 +56,7 @@
     <string name="settings_status_locked_hide">Locked content is hidden from every list and search until someone enters the PIN.</string>
     <string name="settings_status_locked_ask">Locked content stays visible and asks for the PIN before it opens.</string>
     <string name="settings_status_unlocked">Unlocked</string>
-    <string name="settings_status_unlocked_text">Locked content is open until the app closes, or until you lock it again.</string>
+    <string name="settings_status_unlocked_text">Locked content is open until you leave the app, or until you lock it again.</string>
     <string name="settings_lockout_active">Too many wrong PINs. The PIN can be tried again in {time}.</string>
     <string name="settings_set_pin">Set PIN</string>
     <string name="settings_set_pin_desc">Choose 4 digits. A forgotten PIN can\'t be reset, so keep it somewhere safe.</string>
@@ -65,8 +65,8 @@
     <string name="settings_lock_now">Lock now</string>
     <string name="settings_lock_now_desc">Hides or locks content again right away.</string>
     <string name="settings_unlock">Unlock</string>
-    <string name="settings_unlock_desc">Opens locked content until the app closes, or until you lock it again.</string>
-    <string name="settings_unlocked">Unlocked until the app closes</string>
+    <string name="settings_unlock_desc">Opens locked content until you leave the app, or until you lock it again.</string>
+    <string name="settings_unlocked">Unlocked until you leave the app</string>
     <string name="settings_mode">When something is locked</string>
     <string name="settings_mode_hide">Hide it</string>
     <string name="settings_mode_ask">Ask for the PIN</string>

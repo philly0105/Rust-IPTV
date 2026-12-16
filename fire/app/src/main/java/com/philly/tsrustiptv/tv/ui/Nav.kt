@@ -297,6 +297,18 @@ class Navigator {
     /** [go] by rail id: home live guide movies series search library sources settings. */
     fun go(railId: String) = go((Rail.item(railId) ?: Rail.items[0]).route)
 
+    /**
+     * Opens the root screen afresh, plain (no params), dropping what was pushed over it: after the
+     * parental session locked, nothing loaded or revealed while it was unlocked stays on screen.
+     * An open player keeps its dialogs (its PIN pad); otherwise they close.
+     */
+    fun restartRoot() {
+        val root = stack.firstOrNull()?.route ?: return
+        if (playing == null) closeDialogs()
+        stack.clear()
+        stack.add(ScreenEntry(nextKey++, Rail.idOf(root)?.let { Rail.item(it)?.route } ?: root))
+    }
+
     /** Pops the current screen; the one below gets `result` (see [OnResult]). */
     fun close(result: Any? = null) {
         if (stack.size <= 1) return

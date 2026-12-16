@@ -213,13 +213,36 @@ class Catalog(
         val source = store.source(sourceId) ?: return unknownSource
         val p = registry.get(source.type)
         if (!p.cachesSeriesInfo) return local { p.seriesInfo(source, id, env) }
-        local { cache.readSeriesInfo(source.id, id)?.let { Outcome.Ok(it) } ?: notCached }.let { if (it.isOk) return it }
+        local { cache.readSeriesInfo(source.id, id)?.takeIf { !seriesInfoOutdated(source, it) }?.let { Outcome.Ok(it) } ?: notCached }
+            .let { if (it.isOk) return it }
         return provider {
-            cache.readSeriesInfo(source.id, id)?.let { return@provider Outcome.Ok(it) }
+            val cached = cache.readSeriesInfo(source.id, id)
+            if (cached != null && !seriesInfoOutdated(source, cached)) return@provider Outcome.Ok(cached)
             val out = p.seriesInfo(source, id, env)
-            if (out is Outcome.Ok) cache.writeSeriesInfo(source.id, id, out.data)
+            when {
+                out is Outcome.Ok -> cache.writeSeriesInfo(source.id, id, out.data)
+                cached == null -> {}
+                // Details of an earlier format the panel no longer has: kept, marked so they are
+                // asked for once only.
+                out is Outcome.Err && out.code == ErrorCode.NOT_FOUND -> {
+                    val marked = cached.copy(v = 1)
+                    cache.writeSeriesInfo(source.id, id, marked)
+                    return@provider Outcome.Ok(marked)
+                }
+                // Offline or failing: the old details still serve.
+                else -> return@provider Outcome.Ok(cached)
+            }
             out
         }
+    }
+
+    /** Xtream details cached before they carried the series' name and poster (see [SeriesInfo.v]). */
+    private fun seriesInfoOutdated(source: Source, info: SeriesInfo): Boolean = source.type == "xtream" && info.v < 1
+
+    /** True when the cached details of an Xtream series predate its name and poster: worth asking again. */
+    fun seriesInfoOutdated(sourceId: String, info: SeriesInfo): Boolean {
+        val source = store.source(sourceId) ?: return false
+        return seriesInfoOutdated(source, info)
     }
 
     // ---- provider calls --------------------------------------------------------------------------

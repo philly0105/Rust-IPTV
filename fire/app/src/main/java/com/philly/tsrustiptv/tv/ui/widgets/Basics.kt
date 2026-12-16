@@ -3,16 +3,19 @@ package com.philly.tsrustiptv.tv.ui.widgets
 
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,20 +40,28 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.philly.tsrustiptv.core.initials
+import com.philly.tsrustiptv.tv.R
 import com.philly.tsrustiptv.tv.ui.Hint
 import com.philly.tsrustiptv.tv.ui.ToastKind
 import com.philly.tsrustiptv.tv.ui.ToastMessage
@@ -57,8 +69,9 @@ import com.philly.tsrustiptv.tv.ui.Tsr
 import kotlinx.coroutines.delay
 
 /**
- * A button: accent fill while focused. `selected` marks the current choice of a set; `danger`
- * colours the label of a destructive action.
+ * A 40 dp button: accent fill while focused; at rest a raised surface (on a light theme a white
+ * one with an edge, so it stands off the pale background). `selected` marks the current choice of
+ * a set; `danger` colours the label of a destructive action.
  */
 @Composable
 fun ActionButton(
@@ -72,48 +85,55 @@ fun ActionButton(
     onMenu: (() -> Unit)? = null,
 ) {
     val colors = Tsr.colors
+    var focused by remember { mutableStateOf(false) }
+    val edge = if (colors.isLight && !focused) Modifier.border(1.dp, colors.edge, TsrShape) else Modifier
     FocusBox(
         onClick = onClick,
         onMenu = onMenu,
-        modifier = modifier.heightIn(min = 36.dp),
+        modifier = modifier.heightIn(min = 40.dp).then(edge),
         fill = true,
         selected = selected,
-        background = colors.surface3,
+        background = if (colors.isLight) colors.surface else colors.surface3,
         enabled = enabled,
         contentAlignment = Alignment.Center,
-    ) { focused ->
+        onFocus = { focused = it },
+    ) { hasFocus ->
         val ink = when {
-            focused -> colors.accentFg
+            hasFocus -> colors.accentFg
             !enabled -> colors.fgSubtle
             danger -> colors.danger
             else -> colors.fg
         }
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = if (icon != null) 18.dp else 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             if (icon != null) {
-                Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(18.dp), tint = ink)
-                Spacer(Modifier.width(8.dp))
+                Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(20.dp), tint = ink)
+                Spacer(Modifier.width(10.dp))
             }
             Text(text, style = Tsr.type.body, fontWeight = FontWeight.Medium, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
-/** A turning arc for a wait, with optional text beside it. */
+/** A turning arc that lengthens and shortens as it goes, for a wait, with optional text beside it. */
 @Composable
 fun Spinner(modifier: Modifier = Modifier, size: Dp = 28.dp, text: String = "") {
-    val angle by rememberInfiniteTransition(label = "spinner").animateFloat(
-        0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "angle",
+    val transition = rememberInfiniteTransition(label = "spinner")
+    val angle by transition.animateFloat(0f, 360f, infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "angle")
+    val sweep by transition.animateFloat(
+        40f, 220f, infiniteRepeatable(tween(750, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "sweep",
     )
     val colors = Tsr.colors
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Canvas(Modifier.size(size)) {
-            val stroke = this.size.minDimension / 9
-            drawArc(colors.surface3, 0f, 360f, false, style = Stroke(stroke))
-            drawArc(colors.accent, angle, 100f, false, style = Stroke(stroke, cap = StrokeCap.Round))
+            val stroke = (this.size.minDimension / 10).coerceAtLeast(2.dp.toPx())
+            val inset = stroke / 2
+            val arcSize = Size(this.size.width - stroke, this.size.height - stroke)
+            drawArc(colors.surface3, 0f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(stroke))
+            drawArc(colors.accent, angle - sweep / 2, sweep, false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
         }
         if (text.isNotEmpty()) {
             Spacer(Modifier.width(12.dp))
-            Text(text, style = Tsr.type.body, color = colors.fgMuted)
+            Text(text, style = Tsr.type.body, color = colors.fgMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -153,7 +173,10 @@ fun LogoPlate(url: String, name: String, modifier: Modifier = Modifier, width: D
     }
 }
 
-/** What a screen shows instead of an empty list or after an error, with an optional button. */
+/**
+ * What a screen shows instead of an empty list or after an error: an icon in a disc, a title, one
+ * line of what happened and an optional button, which takes focus.
+ */
 @Composable
 fun EmptyState(
     title: String,
@@ -164,41 +187,83 @@ fun EmptyState(
     onAction: (() -> Unit)? = null,
 ) {
     val colors = Tsr.colors
-    Column(modifier.widthIn(max = 440.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier.widthIn(max = 480.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         if (icon != null) {
-            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(40.dp), tint = colors.fgSubtle)
-            Spacer(Modifier.height(12.dp))
+            Box(
+                Modifier.size(76.dp).clip(CircleShape).background(if (colors.isLight) colors.surface3 else colors.surface2),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(36.dp), tint = colors.fgMuted)
+            }
+            Spacer(Modifier.height(18.dp))
         }
-        Text(title, style = Tsr.type.headline, color = colors.fg, textAlign = TextAlign.Center)
+        Text(title, style = Tsr.type.headline, color = colors.fg, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (message.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
-            Text(message, style = Tsr.type.body, color = colors.fgMuted, textAlign = TextAlign.Center)
+            Text(message, style = Tsr.type.body, color = colors.fgMuted, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
         if (actionLabel.isNotEmpty() && onAction != null) {
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(22.dp))
             ActionButton(actionLabel, onAction, Modifier.defaultFocus())
         }
     }
 }
 
-/** The one-line key hint footer: each key's name in a badge, then what it does. */
+/**
+ * The one-line key hint footer: each key's name on a key cap, then what it does. It never runs
+ * wider than the content area (or its parent): a hint that would not fit whole is left out, with
+ * the ones after it, so order hints by importance.
+ */
 @Composable
 fun KeyHints(hints: List<Hint>, modifier: Modifier = Modifier) {
     val colors = Tsr.colors
-    Row(modifier.height(22.dp), horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
-        for (hint in hints) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.clip(RoundedCornerShape(4.dp)).background(colors.surface3).padding(horizontal = 7.dp, vertical = 2.dp)) {
-                    Text(hint.key, style = Tsr.type.caption, fontWeight = FontWeight.Medium, color = colors.fg)
+    val capBg = if (colors.isLight) colors.surface else colors.surface3
+    val capEdge = if (colors.isLight) Modifier.border(1.dp, colors.edge, RoundedCornerShape(5.dp)) else Modifier
+    Layout(
+        content = {
+            for (hint in hints) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .heightIn(min = 22.dp)
+                            .widthIn(min = 24.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(capBg)
+                            .then(capEdge)
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(hint.key, style = Tsr.type.caption, fontWeight = FontWeight.SemiBold, color = colors.fg, maxLines = 1, softWrap = false)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(hint.label, style = Tsr.type.caption, color = colors.fgMuted, maxLines = 1, softWrap = false)
                 }
-                Spacer(Modifier.width(6.dp))
-                Text(hint.label, style = Tsr.type.caption, color = colors.fgSubtle)
             }
+        },
+        modifier = modifier.widthIn(max = Tsr.layout.contentRight - Tsr.layout.safeX).heightIn(min = 24.dp),
+    ) { measurables, constraints ->
+        val gap = 22.dp.roundToPx()
+        val placeables = measurables.map { it.measure(Constraints(maxHeight = constraints.maxHeight)) }
+        val xs = ArrayList<Int>()
+        var right = 0
+        for (p in placeables) {
+            val x = if (xs.isEmpty()) 0 else right + gap
+            if (x + p.width > constraints.maxWidth) break
+            xs += x
+            right = x + p.width
+        }
+        val shown = placeables.take(xs.size)
+        val height = constraints.constrainHeight(shown.maxOfOrNull { it.height } ?: 0)
+        layout(constraints.constrainWidth(right), height) {
+            shown.forEachIndexed { i, p -> p.place(xs[i], (height - p.height) / 2) }
         }
     }
 }
 
-/** Shows `message` for a few seconds: a panel with a stripe in the colour of its kind. */
+/**
+ * Shows `message` for a few seconds: a raised panel with a mark in the colour of its kind (a tick
+ * for success, an alert for an error, an "i" for information).
+ */
 @Composable
 fun Toast(message: ToastMessage?, modifier: Modifier = Modifier) {
     var shown by remember { mutableStateOf<ToastMessage?>(null) }
@@ -212,17 +277,34 @@ fun Toast(message: ToastMessage?, modifier: Modifier = Modifier) {
         }
     }
     val colors = Tsr.colors
-    AnimatedVisibility(visible, modifier, enter = fadeIn(tween(160)), exit = fadeOut(tween(300))) {
+    AnimatedVisibility(
+        visible, modifier,
+        enter = fadeIn(tween(160)) + slideInVertically(tween(200)) { -it / 3 },
+        exit = fadeOut(tween(300)),
+    ) {
         val m = shown
         if (m != null) {
-            val stripe = when (m.kind) {
-                ToastKind.Error -> colors.danger
-                ToastKind.Success -> colors.success
-                ToastKind.Info -> colors.accent
-            }
-            Row(Modifier.widthIn(max = 520.dp).clip(RoundedCornerShape(6.dp)).background(colors.surface3).height(androidx.compose.foundation.layout.IntrinsicSize.Min)) {
-                Box(Modifier.width(4.dp).fillMaxHeight().background(stripe))
-                Text(m.text, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), style = Tsr.type.body, color = colors.fg)
+            val shape = RoundedCornerShape(10.dp)
+            Row(
+                Modifier
+                    .widthIn(max = 520.dp)
+                    .shadow(12.dp, shape)
+                    .clip(shape)
+                    .background(if (colors.isLight) colors.surface else colors.surface3)
+                    .border(1.dp, colors.edge, shape)
+                    .padding(start = 12.dp, end = 18.dp, top = 10.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                when (m.kind) {
+                    ToastKind.Success -> Box(Modifier.size(26.dp).clip(CircleShape).background(colors.success), contentAlignment = Alignment.Center) {
+                        Icon(painterResource(R.drawable.ic_check), contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.bg)
+                    }
+                    // These two icons are discs already, with the mark cut out.
+                    ToastKind.Error -> Icon(painterResource(R.drawable.ic_alert), contentDescription = null, modifier = Modifier.size(26.dp), tint = colors.danger)
+                    ToastKind.Info -> Icon(painterResource(R.drawable.ic_settings_info), contentDescription = null, modifier = Modifier.size(26.dp), tint = colors.accentText)
+                }
+                Spacer(Modifier.width(12.dp))
+                Text(m.text, style = Tsr.type.body, color = colors.fg, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
         }
     }

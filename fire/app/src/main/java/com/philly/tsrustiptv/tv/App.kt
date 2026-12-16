@@ -42,7 +42,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.io.File
-import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 class App : Application() {
@@ -159,24 +158,28 @@ class App : Application() {
     /**
      * Reads the import file of a private install, which the installer pushes to
      * `<external files>/import/sources.json` (adb push to /sdcard/Android/data/<package>/files/import/):
-     * adds its sources and saves its relay settings, then deletes the file. A file that does not
-     * parse is left in place. Logs counts only, never a value of the file.
+     * only while the app has no sources and no relay (first run, or after Reset), adds its sources
+     * and saves its relay settings, then deletes the file (`Import.fromFile`). Logs counts only,
+     * never a value of the file.
      */
     private fun importSources() {
         val file = File(getExternalFilesDir(null) ?: return, "import/sources.json")
-        val text = try {
-            file.readText(Charsets.UTF_8)
-        } catch (e: IOException) {
-            return
+        val r = Import.fromFile(file, store)
+        when (r.status) {
+            Import.FileStatus.NONE -> return
+            Import.FileStatus.CLOSED -> Log.w(TAG, "import file deleted unread: the app already has sources")
+            Import.FileStatus.TOO_BIG -> Log.w(TAG, "import file deleted unread: too large")
+            Import.FileStatus.UNREADABLE -> Log.w(TAG, "import file could not be read")
+            Import.FileStatus.NOT_IMPORT -> Log.w(TAG, "import file deleted: not a sources file")
+            Import.FileStatus.NOT_SAVED -> Log.w(TAG, "import not saved, file kept for the next start")
+            Import.FileStatus.DONE -> r.result?.let { result ->
+                if (result.added > 0) Log.i(TAG, "imported ${result.added} source(s)")
+                if (result.relay != null) Log.i(TAG, "relay on for one source")
+            }
         }
-        val result = Import.run(text, store)
-        if (result == null) {
-            Log.w(TAG, "import file not read: not a sources file")
-            return
+        if (r.status != Import.FileStatus.UNREADABLE && r.status != Import.FileStatus.NOT_SAVED && file.exists()) {
+            Log.w(TAG, "import file not deleted")
         }
-        if (!file.delete()) Log.w(TAG, "import file not deleted")
-        if (result.added > 0) Log.i(TAG, "imported ${result.added} source(s)")
-        if (result.relay != null) Log.i(TAG, "relay on for one source")
     }
 
     /**

@@ -502,14 +502,23 @@ Up next 20 s before the end of an episode with a 10 s countdown.
 The import file has the Roku format: a list of sources, or
 `{"sources": [...], "relay": {"url", "key", "sourceName" | "sourceId"}}`. Nothing is packaged
 into the APK: the installer pushes the file to `<external files>/import/sources.json`
-(`/sdcard/Android/data/<package>/files/import/`, see `fire/README.md`). At start `App` reads it
-once (`Import.run`): its sources are added unless a saved source has the same type, address and
-user, and its relay settings replace any earlier ones (none in the file turns the relay off). A
-`sourceName` is bound to the saved account with the same server and login, so renaming the
-account keeps the relay. The settings are kept in the Store setting `relay`, in the app's
-private files, and `App.relay` checks them against the saved sources on each read. The file is
-then deleted; one that does not parse is left in place. Without sources the app starts at the
-Welcome screen. Nothing logs the relay address, the key or any value of the file.
+(`/sdcard/Android/data/<package>/files/import/`, see `fire/README.md`). On Fire OS 7 any app
+with storage permission can write that folder, so the file is a one-time bootstrap
+(`Import.fromFile`, called by `App` at start): it is read only while the Store has no sources and
+no relay setting (an empty `relay` object counts as none), that is on first run or after Reset.
+A file found otherwise is deleted unread, as is one over 1 MB. It is looked for only when the
+process starts, so to import again the user resets in Settings, pushes the file, force-stops the
+app and starts it. `Import.run` adds the file's sources unless a
+saved source has the same type, address and user. Its relay settings are saved only when they
+resolve to a source: a `sourceName` matching an Xtream source of the same file (bound to that
+account's id, so renaming the account keeps the relay) or a `sourceId` that exists. A file
+without relay settings leaves the saved ones as they are. The relay is written only after the
+sources reached disk. The settings are kept in the Store setting `relay`, in the app's private
+files, and `App.relay` checks them against the saved sources on each read. A file that was read
+is deleted, also when it does not parse, except when the Store failed to write the import
+(`Store.persisted`): the file is then kept, and since the Store is still empty the next start
+imports it again. Without sources the app starts at the Welcome screen. Nothing logs the relay
+address, the key or any value of the file.
 
 ## Add from phone (`ui/sources/PhoneServer.kt`, sources)
 

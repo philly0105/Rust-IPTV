@@ -174,12 +174,18 @@ class Home(private val store: Store, private val parental: Parental, private val
 
         // ---- layout ------------------------------------------------------------------------------
 
-        /** "poster": 2:3 with title and subtitle under it; "channel": a tile with logo, name, what's on. */
+        /** A rail's title line with the gap under it, in dp (room too for a card growing on focus). */
+        const val RAIL_HEADER = 32
+
+        /**
+         * "poster": 2:3 (110x165) with title and subtitle under it; "channel": a tile with logo,
+         * name, what's on. Seven posters or five tiles fit the 864 dp content width.
+         */
         fun cardMetrics(cardType: String): CardMetrics =
-            if (cardType == HomeCard.CHANNEL) CardMetrics(160, 90, 90, 172) else CardMetrics(100, 150, 186, 112)
+            if (cardType == HomeCard.CHANNEL) CardMetrics(160, 96, 96, 174) else CardMetrics(110, 165, 205, 124)
 
         /** A rail's height: title, gap, cards. */
-        fun railHeight(cardType: String): Int = 28 + cardMetrics(cardType).total
+        fun railHeight(cardType: String): Int = RAIL_HEADER + cardMetrics(cardType).total
 
         /** Cards that fit wholly in a rail `viewWidth` wide with cards `stride` apart (card + gap). */
         fun visibleCount(viewWidth: Int, cardW: Int, stride: Int): Int =

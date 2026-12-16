@@ -326,7 +326,12 @@ class HomeTest {
         assertEquals(13, Home.railOffset(19, 18, 7, 20))
         assertEquals(0, Home.pageY(540, 436, 80, 990))
         assertEquals(-936, Home.pageY(1016, 240, 80, 990))
-        assertEquals(28 + 186, Home.railHeight(HomeCard.POSTER))
+        assertEquals(32 + 205, Home.railHeight(HomeCard.POSTER))
+        // The content width (864 dp) holds seven posters and five channel tiles.
+        val poster = Home.cardMetrics(HomeCard.POSTER)
+        val tile = Home.cardMetrics(HomeCard.CHANNEL)
+        assertEquals(7, Home.visibleCount(864, poster.w, poster.stride))
+        assertEquals(5, Home.visibleCount(864, tile.w, tile.stride))
     }
 
     @Test fun savedPositionsOutliveTheCatalog() {

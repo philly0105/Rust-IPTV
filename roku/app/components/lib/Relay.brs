@@ -1,5 +1,6 @@
 ' Relay.brs (prefix rly_): the optional VOD relay (design.md, VOD relay). A private install can
-' name a relay server that remuxes one Xtream source's movies and episodes to HLS. Needs Util.brs.
+' name a relay server that remuxes one Xtream source's movies and episodes to HLS and searches that
+' source's whole catalog (GET /index and /search). Needs Util.brs.
 ' Pure: MainScene reads the settings with rly_config, the Catalog worker builds the relay's
 ' addresses and reads its answers with the rest. Never logs: the addresses hold the key and the
 ' provider URL.
@@ -77,4 +78,13 @@ function rly_streamData(relay as object, reply as dynamic, ss as integer, mode a
     if answered <> "copy" and answered <> "compat" then answered = rly_mode(mode)
     if mode = "live" then answered = "live"
     return { ok: true, data: { url: relay.url + playlist, format: "hls", offset: offset, duration: u_num(r.duration), mode: answered, sid: sid } }
+end function
+
+' GET <relay>/index (path "/index") or /search for the account at `apiBase` (player_api.php with the
+' user name and password): /index starts the relay's catalog index, /search asks it for `query`,
+' at most `limit` results of each kind.
+function rly_searchUrl(relay as object, path as string, apiBase as string, query as string, limit as integer) as string
+    url = relay.url + path + "?key=" + u_encode(u_text(relay.key)) + "&u=" + u_encode(apiBase)
+    if path = "/search" then url = url + "&q=" + u_encode(query) + "&limit=" + limit.ToStr()
+    return url
 end function

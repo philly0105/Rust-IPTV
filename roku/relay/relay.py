@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Single-session relay. /start selects copy, 1080p compatibility or live fallback.
-Only /start, /ping and /stop take the private key. Segment URLs include a random
+/index and /search search an Xtream account's whole catalog (catalog.py).
+Only /start, /ping, /stop, /index and /search take the private key. Segment URLs include a random
 session id. Do not log request lines, ffmpeg output or provider addresses.
 """
 
@@ -17,6 +18,8 @@ import sys
 import threading
 import time
 import urllib.parse
+
+import catalog
 
 KEY = os.environ.get("RELAY_KEY", "")
 WORK = os.environ.get("RELAY_WORK", "/work")
@@ -51,6 +54,18 @@ def blocked_host(host):
                 or ip.is_reserved or ip.is_unspecified or (ip.version == 4 and ip in cgnat)):
             return True
     return False
+
+
+def allowed_url(url):
+    """True for an http(s) address on a public host."""
+    try:
+        target = urllib.parse.urlsplit(url)
+    except ValueError:
+        return False
+    return target.scheme in ("http", "https") and not blocked_host(target.hostname)
+
+
+catalogs = catalog.Catalogs(allowed_url, lambda: session is not None, UA, log)
 
 
 def is_dovi_p5(video, frames):
@@ -284,6 +299,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def send_text_json(self, code, text):
+        body = text.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def keyed(self, q):
         return bool(KEY) and hmac.compare_digest(q.get("key", [""])[0].encode(), KEY.encode())
 
@@ -324,6 +347,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     if session is s:
                         end_session("disconnected")
                 return
+        if path in ("/index", "/search"):
+            if not self.keyed(q):
+                return self.send_json(403, {"error": "key"})
+            base = q.get("u", [""])[0]
+            if urllib.parse.urlsplit(base).scheme not in ("http", "https"):
+                return self.send_json(400, {"error": "invalid address"})
+            if path == "/index":
+                return self.send_json(200, catalogs.status(base))
+            try:
+                limit = int(q.get("limit", ["200"])[0])
+            except ValueError:
+                limit = 200
+            return self.send_text_json(200, catalogs.search(base, q.get("q", [""])[0], limit))
         if path in ("/ping", "/stop"):
             if not self.keyed(q):
                 return self.send_json(403, {"error": "key"})

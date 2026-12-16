@@ -15,7 +15,7 @@ RUN --mount=type=bind,from=packages,target=/packages \
     && rm -rf /var/lib/apt/lists/*
 ENV PATH="/usr/lib/jellyfin-ffmpeg:$PATH"
 WORKDIR /app
-COPY relay.py .
+COPY relay.py catalog.py ./
 RUN useradd --uid 1000 --create-home relay && mkdir /work && chown relay /work
 USER relay
 ENV RELAY_WORK=/work PYTHONUNBUFFERED=1

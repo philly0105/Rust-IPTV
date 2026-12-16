@@ -253,7 +253,8 @@ missing:
 | `seriesInfo` | `{sourceId, id}` | SeriesInfo |
 | `streamUrl` | `{sourceId, kind, item, start?, duration?}` | `{url, format, headers}` (`start`/`duration` = catch-up) |
 | `account` | `{sourceId}` | `{status, expires, maxConnections, activeConnections}` or `{}` |
-| `search` | `{query, limit}` | `[{ref, kind, name, sourceId, groupIndex, group, item}]` across all sources, best first, at most `limit` per kind; parental Hide is applied before the limit |
+| `search` | `{query, limit}` | `[{ref, kind, name, sourceId, groupIndex, group, item}]` across all sources, best first, at most `limit` per kind; parental Hide is applied before the limit. The relay source is searched by the relay (VOD relay); the response carries `building: true` while the relay has no index yet, and the local index answers meanwhile |
+| `fetchLater` | `{sourceId, kind, groupId}` | no answer: the worker fetches that on-demand category after 5 s without requests, so a title Search found through the relay can be resolved from the index later (My List, Continue watching) |
 | `shortEpg` | `{sourceId, channel}` | `[Programme]`: the channel's provider listing for the guide (Xtream `get_simple_data_table` kept to now - 1 day .. now + 3 days, Stalker today's day table, each falling back to the short EPG; `xt_guideListing`, `stk_guideListing`) |
 | `relayStream` | `{sourceId, kind (movie, episode), item, ss, mode (copy, compat)}` | `{url, format: "hls", offset, duration, mode, sid}`; GET `<relay>/start` (80 s timeout) |
 | `relayLive` | `{sourceId, item}` | Live fallback from one Xtream TS connection to a sliding HLS playlist |
@@ -462,8 +463,20 @@ Other titles use Intel Quick Sync in compatibility mode for H.264 up to 1080p wi
 including for 4K H.264. Seeks within the buffered window use the local playlist. Other seeks restart at the requested offset. Live fallback copies video
 with AAC stereo and retains a sliding window of eight segments.
 
+Search: the relay (`relay/catalog.py`) indexes the relay source's whole catalog, which a large
+account's lists (170 MB of JSON) put out of a Roku's reach. The worker sends `/index` when it
+starts, so the build (the three full lists, about 30 s) is under way before the first search,
+and the `search` op asks `/search` for 150 rows per kind. Each row is a provider list entry cut
+to what `xt_item` reads; the worker files it under the first of its categories the catalog lists
+and Search may show (the Categories setting, parental Hide), so the rows past a page make up for
+the ones left out. The relay rebuilds an index older than 6 hours in the background, but not while
+a session plays. Opening a result sends `fetchLater` for its category.
+
 Relay API: `GET /start?key&u&ss&mode` -> `{playlist: "/s/<sid>/index.m3u8", offset, duration,
-mode, sid, audio}`; `GET /stop?key&sid` and `GET /ping?key&sid` -> `{ok: true}`.
+mode, sid, audio}`; `GET /stop?key&sid` and `GET /ping?key&sid` -> `{ok: true}`;
+`GET /index?key&u` (u: the source's player_api.php address with its login) -> `{state: "ready"
+| "building" | "failed", age?, refreshing?, error?}`; `GET /search?key&u&q&limit` -> the same plus
+`results: {live, movie, series: [entry]}` when ready, best first.
 
 ## Store (registry) budget
 

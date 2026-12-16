@@ -1,19 +1,23 @@
-// A series' page (the Roku channel's SeriesDetailScreen): the header on the left (backdrop under a
-// scrim, poster, title, year, seasons, rating, genre, plot, cast; the buttons Resume / Play the
-// next episode, My List, Mark season watched) and on the right season tabs over an episode list
-// (still, number, title, duration, plot, resume bar, watched tick). The seasons come from
-// `Catalog.seriesInfo` with a skeleton while they load. A locked series asks for the PIN first.
+// A series' page (the Roku channel's SeriesDetailScreen), top to bottom over the backdrop: poster,
+// title, the facts as chips (year, seasons, rating, genres), plot and cast; the buttons Resume /
+// Play the next episode, My List, Mark season watched; the season pills; a row of episode cards
+// (still, number, title, length, resume bar, watched tick) with the focused episode's plot under
+// it. The seasons come from `Catalog.seriesInfo` with a skeleton while they load. A locked series
+// asks for the PIN first.
 //
-// Focus areas: the button column (Up/Down; Right to the episodes), the season tabs (Left/Right
-// switch season, Down to the episodes) and the episode list (Up from the top to the tabs, Left to
-// the buttons). The Resume button follows `Vod.resumeTarget`; marks follow the Store, so they are
-// right after the player and after every change made here.
+// Focus areas, top to bottom, Up and Down between them: the button row, the season pills
+// (Left/Right switch season) and the episode row (Left/Right, Rewind / Fast forward page). The
+// Resume button follows `Vod.resumeTarget`; marks follow the Store, so they are right after the
+// player and after every change made here.
 package com.philly.tsrustiptv.tv.ui.vod
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,12 +28,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -94,11 +99,17 @@ import com.philly.tsrustiptv.tv.ui.widgets.defaultFocus
 
 private enum class SeriesArea { Buttons, Tabs, Episodes, Empty }
 
-/** How many episode rows a Rewind / Fast forward jump moves. */
-private const val EPISODE_PAGE = 5
+/** How many episodes a Rewind / Fast forward jump moves: about the cards in view. */
+private const val EPISODE_PAGE = 4
 
-private val LeftW = 302.dp
-private val RightX = 380.dp
+private val HeaderTop = 32.dp
+private val ButtonsTop = 198.dp
+private val SeasonsTop = 252.dp
+private val EpisodesTop = 296.dp
+private val EpisodePlotTop = 452.dp
+
+/** Room on each side of the episode row for the focused card to grow inside the row's clip. */
+private val RowPad = 8.dp
 
 @Composable
 fun SeriesDetailScreen(params: Route.SeriesDetail) {
@@ -276,21 +287,21 @@ fun SeriesDetailScreen(params: Route.SeriesDetail) {
 
     val ok = stringResource(R.string.hint_ok)
     val optionsHint = Hint(stringResource(R.string.hint_options), stringResource(R.string.vod_options))
-    val backHint = Hint(stringResource(R.string.hint_back), stringResource(R.string.common_back))
+    val backHint = Hint(stringResource(R.string.hint_back), stringResource(R.string.hint_close))
     when {
         area == SeriesArea.Episodes && hasEpisodes -> ScreenHints(
             Hint(ok, stringResource(R.string.vod_play)), optionsHint,
             Hint(stringResource(R.string.hint_revfwd), stringResource(R.string.vod_hint_page)), backHint,
         )
         area == SeriesArea.Tabs && hasEpisodes -> ScreenHints(
-            Hint(stringResource(R.string.vod_hint_left_right), stringResource(R.string.vod_hint_seasons)),
-            Hint(ok, stringResource(R.string.vod_hint_episodes)), backHint,
+            Hint(stringResource(R.string.hint_leftright), stringResource(R.string.vod_hint_seasons)),
+            Hint(stringResource(R.string.hint_down), stringResource(R.string.vod_hint_episodes)), optionsHint, backHint,
         )
         hasEpisodes -> ScreenHints(
-            Hint(ok, stringResource(R.string.hint_select)),
-            Hint(stringResource(R.string.hint_right), stringResource(R.string.vod_hint_episodes)), optionsHint, backHint,
+            Hint(stringResource(R.string.hint_play), stringResource(R.string.vod_play)),
+            Hint(stringResource(R.string.hint_down), stringResource(R.string.vod_hint_seasons)), optionsHint, backHint,
         )
-        else -> ScreenHints(Hint(ok, stringResource(R.string.hint_select)), optionsHint, backHint)
+        else -> ScreenHints(optionsHint, backHint)
     }
 
     Box(
@@ -303,73 +314,70 @@ fun SeriesDetailScreen(params: Route.SeriesDetail) {
             }
         },
     ) {
-        VodBackdrop(details?.backdrop?.ifEmpty { null } ?: series.poster, dim = 0.45f)
+        VodBackdrop(details?.backdrop?.ifEmpty { null } ?: series.poster, dim = 0.3f)
         if (!revealed) return@Box
+        val contentW = Tsr.layout.screenW - Tsr.layout.safeX * 2
 
         // ---- header ----
-        Column(Modifier.offset(Tsr.layout.safeX, 40.dp).width(LeftW).height(320.dp)) {
-            Row {
-                PosterArt(series.name, series.poster, Modifier.size(100.dp, 150.dp))
-                Spacer(Modifier.width(14.dp))
-                Column {
-                    Text(series.name, style = Tsr.type.headline, color = colors.fg, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    val year = Vod.yearOf(details?.year?.ifEmpty { null } ?: series.year)
-                    val rating = Vod.ratingText(details?.rating?.ifEmpty { null } ?: series.rating)
-                    val meta = listOfNotNull(
+        Row(Modifier.offset(Tsr.layout.safeX, HeaderTop).size(contentW, 150.dp)) {
+            PosterArt(series.name, series.poster, Modifier.size(100.dp, 150.dp))
+            Spacer(Modifier.width(24.dp))
+            Column(Modifier.weight(1f)) {
+                Text(series.name, style = Tsr.type.display, color = colors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val year = Vod.yearOf(details?.year?.ifEmpty { null } ?: series.year)
+                VodChips(
+                    facts = listOfNotNull(
                         if (year > 0) year.toString() else null,
                         when {
                             details == null || seasons.isEmpty() -> null
                             seasons.size == 1 -> stringResource(R.string.vod_one_season)
                             else -> stringResource(R.string.vod_seasons, seasons.size)
                         },
-                        if (rating.isNotEmpty()) "$rating/10" else null,
-                    ).joinToString(" · ")
-                    if (meta.isNotEmpty()) Text(meta, Modifier.padding(top = 5.dp), style = Tsr.type.body, color = colors.fgMuted, maxLines = 2)
-                    if (details != null && details.genre.isNotEmpty()) {
-                        Text(details.genre, Modifier.padding(top = 3.dp), style = Tsr.type.caption, color = colors.fgSubtle, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    ),
+                    rating = Vod.ratingText(details?.rating?.ifEmpty { null } ?: series.rating),
+                    genres = genreList(details?.genre ?: ""),
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                Column(Modifier.padding(top = 10.dp).widthIn(max = 640.dp)) {
+                    if (loading) {
+                        VodSkeleton(listOf(600.dp, 560.dp), Modifier.padding(top = 4.dp))
+                    } else if (details != null) {
+                        if (details.plot.isNotEmpty()) Text(details.plot, style = Tsr.type.body, color = colors.fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Credit(stringResource(R.string.vod_cast_label), details.cast, Modifier.padding(top = 6.dp))
                     }
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-            if (loading) {
-                VodSkeleton(listOf(295.dp, 280.dp, 300.dp, 190.dp), Modifier.padding(top = 3.dp))
-            } else if (details != null) {
-                Text(details.plot, Modifier.weight(1f, fill = false), style = Tsr.type.body, color = colors.fg, maxLines = 6, overflow = TextOverflow.Ellipsis)
-                if (details.cast.isNotEmpty()) {
-                    Text(stringResource(R.string.vod_cast, details.cast), Modifier.padding(top = 8.dp), style = Tsr.type.caption, color = colors.fgMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
 
         // ---- buttons ----
-        Column(
+        Row(
             Modifier
-                .offset(Tsr.layout.safeX, 366.dp)
-                .width(LeftW)
+                .offset(Tsr.layout.safeX, ButtonsTop)
                 .onFocusChanged { if (it.hasFocus) area = SeriesArea.Buttons }
                 .onKeys { key ->
                     when {
-                        key.isRightKey -> {
-                            // The episodes, or Try again when they failed to load.
-                            if (error != null) wantRetry = true else enterEpisodes()
+                        key.isDownKey -> {
+                            // The seasons, or Try again when they failed to load.
+                            when {
+                                error != null -> wantRetry = true
+                                season != null -> wantTab = true
+                            }
                             true
                         }
                         key.isPlayKey -> {
                             if (!key.isRepeat) playTarget()
                             true
                         }
-                        key.isLeftKey -> true
+                        key.isUpKey -> true
                         else -> false
                     }
                 }
-                // Up and Down stay inside the column.
+                // Left and Right stay inside the row.
                 .focusProperties {
-                    onExit = {
-                        if (requestedFocusDirection == FocusDirection.Up || requestedFocusDirection == FocusDirection.Down) cancelFocusChange()
-                    }
+                    onExit = { if (requestedFocusDirection != FocusDirection.Enter) cancelFocusChange() }
                 }
                 .focusGroup(),
-            verticalArrangement = Arrangement.spacedBy(7.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             val resumeLabel = when {
                 error != null -> stringResource(R.string.vod_episodes_failed)
@@ -387,21 +395,21 @@ fun SeriesDetailScreen(params: Route.SeriesDetail) {
             }
             ActionButton(
                 resumeLabel, { playTarget() },
-                Modifier.fillMaxWidth().defaultFocus().focusWhen(wantResume) { wantResume = false },
+                Modifier.defaultFocus().focusWhen(wantResume) { wantResume = false },
                 icon = R.drawable.ic_play, onMenu = { showOptions() },
             )
             ActionButton(
-                stringResource(if (inMyList) R.string.vod_in_my_list else R.string.vod_add_my_list), { toggleMyList() }, Modifier.fillMaxWidth(),
+                stringResource(if (inMyList) R.string.vod_in_my_list else R.string.vod_add_my_list), { toggleMyList() },
                 icon = if (inMyList) R.drawable.ic_check else R.drawable.ic_library, onMenu = { showOptions() },
             )
             if (seasons.isNotEmpty()) {
-                ActionButton(seasonButtonLabel, { toggleSeason() }, Modifier.fillMaxWidth(), icon = R.drawable.ic_check, onMenu = { showOptions() })
+                ActionButton(seasonButtonLabel, { toggleSeason() }, icon = R.drawable.ic_check, onMenu = { showOptions() })
             }
         }
 
         // ---- seasons and episodes ----
         val failed = error
-        Box(Modifier.offset(RightX, 40.dp).size(Tsr.layout.contentRight - RightX, 454.dp)) {
+        Box(Modifier.offset(Tsr.layout.safeX, SeasonsTop).size(contentW, Tsr.layout.contentBottom - SeasonsTop)) {
             when {
                 failed != null -> Box(
                     Modifier
@@ -409,11 +417,11 @@ fun SeriesDetailScreen(params: Route.SeriesDetail) {
                         .onFocusChanged { if (it.hasFocus) area = SeriesArea.Empty }
                         .onKeys { key ->
                             when {
-                                key.isLeftKey -> {
+                                key.isUpKey -> {
                                     wantResume = true
                                     true
                                 }
-                                key.isUpKey || key.isDownKey || key.isRightKey -> true
+                                key.isLeftKey || key.isDownKey || key.isRightKey -> true
                                 else -> false
                             }
                         }
@@ -430,15 +438,24 @@ fun SeriesDetailScreen(params: Route.SeriesDetail) {
                     )
                 }
                 loading -> Column {
-                    VodSkeleton(listOf(85.dp), barHeight = 28.dp)
-                    Spacer(Modifier.height(17.dp))
-                    VodSkeleton(listOf(532.dp, 532.dp, 532.dp), barHeight = 73.dp, gap = 7.dp, color = colors.surface2)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        repeat(3) { VodSkeleton(listOf(96.dp), barHeight = 30.dp) }
+                    }
+                    Spacer(Modifier.height(EpisodesTop - SeasonsTop - 30.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        repeat(4) {
+                            Column {
+                                VodSkeleton(listOf(VodEpisodeW), barHeight = VodEpisodeH, color = colors.surface2)
+                                VodSkeleton(listOf(140.dp, 80.dp), Modifier.padding(top = 12.dp))
+                            }
+                        }
+                    }
                 }
                 details != null && order.isEmpty() -> EmptyState(
                     stringResource(R.string.vod_no_episodes), Modifier.align(Alignment.Center),
                     message = stringResource(R.string.vod_no_episodes_body), icon = R.drawable.ic_series,
                 )
-                season != null -> Column {
+                season != null -> {
                     SeasonTabs(
                         seasons = seasons,
                         selected = seasonIndex,
@@ -446,10 +463,9 @@ fun SeriesDetailScreen(params: Route.SeriesDetail) {
                         onWantDone = { wantTab = false },
                         onSelect = { seasonIndex = it },
                         onFocus = { area = SeriesArea.Tabs },
-                        onLeave = { wantResume = true },
+                        onUp = { wantResume = true },
                         onEnter = { enterEpisodes() },
                     )
-                    Spacer(Modifier.height(13.dp))
                     val base = seasonStart[seasonIndex]
                     Episodes(
                         season = season,
@@ -471,16 +487,31 @@ fun SeriesDetailScreen(params: Route.SeriesDetail) {
                             lastEpisode = index
                             showOptions()
                         },
-                        onLeft = { wantResume = true },
                         onUp = { wantTab = true },
+                        // RowPad wider on both sides than the box it sits in.
+                        modifier = Modifier
+                            .offset(-RowPad, EpisodesTop - SeasonsTop)
+                            .wrapContentWidth(Alignment.Start, unbounded = true)
+                            .size(contentW + RowPad * 2, VodEpisodeCardH),
                     )
+                    // The focused episode's plot.
+                    val plot = if (area == SeriesArea.Episodes) order.getOrNull(lastEpisode)?.episode?.plot ?: "" else ""
+                    if (plot.isNotEmpty()) {
+                        Text(
+                            plot, Modifier.offset(y = EpisodePlotTop - SeasonsTop).widthIn(max = 720.dp), style = Tsr.type.body,
+                            color = colors.fgMuted, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
     }
 }
 
-/** The season tabs: focus on a tab shows its season. */
+/**
+ * The season pills: focus on a pill shows its season. The shown season is filled, the others
+ * outlined, so it reads without colour.
+ */
 @Composable
 private fun SeasonTabs(
     seasons: List<Season>,
@@ -489,54 +520,59 @@ private fun SeasonTabs(
     onWantDone: () -> Unit,
     onSelect: (Int) -> Unit,
     onFocus: () -> Unit,
-    onLeave: () -> Unit,
+    onUp: () -> Unit,
     onEnter: () -> Unit,
 ) {
     val context = LocalContext.current
     val colors = Tsr.colors
     val state = rememberLazyListState()
+    val pill = RoundedCornerShape(50)
     LaunchedEffect(selected, want) {
         if (state.layoutInfo.visibleItemsInfo.none { it.index == selected }) state.scrollToItem(selected)
     }
     LazyRow(
         Modifier
             .fillMaxWidth()
-            .height(32.dp)
+            .height(30.dp)
             .onFocusChanged { if (it.hasFocus) onFocus() }
             .onKeys { key ->
                 when {
-                    key.isLeftKey && selected == 0 -> {
-                        onLeave()
-                        true
-                    }
-                    key.isRightKey && selected == seasons.size - 1 -> true
+                    (key.isLeftKey && selected == 0) || (key.isRightKey && selected == seasons.size - 1) -> true
                     key.isDownKey -> {
                         onEnter()
                         true
                     }
-                    key.isUpKey -> true
+                    key.isUpKey -> {
+                        onUp()
+                        true
+                    }
                     else -> false
                 }
             },
         state = state,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         itemsIndexed(seasons, key = { index, _ -> index }) { index, s ->
+            val shown = index == selected
             FocusBox(
                 onClick = onEnter,
-                modifier = Modifier.height(28.dp).widthIn(min = 75.dp).focusWhen(want && index == selected, onWantDone),
-                shape = RoundedCornerShape(50),
+                modifier = Modifier
+                    .height(30.dp)
+                    .widthIn(min = 84.dp)
+                    .focusWhen(want && shown, onWantDone)
+                    .then(if (shown) Modifier else Modifier.border(1.dp, colors.edge, pill)),
+                shape = pill,
                 fill = true,
-                selected = index == selected,
-                background = colors.surface2.copy(alpha = 0.8f),
+                selected = shown,
                 contentAlignment = Alignment.Center,
                 onFocus = { if (it && index != selected) onSelect(index) },
             ) { focused ->
                 Text(
-                    seasonLabel(context, s.num), Modifier.padding(horizontal = 14.dp), style = Tsr.type.body, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                    seasonLabel(context, s.num), Modifier.padding(horizontal = 16.dp), style = Tsr.type.body,
+                    fontWeight = if (shown) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1,
                     color = when {
                         focused -> colors.accentFg
-                        index == selected -> colors.fg
+                        shown -> colors.fg
                         else -> colors.fgMuted
                     },
                 )
@@ -545,7 +581,7 @@ private fun SeasonTabs(
     }
 }
 
-/** One season's episodes. `base` is the season's first index in the play order. */
+/** One season's episodes as a row of cards. `base` is the season's first index in the play order. */
 @Composable
 private fun Episodes(
     season: Season,
@@ -560,8 +596,8 @@ private fun Episodes(
     onFocus: (Int) -> Unit,
     onPlay: (Int) -> Unit,
     onMenu: (Int) -> Unit,
-    onLeft: () -> Unit,
     onUp: () -> Unit,
+    modifier: Modifier,
 ) {
     val state = rememberLazyListState()
     val episodes = season.episodes
@@ -571,7 +607,7 @@ private fun Episodes(
 
     fun visible(row: Int): Boolean = state.layoutInfo.visibleItemsInfo.any { it.index == row }
 
-    // Another season starts at its top; a wanted episode is scrolled to first.
+    // Another season starts at its first episode; a wanted episode is scrolled to first.
     LaunchedEffect(base, want) {
         val row = want - base
         if (want >= 0 && row in episodes.indices) {
@@ -586,16 +622,12 @@ private fun Episodes(
         if (jumpTo >= 0 && !visible(jumpTo)) state.scrollToItem(jumpTo)
     }
 
-    LazyColumn(
-        Modifier
-            .fillMaxSize()
-            .onKeys { key ->
+    // Cards stay put until the focused one would leave the row.
+    CompositionLocalProvider(LocalBringIntoViewSpec provides rememberMinimalScroll(RowPad)) {
+        LazyRow(
+            modifier.onKeys { key ->
                 when {
-                    key.isLeftKey -> {
-                        onLeft()
-                        true
-                    }
-                    key.isUpKey && focusedRow == 0 -> {
+                    key.isUpKey -> {
                         onUp()
                         true
                     }
@@ -611,27 +643,29 @@ private fun Episodes(
                         jumpTo = pageIndex(focusedRow, 1, EPISODE_PAGE, episodes.size)
                         true
                     }
-                    key.isRightKey || (key.isDownKey && focusedRow == episodes.size - 1) -> true
+                    key.isDownKey || (key.isLeftKey && focusedRow == 0) || (key.isRightKey && focusedRow == episodes.size - 1) -> true
                     else -> false
                 }
             },
-        state = state,
-        verticalArrangement = Arrangement.spacedBy(7.dp),
-    ) {
-        itemsIndexed(episodes, key = { row, _ -> base + row }) { row, episode ->
-            val index = base + row
-            EpisodeItem(
-                episode, season.num, seriesName, seriesPoster, sourceId, marks,
-                onClick = { onPlay(index) },
-                onMenu = { onMenu(index) },
-                onFocus = {
-                    focusedRow = row
-                    onFocus(index)
-                },
-                modifier = Modifier
-                    .focusWhen(!scrollOnly && want == index, onWantDone)
-                    .focusWhen(jumpTo == row) { jumpTo = -1 },
-            )
+            state = state,
+            contentPadding = PaddingValues(horizontal = RowPad),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            itemsIndexed(episodes, key = { row, _ -> base + row }) { row, episode ->
+                val index = base + row
+                EpisodeItem(
+                    episode, season.num, seriesName, seriesPoster, sourceId, marks,
+                    onClick = { onPlay(index) },
+                    onMenu = { onMenu(index) },
+                    onFocus = {
+                        focusedRow = row
+                        onFocus(index)
+                    },
+                    modifier = Modifier
+                        .focusWhen(!scrollOnly && want == index, onWantDone)
+                        .focusWhen(jumpTo == row) { jumpTo = -1 },
+                )
+            }
         }
     }
 }
@@ -655,11 +689,11 @@ private fun EpisodeItem(
     val entry = if (watched) null else Vod.positionEntry(marks.positions, episodeRef)?.takeIf { Vod.isResumable(it) }
     val p = entry?.p ?: 0
     val d = entry?.d ?: 0
-    VodEpisodeRow(
+    VodEpisodeCard(
+        number = episode.num,
         title = stringResource(R.string.vod_episode_row, episode.num, clean.ifEmpty { stringResource(R.string.vod_episode_num, episode.num) }),
         stillUrl = episode.still.ifEmpty { seriesPoster },
-        plot = episode.plot,
-        duration = durationText(episode.duration.toLong()),
+        duration = if (episode.duration > 0) durationText(episode.duration.toLong()) else "",
         status = when {
             watched -> stringResource(R.string.vod_watched)
             entry == null -> ""

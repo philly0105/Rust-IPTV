@@ -1,18 +1,22 @@
 // What the three VOD screens share (the Roku channel's VodUi.brs and the wording helpers of
-// VodLogic.brs): play requests, toasts, the parental PIN prompt, labels, and moving focus to an
-// item of a lazy list.
+// VodLogic.brs): play requests, toasts, the parental PIN prompt, labels, moving focus to an item
+// of a lazy list, and how far a list scrolls for the focused item.
 package com.philly.tsrustiptv.tv.ui.vod
 
 import android.content.Context
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import com.philly.tsrustiptv.core.Vod
 import com.philly.tsrustiptv.core.VodPlay
 import com.philly.tsrustiptv.tv.App
@@ -119,4 +123,21 @@ fun Modifier.focusWhen(wanted: Boolean, done: () -> Unit): Modifier = composed {
         }
     }
     focusRequester(requester)
+}
+
+/**
+ * Scrolls a list only as far as it takes to show the focused item with `margin` to spare, room for
+ * a card that grows on focus. On a TV the default keeps the focused item a third of the way in,
+ * which leaves part rows above and below in the two-row poster grid; with this the grid shows
+ * whole rows and a page is two of them.
+ */
+@Composable
+fun rememberMinimalScroll(margin: Dp): BringIntoViewSpec {
+    val px = with(LocalDensity.current) { margin.toPx() }
+    return remember(px) {
+        object : BringIntoViewSpec {
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+                super.calculateScrollDistance(offset - px, size + px * 2, containerSize)
+        }
+    }
 }

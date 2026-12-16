@@ -1,21 +1,25 @@
 // The pieces of the VOD screens (the Roku channel's VodPosterItem, VodCategoryItem and
-// VodEpisodeItem): poster art, the grid's poster cell, a category row, an episode row, the
-// backdrop under its scrims, and the skeleton shown while details load.
+// VodEpisodeItem): poster art, the grid's poster cell, a category row, an episode card, the facts
+// of a detail page as chips, the backdrop under its scrims, and the skeleton shown while details
+// load.
 package com.philly.tsrustiptv.tv.ui.vod
 
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,17 +39,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -59,9 +65,13 @@ import com.philly.tsrustiptv.tv.ui.widgets.ProgressBar
 import com.philly.tsrustiptv.tv.ui.widgets.TsrShape
 import com.philly.tsrustiptv.tv.ui.widgets.focusRing
 
-/** The size of a grid cell: a 110x165 poster, its title and, while focused, year and rating. */
-val VodCellW = 110.dp
-val VodCellH = 200.dp
+/** The caption under a grid poster: two lines of caption text. */
+val VodCaptionH = 40.dp
+
+/** An episode card's still (16:9) and the card's height with its two lines of text. */
+val VodEpisodeW = 184.dp
+val VodEpisodeH = 104.dp
+val VodEpisodeCardH = 150.dp
 
 /**
  * A 2:3 picture. The title's initials show until the image loads, and stay when there is none.
@@ -89,11 +99,12 @@ fun PosterArt(
 
 /** The resume bar along the bottom, or the watched tick in the top right corner. */
 @Composable
-private fun androidx.compose.foundation.layout.BoxScope.Marks(progress: Float, watched: Boolean, tick: Dp = 20.dp) {
+private fun BoxScope.Marks(progress: Float, watched: Boolean, tick: Dp = 20.dp) {
     val colors = Tsr.colors
     if (watched) {
+        // The page colour on the success green reads in light and dark themes alike.
         Box(Modifier.align(Alignment.TopEnd).padding(4.dp).size(tick).clip(CircleShape).background(colors.success), contentAlignment = Alignment.Center) {
-            Icon(painterResource(R.drawable.ic_check), contentDescription = null, modifier = Modifier.size(tick * 0.7f), tint = colors.accentFg)
+            Icon(painterResource(R.drawable.ic_check), contentDescription = null, modifier = Modifier.size(tick * 0.7f), tint = colors.bg)
         }
     } else if (progress > 0f) {
         ProgressBar(progress, Modifier.align(Alignment.BottomCenter).fillMaxWidth(), height = 4.dp, trackColor = colors.scrim)
@@ -101,8 +112,30 @@ private fun androidx.compose.foundation.layout.BoxScope.Marks(progress: Float, w
 }
 
 /**
- * A poster of the Movies / Series grid. The focused poster grows a little inside an accent ring
- * and shows `meta` ("2010 · 7.4/10") under its title.
+ * Grows a card by `Tsr.layout.focusScale` and draws the 3 dp `accent` ring inside it as `focus`
+ * (0..1, animated) rises. Read only while drawing, so the animation never recomposes the card.
+ */
+private fun Modifier.growRing(focus: State<Float>, accent: Color): Modifier {
+    val grow = Tsr.layout.focusScale - 1f
+    return graphicsLayer {
+        val scale = 1f + grow * focus.value
+        scaleX = scale
+        scaleY = scale
+    }.drawWithContent {
+        drawContent()
+        val f = focus.value
+        if (f > 0f) {
+            val stroke = 3.dp.toPx()
+            val outline = TsrShape.createOutline(Size(size.width - stroke, size.height - stroke), layoutDirection, this)
+            translate(stroke / 2, stroke / 2) { drawOutline(outline, accent.copy(alpha = f), style = Stroke(stroke)) }
+        }
+    }
+}
+
+/**
+ * A poster of the Movies / Series grid, as wide as its grid cell. The focused poster grows inside
+ * an accent ring; under it the title takes two lines, and while focused one scrolling line over
+ * `meta` ("2010 · 7.4/10").
  */
 @Composable
 fun VodPosterCell(
@@ -118,43 +151,30 @@ fun VodPosterCell(
 ) {
     val colors = Tsr.colors
     var focused by remember { mutableStateOf(false) }
-    // Read only while drawing, so the focus animation never recomposes the cell.
     val focus = animateFloatAsState(if (focused) 1f else 0f, tween(Tsr.layout.focusMs), label = "poster")
     Column(
         modifier
-            .size(VodCellW, VodCellH)
+            .fillMaxWidth()
             .focusRing(onClick, onMenu, ring = false, onFocus = {
                 focused = it
                 onFocus(it)
             }),
-        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        PosterArt(
-            title, posterUrl,
-            Modifier
-                .size(VodCellW, VodCellW * 1.5f)
-                .graphicsLayer {
-                    scaleX = 1f + 0.06f * focus.value
-                    scaleY = 1f + 0.06f * focus.value
-                }
-                .drawWithContent {
-                    drawContent()
-                    val f = focus.value
-                    if (f > 0f) {
-                        val stroke = 2.dp.toPx()
-                        drawOutline(TsrShape.createOutline(size, layoutDirection, this), colors.accent.copy(alpha = f), style = Stroke(stroke))
-                    }
-                },
-            progress = progress,
-            watched = watched,
-        )
-        Spacer(Modifier.height(9.dp))
-        Text(
-            title, style = Tsr.type.caption, color = if (focused) colors.fg else colors.fgMuted,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-        )
-        if (focused && meta.isNotEmpty()) {
-            Text(meta, style = Tsr.type.caption, color = colors.fgMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        PosterArt(title, posterUrl, Modifier.fillMaxWidth().aspectRatio(2f / 3f).growRing(focus, colors.accent), progress = progress, watched = watched)
+        Spacer(Modifier.height(6.dp))
+        Column(Modifier.fillMaxWidth().height(VodCaptionH - 6.dp)) {
+            if (focused && meta.isNotEmpty()) {
+                Text(
+                    title, Modifier.basicMarquee(iterations = Int.MAX_VALUE), style = Tsr.type.caption,
+                    fontWeight = FontWeight.Medium, color = colors.fg, maxLines = 1,
+                )
+                Text(meta, style = Tsr.type.caption, color = colors.fgMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else {
+                Text(
+                    title, style = Tsr.type.caption, fontWeight = if (focused) FontWeight.Medium else FontWeight.Normal,
+                    color = if (focused) colors.fg else colors.fgMuted, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -179,7 +199,7 @@ fun VodCategoryRow(
     Box(
         modifier
             .fillMaxWidth()
-            .height(30.dp)
+            .height(32.dp)
             .focusRing(onClick, onMenu, ring = false, onFocus = {
                 focused = it
                 onFocus(it)
@@ -188,12 +208,13 @@ fun VodCategoryRow(
             .background(colors.accent.copy(alpha = fill), TsrShape),
         contentAlignment = Alignment.CenterStart,
     ) {
-        if (active && !focused) Box(Modifier.padding(vertical = 6.dp).width(3.dp).fillMaxHeight().background(colors.accent))
-        Row(Modifier.padding(start = 11.dp, end = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (active && !focused) Box(Modifier.padding(vertical = 7.dp).width(3.dp).fillMaxHeight().background(colors.accent))
+        Row(Modifier.padding(start = 12.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 name,
                 Modifier.weight(1f).then(if (focused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier),
                 style = Tsr.type.body,
+                fontWeight = if (active || focused) FontWeight.Medium else FontWeight.Normal,
                 color = when {
                     focused -> colors.accentFg
                     active -> colors.fg
@@ -217,18 +238,19 @@ fun VodCategoryRow(
     }
 }
 
-/** How an episode row's status line is coloured. */
+/** How an episode card's status is coloured. */
 enum class EpisodeStatus { None, Progress, Watched }
 
 /**
- * An episode of a series page: still with a resume bar or a watched tick, number and title,
- * duration, two lines of plot and a status line ("12m left", "Watched").
+ * An episode of a series page: its still (the episode number when there is none) with a resume
+ * bar or a watched tick, then "3. Title" and a line with the length and the status ("12m left",
+ * "Watched"). The focused card grows inside an accent ring and scrolls a long title.
  */
 @Composable
-fun VodEpisodeRow(
+fun VodEpisodeCard(
+    number: Int,
     title: String,
     stillUrl: String,
-    plot: String,
     duration: String,
     status: String,
     statusKind: EpisodeStatus,
@@ -240,44 +262,39 @@ fun VodEpisodeRow(
 ) {
     val colors = Tsr.colors
     var focused by remember { mutableStateOf(false) }
-    Row(
+    val focus = animateFloatAsState(if (focused) 1f else 0f, tween(Tsr.layout.focusMs), label = "episode")
+    Column(
         modifier
-            .fillMaxWidth()
-            .height(73.dp)
-            .focusRing(onClick, onMenu, onFocus = {
+            .width(VodEpisodeW)
+            .height(VodEpisodeCardH)
+            .focusRing(onClick, onMenu, ring = false, onFocus = {
                 focused = it
                 onFocus(it)
-            })
-            .background(if (focused) colors.selected else colors.surface.copy(alpha = 0.7f), TsrShape)
-            .padding(5.dp),
+            }),
     ) {
-        Box(Modifier.size(112.dp, 63.dp).clip(RoundedCornerShape(4.dp)).background(colors.surface3)) {
+        Box(Modifier.size(VodEpisodeW, VodEpisodeH).growRing(focus, colors.accent).clip(TsrShape).background(colors.surface3), contentAlignment = Alignment.Center) {
+            Text(number.toString(), style = Tsr.type.display, color = colors.fgSubtle)
             if (stillUrl.isNotEmpty()) {
                 AsyncImage(model = stillUrl, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             }
-            Marks(progress, statusKind == EpisodeStatus.Watched, tick = 17.dp)
+            Marks(progress, statusKind == EpisodeStatus.Watched, tick = 18.dp)
         }
-        Spacer(Modifier.width(13.dp))
-        Column(Modifier.weight(1f).fillMaxHeight().padding(end = 6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    title, Modifier.weight(1f), style = Tsr.type.body, fontWeight = FontWeight.SemiBold,
-                    color = if (focused) colors.fg else colors.fgMuted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                if (duration.isNotEmpty()) {
-                    Spacer(Modifier.width(10.dp))
-                    Text(duration, style = Tsr.type.caption, color = colors.fgMuted, maxLines = 1)
-                }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            title,
+            if (focused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier,
+            style = Tsr.type.body, fontWeight = FontWeight.Medium, color = if (focused) colors.fg else colors.fgMuted,
+            maxLines = 1, overflow = if (focused) TextOverflow.Clip else TextOverflow.Ellipsis,
+        )
+        Row {
+            if (duration.isNotEmpty()) {
+                Text(duration, style = Tsr.type.caption, color = colors.fgSubtle, maxLines = 1)
+                if (status.isNotEmpty()) Text("  ·  ", style = Tsr.type.caption, color = colors.fgSubtle, maxLines = 1)
             }
-            Text(plot, Modifier.weight(1f), style = Tsr.type.caption, color = colors.fgMuted, maxLines = if (status.isEmpty()) 3 else 2, overflow = TextOverflow.Ellipsis)
             if (status.isNotEmpty()) {
                 Text(
-                    status, style = Tsr.type.caption, fontWeight = FontWeight.SemiBold, maxLines = 1,
-                    color = when (statusKind) {
-                        EpisodeStatus.Watched -> colors.success
-                        EpisodeStatus.Progress -> colors.accent
-                        EpisodeStatus.None -> colors.fgSubtle
-                    },
+                    status, style = Tsr.type.caption, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = if (statusKind == EpisodeStatus.Watched) colors.success else colors.accentText,
                 )
             }
         }
@@ -285,9 +302,45 @@ fun VodEpisodeRow(
 }
 
 /**
- * The picture behind a detail page, fading in once loaded, under a scrim from the left and one
- * from the bottom so the text stays readable. `dim` darkens it as a whole (the series page puts a
- * list over it).
+ * The facts of a detail page as small plates on one line: `facts` (year, length, seasons) filled,
+ * the rating with a star, then `genres` outlined.
+ */
+@Composable
+fun VodChips(facts: List<String>, rating: String, genres: List<String>, modifier: Modifier = Modifier) {
+    val colors = Tsr.colors
+    val shape = RoundedCornerShape(4.dp)
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        for (fact in facts) {
+            Text(
+                fact, Modifier.clip(shape).background(colors.surface3).padding(horizontal = 9.dp, vertical = 3.dp),
+                style = Tsr.type.body, fontWeight = FontWeight.Medium, color = colors.fg, maxLines = 1,
+            )
+        }
+        if (rating.isNotEmpty()) {
+            Row(Modifier.clip(shape).background(colors.surface3).padding(horizontal = 9.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(painterResource(R.drawable.ic_star), contentDescription = null, modifier = Modifier.size(15.dp), tint = colors.accentText)
+                Spacer(Modifier.width(5.dp))
+                Text(rating, style = Tsr.type.body, fontWeight = FontWeight.Medium, color = colors.fg, maxLines = 1)
+            }
+        }
+        for (genre in genres) {
+            Text(
+                genre, Modifier.border(1.dp, colors.edge, shape).padding(horizontal = 9.dp, vertical = 3.dp),
+                style = Tsr.type.body, color = colors.fgMuted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** "Action, Crime / Thriller" as at most three genre names. */
+fun genreList(genre: String): List<String> =
+    genre.split(',', '/', '|').map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(3)
+
+/**
+ * The picture behind a detail page, full bleed, fading in once loaded. A scrim in the page colour
+ * runs from the left, where the text is, and another rises from the bottom, so text in the
+ * theme's colours reads over any picture and the key hint footer sits on the page colour. `dim`
+ * darkens the picture as a whole (the series page puts its episodes over it).
  */
 @Composable
 fun VodBackdrop(url: String, dim: Float = 0f) {
@@ -295,9 +348,11 @@ fun VodBackdrop(url: String, dim: Float = 0f) {
     val context = LocalContext.current
     var loaded by remember(url) { mutableStateOf(false) }
     val alpha by animateFloatAsState(if (loaded) 1f else 0f, tween(400), label = "backdrop")
+    // A light page needs more cover: dark text over a pale wash of a busy picture blurs.
+    val cover = if (colors.isLight) 0.06f else 0f
     Box(Modifier.fillMaxSize().background(colors.bg)) {
         if (url.isNotEmpty()) {
-            // Decoded at 720p: it sits under two scrims.
+            // Decoded at 720p: it sits under the scrims.
             val request = remember(url) { ImageRequest.Builder(context).data(url).size(1280, 720).build() }
             AsyncImage(
                 model = request, contentDescription = null, contentScale = ContentScale.Crop,
@@ -306,8 +361,17 @@ fun VodBackdrop(url: String, dim: Float = 0f) {
             )
         }
         if (dim > 0f) Box(Modifier.fillMaxSize().background(colors.bg.copy(alpha = dim)))
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to colors.bg.copy(alpha = 0.95f), 0.45f to colors.bg.copy(alpha = 0.7f), 1f to Color.Transparent)))
-        Box(Modifier.fillMaxWidth().fillMaxHeight(0.55f).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(Color.Transparent, colors.bg))))
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.horizontalGradient(
+                    0f to colors.bg.copy(alpha = 0.94f + cover),
+                    0.4f to colors.bg.copy(alpha = 0.86f + cover),
+                    0.7f to colors.bg.copy(alpha = 0.5f + cover),
+                    1f to colors.bg.copy(alpha = 0.1f + cover),
+                ),
+            ),
+        )
+        Box(Modifier.fillMaxWidth().fillMaxHeight(0.6f).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(Color.Transparent, colors.bg))))
     }
 }
 

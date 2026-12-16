@@ -16,6 +16,7 @@ package com.philly.tsrustiptv.tv.ui.live
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -195,20 +196,24 @@ fun LiveScreen(params: Route.Live) {
     val sourceVisible = state.sources.size > 1
     LiveHints(state)
 
+    // Each column is a focus group spanning contentTop..contentBottom, so a focus search starts in
+    // its own column: Up from the first channel leaves the screen for the tab bar instead of
+    // landing on the source button up and to the left.
     Box(Modifier.fillMaxSize()) {
         Box(
             Modifier
                 .padding(start = Tsr.layout.contentX, top = Tsr.layout.contentTop)
                 .size(GroupsW, ColumnH)
                 .clip(RoundedCornerShape(Tsr.layout.radius))
-                .background(Tsr.colors.surface),
+                .background(Tsr.colors.surface)
+                .focusGroup(),
         ) {
             SourceHeader(state, sourceVisible)
             Box(Modifier.padding(start = PanelPad, end = PanelPad, top = ListsTop, bottom = PanelPad).fillMaxSize()) {
                 GroupsColumn(state)
             }
         }
-        Box(Modifier.padding(start = ChannelsX, top = Tsr.layout.contentTop).size(ChannelsW, ColumnH)) {
+        Box(Modifier.padding(start = ChannelsX, top = Tsr.layout.contentTop).size(ChannelsW, ColumnH).focusGroup()) {
             ChannelsHeader(state)
             Box(Modifier.padding(top = ListsTop).fillMaxSize()) {
                 ChannelsPane(state)

@@ -200,7 +200,7 @@ internal fun LiveChannelRow(
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (nowProgress > 0f) ProgressBar(nowProgress, Modifier.padding(top = 4.dp).fillMaxWidth(0.7f), height = 2.dp)
+                if (nowProgress > 0f) ProgressBar(nowProgress, Modifier.padding(top = 4.dp).width(120.dp), height = 2.dp)
             }
             if (playing) Mark(R.drawable.ic_play, colors.live)
             if (channel.archive) Mark(R.drawable.ic_live_catchup, colors.fgSubtle)

@@ -65,10 +65,10 @@ data class TsrColors(
 data class Accent(val id: String, val name: String, val color: Color, val fg: Color)
 
 /**
- * One theme of Settings: a palette without its accent. `name` is a proper name, shown as it is;
- * `blurb` says in a few words what it is for.
+ * One theme of Settings: a palette without its accent. `name` is a proper name, shown as it is
+ * (what each theme is for is Settings text, `settings_theme_blurb_<id>`).
  */
-data class Theme(val id: String, val name: String, val blurb: String, val palette: TsrColors)
+data class Theme(val id: String, val name: String, val palette: TsrColors)
 
 /** The type scale in sp: caption 13, body 15, title 18, headline 24, display 32. */
 class TsrType {
@@ -142,9 +142,9 @@ object Tsr {
 
     /** The theme choices in Settings order. Midnight is the original look. */
     val themes = listOf(
-        Theme("midnight", "Midnight", "Deep navy, the original look", TsrColors()),
+        Theme("midnight", "Midnight", TsrColors()),
         Theme(
-            "oled", "OLED Black", "True black for OLED and dark rooms",
+            "oled", "OLED Black",
             TsrColors(
                 bg = Color(0xFF000000), surface = Color(0xFF0B0B0D), surface2 = Color(0xFF141417),
                 surface3 = Color(0xFF1D1D21), selected = Color(0xFF26262C), edge = Color(0xFF2A2A30),
@@ -153,7 +153,7 @@ object Tsr {
             ),
         ),
         Theme(
-            "graphite", "Graphite", "Neutral grey, no colour cast",
+            "graphite", "Graphite",
             TsrColors(
                 bg = Color(0xFF16171A), surface = Color(0xFF1E1F23), surface2 = Color(0xFF26282D),
                 surface3 = Color(0xFF30323A), selected = Color(0xFF3A3D45), edge = Color(0xFF363940),
@@ -162,7 +162,7 @@ object Tsr {
             ),
         ),
         Theme(
-            "cinema", "Cinema", "Warm and dim, like a theatre",
+            "cinema", "Cinema",
             TsrColors(
                 bg = Color(0xFF140E0C), surface = Color(0xFF1D1513), surface2 = Color(0xFF271D1A),
                 surface3 = Color(0xFF322622), selected = Color(0xFF412F29), edge = Color(0xFF3B2C27),
@@ -171,7 +171,7 @@ object Tsr {
             ),
         ),
         Theme(
-            "nord", "Nord", "Soft slate blue, easy on the eyes",
+            "nord", "Nord",
             TsrColors(
                 bg = Color(0xFF2B303B), surface = Color(0xFF333946), surface2 = Color(0xFF3B4251),
                 surface3 = Color(0xFF444C5D), selected = Color(0xFF4E576A), edge = Color(0xFF4A5264),
@@ -180,7 +180,7 @@ object Tsr {
             ),
         ),
         Theme(
-            "evergreen", "Evergreen", "Dark forest green",
+            "evergreen", "Evergreen",
             TsrColors(
                 bg = Color(0xFF0C1512), surface = Color(0xFF121F1A), surface2 = Color(0xFF192922),
                 surface3 = Color(0xFF20342B), selected = Color(0xFF294236), edge = Color(0xFF2A3D34),
@@ -189,7 +189,7 @@ object Tsr {
             ),
         ),
         Theme(
-            "daylight", "Daylight", "Light, for bright rooms",
+            "daylight", "Daylight",
             TsrColors(
                 bg = Color(0xFFF2F4F7), surface = Color(0xFFFFFFFF), surface2 = Color(0xFFE8ECF1),
                 surface3 = Color(0xFFDCE2EA), selected = Color(0xFFD3DCE8), edge = Color(0xFFC6CFDB),

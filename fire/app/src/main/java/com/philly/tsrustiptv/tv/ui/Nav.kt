@@ -38,7 +38,10 @@ import com.philly.tsrustiptv.tv.ui.widgets.PinDialog
 
 // ---- routes --------------------------------------------------------------------------------------
 
-/** A screen and its params. The first nine are the top-level (rail) screens. */
+/**
+ * A screen and its params. Home, Live, Guide, VodBrowse, Search and Settings are the top-level
+ * (tab bar) screens; Library and Sources open over Home and Settings (see [Navigator.go]).
+ */
 sealed interface Route {
     data object Home : Route
 
@@ -77,34 +80,34 @@ sealed interface Route {
     data object Welcome : Route
 }
 
-/** One nav rail entry. */
-class RailItem(val id: String, @StringRes val label: Int, @DrawableRes val icon: Int, val route: Route)
+/**
+ * One tab of the tab bar. `iconOnly` tabs (Search, Settings) sit at the right end of the bar as
+ * icons; the others are text tabs.
+ */
+class RailItem(val id: String, @StringRes val label: Int, @DrawableRes val icon: Int, val route: Route, val iconOnly: Boolean = false)
 
+/** The top-level screens: the tabs of the tab bar ("rail" ids, a name kept from the old side rail). */
 object Rail {
-    /** The top-level screens in rail order. */
+    /** The tabs in bar order. */
     val items = listOf(
         RailItem("home", R.string.nav_home, R.drawable.ic_home, Route.Home),
         RailItem("live", R.string.nav_live, R.drawable.ic_live, Route.Live()),
         RailItem("guide", R.string.nav_guide, R.drawable.ic_guide, Route.Guide),
         RailItem("movies", R.string.nav_movies, R.drawable.ic_movies, Route.VodBrowse(Kind.MOVIE)),
         RailItem("series", R.string.nav_series, R.drawable.ic_series, Route.VodBrowse(Kind.SERIES)),
-        RailItem("search", R.string.nav_search, R.drawable.ic_search, Route.Search()),
-        RailItem("library", R.string.nav_library, R.drawable.ic_library, Route.Library),
-        RailItem("sources", R.string.nav_sources, R.drawable.ic_sources, Route.Sources),
-        RailItem("settings", R.string.nav_settings, R.drawable.ic_settings, Route.Settings),
+        RailItem("search", R.string.nav_search, R.drawable.ic_search, Route.Search(), iconOnly = true),
+        RailItem("settings", R.string.nav_settings, R.drawable.ic_settings, Route.Settings, iconOnly = true),
     )
 
     fun item(id: String): RailItem? = items.firstOrNull { it.id == id }
 
-    /** The rail id of a route, null for a pushed screen or Welcome. */
+    /** The tab id of a route, null for a pushed screen (Library and Sources included) or Welcome. */
     fun idOf(route: Route): String? = when (route) {
         Route.Home -> "home"
         is Route.Live -> "live"
         Route.Guide -> "guide"
         is Route.VodBrowse -> if (route.kind == Kind.SERIES) "series" else "movies"
         is Route.Search -> "search"
-        Route.Library -> "library"
-        Route.Sources -> "sources"
         Route.Settings -> "settings"
         else -> null
     }
@@ -186,6 +189,9 @@ open class FocusLayer {
     val focus = FocusRequester()
     var hasFocus by mutableStateOf(false)
     var lastFocused: FocusRequester? = null
+
+    /** The element marked `Modifier.defaultFocus()`, where focus goes when nothing had it yet. */
+    var defaultFocus: FocusRequester? = null
 }
 
 /** A screen on the stack. */
@@ -197,9 +203,9 @@ class ScreenEntry internal constructor(val key: Int, val route: Route) : FocusLa
     var result by mutableStateOf<NavResult?>(null)
 
     /**
-     * True while the nav rail, opened from this screen, holds focus. Late focus requests of the
-     * screen (a list that loaded, a timer) must not take focus then. A screen chosen in the rail
-     * starts with false, so it takes focus from the rail when it opens.
+     * True while the tab bar holds focus over this screen. Late focus requests of the screen (a
+     * list that loaded, a timer) must not take focus then. A screen switched to while the bar has
+     * focus starts with true, so it opens without taking focus from the bar.
      */
     var railOpen by mutableStateOf(false)
 }
@@ -271,12 +277,18 @@ class Navigator {
     /** Set by the activity: leaves the app. */
     var onExit: () -> Unit = {}
 
+    /**
+     * True while the tab bar has focus (the shell sets it). A top-level screen opened then starts
+     * with `railOpen`, so it does not take focus from the bar.
+     */
+    var tabsFocused by mutableStateOf(false)
+
     val top: ScreenEntry? get() = stack.lastOrNull()
 
-    /** The rail id of the root screen, null for Welcome. */
+    /** The tab id of the root screen, null for Welcome. */
     val rootRailId: String? get() = stack.firstOrNull()?.let { Rail.idOf(it.route) }
 
-    /** True when the rail shows: a top-level screen with nothing pushed over it. */
+    /** True when the tab bar shows: a top-level screen with nothing pushed over it. */
     val railAllowed: Boolean get() = stack.size == 1 && rootRailId != null
 
     /** Opens a screen over the current one. Back pops it and restores the focus below. */
@@ -294,11 +306,26 @@ class Navigator {
     fun go(route: Route) {
         closeDialogs()
         stack.clear()
-        stack.add(ScreenEntry(nextKey++, route))
+        stack.add(ScreenEntry(nextKey++, route).also { it.railOpen = tabsFocused && Rail.idOf(route) != null })
     }
 
-    /** [go] by rail id: home live guide movies series search library sources settings. */
-    fun go(railId: String) = go((Rail.item(railId) ?: Rail.items[0]).route)
+    /**
+     * [go] by tab id: home live guide movies series search settings. "library" opens Library over
+     * Home and "sources" Sources over Settings; an unknown id goes Home.
+     */
+    fun go(railId: String) {
+        when (railId) {
+            "library" -> {
+                go(Route.Home)
+                push(Route.Library)
+            }
+            "sources" -> {
+                go(Route.Settings)
+                push(Route.Sources)
+            }
+            else -> go((Rail.item(railId) ?: Rail.items[0]).route)
+        }
+    }
 
     /**
      * Opens the root screen afresh, plain (no params), dropping what was pushed over it: after the
@@ -325,7 +352,8 @@ class Navigator {
     }
 
     /**
-     * What an unhandled Back does: pops a pushed screen, goes Home from another top-level screen,
+     * What an unhandled Back does once the tab bar has focus (the shell moves focus to the bar
+     * first on a top-level screen): pops a pushed screen, goes Home from another top-level screen,
      * and asks "Exit Tsrust IPTV?" on Home and Welcome. `confirmExit` shows that question.
      */
     fun back(confirmExit: () -> Unit) {

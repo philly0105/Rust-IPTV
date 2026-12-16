@@ -8,10 +8,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The navigation rules of the Roku nav-client tests: rail ids, the stack, what Back does. */
+/** The navigation rules: tab ids, the stack, what Back does. */
 class NavigatorTest {
     @Test fun railItems() {
-        assertEquals(listOf("home", "live", "guide", "movies", "series", "search", "library", "sources", "settings"), Rail.items.map { it.id })
+        assertEquals(listOf("home", "live", "guide", "movies", "series", "search", "settings"), Rail.items.map { it.id })
+        assertEquals("Search and Settings are the icon tabs", listOf("search", "settings"), Rail.items.filter { it.iconOnly }.map { it.id })
         assertEquals("home", Rail.startId(""))
         assertEquals("home", Rail.startId("lastChannel"))
         assertEquals("guide", Rail.startId("guide"))
@@ -20,6 +21,8 @@ class NavigatorTest {
         assertEquals("live", Rail.idOf(Route.Live(playLast = true)))
         assertNull(Rail.idOf(Route.Welcome))
         assertNull(Rail.idOf(Route.PhoneAdd))
+        assertNull("Library is pushed over Home", Rail.idOf(Route.Library))
+        assertNull("Sources is pushed over Settings", Rail.idOf(Route.Sources))
         for (item in Rail.items) assertEquals(item.id, Rail.idOf(item.route))
     }
 
@@ -46,6 +49,25 @@ class NavigatorTest {
         nav.go(Route.Welcome)
         assertNull(nav.rootRailId)
         assertFalse(nav.railAllowed)
+
+        nav.go("library")
+        assertEquals(listOf(Route.Home, Route.Library), nav.stack.map { it.route })
+        nav.go("sources")
+        assertEquals(listOf(Route.Settings, Route.Sources), nav.stack.map { it.route })
+    }
+
+    @Test fun screensOpenedFromTheTabBarKeepItsFocus() {
+        val nav = Navigator()
+        nav.go("home")
+        assertFalse(nav.top!!.railOpen)
+        nav.tabsFocused = true
+        nav.go("movies")
+        assertTrue("a tab switched to while the bar has focus leaves focus there", nav.top!!.railOpen)
+        nav.go("library")
+        assertFalse("a pushed screen takes focus", nav.top!!.railOpen)
+        nav.tabsFocused = false
+        nav.go("live")
+        assertFalse(nav.top!!.railOpen)
     }
 
     @Test fun back() {

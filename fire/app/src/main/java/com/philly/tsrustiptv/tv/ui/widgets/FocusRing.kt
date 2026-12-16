@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -65,7 +66,7 @@ private class Press {
 
 /**
  * Makes an element focusable and handles its keys. Select clicks on release; holding Select (or
- * the Menu key) calls `onMenu`. `ring` draws the 2 dp accent ring inside the element's bounds
+ * the Menu key) calls `onMenu`. `ring` draws the 3 dp accent ring inside the element's bounds
  * while it has focus; pass false when the element shows focus itself (see [FocusBox] `fill`).
  * `onFocus` tells when focus comes and goes.
  */
@@ -126,7 +127,7 @@ fun Modifier.focusRing(
         .drawWithContent {
             drawContent()
             if (alpha > 0f) {
-                val stroke = 2.dp.toPx()
+                val stroke = 3.dp.toPx()
                 val outline = shape.createOutline(Size(size.width - stroke, size.height - stroke), layoutDirection, this)
                 translate(stroke / 2, stroke / 2) {
                     drawOutline(outline, accent.copy(alpha = alpha), style = Stroke(stroke))
@@ -175,8 +176,8 @@ fun FocusBox(
 
 /**
  * Marks the element that takes focus when its screen (or dialog) opens, or when it appears later
- * while nothing on the screen has focus (a list that just loaded), unless the nav rail opened from
- * the screen holds focus. Goes in front of the modifier that makes the element focusable:
+ * while nothing on the screen has focus (a list that just loaded), unless the tab bar holds focus
+ * over the screen; the shell then sends focus here when the bar gives it back. Goes in front of the modifier that makes the element focusable:
  *
  *     Modifier.defaultFocus().focusRing(onClick = ...)
  */
@@ -184,6 +185,11 @@ fun Modifier.defaultFocus(enabled: Boolean = true): Modifier = composed {
     val requester = remember { FocusRequester() }
     val layer = LocalFocusLayer.current
     if (enabled) {
+        // The shell sends focus here when the tab bar hands it back to a screen that never had it.
+        DisposableEffect(layer) {
+            layer?.defaultFocus = requester
+            onDispose { if (layer?.defaultFocus === requester) layer.defaultFocus = null }
+        }
         LaunchedEffect(Unit) {
             if (layer?.hasFocus != true && (layer as? ScreenEntry)?.railOpen != true) {
                 try {

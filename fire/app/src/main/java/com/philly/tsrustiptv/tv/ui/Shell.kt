@@ -1,14 +1,16 @@
 // The shell (docs/design.md, Navigation and screens; a port of the Roku MainScene): it draws the
-// screen stack, the nav rail, the key hint footer, the toast, the dialog layer and the player
+// screen stack, the tab bar, the key hint footer, the toast, the dialog layer and the player
 // layer, routes each Route to its screen, handles the keys no screen used (Back, Guide), and keeps
 // focus inside the layer on top, giving it back to where it was when that layer goes.
 //
 // Layers, bottom to top: screens (all stay composed; only the top one is drawn, active and
-// focusable), the rail (top-level screens only), the footer, the player, dialogs, the toast.
+// focusable), the tab bar (top-level screens only), the footer, the player, dialogs, the toast.
 package com.philly.tsrustiptv.tv.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
@@ -34,6 +36,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -59,7 +62,7 @@ import com.philly.tsrustiptv.tv.ui.vod.SeriesDetailScreen
 import com.philly.tsrustiptv.tv.ui.vod.VodBrowseScreen
 import com.philly.tsrustiptv.tv.ui.widgets.KeyHints
 import com.philly.tsrustiptv.tv.ui.widgets.LocalFocusLayer
-import com.philly.tsrustiptv.tv.ui.widgets.NavRail
+import com.philly.tsrustiptv.tv.ui.widgets.TopTabs
 import com.philly.tsrustiptv.tv.ui.widgets.Toast
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -104,8 +107,12 @@ fun Shell(nav: Navigator) {
     val colors = Tsr.colors
     val sink = remember { FocusRequester() }
     val rail = remember { FocusLayer() }
+    val tabRequesters = remember { Rail.items.associate { it.id to FocusRequester() } }
     val playerLayer = remember { FocusLayer() }
     var announcedRailFocus by remember { mutableStateOf(false) }
+
+    /** Select on a tab: once its screen is open, focus goes into it. */
+    var enterAfterSwitch by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         if (nav.stack.isEmpty()) nav.go(startRoute(app))
@@ -138,17 +145,35 @@ fun Shell(nav: Navigator) {
         ) { if (it) nav.onExit() }
     }
 
-    /** Focus back to where it was on the screen; to the sink while the screen has nothing focusable. */
+    /**
+     * Focus back to where it was on the screen; to the sink while the screen has nothing focusable
+     * (the shell then offers the screen focus until it takes it).
+     */
     fun closeRail() {
+        nav.top?.railOpen = false
         if (!requestFocus(nav.top)) requestFocus(sink)
     }
 
-    /** Back that nothing above used. */
+    /** Focus to the open screen's tab. */
+    fun openTabs() {
+        val id = nav.rootRailId ?: return
+        try {
+            tabRequesters[id]?.requestFocus()
+        } catch (e: IllegalStateException) {
+            // The bar isn't placed yet.
+        }
+    }
+
+    /**
+     * Back that nothing above used. On a top-level screen it moves focus to the tab bar first;
+     * from the bar it goes Home, and on Home asks before leaving.
+     */
     fun back() {
         when {
             nav.dialogs.isNotEmpty() -> nav.dismiss(nav.dialogs.last())
             nav.playing != null -> nav.closePlayer()
-            rail.hasFocus -> closeRail()
+            rail.hasFocus -> nav.back(::confirmExit).also { openTabs() }
+            nav.railAllowed -> openTabs()
             else -> nav.back(::confirmExit)
         }
     }
@@ -158,12 +183,17 @@ fun Shell(nav: Navigator) {
     // element that had it last. A layer with nothing focusable yet (a screen still loading) leaves
     // focus on the sink, so keys keep reaching the shell, and is offered focus again until it
     // takes it. The same happens when the layer loses focus later (its focused element went away).
-    // A screen chosen in the rail that is still loading leaves focus in the rail instead, so
-    // another item can be picked straight away.
-    LaunchedEffect(activeLayer) {
+    // A top-level screen switched to while the tab bar has focus leaves focus in the bar, so
+    // another tab can be picked straight away; Select on a tab (enterAfterSwitch) goes into it.
+    LaunchedEffect(activeLayer, enterAfterSwitch) {
         val layer = activeLayer ?: return@LaunchedEffect
         withFrameNanos { }
-        if (!layer.hasFocus && !requestFocus(layer) && !(layer is ScreenEntry && rail.hasFocus)) requestFocus(sink)
+        if (enterAfterSwitch && layer is ScreenEntry) {
+            enterAfterSwitch = false
+            closeRail()
+        } else if (!(layer is ScreenEntry && rail.hasFocus)) {
+            if (!layer.hasFocus && !requestFocus(layer)) requestFocus(sink)
+        }
         snapshotFlow { layer.hasFocus || (layer is ScreenEntry && rail.hasFocus) }.collectLatest { has ->
             if (!has) {
                 delay(60)
@@ -197,8 +227,8 @@ fun Shell(nav: Navigator) {
                 },
         ) {
             // Holds focus while the top layer has nothing focusable. The D-pad can't walk from here
-            // into a full-screen layer, so any key but Back offers the layer focus again; Left on a
-            // top-level screen that can't take it opens the rail.
+            // into a full-screen layer, so any key but Back offers the layer focus again; Up on a
+            // top-level screen that can't take it moves focus to the tab bar.
             Box(
                 Modifier
                     .size(1.dp)
@@ -207,14 +237,7 @@ fun Shell(nav: Navigator) {
                             false
                         } else {
                             val taken = requestFocus(nav.dialogs.lastOrNull() ?: if (nav.playing != null) playerLayer else nav.top)
-                            if (!taken && key.isLeftKey && nav.railAllowed && nav.playing == null && nav.dialogs.isEmpty()) {
-                                // Left, as the D-pad would, so the rail lands on the open screen's item.
-                                try {
-                                    rail.focus.requestFocus(FocusDirection.Left)
-                                } catch (e: IllegalStateException) {
-                                    // The rail isn't placed yet.
-                                }
-                            }
+                            if (!taken && key.isUpKey && nav.railAllowed && nav.playing == null && nav.dialogs.isEmpty()) openTabs()
                             true
                         }
                     }
@@ -229,11 +252,19 @@ fun Shell(nav: Navigator) {
                 }
 
                 if (nav.railAllowed) {
+                    // A fade behind the bar, so its tabs read over artwork that runs to the top.
                     Box(
                         Modifier
-                            // Right closes the rail: focus goes back to where it was on the screen.
+                            .fillMaxWidth()
+                            .height(Tsr.layout.contentTop)
+                            .background(Brush.verticalGradient(listOf(colors.bg.copy(alpha = 0.92f), colors.bg.copy(alpha = 0.6f), Color.Transparent))),
+                    )
+                    Box(
+                        Modifier
+                            .offset(y = Tsr.layout.tabsY)
+                            // Down goes back into the screen, where focus was.
                             .onKeys { key ->
-                                if (key.isRightKey) {
+                                if (key.isDownKey) {
                                     closeRail()
                                     true
                                 } else {
@@ -241,14 +272,15 @@ fun Shell(nav: Navigator) {
                                 }
                             }
                             .onFocusChanged {
-                                // Marks the screen the rail was opened from (see ScreenEntry.railOpen).
+                                // Marks the screen the bar has focus over (see ScreenEntry.railOpen).
                                 if (it.hasFocus != rail.hasFocus) nav.top?.railOpen = it.hasFocus
                                 rail.hasFocus = it.hasFocus
+                                nav.tabsFocused = it.hasFocus
                             }
                             .focusProperties {
-                                // In from a screen with Left only; the D-pad never leaves it.
+                                // In from a screen with Up only (or Back, which asks for it).
                                 onEnter = {
-                                    val ok = requestedFocusDirection == FocusDirection.Left || requestedFocusDirection == FocusDirection.Enter
+                                    val ok = requestedFocusDirection == FocusDirection.Up || requestedFocusDirection == FocusDirection.Enter
                                     if (!ok || nav.playing != null || nav.dialogs.isNotEmpty()) cancelFocusChange()
                                 }
                                 onExit = { if (requestedFocusDirection != FocusDirection.Enter) cancelFocusChange() }
@@ -256,11 +288,14 @@ fun Shell(nav: Navigator) {
                             .focusRequester(rail.focus)
                             .focusGroup(),
                     ) {
-                        NavRail(
+                        TopTabs(
                             items = Rail.items,
                             selectedId = nav.rootRailId,
-                            onChosen = { id ->
-                                if (id == nav.rootRailId && nav.stack.size == 1) closeRail() else nav.go(id)
+                            requesters = tabRequesters,
+                            onSwitch = { id -> if (id != nav.rootRailId || nav.stack.size > 1) nav.go(id) },
+                            onOpen = { id ->
+                                if (id != nav.rootRailId || nav.stack.size > 1) nav.go(id)
+                                enterAfterSwitch = true
                             },
                             onFocusChanged = { announcedRailFocus = it },
                         )
@@ -269,23 +304,21 @@ fun Shell(nav: Navigator) {
 
                 val hints = if (announcedRailFocus && nav.railAllowed) {
                     listOf(
+                        Hint(stringResource(R.string.hint_leftright), stringResource(R.string.hint_switch)),
                         Hint(stringResource(R.string.hint_ok), stringResource(R.string.hint_open)),
-                        Hint(stringResource(R.string.hint_right), stringResource(R.string.hint_close)),
+                        Hint(stringResource(R.string.hint_back), stringResource(if (nav.rootRailId == "home") R.string.hint_exit else R.string.nav_home)),
                     )
                 } else {
                     top?.hints ?: emptyList()
                 }
-                KeyHints(
-                    hints,
-                    Modifier.offset(x = if (nav.railAllowed) Tsr.layout.contentX else Tsr.layout.safeX, y = Tsr.layout.hintsY),
-                )
+                KeyHints(hints, Modifier.offset(x = Tsr.layout.safeX, y = Tsr.layout.hintsY))
             }
 
             // ---- player ----
             if (playing != null) {
                 LayerHost(playerLayer, isTop = { nav.dialogs.isEmpty() }, Modifier.background(Color.Black)) {
                     CompositionLocalProvider(LocalScreenActive provides nav.dialogs.isEmpty()) {
-                        PlayerScreen(playing)
+                        PlayerTheme { PlayerScreen(playing) }
                     }
                 }
             }
@@ -299,16 +332,21 @@ fun Shell(nav: Navigator) {
                 }
             }
 
-            Toast(nav.toast, Modifier.align(Alignment.TopEnd).padding(end = Tsr.layout.safeX, top = Tsr.layout.safeY))
+            Toast(nav.toast, Modifier.align(Alignment.TopEnd).padding(end = Tsr.layout.safeX, top = Tsr.layout.contentTop))
         }
     }
 }
 
-/** Focus to a layer: the element that had it last, else whatever the layer offers first. */
+/**
+ * Focus to a layer: the element that had it last, else its `defaultFocus` element, else whatever
+ * the layer offers first.
+ */
 private fun requestFocus(layer: FocusLayer?): Boolean {
     if (layer == null) return false
     val last = layer.lastFocused
     if (last != null && requestFocus(last)) return true
+    val first = layer.defaultFocus
+    if (first != null && requestFocus(first)) return true
     return requestFocus(layer.focus)
 }
 
@@ -321,7 +359,7 @@ private fun requestFocus(requester: FocusRequester): Boolean = try {
 
 /**
  * One screen of the stack. Covered screens stay composed but aren't drawn and can't take focus.
- * The top screen keeps D-pad focus inside itself, except Left into the rail on a top-level screen.
+ * The top screen keeps D-pad focus inside itself, except Up into the tab bar on a top-level screen.
  */
 @Composable
 private fun ScreenHost(nav: Navigator, entry: ScreenEntry) {
@@ -340,7 +378,7 @@ private fun ScreenHost(nav: Navigator, entry: ScreenEntry) {
                 }
                 onExit = {
                     val onTop = nav.top === entry && nav.playing == null && nav.dialogs.isEmpty()
-                    val toRail = requestedFocusDirection == FocusDirection.Left && nav.railAllowed
+                    val toRail = requestedFocusDirection == FocusDirection.Up && nav.railAllowed
                     if (onTop && !toRail && requestedFocusDirection != FocusDirection.Enter) cancelFocusChange()
                 }
             }

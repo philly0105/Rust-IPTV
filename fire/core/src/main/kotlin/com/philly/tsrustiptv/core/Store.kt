@@ -76,6 +76,7 @@ class Store(private val dir: File, async: Boolean = true) {
          * Defaults for every setting (the Roku channel's `st_defaultSettings`):
          *   startScreen: home | live | guide | movies | series | library | lastChannel
          *   timeFormat: 12h | 24h              accent: an accent id (ui/Theme.kt)
+         *   theme: a theme id (ui/Theme.kt): midnight | oled | graphite | cinema | nord | evergreen | daylight
          *   upNext: Up next card on episodes   qualityFilter: all | hd | fhd | uhd
          *   groupLanguage: english | all       preview: Live TV preview player
          *   xtreamXmltv: fetch Xtream xmltv.php
@@ -87,6 +88,7 @@ class Store(private val dir: File, async: Boolean = true) {
             "startScreen" to JsonPrimitive("home"),
             "timeFormat" to JsonPrimitive("12h"),
             "accent" to JsonPrimitive("amber"),
+            "theme" to JsonPrimitive("midnight"),
             "upNext" to JsonPrimitive(true),
             "qualityFilter" to JsonPrimitive("all"),
             "groupLanguage" to JsonPrimitive("english"),

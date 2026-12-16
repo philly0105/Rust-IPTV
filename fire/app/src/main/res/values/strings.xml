@@ -38,6 +38,12 @@
     <string name="hint_page">Page</string>
     <string name="hint_close">Close</string>
     <string name="hint_options_label">Options</string>
+    <string name="hint_leftright">Left/Right</string>
+    <string name="hint_down">Down</string>
+    <string name="hint_up">Up</string>
+    <string name="hint_switch">Switch</string>
+    <string name="hint_exit">Exit</string>
+    <string name="hint_tabs">Tabs</string>
 
     <string name="sync_updating">Updating %1$s…</string>
     <string name="sync_updating_many">Updating %1$d sources…</string>

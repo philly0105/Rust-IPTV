@@ -33,8 +33,8 @@ What differs:
   and last channel.
 - In the movie and episode player: **Left/Right** and **Rewind / Fast forward** seek, **Select**
   or **Play/Pause** pause, **Menu** tracks, sleep timer, playback speed (0.5x to 2x, back to
-  Normal for each new title; catch-up too), mark watched and start over. **Back** saves where you
-  are.
+  Normal for each new title; catch-up too), picture shape (remembered for each movie or episode),
+  mark watched and start over. **Back** saves where you are.
 - Every screen shows its keys along the bottom.
 
 ## Adding a source

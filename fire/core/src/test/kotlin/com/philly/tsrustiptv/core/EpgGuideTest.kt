@@ -50,7 +50,12 @@ class EpgGuideTest {
         val cells = EpgGuide.viewCells(v, row)
         assertEquals(listOf("B", "C"), cells.map { it.p!!.title })
         assertEquals("the long programme is clipped to the view", v.viewEnd, cells[1].e)
-        assertEquals("an empty row is four half hours", 4, EpgGuide.viewCells(v, emptyList()).size)
+        val empty = EpgGuide.viewCells(v, emptyList())
+        assertEquals("an empty row is one cell across the view", listOf(GuideCell(v.viewStart, v.viewEnd, null)), empty)
+        // Later: C, then the gap until D drawn as one cell up to the view's end.
+        val later = EpgGuide.viewCells(v.copy(viewStart = slot + 3 * h), row)
+        assertEquals(listOf("C", null), later.map { it.p?.title })
+        assertEquals("the gap runs from C's end to D", slot + 1200 + 3 * h to slot + 5 * h, later[1].s to later[1].e)
         assertEquals("the span row covers the day held", v.loadTo, EpgGuide.spanCells(v, row).last().e)
     }
 
@@ -70,18 +75,22 @@ class EpgGuideTest {
         assertEquals(slot + 1200 + 3 * h, v.focusTime)
         assertEquals(slot + 3 * h, v.viewStart)
 
-        // The rest of the gap is half-hour cells up to D.
+        // The rest of the gap is on screen, drawn as one cell: one press passes it to D.
         go(1)
-        assertEquals(slot + 3 * h + 1800, v.focusTime)
-        repeat(3) { go(1) }
         assertEquals("D", EpgGuide.focusCell(v, row)!!.p!!.title)
         assertEquals("D began at the view's end: the view goes to its half hour", slot + 5 * h, v.viewStart)
 
-        // Left again lands on the cells passed, one at a time.
+        // Left: the gap's last half hour, off screen, so the view steps back to it.
         go(-1)
         assertEquals(slot + 4 * h + 1800, v.focusTime)
         assertEquals(slot + 4 * h + 1800, v.viewStart)
-        repeat(4) { go(-1) }
+        // Left again from the gap: the gap goes back to C's end, inside a view's width, so focus
+        // lands at its start and the view shows it whole.
+        go(-1)
+        assertNull(EpgGuide.focusCell(v, row)!!.p)
+        assertEquals(slot + 1200 + 3 * h, v.focusTime)
+        assertEquals(slot + 3 * h, v.viewStart)
+        go(-1)
         assertEquals("C", EpgGuide.focusCell(v, row)!!.p!!.title)
         assertEquals("C began before the view: focus sits at the view's start", v.viewStart, v.focusTime)
         assertEquals("C shows 20 minutes, enough to stay", slot + 3 * h, v.viewStart)
@@ -94,11 +103,14 @@ class EpgGuideTest {
         assertEquals("A", EpgGuide.focusCell(v, row)!!.p!!.title)
         assertEquals(slot - h, v.viewStart)
 
-        // Moving on a row with nothing loaded steps a half hour at a time.
+        // A row with nothing loaded pages two hours at a time, both ways.
         val empty = EpgGuide.atNow(now, 0)
         val next = (EpgGuide.moveCell(empty, null, 1) as CellMove.To).view
-        assertEquals(slot + 1800, next.focusTime)
-        assertEquals(slot, next.viewStart)
+        assertEquals(slot + 2 * h, next.focusTime)
+        assertEquals(slot + 2 * h, next.viewStart)
+        val back = (EpgGuide.moveCell(next, null, -1) as CellMove.To).view
+        assertEquals(slot, back.focusTime)
+        assertEquals(slot, back.viewStart)
     }
 
     @Test fun endsOfTheGuide() {
@@ -113,8 +125,8 @@ class EpgGuideTest {
     @Test fun spanFollowsTheView() {
         var v = EpgGuide.atNow(now, 0)
         val first = v
-        // Seventeen hours right on an empty row: the held span moves along before the view reaches its end.
-        repeat(34) { v = (EpgGuide.moveCell(v, null, 1) as CellMove.To).view }
+        // Sixteen hours right on an empty row: the held span moves along before the view reaches its end.
+        repeat(8) { v = (EpgGuide.moveCell(v, null, 1) as CellMove.To).view }
         assertFalse("the span moved", EpgGuide.sameSpan(first, v))
         assertEquals(v.viewStart - 6 * h, v.loadFrom)
         assertTrue(v.viewEnd <= v.loadTo - h || v.loadTo == v.dataMax)
@@ -153,13 +165,13 @@ class EpgGuideTest {
     }
 
     @Test fun rowsToLoad() {
-        assertEquals("the visible rows and two below", 0..8, EpgGuide.loadRows(0, 5000))
-        assertEquals("two either side", 98..108, EpgGuide.loadRows(100, 5000))
+        assertEquals("the visible rows and two below", 0..7, EpgGuide.loadRows(0, 5000))
+        assertEquals("two either side", 98..107, EpgGuide.loadRows(100, 5000))
         assertEquals("a short list", 0..2, EpgGuide.loadRows(0, 3))
         assertTrue("no channels, nothing to load", EpgGuide.loadRows(0, 0).isEmpty())
-        assertTrue(EpgGuide.worthFetching(107, 100))
+        assertTrue(EpgGuide.worthFetching(106, 100))
         assertTrue(EpgGuide.worthFetching(99, 100))
-        assertFalse("scrolled away", EpgGuide.worthFetching(108, 100))
+        assertFalse("scrolled away", EpgGuide.worthFetching(107, 100))
         assertFalse(EpgGuide.worthFetching(98, 100))
     }
 

@@ -48,7 +48,7 @@ object EpgGuide {
     const val SPAN = 4 * Epg.SLOT
 
     /** Rows on screen. */
-    const val ROWS = 7
+    const val ROWS = 6
 
     /** The view on the current half hour, focus on what is on now. */
     fun atNow(now: Long, tz: Int): GuideView =
@@ -86,9 +86,18 @@ object EpgGuide {
     fun spanCells(view: GuideView, programmes: List<Programme>?): List<GuideCell> =
         Epg.cells(programmes, view.loadFrom, view.loadTo, view.tz)
 
-    /** A row's cells over the visible two hours: these are drawn. */
-    fun viewCells(view: GuideView, programmes: List<Programme>?): List<GuideCell> =
-        Epg.cells(programmes, view.viewStart, view.viewEnd, view.tz)
+    /**
+     * A row's cells over the visible two hours: these are drawn. A run of gaps is one cell, so a row
+     * without guide data shows one quiet cell rather than "no information" in every half hour.
+     */
+    fun viewCells(view: GuideView, programmes: List<Programme>?): List<GuideCell> {
+        val out = ArrayList<GuideCell>()
+        for (cell in Epg.cells(programmes, view.viewStart, view.viewEnd, view.tz)) {
+            val last = out.lastOrNull()
+            if (cell.p == null && last != null && last.p == null) out[out.size - 1] = GuideCell(last.s, cell.e, null) else out.add(cell)
+        }
+        return out
+    }
 
     /** The cell focus sits on in a row, null for none. */
     fun focusCell(view: GuideView, programmes: List<Programme>?): GuideCell? {
@@ -96,12 +105,29 @@ object EpgGuide {
         return cells.getOrNull(Epg.cellAt(cells, view.focusTime))
     }
 
-    /** Left (`delta` -1) or Right (1) from the focused cell of a row. */
+    /**
+     * Left (`delta` -1) or Right (1) from the focused cell of a row. From a gap, the gaps on screen
+     * beside it are passed (they are drawn as one cell), and on an empty stretch past the screen's
+     * edge each press moves a whole view, so a row without guide data pages two hours at a time.
+     */
     fun moveCell(view: GuideView, programmes: List<Programme>?, delta: Int): CellMove {
         val cells = spanCells(view, programmes)
-        val j = Epg.cellAt(cells, view.focusTime) + delta
+        val from = Epg.cellAt(cells, view.focusTime)
+        var j = from + delta
         if (j < 0) return CellMove.Groups
         if (j >= cells.size) return CellMove.End
+        if (cells[from].p == null) {
+            while (cells[j].p == null && cells[j].s < view.viewEnd && cells[j].e > view.viewStart) {
+                j += delta
+                if (j < 0) return CellMove.Groups
+                if (j >= cells.size) return CellMove.End
+            }
+            // Going on, the first gap past the screen moves the view by its width (followView);
+            // going back, the gap a view's width back is the one to land on.
+            if (delta < 0) {
+                while (cells[j].p == null && j > 0 && cells[j - 1].p == null && cells[j - 1].s >= view.viewStart - SPAN) j--
+            }
+        }
         val target = cells[j]
         val start = Epg.followView(view.viewStart, SPAN, target.s, target.e, view.dataMin, view.maxStart, view.tz)
         return CellMove.To(followSpan(view.copy(viewStart = start, focusTime = maxOf(target.s, start))))

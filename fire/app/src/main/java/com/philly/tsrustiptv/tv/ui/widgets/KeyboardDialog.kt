@@ -5,6 +5,7 @@ package com.philly.tsrustiptv.tv.ui.widgets
 import android.view.InputDevice
 import android.view.KeyCharacterMap
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +32,9 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -96,9 +100,8 @@ fun KeyboardDialog(
     DialogScrim(onBack = onCancel) {
         Column(
             Modifier
-                .width(560.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(colors.surface2)
+                .width(600.dp)
+                .dialogPanel()
                 .onPreviewKeys { event ->
                     val typed = event.typedChar()
                     when {
@@ -118,27 +121,42 @@ fun KeyboardDialog(
                         else -> false
                     }
                 }
-                .padding(22.dp),
+                .padding(24.dp),
         ) {
-            Text(title, style = Tsr.type.title, color = colors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = Tsr.type.title, fontWeight = FontWeight.SemiBold, color = colors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (message.isNotEmpty()) {
                 Spacer(Modifier.height(4.dp))
                 Text(message, style = Tsr.type.caption, color = colors.fgMuted, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
-            Spacer(Modifier.height(12.dp))
-            // The line being typed: its end stays in view, with a caret after it.
+            Spacer(Modifier.height(14.dp))
+            // The line being typed: its end stays in view, with an accent caret after it and an
+            // accent underline that marks it as the field being typed into.
+            val fieldShape = RoundedCornerShape(8.dp)
             Box(
-                Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(6.dp)).background(colors.bg).padding(horizontal = 12.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .clip(fieldShape)
+                    .background(colors.bg)
+                    .border(1.dp, colors.edge, fieldShape)
+                    .bottomEdge(colors.accent, 2.dp)
+                    .padding(horizontal = 14.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 val shown = if (secure) "•".repeat(value.length) else value
-                Text(shown.takeLast(56) + "▏", style = Tsr.type.title, color = colors.fg, maxLines = 1, softWrap = false)
+                Text(
+                    buildAnnotatedString {
+                        append(shown.takeLast(56))
+                        withStyle(SpanStyle(color = colors.accentText)) { append("▏") }
+                    },
+                    style = Tsr.type.title, color = colors.fg, maxLines = 1, softWrap = false,
+                )
             }
-            Spacer(Modifier.height(14.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Spacer(Modifier.height(16.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val rows = listOf(digitRow) + if (symbols) symbolRows else letterRows
                 rows.forEachIndexed { r, row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         row.forEachIndexed { c, k ->
                             val label = if (shift && !symbols) k.uppercase() else k
                             if (k == " ") {
@@ -149,7 +167,7 @@ fun KeyboardDialog(
                         }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Keycap(stringResource(R.string.kb_shift), Modifier.weight(1.5f), active = shift && !symbols) { shift = !shift }
                     Keycap(stringResource(if (symbols) R.string.kb_letters else R.string.kb_symbols), Modifier.weight(1.5f)) { symbols = !symbols }
                     Keycap(stringResource(R.string.kb_space), Modifier.weight(3f)) { type(" ") }
@@ -158,7 +176,7 @@ fun KeyboardDialog(
                     Keycap(stringResource(R.string.kb_done), Modifier.weight(1.5f), strong = true) { onSubmit(value) }
                 }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(16.dp))
             KeyHints(
                 listOf(
                     Hint(stringResource(R.string.hint_ok), stringResource(R.string.kb_hint_type)),
@@ -171,23 +189,31 @@ fun KeyboardDialog(
     }
 }
 
+/** The resting colour of a key: a step off the dialog panel in every theme. */
+@Composable
+private fun keyColor() = if (Tsr.colors.isLight) Tsr.colors.surface2 else Tsr.colors.surface3
+
+/**
+ * One key: accent fill while focused. `active` (Shift on) shows the selected colour and a bold
+ * label; `strong` (Done) shows its label in the accent.
+ */
 @Composable
 private fun RowScope.Keycap(label: String, modifier: Modifier, active: Boolean = false, strong: Boolean = false, onClick: () -> Unit) {
     val colors = Tsr.colors
     FocusBox(
         onClick = onClick,
-        modifier = modifier.height(34.dp),
+        modifier = modifier.height(38.dp),
         fill = true,
         selected = active,
-        background = colors.surface3,
+        background = keyColor(),
         contentAlignment = Alignment.Center,
     ) { focused ->
         Text(
             label, style = Tsr.type.body, maxLines = 1, softWrap = false, textAlign = TextAlign.Center,
-            fontWeight = if (strong) FontWeight.SemiBold else FontWeight.Normal,
+            fontWeight = if (strong || active) FontWeight.SemiBold else FontWeight.Medium,
             color = when {
                 focused -> colors.accentFg
-                strong -> colors.accent
+                strong -> colors.accentText
                 else -> colors.fg
             },
         )
@@ -225,9 +251,8 @@ fun PinDialog(
     DialogScrim(onBack = onCancel) {
         Column(
             Modifier
-                .width(360.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(colors.surface2)
+                .width(380.dp)
+                .dialogPanel()
                 .onPreviewKeys { event ->
                     val typed = event.typedChar()
                     when {
@@ -242,41 +267,43 @@ fun PinDialog(
                         else -> false
                     }
                 }
-                .padding(24.dp),
+                .padding(28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(title, style = Tsr.type.title, color = colors.fg, textAlign = TextAlign.Center)
+            Text(title, style = Tsr.type.title, fontWeight = FontWeight.SemiBold, color = colors.fg, textAlign = TextAlign.Center)
             if (message.isNotEmpty()) {
                 Spacer(Modifier.height(6.dp))
-                Text(message, style = Tsr.type.caption, color = colors.fgMuted, textAlign = TextAlign.Center)
+                Text(message, style = Tsr.type.caption, color = colors.fgMuted, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
-            Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Spacer(Modifier.height(18.dp))
+            // One dot per digit: filled as it is typed, an outlined ring while empty.
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 repeat(length) { i ->
-                    Box(Modifier.size(14.dp).clip(CircleShape).background(if (i < pin.length) colors.accent else colors.surface3))
+                    val dot = Modifier.size(16.dp).clip(CircleShape)
+                    Box(if (i < pin.length) dot.background(colors.accent) else dot.border(2.dp, colors.fgSubtle, CircleShape))
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Text(error, Modifier.height(32.dp), style = Tsr.type.caption, color = colors.danger, textAlign = TextAlign.Center, maxLines = 2)
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(error, Modifier.height(34.dp), style = Tsr.type.caption, color = colors.danger, textAlign = TextAlign.Center, maxLines = 2)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (row in listOf("123", "456", "789")) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for (d in row) Keycap(d.toString(), Modifier.width(64.dp).defaultFocus(d == '1')) { digit(d.toString()) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (d in row) Keycap(d.toString(), Modifier.width(72.dp).defaultFocus(d == '1')) { digit(d.toString()) }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Spacer(Modifier.width(64.dp))
-                    Keycap("0", Modifier.width(64.dp)) { digit("0") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Spacer(Modifier.width(72.dp))
+                    Keycap("0", Modifier.width(72.dp)) { digit("0") }
                     FocusBox(
                         onClick = { pin = pin.dropLast(1) },
-                        modifier = Modifier.width(64.dp).height(34.dp),
+                        modifier = Modifier.width(72.dp).height(38.dp),
                         fill = true,
-                        background = colors.surface3,
+                        background = keyColor(),
                         contentAlignment = Alignment.Center,
                     ) { focused ->
                         Icon(
                             painterResource(R.drawable.ic_backspace), contentDescription = stringResource(R.string.kb_delete),
-                            modifier = Modifier.size(18.dp), tint = if (focused) colors.accentFg else colors.fg,
+                            modifier = Modifier.size(20.dp), tint = if (focused) colors.accentFg else colors.fg,
                         )
                     }
                 }

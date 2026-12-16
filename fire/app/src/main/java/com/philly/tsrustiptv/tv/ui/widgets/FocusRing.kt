@@ -9,7 +9,9 @@
 //     }
 //
 // Put `Modifier.defaultFocus()` in front of the one element a screen wants focused when it opens
-// or when its content arrives.
+// or when its content arrives. Cards and tiles also grow and glow while focused:
+//
+//     Box(Modifier.focusLift(focused).focusRing(onClick = { open(movie) }, onFocus = { focused = it }))
 package com.philly.tsrustiptv.tv.ui.widgets
 
 import androidx.compose.animation.animateColorAsState
@@ -32,21 +34,28 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.philly.tsrustiptv.tv.ui.FocusLayer
 import com.philly.tsrustiptv.tv.ui.ScreenEntry
 import com.philly.tsrustiptv.tv.ui.Tsr
@@ -56,8 +65,8 @@ import com.philly.tsrustiptv.tv.ui.isSelectKey
 /** The screen, dialog or player layer being composed (the shell provides it). */
 val LocalFocusLayer = compositionLocalOf<FocusLayer?> { null }
 
-/** The corner shape most focusables use. */
-val TsrShape: Shape = RoundedCornerShape(6.dp)
+/** The corner shape most focusables use (`Tsr.layout.radius`). */
+val TsrShape: Shape = RoundedCornerShape(Tsr.layout.radius)
 
 private class Press {
     var down = false
@@ -175,6 +184,49 @@ fun FocusBox(
 }
 
 /**
+ * Grows a card or tile while it has focus (to `scale`, animated over `Tsr.layout.focusMs`) and
+ * lights a soft halo around `shape` behind it: an accent glow on the dark themes, a drop shadow on
+ * a light one, where a glow would not show. Goes in front of [focusRing], so the ring grows with
+ * the card. The halo reaches 12 dp past the card: a list that clips its items needs that much
+ * content padding around them.
+ */
+fun Modifier.focusLift(focused: Boolean, shape: Shape = TsrShape, scale: Float = Tsr.layout.focusScale): Modifier = composed {
+    val colors = Tsr.colors
+    val lift by animateFloatAsState(if (focused) 1f else 0f, tween(Tsr.layout.focusMs), label = "lift")
+    val halo = if (colors.isLight) colors.fg else colors.accent
+    val light = colors.isLight
+    this
+        .zIndex(if (focused) 1f else 0f)
+        .graphicsLayer {
+            val s = 1f + (scale - 1f) * lift
+            scaleX = s
+            scaleY = s
+        }
+        .drawBehind { if (lift > 0f) drawHalo(shape, halo, lift, light) }
+}
+
+/**
+ * A blur drawn as stacked translucent rounded rectangles, each a little larger than the last:
+ * blur mask filters are ignored by hardware drawing before Android 9, which older Fire TVs run.
+ */
+private fun DrawScope.drawHalo(shape: Shape, color: Color, strength: Float, light: Boolean) {
+    val layers = 8
+    val step = 1.5.dp.toPx()
+    val radius = (shape.createOutline(size, layoutDirection, this) as? Outline.Rounded)?.roundRect?.topLeftCornerRadius?.x ?: 0f
+    val alpha = (if (light) 0.26f else 0.5f) * strength / layers
+    val dy = if (light) 4.dp.toPx() else 0f
+    for (i in layers downTo 1) {
+        val grow = step * i
+        drawRoundRect(
+            color.copy(alpha = alpha),
+            topLeft = Offset(-grow, -grow + dy),
+            size = Size(size.width + 2 * grow, size.height + 2 * grow),
+            cornerRadius = CornerRadius(radius + grow),
+        )
+    }
+}
+
+/**
  * Marks the element that takes focus when its screen (or dialog) opens, or when it appears later
  * while nothing on the screen has focus (a list that just loaded), unless the tab bar holds focus
  * over the screen; the shell then sends focus here when the bar gives it back. Goes in front of the modifier that makes the element focusable:
@@ -214,8 +266,8 @@ fun Modifier.trackFocus(): Modifier = composed {
     focusRequester(own).onFocusChanged { if (it.isFocused) layer?.lastFocused = own }
 }
 
-/** Draws a 1 dp line along the bottom edge (list separators). */
-fun Modifier.bottomEdge(color: Color): Modifier = drawWithContent {
+/** Draws a line, 1 dp unless `width` says otherwise, along the bottom edge (list separators). */
+fun Modifier.bottomEdge(color: Color, width: Dp = 1.dp): Modifier = drawWithContent {
     drawContent()
-    drawRect(color, topLeft = Offset(0f, size.height - 1.dp.toPx()), size = Size(size.width, 1.dp.toPx()))
+    drawRect(color, topLeft = Offset(0f, size.height - width.toPx()), size = Size(size.width, width.toPx()))
 }

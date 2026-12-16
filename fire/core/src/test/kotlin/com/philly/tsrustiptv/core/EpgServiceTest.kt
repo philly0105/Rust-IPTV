@@ -170,6 +170,44 @@ class EpgServiceTest {
         assertNull("vanished guide", svc.readIndex(source.id))
     }
 
+    @Test fun aGuideReplacedDuringAReadIsReadFromTheNewGeneration() = runBlocking {
+        val app = TestApp()
+        val svc = service(app)
+        val source = Source(id = "epgswap", type = "m3u", epgUrl = "http://guide/x.xml")
+        app.store.saveSource(source)
+        val channels = writeCatalog(app, source.id)
+        val now = steadyNow()
+        val dir = Fixtures.tempDir("guide")
+        val key = Epg.urlKey(Epg.xmltvUrls(source, false))
+        val oldXml = File(dir, "old.xml").apply { writeText(guideXml(now)) }
+        val newXml = File(dir, "new.xml").apply { writeText(guideXml(now).replace("<title>S ", "<title>N ")) }
+        val first = svc.beginIngest(source.id, now, gen = "xold")
+        assertTrue(svc.ingestFile(first, oldXml).isOk)
+        assertTrue(svc.commitIngest(first, key).isOk)
+
+        // The read has taken the index and the first channel when an ingest commits a new
+        // generation and deletes the old folder; the second channel comes from the new one.
+        val oldDir = File(app.cache.epgDir(source.id), "xold")
+        val swapping = object : AbstractList<Channel>() {
+            override val size = 2
+
+            override fun get(index: Int): Channel {
+                if (index == 1 && oldDir.exists()) {
+                    val next = svc.beginIngest(source.id, now, gen = "xnew")
+                    check(svc.ingestFile(next, newXml).isOk)
+                    check(svc.commitIngest(next, key).isOk)
+                }
+                return channels[index]
+            }
+        }
+        val data = svc.rangeAt(source.id, swapping, now - 3600, now + 3600, true, 12, now).getOrNull()!!
+        assertFalse("old generation deleted", oldDir.exists())
+        assertEquals("read before the swap", 5, data["c1"]!!.size)
+        val sky = data["c2"]!!
+        assertEquals("not an empty guide", 5, sky.size)
+        assertTrue("from the new generation", sky.all { it.title.startsWith("N ") })
+    }
+
     @Test fun ingestDownloads() = runBlocking {
         val app = TestApp()
         val svc = service(app)

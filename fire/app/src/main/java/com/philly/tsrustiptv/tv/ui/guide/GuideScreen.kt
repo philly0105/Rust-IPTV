@@ -115,9 +115,6 @@ fun GuideScreen() {
     LaunchedEffect(state.focusRequest, active, railOpen) {
         val wish = state.focusRequest ?: return@LaunchedEffect
         if (!active || railOpen) return@LaunchedEffect
-        if (wish.area == GuideArea.GROUPS && state.groupIdx >= 0 && groupList.layoutInfo.visibleItemsInfo.none { it.index == state.groupIdx }) {
-            groupList.scrollToItem(state.groupIdx)
-        }
         val target = when (wish.area) {
             GuideArea.GRID -> gridFocus
             GuideArea.GROUPS -> groupFocus
@@ -125,6 +122,11 @@ fun GuideScreen() {
         }
         // The target may be composed by the same change that asked for focus: try for a few frames.
         for (attempt in 0 until 5) {
+            // The selected group must be composed to take focus. Checked on each try: after a reload
+            // the column comes back with the new list, and its layout lags a frame behind.
+            if (wish.area == GuideArea.GROUPS && state.groupIdx >= 0 && groupList.layoutInfo.visibleItemsInfo.none { it.index == state.groupIdx }) {
+                groupList.scrollToItem(state.groupIdx)
+            }
             val done = try {
                 target.requestFocus()
             } catch (e: IllegalStateException) {

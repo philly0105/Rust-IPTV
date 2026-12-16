@@ -341,7 +341,9 @@ The session unlock ends on Exit, when the activity finishes, and when the app le
 (Home, standby: `MainActivity.onStop`, not for a configuration change), since that is how a Fire
 TV app is left. When it ended there, the root screen reopens on return, plain and with nothing
 pushed over it (`Navigator.restartRoot`), so nothing loaded or revealed while unlocked stays on
-screen; an open player stays, with its PIN pad. Settings' "PIN entered on this visit" ends on
+screen; an open player stays, with its PIN pad, and the root reopens only when the player
+closes (rebuilt behind the player, a Guide would ask the provider for listings while the stream
+plays). Settings' "PIN entered on this visit" ends on
 leaving too. Home's hero shows no details of a locked title (backdrop, plot, genre) until the
 PIN, as its own page does.
 
@@ -496,7 +498,9 @@ Relay fallback, only for the source the relay settings name and only when they e
   long-playing stream gets its reconnect or relay restart, while one that dies at once does not
   loop. (The Roku gives a relay session one restart for its lifetime.)
 - The direct stream is released before the relay is asked, so the provider never sees two
-  connections.
+  connections. The other way round, a new stream (direct or relayed) waits for the last relay
+  stop sent to be answered, whichever job or player sent it (Last channel, a superseded start,
+  the app leaving and coming back).
 - Stopping the relay: a session is stopped by its sid. A start that never answered (timeout, no
   connection) may still be running on the relay, so it is stopped with the wildcard sid "". A
   start the relay answered as failed left nothing of this app there, so no wildcard stop follows
@@ -516,7 +520,9 @@ When the app leaves the front (`onStop`), the player saves the position, gives t
 the relay session back, cancels a pending zap and writes the store; `MainActivity` stops the
 engine; Live TV stops its preview (a pending address included) and its guide tick. Back in
 front, the player starts again where it was, through the PIN pad when the channel or title is
-locked and the session is not unlocked (it locked when the app left). A player opened while the app is stopped (a late Play, the Last channel start screen) starts as
+locked and the session is not unlocked (it locked when the app left). An error left on screen
+stays, unless its channel or title is locked: then the PIN pad replaces it, so Try again can't
+play it without the PIN. Catch-up resumes where it was after the PIN, as movies and episodes do. A player opened while the app is stopped (a late Play, the Last channel start screen) starts as
 away (`App.inFront`): it records what to play and where to resume, asks for nothing, and starts,
 banner or title showing, when the app comes back. Within the player the PIN is asked in Hide
 mode as well as Ask mode, because a list loaded while unlocked still holds locked channels and
@@ -531,8 +537,11 @@ channel that was playing, and starts it again unless it is still the stream load
 
 Last channel targets the channel watched before. A tune that may stop at the PIN pad (a zap, the
 channel list, Last channel) keeps the channel it leaves as pending; it becomes the target only
-once the new stream is asked for, and a refused PIN drops it. Last channel to a source that was
-deleted since says there is no last channel.
+once the new stream is asked for, and a refused PIN drops it. When a zap burst passed a channel
+that was asked for but never played, and the PIN of the channel it ended on is refused, the
+target from before that channel goes back. Last channel to a locked channel asks for the PIN
+before it changes anything; refused, the channel playing goes on. Last channel to a source that
+was deleted since says there is no last channel.
 
 The screen is kept on while a picture should show, and may dim behind a PIN pad with no stream
 loaded behind it (one the app gave back while away, or one that ended).

@@ -28,6 +28,10 @@ What differs:
 - **Menu** (or holding **Select**) opens a menu for whatever is focused: favorite, My List, hide,
   lock, mark watched, refresh.
 - **Rewind / Fast forward** jump a page in lists and grids.
+- In Live TV: **Right** or **Select** on a group opens its channels, **Left** or **Back** goes
+  back to the groups, and **Back** from the groups goes to the tabs. **Select** on a channel
+  previews it, **Select** again (or **Play**) goes full screen. With several sources, **Up** from
+  the first group reaches the source button.
 - In the live player: **Up/Down** (or Channel Up/Down) zap, **Select** shows the banner, **Left**
   the channel list, **Right** the mini guide, **Menu** audio, subtitles, sleep timer, stream info
   and last channel.

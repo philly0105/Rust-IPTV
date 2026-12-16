@@ -31,9 +31,14 @@
     <string name="live_preview_again">Press Select again for full screen</string>
     <string name="live_preview_locked">Locked. Press Select and enter the PIN.</string>
     <string name="live_no_guide">No guide information</string>
-    <string name="live_next">Next: %1$s</string>
+    <string name="live_no_guide_body">The guide has nothing listed for this channel right now.</string>
+    <string name="live_on_now">On now</string>
+    <string name="live_up_next">Up next</string>
     <string name="live_min_left">%1$d min left</string>
-    <string name="live_next_at">%1$s %2$s</string>
+    <plurals name="live_channels">
+        <item quantity="one">%1$d channel</item>
+        <item quantity="other">%1$d channels</item>
+    </plurals>
     <string name="live_archive">Catch-up</string>
     <string name="live_archive_days">Catch-up %1$d days</string>
 
@@ -41,7 +46,6 @@
     <string name="live_hint_full">Full screen</string>
     <string name="live_hint_groups">Groups</string>
     <string name="live_hint_channels">Channels</string>
-    <string name="live_hint_source">Source</string>
 
     <string name="live_menu_watch">Watch full screen</string>
     <string name="live_menu_add_favorite">Add to favorites</string>

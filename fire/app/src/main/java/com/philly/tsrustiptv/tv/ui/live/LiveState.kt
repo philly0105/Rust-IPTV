@@ -59,6 +59,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** Rows a page of Rewind or Fast forward moves: about what each list shows at once. */
+private const val CHANNEL_PAGE = 6
+private const val GROUP_PAGE = 9
+
 /** The parts of the screen that take focus. PANE is the channel list or what stands in for it. */
 internal enum class Area { NONE, SOURCE, GROUPS, PANE }
 
@@ -148,7 +152,6 @@ internal class LiveState(
 
     val groupsList = LazyListState()
     val channelsList = LazyListState()
-    val sourceFocus = FocusRequester()
     val groupFocusTarget = FocusRequester()
     val paneFocus = FocusRequester()
 
@@ -166,11 +169,11 @@ internal class LiveState(
 
     /**
      * Where focus is, a pending move counted as made, and where it was while a dialog or the
-     * player covers the screen (it comes back there). NONE while it is in the nav rail.
+     * player covers the screen (it comes back there). NONE while it is in the tab bar.
      */
     private fun at(): Area = want?.area ?: if (layer?.hasFocus == true || !shown || returning) area else Area.NONE
 
-    /** Where focus is for the hints: it stays put under a dialog, and is NONE in the nav rail. */
+    /** Where focus is for the hints: it stays put under a dialog, and is NONE in the tab bar. */
     fun hintArea(): Area = if (layer?.hasFocus == true || !shown) area else Area.NONE
 
     /** True while a channel row (or what stands in for the list) has focus. */
@@ -183,10 +186,6 @@ internal class LiveState(
         everFocused = true
         returning = false
         area = where
-    }
-
-    fun focusSource() {
-        want = FocusWant(Area.SOURCE)
     }
 
     fun focusGroups(index: Int = Live.columnIndex(column, groupId)) {
@@ -591,11 +590,11 @@ internal class LiveState(
     }
 
     fun pageChannels(pages: Int) {
-        if (list.size > 0) focusPane(pageIndex(channelFocus, pages, 8, list.size))
+        if (list.size > 0) focusPane(pageIndex(channelFocus, pages, CHANNEL_PAGE, list.size))
     }
 
     fun pageGroups(pages: Int) {
-        if (column.isNotEmpty()) focusGroups(pageIndex(groupFocus, pages, 12, column.size))
+        if (column.isNotEmpty()) focusGroups(pageIndex(groupFocus, pages, GROUP_PAGE, column.size))
     }
 
     /** Favorite and lock marks and the counts of the two special groups, read from the Store once. */

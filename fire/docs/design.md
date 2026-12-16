@@ -483,13 +483,20 @@ the player, so a finishing one whose callbacks arrive late leaves a newer one al
 ### Widgets (`ui/widgets/`)
 
 `FocusRing.kt`: `Modifier.focusRing` (the modifier every focusable uses), `FocusBox`,
-`Modifier.defaultFocus`, `Modifier.trackFocus`. `Basics.kt`: `ActionButton`, `Spinner`,
-`ProgressBar`, `LogoPlate`, `EmptyState`, `KeyHints`, `Toast`. `Items.kt`: `PosterCard`,
-`ChannelRow`. `NavRail.kt`. `Dialogs.kt`: `ContextMenu` (with `MenuItem`), `ConfirmDialog`,
-`DialogScrim`. `KeyboardDialog.kt`: `KeyboardDialog` (an on-screen keyboard driven by the D-pad;
-a paired keyboard types into it directly, Enter on it is Done, Play/Pause is Done, Rewind
-deletes) and `PinDialog`. Lists are `LazyColumn`, `LazyRow` and `LazyVerticalGrid` with stable
-keys.
+`Modifier.defaultFocus`, `Modifier.trackFocus`, and `Modifier.focusLift` (a focused card grows to
+`focusScale` and lights a halo: an accent glow on dark themes, a drop shadow on Daylight; the halo
+reaches 12 dp out, so a clipping list needs that much content padding). `TsrShape` rounds at
+`Tsr.layout.radius`. `Basics.kt`: `ActionButton` (40 dp; accent fill when focused, a raised
+surface at rest, white with an edge on Daylight), `Spinner`, `ProgressBar`, `LogoPlate`,
+`EmptyState` (an icon in a disc, a title, one line, an optional button that takes focus),
+`KeyHints` (key caps; never wider than the content area: hints that don't fit whole are left out,
+so list the important ones first), `Toast`. `Items.kt`: `PosterCard` (lifts on focus; a film mark
+and the title stand in for a missing or loading image) and `ChannelRow` (accent fill, no growth:
+it spans its list). `TopTabs.kt`. `Dialogs.kt`: `ContextMenu` (with `MenuItem`), `ConfirmDialog`,
+`DialogScrim`, all on the same raised panel (light on Daylight over a darkened screen).
+`KeyboardDialog.kt`: `KeyboardDialog` (an on-screen keyboard driven by the D-pad; a paired
+keyboard types into it directly, Enter on it is Done, Play/Pause is Done, Rewind deletes) and
+`PinDialog`. Lists are `LazyColumn`, `LazyRow` and `LazyVerticalGrid` with stable keys.
 
 ## Playback (`player/`, `core/PlayerLogic.kt`)
 

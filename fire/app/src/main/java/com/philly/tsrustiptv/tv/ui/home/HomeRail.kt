@@ -1,12 +1,15 @@
 // A titled row of cards that scrolls sideways, and its two cards (a port of the Roku HomeRail and
 // HomeCard): a 2:3 poster with a resume bar, a watched tick, and title and subtitle under it; or a
-// channel tile with the logo plate, quality, name, what's on and its progress.
+// channel tile with the logo plate, quality, name, what's on and its progress. A focused card grows
+// (Tsr.layout.focusScale) inside its accent ring.
 //
 // Left and Right move along the row (Right stops at the last card; Left from the first card
 // leaves the row), Rewind and Fast forward jump a page, Select, Play and Menu go to the screen.
 // The screen moves between rows itself, so each row keeps its own place.
 package com.philly.tsrustiptv.tv.ui.home
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
@@ -40,7 +43,9 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -73,7 +78,24 @@ import com.philly.tsrustiptv.tv.ui.widgets.focusRing
 import kotlinx.coroutines.launch
 
 /** Gap between a rail and the next row, in dp. */
-const val RAIL_GAP = 18
+const val RAIL_GAP = 20
+
+/**
+ * How far a rail's cards may draw left of the rail, in dp: the first card grows on focus, and a
+ * scrolling row clips what it draws along its length.
+ */
+private val BLEED = 8.dp
+
+/** The element grows to `Tsr.layout.focusScale` while `focused`, animated. */
+@Composable
+fun Modifier.focusGrow(focused: Boolean): Modifier {
+    val layout = Tsr.layout
+    val scale by animateFloatAsState(if (focused) layout.focusScale else 1f, tween(layout.focusMs), label = "grow")
+    return graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+    }
+}
 
 /** Focus on `requester`, false when it isn't on screen (yet). */
 fun tryFocus(requester: FocusRequester): Boolean = try {
@@ -186,12 +208,19 @@ fun HomeRailRow(
             }
             .focusGroup(),
     ) {
-        Text(title, Modifier.height(28.dp), style = Tsr.type.title, color = Tsr.colors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, Modifier.height(Home.RAIL_HEADER.dp), style = Tsr.type.title, color = Tsr.colors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
         LazyRow(
-            Modifier.fillMaxWidth().height(metrics.total.dp),
+            Modifier
+                // The row starts BLEED left of the rail, its first card BLEED in: room to grow.
+                .layout { measurable, constraints ->
+                    val bleed = BLEED.roundToPx()
+                    val placeable = measurable.measure(constraints.copy(minWidth = constraints.maxWidth + bleed, maxWidth = constraints.maxWidth + bleed))
+                    layout(constraints.maxWidth, placeable.height) { placeable.place(-bleed, 0) }
+                }
+                .height(metrics.total.dp),
             state = state.list,
             horizontalArrangement = Arrangement.spacedBy((metrics.stride - metrics.w).dp),
-            contentPadding = PaddingValues(end = (rowWidth - viewWidth).coerceAtLeast(0.dp)),
+            contentPadding = PaddingValues(start = BLEED, end = (rowWidth - viewWidth).coerceAtLeast(0.dp)),
         ) {
             itemsIndexed(cards, key = { _, card -> card.key }) { index, card ->
                 val place = Modifier.focusRequester(state.requester(card.key)).defaultFocus(defaultFocus && index == 0)
@@ -210,10 +239,11 @@ fun HomeRailRow(
 private fun PosterTile(card: HomeCard, modifier: Modifier, onClick: () -> Unit, onMenu: () -> Unit, onFocus: (Boolean) -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val colors = Tsr.colors
-    Column(Modifier.width(100.dp)) {
+    val metrics = Home.cardMetrics(HomeCard.POSTER)
+    Column(Modifier.width(metrics.w.dp).focusGrow(focused)) {
         Box(
             modifier
-                .size(100.dp, 150.dp)
+                .size(metrics.w.dp, metrics.h.dp)
                 .focusRing(onClick, onMenu, onFocus = {
                     focused = it
                     onFocus(it)
@@ -238,8 +268,8 @@ private fun PosterTile(card: HomeCard, modifier: Modifier, onClick: () -> Unit, 
                 ProgressBar(card.progress.toFloat(), Modifier.align(Alignment.BottomCenter).fillMaxWidth(), trackColor = colors.scrim)
             }
         }
-        Spacer(Modifier.height(5.dp))
-        Text(card.title, style = Tsr.type.caption, color = if (focused) colors.fg else colors.fgMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(6.dp))
+        Text(card.title, style = Tsr.type.caption, fontWeight = FontWeight.Medium, color = if (focused) colors.fg else colors.fgMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(card.subtitle, style = Tsr.type.caption, color = colors.fgSubtle, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -249,9 +279,11 @@ private fun ChannelTile(card: HomeCard, now: NowPatch?, modifier: Modifier, onCl
     var focused by remember { mutableStateOf(false) }
     val colors = Tsr.colors
     val progress = now?.progress ?: card.progress
+    val metrics = Home.cardMetrics(HomeCard.CHANNEL)
     Box(
         modifier
-            .size(160.dp, 90.dp)
+            .focusGrow(focused)
+            .size(metrics.w.dp, metrics.h.dp)
             .focusRing(onClick, onMenu, onFocus = {
                 focused = it
                 onFocus(it)
@@ -259,14 +291,14 @@ private fun ChannelTile(card: HomeCard, now: NowPatch?, modifier: Modifier, onCl
             .clip(TsrShape)
             .background(if (focused) colors.selected else colors.surface2),
     ) {
-        Column(Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp)) {
+        Column(Modifier.padding(start = 10.dp, end = 10.dp, top = 9.dp)) {
             Row {
                 LogoPlate(card.image, card.title)
                 Spacer(Modifier.weight(1f))
                 val quality = qualityLabel(card.quality)
                 if (quality.isNotEmpty()) Text(quality, style = Tsr.type.caption, fontWeight = FontWeight.Bold, color = colors.fgSubtle)
             }
-            Spacer(Modifier.height(3.dp))
+            Spacer(Modifier.height(4.dp))
             Text(card.title, style = Tsr.type.body, fontWeight = FontWeight.Medium, color = colors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 now?.subtitle ?: card.subtitle, style = Tsr.type.caption, color = if (focused) colors.fg else colors.fgMuted,
@@ -274,7 +306,7 @@ private fun ChannelTile(card: HomeCard, now: NowPatch?, modifier: Modifier, onCl
             )
         }
         if (progress > 0) {
-            ProgressBar(progress.toFloat(), Modifier.align(Alignment.BottomCenter).padding(start = 10.dp, end = 10.dp, bottom = 4.dp).fillMaxWidth(), height = 2.dp)
+            ProgressBar(progress.toFloat(), Modifier.align(Alignment.BottomCenter).padding(start = 10.dp, end = 10.dp, bottom = 5.dp).fillMaxWidth(), height = 2.dp)
         }
     }
 }

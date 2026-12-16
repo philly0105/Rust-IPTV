@@ -25,6 +25,9 @@ What differs:
 
 - **Left** from the leftmost column opens the menu; **Right** or **Back** closes it.
 - **Back** goes back a screen, to Home from another menu screen, and asks before leaving on Home.
+- On Home, **Up** from the top row goes to the tabs; **Back** from a lower row returns to the top,
+  and from the top row to the tabs. The Your library tiles under the hero open Library on
+  Favorites, My List, Continue watching or Recently watched; **Back** there returns Home.
 - **Menu** (or holding **Select**) opens a menu for whatever is focused: favorite, My List, hide,
   lock, mark watched, refresh.
 - **Rewind / Fast forward** jump a page in lists and grids.

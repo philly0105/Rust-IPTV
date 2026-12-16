@@ -58,7 +58,7 @@
     <string name="player_mark_unwatched">Mark as unwatched</string>
     <string name="player_restart">Start over</string>
     <string name="player_aspect">Picture shape</string>
-    <string name="player_aspect_fit">Fit the screen</string>
+    <string name="player_aspect_fit">Original shape (black bars)</string>
     <string name="player_aspect_stretch">Stretch to fill</string>
     <string name="player_aspect_zoom">Zoom and crop</string>
     <string name="player_no_audio_tracks">This stream has one audio track.</string>

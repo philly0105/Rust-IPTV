@@ -20,7 +20,6 @@ import android.content.Context
 import android.view.SurfaceView
 import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -304,7 +303,7 @@ fun VideoSurface(engine: PlayerEngine, modifier: Modifier = Modifier, scale: Vid
         AndroidView(
             factory = { SurfaceView(it).also { view -> player.setVideoSurfaceView(view) } },
             modifier = when (scale) {
-                VideoScale.FIT -> Modifier.fillMaxSize().aspectRatio(ratio, matchHeightConstraintsFirst = true)
+                VideoScale.FIT -> Modifier.contain(ratio)
                 VideoScale.STRETCH -> Modifier.fillMaxSize()
                 VideoScale.ZOOM -> Modifier.cover(ratio)
             },
@@ -315,6 +314,21 @@ fun VideoSurface(engine: PlayerEngine, modifier: Modifier = Modifier, scale: Vid
 
 private fun aspectOf(size: VideoSize): Float =
     if (size.width > 0 && size.height > 0) size.width * size.pixelWidthHeightRatio / size.height else 16f / 9f
+
+/**
+ * The largest size at `ratio` inside the bounds, centred, with black bars where it doesn't fill
+ * them. (fillMaxSize().aspectRatio() can't do this: fillMaxSize fixes the size first, so the
+ * picture was stretched to the screen whatever its shape.)
+ */
+private fun Modifier.contain(ratio: Float): Modifier = layout { measurable, constraints ->
+    val w = constraints.maxWidth
+    val h = constraints.maxHeight
+    val wide = w.toFloat() / h < ratio
+    val cw = if (wide) w else (h * ratio).toInt()
+    val ch = if (wide) (w / ratio).toInt() else h
+    val placeable = measurable.measure(Constraints.fixed(cw, ch))
+    layout(w, h) { placeable.place((w - cw) / 2, (h - ch) / 2) }
+}
 
 /** Fills the bounds at `ratio`, centred; what sticks out lies outside them. */
 private fun Modifier.cover(ratio: Float): Modifier = layout { measurable, constraints ->

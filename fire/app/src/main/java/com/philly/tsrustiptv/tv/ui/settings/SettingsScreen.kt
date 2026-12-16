@@ -1,26 +1,32 @@
-// Settings (a port of the Roku SettingsScreen.brs): sections on the left (Playback, Display,
-// Parental controls, Data, About), that section's options on the right. Moving through the
-// sections shows each one's options; Select or Right goes into them, Left or Back comes out.
+// Settings (a port of the Roku SettingsScreen.brs), under the tab bar: sections on the left
+// (Appearance, Sources, Playback, Filters, Parental controls, Data, About), that section's options
+// on the right. Moving through the sections shows each one's options; Select or Right goes into
+// them, Left or Back comes out. Up from the top of either list reaches the tab bar, and Back on the
+// section list falls through to the shell, which moves focus to the tabs.
 //
 // What each section holds comes from core/SettingsModel.kt; this file draws it, takes the keys and
-// runs the actions: choices (ChoiceDialog), PIN steps (PinFlows.kt), confirmations, the refresh of
-// every source, cache clearing and the reset.
+// runs the actions: the theme and accent pickers (AppearancePickers.kt), choices (ChoiceDialog),
+// the way into Sources, PIN steps (PinFlows.kt), confirmations, the refresh of every source, cache
+// clearing and the reset.
 package com.philly.tsrustiptv.tv.ui.settings
 
 import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -39,9 +45,18 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -49,9 +64,11 @@ import androidx.tv.material3.Text
 import com.philly.tsrustiptv.core.AccentName
 import com.philly.tsrustiptv.core.ErrorCode
 import com.philly.tsrustiptv.core.Outcome
+import com.philly.tsrustiptv.core.SettingsChoice
 import com.philly.tsrustiptv.core.SettingsContext
 import com.philly.tsrustiptv.core.SettingsModel
 import com.philly.tsrustiptv.core.SettingsRow
+import com.philly.tsrustiptv.core.ThemeName
 import com.philly.tsrustiptv.core.dirBytes
 import com.philly.tsrustiptv.core.pageIndex
 import com.philly.tsrustiptv.core.storeUsage
@@ -141,6 +158,55 @@ private object RefreshAll {
     }
 }
 
+/**
+ * One item of the options list: a row (`line` [ROW]), or for a picker its heading ([HEAD]) or one
+ * line of its choices. `rowIndex` is the row's position in the section's rows.
+ */
+private class OptionItem(val key: String, val rowIndex: Int, val line: Int, val choices: List<SettingsChoice> = emptyList(), val lastLine: Boolean = false)
+
+/** Room on each side of the options list's content (see the list). */
+private val LIST_INSET: Dp = 6.dp
+
+private const val ROW = -2
+private const val HEAD = -1
+
+/** The items of the options list: pickers spread over a heading and lines of choices. */
+private fun optionItems(set: SettingsModel, rows: List<SettingsRow>): List<OptionItem> {
+    val out = ArrayList<OptionItem>()
+    rows.forEachIndexed { i, row ->
+        if (row.kind == SettingsModel.PICKER) {
+            out.add(OptionItem("${row.id}:head", i, HEAD))
+            val choices = set.choices(row.id)
+            val lines = if (row.id == "theme") choices.chunked(THEME_CARDS_PER_LINE) else listOf(choices)
+            lines.forEachIndexed { l, line -> out.add(OptionItem("${row.id}:$l", i, l, line, l == lines.lastIndex)) }
+        } else {
+            out.add(OptionItem(row.id, i, ROW))
+        }
+    }
+    return out
+}
+
+/**
+ * Fades the list out over `edge` at a side where it scrolls on, so a half-shown item melts into
+ * the page instead of being cut through its text. The black is only the mask's opacity.
+ */
+private fun Modifier.fadeEdges(state: LazyListState, edge: Dp = 20.dp): Modifier = this
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val e = edge.toPx()
+        if (state.canScrollBackward) {
+            drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black), endY = e), size = Size(size.width, e), blendMode = BlendMode.DstIn)
+        }
+        if (state.canScrollForward) {
+            val top = size.height - e
+            drawRect(
+                Brush.verticalGradient(listOf(Color.Black, Color.Transparent), startY = top, endY = size.height),
+                topLeft = Offset(0f, top), size = Size(size.width, e), blendMode = BlendMode.DstIn,
+            )
+        }
+    }
+
 private fun appVersion(context: Context): String = try {
     context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: ""
 } catch (e: Exception) {
@@ -156,15 +222,24 @@ fun SettingsScreen() {
     val scope = rememberCoroutineScope()
     val colors = Tsr.colors
 
-    val set = remember { SettingsModel(app.store, app.parental, settingsWords(context), Tsr.accents.map { AccentName(it.id, it.name) }) }
+    val set = remember {
+        SettingsModel(
+            app.store, app.parental, settingsWords(context),
+            Tsr.accents.map { AccentName(it.id, it.name) }, Tsr.themes.map { ThemeName(it.id, it.name) },
+        )
+    }
     val flows = remember { SettingsPinFlows(nav, context, set) }
-    val sections = remember { set.sections() }
     val version = remember { appVersion(context) }
 
     var sectionIndex by remember { mutableIntStateOf(0) }
     var pane by remember { mutableStateOf("sections") }
     var focusedRow by remember { mutableIntStateOf(0) }
     var focusedRowId by remember { mutableStateOf("") }
+    // Where focus is in a picker's line: its column, and whether it is at the line's end and on
+    // the picker's last line (Left, Right and Down stop or move on by these).
+    var focusedCol by remember { mutableIntStateOf(0) }
+    var focusedColLast by remember { mutableStateOf(true) }
+    var focusedLineLast by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf("") }
     var usage by remember { mutableStateOf(emptyMap<String, Long>()) }
     var cacheBytes by remember { mutableLongStateOf(-1L) }
@@ -173,26 +248,40 @@ fun SettingsScreen() {
     val change by app.store.changes.collectAsState()
     val unlocked by app.parental.unlocked.collectAsState()
     val progress by app.catalog.syncProgress.collectAsState()
+    val sourcesStamp by app.store.sourcesChanged.collectAsState()
     val refreshing = RefreshAll.running
 
+    val sections = remember(sourcesStamp) { set.sections() }
     val sectionId = sections[sectionIndex].id
-    val rows = remember(sectionId, change, unlocked, tick, busy, usage, cacheBytes, refreshing, progress) {
+    val rows = remember(sectionId, change, sourcesStamp, unlocked, tick, busy, usage, cacheBytes, refreshing, progress) {
         val syncText = if (refreshing) set.syncText(progress, app.store.sources()).ifEmpty { set.t("set.refreshStarted") } else ""
         set.rows(sectionId, SettingsContext(syncText, busy, version, usage, cacheBytes))
     }
     val currentRows by rememberUpdatedState(rows)
+    val items = remember(rows) { optionItems(set, rows) }
+    val currentItems by rememberUpdatedState(items)
+    // Read here, not inside the list's items, so the cards and swatches redraw when they change.
+    val themeId = remember(change) { set.themeId() }
+    val accentId = remember(change) { set.accentId() }
 
     val sectionFocus = remember { List(sections.size) { FocusRequester() } }
     val rowFocus = remember { HashMap<String, FocusRequester>() }
     val listState = remember(sectionId) { LazyListState() }
 
-    /** Focus to the row at `index` (the nearest one when the list got shorter). */
+    /**
+     * Focus to the row at `index` (the nearest one when the list got shorter); in a picker, to the
+     * choice in use, with the picker's heading scrolled into view.
+     */
     fun focusRow(index: Int) {
         scope.launch {
             val list = currentRows
             if (list.isEmpty()) return@launch
             val i = index.coerceIn(0, list.lastIndex)
-            if (listState.layoutInfo.visibleItemsInfo.none { it.index == i }) listState.scrollToItem(i)
+            val all = currentItems
+            val first = all.indexOfFirst { it.rowIndex == i }
+            val selected = if (list[i].id == "theme") set.themeId() else set.accentId()
+            val target = all.indexOfFirst { it.rowIndex == i && it.choices.any { c -> c.id == selected } }.takeIf { it >= 0 } ?: first
+            if (listState.layoutInfo.visibleItemsInfo.none { it.index == target }) listState.scrollToItem(first)
             withFrameNanos { }
             try {
                 rowFocus[list[i].id]?.requestFocus()
@@ -226,6 +315,7 @@ fun SettingsScreen() {
         sectionIndex = index
         focusedRow = 0
         focusedRowId = ""
+        focusedCol = 0
         focusSection(index)
     }
 
@@ -267,21 +357,15 @@ fun SettingsScreen() {
     }
 
     fun openChoice(key: String) {
-        val accent = key == "accent"
         val before = app.store.str(key)
-        val selected = if (accent) set.accentId() else before
         nav.dialog { dismiss ->
             ChoiceDialog(
                 title = set.choiceTitle(key),
-                message = if (accent) set.t("set.choose.accentText") else "",
                 choices = set.choices(key),
-                selectedId = selected,
-                // Trying each accent as focus moves over it: the theme follows the setting.
-                onFocused = { id -> if (accent && app.store.str("accent") != id) saveSetting("accent", id) },
+                selectedId = before,
                 onChosen = { id ->
                     dismiss()
                     when {
-                        accent -> saveSetting("accent", id)
                         id == before -> Unit
                         key == "parentalMode" -> flows.authorize(set.t("set.pinAuthTitle"), set.t("set.pinAuth")) {
                             saveSetting(key, id)
@@ -290,10 +374,7 @@ fun SettingsScreen() {
                         else -> saveSetting(key, id)
                     }
                 },
-                onClose = {
-                    dismiss()
-                    if (accent && app.store.str("accent") != before) saveSetting("accent", before)
-                },
+                onClose = dismiss,
             )
         }
     }
@@ -386,8 +467,15 @@ fun SettingsScreen() {
         }
     }
 
+    /** A theme card or accent swatch chosen: saved, and the app re-themes at once. */
+    fun pick(key: String, id: String) {
+        if (app.store.str(key) != id) saveSetting(key, id)
+    }
+
     fun select(row: SettingsRow) {
         when (row.kind) {
+            // "Manage sources" and each source row: the Sources screen, over Settings.
+            SettingsModel.LINK -> nav.push(Route.Sources)
             SettingsModel.TOGGLE -> flip(row)
             SettingsModel.CHOICE -> openChoice(row.id)
             SettingsModel.LOCK -> removeLock(row)
@@ -408,105 +496,179 @@ fun SettingsScreen() {
         ScreenHints(*set.hints(pane, rows.getOrNull(focusedRow), rows.size).map { Hint(it.key, it.label) }.toTypedArray())
     }
 
+    /** Notes where focus is in the options list (pane, row, and place in a picker's line). */
+    fun focusedAt(rowIndex: Int, rowId: String, col: Int = 0, colLast: Boolean = true, lineLast: Boolean = true) {
+        pane = "options"
+        focusedRow = rowIndex
+        focusedRowId = rowId
+        focusedCol = col
+        focusedColLast = colLast
+        focusedLineLast = lineLast
+    }
+
     Box(Modifier.fillMaxSize().onPreviewKeys { busy == "reset" }) {
-        Column(Modifier.fillMaxSize().padding(start = Tsr.layout.contentX, top = Tsr.layout.safeY, end = Tsr.layout.safeX)) {
-            Text(set.t("nav.settings"), style = Tsr.type.headline, color = colors.fg)
-            Spacer(Modifier.height(20.dp))
-            Row {
-                Column(
-                    Modifier
-                        .width(180.dp)
-                        .padding(top = 5.dp)
-                        .onKeys { key ->
-                            when {
-                                key.isRightKey -> {
-                                    if (!key.isRepeat) toOptions()
-                                    true
-                                }
-                                key.isUpKey -> {
+        // No page title: the gear tab above says where this is.
+        Row(
+            Modifier
+                .padding(start = Tsr.layout.contentX, top = Tsr.layout.contentTop, end = Tsr.layout.screenW - Tsr.layout.contentRight)
+                .height(Tsr.layout.contentBottom - Tsr.layout.contentTop),
+        ) {
+            Column(
+                Modifier
+                    .width(200.dp)
+                    .onKeys { key ->
+                        when {
+                            key.isRightKey -> {
+                                if (!key.isRepeat) toOptions()
+                                true
+                            }
+                            // Up from the first section is plain focus movement, into the tab bar.
+                            key.isUpKey -> {
+                                if (sectionIndex == 0) {
+                                    false
+                                } else {
                                     selectSection(sectionIndex - 1)
                                     true
                                 }
-                                key.isDownKey -> {
-                                    selectSection(sectionIndex + 1)
-                                    true
-                                }
-                                else -> false
+                            }
+                            key.isDownKey -> {
+                                selectSection(sectionIndex + 1)
+                                true
+                            }
+                            else -> false
+                        }
+                    }
+                    // One focus target for the whole list: Up from the options list then finds
+                    // nothing above it here and goes on to the tab bar, not to a section.
+                    .focusGroup(),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                sections.forEachIndexed { i, section ->
+                    SectionItem(
+                        section,
+                        current = i == sectionIndex,
+                        modifier = Modifier.defaultFocus(i == 0).focusRequester(sectionFocus[i]),
+                        onClick = { toOptions() },
+                        onFocus = { has ->
+                            // Focus that arrives without a key (the shell giving the screen
+                            // focus back) goes on to where it belongs.
+                            if (has) {
+                                if (pane == "options") focusRow(focusedRow) else if (i != sectionIndex) scope.launch { focusSection(sectionIndex) }
                             }
                         },
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    sections.forEachIndexed { i, section ->
-                        SectionItem(
-                            section,
-                            current = i == sectionIndex,
-                            modifier = Modifier.defaultFocus(i == 0).focusRequester(sectionFocus[i]),
-                            onClick = { toOptions() },
-                            onFocus = { has ->
-                                // Focus that arrives without a key (the shell giving the screen
-                                // focus back) goes on to where it belongs.
-                                if (has) {
-                                    if (pane == "options") focusRow(focusedRow) else if (i != sectionIndex) scope.launch { focusSection(sectionIndex) }
-                                }
-                            },
-                        )
-                    }
+                    )
                 }
-                Spacer(Modifier.width(12.dp))
-                Box(Modifier.padding(top = 5.dp).width(1.dp).height(408.dp).background(colors.edge))
-                Spacer(Modifier.width(11.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(sections[sectionIndex].label, style = Tsr.type.title, color = colors.fg)
-                    Text(sections[sectionIndex].lead, style = Tsr.type.caption, color = colors.fgMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Spacer(Modifier.height(10.dp))
-                    key(sectionId) {
-                        LazyColumn(
-                            Modifier
-                                .height(360.dp)
-                                .onKeys { key ->
-                                    when {
-                                        key.isLeftKey || key.isBackKey -> {
+            }
+            Spacer(Modifier.width(12.dp))
+            Box(Modifier.width(1.dp).fillMaxHeight().background(colors.edge))
+            // The list reaches LIST_INSET past its content on each side: the faded edges are drawn
+            // in a layer of the list's size, and a focused card at either end grows into this room.
+            Spacer(Modifier.width(11.dp - LIST_INSET))
+            Column(Modifier.weight(1f)) {
+                val head = Modifier.padding(horizontal = LIST_INSET)
+                Text(sections[sectionIndex].label, head, style = Tsr.type.title, color = colors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(sections[sectionIndex].lead, head, style = Tsr.type.caption, color = colors.fgMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(6.dp))
+                key(sectionId) {
+                    LazyColumn(
+                        Modifier
+                            .weight(1f)
+                            .fadeEdges(listState)
+                            .onKeys { key ->
+                                val inPicker = currentRows.getOrNull(focusedRow)?.kind == SettingsModel.PICKER
+                                when {
+                                    key.isBackKey -> {
+                                        if (!key.isRepeat) toSections()
+                                        true
+                                    }
+                                    // Left walks back along a picker's line, and from its start
+                                    // (or from a row) goes to the sections.
+                                    key.isLeftKey -> {
+                                        if (inPicker && focusedCol > 0) {
+                                            false
+                                        } else {
                                             if (!key.isRepeat) toSections()
                                             true
                                         }
-                                        key.isRightKey -> true
-                                        // Up and Down stop at the ends rather than leave the list.
-                                        key.isUpKey -> focusedRow <= 0
-                                        key.isDownKey -> focusedRow >= rows.lastIndex
-                                        key.isRewKey || key.isChannelUpKey -> {
-                                            focusRow(pageIndex(focusedRow, -1, SettingsModel.PAGE, rows.size))
-                                            true
-                                        }
-                                        key.isFwdKey || key.isChannelDownKey -> {
-                                            focusRow(pageIndex(focusedRow, 1, SettingsModel.PAGE, rows.size))
-                                            true
-                                        }
-                                        else -> false
                                     }
-                                },
-                            state = listState,
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            itemsIndexed(rows, key = { _, row -> row.id }, contentType = { _, row -> row.kind }) { index, row ->
-                                val requester = remember { FocusRequester() }
-                                DisposableEffect(row.id) {
-                                    rowFocus[row.id] = requester
-                                    onDispose { rowFocus.remove(row.id, requester) }
+                                    // Right walks along a picker's line and stops at its end.
+                                    key.isRightKey -> !inPicker || focusedColLast
+                                    // Up is plain focus movement: from the top it reaches the tab
+                                    // bar. Down stops at the end rather than leave the list.
+                                    key.isDownKey -> focusedRow >= rows.lastIndex && (!inPicker || focusedLineLast)
+                                    key.isRewKey || key.isChannelUpKey -> {
+                                        focusRow(pageIndex(focusedRow, -1, SettingsModel.PAGE, rows.size))
+                                        true
+                                    }
+                                    key.isFwdKey || key.isChannelDownKey -> {
+                                        focusRow(pageIndex(focusedRow, 1, SettingsModel.PAGE, rows.size))
+                                        true
+                                    }
+                                    else -> false
                                 }
-                                OptionRow(
-                                    row,
-                                    working = (row.id == "refresh" && refreshing) || (row.id == "clearCache" && busy == "clearCache"),
-                                    modifier = Modifier.focusRequester(requester),
-                                    onClick = if (row.kind == SettingsModel.INFO) null else ({ select(row) }),
-                                    onMenu = if (row.kind == SettingsModel.LOCK) ({ openRowMenu(row) }) else null,
-                                    onFocus = { has ->
-                                        if (has) {
-                                            pane = "options"
-                                            focusedRow = index
-                                            focusedRowId = row.id
+                            },
+                        state = listState,
+                        // Room for a focused card to grow without being clipped.
+                        contentPadding = PaddingValues(start = LIST_INSET, top = 6.dp, end = LIST_INSET, bottom = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        items(items, key = { it.key }, contentType = { if (it.line == ROW) rows[it.rowIndex].kind else "picker${it.line.coerceAtMost(0)}" }) { item ->
+                            val row = rows[item.rowIndex]
+                            when (item.line) {
+                                ROW -> {
+                                    val requester = remember { FocusRequester() }
+                                    DisposableEffect(row.id) {
+                                        rowFocus[row.id] = requester
+                                        onDispose { rowFocus.remove(row.id, requester) }
+                                    }
+                                    OptionRow(
+                                        row,
+                                        working = (row.id == "refresh" && refreshing) || (row.id == "clearCache" && busy == "clearCache"),
+                                        modifier = Modifier.focusRequester(requester),
+                                        onClick = if (row.kind == SettingsModel.INFO) null else ({ select(row) }),
+                                        onMenu = if (row.kind == SettingsModel.LOCK) ({ openRowMenu(row) }) else null,
+                                        onFocus = { has -> if (has) focusedAt(item.rowIndex, row.id) },
+                                    )
+                                }
+                                HEAD -> PickerHeader(row.title, row.desc, Modifier.padding(top = if (item.rowIndex > 0) 12.dp else 0.dp, bottom = 8.dp))
+                                else -> {
+                                    val selected = if (row.id == "theme") themeId else accentId
+                                    Row(
+                                        Modifier.padding(bottom = if (item.lastLine) 4.dp else 8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(if (row.id == "theme") ThemeCardGap else 14.dp),
+                                    ) {
+                                        item.choices.forEachIndexed { col, choice ->
+                                            key(choice.id) {
+                                                // The choice in use is where focus lands when the
+                                                // picker is entered from the sections.
+                                                val requester = remember { FocusRequester() }
+                                                if (choice.id == selected) {
+                                                    DisposableEffect(row.id, requester) {
+                                                        rowFocus[row.id] = requester
+                                                        onDispose { rowFocus.remove(row.id, requester) }
+                                                    }
+                                                }
+                                                val onFocus = { has: Boolean ->
+                                                    if (has) focusedAt(item.rowIndex, row.id, col, col == item.choices.lastIndex, item.lastLine)
+                                                }
+                                                if (row.id == "theme") {
+                                                    ThemeCard(
+                                                        choice, Tsr.palette(choice.id, accentId), current = choice.id == selected,
+                                                        modifier = Modifier.focusRequester(requester),
+                                                        onClick = { pick("theme", choice.id) }, onFocus = onFocus,
+                                                    )
+                                                } else {
+                                                    val accent = Tsr.accent(choice.id)
+                                                    AccentSwatch(
+                                                        choice, accent.color, accent.fg, current = choice.id == selected,
+                                                        modifier = Modifier.focusRequester(requester),
+                                                        onClick = { pick("accent", choice.id) }, onFocus = onFocus,
+                                                    )
+                                                }
+                                            }
                                         }
-                                    },
-                                )
+                                    }
+                                }
                             }
                         }
                     }

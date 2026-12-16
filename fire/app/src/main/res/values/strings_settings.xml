@@ -4,10 +4,14 @@
      case for the other underscores (core/SettingsModel.kt, settingsResourceName); placeholders
      are named, as on Roku: {count}. ui/settings/SettingsText.kt lists every one. -->
 <resources>
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_appearance_lead">The theme, the accent color and the clock.</string>
+    <string name="settings_sources">Sources</string>
+    <string name="settings_sources_lead">The playlists and accounts your channels, movies and series come from.</string>
     <string name="settings_playback">Playback</string>
     <string name="settings_playback_lead">What Select and the player do, and where the app opens.</string>
-    <string name="settings_display">Display</string>
-    <string name="settings_display_lead">Clock, accent color and which channels show.</string>
+    <string name="settings_filters">Filters</string>
+    <string name="settings_filters_lead">Which categories and channels the lists show.</string>
     <string name="settings_parental">Parental controls</string>
     <string name="settings_parental_lead">Keep groups, channels, movies and series behind a PIN.</string>
     <string name="settings_data">Data</string>
@@ -32,7 +36,33 @@
     <string name="settings_clock_12">12-hour (9:30 PM)</string>
     <string name="settings_clock_24">24-hour (21:30)</string>
     <string name="settings_accent">Accent color</string>
-    <string name="settings_accent_desc">Used for focus, the selected item and progress. Move through the colors to try each one.</string>
+    <string name="settings_accent_desc">Marks focus, the selected item and progress bars.</string>
+    <string name="settings_theme">Theme</string>
+    <string name="settings_theme_desc">The colors of every screen. Video and the player stay dark in every theme.</string>
+    <string name="settings_theme_blurb_midnight">Deep navy, the original look.</string>
+    <string name="settings_theme_blurb_oled">True black for OLED screens and dark rooms.</string>
+    <string name="settings_theme_blurb_graphite">Neutral gray with no color cast.</string>
+    <string name="settings_theme_blurb_cinema">Warm and dim, like a theater.</string>
+    <string name="settings_theme_blurb_nord">Soft slate blue, easy on the eyes.</string>
+    <string name="settings_theme_blurb_evergreen">Dark forest green, calm and quiet.</string>
+    <string name="settings_theme_blurb_daylight">Light, for bright rooms and daytime.</string>
+    <string name="settings_manage_sources">Manage sources</string>
+    <string name="settings_manage_sources_desc">Add, edit, refresh or remove your playlists and accounts.</string>
+    <string name="settings_sources_none">None yet</string>
+    <string name="settings_sources_one">1 source</string>
+    <string name="settings_sources_many">{count} sources</string>
+    <string name="settings_type_playlist">M3U playlist</string>
+    <string name="settings_type_xtream">Xtream Codes</string>
+    <string name="settings_type_stalker">Stalker portal</string>
+    <string name="settings_type_demo">Demo</string>
+    <string name="settings_count_live">{count} channels</string>
+    <string name="settings_count_live_1">1 channel</string>
+    <string name="settings_count_movie">{count} movies</string>
+    <string name="settings_count_movie_1">1 movie</string>
+    <string name="settings_count_series">{count} series</string>
+    <string name="settings_count_series_1">1 series</string>
+    <string name="settings_count_none">Nothing in it</string>
+    <string name="settings_not_loaded">Not loaded yet</string>
     <string name="settings_group_language">Categories</string>
     <string name="settings_group_language_desc">English only shows the UK, US and other English categories and the big English streaming services, in Live TV, the guide, Movies, Series and Search. Other countries and scripts are hidden.</string>
     <string name="settings_lang_english">English only</string>
@@ -48,8 +78,6 @@
     <string name="settings_choose_time_format">Clock</string>
     <string name="settings_choose_quality_filter">Channel quality</string>
     <string name="settings_choose_parental_mode">When something is locked</string>
-    <string name="settings_choose_accent">Accent color</string>
-    <string name="settings_choose_accent_text">Move up and down to try a color. Select keeps it, Back puts the old one back.</string>
     <string name="settings_status_off">Parental controls are off</string>
     <string name="settings_status_off_text">Set a PIN to hide or lock groups, channels, movies and series. Only someone with the PIN can open them.</string>
     <string name="settings_status_locked">Locked</string>
@@ -93,6 +121,7 @@
     <string name="settings_kind_episode">Episode</string>
     <string name="settings_removed_source">a removed source</string>
     <string name="settings_unnamed_source">an unnamed source</string>
+    <string name="settings_unnamed_title">Unnamed source</string>
     <string name="settings_remove_lock">Remove lock</string>
     <string name="settings_lock_removed">Lock removed from {name}</string>
     <string name="settings_pin_choose_title">Set a parental PIN</string>
@@ -163,9 +192,10 @@
     <string name="settings_privacy">Privacy</string>
     <string name="settings_privacy_text">No telemetry and no accounts. The app connects only to the providers you add, plus public test streams when you try the demo. Your sources and PIN stay on this TV.</string>
     <string name="settings_remote">Remote</string>
-    <string name="settings_remote_text">Left opens the menu, Menu (or holding Select) opens options for what is focused, Rewind and Fast forward jump a page, Back goes back.</string>
+    <string name="settings_remote_text">Up from the top of a screen, or Back, reaches the tabs. Menu (or holding Select) opens options for what is focused. Rewind and Fast forward jump a page.</string>
     <string name="settings_hint_turn_on">Turn on</string>
     <string name="settings_hint_turn_off">Turn off</string>
     <string name="settings_hint_change">Change</string>
+    <string name="settings_hint_choose">Choose</string>
     <string name="settings_hint_sections">Sections</string>
 </resources>

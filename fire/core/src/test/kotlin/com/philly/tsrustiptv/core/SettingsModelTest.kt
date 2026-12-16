@@ -20,7 +20,11 @@ class SettingsModelTest {
     private val store = Store(storeDir, async = false)
     private val par = Parental(store)
     private val accents = listOf("Amber", "Teal", "Violet", "Rose", "Lime", "Sky", "Coral").map { AccentName(it.lowercase(), it) }
-    private val set = SettingsModel(store, par, AppWords, accents)
+    private val themes = listOf(
+        ThemeName("midnight", "Midnight"), ThemeName("oled", "OLED Black"), ThemeName("graphite", "Graphite"), ThemeName("cinema", "Cinema"),
+        ThemeName("nord", "Nord"), ThemeName("evergreen", "Evergreen"), ThemeName("daylight", "Daylight"),
+    )
+    private val set = SettingsModel(store, par, AppWords, accents, themes)
 
     /** The app's string resources, by the name [settingsResourceName] gives a key. */
     private object AppWords : Words {
@@ -57,11 +61,15 @@ class SettingsModelTest {
 
     @Test fun sections() {
         val list = set.sections()
-        assertEquals(5, list.size)
-        assertEquals("playback", list[0].id)
-        assertEquals(3, set.sectionIndex("data"))
+        assertEquals("appearance,sources,playback,filters,parental,data,about", list.joinToString(",") { it.id })
+        assertEquals("Appearance", list[0].label)
+        assertEquals(5, set.sectionIndex("data"))
         assertEquals(0, set.sectionIndex("nope"))
         assertEquals(0, set.rows("nope").size)
+        // Sources shows how many there are, and nothing while there are none.
+        assertEquals("", list[1].badge)
+        homeTv()
+        assertEquals("1", set.sections()[1].badge)
     }
 
     @Test fun choices() {
@@ -77,7 +85,14 @@ class SettingsModelTest {
         assertEquals("Home", set.choiceLabel("startScreen", "nowhere"))
         assertEquals(0, set.choices("nope").size)
         assertEquals("", set.choiceLabel("nope", "x"))
-        assertEquals("Accent color", set.choiceTitle("accent"))
+        assertEquals("Clock", set.choiceTitle("timeFormat"))
+
+        val themeChoices = set.choices("theme")
+        assertEquals(7, themeChoices.size)
+        assertEquals("OLED Black", themeChoices[1].label)
+        assertEquals("True black for OLED screens and dark rooms.", themeChoices[1].desc)
+        assertEquals("", themeChoices[1].swatch)
+        assertEquals("Daylight", set.choiceLabel("theme", "daylight"))
     }
 
     @Test fun playback() {
@@ -101,23 +116,61 @@ class SettingsModelTest {
         assertFalse(set.rows("playback").row("rememberLastChannel").on)
     }
 
-    @Test fun display() {
-        var rows = set.rows("display")
-        assertEquals("timeFormat,accent,qualityFilter,groupLanguage", rows.ids())
+    @Test fun appearance() {
+        var rows = set.rows("appearance")
+        assertEquals("theme,accent,timeFormat", rows.ids())
+        assertEquals("picker", rows.row("theme").kind)
+        assertEquals("Midnight", rows.row("theme").value)
+        assertEquals("midnight", set.themeId())
+        assertEquals("picker", rows.row("accent").kind)
         assertEquals("Amber", rows.row("accent").value)
         assertEquals("amber", rows.row("accent").swatch)
-        assertEquals("Any quality", rows.row("qualityFilter").value)
-        assertEquals("English only", rows.row("groupLanguage").value)
+        assertEquals("choice", rows.row("timeFormat").kind)
+        store.setSetting("theme", "daylight")
         store.setSetting("accent", "sky")
         store.setSetting("timeFormat", "24h")
-        rows = set.rows("display")
+        rows = set.rows("appearance")
+        assertEquals("Daylight", rows.row("theme").value)
+        assertEquals("daylight", set.themeId())
         assertEquals("Sky", rows.row("accent").value)
         assertEquals("sky", rows.row("accent").swatch)
         assertEquals("24-hour (21:30)", rows.row("timeFormat").value)
-        // An accent the theme doesn't know shows as the first, which is what the theme draws.
+        // A theme or accent the app doesn't know shows as the first, which is what the app draws.
+        store.setSetting("theme", "sepia")
         store.setSetting("accent", "mauve")
-        assertEquals("Amber", set.rows("display").row("accent").value)
-        assertEquals("amber", set.rows("display").row("accent").swatch)
+        assertEquals("Midnight", set.rows("appearance").row("theme").value)
+        assertEquals("midnight", set.themeId())
+        assertEquals("Amber", set.rows("appearance").row("accent").value)
+        assertEquals("amber", set.rows("appearance").row("accent").swatch)
+    }
+
+    @Test fun filters() {
+        val rows = set.rows("filters")
+        assertEquals("groupLanguage,qualityFilter", rows.ids())
+        assertEquals("Any quality", rows.row("qualityFilter").value)
+        assertEquals("English only", rows.row("groupLanguage").value)
+    }
+
+    @Test fun sources() {
+        var rows = set.rows("sources")
+        assertEquals("manageSources", rows.ids())
+        assertEquals("link", rows.row("manageSources").kind)
+        assertEquals("None yet", rows.row("manageSources").value)
+
+        homeTv()
+        assertEquals("1 source", set.rows("sources").row("manageSources").value)
+        store.saveSource(Source(id = "s2", type = "xtream", name = "", lastSync = 100, counts = Counts(live = 1204, movie = 1, series = 0)))
+        store.saveSource(Source(id = "s3", type = "stalker", name = "Portal", lastSync = 100))
+        rows = set.rows("sources")
+        assertEquals("manageSources,source:s1,source:s2,source:s3", rows.ids())
+        assertEquals("3 sources", rows.row("manageSources").value)
+        assertEquals("Home TV", rows.row("source:s1").title)
+        assertEquals("link", rows.row("source:s1").kind)
+        assertEquals("M3U playlist · Not loaded yet", rows.row("source:s1").desc)
+        assertEquals("Unnamed source", rows.row("source:s2").title)
+        assertEquals("Xtream Codes · 1,204 channels · 1 movie", rows.row("source:s2").desc)
+        assertEquals("Stalker portal · Nothing in it", rows.row("source:s3").desc)
+        assertEquals("Demo · 3 series", set.sourceSummary(Source(id = "demo", type = "demo", lastSync = 1, counts = Counts(series = 3))))
     }
 
     @Test fun parental() {
@@ -273,20 +326,27 @@ class SettingsModelTest {
         assertEquals("Home TV: Connecting", set.syncText(SyncProgress("s1", "connect", 0, 0, active = true), sources))
         assertEquals("Updating Home TV...", set.syncText(SyncProgress("s1", "zzz", 0, 0, active = true), sources))
 
+        // The section list: Select opens the section, Back goes up to the tabs.
         var h = set.hints("sections", null, 0)
         assertEquals("Open", h[0].label)
-        assertEquals("Home", h[2].label)
+        assertEquals("Back", h[1].key)
+        assertEquals("Tabs", h[1].label)
+        assertEquals(2, h.size)
         h = set.hints("options", SettingsRow("x", "toggle", "", "", on = true), 4)
         assertEquals("Turn off", h[0].label)
-        assertEquals(3, h.size)
+        assertEquals("Sections", h[1].label)
+        assertEquals(2, h.size)
         assertEquals("Turn on", set.hints("options", SettingsRow("x", "toggle", "", ""), 4)[0].label)
         assertEquals("Change", set.hints("options", SettingsRow("x", "choice", "", ""), 4)[0].label)
+        assertEquals("Choose", set.hints("options", SettingsRow("x", "picker", "", ""), 4)[0].label)
         assertEquals("Select", set.hints("options", SettingsRow("x", "action", "", ""), 4)[0].label)
+        assertEquals("Open", set.hints("options", SettingsRow("x", "link", "", ""), 4)[0].label)
         h = set.hints("options", SettingsRow("x", "lock", "", ""), 9)
         assertEquals("Remove lock", h[0].label)
-        assertEquals("Page", h[2].label)
+        assertEquals("Page", h[1].label)
+        assertEquals(3, h.size)
         h = set.hints("options", SettingsRow("x", "info", "", ""), 3)
-        assertEquals("Left", h[0].key)
+        assertEquals("Back", h[0].key)
     }
 
     /** Every key the rows and choices use resolves to text (a missing key shows itself). */
@@ -306,6 +366,7 @@ class SettingsModelTest {
             state()
             for (s in set.sections()) {
                 assertFalse("section label ${s.id}", s.label.startsWith("set."))
+                assertFalse("section badge ${s.id}", s.badge.contains("{"))
                 assertFalse("section lead ${s.id}", s.lead.startsWith("set."))
                 for (r in set.rows(s.id, ctx.copy(busy = "clearCache")) + set.rows(s.id, ctx)) {
                     for (text in listOf(r.title, r.desc, r.value)) {
@@ -314,9 +375,16 @@ class SettingsModelTest {
                 }
             }
         }
-        for (key in listOf("startScreen", "timeFormat", "qualityFilter", "groupLanguage", "parentalMode", "accent")) {
+        for (key in listOf("startScreen", "timeFormat", "qualityFilter", "groupLanguage", "parentalMode")) {
             assertFalse("choice title $key", set.choiceTitle(key).startsWith("set."))
-            for (c in set.choices(key)) assertFalse("choice ${c.id}", c.label.contains("set.") || c.label.contains("nav."))
+        }
+        for (key in listOf("startScreen", "timeFormat", "qualityFilter", "groupLanguage", "parentalMode", "accent", "theme")) {
+            for (c in set.choices(key)) assertFalse("choice ${c.id}", (c.label + c.desc).contains("set.") || c.label.contains("nav."))
+        }
+        for (type in listOf("m3u", "xtream", "stalker", "demo")) {
+            for (s in listOf(Source(id = "x", type = type), Source(id = "x", type = type, lastSync = 1), Source(id = "x", type = type, counts = Counts(1, 2, 3)))) {
+                assertFalse("source $type", set.sourceSummary(s).contains("set.") || set.sourceSummary(s).contains("{"))
+            }
         }
         for (pane in listOf("sections", "options")) {
             for (kind in listOf("toggle", "choice", "action", "lock", "info")) {

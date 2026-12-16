@@ -1287,6 +1287,7 @@ object XtreamProvider : Provider {
                 // Kept with the details: a series the catalog no longer lists is rebuilt from them.
                 name = Xt.s(info["name"]),
                 poster = Xt.firstHttp(info["cover"]),
+                v = 1,
             ),
         )
     }

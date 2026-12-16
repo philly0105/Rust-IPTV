@@ -183,6 +183,33 @@ class CacheTest {
         assertEquals(emptyList<Group>(), cache.groups("s2", Kind.MOVIE))
     }
 
+    @Test fun aLargeGroupIsStreamedToItsFile() {
+        val movies = (1..50_000).map { Movie(id = "m$it", name = "Movie $it", added = it.toLong(), ext = "mkv") }
+        val w = cache.beginSync("s1")
+        w.putGroups(Kind.MOVIE, listOf(Group("a", "A", movies.size, Kind.MOVIE), Group("b", "B", -1, Kind.MOVIE, lazy = true)))
+        w.putItems(Kind.MOVIE, 0, movies)
+        assertTrue(w.ok)
+        assertTrue(w.commit(Counts(movie = movies.size)) { it.copy(lazy = true) })
+        val read = cache.items("s1", Kind.MOVIE, 0)!!
+        assertEquals(movies.size, read.size)
+        assertEquals(movies.last(), read.last())
+        assertEquals("m50000", cache.findByIds("s1", Kind.MOVIE, listOf("m50000"))[0].item.id)
+
+        // An on-demand group goes the same way.
+        assertTrue(cache.writeLazyItems("s1", Kind.MOVIE, 1, movies))
+        assertEquals(movies.size, cache.items("s1", Kind.MOVIE, 1)!!.size)
+
+        // An item of another kind partway leaves no half-written file.
+        val bad = movies.take(1000) + Channel(id = "c")
+        assertFalse(cache.writeLazyItems("s1", Kind.MOVIE, 2, bad))
+        assertFalse(File(cache.dir("s1"), "movie-g-2.json").exists())
+        val w2 = cache.beginSync("s2")
+        w2.putItems(Kind.MOVIE, 0, bad)
+        assertFalse(w2.ok)
+        assertFalse(w2.file("movie-g-0.json").exists())
+        w2.abort()
+    }
+
     @Test fun onDemandGroupsJoinTheCommittedCatalog() {
         val w = cache.beginSync("s1")
         w.putGroups(Kind.MOVIE, listOf(Group("a", "A", -1, Kind.MOVIE, lazy = true)))

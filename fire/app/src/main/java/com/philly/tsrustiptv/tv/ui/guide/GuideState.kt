@@ -31,6 +31,7 @@ import com.philly.tsrustiptv.core.Programme
 import com.philly.tsrustiptv.core.ProgrammeWhen
 import com.philly.tsrustiptv.core.Source
 import com.philly.tsrustiptv.core.Store
+import com.philly.tsrustiptv.core.cleanLabel
 import com.philly.tsrustiptv.core.clockText
 import com.philly.tsrustiptv.core.durationText
 import com.philly.tsrustiptv.core.localDay
@@ -59,12 +60,22 @@ import com.philly.tsrustiptv.tv.ui.isUpKey
 import com.philly.tsrustiptv.tv.ui.settings.unlockWithPin
 import com.philly.tsrustiptv.tv.ui.widgets.MenuItem
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** A row of the groups column: a provider group, or the source's favorites or recent channels. */
-internal class GuideGroup(val kind: String, val name: String, val index: Int = -1, val count: Int = 0, val refs: List<String> = emptyList()) {
+internal class GuideGroup(
+    val kind: String,
+    val name: String,
+    val index: Int = -1,
+    val count: Int = 0,
+    val refs: List<String> = emptyList(),
+    /** The provider group's id: a sync may move another group to `index`. */
+    val id: String = "",
+) {
     val isGroup: Boolean get() = kind == "group"
     val key: String get() = if (isGroup) "g$index" else kind
 }
@@ -152,6 +163,21 @@ internal class GuideState(
     private var wantGrid = false
     private var statusClear = 0L
 
+    /** The channel to put focus on when the group loading now arrives (a reload keeps its place). */
+    private var keepChannel: String? = null
+
+    /** The row a reload of the groups opens again, until the new list is there. */
+    private var reloadKeep: Keep? = null
+
+    /** The screen is covered (the player may be on). */
+    private var covered = false
+
+    /** The catalog was written again while the screen was covered: groups reload when it shows. */
+    private var catalogDirty = false
+
+    /** Play's check that the open list is still the catalog's, then the player. */
+    private var playJob: Job? = null
+
     /** The last ingest answer was "skipped" (nothing to match yet). */
     private var ingestSkipped = false
 
@@ -174,6 +200,9 @@ internal class GuideState(
         focusedGroup = -1
         virtualCache.clear()
         realGroups = emptyList()
+        keepChannel = null
+        reloadKeep = null
+        catalogDirty = false
         empty = null
         busy = ""
         status = GuideStatus()
@@ -216,6 +245,8 @@ internal class GuideState(
                     val real = app.parental.filterGroups(out.data, s.id, Kind.LIVE)
                     realGroups = real
                     if (real.isEmpty()) {
+                        reloadKeep = null
+                        keepChannel = null
                         groups = emptyList()
                         showEmpty("source", t(R.string.guide_no_channels_title), t(R.string.guide_no_channels_body, s.name), t(R.string.guide_menu_source))
                         return@launch
@@ -225,15 +256,79 @@ internal class GuideState(
                     if (favorites.isNotEmpty()) list.add(GuideGroup("fav", t(R.string.guide_favorites), refs = favorites))
                     val recent = refsFor(app.store.history().map { it.r }, s.id)
                     if (recent.isNotEmpty()) list.add(GuideGroup("recent", t(R.string.guide_recent), refs = recent))
-                    real.mapTo(list) { GuideGroup("group", it.name, it.index, it.count) }
+                    real.mapTo(list) { GuideGroup("group", it.name, it.index, it.count, id = it.id) }
                     groups = list
                     // The guide matches the cached channels: asked once the groups are there, and
                     // again when the first group's channels are (an on-demand catalog has none before).
                     startIngest(false)
-                    selectGroup(0, true)
+                    val k = reloadKeep
+                    reloadKeep = null
+                    if (k == null) {
+                        selectGroup(0, true)
+                    } else {
+                        // A reload after a sync: the same row by kind and name, focus where it was
+                        // (the column left the composition meanwhile, so focus is asked for again).
+                        val i = list.indexOfFirst { it.kind == k.kind && it.name == k.name }
+                        if (i < 0) keepChannel = null
+                        selectGroup(i.coerceAtLeast(0), k.grid)
+                        if (!k.grid) focus(GuideArea.GROUPS)
+                    }
                 }
             }
         }
+    }
+
+    /** Where the guide was before a reload: the open row's kind and name, and grid focus. */
+    private class Keep(val kind: String, val name: String, val grid: Boolean)
+
+    /**
+     * The catalog was written again (a sync): group indexes may now point at other groups. The old
+     * list closes at once, so no row, channel or Play of it can be used, and the groups are read
+     * again, keeping the open row and channel where they still exist. While the screen is covered
+     * the reading waits for [onActive]: nothing asks a provider while the player may be on.
+     */
+    private fun reloadGroups() {
+        val open = groups?.getOrNull(groupIdx)
+        // A second reload before the first one's list arrived keeps the first one's place.
+        if (open != null) {
+            reloadKeep = Keep(open.kind, open.name, area == GuideArea.GRID)
+            keepChannel = focusChannel?.id
+        }
+        cancelLoads()
+        groupsJob?.cancel()
+        channelsJob?.cancel()
+        groupTimer?.cancel()
+        playJob?.cancel()
+        virtualCache.clear()
+        realGroups = emptyList()
+        channelGroups = emptyMap()
+        groups = null
+        groupIdx = -1
+        focusedGroup = -1
+        setChannelList(emptyList())
+        empty = null
+        busy = ""
+        if (covered) {
+            catalogDirty = true
+            return
+        }
+        catalogDirty = false
+        loadGroups()
+    }
+
+    /** The provider groups whose names the open list's locks are checked with. */
+    private fun groupsInUse(g: GuideGroup, byChannel: Map<String, Group>): Collection<Group> =
+        if (g.isGroup) listOf(Group(g.id, g.name, index = g.index)) else byChannel.values.distinctBy { it.index }
+
+    /**
+     * Each group is still the one the catalog has at its index, with the same id and name (a
+     * commit may move another group there while this screen shows the old list). A local read.
+     */
+    private suspend fun groupsStill(sourceId: String, used: Collection<Group>): Boolean {
+        if (used.isEmpty()) return true
+        val now = withContext(Dispatchers.IO) { app.cache.groups(sourceId, Kind.LIVE) } ?: return false
+        // Names as Catalog.groups shows them.
+        return used.all { g -> now.firstOrNull { it.index == g.index }?.let { it.id == g.id && cleanLabel(it.name) == g.name } == true }
     }
 
     /** The ids, in order, of the live entries of this source among refs. */
@@ -297,6 +392,8 @@ internal class GuideState(
         if (i !in list.indices) return
         cancelLoads()
         channelsJob?.cancel()
+        val keepId = keepChannel
+        keepChannel = null
         groupIdx = i
         wantGrid = focusGrid
         setChannelList(emptyList())
@@ -332,6 +429,14 @@ internal class GuideState(
                     VirtualList(g.refs.mapNotNull { byId[it] }, groupOf)
                 }
             }
+            // Another group now sits at an index used (a commit under this screen, Stalker's first
+            // one included, which no sourcesChanged announces): the channels read may belong to it
+            // or be paired with the wrong name, so they are dropped and the groups read again.
+            val used = if (g.isGroup) groupsInUse(g, emptyMap()) else found.getOrNull()?.groups?.let { groupsInUse(g, it) } ?: emptyList()
+            if (!groupsStill(s.id, used)) {
+                reloadGroups()
+                return@launch
+            }
             busy = ""
             when (found) {
                 // A catalog error is not "your channels are gone": say what failed and offer Retry.
@@ -342,7 +447,11 @@ internal class GuideState(
                 is Outcome.Ok -> {
                     if (!g.isGroup) virtualCache[g.kind] = found.data
                     channelGroups = found.data.groups
-                    setChannels(found.data.channels, 0)
+                    // The channel the player ended on, when it came back while this list loaded.
+                    val want = keepChannel ?: keepId
+                    keepChannel = null
+                    val at = want?.let { id -> found.data.channels.indexOfFirst { it.id == id } } ?: -1
+                    setChannels(found.data.channels, at.coerceAtLeast(0))
                 }
             }
         }
@@ -562,6 +671,7 @@ internal class GuideState(
 
     /** The screen was covered (a dialog, the player) or shows again. */
     fun onActive(active: Boolean) {
+        covered = !active
         if (!started) return
         if (!active) {
             // Nothing asks a provider for listings while the player may be on.
@@ -572,7 +682,8 @@ internal class GuideState(
         onClock()
         if (source == null) return
         startIngest(false)
-        loadVisible()
+        // A sync landed while the screen was covered: the groups are read now, the rows with them.
+        if (catalogDirty) reloadGroups() else loadVisible()
     }
 
     fun onStoreChanged(section: String) {
@@ -596,16 +707,23 @@ internal class GuideState(
             return
         }
         source = fresh
-        // A finished sync may have filled a source that had nothing to show, or brought the
-        // channels a guide download had nothing to match against.
+        // A sync wrote the catalog again (lastSync is set once, at its end): group indexes may now
+        // name other groups, so the list closes and is read again. A finished sync may also have
+        // filled a source that had nothing to show, or brought the channels a guide download had
+        // nothing to match against.
         val action = empty?.action
-        if (groupsJob?.isActive != true && (action == "retryGroups" || action == "source")) loadGroups()
+        val filled = groupsJob?.isActive != true && (action == "retryGroups" || action == "source")
+        if (fresh.lastSync != current.lastSync || filled) reloadGroups()
         startIngest(false)
     }
 
     /** Focus follows the channel the player ended on (it may have zapped). */
     fun focusPlayed(channelId: String) {
-        val index = chanIndex[channelId] ?: return
+        val index = chanIndex[channelId] ?: run {
+            // The list is being read again (a sync landed while the player was on): it opens there.
+            if (channels.isEmpty() && (groups == null || channelsJob?.isActive == true)) keepChannel = channelId
+            return
+        }
         if (index == focusRow) return
         focusRow = index
         rowTop = Epg.scrollTop(index, rowTop, EpgGuide.ROWS, channels.size)
@@ -839,12 +957,25 @@ internal class GuideState(
     /** Opens the player, after the parental PIN when the channel or its group is locked (Ask mode). */
     private fun play(ch: Channel, req: PlayRequest) {
         val s = source ?: return
-        if (!app.parental.needsPin(ref(s.id, Kind.LIVE, ch.id), req.groupName)) {
-            nav.play(req)
-            return
+        val open = groups?.getOrNull(groupIdx) ?: return
+        // Only a channel of the list on screen: a dialog's answer may come after a sync closed it.
+        if (req.list !== channels || !chanIndex.containsKey(ch.id) || playJob?.isActive == true) return
+        val used = groupsInUse(open, channelGroups)
+        playJob = scope.launch {
+            // The list and the group names its locks are checked with must still be the catalog's
+            // (a commit no sourcesChanged announced may have moved them): else read them again.
+            if (!groupsStill(s.id, used)) {
+                reloadGroups()
+                return@launch
+            }
+            if (req.list !== channels) return@launch
+            if (!app.parental.needsPin(ref(s.id, Kind.LIVE, ch.id), req.groupName)) {
+                nav.play(req)
+                return@launch
+            }
+            // After the dialog has closed, so the player takes focus from the screen, not the dialog.
+            unlockWithPin(nav, context, ch.name) { scope.launch { if (source?.id == s.id && req.list === channels) nav.play(req) } }
         }
-        // After the dialog has closed, so the player takes focus from the screen, not the dialog.
-        unlockWithPin(nav, context, ch.name) { scope.launch { if (source?.id == s.id) nav.play(req) } }
     }
 
     private fun playLive(ch: Channel) {

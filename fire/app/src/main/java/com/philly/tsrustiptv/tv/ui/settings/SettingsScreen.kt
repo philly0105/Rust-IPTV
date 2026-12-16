@@ -43,8 +43,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.tv.material3.Text
 import com.philly.tsrustiptv.core.AccentName
+import com.philly.tsrustiptv.core.ErrorCode
 import com.philly.tsrustiptv.core.Outcome
 import com.philly.tsrustiptv.core.SettingsContext
 import com.philly.tsrustiptv.core.SettingsModel
@@ -81,6 +84,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -93,7 +97,11 @@ private object RefreshAll {
     var job: Job? = null
     var running by mutableStateOf(false)
 
-    fun start(nav: Navigator, context: Context, set: SettingsModel, quiet: Boolean) {
+    /**
+     * `force`: sync a source even when its catalog is fresh. After Clear cache it is false: a screen
+     * that already synced a source again (Home, Live TV) isn't followed by a second sync of it.
+     */
+    fun start(nav: Navigator, context: Context, set: SettingsModel, quiet: Boolean, force: Boolean = true) {
         val app = App.get()
         val sources = app.store.sources()
         if (sources.isEmpty()) {
@@ -109,12 +117,17 @@ private object RefreshAll {
         job = app.scope.launch {
             try {
                 val failed = ArrayList<Outcome.Err>()
+                var stopped = false
                 for (source in sources) {
-                    val out = app.catalog.sync(source.id, force = true)
-                    if (out is Outcome.Err) failed.add(out)
+                    val out = app.catalog.sync(source.id, force = force)
+                    if (out !is Outcome.Err) continue
+                    // Stopped by Clear cache or Reset, or the source was deleted meanwhile: not a failure.
+                    if (out.code == ErrorCode.CANCELLED || app.store.source(source.id) == null) stopped = true else failed.add(out)
                 }
+                // Cancelled (Clear cache, Reset): whoever cancelled says what happened.
+                ensureActive()
                 if (failed.isEmpty()) {
-                    nav.toast(set.t("set.refreshDone"), ToastKind.Success)
+                    if (!stopped) nav.toast(set.t("set.refreshDone"), ToastKind.Success)
                 } else {
                     nav.toast(
                         set.f("set.refreshFailed", "count" to failed.size, "total" to sources.size, "error" to errorText(context, failed[0])),
@@ -223,6 +236,9 @@ fun SettingsScreen() {
         if (active && pane == "options" && focusedRowId.isNotEmpty() && focusedRowId !in rowIds) focusRow(focusedRow)
     }
 
+    // Leaving the app ends this visit's PIN authorization, as it ends the session unlock.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { flows.authOk = false }
+
     // The wrong-PIN wait counts down on the Parental status row.
     LaunchedEffect(sectionId, change) {
         if (sectionId != "parental") return@LaunchedEffect
@@ -312,7 +328,7 @@ fun SettingsScreen() {
             busy = ""
             if (app.store.sources().isNotEmpty()) {
                 nav.toast(set.t("set.cleared"), ToastKind.Success)
-                RefreshAll.start(nav, context, set, quiet = true)
+                RefreshAll.start(nav, context, set, quiet = true, force = false)
             } else {
                 nav.toast(set.t("set.clearedNoSources"), ToastKind.Success)
             }

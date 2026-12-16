@@ -33,6 +33,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
+import com.philly.tsrustiptv.core.ErrorCode
 import com.philly.tsrustiptv.core.Outcome
 import com.philly.tsrustiptv.core.demoSource
 import com.philly.tsrustiptv.tv.App
@@ -89,7 +90,8 @@ fun WelcomeScreen() {
                     app.store.deleteSource(demo.id)
                     app.catalog.forget(demo.id)
                     loadingDemo = false
-                    nav.toast(context.getString(R.string.sync_failed, demo.name) + " " + errorText(context, out), ToastKind.Error)
+                    // Stopped by Reset or Clear cache: not a failure to report.
+                    if (out.code != ErrorCode.CANCELLED) nav.toast(context.getString(R.string.sync_failed, demo.name) + " " + errorText(context, out), ToastKind.Error)
                 }
             }
         }

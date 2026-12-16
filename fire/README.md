@@ -60,7 +60,14 @@ adb push sources.json /sdcard/Android/data/com.philly.tsrustiptv.tv/files/import
 ```
 
 Start the app right after pushing: until it has read and deleted the file, apps with storage
-permission can read it there.
+permission can read it there. Other apps can also write that folder, so the app reads the file
+only while it has no sources and no relay, that is on its first start or after Reset. A file
+found later is deleted unread, as is a file over 1 MB; a file that is not a sources file is
+deleted too. To import again, use Reset in Settings, push the file, stop the app with
+`adb shell am force-stop com.philly.tsrustiptv.tv` (the file is read when the app's process
+starts, and leaving the app does not end it), and start the app. The relay
+settings are saved only when they name an Xtream source of the same file; a file without them
+leaves a saved relay as it is.
 
 With relay settings, movies, episodes and live channels of the named Xtream source still start
 direct. The app falls back to the relay only when a stream fails, stalls for 18 seconds, or has

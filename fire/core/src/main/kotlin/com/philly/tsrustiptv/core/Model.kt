@@ -249,6 +249,11 @@ data class SeriesInfo(
     val seasons: List<Season> = emptyList(),
     val name: String = "",
     val poster: String = "",
+    /**
+     * The format of Xtream details: 1 once they carry `name` and `poster`. A file cached before
+     * reads 0, and [Catalog.seriesInfo] fetches it again once.
+     */
+    val v: Int = 0,
 )
 
 /** Movie details. Xtream adds `ext`, `poster` and `name`. */

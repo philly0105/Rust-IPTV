@@ -251,6 +251,9 @@ fun OnResult(handler: (NavResult) -> Unit) {
 class Navigator {
     private var nextKey = 1
 
+    /** The session locked while the player was open: the root restarts when it closes. */
+    private var restartPending = false
+
     /** The screen stack, root first. Only the top screen is active. */
     val stack = mutableStateListOf<ScreenEntry>()
 
@@ -297,6 +300,23 @@ class Navigator {
     /** [go] by rail id: home live guide movies series search library sources settings. */
     fun go(railId: String) = go((Rail.item(railId) ?: Rail.items[0]).route)
 
+    /**
+     * Opens the root screen afresh, plain (no params), dropping what was pushed over it: after the
+     * parental session locked, nothing loaded or revealed while it was unlocked stays on screen.
+     * Under an open player it waits for the player to close: a root rebuilt behind it would start
+     * loading (a Guide asks the provider for listings) while the stream plays.
+     */
+    fun restartRoot() {
+        if (playing != null) {
+            restartPending = true
+            return
+        }
+        val root = stack.firstOrNull()?.route ?: return
+        closeDialogs()
+        stack.clear()
+        stack.add(ScreenEntry(nextKey++, Rail.idOf(root)?.let { Rail.item(it)?.route } ?: root))
+    }
+
     /** Pops the current screen; the one below gets `result` (see [OnResult]). */
     fun close(result: Any? = null) {
         if (stack.size <= 1) return
@@ -330,6 +350,10 @@ class Navigator {
         if (playing == null) return
         closeDialogs()
         playing = null
+        if (restartPending) {
+            restartPending = false
+            restartRoot()
+        }
         top?.result = NavResult("player", result)
         // "Find other versions" from the player: Search with the title.
         if (!result.search.isNullOrEmpty()) go(Route.Search(result.search))

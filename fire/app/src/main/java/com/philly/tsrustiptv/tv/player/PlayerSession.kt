@@ -117,6 +117,13 @@ private object PlayerMemory {
 
     var previous: Previous? = null
 
+    /**
+     * The last relay stop sent. A new stream waits for it, so the relay has let go of the provider
+     * first, also when the stop was sent outside the job that starts the stream (or by a player
+     * that has closed since).
+     */
+    var relayStop: Job? = null
+
     /** Titles the relay had to convert in compat mode: their fallback skips copy. */
     val compatRefs = HashSet<String>()
 }
@@ -244,12 +251,17 @@ class PlayerSession(
         get() = (panel == PlayerPanel.NONE || (panel == PlayerPanel.GUIDE && guide.programmes.isEmpty())) && !(barVisible && barButtons) && upNext == null
 
     /** True while a picture should be on screen: the TV must not dim. */
-    val keepAwake: Boolean get() = item != null && error == null && !paused
+    val keepAwake: Boolean get() = item != null && error == null && !paused && !idleBehindPin
+
+    /** The PIN pad is up with no stream behind it. */
+    private var idleBehindPin by mutableStateOf(false)
 
     // ---- internals -------------------------------------------------------------------------------
 
     private var closed = false
-    private var background = false
+    // A player opened while the app is stopped (a late Play, the Last channel start screen) gets no
+    // ON_STOP: it starts away, and onStart plays it when the app comes back.
+    private var background = !app.inFront
     private var resumeAt = 0
     // The channel or title whose stream was last asked for (during a zap pause `ref` is ahead).
     private var tunedRef = ""
@@ -257,6 +269,10 @@ class PlayerSession(
     private var playingRef = ""
     private var playingItem: Playable? = null
     private var prevPending = false
+    private var pendingPrev: PlayerMemory.Previous? = null
+    // The Last channel target before requestStream last replaced it: a refused PIN at the end of a
+    // zap burst puts it back when the channel it was replaced with is the one going back on.
+    private var previousBefore: PlayerMemory.Previous? = null
     private var recorded = ""
 
     /** The ref the PIN pad is up for, "" when none is. */
@@ -282,6 +298,10 @@ class PlayerSession(
     /** The channel nowJob fetches the listing of ("" for a cache-only ask). */
     private var nowJobId = ""
     private var overlayJob: Job? = null
+    // What overlayJob marked as asked: the shared mark, the channels, and the entries it replaced.
+    private var overlayMark: NowEntry? = null
+    private var overlayAsked: List<Channel> = emptyList()
+    private var overlayPrev: Map<String, NowEntry> = emptyMap()
     private var guideJob: Job? = null
     private var tickJob: Job? = null
 
@@ -333,6 +353,7 @@ class PlayerSession(
         val newMode = request.mode.ifEmpty { "live" }
         // Leaving one live channel for another makes it the last channel.
         if (mode == "live" && item != null && newMode == "live") rememberPrevious()
+        pendingPrev = null
         req = request
         mode = newMode
         sourceId = request.sourceId
@@ -371,6 +392,16 @@ class PlayerSession(
     private fun hideFiltering(): Boolean =
         app.parental.isEnabled() && app.parental.mode() == "hide" && !app.parental.isUnlocked()
 
+    /**
+     * The current ref is locked and the session isn't unlocked: the PIN comes first. In Ask mode as
+     * needsPin; in Hide mode too, because a list loaded while unlocked still holds locked channels
+     * (and a series its locked episodes) after the session locked with the app left.
+     */
+    private fun pinNeeded(it: Playable?): Boolean {
+        val p = app.parental
+        return p.isEnabled() && !p.isUnlocked() && p.isLocked(ref, groupNameOf(it))
+    }
+
     private fun startVod(request: PlayRequest) {
         zapJob?.cancel()
         bannerVisible = false
@@ -400,13 +431,8 @@ class PlayerSession(
             is Episode -> it.still.ifEmpty { request.series?.poster.orEmpty() }
             is Channel -> ""
         }
-        titleVisible = true
-        hideJob?.cancel()
-        hideJob = scope.launch {
-            delay(PlayerLogic.HIDE_MS)
-            titleVisible = false
-        }
-        if (app.parental.needsPin(ref, groupNameOf(it))) {
+        showTitle()
+        if (pinNeeded(it)) {
             askPin()
             return
         }
@@ -416,13 +442,21 @@ class PlayerSession(
     // ---- live: tuning and zapping ----------------------------------------------------------------
 
     private fun rememberPrevious() {
-        val it = item ?: return
-        remember(index, it)
+        PlayerMemory.previous = previousOf(index, item) ?: return
     }
 
-    private fun remember(i: Int, it: Playable) {
-        val r = req ?: return
-        PlayerMemory.previous = PlayerMemory.Previous(sourceId, list, i, it, r.groupName, r.groupIndex, r.groupNames, hideFiltering())
+    /**
+     * A tune that may stop at the PIN pad keeps the channel being left aside: it becomes the Last
+     * channel target only once a stream is asked for (requestStream), and a refused PIN drops it.
+     */
+    private fun pendPrevious(i: Int = index, it: Playable? = item) {
+        pendingPrev = previousOf(i, it)
+    }
+
+    private fun previousOf(i: Int, it: Playable?): PlayerMemory.Previous? {
+        val r = req ?: return null
+        it ?: return null
+        return PlayerMemory.Previous(sourceId, list, i, it, r.groupName, r.groupIndex, r.groupNames, hideFiltering())
     }
 
     /** Shows the channel at `i` at once; its stream starts now, or after the zap pause. */
@@ -462,6 +496,7 @@ class PlayerSession(
         // A zap from catch-up goes back to live TV.
         mode = "live"
         prevPending = true
+        pendingPrev = null
         tune(zapIndex(index, step, list.size), immediate = false)
     }
 
@@ -470,6 +505,12 @@ class PlayerSession(
         val p = PlayerMemory.previous
         val current = item
         if (p == null || current == null || (p.sourceId == sourceId && p.item.id == current.id)) {
+            nav.toast(context.getString(R.string.player_no_last_channel))
+            return
+        }
+        // Its source was deleted (or wiped by Reset) since: nothing of it can play.
+        if (store.source(p.sourceId) == null) {
+            PlayerMemory.previous = null
             nav.toast(context.getString(R.string.player_no_last_channel))
             return
         }
@@ -489,17 +530,36 @@ class PlayerSession(
             nav.toast(context.getString(R.string.player_no_last_channel))
             return
         }
-        if (mode == "live") rememberPrevious()
-        // Whatever plays on the old source ends before the new one is asked for anything.
-        endStream()
-        val (l, i) = PlayerLogic.locate(p.list.filterNot(::hidden), p.index, p.item)
-        sourceId = p.sourceId
-        list = l
-        channels = l.filterIsInstance<Channel>()
-        req = req?.copy(mode = "live", sourceId = p.sourceId, list = l, groupName = p.groupName, groupIndex = p.groupIndex, groupNames = p.groupNames)
-        mode = "live"
-        closePanels()
-        tune(i, immediate = true)
+        fun switchTo() {
+            if (mode == "live") pendPrevious() else pendingPrev = null
+            // Whatever plays on the old source ends before the new one is asked for anything.
+            endStream()
+            val (l, i) = PlayerLogic.locate(p.list.filterNot(::hidden), p.index, p.item)
+            sourceId = p.sourceId
+            list = l
+            channels = l.filterIsInstance<Channel>()
+            req = req?.copy(mode = "live", sourceId = p.sourceId, list = l, groupName = p.groupName, groupIndex = p.groupIndex, groupNames = p.groupNames)
+            mode = "live"
+            closePanels()
+            tune(i, immediate = true)
+        }
+        // A locked target asks for the PIN before anything changes: refused, what plays goes on
+        // (pinRefused can't go back across sources).
+        val par = app.parental
+        if (par.isEnabled() && !par.isUnlocked() && par.isLocked(ref(p.sourceId, Kind.LIVE, p.item.id), p.groupNames[p.item.id]?.takeIf { it.isNotEmpty() } ?: p.groupName)) {
+            nav.pin(context.getString(R.string.par_unlock_title), unlockPromptText(context, PlayerLogic.itemName(p.item))) { pin ->
+                when {
+                    closed || PlayerMemory.previous !== p -> null
+                    par.checkPin(pin) -> {
+                        switchTo()
+                        null
+                    }
+                    else -> pinErrorText(context, par.pinError())
+                }
+            }
+            return
+        }
+        switchTo()
     }
 
     /** Starts the stream of the current channel (after the zap pause, or at once), behind the PIN. */
@@ -509,12 +569,12 @@ class PlayerSession(
         // A channel tuned after a zap burst makes the one that played "the one before".
         val was = playingItem
         if (prevPending && playingRef.isNotEmpty() && playingRef != ref && was != null) {
-            remember(PlayerLogic.indexOfId(list, was.id), was)
+            pendPrevious(PlayerLogic.indexOfId(list, was.id), was)
         }
         prevPending = false
-        if (app.parental.needsPin(ref, groupNameOf(it))) {
-            // No stream is asked for behind the pad, so the guide may go ahead.
-            askNowNext(fetch = true)
+        if (pinNeeded(it)) {
+            // No stream is asked for behind the pad, so the guide may go ahead (not while away).
+            if (!stopped) askNowNext(fetch = true)
             askPin()
             return
         }
@@ -528,6 +588,13 @@ class PlayerSession(
     private fun requestStream(at: Int) {
         val it = item ?: return
         val old = plan?.stop(posNow()) ?: emptyList()
+        pendingPrev?.let { p ->
+            val old = PlayerMemory.previous
+            if (old == null || old.sourceId != p.sourceId || old.item.id != p.item.id) previousBefore = old
+            PlayerMemory.previous = p
+        }
+        pendingPrev = null
+        idleBehindPin = false
         tunedRef = ref
         tunedItem = it
         val next = PlaybackPlan(mode, backend.relayOn(sourceId, mode, kind), startCompat = ref in PlayerMemory.compatRefs)
@@ -599,25 +666,37 @@ class PlayerSession(
         val source = relaySourceId.ifEmpty { sourceId }
         val b = backend
         Log.i(TAG, "relay stop")
-        return app.scope.launch { b.relayStop(source, sid) }
+        return app.scope.launch { b.relayStop(source, sid) }.also { PlayerMemory.relayStop = it }
     }
 
     /** Nothing starts while the app is away or the player has closed (a late seek, a late answer). */
     private val stopped: Boolean get() = background || closed
 
+    /**
+     * A zap (or a PIN pad for the channel zapped to) is on its way past the channel asked for: an
+     * answer for it is dropped, as onError drops its errors. The pending start replaces it.
+     */
+    private val superseded: Boolean get() = mode == "live" && tunedRef != ref
+
     private suspend fun direct(action: PlayerAction.Direct) {
-        if (stopped) return
-        val it = item ?: return
+        if (stopped || superseded) return
+        // What was asked for, not `item`: during a zap pause or behind the PIN pad that is already
+        // the next channel, which must not start before its pause or its PIN.
+        val it = tunedItem ?: return
         newStream(context.getString(R.string.player_loading, PlayerLogic.itemName(it)))
         relayed = false
         // The stream that was released has closed its connection before the next one is asked for.
         engine.awaitClosed()
+        // And a relay session that held the provider has ended.
+        PlayerMemory.relayStop?.join()
+        if (stopped || superseded) return
         val r = req
         val span = if (mode == "catchup") PlayerLogic.catchupSpan(r?.start, r?.duration, r?.programme) else null
         val out = backend.streamUrl(sourceId, kind, it, span?.first, span?.second)
         if (stopped || (out is Outcome.Err && out.code == ErrorCode.CANCELLED)) return
         // The address is in: now the channel's guide may take the provider queue.
         if (item === it) askNowNext(fetch = true)
+        if (superseded) return
         when (out) {
             is Outcome.Err -> showError(errorText(context, out))
             is Outcome.Ok -> {
@@ -637,11 +716,22 @@ class PlayerSession(
 
     private suspend fun relayStart(action: PlayerAction.RelayStart) {
         if (stopped) return
-        val it = item ?: return
+        val it = tunedItem ?: return
         val p = plan ?: return
+        if (superseded) {
+            // Not sent: the plan ends without a stop for a start the relay never saw.
+            p.stop()
+            return
+        }
         newStream(context.getString(if (action.mode == "compat") R.string.player_relay_compat else R.string.player_relay_start))
         relaySourceId = sourceId
         engine.awaitClosed()
+        PlayerMemory.relayStop?.join()
+        if (stopped) return
+        if (superseded) {
+            p.stop()
+            return
+        }
         Log.i(TAG, "relay start at ${action.ss} s, ${action.mode}")
         val out = if (action.mode == "live" && it is Channel) {
             backend.relayLive(sourceId, it)
@@ -651,8 +741,12 @@ class PlayerSession(
         when (out) {
             is Outcome.Ok -> {
                 // Answered after the app left: that session is given back at once.
-                if (stopped) {
+                // Or for a channel a zap has left: the pending start asks for the next one.
+                // The plan ends too, so a later stop sends no wildcard stop that could end another
+                // device's session.
+                if (stopped || superseded) {
                     stopRelay(out.data.sid)
+                    p.stop()
                     return
                 }
                 run(p.relayStarted(out.data))
@@ -661,7 +755,16 @@ class PlayerSession(
             is Outcome.Err -> {
                 if (out.code == ErrorCode.CANCELLED) return
                 Log.w(TAG, "relay start failed (${out.code.id})")
-                run(p.relayFailed(out.code, PlayerLogic.relayAnswered(out)))
+                val answered = PlayerLogic.relayAnswered(out)
+                if (superseded) {
+                    // No message and no compat attempt for a channel a zap has left. A start that
+                    // never answered may still hold the provider: stopped, and the plan ends so the
+                    // pending start doesn't stop it again.
+                    if (!answered) stopRelay("")
+                    p.stop()
+                    return
+                }
+                run(p.relayFailed(out.code, answered))
             }
         }
     }
@@ -765,6 +868,14 @@ class PlayerSession(
 
     private fun onEnded() {
         val p = plan ?: return
+        // A zap (or the PIN pad for the channel zapped to) is on its way to another channel: the
+        // old one isn't restarted, its end only stops the player. Its relay session is stopped by
+        // the next start (whose job waits for that stop before asking the provider), or by leaving.
+        if (superseded) {
+            perform(PlayerAction.StopPlayer)
+            if (pinFor.isNotEmpty()) idleBehindPin = true
+            return
+        }
         val at = posNow()
         val actions = p.ended(at)
         if (actions != null) {
@@ -810,8 +921,12 @@ class PlayerSession(
         }
         val error = PlayerLogic.streamError(status, fault)
         Log.w(TAG, "stream error ${e.errorCode} (${error.id})")
-        // A zap is on its way to another channel: its start replaces this stream anyway.
-        if (mode == "live" && tunedRef != ref) return
+        // A zap is on its way to another channel: its start replaces this stream anyway. Behind the
+        // PIN pad nothing plays now: the screen may dim.
+        if (superseded) {
+            if (pinFor.isNotEmpty()) idleBehindPin = true
+            return
+        }
         // The player is already idle here but still holds the failed stream's position; posNow()
         // would answer where this stream started.
         val at = if (mode == "live") 0 else p.position((player.currentPosition / 1000).toInt().coerceAtLeast(0))
@@ -1215,12 +1330,50 @@ class PlayerSession(
     fun askOverlayGuide(focused: Int) {
         if (panel != PlayerPanel.CHANNELS || channels.isEmpty()) return
         val now = nowSec()
-        val stale = PlayerLogic.staleChannels(channels, PlayerLogic.window(focused, channels.size, 4, 10), nowCache, now)
+        val rows = PlayerLogic.window(focused, channels.size, 4, 10)
+        if (PlayerLogic.staleChannels(channels, rows, nowCache, now).isEmpty()) return
+        // The batch still running is dropped; its rows still in view are part of this ask (listings it
+        // already fetched come back from the disk cache).
+        cancelOverlayJob()
+        val stale = PlayerLogic.staleChannels(channels, rows, nowCache, now)
         if (stale.isEmpty()) return
-        stale.forEach { nowCache[it.id] = NowEntry(now) }
-        overlayJob?.cancel()
+        val mark = NowEntry(now)
+        overlayPrev = stale.mapNotNull { c -> nowCache[c.id]?.let { c.id to it } }.toMap()
+        stale.forEach { nowCache[it.id] = mark }
+        overlayMark = mark
+        overlayAsked = stale
         val source = sourceId
-        overlayJob = scope.launch { storeNowNext(backend.nowNext(source, stale)) }
+        overlayJob = scope.launch {
+            var ask = stale
+            while (true) {
+                val out = backend.nowNext(source, ask)
+                val data = out.getOrNull() ?: break
+                storeNowNext(out)
+                // Channels past the guide's fetch cap are left out of the answer: they are asked
+                // again while answers make progress (a channel without an id never is answered).
+                val left = ask.filter { it.id.isNotEmpty() && it.id !in data && nowCache[it.id] === mark }
+                if (left.isEmpty() || data.isEmpty()) break
+                ask = left
+            }
+        }
+    }
+
+    /** Stops the overlay's batch; the rows it marked without an answer are asked again next time. */
+    private fun cancelOverlayJob() {
+        val job = overlayJob ?: return
+        overlayJob = null
+        if (job.isActive) {
+            val mark = overlayMark
+            for (c in overlayAsked) {
+                if (nowCache[c.id] !== mark) continue
+                val prev = overlayPrev[c.id]
+                if (prev != null) nowCache[c.id] = prev else nowCache.remove(c.id)
+            }
+        }
+        job.cancel()
+        overlayAsked = emptyList()
+        overlayPrev = emptyMap()
+        overlayMark = null
     }
 
     private fun storeNowNext(out: Outcome<Map<String, NowNext>>) {
@@ -1254,7 +1407,7 @@ class PlayerSession(
             showBanner()
             return
         }
-        if (mode == "live") rememberPrevious()
+        if (mode == "live") pendPrevious() else pendingPrev = null
         mode = "live"
         tune(i, immediate = true)
     }
@@ -1299,7 +1452,7 @@ class PlayerSession(
 
     fun closePanels() {
         panel = PlayerPanel.NONE
-        overlayJob?.cancel()
+        cancelOverlayJob()
         guideJob?.cancel()
     }
 
@@ -1307,6 +1460,12 @@ class PlayerSession(
 
     private fun askPin() {
         loading = false
+        // A start still waiting for what was asked before (a relay stop, an address) is dropped:
+        // nothing new plays behind the pad.
+        if (tunedRef != ref) work?.cancel()
+        // Nothing plays behind the pad (the stream was given back while the app was away, or it
+        // ended): the screen may dim. A stream started later clears it (requestStream).
+        idleBehindPin = player.playbackState == Player.STATE_IDLE
         val asked = ref
         // One pad per ref: coming back to the app with the pad still up doesn't stack another.
         if (pinFor == asked) return
@@ -1316,6 +1475,7 @@ class PlayerSession(
             unlockPromptText(context, PlayerLogic.itemName(item)),
             onCancel = {
                 if (pinFor == asked) pinFor = ""
+                idleBehindPin = false
                 if (asked == ref) pinRefused()
             },
         ) { pin ->
@@ -1326,7 +1486,8 @@ class PlayerSession(
                 }
                 app.parental.checkPin(pin) -> {
                     if (pinFor == asked) pinFor = ""
-                    requestStream(vod?.start ?: 0)
+                    // Catch-up has no VodState: it resumes from where release() left it.
+                    requestStream(vod?.start ?: if (mode == "catchup") resumeAt else 0)
                     null
                 }
                 else -> pinErrorText(context, app.parental.pinError())
@@ -1336,16 +1497,26 @@ class PlayerSession(
 
     /** No PIN: back to the channel that was playing, or out of the player when nothing was. */
     private fun pinRefused() {
+        // The channel that was left is the Last channel target still.
+        pendingPrev = null
         val was = playingItem
-        if (was != null && playingRef != ref && mode == "live") {
+        // Only on the same source: after Last channel to another source, the list is that source's.
+        if (was != null && playingRef != ref && mode == "live" && playingRef == ref(sourceId, Kind.LIVE, was.id)) {
             val i = PlayerLogic.indexOfId(list, was.id)
             if (i >= 0) {
                 index = i
                 item = list[i]
                 ref = playingRef
                 groupLine = groupNameOf(was)
-                // Its stream was given back while the app was away: start it again.
-                if (player.playbackState == Player.STATE_IDLE) startStream()
+                // A channel of the burst that never played made this one the Last channel target:
+                // the one before goes back.
+                if (PlayerMemory.previous?.let { pv -> pv.sourceId == sourceId && pv.item.id == was.id } == true) {
+                    PlayerMemory.previous = previousBefore
+                }
+                // Its stream was given back while the app was away, or ended behind the pad, or
+                // what plays (or loads) is another channel asked for since: start it again.
+                val state = player.playbackState
+                if (tunedRef != ref || (state != Player.STATE_READY && state != Player.STATE_BUFFERING)) startStream()
                 showBanner()
                 return
             }
@@ -1709,11 +1880,13 @@ class PlayerSession(
     /** Saves, stops the stream and ends the relay session. Safe to call twice. */
     private fun shutdown() {
         if (closed) return
-        // The channel watched last stays the Last channel target for the next time.
-        if (mode == "live") rememberPrevious()
+        // The channel watched last stays the Last channel target for the next time (not one of a
+        // source that is gone).
+        if (mode == "live" && store.source(sourceId) != null) rememberPrevious()
         release()
         closed = true
-        listOf(zapJob, hideJob, barJob, seekJob, nowJob, overlayJob, guideJob, tickJob).forEach { it?.cancel() }
+        cancelOverlayJob()
+        listOf(zapJob, hideJob, barJob, seekJob, nowJob, guideJob, tickJob).forEach { it?.cancel() }
         // The resume point is queued for the store's writer, which finishes it on its own; the main
         // thread doesn't wait for the disk here.
     }
@@ -1737,8 +1910,9 @@ class PlayerSession(
 
     /** The app left the screen: the stream and the relay session are given back. */
     fun onStop() {
-        if (closed || background || item == null) return
+        if (closed || background) return
         background = true
+        if (item == null) return
         zapJob?.cancel()
         release()
         store.flush()
@@ -1748,13 +1922,31 @@ class PlayerSession(
     fun onStart() {
         if (!background) return
         background = false
-        if (closed || item == null || error != null) return
+        // An error stays up, unless its title is locked: Try again would play it without the PIN.
+        if (closed || item == null || (error != null && !pinNeeded(item))) return
+        error = null
         paused = false
-        // Through the PIN as a fresh start would be; a pad still up is left to answer.
-        if (app.parental.needsPin(ref, groupNameOf(item))) {
+        // A stream that never played (the player opened while the app was away) shows its banner
+        // or title now; the ones shown then have timed out.
+        if (!everPlayed) {
+            if (mode == "live") showBanner() else showTitle()
+        }
+        // Through the PIN as a fresh start would be; a pad still up is left to answer. The app
+        // locked the session when it left, and Hide mode asks here too: a locked title left open in
+        // the player doesn't play on without the PIN.
+        if (pinNeeded(item)) {
             askPin()
             return
         }
         if (mode == "live") startStream() else requestStream(resumeAt)
+    }
+
+    private fun showTitle() {
+        titleVisible = true
+        hideJob?.cancel()
+        hideJob = scope.launch {
+            delay(PlayerLogic.HIDE_MS)
+            titleVisible = false
+        }
     }
 }

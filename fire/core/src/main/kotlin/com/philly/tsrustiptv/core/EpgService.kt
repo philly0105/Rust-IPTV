@@ -204,20 +204,33 @@ class EpgService(
         return withContext(Dispatchers.IO) {
             try {
                 val out = LinkedHashMap<String, List<Programme>>()
-                val idx = if (xmltvUrls(source).isNotEmpty()) readIndex(source.id) else null
+                var idx = if (xmltvUrls(source).isNotEmpty()) readIndex(source.id) else null
                 // An M3U source has no provider listings: only XMLTV.
                 val noListings = source.type == "m3u"
                 // A guide kept from a partly loaded catalog may lack a channel only because its
                 // group wasn't loaded then: such a channel gets its provider listing.
-                val fallback = idx != null && idx.partial && !noListings
+                var fallback = idx != null && idx.partial && !noListings
                 val max = if (fetchMax > 0) fetchMax else 12
                 var fetched = 0
                 for (ch in channels) {
                     if (ch.id.isEmpty()) continue
-                    if (idx != null) {
-                        val xid = xmltvIdOf(idx, ch)
+                    val guide = idx
+                    if (guide != null) {
+                        var xid = xmltvIdOf(guide, ch)
+                        var list = xmltvList(source.id, guide, xid)
+                        if (list == null) {
+                            // The generation read went while this loop ran (an ingest committed a
+                            // new one): the rest is read from the new one, this channel again.
+                            val next = readIndex(source.id)
+                            if (next != null && next.gen != guide.gen) {
+                                idx = next
+                                fallback = next.partial && !noListings
+                                xid = xmltvIdOf(next, ch)
+                                list = xmltvList(source.id, next, xid)
+                            }
+                        }
                         if (xid.isNotEmpty() || !fallback) {
-                            out[ch.id] = Epg.between(Epg.shift(xmltvList(source.id, idx, xid), Epg.shiftSecs(ch.tvgShift)), from, to)
+                            out[ch.id] = Epg.between(Epg.shift(list ?: emptyList(), Epg.shiftSecs(ch.tvgShift)), from, to)
                             continue
                         }
                     }
@@ -549,9 +562,10 @@ class EpgService(
             abortIngest(job)
             return err(ErrorCode.STORAGE, "guide index write failed")
         }
-        job.root.listFiles()?.forEach { if (it.isDirectory && it.name.startsWith("x") && it.name != job.gen) it.deleteRecursively() }
+        // Readers move to the new generation before the old one is deleted under them.
         indexes[job.sourceId] = index
         synchronized(mem) { mem.clear() }
+        job.root.listFiles()?.forEach { if (it.isDirectory && it.name.startsWith("x") && it.name != job.gen) it.deleteRecursively() }
         return Outcome.Ok(IngestResult(index.channels, index.programmes))
     }
 
@@ -571,7 +585,8 @@ class EpgService(
             ?: readJson(File(root, "index.json"), EpgIndex.serializer())?.also { indexes[sourceId] = it }
             ?: return null
         if (idx.gen.isEmpty() || !File(root, idx.gen).isDirectory) {
-            indexes.remove(sourceId)
+            // Only this index: one swapped in meanwhile stays.
+            indexes.remove(sourceId, idx)
             return null
         }
         return idx
@@ -620,15 +635,19 @@ class EpgService(
         return if (key.isNotEmpty()) idx.names[key] ?: "" else ""
     }
 
-    /** The stored XMLTV programmes (sorted) of guide channel `xid`, empty for "". */
-    private fun xmltvList(sourceId: String, idx: EpgIndex, xid: String): List<Programme> {
+    /**
+     * The stored XMLTV programmes (sorted) of guide channel `xid`, empty for "". Null when its file
+     * can't be read: every id of a generation has a file, so the generation was replaced (or the
+     * cache cleared) meanwhile. Nothing is kept then.
+     */
+    private fun xmltvList(sourceId: String, idx: EpgIndex, xid: String): List<Programme>? {
         if (xid.isEmpty()) return emptyList()
         val file = File(File(cache.epgDir(sourceId), idx.gen), safeName(xid) + ".txt")
         synchronized(mem) { mem[file.path] }?.let { return it }
         val text = try {
             file.readText(Charsets.UTF_8)
         } catch (e: IOException) {
-            ""
+            return null
         }
         val list = Epg.normalize(Epg.parseLines(text))
         synchronized(mem) {

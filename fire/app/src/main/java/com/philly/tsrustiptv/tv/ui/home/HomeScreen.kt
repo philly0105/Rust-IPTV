@@ -285,11 +285,11 @@ fun HomeScreen() {
         }
     }
 
-    // The hero's details (plot, genre, backdrop).
+    // The hero's details (plot, genre, backdrop). A locked title's wait for the PIN, as on its page.
     val heroCard = hero?.card
-    LaunchedEffect(heroCard?.key, active) {
+    LaunchedEffect(heroCard?.key, active, unlocked) {
         val card = heroCard
-        if (card == null || !active || heroInfo?.first == card.key) return@LaunchedEffect
+        if (card == null || !active || heroInfo?.first == card.key || home.isLocked(card)) return@LaunchedEffect
         val info = when {
             card.kind == Kind.MOVIE -> app.catalog.movieInfo(card.sourceId, card.id).getOrNull()?.hero()
             card.kind == Kind.SERIES -> app.catalog.seriesInfo(card.sourceId, card.id).getOrNull()?.hero()
@@ -365,7 +365,9 @@ fun HomeScreen() {
                 Box(Modifier.offset { IntOffset(0, pageY.roundToPx()) }) {
                     val shown = hero
                     if (shown != null && HERO in rows) {
-                        val info = heroInfo?.takeIf { it.first == shown.card.key }?.second
+                        // A locked title shows no details until the PIN (the screen recomposes on
+                        // `unlocked`, which it reads).
+                        val info = if (home.isLocked(shown.card)) null else heroInfo?.takeIf { it.first == shown.card.key }?.second
                         Hero(
                             hero = shown,
                             info = info,

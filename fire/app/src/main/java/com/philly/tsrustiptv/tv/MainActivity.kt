@@ -16,6 +16,11 @@ import com.philly.tsrustiptv.tv.ui.TsrTheme
  * one whose callbacks arrive late leaves a newer one alone.
  */
 class MainActivity : ComponentActivity() {
+    private var nav: Navigator? = null
+
+    // The parental session was unlocked when the app left: the screens reopen on return.
+    private var relocked = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = App.get()
@@ -33,6 +38,7 @@ class MainActivity : ComponentActivity() {
                             app.parental.lock()
                             finish()
                         }
+                        this@MainActivity.nav = it
                     }
                 }
                 TsrTheme { Shell(nav) }
@@ -45,6 +51,10 @@ class MainActivity : ComponentActivity() {
         val app = App.get()
         app.foreground = this
         app.inFront = true
+        if (relocked) {
+            relocked = false
+            nav?.restartRoot()
+        }
     }
 
     override fun onStop() {
@@ -55,6 +65,12 @@ class MainActivity : ComponentActivity() {
         if (!app.ready.isCompleted) return
         // Nothing plays in the background: the provider connection is given back.
         app.player.stop()
+        // Home and standby are how a Fire TV app is left: the parental session ends there too, so
+        // whoever opens the app next meets the locks.
+        if (!isChangingConfigurations && app.parental.isUnlocked()) {
+            app.parental.lock()
+            relocked = true
+        }
     }
 
     override fun onDestroy() {

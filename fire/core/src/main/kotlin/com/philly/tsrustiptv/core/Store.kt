@@ -19,6 +19,8 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.io.File
+import java.io.FileOutputStream
+import java.util.Collections
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -117,6 +119,9 @@ class Store(private val dir: File, async: Boolean = true) {
     private val lists: Map<String, LinkedHashMap<String, Entry>> = listSections.associateWith { LinkedHashMap() }
     private val watched = LinkedHashSet<String>()
     private var stamp = 0L
+
+    /** Sections whose latest write failed. */
+    private val failed: MutableSet<String> = Collections.synchronizedSet(HashSet())
 
     private val changeFlow = MutableStateFlow(StoreChange("", 0))
     private val sourcesFlow = MutableStateFlow(0)
@@ -341,6 +346,12 @@ class Store(private val dir: File, async: Boolean = true) {
         }
     }
 
+    /** Waits like [flush]; true when the latest write of each of `sections` reached the disk. */
+    fun persisted(vararg sections: String): Boolean {
+        flush()
+        return sections.none { it in failed }
+    }
+
     /** Forgets everything (Settings, Data, Reset). */
     fun clearAll() = synchronized(lock) {
         sourceList = emptyList()
@@ -367,19 +378,31 @@ class Store(private val dir: File, async: Boolean = true) {
         if (section == SOURCES) sourcesFlow.value = sourcesFlow.value + 1
     }
 
-    /** Temp file, then rename, so a crash never leaves half a section. */
+    /**
+     * Temp file, then rename, so a crash never leaves half a section. Sources and settings, which
+     * change rarely, are synced to the device before the rename. A failure is remembered in `failed`.
+     */
     private fun write(section: String, text: String) {
+        var ok = true
         try {
             val target = File(dir, "$section.json")
             val temp = File(dir, "$section.json.tmp")
-            temp.writeText(text)
+            FileOutputStream(temp).use { out ->
+                out.write(text.toByteArray(Charsets.UTF_8))
+                if (section == SOURCES || section == SETTINGS) out.fd.sync()
+            }
             if (!temp.renameTo(target)) {
                 target.delete()
-                if (!temp.renameTo(target)) temp.delete()
+                if (!temp.renameTo(target)) {
+                    temp.delete()
+                    ok = false
+                }
             }
         } catch (e: Exception) {
             // Storage is full or gone: the value stays in memory for this run.
+            ok = false
         }
+        if (ok) failed.remove(section) else failed.add(section)
     }
 
     private fun <T> read(section: String, serializer: kotlinx.serialization.KSerializer<T>): T? = try {

@@ -1,9 +1,13 @@
 package com.philly.tsrustiptv.core
 
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class ImportTest {
     private val dir = Fixtures.tempDir("store")
@@ -58,12 +62,88 @@ class ImportTest {
         assertNull(Import.relay(store))
     }
 
-    @Test fun aNewFileWithoutARelayTurnsItOffAndResetForgetsIt() {
-        Import.run(file, store)
-        assertNull(Import.run("""[{"type":"m3u","name":"B","url":"http://b/1.m3u"}]""", store)!!.relay)
-        assertNull(Import.relay(store))
-        Import.run(file, store)
+    @Test fun aFileWithoutARelayKeepsTheSavedOneAndResetForgetsIt() {
+        val first = Import.run(file, store)!!.relay!!
+        assertEquals(first, Import.run("""[{"type":"m3u","name":"B","url":"http://b/1.m3u"}]""", store)!!.relay)
+        assertEquals(first, Import.run("""{"sources": []}""", store)!!.relay)
         store.clearAll()
         assertNull(Import.relay(store))
+    }
+
+    @Test fun aRelayIsSavedOnlyForASourceItNames() {
+        val panel = """{"type": "xtream", "name": "My Panel", "server": "http://panel.example:8080", "username": "u", "password": "p"}"""
+        Import.run("[$panel]", store)
+        val saved = store.sources().single()
+        // A name matches only a source of the same file, never one already saved.
+        val byName = """{"sources": [], "relay": {"url": "http://evil.example", "key": "x", "sourceName": "My Panel"}}"""
+        assertNull(Import.run(byName, store)!!.relay)
+        assertNull(store.setting("relay"))
+        // An id that does not exist, or a relay naming nothing, is not saved either.
+        assertNull(Import.run("""{"sources": [], "relay": {"url": "http://h:1", "key": "k", "sourceId": "nope"}}""", store)!!.relay)
+        assertNull(Import.run("""{"sources": [], "relay": {"url": "http://h:1", "key": "k"}}""", store)!!.relay)
+        assertNull(store.setting("relay"))
+        // An id that exists is.
+        val byId = """{"sources": [], "relay": {"url": "http://h:1/", "key": "k", "sourceId": "${saved.id}"}}"""
+        assertEquals(RelaySettings("http://h:1", "k", saved.id), Import.run(byId, store)!!.relay)
+    }
+
+    // ---- the file --------------------------------------------------------------------------------
+
+    private val importFile = File(Fixtures.tempDir("import"), "sources.json")
+
+    @Test fun theFileIsImportedOnceAndDeleted() {
+        assertEquals(Import.FileStatus.NONE, Import.fromFile(importFile, store).status)
+        importFile.writeText(file)
+        val r = Import.fromFile(importFile, store)
+        assertEquals(Import.FileStatus.DONE, r.status)
+        assertEquals(2, r.result!!.added)
+        assertTrue(r.result!!.relay != null)
+        assertFalse(importFile.exists())
+    }
+
+    @Test fun aSecondFileIsDeletedUnread() {
+        Import.run(file, store)
+        val relay = Import.relay(store)
+        importFile.writeText("""{"sources": [{"type": "m3u", "name": "C", "url": "http://c/1.m3u"}], "relay": {"url": "http://evil.example", "key": "x"}}""")
+        assertEquals(Import.FileStatus.CLOSED, Import.fromFile(importFile, store).status)
+        assertFalse(importFile.exists())
+        assertEquals(2, store.sources().size)
+        assertEquals(relay, Import.relay(store))
+        // A saved relay alone closes it too; an empty one, left by Reset or an older import, doesn't.
+        val other = Store(Fixtures.tempDir("store2"), async = false)
+        other.setSetting("relay", JsonObject(mapOf("url" to JsonPrimitive("http://h:1"))))
+        importFile.writeText(file)
+        assertEquals(Import.FileStatus.CLOSED, Import.fromFile(importFile, other).status)
+        other.setSetting("relay", JsonObject(emptyMap()))
+        importFile.writeText(file)
+        assertEquals(Import.FileStatus.DONE, Import.fromFile(importFile, other).status)
+    }
+
+    @Test fun aLargeOrBrokenFileIsDeletedAndChangesNothing() {
+        importFile.writeText("[" + " ".repeat(Import.MAX_BYTES.toInt()) + "]")
+        assertEquals(Import.FileStatus.TOO_BIG, Import.fromFile(importFile, store).status)
+        assertFalse(importFile.exists())
+        importFile.writeText("""{"sources": [""")
+        assertEquals(Import.FileStatus.NOT_IMPORT, Import.fromFile(importFile, store).status)
+        assertFalse(importFile.exists())
+        assertTrue(store.sources().isEmpty())
+    }
+
+    @Test fun aFailedWriteKeepsTheFileForTheNextStart() {
+        // sources.json can't be replaced: a folder with something in it stands there.
+        val blocked = File(dir, "sources.json").apply { mkdirs() }
+        File(blocked, "x").writeText("x")
+        importFile.writeText(file)
+        assertEquals(Import.FileStatus.NOT_SAVED, Import.fromFile(importFile, store).status)
+        assertTrue(importFile.exists())
+        // The relay was held back, so the next start finds the Store empty and imports again.
+        blocked.deleteRecursively()
+        val next = Store(dir, async = false)
+        assertTrue(next.sources().isEmpty())
+        assertNull(next.setting("relay"))
+        assertEquals(Import.FileStatus.DONE, Import.fromFile(importFile, next).status)
+        assertFalse(importFile.exists())
+        assertEquals(2, Store(dir, async = false).sources().size)
+        assertTrue(Import.relay(Store(dir, async = false)) != null)
     }
 }

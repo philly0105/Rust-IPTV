@@ -7,8 +7,9 @@ When code and this file disagree, fix one of them in the same change.
 
 A sideloaded Fire TV app (Android, Fire OS 6 and later) that does what the Roku channel in
 `roku/` does, driven entirely by the Fire TV remote. It loads M3U playlists, Xtream Codes accounts
-and Stalker portals itself. Like the Roku channel, a private build can carry sources and the
-settings of the home relay (`roku/relay/`, running on the owner's server) in an import file.
+and Stalker portals itself. Like the Roku channel, a private install can carry sources and the
+settings of the home relay (`roku/relay/`, running on the owner's server) in an import file,
+pushed next to the app rather than built into it (see Private import).
 
 The Roku channel is the reference for behaviour: `roku/docs/design.md`, then the BrightScript in
 `roku/app/components/`. Port its logic and its wording; don't invent protocol behaviour. This
@@ -114,48 +115,42 @@ fire/
     Relay.kt        relay settings, addresses, answers, client                  (foundation)
     Parental.kt     lock decisions, adult detection, PIN check                  (foundation)
     Import.kt       the private import file                                     (foundation)
-    Xtream.kt, Stalker.kt                                                       (providers)
-    M3u.kt                                                                      (m3u)
-    Xmltv.kt, Epg.kt, EpgService.kt                                             (epg)
+    Xtream.kt, Stalker.kt, XtreamIndexer.kt                                     (providers)
+    M3u.kt, M3uParser.kt, M3uCatchup.kt                                         (m3u)
+    Xmltv.kt, Epg.kt, EpgGuide.kt, EpgService.kt                                (epg)
     Live.kt         Live TV and player logic                                    (live)
     PlayerLogic.kt  playback decisions: fallback, resume, Up next, zapping      (player)
     Vod.kt          sorting, filters, resume, Up next, play requests            (vod)
-    Search.kt, Home.kt                                                          (home)
+    Search.kt, Home.kt, HomeData.kt                                             (home)
     Sources.kt, SourcesWeb.kt                                                   (sources)
     SettingsModel.kt                                                            (settings)
   core/src/test/kotlin/...        one test file per source file, same owner
-                                  (Fixtures.kt: the shared fixtures and TestApp, foundation)
+                                  (Fixtures.kt: the shared fixtures and TestApp, foundation;
+                                  ProviderFakes.kt, StalkerFakes.kt: providers)
   app/src/main/java/com/philly/tsrustiptv/tv/
     MainActivity.kt, App.kt       start-up, the object graph (`App.get()`)      (foundation)
     ui/Theme.kt, Keys.kt, Text.kt, Nav.kt, Shell.kt                             (foundation)
-    ui/Placeholder.kt             what unbuilt screens show; goes when unused   (foundation)
     ui/widgets/                   shared widgets                                (foundation)
     player/PlayerEngine.kt        ExoPlayer construction and the video surface  (foundation)
-    player/                       PlayerScreen and its overlays                 (player)
-    ui/live/                      LiveScreen and its items                      (live)
-    ui/guide/                     GuideScreen                                   (epg)
-    ui/vod/                       VodBrowseScreen, MovieDetail, SeriesDetail    (vod)
+    player/                       PlayerScreen, PlayerSession, PlayerBackend, overlays  (player)
+    ui/live/                      LiveScreen, LiveState, LiveItems              (live)
+    ui/guide/                     GuideScreen, GuideState, GuideRow             (epg)
+    ui/vod/                       VodBrowseScreen and its model, MovieDetail, SeriesDetail  (vod)
     ui/home/                      HomeScreen, SearchScreen, LibraryScreen       (home)
     ui/sources/                   Sources, SourceEditor, PhoneAdd, Welcome, PhoneServer  (sources)
     ui/settings/                  SettingsScreen, PIN flows                     (settings)
   app/src/main/res/values/strings.xml          shared text                      (foundation)
   app/src/main/res/values/strings_<area>.xml   one per owner; names start with the area
   app/src/main/res/drawable/ic_*.xml           24 dp white glyphs, tinted when drawn
-  app/src/main/assets/import/sources.json      private, git-ignored
 ```
 
 An area edits only its own files. To need something from a foundation file, add it to your own
 area file instead (an extension function, a helper) and say so in your hand-off note; the
-integration pass moves it if it belongs in the foundation. The foundation ships every screen as
-a placeholder composable in the owner's folder, already wired into the router, so an area
-replaces the body of its own file and never touches `Shell.kt`.
-
-The same holds in `:core`. `Xtream.kt`, `Stalker.kt`, `M3u.kt`, `Search.kt` and `EpgService.kt`
-exist as placeholders that the foundation has already wired in: the objects `XtreamProvider`,
-`StalkerProvider` and `M3uProvider` (registered by `ProviderRegistry.default()`, answering
-`unsupported`), the object `CatalogSearch` (the catalog's `SearchEngine`, finding nothing) and the
-class `EpgService(catalog, cache, store, http)` (built by `App`). Their areas replace the bodies
-and keep those names and that constructor.
+integration pass moves it if it belongs in the foundation. Every screen is wired into the router
+in `Shell.kt`, and the names the foundation wired into `:core` stay: the objects
+`XtreamProvider`, `StalkerProvider` and `M3uProvider` (registered by
+`ProviderRegistry.default()`), the object `CatalogSearch` (the catalog's `SearchEngine`) and the
+class `EpgService(catalog, cache, store, http)` (built by `App`).
 
 ## Data model (`core/Model.kt`)
 
@@ -192,7 +187,12 @@ never hold an address.
 `Http` is blocking and has the Roku shape, so provider ports stay mechanical:
 `http.get(url, opts)` gives `HttpResult(status, body, error)` (the body is kept for error
 statuses), `http.getJson(url, opts)` gives `JsonResult(status, data, error)` (`format` when the
-body isn't JSON), `http.download(url, file, opts, onProgress)` streams to a file. `HttpOptions`
+body isn't JSON), `http.download(url, file, opts, onProgress)` streams to a file, and
+`http.abort(thread)` aborts the request a thread waits on (a blocked socket read ignores an
+interrupt). Big provider answers (Stalker `get_all_channels`, Xtream's item lists) are downloaded
+to a temp file and read back a row at a time (`forEachRow` over `JsonScanner` in `Xtream.kt`),
+each row parsed and converted on its own, so neither the body String nor the whole tree is held.
+`HttpOptions`
 carries `headers`, `userAgent`, `timeoutMs` (20 s; the whole request), `method`, `body`,
 `contentType` and `isCancelled`. `httpErrorFor(status, failure)` is the Roku error mapping.
 `OkHttpHttp` runs on the shared `OkHttpClient`; `FakeHttp` (in main, for every area's tests)
@@ -207,10 +207,17 @@ Same files as the Roku cache, under `<filesDir>/tsr/{sourceId}/`: `meta.json`,
 `recent.json`, `episode-g-{n}.json` (M3U), `info-series-{id}.json`, `info-movie-{id}.json`,
 `epg/` (owned by epg; `epgDir`), and provider side files through `readText`/`writeText`/`file`.
 A sync writes into `{sourceId}~new/` through `cache.beginSync(sourceId)`, a `SyncWriter`
-(`putGroups` sets each group's `index` and cleans its name, `putItems`, `keepKind`, `file(name)`
-for provider catalog files, `commit(counts) { meta -> meta }`, `abort`), and the commit swaps it
-in under a write lock, so readers never see half a catalog. The writer builds `search.txt` and
-`recent.json` itself as items are put. Reads are typed: `meta` (a `Meta`), `groups`, `items`
+(`putGroups` sets each group's `index` and cleans its name, `putItems`, `keepKind`, `dropKind`,
+`file(name)` for provider catalog files, `commit(counts, complete) { meta -> meta }`, `abort`),
+and the commit swaps it in under a write lock, so readers never see half a catalog. The writer
+builds `search.txt` and `recent.json` itself as items are put, and encodes each group file
+straight to the file (`encodeToStream`), never the whole group as one String. `dropKind` takes
+back everything staged for a kind (group files, index lines, recent entries), for a section that
+failed partway; `keepKind` after it carries the last catalog's rows over. A complete commit (the
+default) writes an empty groups list for a kind the sync wrote none for, so a reader takes it as
+empty instead of syncing again; an early commit of a sync still fetching (Stalker's channels
+before its movies) passes `complete = false` and leaves it missing, which reads as not there yet.
+Reads are typed: `meta` (a `Meta`), `groups`, `items`
 (a `List<CatalogItem>` of the kind's class), `readMovieInfo`, `readSeriesInfo`, `recent`,
 `findByIds` (items by id through `search.txt`), `forEachIndexLine`. For a provider that fetches
 groups on demand (meta `lazy`): `writeLazyItems` adds one group to the committed catalog and its
@@ -243,28 +250,49 @@ Passwords and MAC addresses sit in the app's private files, which other apps can
 One `Catalog` for the app. Every function is `suspend`, switches to `Dispatchers.IO` itself and
 returns `Outcome<T>` (`Outcome.Ok(data)` or `Outcome.Err(code, message)`). Functions that reach
 a provider take the one provider `Mutex`; reads answered from the cache do not, so a long sync
-never freezes browsing. A cancelled caller interrupts its request (the code is `cancelled`) and
-frees the queue. An exception inside a provider becomes an `unknown` error. Functions mirror the
-Roku ops:
+never freezes browsing. A cancelled caller interrupts its worker thread and aborts the request it
+waits on (`Http.abort`), which frees the queue at once; relay requests are the exception (see
+below). An exception inside a provider becomes an `unknown` error, and so does an
+`OutOfMemoryError` (only that error), so an answer too big for the heap is a failed sync, not a
+crash at every start. Functions mirror the Roku ops:
 
 | function | answers |
 | --- | --- |
 | `sync(sourceId, force)` | counts; progress on `Catalog.syncProgress: StateFlow<SyncProgress?>` |
-| `groups(sourceId, kind)` | groups with `index`, names cleaned, other languages left out per the `groupLanguage` setting |
+| `groups(sourceId, kind)` | groups with `index`, names cleaned, other languages left out per the `groupLanguage` setting; a missing groups file syncs once, and a kind still without one after that answers an empty list until the next sync |
 | `items(sourceId, kind, groupIndex)` | the group's items; `channels`, `movies`, `series` are the typed forms |
 | `itemsByRef(sourceId, kind, ids)` | `ItemHit`s in the order asked, through `search.txt` |
 | `recent(sourceId)` | the newest movies and series (`recent.json`) |
-| `movieInfo`, `seriesInfo` | cached after the first answer (M3U series info rebuilt each time) |
+| `movieInfo`, `seriesInfo` | cached after the first answer (M3U series info rebuilt each time); Xtream series details carry the series' name and poster, marked `SeriesInfo.v = 1`, and a file cached before reads `v = 0` and is asked for again inside the provider queue: a new answer replaces it, a panel that no longer has the series (`notFound`) gets the old details marked so they are asked once only, and any other error serves the old details as they are |
 | `streamUrl(sourceId, kind, item, start?, duration?)` | `StreamAddress(url, format, headers)` |
 | `account(sourceId)` | `Account?` |
 | `shortEpg(sourceId, channel)` | the provider's own listing, for the guide |
 | `relayStart(sourceId, kind, item, ss, mode)`, `relayLive(sourceId, channel)`, `relayPing(sourceId, sid)`, `relayStop(sourceId, sid)` | a `RelayStream`, or nothing; see Playback |
 | `search(query, limit)` | `ItemHit`s from the `SearchEngine` |
 | `forget(sourceId)` | removes a deleted source's cache |
+| `clearAll()` | removes every source's cache (Clear cache, Reset) |
 
 The Roku `liveList` op has no counterpart: a screen holds its channel list itself. Parental
 filtering stays with the caller, as on Roku (`Parental.filterGroups`, `filterItems`); only
 `search` applies it, before the limit.
+
+What may run beside a sync: cached reads, `search`, a stream address the provider builds
+locally, and the relay calls. The relay holds the one provider connection of its source while it
+plays, so relay starts and stops, and the stream addresses of the relay's source, queue on their
+own relay lock instead of the provider queue: a direct start of that source waits for a relay
+stop in flight, but not behind a sync. The two locks nest only relay first. `relayPing` takes
+neither. A relay request is not aborted when its caller is cancelled (the relay would keep the
+provider connection while a direct start went ahead); when it then answers with a session for a
+caller that is gone, the worker stops that session by its sid before letting go of the relay lock.
+
+`clearAll` (Settings' Clear cache and Reset, after `EpgService.reset`) cancels the provider call in
+flight and every call already queued, without cancelling their callers: they answer `cancelled`,
+so no sync commits into the wiped cache, and a screen that started one reports no failure for it
+(nor for a source deleted while its sync waited). A generation
+counter does it: a call reads it before waiting for the queue and answers `cancelled` when it
+changed. Calls made after `clearAll` run after the wipe. Clear cache then syncs every source
+unforced (Refresh all forces): `meta.json` is gone, so each source syncs once, and one a screen
+synced meanwhile (Home, Live TV) answers from its fresh catalog instead of syncing again.
 
 Providers implement `Provider` (`sync`, `movieInfo`, `seriesInfo`, `streamUrl`, `account`,
 `shortEpg`, and `loadGroup` for catalogs whose meta says `lazy`) as plain blocking functions
@@ -273,20 +301,32 @@ taking the `Source` and a `ProviderEnv` (`http`, `cache`, `store`); `sync` also 
 `item`, `start`, `duration`). The worker calls them on its own dispatcher. A provider sets
 `streamUrlIsLocal` when it builds the address without a request (demo, Xtream, M3U), so
 `streamUrl` then answers without waiting behind a sync, and `cachesSeriesInfo = false` when its
-series info must be rebuilt each time (M3U). `ProviderRegistry.default()` maps `source.type` to
-one: `demo` works; `xtream`, `stalker` and `m3u` answer `unsupported` until their areas land.
+series info must be rebuilt each time (M3U). `ProviderRegistry.default()` maps `source.type`
+(`demo`, `xtream`, `stalker`, `m3u`) to one.
 
 Error codes (`ErrorCode`, with the Roku name in `id`): `network`, `auth`, `expired`, `notFound`,
 `format`, `unsupported`, `parse`, `storage`, `limit`, `cancelled` (the caller went away; never
 shown), `unknown`.
 
 After a successful sync the worker stores `lastSync` and `counts` on the source. At start-up
-and every hour while the app is open, sources older than 12 hours sync in the background.
+and every hour while the app is in front, sources older than 12 hours sync in the background
+(`App.refreshStale`, run by the shell); no new round starts while the app is away.
 
 Search matching and ranking (`Search.kt`, home) reads `search.txt` through the cache
 (`cache.forEachIndexLine`, `parseIndexLine`); the worker exposes it as `search(query, limit)` by
 calling its `SearchEngine`, `search(query, sources, limit, cache, keep)`, where
 `keep(ref, groupName)` refuses what parental controls and the Categories setting hide.
+
+An Xtream sync fetches category lists only, so search knows nothing of a category nobody opened.
+`XtreamIndexer` (providers) fetches the rest in the background, one category at a time through
+`Catalog.items` (so each fetch waits its turn in the provider queue): the series of the shown
+categories first, then the live channels. `App` starts one for the app's lifetime on an IO thread
+once the graph is ready, with an idle gate: a fetch starts only after the plan's idle time (3 s
+for series, 20 s for live) with no stream loaded, the player closed and the app in front
+(`PlayerEngine.streaming`, `App.playerOpen`, `App.inFront`). A fetch already
+running when a stream starts finishes beside it, as a sync does. `indexer.revision` (a
+`StateFlow`) goes up as newly indexed titles become findable; the Search screen reruns the shown
+query on it once no search is running and the remote has been left alone for a few seconds.
 
 ## Parental controls (`core/Parental.kt`)
 
@@ -297,11 +337,54 @@ statics `Parental.groupKey`, `isAdultGroup`, `describeKey`, `isValidPin`, `isWea
 unlock is `parental.unlocked`, a `StateFlow<Boolean>`. `pinError()` answers a `PinError` code
 that `ui/Text.kt` words (`pinErrorText`). The PIN is stored as a salted SHA-256.
 
+The session unlock ends on Exit, when the activity finishes, and when the app leaves the front
+(Home, standby: `MainActivity.onStop`, not for a configuration change), since that is how a Fire
+TV app is left. When it ended there, the root screen reopens on return, plain and with nothing
+pushed over it (`Navigator.restartRoot`), so nothing loaded or revealed while unlocked stays on
+screen; an open player stays, with its PIN pad, and the root reopens only when the player
+closes (rebuilt behind the player, a Guide would ask the provider for listings while the stream
+plays). Settings' "PIN entered on this visit" ends on
+leaving too. Home's hero shows no details of a locked title (backdrop, plot, genre) until the
+PIN, as its own page does.
+
 ## Guide (`core/EpgService.kt`, epg)
 
 Same contract as the Roku EpgTask as suspend functions: `range`, `nowNext`, `ingest`, with
-`EpgService.progress: StateFlow`. Provider listings come only through `Catalog.shortEpg`.
+`EpgService.progress: StateFlow`. Provider listings come only through `Catalog.shortEpg`, one
+channel at a time, cached per channel for 6 hours (an empty listing for 1 hour). `nowNext(...,
+fetch = false)` answers from cached listings only and never waits on the provider queue. One
+`nowNext` call fetches at most 12 listings (`fetchMax`) and leaves the channels past that out of
+its answer; Live TV and the player's channel list, which mark the rows they ask so they are not
+asked twice, ask those again in the same job while answers make progress, and a batch dropped
+before its answer unmarks its rows. A channel is then not asked again for 10 minutes (or until its
+programme ends) only once it was answered or the guide failed.
 XMLTV is streamed and parsed in chunks; it never holds a whole feed in memory.
+
+An XMLTV ingest keeps the programmes from now - 1 day to now + 3 days of the channels in the
+loaded live groups of the cached catalog (matched by `epgId`, else by name key), one file per
+channel. With no catalog yet, or an on-demand (Xtream) catalog with no group loaded, there is
+nothing to match: the ingest is skipped, not failed, and the next ask tries again. A guide kept
+while an on-demand catalog had groups not loaded is `partial`: a channel it does not hold falls
+back to its provider listing. A guide is downloaded again after 12 hours or when the source's
+guide addresses change, and on an on-demand catalog also, no sooner than an hour after it was
+kept, once more live channels are loaded than it was kept with (a partial one also once every
+live group is loaded).
+
+Each download is kept as a new generation folder named in `index.json`. Committing it writes
+`index.json`, then moves readers to the new index, and only then deletes the older generations. A
+read that loses its file to that delete reads the new generation for the rest of its channels,
+that one included, rather than answering "no guide".
+
+The Guide screen reads its group list again after a sync that rewrites the catalog, keeping the
+open row and channel by name and id, so a group row never loads another group's channels or
+checks the lock under an old name.
+
+One ingest per source at a time: a second call, forced or not, joins the one queued or running
+(a forced call makes a queued one download). Within 30 minutes of a failure for the same
+addresses an unforced call answers that failure without downloading; Refresh guide forces it. An
+ingest outlives the caller that started it. `reset()` (Clear cache and Reset, before
+`Catalog.clearAll`) stops every ingest running or queued, returns once none can write any more,
+and forgets the guide data held in memory and the remembered failures.
 
 ## Navigation and screens (`ui/Nav.kt`, `ui/Shell.kt`)
 
@@ -327,8 +410,14 @@ gets the navigator from `LocalNav.current`. A `Route` is a screen with its param
 - Rail ids: `home live guide movies series search library sources settings` (`Rail.items`).
 
 Back that no screen used pops a pushed screen, goes Home from another top-level screen, and asks
-"Exit Tsrust IPTV?" on Home and Welcome (`Navigator.back`). With the rail focused, Right or Back
-closes it; Select on the open screen's item closes it too.
+"Exit Tsrust IPTV?" on Home and Welcome (`Navigator.back`). Exit locks the parental session, as
+closing the channel does on Roku, and so do the activity finishing and the app leaving the front
+(see Parental controls). With the rail focused,
+Right or Back closes it; Select on the open screen's item closes it too. While the rail opened
+from a screen holds focus, that screen's `ScreenEntry.railOpen` is true and its late focus
+requests (a list that loaded, a timer) do not take focus back (Live TV keeps its focus wish
+until the rail closes); a screen chosen in the rail that
+is still loading leaves focus in the rail, so another item can be picked at once.
 
 A screen that is covered stays composed but is not drawn and not focusable; previews and timers
 stop when `LocalScreenActive.current` turns false (it is also false while a dialog is open).
@@ -339,17 +428,28 @@ layer on top, and each `focusRing` element reports itself to its layer when it g
 back on top, focus returns to that element unless something took focus meanwhile. A new layer
 gets focus on the element marked `Modifier.defaultFocus()`, else on its first focusable; while a
 layer has nothing focusable (a list still loading), the shell holds focus itself and offers it
-again until the layer takes it, so keys always reach the shell. Opening the rail lands on the
-open screen's item.
+again until the layer takes it, so keys always reach the shell; Left there, on a top-level
+screen with no dialog or player up, opens the rail. Opening the rail lands on the open screen's
+item.
 
 `PlayRequest` has the Roku fields: `mode` (live, vod, catchup), `sourceId`, `item`, `list`,
 `index`, `startPosition`, `title`, `subtitle`, `kind`, `groupName`, `groupIndex`, catch-up
 `start`, `duration`, `programme`, and for episodes `seriesRef`, `series`, `seriesId`, `season`.
+Two more: `fromStart` (the user asked for the beginning: `startPosition` is used as given and the
+saved resume position skipped; without it a `startPosition` of 0 means "not given") and
+`groupNames` (channel id to group name for a list that mixes groups, such as Favorites, Recently
+watched or a Home or Search rail; the player checks the parental lock with, and shows, the tuned
+channel's own group, falling back to `groupName`).
 
 App-wide state hangs off `App.get()`: `store`, `cache`, `catalog`, `epg`, `relay` (the relay
 settings or null), `parental` (session unlock), `http`, `okHttp` (the shared client), `player`
-(the one `PlayerEngine`) and `scope` (a main-thread scope that outlives screens). The graph is
-built off the main thread; `MainActivity` shows the shell once `App.ready` completes.
+(the one `PlayerEngine`), `indexer` (the `XtreamIndexer`) and `scope` (a main-thread scope that
+outlives screens). The graph is built off the main thread; `MainActivity` shows the shell once
+`App.ready` completes. `MainActivity` is the one activity, launch mode `singleTask`, so every
+launcher route reuses it. `App.foreground` is the instance that started last: only it touches
+the player, so a finishing one whose callbacks arrive late leaves a newer one alone.
+`App.inFront` is true while it is started, and `App.playerOpen` while the player screen is open
+(setting a stream up included); the shell sets it.
 
 ### Widgets (`ui/widgets/`)
 
@@ -368,7 +468,12 @@ keys.
 `OkHttpClient` and provider headers (`User-Agent`, `Referer`, `Origin`), and `VideoSurface(engine)`
 draws it. Live TV's preview and the full-screen `PlayerScreen` both use it; only one plays at a
 time: `engine.play(address, startMs)` replaces whatever played, `engine.stop()` gives the
-connection back, `engine.player` is the ExoPlayer for listeners and tracks.
+connection back, `engine.player` is the ExoPlayer for listeners and tracks, `engine.streaming`
+is true while a stream is loaded. The buffer holds up to 50 s or a fifth of the heap (16 to
+48 MB), whichever is less: it lives on the Java heap, and ExoPlayer's default size target would
+not fit on the device. ExoPlayer does not ask again when a load answers HTTP 4xx or a connection
+limit code such as 509: that is the provider refusing, and asking again only counts more
+connections against the account, so the error is reported at once.
 
 The player asks `Catalog.streamUrl` and plays the address as `PlayerEngine.typeOf(address)` says:
 `.m3u8` is HLS, `.mpd` is DASH, `.ts` and the file containers are progressive (ExoPlayer tells
@@ -389,11 +494,57 @@ Relay fallback, only for the source the relay settings name and only when they e
   relay playlist are local; a seek outside it restarts the relay at the new offset
   (`offset` + the playlist's own time is the title position).
 - Live: on a playback error or 18 seconds of buffering, retry direct once, then `relayLive`.
+- A stream that has played for 30 s earns its retry again, direct or relayed, so each drop of a
+  long-playing stream gets its reconnect or relay restart, while one that dies at once does not
+  loop. (The Roku gives a relay session one restart for its lifetime.)
 - The direct stream is released before the relay is asked, so the provider never sees two
-  connections.
+  connections. The other way round, a new stream (direct or relayed) waits for the last relay
+  stop sent to be answered, whichever job or player sent it (Last channel, a superseded start,
+  the app leaving and coming back).
+- Stopping the relay: a session is stopped by its sid. A start that never answered (timeout, no
+  connection) may still be running on the relay, so it is stopped with the wildcard sid "". A
+  start the relay answered as failed left nothing of this app there, so no wildcard stop follows
+  it: that could only end another device's session. A start answered for a caller that is gone
+  is stopped by the catalog worker (see Catalog worker).
 
 The relay serves one session at a time for the whole house: starting one on the Fire TV ends
 the Roku's. Playing direct first keeps the two apart most of the time.
+
+A guide listing is not fetched ahead of a stream address on the provider queue. On a tune or zap the player
+shows now and next from cached listings only, and fetches the channel's listing once the stream
+address is answered (or when the PIN pad is up and no stream is asked, unless the app is away). Live TV's preview drops
+the listings in flight before asking for its address and asks the guide again once it is
+answered.
+
+When the app leaves the front (`onStop`), the player saves the position, gives the stream and
+the relay session back, cancels a pending zap and writes the store; `MainActivity` stops the
+engine; Live TV stops its preview (a pending address included) and its guide tick. Back in
+front, the player starts again where it was, through the PIN pad when the channel or title is
+locked and the session is not unlocked (it locked when the app left). An error left on screen
+stays, unless its channel or title is locked: then the PIN pad replaces it, so Try again can't
+play it without the PIN. Catch-up resumes where it was after the PIN, as movies and episodes do. A player opened while the app is stopped (a late Play, the Last channel start screen) starts as
+away (`App.inFront`): it records what to play and where to resume, asks for nothing, and starts,
+banner or title showing, when the app comes back. Within the player the PIN is asked in Hide
+mode as well as Ask mode, because a list loaded while unlocked still holds locked channels and
+episodes.
+
+A zap shows the new channel at once and asks for its stream after a short pause, or after the
+PIN. Until then the player's ref is ahead of the stream asked for, and an answer for that stream
+is superseded: an address, a relay start (whose session is stopped at once by its sid), an error
+or the stream's end is dropped, and nothing restarts the old channel or starts the new one early;
+a start still waiting when the PIN pad opens is cancelled. Refusing the PIN goes back to the
+channel that was playing, and starts it again unless it is still the stream loaded.
+
+Last channel targets the channel watched before. A tune that may stop at the PIN pad (a zap, the
+channel list, Last channel) keeps the channel it leaves as pending; it becomes the target only
+once the new stream is asked for, and a refused PIN drops it. When a zap burst passed a channel
+that was asked for but never played, and the PIN of the channel it ended on is refused, the
+target from before that channel goes back. Last channel to a locked channel asks for the PIN
+before it changes anything; refused, the channel playing goes on. Last channel to a source that
+was deleted since says there is no last channel.
+
+The screen is kept on while a picture should show, and may dim behind a PIN pad with no stream
+loaded behind it (one the app gave back while away, or one that ended).
 
 Everything else is the Roku player: banner with now and next, channel list and mini guide over
 the picture, zapping (Up/Down and Channel Up/Down), last channel, audio and subtitle tracks,
@@ -402,12 +553,26 @@ Up next 20 s before the end of an episode with a 10 s countdown.
 
 ## Private import (`core/Import.kt`)
 
-`assets/import/sources.json` has the Roku format: a list of sources, or
-`{"sources": [...], "relay": {"url", "key", "sourceName" | "sourceId"}}`. On first start (and
-when the file's hash, kept in the setting `importHash`, changes) its sources are added if no
-saved source has the same type, address and user, and the relay settings are worked out on every
-start (`Import.run`) and kept in `App.relay`. Without the file the app starts at the Welcome
-screen. Nothing logs the relay address or key.
+The import file has the Roku format: a list of sources, or
+`{"sources": [...], "relay": {"url", "key", "sourceName" | "sourceId"}}`. Nothing is packaged
+into the APK: the installer pushes the file to `<external files>/import/sources.json`
+(`/sdcard/Android/data/<package>/files/import/`, see `fire/README.md`). On Fire OS 7 any app
+with storage permission can write that folder, so the file is a one-time bootstrap
+(`Import.fromFile`, called by `App` at start): it is read only while the Store has no sources and
+no relay setting (an empty `relay` object counts as none), that is on first run or after Reset.
+A file found otherwise is deleted unread, as is one over 1 MB. It is looked for only when the
+process starts, so to import again the user resets in Settings, pushes the file, force-stops the
+app and starts it. `Import.run` adds the file's sources unless a
+saved source has the same type, address and user. Its relay settings are saved only when they
+resolve to a source: a `sourceName` matching an Xtream source of the same file (bound to that
+account's id, so renaming the account keeps the relay) or a `sourceId` that exists. A file
+without relay settings leaves the saved ones as they are. The relay is written only after the
+sources reached disk. The settings are kept in the Store setting `relay`, in the app's private
+files, and `App.relay` checks them against the saved sources on each read. A file that was read
+is deleted, also when it does not parse, except when the Store failed to write the import
+(`Store.persisted`): the file is then kept, and since the Store is still empty the next start
+imports it again. Without sources the app starts at the Welcome screen. Nothing logs the relay
+address, the key or any value of the file.
 
 ## Add from phone (`ui/sources/PhoneServer.kt`, sources)
 
@@ -432,8 +597,8 @@ after 10 wrong codes, no outside connections. The pages are the Roku's (`Sources
 
 ## Foundation API
 
-What an area needs, with the file to read for the rest. Everything here is used by the
-placeholder screens, so each has a working example in the tree.
+What an area needs, with the file to read for the rest. Everything here is used by the screens,
+so each has a working example in the tree.
 
 The object graph (`App.kt`):
 

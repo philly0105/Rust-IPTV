@@ -13,9 +13,11 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,6 +26,7 @@ import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * A running sync: `stage` is connect, live, movie, series, done or error; `active` turns false
@@ -49,6 +52,9 @@ class Catalog(
 
     /** The provider call holding [mutex], for [clearAll]. */
     @Volatile private var inFlight: Job? = null
+
+    /** Raised by [clearAll]: a provider call queued before it answers CANCELLED. */
+    private val generation = AtomicInteger()
 
     /** "id|kind|syncedAt" of catalogs a forced sync left without that kind's groups; under [mutex]. */
     private val noGroups = HashSet<String>()
@@ -207,13 +213,36 @@ class Catalog(
         val source = store.source(sourceId) ?: return unknownSource
         val p = registry.get(source.type)
         if (!p.cachesSeriesInfo) return local { p.seriesInfo(source, id, env) }
-        local { cache.readSeriesInfo(source.id, id)?.let { Outcome.Ok(it) } ?: notCached }.let { if (it.isOk) return it }
+        local { cache.readSeriesInfo(source.id, id)?.takeIf { !seriesInfoOutdated(source, it) }?.let { Outcome.Ok(it) } ?: notCached }
+            .let { if (it.isOk) return it }
         return provider {
-            cache.readSeriesInfo(source.id, id)?.let { return@provider Outcome.Ok(it) }
+            val cached = cache.readSeriesInfo(source.id, id)
+            if (cached != null && !seriesInfoOutdated(source, cached)) return@provider Outcome.Ok(cached)
             val out = p.seriesInfo(source, id, env)
-            if (out is Outcome.Ok) cache.writeSeriesInfo(source.id, id, out.data)
+            when {
+                out is Outcome.Ok -> cache.writeSeriesInfo(source.id, id, out.data)
+                cached == null -> {}
+                // Details of an earlier format the panel no longer has: kept, marked so they are
+                // asked for once only.
+                out is Outcome.Err && out.code == ErrorCode.NOT_FOUND -> {
+                    val marked = cached.copy(v = 1)
+                    cache.writeSeriesInfo(source.id, id, marked)
+                    return@provider Outcome.Ok(marked)
+                }
+                // Offline or failing: the old details still serve.
+                else -> return@provider Outcome.Ok(cached)
+            }
             out
         }
+    }
+
+    /** Xtream details cached before they carried the series' name and poster (see [SeriesInfo.v]). */
+    private fun seriesInfoOutdated(source: Source, info: SeriesInfo): Boolean = source.type == "xtream" && info.v < 1
+
+    /** True when the cached details of an Xtream series predate its name and poster: worth asking again. */
+    fun seriesInfoOutdated(sourceId: String, info: SeriesInfo): Boolean {
+        val source = store.source(sourceId) ?: return false
+        return seriesInfoOutdated(source, info)
     }
 
     // ---- provider calls --------------------------------------------------------------------------
@@ -271,7 +300,8 @@ class Catalog(
     // queue on their own lock with that source's stream addresses, so a direct start waits for a
     // relay stop, but not behind syncs or other provider calls (a direct stream of any Xtream
     // source starts during a sync too). A relay request is never aborted: the relay would keep the
-    // provider connection while the direct start went ahead. The two locks nest only relay first.
+    // provider connection while the direct start went ahead; a start that answers for a cancelled
+    // caller is stopped by its sid before the lock is let go. The two locks nest only relay first.
     // Only for the Xtream source the relay settings name.
 
     /**
@@ -284,7 +314,7 @@ class Catalog(
         return relayMutex.withLock {
             when (val direct = directAddress(source, StreamRequest(kind, item))) {
                 is Outcome.Err -> direct
-                is Outcome.Ok -> local { Relay.start(http, settings, direct.data.url, ss.coerceAtLeast(0), Relay.mode(mode)) }
+                is Outcome.Ok -> relayStartNow(settings) { Relay.start(http, settings, direct.data.url, ss.coerceAtLeast(0), Relay.mode(mode)) }
             }
         }
     }
@@ -296,8 +326,26 @@ class Catalog(
         return relayMutex.withLock {
             when (val direct = directAddress(source, StreamRequest(Kind.LIVE, item))) {
                 is Outcome.Err -> direct
-                is Outcome.Ok -> local { Relay.start(http, settings, direct.data.url, 0, "live") }
+                is Outcome.Ok -> relayStartNow(settings) { Relay.start(http, settings, direct.data.url, 0, "live") }
             }
+        }
+    }
+
+    /**
+     * Runs a relay start to its answer even when the caller is cancelled meanwhile. A session the
+     * relay then started for a caller that is gone is stopped by its sid, still under [relayMutex],
+     * instead of holding the provider connection until the relay's idle reaper ends it.
+     */
+    private suspend fun relayStartNow(settings: RelaySettings, start: () -> Outcome<RelayStream>): Outcome<RelayStream> {
+        var answer: Outcome<RelayStream>? = null
+        try {
+            val out = withContext(io + NonCancellable) { guarded(start).also { answer = it } }
+            currentCoroutineContext().ensureActive()
+            return out
+        } catch (e: CancellationException) {
+            val started = answer as? Outcome.Ok
+            if (started != null) withContext(io + NonCancellable) { guarded { Relay.call(http, settings, "/stop", started.data.sid) } }
+            throw e
         }
     }
 
@@ -345,11 +393,13 @@ class Catalog(
     }
 
     /**
-     * Removes every source's cache (Clear cache, Reset). The provider call in flight is cancelled
-     * first, without cancelling its caller (it gets CANCELLED), so the wipe does not wait for a
-     * long sync and no sync commits into the wiped cache; calls queued later run after the wipe.
+     * Removes every source's cache (Clear cache, Reset). The provider call in flight and the calls
+     * already queued are cancelled first, without cancelling their callers (they get CANCELLED),
+     * so the wipe does not wait for a long sync and no sync commits into the wiped cache; calls
+     * made later run after the wipe.
      */
     suspend fun clearAll() {
+        generation.incrementAndGet()
         inFlight?.cancel()
         mutex.withLock {
             withContext(io) { cache.clearAll() }
@@ -369,19 +419,25 @@ class Catalog(
     /**
      * Work that may reach a provider: one at a time for the whole app. A cancelled caller aborts
      * the request in flight and frees the queue; [clearAll] does the same without cancelling the
-     * caller, which then gets CANCELLED.
+     * caller, which then gets CANCELLED, and so are the calls already queued when it ran.
      */
-    private suspend fun <T> provider(block: () -> Outcome<T>): Outcome<T> = mutex.withLock {
-        coroutineScope {
-            val work = async(start = CoroutineStart.LAZY) { abortable(block) }
-            inFlight = work
-            try {
-                work.await()
-            } catch (e: CancellationException) {
-                ensureActive()
-                err(ErrorCode.CANCELLED, "cancelled")
-            } finally {
-                inFlight = null
+    private suspend fun <T> provider(block: () -> Outcome<T>): Outcome<T> {
+        val asked = generation.get()
+        return mutex.withLock {
+            coroutineScope {
+                val work = async(start = CoroutineStart.LAZY) { abortable(block) }
+                inFlight = work
+                try {
+                    // Queued before a clearAll: CANCELLED without running. Checked after inFlight
+                    // is set, so a clearAll landing in between cancels `work` instead.
+                    if (generation.get() != asked) work.cancel()
+                    work.await()
+                } catch (e: CancellationException) {
+                    ensureActive()
+                    err(ErrorCode.CANCELLED, "cancelled")
+                } finally {
+                    inFlight = null
+                }
             }
         }
     }
@@ -426,6 +482,9 @@ class Catalog(
         block()
     } catch (e: InterruptedException) {
         throw e
+    } catch (e: OutOfMemoryError) {
+        // A backstop for an answer too big for the heap: a failed sync, not a crash at every start.
+        err(ErrorCode.UNKNOWN, "worker error: out of memory")
     } catch (e: Exception) {
         err(ErrorCode.UNKNOWN, "worker error: " + e.javaClass.simpleName)
     }

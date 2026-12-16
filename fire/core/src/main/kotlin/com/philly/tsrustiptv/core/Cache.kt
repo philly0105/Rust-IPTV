@@ -23,6 +23,7 @@ package com.philly.tsrustiptv.core
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.encodeToStream
 import java.io.BufferedWriter
 import java.io.File
 import java.io.FileOutputStream
@@ -232,12 +233,10 @@ class Cache(val root: File) {
 
         /** Writes the items of the group at `groupIndex` and their search index lines. */
         fun putItems(kind: String, groupIndex: Int, items: List<CatalogItem>) {
-            val text = encodeItems(kind, items)
-            if (text == null) {
+            if (!writeItems(file("$kind-g-$groupIndex.json"), kind, items)) {
                 ok = false
                 return
             }
-            write(file("$kind-g-$groupIndex.json"), text)
             addToIndex(kind, groupIndex, items)
         }
 
@@ -395,8 +394,7 @@ class Cache(val root: File) {
      */
     fun writeLazyItems(sourceId: String, kind: String, groupIndex: Int, items: List<CatalogItem>): Boolean = lock.write {
         try {
-            val text = encodeItems(kind, items) ?: return@write false
-            itemFile(sourceId, kind, groupIndex).writeText(text)
+            if (!writeItems(itemFile(sourceId, kind, groupIndex), kind, items)) return@write false
             val groups = groups(sourceId, kind)
             if (groups != null && groupIndex in groups.indices) {
                 val updated = groups.toMutableList().also { it[groupIndex] = it[groupIndex].copy(count = items.size) }
@@ -471,11 +469,19 @@ class Cache(val root: File) {
         else -> null
     } as KSerializer<List<CatalogItem>>?
 
-    private fun encodeItems(kind: String, items: List<CatalogItem>): String? = try {
-        itemSerializer(kind)?.let { json.encodeToString(it, items) }
-    } catch (e: Exception) {
-        // An item of another kind than the file's.
-        null
+    /**
+     * Encodes `items` straight into `f`, without the whole group as one String in memory. False,
+     * and no file, when an item is of another kind than the file's or the write failed.
+     */
+    private fun writeItems(f: File, kind: String, items: List<CatalogItem>): Boolean {
+        val serializer = itemSerializer(kind) ?: return false
+        return try {
+            FileOutputStream(f).buffered().use { json.encodeToStream(serializer, items, it) }
+            true
+        } catch (e: Exception) {
+            f.delete()
+            false
+        }
     }
 
     companion object {

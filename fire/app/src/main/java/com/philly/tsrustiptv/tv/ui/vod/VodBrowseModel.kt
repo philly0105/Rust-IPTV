@@ -500,7 +500,10 @@ class VodBrowseModel(
         app.scope.launch {
             when (val out = app.catalog.sync(s.id, force = true)) {
                 is Outcome.Ok -> nav.toast(text(R.string.sync_done, nameOf(s)), ToastKind.Success)
-                is Outcome.Err -> nav.toast(text(R.string.sync_failed, nameOf(s)) + " " + errorText(context, out), ToastKind.Error)
+                // Stopped by Clear cache or Reset, or the source deleted meanwhile: not a failure.
+                is Outcome.Err -> if (out.code != ErrorCode.CANCELLED && app.store.source(s.id) != null) {
+                    nav.toast(text(R.string.sync_failed, nameOf(s)) + " " + errorText(context, out), ToastKind.Error)
+                }
             }
         }
     }

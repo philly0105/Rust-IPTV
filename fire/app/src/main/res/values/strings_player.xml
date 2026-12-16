@@ -59,6 +59,9 @@
     <string name="player_restart">Start over</string>
     <string name="player_aspect">Picture shape</string>
     <string name="player_aspect_fit">Original shape (black bars)</string>
+    <string name="player_aspect_wide">Widescreen film (2.39:1)</string>
+    <string name="player_aspect_flat">Film (1.85:1)</string>
+    <string name="player_aspect_narrow">Old TV (4:3)</string>
     <string name="player_aspect_stretch">Stretch to fill</string>
     <string name="player_aspect_zoom">Zoom and crop</string>
     <string name="player_no_audio_tracks">This stream has one audio track.</string>

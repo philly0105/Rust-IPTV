@@ -77,6 +77,7 @@ import com.philly.tsrustiptv.tv.ui.isRightKey
 import com.philly.tsrustiptv.tv.ui.isSelectKey
 import com.philly.tsrustiptv.tv.ui.isUpKey
 import com.philly.tsrustiptv.tv.ui.pinErrorText
+import com.philly.tsrustiptv.core.text
 import com.philly.tsrustiptv.tv.ui.unlockPromptText
 import com.philly.tsrustiptv.tv.ui.widgets.MenuItem
 import kotlinx.coroutines.CoroutineScope
@@ -85,8 +86,14 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 private const val TAG = "TsrPlayer"
+
+/** Setting: { movie or episode ref: VideoScale name } of the picture shapes chosen per title. */
+private const val SHAPES = "pictureShapes"
+private const val SHAPES_MAX = 200
 
 /** Which list lies over the picture. */
 enum class PlayerPanel { NONE, CHANNELS, GUIDE }
@@ -411,6 +418,7 @@ class PlayerSession(
             ref = ref(sourceId, Kind.LIVE, it.id)
         } else {
             ref = ref(sourceId, kind, it.id)
+            scale = savedShape(ref)
             val saved = store.position(ref)
             val watched = store.isWatched(ref)
             vod = VodState(PlayerLogic.resumeFrom(request.startPosition, saved, request.fromStart, watched), watched).also { v ->
@@ -1585,12 +1593,30 @@ class PlayerSession(
             "aspect" -> nav.menu(
                 context.getString(R.string.player_aspect),
                 listOf(
-                    MenuItem("FIT", context.getString(R.string.player_aspect_fit), checked = scale == VideoScale.FIT),
-                    MenuItem("STRETCH", context.getString(R.string.player_aspect_stretch), checked = scale == VideoScale.STRETCH),
-                    MenuItem("ZOOM", context.getString(R.string.player_aspect_zoom), checked = scale == VideoScale.ZOOM),
-                ),
-            ) { chosen -> scale = VideoScale.valueOf(chosen) }
+                    VideoScale.FIT to R.string.player_aspect_fit,
+                    VideoScale.WIDE to R.string.player_aspect_wide,
+                    VideoScale.FLAT to R.string.player_aspect_flat,
+                    VideoScale.NARROW to R.string.player_aspect_narrow,
+                    VideoScale.STRETCH to R.string.player_aspect_stretch,
+                    VideoScale.ZOOM to R.string.player_aspect_zoom,
+                ).map { (s, label) -> MenuItem(s.name, context.getString(label), checked = scale == s) },
+            ) { chosen ->
+                scale = VideoScale.of(chosen)
+                if (mode == "vod") saveShape(ref, scale)
+            }
         }
+    }
+
+    /** The picture shape chosen for this movie or episode before, else FIT. */
+    private fun savedShape(ref: String): VideoScale = VideoScale.of((store.setting(SHAPES) as? JsonObject)?.get(ref).text())
+
+    /** Remembers the shape for `ref` (FIT forgets it); the oldest go past [SHAPES_MAX]. */
+    private fun saveShape(ref: String, shape: VideoScale) {
+        val all = LinkedHashMap((store.setting(SHAPES) as? JsonObject) ?: emptyMap())
+        all.remove(ref)
+        if (shape != VideoScale.FIT) all[ref] = JsonPrimitive(shape.name)
+        while (all.size > SHAPES_MAX) all.remove(all.keys.first())
+        store.setSetting(SHAPES, JsonObject(all))
     }
 
     /** The tracks of one type this device can play, as (group, track index). */

@@ -70,10 +70,18 @@ import java.util.concurrent.atomic.AtomicInteger
 enum class StreamType { HLS, DASH, PROGRESSIVE }
 
 /**
- * How the picture sits in its bounds: FIT letterboxes at the video's own shape, STRETCH fills the
- * bounds, ZOOM fills them at the video's shape and crops what sticks out.
+ * How the picture fills the screen. FIT keeps the video's own shape with black bars; WIDE (2.39:1),
+ * FLAT (1.85:1) and NARROW (4:3) force that shape, for files encoded squashed into 16:9 (the file
+ * then says 16:9, so FIT can't know); STRETCH fills the screen; ZOOM fills it at the video's shape
+ * and crops what sticks out.
  */
-enum class VideoScale { FIT, STRETCH, ZOOM }
+enum class VideoScale(val forced: Float = 0f) {
+    FIT, WIDE(2.39f), FLAT(1.85f), NARROW(4f / 3f), STRETCH, ZOOM;
+
+    companion object {
+        fun of(name: String): VideoScale = entries.firstOrNull { it.name == name } ?: FIT
+    }
+}
 
 class PlayerEngine(private val context: Context, private val okHttp: OkHttpClient) {
     private var created: ExoPlayer? = null
@@ -304,6 +312,7 @@ fun VideoSurface(engine: PlayerEngine, modifier: Modifier = Modifier, scale: Vid
             factory = { SurfaceView(it).also { view -> player.setVideoSurfaceView(view) } },
             modifier = when (scale) {
                 VideoScale.FIT -> Modifier.contain(ratio)
+                VideoScale.WIDE, VideoScale.FLAT, VideoScale.NARROW -> Modifier.contain(scale.forced)
                 VideoScale.STRETCH -> Modifier.fillMaxSize()
                 VideoScale.ZOOM -> Modifier.cover(ratio)
             },

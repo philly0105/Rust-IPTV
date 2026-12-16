@@ -106,6 +106,7 @@ sub Main()
     ok(t, "no seek for live", u_endsWith(lastCall.url, "&ss=0&mode=live"))
 
     relaySearch(t)
+    relayNetflix(t)
     finish(t)
 end sub
 
@@ -169,4 +170,55 @@ sub relaySearch(t as object)
     catw_laterStep()
     ok(t, "category fetched", Instr(1, m.fetched, "action=get_vod_streams&category_id=1") > 0)
     eq(t, "title now in the index", srch_itemsByRef("wx", "movie", ["5"]).data.Count(), 1)
+end sub
+
+' The account's real categories and relay answers (tests/fixtures/xtream/netflix: names, ids and
+' categories only): every Netflix title the relay finds reaches Search, filed under its Netflix
+' category, and the Netflix categories are listed for browsing.
+sub relayNetflix(t as object)
+    _brs_.mockFunction("http_get", function(url as string, opts = invalid as dynamic) as object
+        file = ""
+        if Instr(1, url, "action=get_vod_categories") > 0 then file = "movie-categories.json"
+        if Instr(1, url, "action=get_series_categories") > 0 then file = "series-categories.json"
+        if file = "" then return { ok: false, status: 404, body: "", error: { code: "notFound", message: "" } }
+        return { ok: true, status: 200, body: ReadAsciiFile("pkg:/tests/fixtures/xtream/netflix/" + file), error: invalid }
+    end function)
+    cache_clearSource("wx")
+    w = cache_beginSync("wx")
+    cache_putGroups(w, "live", [mdl_group("3", "UK | News", -1, "live")])
+    cfg = xt_config(st_source("wx"))
+    for each kind in ["movie", "series"]
+        ok(t, kind + " categories synced", xt_syncLazyKind(cfg, w, "wx", kind, invalid).ok)
+    end for
+    cache_commit(w, { live: -1, movie: -1, series: -1 }, { lazy: true })
+    st_setSetting("groupLanguage", "en")
+
+    for each kind in ["movie", "series"]
+        names = {}
+        for each g in catw_shownGroups(cache_groups("wx", kind))
+            names[g.name] = true
+        end for
+        ok(t, kind + ": NETFLIX KIDS listed", names.DoesExist("NETFLIX KIDS"))
+        ok(t, kind + ": NETFLIX ASIA listed", names.DoesExist("NETFLIX ASIA"))
+    end for
+
+    m.relayReply = { ok: true, status: 200, data: ParseJson(ReadAsciiFile("pkg:/tests/fixtures/xtream/netflix/relay-stranger-things.json")) }
+    res = catw_handle({ reqId: "nf1", op: "search", args: { query: "stranger things", limit: 30 } })
+    ok(t, "netflix search ok", res.ok)
+    found = {}
+    for each r in res.data
+        found[r.kind + "|" + r.name] = r.group
+    end for
+    eq(t, "NF series found", found["series|NF - Stranger Things (2016) (US)"], "NETFLIX  SERIES")
+    ok(t, "4K NF series found", Instr(1, u_str(found["series|4K-NF - Stranger Things (2016) (US)"]), "NETFLIX SERIES") = 1)
+    eq(t, "NF kids series found", found["series|NF - Stranger Things: Tales from '85 (2026) (US)"], "NETFLIX KIDS")
+    eq(t, "NF movie found", found["movie|NF - One Last Adventure: The Making of Stranger Things 5 (2026)"], "NETFLIX DOCU-MOVIES")
+
+    m.relayReply = { ok: true, status: 200, data: ParseJson(ReadAsciiFile("pkg:/tests/fixtures/xtream/netflix/relay-squid-game.json")) }
+    res = catw_handle({ reqId: "nf2", op: "search", args: { query: "squid game", limit: 30 } })
+    nf = 0
+    for each r in res.data
+        if Left(r.name, 5) = "NF - " or Left(r.name, 8) = "4K-NF - " then nf = nf + 1
+    end for
+    eq(t, "every NF squid game row shown", nf, 4)
 end sub

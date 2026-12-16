@@ -62,7 +62,8 @@ class VodBrowseModel(
     private val context: Context,
 ) {
     companion object {
-        const val COLUMNS = 5
+        /** The grid: six posters a row, two rows a page (Rewind / Fast forward). */
+        const val COLUMNS = 6
         const val ROWS = 2
     }
 
@@ -450,16 +451,16 @@ class VodBrowseModel(
     }
 
     private fun showEmptyCategory() {
-        if (hideWatched || decade > 0) {
-            return showEmpty(VodEmpty(null, text(R.string.vod_empty_filtered), text(R.string.vod_empty_filtered_body), text(R.string.vod_clear_filters), "clear"))
-        }
         val icon = if (kind == Kind.SERIES) R.drawable.ic_series else R.drawable.ic_movies
+        if (hideWatched || decade > 0) {
+            return showEmpty(VodEmpty(icon, text(R.string.vod_empty_filtered), text(R.string.vod_empty_filtered_body), text(R.string.vod_clear_filters), "clear"))
+        }
         showEmpty(
             when (catId) {
-                "continue" -> VodEmpty(icon, text(R.string.vod_empty_continue), text(R.string.vod_empty_continue_body))
-                "mylist" -> VodEmpty(icon, text(R.string.vod_empty_mylist), text(R.string.vod_empty_mylist_body))
+                "continue" -> VodEmpty(R.drawable.ic_play, text(R.string.vod_empty_continue), text(R.string.vod_empty_continue_body))
+                "mylist" -> VodEmpty(R.drawable.ic_library, text(R.string.vod_empty_mylist), text(R.string.vod_empty_mylist_body))
                 "recent" -> VodEmpty(icon, text(R.string.vod_empty_recent), text(R.string.vod_empty_recent_body))
-                else -> VodEmpty(null, text(R.string.vod_empty_group), text(R.string.vod_empty_group_body))
+                else -> VodEmpty(icon, text(R.string.vod_empty_group), text(R.string.vod_empty_group_body))
             },
         )
     }

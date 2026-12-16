@@ -1,16 +1,20 @@
-// Movies (`kind` movie) and Series (`kind` series), the Roku channel's VodBrowseScreen: a category
-// column (All, Continue watching, My List, Recently added, then the provider's categories; a
-// source switcher above it when several sources have titles) and a poster grid. Menu: My List and
-// watched for the focused poster, sort, years, Hide watched, source, refresh. Rewind and Fast
-// forward jump a page. Select opens the detail page; Play on a movie plays it. The rules are in
-// VodBrowseModel.kt.
+// Movies (`kind` movie) and Series (`kind` series), the Roku channel's VodBrowseScreen, under the
+// tab bar: a header line (the category, its count, sort and filters), a category column (All,
+// Continue watching, My List, Recently added, then the provider's categories; a source switcher
+// on top when several sources have titles) and a poster grid. Menu: My List and watched for the
+// focused poster, sort, years, Hide watched, source, refresh. Rewind and Fast forward jump a
+// page. Select opens the detail page; Play on a movie plays it. Up from the top row reaches the
+// tab bar; Back goes from the grid to the column and from the column to the tab bar. The rules
+// are in VodBrowseModel.kt.
 package com.philly.tsrustiptv.tv.ui.vod
 
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,6 +29,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -36,7 +41,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
@@ -62,7 +66,6 @@ import com.philly.tsrustiptv.tv.ui.isPlayKey
 import com.philly.tsrustiptv.tv.ui.isRepeat
 import com.philly.tsrustiptv.tv.ui.isRewKey
 import com.philly.tsrustiptv.tv.ui.isRightKey
-import com.philly.tsrustiptv.tv.ui.isUpKey
 import com.philly.tsrustiptv.tv.ui.onKeys
 import com.philly.tsrustiptv.tv.ui.onPreviewKeys
 import com.philly.tsrustiptv.tv.ui.widgets.ActionButton
@@ -71,11 +74,14 @@ import com.philly.tsrustiptv.tv.ui.widgets.Spinner
 import com.philly.tsrustiptv.tv.ui.widgets.defaultFocus
 import kotlinx.coroutines.flow.drop
 
-private val ColumnX = 104.dp
-private val ColumnW = 196.dp
-private val ListY = 70.dp
-private val GridX = 312.dp
-private val GridPad = 8.dp
+// The column and the first row of posters start at the same height, so Up from either finds
+// nothing on the screen above it and goes on to the tab bar.
+private val ColumnW = 200.dp
+private val GridX = 266.dp
+private val GridPad = 6.dp
+private val GridTop = 100.dp
+private val ListTop = GridTop + GridPad
+private val CategoryRowH = 34.dp
 
 @Composable
 fun VodBrowseScreen(kind: String) {
@@ -109,15 +115,11 @@ fun VodBrowseScreen(kind: String) {
                 }
             },
     ) {
-        Text(
-            stringResource(if (kind == Kind.SERIES) R.string.nav_series else R.string.nav_movies),
-            Modifier.offset(ColumnX, Tsr.layout.safeY), style = Tsr.type.headline, color = Tsr.colors.fg,
-        )
-        Summary(model, Modifier.offset(GridX, Tsr.layout.safeY + 6.dp).width(Tsr.layout.contentRight - GridX))
+        Header(model, Modifier.offset(GridX, Tsr.layout.contentTop).width(Tsr.layout.contentRight - GridX))
 
         val several = model.sources.size > 1
         if (model.source != null) {
-            Column(Modifier.offset(ColumnX, ListY).width(ColumnW)) {
+            Column(Modifier.offset(Tsr.layout.contentX, ListTop).size(ColumnW, Tsr.layout.contentBottom - ListTop)) {
                 if (several) {
                     ActionButton(
                         model.sourceName, model::showSourceMenu,
@@ -134,19 +136,22 @@ fun VodBrowseScreen(kind: String) {
                             },
                         icon = R.drawable.ic_sources, onMenu = model::showOptions,
                     )
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(8.dp))
                 }
-                // Whole rows: 12, or 11 under the source button.
-                Categories(model, rows = if (several) 11 else 12)
+                // Whole rows: 11, or 10 under the source button.
+                Categories(model, rows = if (several) 10 else 11)
             }
         }
 
-        // The grid's place: posters, or the wait, or what stands in for them.
+        // The grid's place: posters, or the wait, or what stands in for them. Without a column
+        // it takes the whole width.
         val wide = model.source == null || model.categories.isEmpty()
+        val left = if (wide) Tsr.layout.contentX else GridX - GridPad
+        val top = if (wide) Tsr.layout.contentTop else GridTop
         Box(
             Modifier
-                .offset(if (wide) ColumnX else GridX - GridPad, ListY - GridPad)
-                .size(if (wide) Tsr.layout.contentRight - ColumnX else Tsr.layout.contentRight - GridX + GridPad * 2, 432.dp),
+                .offset(left, top)
+                .size(Tsr.layout.contentRight + (if (wide) 0.dp else GridPad) - left, Tsr.layout.contentBottom - top),
         ) {
             val empty = model.empty
             when {
@@ -174,57 +179,76 @@ fun VodBrowseScreen(kind: String) {
     }
 }
 
-/** The line right of the title: source, title count (or position while browsing posters), sort, filters. */
+/**
+ * The line over the grid: the category and how many titles it holds (or the focused poster's
+ * place while browsing posters) on the left; sort and filters on the right.
+ */
 @Composable
-private fun Summary(model: VodBrowseModel, modifier: Modifier) {
-    if (model.source == null) return
+private fun Header(model: VodBrowseModel, modifier: Modifier) {
+    val cat = model.categories.getOrNull(model.catIndex) ?: return
     val context = LocalContext.current
-    val parts = ArrayList<String>()
-    if (model.sources.size > 1) parts.add(model.sourceName)
-    if (model.viewReady) {
-        val total = model.titles.size
-        if (total > 0 && model.area == VodArea.Grid) {
-            parts.add(stringResource(R.string.vod_position, Vod.thousands(model.gridIndex + 1), Vod.thousands(total)))
-        } else {
-            parts.add(titlesText(context, total))
-        }
+    val colors = Tsr.colors
+    val total = model.titles.size
+    val count = when {
+        // An empty category says so itself.
+        !model.viewReady || total == 0 -> ""
+        total > 0 && model.area == VodArea.Grid -> stringResource(R.string.vod_position, Vod.thousands(model.gridIndex + 1), Vod.thousands(total))
+        else -> titlesText(context, total)
     }
-    parts.add(sortName(context, model.sort))
-    if (model.decade > 0) parts.add(decadeLabel(context, model.decade))
-    if (model.hideWatched) parts.add(stringResource(R.string.vod_hiding_watched))
-    Text(
-        parts.joinToString("  ·  "), modifier, style = Tsr.type.body, color = Tsr.colors.fgMuted,
-        textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis,
-    )
+    val filters = ArrayList<String>()
+    filters.add(stringResource(R.string.vod_sort_label, sortName(context, model.sort)))
+    if (model.decade > 0) filters.add(decadeLabel(context, model.decade))
+    if (model.hideWatched) filters.add(stringResource(R.string.vod_hiding_watched))
+    Row(modifier.height(24.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                categoryName(cat), Modifier.weight(1f, fill = false).alignByBaseline(), style = Tsr.type.title,
+                color = colors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            if (count.isNotEmpty()) {
+                Spacer(Modifier.width(12.dp))
+                Text(count, Modifier.alignByBaseline(), style = Tsr.type.body, color = colors.fgMuted, maxLines = 1)
+            }
+        }
+        Spacer(Modifier.width(24.dp))
+        Text(filters.joinToString("  ·  "), style = Tsr.type.body, color = colors.fgMuted, maxLines = 1)
+    }
 }
 
+/**
+ * The footer: four keys at most. Back says where it goes: from the posters (or what stands in for
+ * them) to the column, from the column to the tab bar.
+ */
 @Composable
 private fun BrowseHints(model: VodBrowseModel) {
     val ok = stringResource(R.string.hint_ok)
+    val back = stringResource(R.string.hint_back)
     val options = Hint(stringResource(R.string.hint_options), stringResource(R.string.vod_options))
-    val home = Hint(stringResource(R.string.hint_back), stringResource(R.string.nav_home))
+    val page = Hint(stringResource(R.string.hint_revfwd), stringResource(R.string.vod_hint_page))
+    val toCategories = Hint(back, stringResource(R.string.vod_hint_categories))
+    val toTabs = Hint(back, stringResource(R.string.hint_tabs))
     val empty = model.empty
     when {
         model.area == VodArea.Grid && model.titles.isNotEmpty() -> ScreenHints(
-            *listOfNotNull(
-                Hint(ok, stringResource(R.string.hint_open)),
-                if (model.kind == Kind.MOVIE) Hint(stringResource(R.string.hint_play), stringResource(R.string.vod_play)) else null,
-                options,
-                Hint(stringResource(R.string.hint_revfwd), stringResource(R.string.vod_hint_page)),
-                Hint(stringResource(R.string.hint_back), stringResource(R.string.vod_hint_categories)),
-            ).toTypedArray(),
+            Hint(ok, stringResource(R.string.hint_open)),
+            if (model.kind == Kind.MOVIE) Hint(stringResource(R.string.hint_play), stringResource(R.string.vod_play)) else page,
+            options,
+            toCategories,
         )
         model.area == VodArea.Empty && empty != null && empty.action.isNotEmpty() -> ScreenHints(
-            Hint(ok, empty.actionLabel),
-            Hint(stringResource(R.string.hint_left), stringResource(if (model.categories.isNotEmpty()) R.string.vod_hint_categories else R.string.hint_menu)),
-            home,
+            *listOfNotNull(
+                Hint(ok, empty.actionLabel),
+                if (model.source != null) options else null,
+                if (model.categories.isNotEmpty()) toCategories else toTabs,
+            ).toTypedArray(),
         )
+        model.source == null -> ScreenHints(toTabs)
         else -> ScreenHints(
             *listOfNotNull(
-                Hint(ok, stringResource(R.string.hint_select)),
-                if (model.source != null) options else null,
-                Hint(stringResource(R.string.hint_left), stringResource(R.string.hint_menu)),
-                home,
+                if (model.categories.isNotEmpty()) Hint(ok, stringResource(R.string.hint_open)) else null,
+                options,
+                if (model.categories.isNotEmpty()) page else null,
+                toTabs,
             ).toTypedArray(),
         )
     }
@@ -260,7 +284,7 @@ private fun Categories(model: VodBrowseModel, rows: Int) {
     LazyColumn(
         Modifier
             .fillMaxWidth()
-            .height((rows * 33 - 3).dp)
+            .height(CategoryRowH * rows - 2.dp)
             .onFocusChanged { if (it.hasFocus) model.area = VodArea.Categories }
             .onKeys { key ->
                 when {
@@ -277,7 +301,7 @@ private fun Categories(model: VodBrowseModel, rows: Int) {
                 }
             },
         state = state,
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         itemsIndexed(categories, key = { _, cat -> cat.id }) { index, cat ->
             VodCategoryRow(
@@ -316,64 +340,66 @@ private fun Grid(model: VodBrowseModel) {
         model.focusGrid = Vod.pageJump(model.gridIndex, pages, VodBrowseModel.COLUMNS, VodBrowseModel.ROWS, titles.size)
     }
 
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(VodBrowseModel.COLUMNS),
-        modifier = Modifier
-            .fillMaxSize()
-            .onFocusChanged { if (it.hasFocus) model.area = VodArea.Grid }
-            .onKeys { key ->
-                val index = model.gridIndex
-                when {
-                    key.isLeftKey && index % VodBrowseModel.COLUMNS == 0 -> {
-                        model.enterCategories()
-                        true
+    // Whole rows: the grid scrolls only as far as the focused poster needs.
+    CompositionLocalProvider(LocalBringIntoViewSpec provides rememberMinimalScroll(GridPad)) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(VodBrowseModel.COLUMNS),
+            modifier = Modifier
+                .fillMaxSize()
+                .onFocusChanged { if (it.hasFocus) model.area = VodArea.Grid }
+                .onKeys { key ->
+                    val index = model.gridIndex
+                    when {
+                        key.isLeftKey && index % VodBrowseModel.COLUMNS == 0 -> {
+                            model.enterCategories()
+                            true
+                        }
+                        key.isBackKey -> {
+                            if (!key.isRepeat) model.enterCategories()
+                            true
+                        }
+                        // Nothing below the last row (focus search would land in the category column).
+                        key.isDownKey && index / VodBrowseModel.COLUMNS == (titles.size - 1) / VodBrowseModel.COLUMNS -> true
+                        key.isRewKey || key.isChannelUpKey -> {
+                            page(-1)
+                            true
+                        }
+                        key.isFwdKey || key.isChannelDownKey -> {
+                            page(1)
+                            true
+                        }
+                        key.isPlayKey -> {
+                            if (!key.isRepeat) model.openTitle(index, "play")
+                            true
+                        }
+                        else -> false
                     }
-                    key.isBackKey -> {
-                        if (!key.isRepeat) model.enterCategories()
-                        true
-                    }
-                    // Nothing above the first row.
-                    key.isUpKey && index < VodBrowseModel.COLUMNS -> true
-                    // Nothing below the last row (focus search would land in the category column).
-                    key.isDownKey && index / VodBrowseModel.COLUMNS == (titles.size - 1) / VodBrowseModel.COLUMNS -> true
-                    key.isRewKey || key.isChannelUpKey -> {
-                        page(-1)
-                        true
-                    }
-                    key.isFwdKey || key.isChannelDownKey -> {
-                        page(1)
-                        true
-                    }
-                    key.isPlayKey -> {
-                        if (!key.isRepeat) model.openTitle(index, "play")
-                        true
-                    }
-                    else -> false
-                }
-            },
-        state = state,
-        contentPadding = PaddingValues(GridPad),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        items(titles.size, key = { titles[it].item.id }, contentType = { "poster" }) { index ->
-            val title = titles[index]
-            val itemRef = remember(title, sourceId) { ref(sourceId, model.kind, title.item.id) }
-            val meta = remember(title) { Vod.metaLine(title.item) }
-            VodPosterCell(
-                title = title.item.name,
-                posterUrl = Vod.posterOf(title.item),
-                meta = meta,
-                progress = (marks.progress[itemRef] ?: 0.0).toFloat(),
-                watched = itemRef in marks.watched,
-                onClick = { model.openTitle(index, "open") },
-                onMenu = {
-                    model.gridIndex = index
-                    model.showOptions()
                 },
-                onFocus = { if (it) model.gridIndex = index },
-                modifier = Modifier.focusWhen(model.focusGrid == index) { model.focusGrid = -1 },
-            )
+            state = state,
+            // Room for the focused poster to grow inside the grid's clip.
+            contentPadding = PaddingValues(GridPad),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            items(titles.size, key = { titles[it].item.id }, contentType = { "poster" }) { index ->
+                val title = titles[index]
+                val itemRef = remember(title, sourceId) { ref(sourceId, model.kind, title.item.id) }
+                val meta = remember(title) { Vod.metaLine(title.item) }
+                VodPosterCell(
+                    title = title.item.name,
+                    posterUrl = Vod.posterOf(title.item),
+                    meta = meta,
+                    progress = (marks.progress[itemRef] ?: 0.0).toFloat(),
+                    watched = itemRef in marks.watched,
+                    onClick = { model.openTitle(index, "open") },
+                    onMenu = {
+                        model.gridIndex = index
+                        model.showOptions()
+                    },
+                    onFocus = { if (it) model.gridIndex = index },
+                    modifier = Modifier.focusWhen(model.focusGrid == index) { model.focusGrid = -1 },
+                )
+            }
         }
     }
 }

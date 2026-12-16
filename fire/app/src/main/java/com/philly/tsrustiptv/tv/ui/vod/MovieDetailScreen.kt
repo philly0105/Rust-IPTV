@@ -1,6 +1,7 @@
-// A movie's page (the Roku channel's MovieDetailScreen): backdrop under a scrim, poster, title,
-// year, duration, rating, genre, plot, cast and director, and the buttons Play / Resume (with the
-// position), Play from start, My List and Mark watched in one row. The details come from
+// A movie's page (the Roku channel's MovieDetailScreen): the backdrop full bleed under its scrims,
+// poster, title, the facts as chips (year, length, rating, genres), plot, cast and director, and
+// right under them the buttons Play / Resume (with the position and a progress bar), Play from
+// start, My List and Mark watched in one row. The details come from
 // `Catalog.movieInfo` with a skeleton while they load; Play works before they arrive, except for
 // a movie listed without a container, which waits for them. A locked title asks for the PIN
 // first. Resume point, My List and watched follow the Store, so they are right after the player.
@@ -12,11 +13,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
@@ -136,10 +137,9 @@ fun MovieDetailScreen(params: Route.MovieDetail) {
     }
 
     ScreenHints(
-        Hint(stringResource(R.string.hint_ok), stringResource(R.string.hint_select)),
-        Hint(stringResource(R.string.hint_play), stringResource(R.string.vod_play)),
+        Hint(stringResource(R.string.hint_play), stringResource(if (resumeAt > 0) R.string.vod_resume else R.string.vod_play)),
         Hint(stringResource(R.string.hint_options), stringResource(R.string.vod_options)),
-        Hint(stringResource(R.string.hint_back), stringResource(R.string.common_back)),
+        Hint(stringResource(R.string.hint_back), stringResource(R.string.hint_close)),
     )
 
     LaunchedEffect(Unit) {
@@ -167,51 +167,56 @@ fun MovieDetailScreen(params: Route.MovieDetail) {
         VodBackdrop(details?.backdrop?.ifEmpty { null } ?: poster)
         if (!revealed) return@Box
 
-        Row(Modifier.padding(start = Tsr.layout.safeX, top = 60.dp, end = Tsr.layout.safeX)) {
-            PosterArt(movie.name, poster, Modifier.size(150.dp, 225.dp), initialsStyle = Tsr.type.display)
-            Spacer(Modifier.width(30.dp))
-            Column {
-                Text(movie.name, style = Tsr.type.display, color = colors.fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                val meta = Vod.metaLine(details?.year?.ifEmpty { null } ?: movie.year, details?.rating?.ifEmpty { null } ?: movie.rating, details?.duration ?: 0)
-                if (meta.isNotEmpty()) Text(meta, Modifier.padding(top = 6.dp), style = Tsr.type.body, color = colors.fgMuted)
-                if (details != null && details.genre.isNotEmpty()) Text(details.genre, Modifier.padding(top = 4.dp), style = Tsr.type.body, color = colors.fgSubtle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(14.dp))
-                Column(Modifier.width(560.dp)) {
-                    when {
-                        loading -> VodSkeleton(listOf(530.dp, 500.dp, 540.dp, 320.dp), Modifier.padding(top = 3.dp))
-                        infoError.isNotEmpty() -> Text(infoError, style = Tsr.type.body, color = colors.fg)
-                        details != null -> {
-                            Text(details.plot, style = Tsr.type.body, color = colors.fg, maxLines = 5, overflow = TextOverflow.Ellipsis)
-                            val credits = listOfNotNull(
-                                details.cast.ifEmpty { null }?.let { stringResource(R.string.vod_cast, it) },
-                                details.director.ifEmpty { null }?.let { stringResource(R.string.vod_director, it) },
-                            )
-                            for (line in credits) {
-                                Text(line, Modifier.padding(top = if (line === credits[0]) 10.dp else 0.dp), style = Tsr.type.caption, color = colors.fgMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // One column from the top: the text, then the buttons right under it.
+        Column(Modifier.padding(start = Tsr.layout.safeX, top = 40.dp, end = Tsr.layout.safeX)) {
+            Row {
+                PosterArt(movie.name, poster, Modifier.size(140.dp, 210.dp), initialsStyle = Tsr.type.display)
+                Spacer(Modifier.width(28.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(movie.name, style = Tsr.type.display, color = colors.fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    val year = Vod.yearOf(details?.year?.ifEmpty { null } ?: movie.year)
+                    val length = details?.duration ?: 0
+                    VodChips(
+                        facts = listOfNotNull(
+                            if (year > 0) year.toString() else null,
+                            if (length > 0) durationText(length.toLong()) else null,
+                        ),
+                        rating = Vod.ratingText(details?.rating?.ifEmpty { null } ?: movie.rating),
+                        genres = genreList(details?.genre ?: ""),
+                        modifier = Modifier.padding(top = 10.dp),
+                    )
+                    Column(Modifier.padding(top = 14.dp).widthIn(max = 600.dp)) {
+                        when {
+                            loading -> VodSkeleton(listOf(560.dp, 530.dp, 570.dp, 320.dp), Modifier.padding(top = 4.dp))
+                            infoError.isNotEmpty() -> Text(infoError, style = Tsr.type.body, color = colors.fg)
+                            details != null -> {
+                                if (details.plot.isNotEmpty()) Text(details.plot, style = Tsr.type.body, color = colors.fg, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                                Credit(stringResource(R.string.vod_cast_label), details.cast, Modifier.padding(top = 10.dp))
+                                Credit(stringResource(R.string.vod_director_label), details.director, Modifier.padding(top = 2.dp))
                             }
                         }
                     }
                 }
             }
-        }
 
-        Column(Modifier.offset(Tsr.layout.safeX, 400.dp)) {
             Row(
-                Modifier.onKeys { key ->
-                    when {
-                        key.isPlayKey -> {
-                            if (!key.isRepeat) play(resumeAt)
-                            true
+                Modifier
+                    .padding(top = 24.dp)
+                    .onKeys { key ->
+                        when {
+                            key.isPlayKey -> {
+                                if (!key.isRepeat) play(resumeAt)
+                                true
+                            }
+                            key.isMenuKey -> {
+                                if (!key.isRepeat) showOptions()
+                                true
+                            }
+                            // One row: nothing above or below.
+                            key.isUpKey || key.isDownKey -> true
+                            else -> false
                         }
-                        key.isMenuKey -> {
-                            if (!key.isRepeat) showOptions()
-                            true
-                        }
-                        // One row: nothing above or below.
-                        key.isUpKey || key.isDownKey -> true
-                        else -> false
-                    }
-                },
+                    },
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 ActionButton(
@@ -237,14 +242,26 @@ fun MovieDetailScreen(params: Route.MovieDetail) {
             }
             if (resumeAt > 0) {
                 val duration = position?.d ?: 0
-                Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ProgressBar(fraction(resumeAt, duration).toFloat(), Modifier.width(240.dp))
+                Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ProgressBar(fraction(resumeAt, duration).toFloat(), Modifier.width(240.dp), height = 4.dp)
                     if (duration > resumeAt) {
-                        Spacer(Modifier.width(10.dp))
+                        Spacer(Modifier.width(12.dp))
                         Text(stringResource(R.string.vod_left_of, durationText((duration - resumeAt).toLong())), style = Tsr.type.caption, color = colors.fgMuted)
                     }
                 }
             }
         }
+    }
+}
+
+/** "Cast  Nicholas Hoult, Zoë Kravitz": the label muted, the names in the text colour; nothing for "". */
+@Composable
+fun Credit(label: String, names: String, modifier: Modifier = Modifier) {
+    if (names.isEmpty()) return
+    val colors = Tsr.colors
+    Row(modifier) {
+        Text(label, style = Tsr.type.caption, fontWeight = FontWeight.Medium, color = colors.fgSubtle, maxLines = 1)
+        Spacer(Modifier.width(8.dp))
+        Text(names, style = Tsr.type.caption, color = colors.fgMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

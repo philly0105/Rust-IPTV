@@ -56,6 +56,7 @@
     <string name="vod_empty_filtered_body">Hide watched or the year filter leaves nothing here.</string>
     <string name="vod_clear_filters">Clear filters</string>
     <string name="vod_play">Play</string>
+    <string name="vod_resume">Resume</string>
     <string name="vod_resume_at">Resume from %1$s</string>
     <string name="vod_play_from_start">Play from start</string>
     <string name="vod_add_my_list">Add to My List</string>
@@ -69,8 +70,8 @@
     <string name="vod_marked_watched">Marked as watched</string>
     <string name="vod_marked_unwatched">Marked as unwatched</string>
     <string name="vod_left_of">%1$s left</string>
-    <string name="vod_cast">Cast: %1$s</string>
-    <string name="vod_director">Director: %1$s</string>
+    <string name="vod_cast_label">Cast</string>
+    <string name="vod_director_label">Director</string>
     <string name="vod_info_failed">Couldn\'t load the details.</string>
     <string name="vod_season">Season %1$d</string>
     <string name="vod_specials">Specials</string>
@@ -94,5 +95,4 @@
     <string name="vod_hint_episodes">Episodes</string>
     <string name="vod_hint_seasons">Seasons</string>
     <string name="vod_hint_page">Page</string>
-    <string name="vod_hint_left_right">Left/Right</string>
 </resources>

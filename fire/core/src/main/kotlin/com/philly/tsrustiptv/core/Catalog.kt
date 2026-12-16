@@ -26,6 +26,7 @@ import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -372,15 +373,112 @@ class Catalog(
 
     /**
      * Matches across every source, best first, at most `limit` per kind. What parental controls
-     * and the Categories setting hide is left out before the limit.
+     * and the Categories setting hide is left out before the limit. The relay's source is searched
+     * by the relay, which holds its whole catalog; other sources, and the relay's source while the
+     * relay is building its index or can't be reached, through the local index.
      */
     suspend fun search(query: String, limit: Int = 50): Outcome<List<ItemHit>> = local {
-        Outcome.Ok(
-            searchEngine.search(query, store.sources(), if (limit <= 0) 50 else limit, cache) { ref, groupName ->
-                groupShown(groupName) && !parental.isHidden(ref, groupName)
-            },
-        )
+        val max = if (limit <= 0) 50 else limit
+        val keep = { ref: String, groupName: String -> groupShown(groupName) && !parental.isHidden(ref, groupName) }
+        val sources = store.sources()
+        val relaySource = sources.firstOrNull { it.type == "xtream" && Relay.isOn(relay(), it.id) }
+        val remote = relaySource?.let { relaySearch(it, query, max, keep) }
+        if (remote == null) return@local Outcome.Ok(searchEngine.search(query, sources, max, cache, keep))
+        val others = searchEngine.search(query, sources.filter { it.id != relaySource.id }, max, cache, keep)
+        // Per kind: the relay's results, then the other sources'.
+        Outcome.Ok(Kind.catalog.flatMap { kind -> (remote.filter { it.kind == kind } + others.filter { it.kind == kind }).take(max) })
     }
+
+    /**
+     * True after a search found the relay still building its index. [XtreamIndexer] then asks
+     * [relayIndexReady] every few seconds and raises its revision when it is, so Search runs again.
+     */
+    @Volatile var relayBuilding = false
+        private set
+
+    /**
+     * The relay's results for `query`, or null when there is no relay, it can't be reached or it
+     * has no index yet (then [relayBuilding] turns true).
+     */
+    private fun relaySearch(source: Source, query: String, limit: Int, keep: (String, String) -> Boolean): List<ItemHit>? {
+        val settings = relay() ?: return null
+        val cfg = XtreamProvider.config(source).getOrNull() ?: return null
+        val url = Relay.searchUrl(settings, "/search", XtreamProvider.apiUrl(cfg, ""), query, Relay.SEARCH_DEPTH)
+        val res = http.getJson(url, HttpOptions(timeoutMs = Relay.SEARCH_TIMEOUT_MS))
+        if (!res.ok) return null
+        val reply = res.data.obj()
+        val state = reply["state"].text()
+        relayBuilding = state == "building"
+        if (state != "ready") return null
+        return relayHits(source.id, reply["results"].obj(), limit, keep)
+    }
+
+    /**
+     * Relay rows (provider list entries, best first) as hits, at most `limit` of each kind. Each goes
+     * under the first of its categories that the catalog lists and `keep` lets through.
+     */
+    internal fun relayHits(sid: String, results: JsonObject, limit: Int, keep: (String, String) -> Boolean): List<ItemHit> {
+        val out = ArrayList<ItemHit>()
+        for (kind in Kind.catalog) {
+            val groups = groupSlots(sid, kind)
+            val seen = HashSet<String>()
+            var taken = 0
+            for (row in Xt.list(results[kind])) {
+                if (taken >= limit) break
+                if (row !is JsonObject) continue
+                val cats = (listOf(Xt.s(row["category_id"])) + Xt.strings(row["category_ids"])).distinct()
+                for (catId in cats) {
+                    val gi = groups.slot[catId] ?: continue
+                    val item: CatalogItem = when (kind) {
+                        Kind.LIVE -> XtreamProvider.liveItem(row, catId)
+                        Kind.MOVIE -> XtreamProvider.movieItem(row, catId)
+                        else -> XtreamProvider.seriesItem(row, catId)
+                    } ?: break
+                    val ref = ref(sid, kind, item.id)
+                    if (ref in seen) break
+                    val name = groups.list[gi].name
+                    if (!keep(ref, name)) continue
+                    seen.add(ref)
+                    out.add(ItemHit(ref, kind, item.name, sid, gi, name, item))
+                    taken++
+                    break
+                }
+            }
+        }
+        return out
+    }
+
+    private class Slots(val stamp: String, val list: List<Group>, val slot: Map<String, Int>)
+    private val slots = java.util.concurrent.ConcurrentHashMap<String, Slots>()
+
+    /** A kind's groups and { category id: group index }, kept until the catalog is synced again. */
+    private fun groupSlots(sid: String, kind: String): Slots {
+        val stamp = cache.meta(sid)?.syncedAt?.toString() ?: ""
+        val key = "$sid|$kind"
+        slots[key]?.takeIf { it.stamp == stamp }?.let { return it }
+        val list = cache.groups(sid, kind) ?: emptyList()
+        val slot = HashMap<String, Int>()
+        for ((i, g) in list.withIndex()) slot.putIfAbsent(g.id, i)
+        return Slots(stamp, list, slot).also { slots[key] = it }
+    }
+
+    /**
+     * Asks the relay about its index of the relay source (starting the build when it has none).
+     * True when it is ready; clears [relayBuilding] unless the relay is still building.
+     */
+    suspend fun relayIndexReady(): Boolean = local {
+        val source = store.sources().firstOrNull { it.type == "xtream" && Relay.isOn(relay(), it.id) }
+        val settings = relay()
+        val cfg = source?.let { XtreamProvider.config(it).getOrNull() }
+        if (settings == null || cfg == null) {
+            relayBuilding = false
+            return@local Outcome.Ok(false)
+        }
+        val res = http.getJson(Relay.searchUrl(settings, "/index", XtreamProvider.apiUrl(cfg, "")), HttpOptions(timeoutMs = 3000))
+        val state = if (res.ok) res.data.obj()["state"].text() else ""
+        relayBuilding = state == "building"
+        Outcome.Ok(state == "ready")
+    }.getOrNull() == true
 
     /** Removes a deleted source's cache. Refused while the source is saved. */
     suspend fun forget(sourceId: String): Outcome<Unit> {

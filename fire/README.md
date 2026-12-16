@@ -69,7 +69,9 @@ starts, and leaving the app does not end it), and start the app. The relay
 settings are saved only when they name an Xtream source of the same file; a file without them
 leaves a saved relay as it is.
 
-With relay settings, movies, episodes and live channels of the named Xtream source still start
+With relay settings, Search asks the relay for the named Xtream source: it keeps an index of the
+whole catalog, so Search finds every channel, movie and series, not only the categories the TV has
+fetched. Movies, episodes and live channels of that source still start
 direct. The app falls back to the relay only when a stream fails, stalls for 18 seconds, or has
 audio the TV cannot decode. The relay serves one session for the whole house, so a relay session
 on the Fire TV ends one on the Roku, and the other way round.
@@ -83,7 +85,8 @@ The app has no telemetry, analytics or account. It connects to:
 - only when you add the demo source, the public test streams it plays: Apple's HLS examples
   (devstreaming-cdn.apple.com), Mux (test-streams.mux.dev) and Unified Streaming
   (demo.unified-streaming.com);
-- only with relay settings, that relay, which you run yourself.
+- only with relay settings, that relay, which you run yourself. It gets that source's address and
+  login (for the streams it converts and the catalog it indexes for Search) and your search text.
 
 **Add from phone** opens a small web server on your local network (port 8888 of the TV) only
 while that screen is open. It answers only at an address holding a random six-digit code, shuts

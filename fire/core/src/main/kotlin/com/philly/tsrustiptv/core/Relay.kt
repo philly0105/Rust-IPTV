@@ -1,10 +1,13 @@
 // The optional home relay (docs/design.md, Playback; server in roku/relay/relay.py): a port of
 // roku/app/components/lib/Relay.brs plus the client calls. A private install names a relay that
-// remuxes one Xtream source's streams to HLS. Never logs: its addresses hold the key and the
-// provider address.
+// remuxes one Xtream source's streams to HLS and searches that source's whole catalog
+// (roku/relay/catalog.py). Never logs: its addresses hold the key and the provider address.
 //
 // Relay API: GET /start?key&u&ss&mode -> { playlist: "/s/<sid>/index.m3u8", offset, duration,
-// mode, sid, audio }; GET /stop?key&sid and GET /ping?key&sid -> { ok: true }.
+// mode, sid, audio }; GET /stop?key&sid and GET /ping?key&sid -> { ok: true }; GET /index?key&u
+// (u: the source's player_api.php address with its login) -> { state: ready | building | failed };
+// GET /search?key&u&q&limit -> the same plus results { live, movie, series: [list entry] } when
+// ready, best first.
 package com.philly.tsrustiptv.core
 
 import kotlinx.serialization.Serializable
@@ -38,6 +41,13 @@ data class RelayStream(
 object Relay {
     const val START_TIMEOUT_MS = 80000
     const val CALL_TIMEOUT_MS = 10000
+    const val SEARCH_TIMEOUT_MS = 8000
+
+    /**
+     * Rows asked of /search per kind: deeper than a page, as the Categories setting and parental
+     * Hide leave many out.
+     */
+    const val SEARCH_DEPTH = 150
 
     /**
      * The relay settings from the import file's `relay`, the source resolved among `sources`
@@ -109,6 +119,15 @@ object Relay {
         if (!res.ok) return fail(res.error)
         if (!(res.data as? JsonObject)?.get("ok").bool()) return err(ErrorCode.NOT_FOUND, "relay: no such session")
         return Outcome.Ok(Unit)
+    }
+
+    /**
+     * GET <relay>/index (`path` "/index") or /search for the account at `apiBase`: /index starts
+     * the relay's catalog index, /search asks it for `query`, at most `limit` rows of each kind.
+     */
+    fun searchUrl(relay: RelaySettings, path: String, apiBase: String, query: String = "", limit: Int = 0): String {
+        val url = relay.url + path + "?key=" + urlEncode(relay.key) + "&u=" + urlEncode(apiBase)
+        return if (path == "/search") url + "&q=" + urlEncode(query) + "&limit=" + limit else url
     }
 
     private fun fail(e: Outcome.Err?): Outcome.Err = err(e?.code ?: ErrorCode.NETWORK, "relay: " + (e?.message ?: ""))

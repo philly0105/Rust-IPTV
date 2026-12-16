@@ -268,7 +268,7 @@ crash at every start. Functions mirror the Roku ops:
 | `account(sourceId)` | `Account?` |
 | `shortEpg(sourceId, channel)` | the provider's own listing, for the guide |
 | `relayStart(sourceId, kind, item, ss, mode)`, `relayLive(sourceId, channel)`, `relayPing(sourceId, sid)`, `relayStop(sourceId, sid)` | a `RelayStream`, or nothing; see Playback |
-| `search(query, limit)` | `ItemHit`s from the `SearchEngine` |
+| `search(query, limit)` | `ItemHit`s from the `SearchEngine`; for the relay's source, from the relay (below) |
 | `forget(sourceId)` | removes a deleted source's cache |
 | `clearAll()` | removes every source's cache (Clear cache, Reset) |
 
@@ -327,6 +327,18 @@ for series, 20 s for live) with no stream loaded, the player closed and the app 
 running when a stream starts finishes beside it, as a sync does. `indexer.revision` (a
 `StateFlow`) goes up as newly indexed titles become findable; the Search screen reruns the shown
 query on it once no search is running and the remote has been left alone for a few seconds.
+
+With relay settings, `search` asks the relay (`roku/relay/catalog.py`, `GET /search`) for the relay
+source: a large account's lists (170 MB of JSON) are more than the TV should hold, so the relay
+indexes the whole catalog and answers in milliseconds. It asks 150 rows per kind; each row is a
+provider list entry, built into an item as a category fetch would, under the first of its
+categories the catalog lists and `keep` lets through. Other sources, and the relay source while
+the relay is down or still building its index (`Catalog.relayBuilding`), use the local index.
+`XtreamIndexer.run` asks the relay to start its index (`GET /index`) when it starts, checks every
+3 s while the relay builds and raises `revision` once it is ready, so Search runs again. Opening a
+Search result calls `indexer.fetchLater(sourceId, kind, groupId)`: after 5 s idle the indexer
+fetches that category, so My List and Continue watching can find a title the relay found in a
+category nobody opened.
 
 ## Parental controls (`core/Parental.kt`)
 

@@ -175,6 +175,15 @@ fun SearchScreen(query: String) {
         recents = home.recentSearches()
     }
 
+    /**
+     * The relay finds titles in categories this TV hasn't fetched. Once one is opened, the indexer
+     * fetches its category when idle, so My List and Continue watching can find the title later.
+     */
+    fun fetchCategory(card: HomeCard) {
+        val groupId = card.item?.groupId ?: return
+        app.indexer.fetchLater(card.sourceId, card.kind, groupId)
+    }
+
     fun openKeyboard() {
         nav.keyboard(
             title = context.getString(R.string.nav_search),
@@ -462,16 +471,19 @@ fun SearchScreen(query: String) {
                             },
                             onSelect = {
                                 rememberQuery()
+                                fetchCategory(it)
                                 actions.act(it, Home.defaultAction(it), state.cards)
                             },
                             onPlay = {
                                 rememberQuery()
+                                fetchCategory(it)
                                 actions.act(it, Home.playAction(it), state.cards)
                             },
                             onMenu = { card ->
                                 actions.showMenu(card, state.cards) { chosen ->
                                     // A choice that opens something remembers the query too.
                                     if (Home.needsGate(chosen)) rememberQuery()
+                                    fetchCategory(card)
                                     false
                                 }
                             },

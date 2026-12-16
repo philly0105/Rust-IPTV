@@ -99,4 +99,66 @@ class RelayTest {
         assertTrue(last.endsWith("&ss=0&mode=live"))
         assertEquals(ErrorCode.UNSUPPORTED, code(cat.relayLive("demo", Channel(id = "13"))))
     }
+
+    /** A lazy Xtream catalog of `sourceId` with these groups, as an on-demand sync leaves it. */
+    private fun lazyCatalog(app: TestApp, sourceId: String) {
+        val w = app.cache.beginSync(sourceId)
+        w.putGroups(Kind.LIVE, listOf(Group("3", "UK | News", -1, Kind.LIVE)))
+        w.putGroups(Kind.MOVIE, listOf(Group("1", "EN - Action", -1, Kind.MOVIE), Group("9", "AR - أف", -1, Kind.MOVIE)))
+        w.putGroups(Kind.SERIES, listOf(Group("4", "EN - Series", -1, Kind.SERIES)))
+        assertTrue(w.commit(Counts(live = -1, movie = -1, series = -1)) { it.copy(lazy = true) })
+    }
+
+    @Test fun search() = runBlocking {
+        lazyCatalog(app, "wx")
+        app.relay = RelaySettings("http://10.0.0.5:8090", "k 1", "wx")
+        app.http.on("/search", body = """{"state":"ready","results":{
+            "live":[{"stream_id":7,"name":"UK: Batman TV","category_id":"3"}],
+            "movie":[
+              {"stream_id":5,"name":"TOP - The Batman (2022)","category_id":"9","category_ids":["9","1"],"stream_icon":"http://i/5.jpg","container_extension":"mkv"},
+              {"stream_id":6,"name":"AR - Batman","category_id":"9"},
+              {"stream_id":8,"name":"Lost Batman","category_id":"77"},
+              {"stream_id":5,"name":"TOP - The Batman (2022)","category_id":"1"}],
+            "series":[{"series_id":2,"name":"EN - Batman: TAS","category_id":"4","cover":"http://i/s.jpg"}]}}""")
+        val hits = app.catalog.search("the batman", 30).getOrNull()!!
+        val call = app.http.calls.last().url
+        assertEquals("http://10.0.0.5:8090/search?key=" + urlEncode("k 1") + "&u=" + urlEncode("http://panel.example:8080/player_api.php?username=demo&password=secret") + "&q=" + urlEncode("the batman") + "&limit=150", call)
+        assertEquals("hidden, unknown and repeated entries left out", listOf(Kind.LIVE, Kind.MOVIE, Kind.SERIES), hits.map { it.kind })
+        val movie = hits[1]
+        assertEquals("next shown category", "EN - Action", movie.group)
+        assertEquals(0, movie.groupIndex)
+        assertEquals("wx|movie|5", movie.ref)
+        assertEquals("http://i/5.jpg", (movie.item as Movie).poster)
+        assertEquals("mkv", (movie.item as Movie).ext)
+        assertTrue(!app.catalog.relayBuilding)
+
+        app.http.on("/search", body = """{"state":"building"}""")
+        assertTrue("building falls back to the local index", app.catalog.search("the batman", 30).isOk)
+        assertTrue(app.catalog.relayBuilding)
+        app.http.on("/index", body = """{"state":"ready","age":0}""")
+        assertTrue(app.catalog.relayIndexReady())
+        assertTrue(!app.catalog.relayBuilding)
+        assertTrue(app.http.calls.last().url.startsWith("http://10.0.0.5:8090/index?key="))
+
+        app.http.fail("/search")
+        assertTrue("relay down falls back", app.catalog.search("the batman", 30).isOk)
+        assertTrue(!app.catalog.relayBuilding)
+    }
+
+    @Test fun fetchLater() = runBlocking {
+        val real = TestApp()
+        real.store.saveSource(Source(id = "wx", type = "xtream", name = "My Panel", server = "http://panel.example:8080", username = "demo", password = "secret"))
+        lazyCatalog(real, "wx")
+        real.http.on("action=get_vod_streams", body = """[{"stream_id":5,"name":"TOP - The Batman (2022)","category_id":"1"}]""")
+        val idx = XtreamIndexer(real.catalog, real.store, real.cache, idleFor = { Long.MAX_VALUE })
+        idx.fetchLater("wx", Kind.MOVIE, "1")
+        idx.fetchLater("wx", Kind.MOVIE, "1")
+        idx.stepLater()
+        assertTrue("category fetched", real.http.calls.any { "action=get_vod_streams&category_id=1" in it.url })
+        assertTrue(real.cache.hasItems("wx", Kind.MOVIE, 0))
+        assertEquals("title now in the index", 1, real.catalog.itemsByRef("wx", Kind.MOVIE, listOf("5")).getOrNull()!!.size)
+        val calls = real.http.calls.size
+        idx.stepLater()
+        assertEquals("queued once", calls, real.http.calls.size)
+    }
 }

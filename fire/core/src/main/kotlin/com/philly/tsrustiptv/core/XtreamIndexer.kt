@@ -10,6 +10,11 @@
 // starts only once that is past the plan's `idleMs` (3 s for series, 20 s for live). Without
 // `idleFor`, a fetch runs every `idleMs`. `run` and `step` belong to that one thread; `current`,
 // `active` and `revision` may be read from any thread.
+//
+// With a relay, Search asks the relay for the relay source (Catalog.search). `run` tells the relay
+// to start its index when it starts, raises `revision` once a relay that was still building has it
+// ready, and fetches the categories `fetchLater` names (a title Search found through the relay in
+// a category nobody opened) after 5 s idle, so My List and Continue watching can find the title.
 package com.philly.tsrustiptv.core
 
 import kotlinx.coroutines.coroutineScope
@@ -46,6 +51,15 @@ class XtreamIndexer(
 
     @Volatile private var replan = false
     private val revisionFlow = MutableStateFlow(0)
+
+    /** Categories to fetch when idle, as (sourceId, kind, category id); any thread may add. */
+    private val later = java.util.concurrent.ConcurrentLinkedQueue<Triple<String, String, String>>()
+
+    /** Fetches that category of an on-demand source once the app has been idle a few seconds. */
+    fun fetchLater(sourceId: String, kind: String, groupId: String) {
+        val job = Triple(sourceId, kind, groupId)
+        if (groupId.isNotEmpty() && later.size < 20 && job !in later) later.add(job)
+    }
 
     /**
      * Goes up when series newly indexed can be found: after the first category, then every tenth,
@@ -101,13 +115,24 @@ class XtreamIndexer(
     suspend fun run(): Unit = coroutineScope {
         launch { catalog.syncProgress.collect { if (it != null && !it.active) replan = true } }
         plan()
+        catalog.relayIndexReady()
         var lastStep = clock()
+        var relayCheckAt = 0L
         while (isActive) {
             delay(tickMs)
+            if (catalog.relayBuilding && clock() >= relayCheckAt) {
+                relayCheckAt = clock() + 3000
+                if (catalog.relayIndexReady()) revisionFlow.value++
+            }
             if (replan || language != store.str("groupLanguage")) {
                 // Category indexes may have moved, even during a pass.
                 replan = false
                 plan()
+            }
+            if (later.isNotEmpty() && catalog.syncProgress.value?.active != true && (idleFor?.invoke() ?: (clock() - lastStep)) >= 5000) {
+                stepLater()
+                lastStep = clock()
+                continue
             }
             val bg = current ?: continue
             if (catalog.syncProgress.value?.active == true) continue
@@ -162,6 +187,16 @@ class XtreamIndexer(
                 bg.waitUntil = clock() + 30000
             }
         }
+    }
+
+    /** Fetches the next category `fetchLater` named, unless it is cached already. */
+    internal suspend fun stepLater() {
+        val (sourceId, kind, groupId) = later.poll() ?: return
+        val source = store.source(sourceId) ?: return
+        if (lazyMeta(source) == null) return
+        val gi = cache.groups(source.id, kind)?.indexOfFirst { it.id == groupId }?.takeIf { it >= 0 } ?: return
+        if (cache.hasItems(source.id, kind, gi)) return
+        catalog.items(source.id, kind, gi)
     }
 
     /** Every live group is fetched: records the live channel count and moves to the next source. */

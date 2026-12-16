@@ -10,8 +10,9 @@
 ' never waits for a sync.
 '
 ' Ops: sync, groups, items, itemsByRef, liveList, movieInfo, seriesInfo, streamUrl, account,
-' search, shortEpg, forget, cancel, and relayStream, relayLive, relayStop, relayPing (the VOD relay, see
-' catw_relay).
+' search, shortEpg, forget, cancel, fetchLater, and relayStream, relayLive, relayStop, relayPing (the
+' VOD relay, see catw_relay). fetchLater { sourceId, kind, groupId } gets no answer: the worker
+' fetches that on-demand category once it has been idle a few seconds (catw_laterStep).
 '
 ' liveList is Live TV's channel list, kept here so the render thread gets it a page at a time (a
 ' group can hold tens of thousands of channels):
@@ -31,6 +32,7 @@ sub catw_run()
     m.port = CreateObject("roMessagePort")
     m.top.observeField("request", m.port)
     m.queue = []
+    m.later = []
     m.syncing = ""
     m.progressClock = CreateObject("roTimespan")
     m.bg = invalid
@@ -38,9 +40,10 @@ sub catw_run()
     m.httpIdle = catw_httpIdle
     st_pin()
     catw_bgPlan("")
+    catw_relayWarm()
     while true
         if m.queue.Count() = 0 then
-            if m.bg <> invalid then
+            if m.bg <> invalid or m.later.Count() > 0 then
                 ' Foreground requests always go first, one category per idle tick.
                 msg = wait(1000, m.port)
                 if msg <> invalid then catw_take(msg)
@@ -54,6 +57,12 @@ sub catw_run()
             req = m.queue.Shift()
             catw_respond(req, catw_handle(req))
             if req.op <> "search" then m.lastReq.Mark()
+        else if m.later.Count() > 0 and m.lastReq.TotalMilliseconds() >= 5000 then
+            try
+                catw_laterStep()
+            catch e
+                print "CatalogTask: category fetch stopped (error "; e.number; ")"
+            end try
         else if m.bg <> invalid and m.lastReq.TotalMilliseconds() >= m.bg.idleMs then
             try
                 catw_bgStep()
@@ -99,6 +108,7 @@ function catw_handle(req as object) as object
     res.ok = (out.ok = true)
     res.data = out.data
     res.error = out.error
+    if u_bool(out.building) then res.building = true
     if not res.ok and type(res.error) <> "roAssociativeArray" then res.error = { code: "unknown", message: "" }
     return res
 end function
@@ -108,7 +118,7 @@ function catw_dispatch(op as string, args as object) as object
         if m.bgLanguage <> u_str(st_getSetting("groupLanguage")) then catw_bgPlan("")
         limit = u_num(args.limit)
         if limit <= 0 then limit = 50
-        return srch_search(u_str(args.query), st_sources(), limit, catw_searchKeep)
+        return catw_search(u_str(args.query), limit)
     end if
     if op = "forget" then return catw_forget(u_text(args.sourceId))
 
@@ -137,6 +147,141 @@ end function
 ' m.global, so the worker decides as the screens do).
 function catw_searchKeep(ref as string, groupName as string) as boolean
     return catw_groupShown(groupName) and not par_isHidden(ref, groupName)
+end function
+
+' ---- search --------------------------------------------------------------------------------------
+' The relay's source (design.md, VOD relay) is searched by the relay, which holds its whole
+' catalog; other sources, and the relay's source while the relay has no index yet or can't be
+' reached, through the local index (lib/Search.brs). The answer carries `building: true` while
+' the relay builds its index, so Search asks again.
+function catw_search(query as string, limit as integer) as object
+    sources = st_sources()
+    remote = catw_relaySearch(sources, query, limit)
+    if remote = invalid or remote.ready <> true then
+        res = srch_search(query, sources, limit, catw_searchKeep)
+        if remote <> invalid and remote.building = true then res.building = true
+        return res
+    end if
+    others = []
+    for each s in sources
+        if s.id <> remote.sourceId then others.Push(s)
+    end for
+    local = u_arr(srch_search(query, others, limit, catw_searchKeep).data)
+    ' Per kind: the relay's results, then the other sources'.
+    out = []
+    for each kind in mdl_kinds()
+        n = 0
+        for each list in [remote.data, local]
+            for each r in list
+                if r.kind = kind and n < limit then
+                    out.Push(r)
+                    n = n + 1
+                end if
+            end for
+        end for
+    end for
+    return { ok: true, data: out }
+end function
+
+' The relay source among `sources`, or invalid.
+function catw_relaySource(sources as object) as dynamic
+    relay = catw_relaySettings()
+    for each s in sources
+        if s.type = "xtream" and rly_isOn(relay, s.id) then return s
+    end for
+    return invalid
+end function
+
+' Asks the relay to start indexing its source, so the first search finds it ready.
+sub catw_relayWarm()
+    source = catw_relaySource(st_sources())
+    if source = invalid then return
+    cfg = xt_config(source)
+    if cfg.ok then http_getJson(rly_searchUrl(catw_relaySettings(), "/index", xt_apiUrl(cfg, "", {}, []), "", 0), { timeoutMs: 3000 })
+end sub
+
+' Rows asked of the relay per kind: deeper than a page, as the Categories setting and parental
+' Hide leave many out.
+function catw_relayDepth() as integer
+    return 150
+end function
+
+' The relay's answer for `query`: invalid without a relay or when it can't be reached, { ready:
+' false, building } while it has no index, else { ready: true, sourceId, data: [search result] }.
+function catw_relaySearch(sources as object, query as string, limit as integer) as dynamic
+    source = catw_relaySource(sources)
+    if source = invalid or srch_query(query) = invalid then return invalid
+    cfg = xt_config(source)
+    if not cfg.ok then return invalid
+    url = rly_searchUrl(catw_relaySettings(), "/search", xt_apiUrl(cfg, "", {}, []), query, catw_relayDepth())
+    res = http_getJson(url, { timeoutMs: 8000 })
+    if not res.ok then
+        print "CatalogTask: relay search failed ("; u_str(u_aa(res.error).code); ")"
+        return invalid
+    end if
+    reply = u_aa(res.data)
+    state = u_str(reply.state)
+    if state <> "ready" then return { ready: false, building: state = "building" }
+    return { ready: true, sourceId: source.id, data: catw_relayResults(source.id, u_aa(reply.results), limit) }
+end function
+
+' Relay rows (provider list entries, best first) as search results, at most `limit` of each kind.
+' Each goes under the first of its categories that the catalog lists and Search may show.
+function catw_relayResults(sid as string, results as object, limit as integer) as object
+    out = []
+    for each kind in mdl_kinds()
+        groups = catw_groupSlots(sid, kind)
+        seen = {}
+        seen.SetModeCaseSensitive()
+        n = 0
+        for each row in u_arr(results[kind])
+            if n >= limit then exit for
+            if type(row) = "roAssociativeArray" then
+                cats = [xt_s(row.category_id)]
+                cats.Append(xt_strings(row.category_ids))
+                for each catId in cats
+                    gi = groups.slot.Lookup(catId)
+                    if gi <> invalid then
+                        item = xt_item(kind, row, catId)
+                        if item = invalid then exit for
+                        ref = mdl_ref(sid, kind, item.id)
+                        if seen.DoesExist(ref) then exit for
+                        name = u_text(u_aa(groups.list[gi]).name)
+                        if catw_searchKeep(ref, name) then
+                            seen[ref] = true
+                            out.Push({ ref: ref, kind: kind, name: item.name, sourceId: sid, groupIndex: gi, group: name, item: item })
+                            n = n + 1
+                            exit for
+                        end if
+                    end if
+                end for
+            end if
+        end for
+    end for
+    return out
+end function
+
+' A kind's groups and { category id: group index }, kept until the catalog is synced again.
+function catw_groupSlots(sid as string, kind as string) as object
+    meta = cache_meta(sid)
+    stamp = ""
+    if meta <> invalid then stamp = u_text(meta.syncedAt)
+    if m.groupSlots = invalid then
+        m.groupSlots = {}
+        m.groupSlots.SetModeCaseSensitive()
+    end if
+    key = sid + "|" + kind
+    hit = m.groupSlots.Lookup(key)
+    if type(hit) = "roAssociativeArray" and hit.stamp = stamp then return hit
+    list = u_arr(cache_groups(sid, kind))
+    slot = {}
+    slot.SetModeCaseSensitive()
+    for i = 0 to list.Count() - 1
+        slot[u_text(u_aa(list[i]).id)] = i
+    end for
+    hit = { stamp: stamp, list: list, slot: slot }
+    m.groupSlots[key] = hit
+    return hit
 end function
 
 ' The Categories setting: English only (the default) or all languages.
@@ -281,6 +426,20 @@ function catw_fetchGroup(source as object, kind as string, groupIndex as integer
     end for
     return { ok: true, data: out.data }
 end function
+
+' One category asked for with fetchLater: a search result opened from a category this Roku hasn't
+' fetched (the relay found it), so My List and Continue watching find the title in the index.
+sub catw_laterStep()
+    job = m.later.Shift()
+    source = st_source(u_text(job.sourceId))
+    if source = invalid or not catw_isLazy(source) then return
+    kind = u_str(job.kind)
+    gi = catw_groupSlots(source.id, kind).slot.Lookup(u_text(job.groupId))
+    if gi = invalid then return
+    if u_fileExists(cache_dir(source.id) + "/" + kind + "-g-" + gi.ToStr() + ".json") then return
+    out = catw_fetchGroup(source, kind, gi)
+    if out.ok <> true then print "CatalogTask: category fetch failed ("; u_str(u_aa(out.error).code); ")"
+end sub
 
 ' ---- background search index -------------------------------------------------------------------
 ' Fill the series index before live channels. Older catalogs have only liveIndexed.
@@ -709,6 +868,15 @@ end sub
 ' Queues a request, or for op "cancel" drops the queued request with that reqId.
 sub catw_enqueue(w as object, req as dynamic)
     if type(req) <> "roAssociativeArray" then return
+    if u_str(req.op) = "fetchLater" then
+        if w.later = invalid then w.later = []
+        args = u_aa(req.args)
+        for each job in w.later
+            if job.sourceId = u_text(args.sourceId) and job.kind = u_str(args.kind) and job.groupId = u_text(args.groupId) then return
+        end for
+        if w.later.Count() < 20 then w.later.Push({ sourceId: u_text(args.sourceId), kind: u_str(args.kind), groupId: u_text(args.groupId) })
+        return
+    end if
     if u_str(req.op) = "cancel" then
         kept = []
         for each q in w.queue

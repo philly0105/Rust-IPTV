@@ -18,6 +18,7 @@ sub init()
     m.empty = m.top.findNode("empty")
     m.debounce = m.top.findNode("debounce")
     m.searchTimer = m.top.findNode("searchTimer")
+    m.retry = m.top.findNode("retry")
     m.pageAnim = m.top.findNode("pageAnim")
     m.pageInterp = m.top.findNode("pageInterp")
     lay = th_layout()
@@ -81,11 +82,13 @@ sub init()
     m.shownQuery = ""
     m.searchReq = ""
     m.state = "prompt"
+    m.building = false
     m.row = 0
     home_initCommon()
     m.kb.observeField("text", "home_onText")
     m.debounce.observeField("fire", "home_runSearch")
     m.searchTimer.observeField("fire", "home_searchTimeout")
+    m.retry.observeField("fire", "home_retrySearch")
     m.recent.observeField("itemSelected", "home_onRecentSelected")
     m.top.observeField("focusedChild", "home_onFocus")
     home_loadRecent()
@@ -120,12 +123,14 @@ end sub
 sub home_cancelSearch()
     m.debounce.control = "stop"
     m.searchTimer.control = "stop"
+    m.retry.control = "stop"
     if m.searchReq <> "" then cat_cancel(m.searchReq)
     m.searchReq = ""
 end sub
 
 sub home_onText()
     m.query = m.kb.text
+    m.retries = 0
     home_cancelSearch()
     if Len(m.query.Trim()) < 2 then
         m.shownQuery = ""
@@ -161,6 +166,18 @@ sub home_runSearch()
     home_showState("searching")
 end sub
 
+' The relay was still building its index of the relay source: ask again, unless someone is
+' browsing the results (as home_onSeriesIndexed).
+sub home_retrySearch()
+    if m.building <> true or m.hidden = true or m.searchReq <> "" or m.shownQuery = "" or m.shownQuery <> m.query.Trim() then return
+    if home_resultRow() >= 0 then
+        m.retry.control = "start"
+        return
+    end if
+    m.shownQuery = ""
+    home_runSearch()
+end sub
+
 ' A restarted worker can lose a reply. Let the user retry the same query.
 sub home_searchTimeout()
     if m.searchReq = "" then return
@@ -182,6 +199,11 @@ sub onSearchResults(res as object)
         return
     end if
     m.shownQuery = m.pending
+    m.building = u_bool(res.building) and u_num(m.retries) < 20
+    if m.building then
+        m.retries = u_num(m.retries) + 1
+        m.retry.control = "start"
+    end if
     rails = home_searchRails(res.data)
     count = 0
     m.hasSeries = false
@@ -311,6 +333,16 @@ sub home_rememberQuery()
     if m.shownQuery = "" then return
     home_saveRecentSearch(m.shownQuery)
     home_loadRecent()
+end sub
+
+' The relay finds titles in categories this Roku hasn't fetched. Once one is opened, the worker
+' fetches its category when idle, so My List and Continue watching can find the title later.
+sub home_fetchCategory(card as dynamic)
+    if type(card) <> "roAssociativeArray" then return
+    kind = u_str(card.kind)
+    groupId = u_text(u_aa(card.item).groupId)
+    if groupId = "" or (kind <> "live" and kind <> "movie" and kind <> "series") then return
+    cat_post("fetchLater", { sourceId: u_text(card.sourceId), kind: kind, groupId: groupId })
 end sub
 
 sub home_showRecentMenu()
@@ -446,6 +478,7 @@ sub home_onRailSelected(event as object)
     i = event.getData()
     if i < 0 or i >= items.Count() then return
     home_rememberQuery()
+    home_fetchCategory(items[i])
     home_act(items[i], home_defaultAction(items[i]), items)
 end sub
 
@@ -455,12 +488,14 @@ sub home_onRailPlayed(event as object)
     i = event.getData()
     if i < 0 or i >= items.Count() then return
     home_rememberQuery()
+    home_fetchCategory(items[i])
     home_act(items[i], home_playAction(items[i]), items)
 end sub
 
 ' Menu choices that open something also remember the query.
 function home_screenOption(id as string, card as object) as boolean
     if home_needsGate(id) then home_rememberQuery()
+    home_fetchCategory(card)
     return false
 end function
 

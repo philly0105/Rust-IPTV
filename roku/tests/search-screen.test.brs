@@ -14,6 +14,7 @@ sub Main()
     m.spin = {}
     m.debounce = {}
     m.searchTimer = {}
+    m.retry = {}
     m.searchReq = ""
     m.shownQuery = ""
     m.state = "prompt"
@@ -63,6 +64,20 @@ sub Main()
     ok(t, "series visible in summary", Instr(1, m.status.text, "Series 1") > 0)
     home_onSeriesIndexed()
     eq(t, "no refresh churn once series found", m.searchReq, "")
+
+    ' The relay still building its index: the screen asks again when the retry timer fires.
+    m.kb.text = "batman"
+    home_onText()
+    home_runSearch()
+    onSearchResults({ reqId: m.searchReq, ok: true, building: true, data: [] })
+    eq(t, "building starts the retry timer", m.retry.control, "start")
+    sent = m.requests
+    home_retrySearch()
+    eq(t, "retry asks again", m.requests, sent + 1)
+    onSearchResults({ reqId: m.searchReq, ok: true, data: [] })
+    m.retry.control = ""
+    home_retrySearch()
+    eq(t, "no retry after the index is ready", m.requests, sent + 1)
     finish(t)
 end sub
 

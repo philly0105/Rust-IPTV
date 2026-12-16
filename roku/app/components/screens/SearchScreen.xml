@@ -2,7 +2,8 @@
 <!--
     SearchScreen (owner: home). An on-screen keyboard (MiniKeyboard) on the left with recent
     searches under it, live results on the right as rails: Channels, Movies, Series, across every
-    source (Catalog worker op "search", lib/Search.brs). Typing is debounced; * opens the Roku
+    source (Catalog worker op "search": the relay's index for the relay source, lib/Search.brs for
+    the rest; while the relay builds its index the screen asks again every 3 s). Typing is debounced; * opens the Roku
     keyboard, which takes voice on remotes with a microphone. Opening a result saves the query in
     recent searches (settings key recentSearches). Results open through the router: channels play,
     movies and series open their detail screens.
@@ -44,5 +45,6 @@
         </Group>
         <Timer id="searchTimer" duration="15" repeat="false" />
         <Timer id="debounce" duration="0.35" repeat="false" />
+        <Timer id="retry" duration="3" repeat="false" />
     </children>
 </component>

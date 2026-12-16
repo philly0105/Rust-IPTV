@@ -105,5 +105,68 @@ sub Main()
     ok(t, "single TS input", Instr(1, lastCall.url, u_encode("/live/demo/secret/13.ts")) > 0)
     ok(t, "no seek for live", u_endsWith(lastCall.url, "&ss=0&mode=live"))
 
+    relaySearch(t)
     finish(t)
+end sub
+
+' Search: the relay answers for its source; categories the Categories setting hides are skipped
+' for the entry's next category; the local index answers while the relay builds or is down.
+sub relaySearch(t as object)
+    eq(t, "index url", rly_searchUrl(m.relaySettings, "/index", "http://p/player_api.php?username=a&password=b", "", 0), "http://10.0.0.5:8090/index?key=k%201&u=" + u_encode("http://p/player_api.php?username=a&password=b"))
+    cache_clearSource("wx")
+    w = cache_beginSync("wx")
+    cache_putGroups(w, "live", [mdl_group("3", "UK | News", -1, "live")])
+    cache_putGroups(w, "movie", [mdl_group("1", "EN - Action", -1, "movie"), mdl_group("9", "AR - " + Chr(&h0623) + Chr(&h0641), -1, "movie")])
+    cache_putGroups(w, "series", [mdl_group("4", "EN - Series", -1, "series")])
+    cache_commit(w, { live: -1, movie: -1, series: -1 }, { lazy: true })
+    st_setSetting("groupLanguage", "en")
+
+    m.relayCalls = []
+    m.relayReply = { ok: true, status: 200, data: { state: "ready", results: {
+        live: [{ stream_id: 7, name: "UK: Batman TV", category_id: "3" }],
+        movie: [
+            { stream_id: 5, name: "TOP - The Batman (2022)", category_id: "9", category_ids: ["9", "1"], stream_icon: "http://i/5.jpg", container_extension: "mkv" },
+            { stream_id: 6, name: "AR - Batman", category_id: "9" },
+            { stream_id: 8, name: "Lost Batman", category_id: "77" },
+            { stream_id: 5, name: "TOP - The Batman (2022)", category_id: "1" }
+        ],
+        series: [{ series_id: 2, name: "EN - Batman: TAS", category_id: "4", cover: "http://i/s.jpg" }]
+    } } }
+    res = catw_handle({ reqId: "s1", op: "search", args: { query: "the batman", limit: 30 } })
+    ok(t, "relay search ok", res.ok)
+    eq(t, "relay search url", m.relayCalls[0].url, "http://10.0.0.5:8090/search?key=k%201&u=" + u_encode("http://panel.example:8080/player_api.php?username=demo&password=secret") + "&q=the%20batman&limit=150")
+    eq(t, "hidden, unknown and repeated entries left out", res.data.Count(), 3)
+    movie = invalid
+    for each r in res.data
+        if r.kind = "movie" then movie = r
+    end for
+    eq(t, "next shown category", movie.group, "EN - Action")
+    eq(t, "its group index", movie.groupIndex, 0)
+    eq(t, "item built like a fetched one", movie.item.poster, "http://i/5.jpg")
+    eq(t, "ref", movie.ref, mdl_ref("wx", "movie", "5"))
+    eq(t, "kinds in order", res.data[0].kind, "live")
+    isInvalid(t, "not building", res.building)
+
+    m.relayReply = { ok: true, status: 200, data: { state: "building" } }
+    res = catw_handle({ reqId: "s2", op: "search", args: { query: "the batman", limit: 30 } })
+    ok(t, "building falls back to the local index", res.ok)
+    eq(t, "building reported", res.building, true)
+    m.relayReply = { ok: false, status: 0, data: invalid, error: { code: "network", message: "refused" } }
+    res = catw_handle({ reqId: "s3", op: "search", args: { query: "the batman", limit: 30 } })
+    ok(t, "relay down falls back", res.ok)
+    isInvalid(t, "relay down is not building", res.building)
+
+    ' fetchLater: queued once, fetched when idle, then the index holds the title.
+    m.later = []
+    catw_enqueue(m, { reqId: "f1", op: "fetchLater", args: { sourceId: "wx", kind: "movie", groupId: "1" } })
+    catw_enqueue(m, { reqId: "f2", op: "fetchLater", args: { sourceId: "wx", kind: "movie", groupId: "1" } })
+    eq(t, "fetchLater queued once", m.later.Count(), 1)
+    eq(t, "fetchLater gets no answer", m.queue.Count(), 0)
+    _brs_.mockFunction("http_get", function(url as string, opts = invalid as dynamic) as object
+        m.fetched = url
+        return { ok: true, status: 200, body: FormatJson([{ stream_id: 5, name: "TOP - The Batman (2022)", category_id: "1" }]), error: invalid }
+    end function)
+    catw_laterStep()
+    ok(t, "category fetched", Instr(1, m.fetched, "action=get_vod_streams&category_id=1") > 0)
+    eq(t, "title now in the index", srch_itemsByRef("wx", "movie", ["5"]).data.Count(), 1)
 end sub

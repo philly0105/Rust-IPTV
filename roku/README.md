@@ -78,7 +78,10 @@ start). The file is a list of sources, or `{"sources": [...], "relay": {"url": "
 "key": "...", "sourceName": "My panel"}}` (or `"sourceId"`) to send that Xtream source's movies
 and episodes through a relay server that remuxes them to HLS, falling back to a 1080p re-encode
 when they buffer or lose audio. Live TV starts direct and can retry through the relay after an error or a long stall.
-Without `relay`, everything plays direct. See docs/design.md, VOD relay.
+The relay also keeps an index of that source's whole catalog, so Search finds every channel,
+movie and series, including categories the Roku hasn't opened yet.
+Without `relay`, everything plays direct and Search uses what the Roku has fetched. See
+docs/design.md, VOD relay.
 
 ## What plays, and what a Roku can't do
 
@@ -99,7 +102,9 @@ playlist, guide and portal addresses, and the streams, logos and posters they li
 when you add the demo source, to the public test streams it plays: Apple's HLS examples
 (devstreaming-cdn.apple.com), Mux (test-streams.mux.dev), Unified Streaming
 (demo.unified-streaming.com) and Google's sample videos and images (storage.googleapis.com).
-A private build with relay settings also connects to that relay, which you run yourself.
+A private build with relay settings also connects to that relay, which you run yourself. It
+sends the relay that source's address and login (for the streams it converts and for the catalog
+it indexes for Search) and your search text.
 
 **Add from phone** opens a small web server on your local network (port 8888 of the TV) only
 while that screen is open. It answers only at an address holding a random six-digit code, shuts

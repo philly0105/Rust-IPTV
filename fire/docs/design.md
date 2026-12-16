@@ -263,7 +263,7 @@ crash at every start. Functions mirror the Roku ops:
 | `items(sourceId, kind, groupIndex)` | the group's items; `channels`, `movies`, `series` are the typed forms |
 | `itemsByRef(sourceId, kind, ids)` | `ItemHit`s in the order asked, through `search.txt` |
 | `recent(sourceId)` | the newest movies and series (`recent.json`) |
-| `movieInfo`, `seriesInfo` | cached after the first answer (M3U series info rebuilt each time) |
+| `movieInfo`, `seriesInfo` | cached after the first answer (M3U series info rebuilt each time); Xtream series details carry the series' name and poster, marked `SeriesInfo.v = 1`, and a file cached before reads `v = 0` and is asked for again inside the provider queue: a new answer replaces it, a panel that no longer has the series (`notFound`) gets the old details marked so they are asked once only, and any other error serves the old details as they are |
 | `streamUrl(sourceId, kind, item, start?, duration?)` | `StreamAddress(url, format, headers)` |
 | `account(sourceId)` | `Account?` |
 | `shortEpg(sourceId, channel)` | the provider's own listing, for the guide |
@@ -290,7 +290,9 @@ flight and every call already queued, without cancelling their callers: they ans
 so no sync commits into the wiped cache, and a screen that started one reports no failure for it
 (nor for a source deleted while its sync waited). A generation
 counter does it: a call reads it before waiting for the queue and answers `cancelled` when it
-changed. Calls made after `clearAll` run after the wipe.
+changed. Calls made after `clearAll` run after the wipe. Clear cache then syncs every source
+unforced (Refresh all forces): `meta.json` is gone, so each source syncs once, and one a screen
+synced meanwhile (Home, Live TV) answers from its fresh catalog instead of syncing again.
 
 Providers implement `Provider` (`sync`, `movieInfo`, `seriesInfo`, `streamUrl`, `account`,
 `shortEpg`, and `loadGroup` for catalogs whose meta says `lazy`) as plain blocking functions
@@ -335,12 +337,25 @@ statics `Parental.groupKey`, `isAdultGroup`, `describeKey`, `isValidPin`, `isWea
 unlock is `parental.unlocked`, a `StateFlow<Boolean>`. `pinError()` answers a `PinError` code
 that `ui/Text.kt` words (`pinErrorText`). The PIN is stored as a salted SHA-256.
 
+The session unlock ends on Exit, when the activity finishes, and when the app leaves the front
+(Home, standby: `MainActivity.onStop`, not for a configuration change), since that is how a Fire
+TV app is left. When it ended there, the root screen reopens on return, plain and with nothing
+pushed over it (`Navigator.restartRoot`), so nothing loaded or revealed while unlocked stays on
+screen; an open player stays, with its PIN pad. Settings' "PIN entered on this visit" ends on
+leaving too. Home's hero shows no details of a locked title (backdrop, plot, genre) until the
+PIN, as its own page does.
+
 ## Guide (`core/EpgService.kt`, epg)
 
 Same contract as the Roku EpgTask as suspend functions: `range`, `nowNext`, `ingest`, with
 `EpgService.progress: StateFlow`. Provider listings come only through `Catalog.shortEpg`, one
 channel at a time, cached per channel for 6 hours (an empty listing for 1 hour). `nowNext(...,
-fetch = false)` answers from cached listings only and never waits on the provider queue.
+fetch = false)` answers from cached listings only and never waits on the provider queue. One
+`nowNext` call fetches at most 12 listings (`fetchMax`) and leaves the channels past that out of
+its answer; Live TV and the player's channel list, which mark the rows they ask so they are not
+asked twice, ask those again in the same job while answers make progress, and a batch dropped
+before its answer unmarks its rows. A channel is then not asked again for 10 minutes (or until its
+programme ends) only once it was answered or the guide failed.
 XMLTV is streamed and parsed in chunks; it never holds a whole feed in memory.
 
 An XMLTV ingest keeps the programmes from now - 1 day to now + 3 days of the channels in the
@@ -352,6 +367,15 @@ back to its provider listing. A guide is downloaded again after 12 hours or when
 guide addresses change, and on an on-demand catalog also, no sooner than an hour after it was
 kept, once more live channels are loaded than it was kept with (a partial one also once every
 live group is loaded).
+
+Each download is kept as a new generation folder named in `index.json`. Committing it writes
+`index.json`, then moves readers to the new index, and only then deletes the older generations. A
+read that loses its file to that delete reads the new generation for the rest of its channels,
+that one included, rather than answering "no guide".
+
+The Guide screen reads its group list again after a sync that rewrites the catalog, keeping the
+open row and channel by name and id, so a group row never loads another group's channels or
+checks the lock under an old name.
 
 One ingest per source at a time: a second call, forced or not, joins the one queued or running
 (a forced call makes a queued one download). Within 30 minutes of a failure for the same
@@ -385,10 +409,12 @@ gets the navigator from `LocalNav.current`. A `Route` is a screen with its param
 
 Back that no screen used pops a pushed screen, goes Home from another top-level screen, and asks
 "Exit Tsrust IPTV?" on Home and Welcome (`Navigator.back`). Exit locks the parental session, as
-closing the channel does on Roku, and so does the activity finishing. With the rail focused,
+closing the channel does on Roku, and so do the activity finishing and the app leaving the front
+(see Parental controls). With the rail focused,
 Right or Back closes it; Select on the open screen's item closes it too. While the rail opened
 from a screen holds focus, that screen's `ScreenEntry.railOpen` is true and its late focus
-requests (a list that loaded, a timer) do not take focus back; a screen chosen in the rail that
+requests (a list that loaded, a timer) do not take focus back (Live TV keeps its focus wish
+until the rail closes); a screen chosen in the rail that
 is still loading leaves focus in the rail, so another item can be picked at once.
 
 A screen that is covered stays composed but is not drawn and not focusable; previews and timers
@@ -482,15 +508,34 @@ the Roku's. Playing direct first keeps the two apart most of the time.
 
 A guide listing is not fetched ahead of a stream address on the provider queue. On a tune or zap the player
 shows now and next from cached listings only, and fetches the channel's listing once the stream
-address is answered (or when the PIN pad is up and no stream is asked). Live TV's preview drops
+address is answered (or when the PIN pad is up and no stream is asked, unless the app is away). Live TV's preview drops
 the listings in flight before asking for its address and asks the guide again once it is
 answered.
 
 When the app leaves the front (`onStop`), the player saves the position, gives the stream and
 the relay session back, cancels a pending zap and writes the store; `MainActivity` stops the
 engine; Live TV stops its preview (a pending address included) and its guide tick. Back in
-front, the player starts again where it was, through the PIN pad when the channel or title needs
-it, as a fresh start would.
+front, the player starts again where it was, through the PIN pad when the channel or title is
+locked and the session is not unlocked (it locked when the app left). A player opened while the app is stopped (a late Play, the Last channel start screen) starts as
+away (`App.inFront`): it records what to play and where to resume, asks for nothing, and starts,
+banner or title showing, when the app comes back. Within the player the PIN is asked in Hide
+mode as well as Ask mode, because a list loaded while unlocked still holds locked channels and
+episodes.
+
+A zap shows the new channel at once and asks for its stream after a short pause, or after the
+PIN. Until then the player's ref is ahead of the stream asked for, and an answer for that stream
+is superseded: an address, a relay start (whose session is stopped at once by its sid), an error
+or the stream's end is dropped, and nothing restarts the old channel or starts the new one early;
+a start still waiting when the PIN pad opens is cancelled. Refusing the PIN goes back to the
+channel that was playing, and starts it again unless it is still the stream loaded.
+
+Last channel targets the channel watched before. A tune that may stop at the PIN pad (a zap, the
+channel list, Last channel) keeps the channel it leaves as pending; it becomes the target only
+once the new stream is asked for, and a refused PIN drops it. Last channel to a source that was
+deleted since says there is no last channel.
+
+The screen is kept on while a picture should show, and may dim behind a PIN pad with no stream
+loaded behind it (one the app gave back while away, or one that ended).
 
 Everything else is the Roku player: banner with now and next, channel list and mini guide over
 the picture, zapping (Up/Down and Channel Up/Down), last channel, audio and subtitle tracks,

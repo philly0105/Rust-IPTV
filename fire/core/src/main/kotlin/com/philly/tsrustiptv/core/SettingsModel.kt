@@ -6,9 +6,10 @@
 // no text shows itself. Placeholders are named, as on Roku: "{count} of {total}".
 //
 // A row has a kind:
-//   toggle (Select flips `on`) | choice (Select opens a list) | action | lock (Select removes the
-//   lock `key`) | info (nothing to do)
-// `swatch` is an accent id drawn as a colour before the value (the accent row and its choices).
+//   toggle (Select flips `on`) | choice (Select opens a list) | picker (the choices drawn in the
+//   row itself, Select on one saves it: the theme cards and accent swatches) | action | link
+//   (Select opens another screen) | lock (Select removes the lock `key`) | info (nothing to do)
+// `swatch` is an accent id drawn as a colour (the accent row and its choices).
 //
 // What differs from Roku: there is no 16 KB budget, so the storage row is plain info with the real
 // size of the saved files, and the cache row shows the size of the cache.
@@ -40,10 +41,14 @@ fun settingsResourceName(key: String): String {
     return out.toString()
 }
 
-data class SettingsSection(val id: String, val label: String, val lead: String, val icon: String)
+/** One section of the left list. `badge` is a count shown beside the label ("" for none). */
+data class SettingsSection(val id: String, val label: String, val lead: String, val icon: String, val badge: String = "")
 
-/** One choice of a choice setting. `swatch` is an accent id (the accent picker), else "". */
-data class SettingsChoice(val id: String, val label: String, val swatch: String = "")
+/**
+ * One choice of a choice setting. `swatch` is an accent id (the accent picker), else "". `desc`
+ * is a line about the choice (what each theme is for), else "".
+ */
+data class SettingsChoice(val id: String, val label: String, val swatch: String = "", val desc: String = "")
 
 data class SettingsRow(
     val id: String,
@@ -78,6 +83,9 @@ data class KeyHint(val key: String, val label: String)
 /** An accent of the theme: its id and its name, shown as it is. */
 data class AccentName(val id: String, val name: String)
 
+/** A theme of the app: its id and its name, shown as it is. */
+data class ThemeName(val id: String, val name: String)
+
 /**
  * The size of each Store section's file in `storeDir`, and their sum under "total". A section with
  * nothing in it counts as 0: its file is missing or holds an empty list ("[]", two bytes).
@@ -102,11 +110,14 @@ class SettingsModel(
     private val parental: Parental,
     private val words: Words,
     private val accents: List<AccentName>,
+    private val themes: List<ThemeName>,
 ) {
     companion object {
         const val TOGGLE = "toggle"
         const val CHOICE = "choice"
+        const val PICKER = "picker"
         const val ACTION = "action"
+        const val LINK = "link"
         const val LOCK = "lock"
         const val INFO = "info"
 
@@ -127,9 +138,15 @@ class SettingsModel(
 
     // ---- sections --------------------------------------------------------------------------------
 
+    /**
+     * The sections in screen order. Appearance comes first: the theme picker is what most people
+     * come here for. Sources, no longer a tab, comes next with its count as the badge.
+     */
     fun sections(): List<SettingsSection> = listOf(
+        SettingsSection("appearance", t("set.appearance"), t("set.appearanceLead"), "palette"),
+        SettingsSection("sources", t("set.sources"), t("set.sourcesLead"), "sources", badge = store.sources().size.let { if (it > 0) "$it" else "" }),
         SettingsSection("playback", t("set.playback"), t("set.playbackLead"), "play"),
-        SettingsSection("display", t("set.display"), t("set.displayLead"), "star"),
+        SettingsSection("filters", t("set.filters"), t("set.filtersLead"), "filter"),
         SettingsSection("parental", t("set.parental"), t("set.parentalLead"), "lock"),
         SettingsSection("data", t("set.data"), t("set.dataLead"), "refresh"),
         SettingsSection("about", t("set.about"), t("set.aboutLead"), "info"),
@@ -158,6 +175,7 @@ class SettingsModel(
         )
         "parentalMode" -> listOf(SettingsChoice("hide", t("set.modeHide")), SettingsChoice("ask", t("set.modeAsk")))
         "accent" -> accents.map { SettingsChoice(it.id, it.name, swatch = it.id) }
+        "theme" -> themes.map { SettingsChoice(it.id, it.name, desc = t("set.themeBlurb.${it.id}")) }
         else -> emptyList()
     }
 
@@ -180,12 +198,20 @@ class SettingsModel(
         return if (accents.any { it.id == id }) id else accents.firstOrNull()?.id ?: ""
     }
 
+    /** The id of the theme in use (Midnight, the first, for an unknown one, as the app does). */
+    fun themeId(): String {
+        val id = store.str("theme")
+        return if (themes.any { it.id == id }) id else themes.firstOrNull()?.id ?: ""
+    }
+
     // ---- rows ------------------------------------------------------------------------------------
 
     /** The rows of one section. */
     fun rows(sectionId: String, ctx: SettingsContext = SettingsContext()): List<SettingsRow> = when (sectionId) {
+        "appearance" -> appearanceRows()
+        "sources" -> sourceRows()
         "playback" -> playbackRows()
-        "display" -> displayRows()
+        "filters" -> filterRows()
         "parental" -> parentalRows()
         "data" -> dataRows(ctx)
         "about" -> aboutRows(ctx)
@@ -207,11 +233,49 @@ class SettingsModel(
         choice("startScreen", t("set.startScreen"), t("set.startScreenDesc")),
     )
 
-    private fun displayRows(): List<SettingsRow> = listOf(
+    private fun appearanceRows(): List<SettingsRow> = listOf(
+        SettingsRow("theme", PICKER, t("set.theme"), t("set.themeDesc"), value = choiceLabel("theme", themeId())),
+        SettingsRow("accent", PICKER, t("set.accent"), t("set.accentDesc"), value = choiceLabel("accent", accentId()), swatch = accentId()),
         choice("timeFormat", t("set.clock"), t("set.clockDesc")),
-        choice("accent", t("set.accent"), t("set.accentDesc")).copy(swatch = accentId()),
-        choice("qualityFilter", t("set.quality"), t("set.qualityDesc")),
+    )
+
+    /** "Manage sources" with the count, then one row per source with its type and what it holds. */
+    private fun sourceRows(): List<SettingsRow> {
+        val list = store.sources()
+        val count = when (list.size) {
+            0 -> t("set.sourcesNone")
+            1 -> t("set.sourcesOne")
+            else -> f("set.sourcesMany", "count" to list.size)
+        }
+        val rows = arrayListOf(SettingsRow("manageSources", LINK, t("set.manageSources"), t("set.manageSourcesDesc"), value = count, icon = "sources"))
+        for (s in list) {
+            rows.add(SettingsRow("source:${s.id}", LINK, s.name.ifEmpty { t("set.unnamedTitle") }, sourceSummary(s)))
+        }
+        return rows
+    }
+
+    /** "Xtream Codes · 1,204 channels · 310 movies", or "M3U playlist · Not loaded yet". */
+    fun sourceSummary(source: Source): String {
+        // Named by hand: "m3u" would make the resource name settings_type_m_3u.
+        val type = when (source.type) {
+            "m3u" -> t("set.typePlaylist")
+            "xtream" -> t("set.typeXtream")
+            "stalker" -> t("set.typeStalker")
+            "demo" -> t("set.typeDemo")
+            else -> source.type
+        }
+        val parts = ArrayList<String>()
+        for (kind in listOf(Kind.LIVE, Kind.MOVIE, Kind.SERIES)) {
+            val n = source.counts[kind]
+            if (n == 1) parts.add(t("set.count.${kind}1")) else if (n > 1) parts.add(f("set.count.$kind", "count" to Sources.formatCount(n)))
+        }
+        if (parts.isEmpty()) parts.add(t(if (source.lastSync > 0) "set.countNone" else "set.notLoaded"))
+        return (listOf(type) + parts).joinToString(" · ")
+    }
+
+    private fun filterRows(): List<SettingsRow> = listOf(
         choice("groupLanguage", t("set.groupLanguage"), t("set.groupLanguageDesc")),
+        choice("qualityFilter", t("set.quality"), t("set.qualityDesc")),
     )
 
     private fun parentalRows(): List<SettingsRow> {
@@ -350,19 +414,23 @@ class SettingsModel(
         return f("set.updatingStage", "name" to name, "stage" to label)
     }
 
-    /** The footer for the focused row (pane "options") or the section list (pane "sections"). */
+    /**
+     * The footer for the focused row (pane "options") or the section list (pane "sections"), at
+     * most three keys. Back on the section list moves focus to the tab bar.
+     */
     fun hints(pane: String, row: SettingsRow?, rowCount: Int): List<KeyHint> {
         if (pane != "options") {
-            return listOf(KeyHint(t("hint.ok"), t("hint.open")), KeyHint(t("hint.left"), t("hint.menu")), KeyHint(t("hint.back"), t("nav.home")))
+            return listOf(KeyHint(t("hint.ok"), t("hint.open")), KeyHint(t("hint.back"), t("hint.tabs")))
         }
         val out = ArrayList<KeyHint>()
         when (row?.kind) {
             TOGGLE -> out.add(KeyHint(t("hint.ok"), t(if (row.on) "set.hintTurnOff" else "set.hintTurnOn")))
             CHOICE -> out.add(KeyHint(t("hint.ok"), t("set.hintChange")))
+            PICKER -> out.add(KeyHint(t("hint.ok"), t("set.hintChoose")))
             ACTION -> out.add(KeyHint(t("hint.ok"), t("hint.select")))
+            LINK -> out.add(KeyHint(t("hint.ok"), t("hint.open")))
             LOCK -> out.add(KeyHint(t("hint.ok"), t("set.removeLock")))
         }
-        out.add(KeyHint(t("hint.left"), t("set.hintSections")))
         if (rowCount > PAGE) out.add(KeyHint(t("hint.revfwd"), t("hint.page")))
         out.add(KeyHint(t("hint.back"), t("set.hintSections")))
         return out

@@ -53,14 +53,20 @@ private fun iconOf(name: String): Int? = when (name) {
     "refresh" -> R.drawable.ic_settings_refresh
     "trash" -> R.drawable.ic_settings_trash
     "info" -> R.drawable.ic_settings_info
+    "palette" -> R.drawable.ic_settings_palette
+    "filter" -> R.drawable.ic_settings_filter
+    "sources" -> R.drawable.ic_sources
     else -> null
 }
 
-/** One section of the left list. `current` marks the open section while focus is in its rows. */
+/**
+ * One section of the left list, with its badge (the Sources count) at the right. `current` marks
+ * the open section while focus is in its rows.
+ */
 @Composable
 fun SectionItem(section: SettingsSection, current: Boolean, modifier: Modifier, onClick: () -> Unit, onFocus: (Boolean) -> Unit) {
     val colors = Tsr.colors
-    FocusBox(onClick = onClick, modifier = modifier.fillMaxWidth().height(36.dp), fill = true, selected = current, onFocus = onFocus) { focused ->
+    FocusBox(onClick = onClick, modifier = modifier.fillMaxWidth().height(40.dp), fill = true, selected = current, onFocus = onFocus) { focused ->
         val ink = when {
             focused -> colors.accentFg
             current -> colors.fg
@@ -74,15 +80,26 @@ fun SectionItem(section: SettingsSection, current: Boolean, modifier: Modifier, 
                 Icon(painterResource(it), contentDescription = null, modifier = Modifier.size(18.dp), tint = ink)
                 Spacer(Modifier.width(10.dp))
             }
-            Text(section.label, style = Tsr.type.body, fontWeight = FontWeight.Medium, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(section.label, Modifier.weight(1f), style = Tsr.type.body, fontWeight = FontWeight.Medium, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (section.badge.isNotEmpty()) {
+                Text(
+                    section.badge,
+                    Modifier
+                        .clip(CircleShape)
+                        .background(if (focused) Color.Transparent else colors.surface3)
+                        .border(1.dp, if (focused) colors.accentFg else Color.Transparent, CircleShape)
+                        .padding(horizontal = 8.dp),
+                    style = Tsr.type.caption, fontWeight = FontWeight.Medium, color = ink, maxLines = 1,
+                )
+            }
         }
     }
 }
 
 /**
  * One row of the options list (56 dp, taller for a long description): title and description on
- * the left, the value (or a switch) on the right. `working` turns a spinner beside the value (a
- * refresh or the cache clearing).
+ * the left, the value (or a switch, or an arrow for a row that opens a screen) on the right.
+ * `working` turns a spinner beside the value (a refresh or the cache clearing).
  */
 @Composable
 fun OptionRow(
@@ -106,7 +123,7 @@ fun OptionRow(
             iconOf(row.icon)?.let {
                 val tint = when {
                     row.danger -> colors.danger
-                    focused -> colors.accent
+                    focused -> colors.accentText
                     else -> colors.fgMuted
                 }
                 Icon(painterResource(it), contentDescription = null, modifier = Modifier.size(18.dp), tint = tint)
@@ -134,10 +151,17 @@ fun OptionRow(
             if (row.value.isNotEmpty() && (row.kind != SettingsModel.LOCK || focused)) {
                 val ink = when (row.kind) {
                     SettingsModel.CHOICE -> colors.fg
-                    SettingsModel.LOCK -> colors.accent
+                    SettingsModel.LOCK -> colors.accentText
                     else -> colors.fgMuted
                 }
                 Text(row.value, Modifier.widthIn(max = 210.dp), style = Tsr.type.body, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (row.kind == SettingsModel.LINK) {
+                Spacer(Modifier.width(6.dp))
+                Icon(
+                    painterResource(R.drawable.ic_settings_chevron), contentDescription = null, modifier = Modifier.size(20.dp),
+                    tint = if (focused) colors.accentText else colors.fgMuted,
+                )
             }
             if (row.kind == SettingsModel.TOGGLE) {
                 Spacer(Modifier.width(8.dp))
@@ -157,16 +181,13 @@ fun OptionRow(
 
 /**
  * The choices of a setting on a panel at the right, open on the current one (`selectedId`), which
- * carries a tick. Select reports the choice; Back, Left and Menu close without one. `onFocused`
- * tells which choice has focus (the accent picker tries each).
+ * carries a tick. Select reports the choice; Back, Left and Menu close without one.
  */
 @Composable
 fun ChoiceDialog(
     title: String,
-    message: String,
     choices: List<SettingsChoice>,
     selectedId: String,
-    onFocused: (id: String) -> Unit,
     onChosen: (id: String) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -189,10 +210,6 @@ fun ChoiceDialog(
                 .padding(vertical = 14.dp),
         ) {
             Text(title, Modifier.padding(horizontal = 20.dp), style = Tsr.type.title, color = colors.fg)
-            if (message.isNotEmpty()) {
-                Spacer(Modifier.height(6.dp))
-                Text(message, Modifier.padding(horizontal = 20.dp), style = Tsr.type.caption, color = colors.fgMuted)
-            }
             Spacer(Modifier.height(10.dp))
             Column(Modifier.padding(horizontal = 8.dp)) {
                 for (choice in choices) {
@@ -201,26 +218,14 @@ fun ChoiceDialog(
                         onClick = { onChosen(choice.id) },
                         modifier = Modifier.fillMaxWidth().height(40.dp).defaultFocus(current),
                         fill = true,
-                        onFocus = { if (it) onFocused(choice.id) },
                     ) { focused ->
                         val ink = if (focused) colors.accentFg else colors.fg
                         Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (choice.swatch.isNotEmpty()) {
-                                // The ring keeps the swatch visible on a fill of its own colour.
-                                Box(
-                                    Modifier
-                                        .size(18.dp)
-                                        .clip(CircleShape)
-                                        .background(Tsr.accent(choice.swatch).color)
-                                        .border(1.5.dp, if (focused) colors.accentFg else Color.Transparent, CircleShape),
-                                )
-                                Spacer(Modifier.width(10.dp))
-                            }
                             Text(choice.label, Modifier.weight(1f), style = Tsr.type.body, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (current) {
                                 Icon(
                                     painterResource(R.drawable.ic_check), contentDescription = null, modifier = Modifier.size(16.dp),
-                                    tint = if (focused) colors.accentFg else colors.accent,
+                                    tint = if (focused) colors.accentFg else colors.accentText,
                                 )
                             }
                         }

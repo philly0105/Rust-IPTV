@@ -253,7 +253,9 @@ fun VodBar(session: PlayerSession, modifier: Modifier = Modifier) {
                 session.mode == "catchup" -> stringResource(R.string.player_catchup)
                 else -> ""
             }
-            Text(state, style = Tsr.type.title, color = colors.accent)
+            // A speed other than Normal shows beside it.
+            val speed = if (session.speed == 1f) "" else PlayerLogic.speedText(session.speed)
+            Text(listOf(state, speed).filter { it.isNotEmpty() }.joinToString(DOT), style = Tsr.type.title, color = colors.accent)
         }
         Spacer(Modifier.height(12.dp))
         val track = colors.surface3
@@ -511,6 +513,12 @@ fun InfoPanel(session: PlayerSession, modifier: Modifier = Modifier) {
             Row(Modifier.height(22.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(label), Modifier.width(104.dp), style = Tsr.type.caption, color = colors.fgSubtle)
                 Text(value, style = Tsr.type.body, fontWeight = FontWeight.Medium, color = colors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (session.speed != 1f) {
+            Row(Modifier.height(22.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.player_info_speed), Modifier.width(104.dp), style = Tsr.type.caption, color = colors.fgSubtle)
+                Text(PlayerLogic.speedText(session.speed), style = Tsr.type.body, fontWeight = FontWeight.Medium, color = colors.fg, maxLines = 1)
             }
         }
     }

@@ -575,6 +575,21 @@ was deleted since says there is no last channel.
 The screen is kept on while a picture should show, and may dim behind a PIN pad with no stream
 loaded behind it (one the app gave back while away, or one that ended).
 
+Playback speed (Menu, movies, episodes and catch-up only): 0.5x, 0.75x, Normal, 1.25x, 1.5x or
+2x (`PlayerLogic.speedChoices`), set with ExoPlayer's playback speed, which stretches decoded
+sound so its pitch stays natural and keeps the picture on the audio clock. The choice belongs to
+the title that plays: every title (the next episode too) and every live channel starts at
+Normal, and nothing is saved. Within the title it holds across retries and relay restarts
+(`engine.play(..., speed)`), while `engine.play` without a speed, as Live TV's preview calls it,
+plays at Normal. The bar shows a speed other than Normal beside Paused or Catch-up, and Stream
+info adds a Speed row. Seeks, resume points, the watched mark and Up next work in the title's
+own time; the sleep timer and the Up next countdown count wall-clock time. Two cases go back to
+Normal with a toast. Sound sent to the TV or receiver as it is (passthrough) can't change speed:
+ExoPlayer reports the speed back as 1. And the relay sends a title at normal speed with about
+90 s read ahead: faster playback uses that lead up and then stops to load every few seconds, so
+buffering on a relayed stream that has already played (and wasn't sought in the last 5 s) drops
+the speed.
+
 Everything else is the Roku player: banner with now and next, channel list and mini guide over
 the picture, zapping (Up/Down and Channel Up/Down), last channel, audio and subtitle tracks,
 sleep timer, stream info, resume, position saved every 10 s and on exit, watched past 92%,

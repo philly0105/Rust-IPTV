@@ -48,6 +48,8 @@
     <string name="player_subtitles">Subtitles</string>
     <string name="player_sleep">Sleep timer</string>
     <string name="player_sleep_on">Sleep timer: %1$s</string>
+    <string name="player_speed">Playback speed</string>
+    <string name="player_speed_on">Playback speed: %1$s</string>
     <string name="player_stream_info">Stream info</string>
     <string name="player_hide_info">Hide stream info</string>
     <string name="player_add_favorite">Add to favorites</string>
@@ -76,6 +78,9 @@
     <string name="player_sleep_done">The sleep timer stopped playback</string>
     <string name="player_sleep_left">%1$d min</string>
     <string name="player_sleep_left_sec">%1$d s</string>
+    <string name="player_speed_normal">Normal</string>
+    <string name="player_speed_refused">This title\'s sound goes to the TV or receiver as it is, so it plays at Normal speed only.</string>
+    <string name="player_speed_relay">Back to Normal speed: the relay sends this title at normal speed and can\'t keep up.</string>
     <string name="player_fav_added">Added %1$s to favorites</string>
     <string name="player_fav_removed">Removed %1$s from favorites</string>
     <string name="player_watched">Marked as watched</string>
@@ -90,6 +95,7 @@
     <string name="player_info_format">Format</string>
     <string name="player_info_unknown">Not reported</string>
     <string name="player_info_relay">%1$s via the relay</string>
+    <string name="player_info_speed">Speed</string>
 
     <!-- Movies, episodes and catch-up. -->
     <string name="player_catchup">CATCH-UP</string>

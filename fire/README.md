@@ -32,8 +32,9 @@ What differs:
   the channel list, **Right** the mini guide, **Menu** audio, subtitles, sleep timer, stream info
   and last channel.
 - In the movie and episode player: **Left/Right** and **Rewind / Fast forward** seek, **Select**
-  or **Play/Pause** pause, **Menu** tracks, sleep timer, mark watched and start over. **Back**
-  saves where you are.
+  or **Play/Pause** pause, **Menu** tracks, sleep timer, playback speed (0.5x to 2x, back to
+  Normal for each new title; catch-up too), mark watched and start over. **Back** saves where you
+  are.
 - Every screen shows its keys along the bottom.
 
 ## Adding a source

@@ -153,6 +153,11 @@ class PlayerLogicTest {
         assertEquals("the last minute counts seconds", 0, PlayerLogic.sleepMinutes(45))
     }
 
+    @Test fun speed() {
+        assertEquals(listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f), PlayerLogic.speedChoices)
+        assertEquals(listOf("0.5x", "0.75x", "1x", "1.25x", "1.5x", "2x"), PlayerLogic.speedChoices.map { PlayerLogic.speedText(it) })
+    }
+
     @Test fun streamErrors() {
         assertEquals(StreamError.AUTH, PlayerLogic.streamError(401, PlayerFault.NETWORK))
         assertEquals(StreamError.REFUSED, PlayerLogic.streamError(403, PlayerFault.NETWORK))

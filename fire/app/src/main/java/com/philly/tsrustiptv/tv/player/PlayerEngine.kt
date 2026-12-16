@@ -12,8 +12,9 @@
 // Built for Fire TV: audio passthrough is whatever the platform reports for the TV or receiver
 // (nothing forces it), tunneling stays off, the buffer starts a channel quickly and rides out
 // short gaps, unplugging the audio output pauses, playback speed is never bent to chase a live
-// edge, MPEG-TS joined mid-stream is read, and a provider's "no" (HTTP 4xx or a connection limit
-// code such as 509) is reported at once instead of being asked again.
+// edge (only the movie player's speed choice changes it), MPEG-TS joined mid-stream is read, and
+// a provider's "no" (HTTP 4xx or a connection limit code such as 509) is reported at once instead
+// of being asked again.
 package com.philly.tsrustiptv.tv.player
 
 import android.content.Context
@@ -172,9 +173,11 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
      * Plays an address, replacing whatever played before. Provider headers (User-Agent, Referer,
      * Origin) go on every request of the stream. `startMs` is where a movie or episode resumes.
      * `type` is read from the address; pass the other one to retry a stream that failed to open.
+     * `speed` is the playback speed (pitch stays natural); every stream starts at the one given, so
+     * a caller that names none (Live TV's preview) always plays at normal speed.
      */
     @OptIn(UnstableApi::class)
-    fun play(address: StreamAddress, startMs: Long = 0, type: StreamType = typeOf(address)) {
+    fun play(address: StreamAddress, startMs: Long = 0, type: StreamType = typeOf(address), speed: Float = 1f) {
         val http = OkHttpDataSource.Factory(streamClient)
         val headers = address.headers
         headers?.userAgent?.takeIf { it.isNotEmpty() }?.let { http.setUserAgent(it) }
@@ -208,6 +211,7 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
         cancelCalls()
         openConnections.set(0)
         if (startMs > 0) p.setMediaSource(source, startMs) else p.setMediaSource(source)
+        p.setPlaybackSpeed(speed)
         p.playWhenReady = true
         p.prepare()
         streaming = true

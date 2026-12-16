@@ -278,6 +278,19 @@ object PlayerLogic {
     /** Minutes left on the sleep timer, rounded up; 0 in the last minute (show seconds then). */
     fun sleepMinutes(remaining: Long): Int = if (remaining < 60) 0 else ((remaining + 59) / 60).toInt()
 
+    // ---- playback speed ------------------------------------------------------------------------
+
+    /** The playback speeds of a movie, episode or catch-up; 1 is Normal. Live always plays at 1. */
+    val speedChoices = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+
+    /** "0.5x", "1.25x", "2x". */
+    fun speedText(speed: Float): String {
+        val hundredths = Math.round(speed * 100)
+        val whole = hundredths / 100
+        val frac = (hundredths % 100).toString().padStart(2, '0').trimEnd('0')
+        return if (frac.isEmpty()) "${whole}x" else "$whole.${frac}x"
+    }
+
     // ---- stream errors -------------------------------------------------------------------------
 
     /**

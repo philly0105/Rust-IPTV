@@ -24,6 +24,7 @@ import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
@@ -80,6 +81,7 @@ import com.philly.tsrustiptv.tv.ui.pinErrorText
 import com.philly.tsrustiptv.core.text
 import com.philly.tsrustiptv.tv.ui.unlockPromptText
 import com.philly.tsrustiptv.tv.ui.widgets.MenuItem
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -236,6 +238,10 @@ class PlayerSession(
     var fade by mutableFloatStateOf(0f)
         private set
 
+    /** The playback speed of the movie, episode or catch-up (1 is Normal); every title starts at 1. */
+    var speed by mutableFloatStateOf(1f)
+        private set
+
     /** Now, ticking, so clocks and progress bars move. */
     var clock by mutableLongStateOf(nowSec())
         private set
@@ -293,6 +299,10 @@ class PlayerSession(
     private var statusShown = false
     private var holdStart = 0L
     private var lastStep = 0L
+    // The stream started last has played: a buffering after that is the stream running dry.
+    private var streamPlayed = false
+    // When the stream that plays was last sought (a seek buffers without running dry).
+    private var seekedAt = 0L
 
     private var work: Job? = null
     private var zapJob: Job? = null
@@ -328,6 +338,8 @@ class PlayerSession(
         override fun onRenderedFirstFrame() {
             pictureOn = true
         }
+
+        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) = onSpeedChanged(playbackParameters.speed)
     }
 
     /** Called once when the player screen appears. */
@@ -413,6 +425,7 @@ class PlayerSession(
         zapJob?.cancel()
         bannerVisible = false
         val it = request.item
+        speed = 1f
         if (mode == "catchup") {
             kind = Kind.LIVE
             ref = ref(sourceId, Kind.LIVE, it.id)
@@ -474,6 +487,7 @@ class PlayerSession(
         ref = ref(sourceId, Kind.LIVE, list[i].id)
         kind = Kind.LIVE
         vod = null
+        speed = 1f
         titleVisible = false
         barVisible = false
         barButtons = false
@@ -656,7 +670,10 @@ class PlayerSession(
                 cues = emptyList()
                 pictureOn = false
             }
-            is PlayerAction.Seek -> player.seekTo(action.sec * 1000L)
+            is PlayerAction.Seek -> {
+                seekedAt = SystemClock.elapsedRealtime()
+                player.seekTo(action.sec * 1000L)
+            }
             is PlayerAction.Status -> {
                 statusShown = true
                 loadingText = context.getString(if (action.note == PlayerNote.COMPAT) R.string.player_relay_compat else R.string.player_retrying)
@@ -717,7 +734,7 @@ class PlayerSession(
                     StreamType.PROGRESSIVE -> address.format.takeIf { f -> f.isNotEmpty() && f != "hls" && f != "dash" }.orEmpty()
                 }
                 clearTrackChoices()
-                engine.play(address, action.startSec * 1000L, type)
+                engine.play(address, action.startSec * 1000L, type, playSpeed())
             }
         }
     }
@@ -786,7 +803,7 @@ class PlayerSession(
         clearTrackChoices()
         // A movie's playlist grows like a live one; 1 ms pins the start to its beginning instead
         // of its newest end.
-        engine.play(StreamAddress(stream.url, "hls"), startMs = if (mode == "live") 0 else 1)
+        engine.play(StreamAddress(stream.url, "hls"), startMs = if (mode == "live") 0 else 1, speed = playSpeed())
         pingJob?.cancel()
         if (stream.sid.isNotEmpty()) {
             val source = relaySourceId
@@ -809,6 +826,7 @@ class PlayerSession(
         statusShown = false
         tracksChecked = false
         noPicture = false
+        streamPlayed = false
         streamStartedAt = SystemClock.elapsedRealtime()
     }
 
@@ -833,6 +851,7 @@ class PlayerSession(
             Player.STATE_BUFFERING -> {
                 loading = true
                 if (everPlayed) loadingText = context.getString(R.string.player_buffering)
+                if (relayed && speed > 1f && streamPlayed && SystemClock.elapsedRealtime() - seekedAt > 5_000) relayTooSlow()
                 watchStall()
             }
             Player.STATE_READY -> {
@@ -859,6 +878,7 @@ class PlayerSession(
         val p = plan ?: return
         if (!everPlayed) Log.i(TAG, "playing after ${SystemClock.elapsedRealtime() - streamStartedAt} ms")
         everPlayed = true
+        streamPlayed = true
         p.playing()
         // What plays is what was tuned: during a zap pause the banner is already on the next one.
         if (p.compatWorked) PlayerMemory.compatRefs.add(tunedRef)
@@ -1542,6 +1562,10 @@ class PlayerSession(
         items.add(MenuItem("subtitles", context.getString(R.string.player_subtitles)))
         val sleep = if (sleepEnds > 0) context.getString(R.string.player_sleep_on, sleepLeftText(sleepEnds - nowSec())) else context.getString(R.string.player_sleep)
         items.add(MenuItem("sleep", sleep))
+        if (mode != "live") {
+            val label = if (speed == 1f) context.getString(R.string.player_speed) else context.getString(R.string.player_speed_on, PlayerLogic.speedText(speed))
+            items.add(MenuItem("speed", label))
+        }
         items.add(MenuItem("info", context.getString(if (infoVisible) R.string.player_hide_info else R.string.player_stream_info)))
         if (mode == "live" || mode == "catchup") {
             val favorite = store.isFavorite(ref(sourceId, Kind.LIVE, it.id))
@@ -1569,6 +1593,12 @@ class PlayerSession(
                     MenuItem(n.toString(), if (n == 0) context.getString(R.string.player_sleep_off) else context.getString(R.string.player_sleep_minutes, n))
                 },
             ) { chosen -> setSleep(chosen.toIntOrNull() ?: 0) }
+            "speed" -> nav.menu(
+                context.getString(R.string.player_speed),
+                PlayerLogic.speedChoices.map { s ->
+                    MenuItem(s.toString(), if (s == 1f) context.getString(R.string.player_speed_normal) else PlayerLogic.speedText(s), checked = speed == s)
+                },
+            ) { chosen -> chosen.toFloatOrNull()?.let { s -> chooseSpeed(s) } }
             "info" -> {
                 infoVisible = !infoVisible
                 if (infoVisible) updateFacts()
@@ -1605,6 +1635,40 @@ class PlayerSession(
                 if (mode == "vod") saveShape(ref, scale)
             }
         }
+    }
+
+    // ---- playback speed --------------------------------------------------------------------------
+
+    /** What a stream of this title starts at: its speed, never anything but Normal for live. */
+    private fun playSpeed(): Float = if (mode == "live") 1f else speed
+
+    private fun chooseSpeed(s: Float) {
+        if (mode == "live") return
+        speed = s
+        player.setPlaybackSpeed(s)
+    }
+
+    /**
+     * ExoPlayer plays at another speed than the one chosen: the sound goes to the TV or receiver
+     * as it is (passthrough), and only decoded sound can change speed. The title plays at Normal.
+     */
+    private fun onSpeedChanged(actual: Float) {
+        if (closed || speed == 1f || abs(actual - speed) < 0.01f) return
+        Log.i(TAG, "speed ${PlayerLogic.speedText(speed)} refused, ${PlayerLogic.speedText(actual)}")
+        speed = 1f
+        player.setPlaybackSpeed(1f)
+        nav.toast(context.getString(R.string.player_speed_refused))
+    }
+
+    /**
+     * The relay sends a title at normal speed with about 90 s read ahead, so faster playback runs
+     * that lead out and then stops to load every few seconds: back to Normal.
+     */
+    private fun relayTooSlow() {
+        Log.i(TAG, "relay ran dry at ${PlayerLogic.speedText(speed)}")
+        speed = 1f
+        player.setPlaybackSpeed(1f)
+        nav.toast(context.getString(R.string.player_speed_relay))
     }
 
     /** The picture shape chosen for this movie or episode before, else FIT. */

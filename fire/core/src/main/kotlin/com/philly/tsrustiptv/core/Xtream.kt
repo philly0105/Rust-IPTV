@@ -31,6 +31,7 @@ import kotlinx.serialization.json.doubleOrNull
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStreamReader
 import java.io.Reader
@@ -959,7 +960,9 @@ object XtreamProvider : Provider {
                 return it
             }
         }
-        if (!w.commit(counts) { it.copy(lazy = true) }) return err(ErrorCode.STORAGE, "the catalog could not be saved")
+        // The categories kept keep their items, so the whole-list index stays done.
+        val whole = env.cache.meta(source.id)?.wholeIndexed
+        if (!w.commit(counts) { it.copy(lazy = true, wholeIndexed = whole) }) return err(ErrorCode.STORAGE, "the catalog could not be saved")
         return Outcome.Ok(counts)
     }
 
@@ -1089,6 +1092,73 @@ object XtreamProvider : Provider {
         if (!saved) return err(ErrorCode.STORAGE, "the category could not be saved")
         return Outcome.Ok(buckets[groupIndex])
     }
+
+    /**
+     * The background index's whole-list pass (XtreamIndexer): the kind's whole list in one
+     * request, sorted into the committed catalog's categories that have no items yet. Each is
+     * written with its search lines as if it had been opened; a category the list holds nothing
+     * for stays unfetched. The list is read a row at a time and each row is appended to its
+     * categories' spill files, so the heap holds one category at a time, never the list. An
+     * interrupt (the caller gave way) stops it between rows.
+     */
+    override fun indexWhole(source: Source, kind: String, env: ProviderEnv): Outcome<Int> {
+        val cfg = config(source).orElse { return it }
+        val groups = env.cache.groups(source.id, kind) ?: return err(ErrorCode.NOT_FOUND, "no catalog")
+        val slot = HashMap<String, Int>()
+        groups.forEachIndexed { i, g -> if (!env.cache.hasItems(source.id, kind, i)) slot.putIfAbsent(g.id, i) }
+        if (slot.isEmpty()) return Outcome.Ok(0)
+        val action = listAction(kind)
+        val file = listFile(env.cache, source.id)
+        val spill = env.cache.file(source.id, "xt-spill")
+        try {
+            spill.deleteRecursively()
+            if (!spill.mkdirs()) return err(ErrorCode.STORAGE, "no room to sort the list")
+            fetchList(env, cfg, action, emptyList(), WHOLE_TIMEOUT_MS, file).orElse { return it }
+            val staged = HashMap<Int, StringBuilder>()
+            var chars = 0
+            fun flush() {
+                for ((gi, rows) in staged) FileOutputStream(File(spill, "$gi"), true).bufferedWriter().use { it.append(rows) }
+                staged.clear()
+                chars = 0
+            }
+            Xt.forEachRow(file, action) { r ->
+                if (Thread.currentThread().isInterrupted) throw InterruptedException()
+                if (r is JsonObject) {
+                    val text = r.toString()
+                    for (catId in (listOf(Xt.s(r["category_id"])) + Xt.strings(r["category_ids"])).distinct()) {
+                        val gi = slot[catId] ?: continue
+                        staged.getOrPut(gi) { StringBuilder() }.append(text).append('\n')
+                        chars += text.length + 1
+                    }
+                    if (chars >= SPILL_CHARS) flush()
+                }
+            }.orElse { return it }
+            flush()
+            file.delete()
+            var written = 0
+            for (gi in slot.values.toSortedSet()) {
+                if (Thread.currentThread().isInterrupted) throw InterruptedException()
+                val f = File(spill, "$gi")
+                if (!f.isFile) continue
+                // Duplicate ids keep the first, as in a category's own answer.
+                val byId = LinkedHashMap<String, CatalogItem>()
+                f.forEachLine { line -> item(kind, Model.json.parseToJsonElement(line), groups[gi].id)?.let { byId.putIfAbsent(it.id, it) } }
+                f.delete()
+                if (!env.cache.writeLazyItems(source.id, kind, gi, byId.values.toList())) return err(ErrorCode.STORAGE, "the category could not be saved")
+                written++
+            }
+            return Outcome.Ok(written)
+        } finally {
+            file.delete()
+            spill.deleteRecursively()
+        }
+    }
+
+    /** The whole-list download's time limit: 76 MB of movies at 0.13 MB/s. */
+    private const val WHOLE_TIMEOUT_MS = 600000
+
+    /** Rows held before they go to the spill files: about 4 MB of heap. */
+    private const val SPILL_CHARS = 2 shl 20
 
     /**
      * The whole list of a kind in one request, sorted into the panel's categories (it has none

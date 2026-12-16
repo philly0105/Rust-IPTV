@@ -1,9 +1,13 @@
 // The background index of on-demand (Xtream) catalogs (providers area), a port of the catw_bg*
 // part of roku/app/components/tasks/CatalogTask.brs. An Xtream sync fetches category lists only,
-// so search knows nothing of a category nobody opened. This fetches the rest, one category at a
-// time through `Catalog.items` (so each fetch waits its turn in the provider queue): first the
-// series of the categories the Categories setting shows, then the live channels. When every live
-// group is in, the source gets its real channel count.
+// so search knows nothing of a category nobody opened. This fetches the rest. First, unlike the
+// Roku, the whole series list and then the whole movie list, each in one request
+// (`Catalog.indexWhole`), sorted into every category not fetched yet: a large account has
+// hundreds of categories, and movies had no index at all. Then one category at a time through
+// `Catalog.items` (so each fetch waits its turn in the provider queue): the series of the shown
+// categories the whole list left out, then the live channels. When every live group is in, the
+// source gets its real channel count. The relay's source skips the whole lists: the relay
+// searches it.
 //
 // The app (App.kt) runs one for its lifetime on an IO thread and passes `idleFor`: the time since
 // a stream last played, the player was last open or the app was last in the background. A fetch
@@ -17,12 +21,16 @@
 // a category nobody opened) after 5 s idle, so My List and Continue watching can find the title.
 package com.philly.tsrustiptv.core
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 class XtreamIndexer(
     private val catalog: Catalog,
@@ -35,7 +43,7 @@ class XtreamIndexer(
     private val tickMs: Long = 1000,
 ) {
     /** What is being indexed: one kind of one source, group by group in `order`. */
-    internal class Plan(val sourceId: String, val kind: String, val idleMs: Long) {
+    internal class Plan(val sourceId: String, val kind: String, val idleMs: Long, val whole: Boolean = false) {
         var order: List<Int>? = null
         var next = 0
         var fails = 0
@@ -50,6 +58,9 @@ class XtreamIndexer(
     private var language = ""
 
     @Volatile private var replan = false
+
+    /** "sourceId|kind" of whole-list passes that failed three times; not tried again this run. */
+    private val wholeFailed = HashSet<String>()
     private val revisionFlow = MutableStateFlow(0)
 
     /** Categories to fetch when idle, as (sourceId, kind, category id); any thread may add. */
@@ -72,8 +83,9 @@ class XtreamIndexer(
     val active: Boolean get() = current != null
 
     /**
-     * Picks what to index next: the first on-demand source whose series aren't indexed in the
-     * current Categories language, or whose live channels aren't. Series come before live.
+     * Picks what to index next: the first on-demand source with a whole list (series, then
+     * movies) not sorted in yet, or whose series aren't indexed in the current Categories
+     * language, or whose live channels aren't. Series come before live.
      */
     fun plan(skip: String = "") {
         language = store.str("groupLanguage")
@@ -82,8 +94,14 @@ class XtreamIndexer(
         for (s in store.sources()) {
             if (s.id == skip) continue
             val meta = lazyMeta(s) ?: continue
+            val whole = if (catalog.relaySearches(s.id)) null else WHOLE_KINDS.firstOrNull { it !in meta.wholeIndexed.orEmpty() && "${s.id}|$it" !in wholeFailed }
             val needSeries = meta.seriesIndexed.orEmpty() != language
-            if (needSeries) next = Plan(s.id, Kind.SERIES, 3000) else if (meta.liveIndexed != true) next = Plan(s.id, Kind.LIVE, 20000)
+            next = when {
+                whole != null -> Plan(s.id, whole, 3000, whole = true)
+                needSeries -> Plan(s.id, Kind.SERIES, 3000)
+                meta.liveIndexed != true -> Plan(s.id, Kind.LIVE, 20000)
+                else -> null
+            }
             if (next != null) break
         }
         current = next
@@ -150,6 +168,7 @@ class XtreamIndexer(
         val source = store.source(bg.sourceId)
         if (source == null || lazyMeta(source) == null) return plan(bg.sourceId)
         if (language != store.str("groupLanguage")) return plan()
+        if (bg.whole) return stepWhole(bg, source)
         val order = bg.order ?: order(cache.groups(source.id, bg.kind) ?: return plan(source.id), bg.kind).also { bg.order = it }
         while (bg.next < order.size && cache.hasItems(source.id, bg.kind, order[bg.next])) bg.next++
         if (bg.next >= order.size) {
@@ -189,6 +208,45 @@ class XtreamIndexer(
         }
     }
 
+    /**
+     * Sorts the plan's whole list into the categories. The download stops when a stream starts,
+     * the player opens or the app goes away, and the Catalog stops it when a browsing request
+     * needs the provider; either way it starts over 30 s later, from the start of the list.
+     */
+    private suspend fun stepWhole(bg: Plan, source: Source) {
+        val out = coroutineScope {
+            val job = async { catalog.indexWhole(source.id, bg.kind) }
+            while (withTimeoutOrNull(tickMs) { job.join() } == null) {
+                if ((idleFor?.invoke() ?: Long.MAX_VALUE) < bg.idleMs) job.cancel()
+            }
+            try {
+                job.await()
+            } catch (e: CancellationException) {
+                ensureActive()
+                err(ErrorCode.CANCELLED, "gave way")
+            }
+        }
+        when {
+            out is Outcome.Ok -> {
+                cache.updateMeta(source.id) { it.copy(wholeIndexed = it.wholeIndexed.orEmpty() + bg.kind) }
+                revisionFlow.value++
+                plan()
+            }
+            out is Outcome.Err && (out.code == ErrorCode.AUTH || out.code == ErrorCode.EXPIRED) -> current = null
+            out is Outcome.Err && out.code == ErrorCode.CANCELLED -> bg.waitUntil = clock() + 30000
+            else -> {
+                // Skipped after three failures: the categories still come one by one.
+                bg.fails++
+                if (bg.fails >= 3) {
+                    wholeFailed.add("${source.id}|${bg.kind}")
+                    plan()
+                } else {
+                    bg.waitUntil = clock() + 30000
+                }
+            }
+        }
+    }
+
     /** Fetches the next category `fetchLater` named, unless it is cached already. */
     internal suspend fun stepLater() {
         val (sourceId, kind, groupId) = later.poll() ?: return
@@ -197,6 +255,11 @@ class XtreamIndexer(
         val gi = cache.groups(source.id, kind)?.indexOfFirst { it.id == groupId }?.takeIf { it >= 0 } ?: return
         if (cache.hasItems(source.id, kind, gi)) return
         catalog.items(source.id, kind, gi)
+    }
+
+    private companion object {
+        /** The kinds sorted in from one whole-list request, in order. */
+        val WHOLE_KINDS = listOf(Kind.SERIES, Kind.MOVIE)
     }
 
     /** Every live group is fetched: records the live channel count and moves to the next source. */

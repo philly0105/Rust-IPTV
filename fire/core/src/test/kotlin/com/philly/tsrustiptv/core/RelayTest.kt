@@ -145,6 +145,38 @@ class RelayTest {
         assertTrue(!app.catalog.relayBuilding)
     }
 
+    /**
+     * The account's real categories and relay answers (fixtures/xtream/netflix: names, ids and
+     * categories only): every Netflix title the relay finds reaches Search under its Netflix
+     * category.
+     */
+    @Test fun netflixTitles() = runBlocking {
+        val w = app.cache.beginSync("wx")
+        w.putGroups(Kind.LIVE, listOf(Group("3", "UK | News", -1, Kind.LIVE)))
+        for ((kind, file) in listOf(Kind.MOVIE to "movie", Kind.SERIES to "series")) {
+            val cats = XtreamProvider.categories(Fixtures.json("xtream/netflix/$file-categories.json"))
+            w.putGroups(kind, cats.map { Group(it.id, it.name, -1, kind, lazy = true) })
+        }
+        assertTrue(w.commit(Counts(live = -1, movie = -1, series = -1)) { it.copy(lazy = true) })
+        app.relay = RelaySettings("http://10.0.0.5:8090", "k", "wx")
+        for (kind in listOf(Kind.MOVIE, Kind.SERIES)) {
+            val names = app.catalog.groups("wx", kind).getOrNull()!!.map { it.name }
+            assertTrue("$kind: NETFLIX KIDS listed", "NETFLIX KIDS" in names)
+            assertTrue("$kind: NETFLIX ASIA listed", "NETFLIX ASIA" in names)
+        }
+
+        app.http.on("/search", body = Fixtures.text("xtream/netflix/relay-stranger-things.json"))
+        val found = app.catalog.search("stranger things", 30).getOrNull()!!.associate { "${it.kind}|${it.name}" to it.group }
+        assertEquals("NETFLIX  SERIES", found["series|NF - Stranger Things (2016) (US)"])
+        assertTrue(found["series|4K-NF - Stranger Things (2016) (US)"]!!.startsWith("NETFLIX SERIES"))
+        assertEquals("NETFLIX KIDS", found["series|NF - Stranger Things: Tales from '85 (2026) (US)"])
+        assertEquals("NETFLIX DOCU-MOVIES", found["movie|NF - One Last Adventure: The Making of Stranger Things 5 (2026)"])
+
+        app.http.on("/search", body = Fixtures.text("xtream/netflix/relay-squid-game.json"))
+        val nf = app.catalog.search("squid game", 30).getOrNull()!!.count { it.name.startsWith("NF - ") || it.name.startsWith("4K-NF - ") }
+        assertEquals("every Netflix row shown", 4, nf)
+    }
+
     @Test fun fetchLater() = runBlocking {
         val real = TestApp()
         real.store.saveSource(Source(id = "wx", type = "xtream", name = "My Panel", server = "http://panel.example:8080", username = "demo", password = "secret"))

@@ -40,6 +40,11 @@ data class Meta(
     val lazy: Boolean? = null,
     val liveIndexed: Boolean? = null,
     val seriesIndexed: String? = null,
+    /**
+     * The kinds whose whole list the background index has sorted into the categories
+     * (XtreamIndexer); an Xtream sync carries it over with the categories it keeps.
+     */
+    val wholeIndexed: List<String>? = null,
 )
 
 @Serializable

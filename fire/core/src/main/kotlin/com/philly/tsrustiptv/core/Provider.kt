@@ -55,6 +55,13 @@ interface Provider {
      */
     fun loadGroup(source: Source, kind: String, groupIndex: Int, env: ProviderEnv): Outcome<List<CatalogItem>> =
         err(ErrorCode.NOT_FOUND, "no such group")
+
+    /**
+     * Writes every on-demand group of a kind that has no items yet from one request for the kind's
+     * whole list (the background index). Answers how many groups were written.
+     */
+    fun indexWhole(source: Source, kind: String, env: ProviderEnv): Outcome<Int> =
+        err(ErrorCode.UNSUPPORTED, "no whole-list index")
 }
 
 /** A source type that isn't built yet: every call answers UNSUPPORTED. */

@@ -54,6 +54,12 @@ class Catalog(
     /** The provider call holding [mutex], for [clearAll]. */
     @Volatile private var inFlight: Job? = null
 
+    /** True while [inFlight] gives way to any other provider call ([indexWhole]). */
+    @Volatile private var yielding = false
+
+    /** Provider calls waiting for [mutex] that a yielding call gives way to. */
+    private val waiting = AtomicInteger()
+
     /** Raised by [clearAll]: a provider call queued before it answers CANCELLED. */
     private val generation = AtomicInteger()
 
@@ -480,6 +486,21 @@ class Catalog(
         Outcome.Ok(state == "ready")
     }.getOrNull() == true
 
+    /**
+     * The background index's whole-list pass of one kind (XtreamIndexer): every on-demand group
+     * of the source without items is written from one request for the kind's whole list. It
+     * queues as any provider call but gives way: another provider call that is waiting or
+     * arrives while it runs cancels it, and it answers CANCELLED, so a download of minutes never
+     * holds up browsing.
+     */
+    suspend fun indexWhole(sourceId: String, kind: String): Outcome<Int> {
+        val source = store.source(sourceId) ?: return unknownSource
+        return provider(yields = true) { registry.get(source.type).indexWhole(source, kind, env) }
+    }
+
+    /** True when the relay searches this source (Search asks the relay instead of the local index). */
+    fun relaySearches(sourceId: String): Boolean = relayFor(sourceId) != null
+
     /** Removes a deleted source's cache. Refused while the source is saved. */
     suspend fun forget(sourceId: String): Outcome<Unit> {
         if (sourceId.isEmpty() || store.source(sourceId) != null) return err(ErrorCode.NOT_FOUND, "not a deleted source")
@@ -517,26 +538,44 @@ class Catalog(
     /**
      * Work that may reach a provider: one at a time for the whole app. A cancelled caller aborts
      * the request in flight and frees the queue; [clearAll] does the same without cancelling the
-     * caller, which then gets CANCELLED, and so are the calls already queued when it ran.
+     * caller, which then gets CANCELLED, and so are the calls already queued when it ran. A call
+     * that `yields` is cancelled the same way by any other provider call waiting for its turn.
      */
-    private suspend fun <T> provider(block: () -> Outcome<T>): Outcome<T> {
+    private suspend fun <T> provider(yields: Boolean = false, block: () -> Outcome<T>): Outcome<T> {
         val asked = generation.get()
-        return mutex.withLock {
-            coroutineScope {
-                val work = async(start = CoroutineStart.LAZY) { abortable(block) }
-                inFlight = work
-                try {
-                    // Queued before a clearAll: CANCELLED without running. Checked after inFlight
-                    // is set, so a clearAll landing in between cancels `work` instead.
-                    if (generation.get() != asked) work.cancel()
-                    work.await()
-                } catch (e: CancellationException) {
-                    ensureActive()
-                    err(ErrorCode.CANCELLED, "cancelled")
-                } finally {
-                    inFlight = null
+        if (!yields) {
+            // Counted before looking, and a yielding call looks after it is in flight: one of the
+            // two always sees the other.
+            waiting.incrementAndGet()
+            if (yielding) inFlight?.cancel()
+        }
+        var counted = !yields
+        try {
+            return mutex.withLock {
+                if (counted) {
+                    waiting.decrementAndGet()
+                    counted = false
+                }
+                coroutineScope {
+                    val work = async(start = CoroutineStart.LAZY) { abortable(block) }
+                    inFlight = work
+                    yielding = yields
+                    try {
+                        // Queued before a clearAll: CANCELLED without running. Checked after inFlight
+                        // is set, so a clearAll landing in between cancels `work` instead.
+                        if (generation.get() != asked || (yields && waiting.get() > 0)) work.cancel()
+                        work.await()
+                    } catch (e: CancellationException) {
+                        ensureActive()
+                        err(ErrorCode.CANCELLED, "cancelled")
+                    } finally {
+                        inFlight = null
+                        yielding = false
+                    }
                 }
             }
+        } finally {
+            if (counted) waiting.decrementAndGet()
         }
     }
 

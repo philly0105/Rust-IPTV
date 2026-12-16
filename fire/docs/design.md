@@ -269,6 +269,7 @@ crash at every start. Functions mirror the Roku ops:
 | `shortEpg(sourceId, channel)` | the provider's own listing, for the guide |
 | `relayStart(sourceId, kind, item, ss, mode)`, `relayLive(sourceId, channel)`, `relayPing(sourceId, sid)`, `relayStop(sourceId, sid)` | a `RelayStream`, or nothing; see Playback |
 | `search(query, limit)` | `ItemHit`s from the `SearchEngine`; for the relay's source, from the relay (below) |
+| `indexWhole(sourceId, kind)` | the background index's whole-list pass (below): how many categories it wrote; `cancelled` when it gave way |
 | `forget(sourceId)` | removes a deleted source's cache |
 | `clearAll()` | removes every source's cache (Clear cache, Reset) |
 
@@ -318,15 +319,31 @@ calling its `SearchEngine`, `search(query, sources, limit, cache, keep)`, where
 `keep(ref, groupName)` refuses what parental controls and the Categories setting hide.
 
 An Xtream sync fetches category lists only, so search knows nothing of a category nobody opened.
-`XtreamIndexer` (providers) fetches the rest in the background, one category at a time through
+`XtreamIndexer` (providers) fetches the rest in the background. First the whole lists, series
+then movies, unlike the Roku (which can't hold them and has the relay): `Catalog.indexWhole`
+asks for the kind's whole list in one request (a large account's are 75 MB each, with hundreds of
+categories), saves it to `xt-list.tmp`, reads it a row at a time and appends each row to the
+spill file of each of its categories that has no items yet (`xt-spill/{groupIndex}`, rows held
+in memory up to about 4 MB between appends), then writes those categories one at a time with
+`writeLazyItems`, so search, browsing and Recently added see every title. Categories already
+fetched stay as they are; one the list holds nothing for stays unfetched. Meta `wholeIndexed`
+records the kinds done, and an Xtream sync carries it over with the categories it keeps, so the
+lists are fetched once per catalog (again after Clear cache). The relay's source skips this: the
+relay searches it. Measured on the 51k-series, 187k-movie account (desktop JVM): 10 s and 14 s,
+under 15 MB of heap, 58 MB of cache. The pass queues behind the provider mutex like any provider
+call but gives way: a provider call that is waiting or arrives while it runs cancels it (it
+answers `cancelled`), and the indexer cancels it when a stream starts, the player opens or the
+app goes away; it starts over from the beginning of the list 30 s later. After three failures a
+kind is left to the category passes until the app restarts. Then one category at a time through
 `Catalog.items` (so each fetch waits its turn in the provider queue): the series of the shown
-categories first, then the live channels. `App` starts one for the app's lifetime on an IO thread
-once the graph is ready, with an idle gate: a fetch starts only after the plan's idle time (3 s
-for series, 20 s for live) with no stream loaded, the player closed and the app in front
-(`PlayerEngine.streaming`, `App.playerOpen`, `App.inFront`). A fetch already
-running when a stream starts finishes beside it, as a sync does. `indexer.revision` (a
-`StateFlow`) goes up as newly indexed titles become findable; the Search screen reruns the shown
-query on it once no search is running and the remote has been left alone for a few seconds.
+categories the whole list left out, then the live channels. `App` starts one for the app's
+lifetime on an IO thread once the graph is ready, with an idle gate: a fetch starts only after
+the plan's idle time (3 s for the whole lists and series, 20 s for live) with no stream loaded,
+the player closed and the app in front (`PlayerEngine.streaming`, `App.playerOpen`,
+`App.inFront`). A category fetch already running when a stream starts finishes beside it, as a
+sync does. `indexer.revision` (a `StateFlow`) goes up as newly indexed titles become findable; the
+Search screen reruns the shown query on it once no search is running and the remote has been
+left alone for a few seconds.
 
 With relay settings, `search` asks the relay (`roku/relay/catalog.py`, `GET /search`) for the relay
 source: a large account's lists (170 MB of JSON) are more than the TV should hold, so the relay

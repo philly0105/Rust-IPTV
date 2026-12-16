@@ -35,6 +35,10 @@ What differs:
   or **Play/Pause** pause, **Menu** tracks, sleep timer, playback speed (0.5x to 2x, back to
   Normal for each new title; catch-up too), picture shape (remembered for each movie or episode),
   mark watched and start over. **Back** saves where you are.
+- In **Settings** (the gear tab), **Appearance** has seven themes (Midnight, OLED Black, Graphite,
+  Cinema, Nord, Evergreen and the light Daylight) shown as previews, and seven accent colors:
+  **Select** on one applies it at once. **Sources**, no longer a tab, is the second section: it
+  lists your sources, and **Select** opens them to add, edit, refresh or remove one.
 - Every screen shows its keys along the bottom.
 
 ## Adding a source

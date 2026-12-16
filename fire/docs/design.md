@@ -595,6 +595,37 @@ the picture, zapping (Up/Down and Channel Up/Down), last channel, audio and subt
 sleep timer, stream info, resume, position saved every 10 s and on exit, watched past 92%,
 Up next 20 s before the end of an episode with a 10 s countdown.
 
+## Settings (`ui/settings/`, `core/SettingsModel.kt`)
+
+Settings is the gear tab. It has no page title (the tab says where you are): the section list
+sits on the left from `contentX`, the open section's heading and options on the right, both from
+`contentTop` to `contentBottom`. `SettingsModel` gives the sections, rows and choices as data
+(with the text through `Words`, the `settings_*` strings); the screen draws them. Sections, in
+order:
+
+- **Appearance**: Theme, Accent color and Clock. Themes are cards, one per theme in `Tsr.themes`:
+  a small preview drawn in that palette with the current accent (page, tab bar with an accent
+  pill, a panel with a title and a muted line, tiles), the theme's name and a line about it
+  (`settings_theme_blurb_<id>`). Accents are swatches with their names. Select on a card or
+  swatch saves `theme` or `accent`, and the app re-themes at once. The one in use carries a check
+  mark (themes also a ring in the text colour); focus grows a card or swatch and rings it in the
+  accent. The player stays in Midnight whatever the theme.
+- **Sources**: Sources is not a tab. The section list shows how many sources there are; the
+  section has "Manage sources" and a row per source (its type and what it holds), each opening
+  the Sources screen over Settings (`nav.push(Route.Sources)`); Back comes back here.
+- **Playback**: Up next, Preview channels in Live TV, Remember the last channel, Start screen.
+- **Filters**: Categories (English only or every language) and Channel quality.
+- **Parental controls**, **Data** (refresh all sources, the account guide, clear cache, storage,
+  reset) and **About**, as on Roku.
+
+Keys: Up and Down move through the sections, each showing its options; Select or Right goes into
+them; Back, or Left from a row or the start of a line of cards or swatches, comes back. In a
+picker Left and Right move along a line and Up and Down between lines. Up from the first section
+or the top of the options is plain focus movement into the tab bar (the section list is one focus
+group, so Up from the options doesn't land on a section); Back on the section list falls through
+to the shell, which moves focus to the tabs. Rewind and Fast forward page through a long section.
+The footer shows what Select does and what Back does, plus Rew/FF on a long section.
+
 ## Private import (`core/Import.kt`)
 
 The import file has the Roku format: a list of sources, or

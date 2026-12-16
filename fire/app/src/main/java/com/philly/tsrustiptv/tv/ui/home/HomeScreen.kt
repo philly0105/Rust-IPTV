@@ -1,16 +1,21 @@
 // Home (home area, a port of the Roku HomeScreen): a hero for the top Continue watching item (or
-// the newest Recently added title) with its backdrop, details and buttons, then rails: Continue
-// watching, Favorite channels (with what's on), Recently watched channels, My List, Recently added
-// movies and series. Empty rails are hidden.
+// the newest Recently added title) with its backdrop running behind the tab bar, its details and
+// buttons; then Your library (shortcut tiles that open Library on one of its sections) and the
+// rails: Continue watching, Favorite channels (with what's on), Recently watched channels, My
+// List, Recently added movies and series. Empty rails are hidden.
 //
-// Rows, top to bottom: the hero (when there is one) and the visible rails. Up and Down move
-// between rows, the page slides so the focused row is in view, Back from a lower row returns to
-// the top. HomeResolver resolves the Store lists off the main thread; the result is applied in
-// place, so focus stays on the same card across reloads. Reloads happen when the screen comes back
-// on top, after a sync, and after any Store write while it is on top.
+// Rows, top to bottom: the hero (when there is one), Your library and the visible rails. Up and
+// Down move between rows; Up from the top row is plain focus movement into the tab bar. The page
+// stays put while the focused row fits above the footer, else it slides that row up under the tab
+// bar and fades out the rows above it. Back from a lower row returns to the top row; from the top
+// row it falls through, so the shell moves focus to the tabs. HomeResolver resolves the Store
+// lists off the main thread; the result is applied in place, so focus stays on the same card
+// across reloads. Reloads happen when the screen comes back on top, after a sync, and after any
+// Store write while it is on top.
 package com.philly.tsrustiptv.tv.ui.home
 
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +31,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -51,6 +57,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -59,6 +66,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.philly.tsrustiptv.core.ErrorCode
@@ -100,12 +108,41 @@ import com.philly.tsrustiptv.tv.ui.widgets.ActionButton
 import com.philly.tsrustiptv.tv.ui.widgets.EmptyState
 import com.philly.tsrustiptv.tv.ui.widgets.ProgressBar
 import com.philly.tsrustiptv.tv.ui.widgets.Spinner
+import com.philly.tsrustiptv.tv.ui.widgets.TsrShape
 import com.philly.tsrustiptv.tv.ui.widgets.defaultFocus
+import com.philly.tsrustiptv.tv.ui.widgets.focusRing
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private const val HERO = "hero"
-private const val HERO_H = 280
+private const val LIBRARY = "library"
+
+/** The hero's height in dp, from the top of the screen (its backdrop runs behind the tab bar). */
+private const val HERO_H = 300
+
+/** Where a row sits once the page slides it up, and the first row's y without a hero, in dp. */
+private const val TOP_Y = 76
+
+/** A focused row stays where it is while its bottom is above this, in dp (the footer fade starts here). */
+private const val FIT_Y = 466
+
+/** The fade over content running under the key hint footer: its top, in dp. */
+private const val FADE_Y = 468
+
+/** Your library's tiles. */
+private const val TILE_W = 204
+private const val TILE_H = 64
+private const val LIBRARY_H = Home.RAIL_HEADER + TILE_H
+
+/** Your library's tiles: the Library section each opens, its icon, label and line. */
+private class LibraryTile(val tab: String, val icon: Int, val label: Int, val line: Int)
+
+private val libraryTiles = listOf(
+    LibraryTile("favorites", R.drawable.ic_star, R.string.home_library_favorites, R.string.home_tile_favorites),
+    LibraryTile("mylist", R.drawable.ic_library, R.string.home_library_mylist, R.string.home_tile_mylist),
+    LibraryTile("resume", R.drawable.ic_play, R.string.home_library_resume, R.string.home_tile_resume),
+    LibraryTile("recent", R.drawable.ic_live, R.string.home_library_recent, R.string.home_tile_recent),
+)
 
 private val homeRails = listOf(
     Home.RESUME to HomeCard.POSTER,
@@ -143,6 +180,9 @@ fun HomeScreen() {
     var heroInfo by remember { mutableStateOf<Pair<String, HeroInfo>?>(null) }
     var heroIndex by remember { mutableIntStateOf(0) }
     val heroButtons = remember { List(2) { FocusRequester() } }
+    var tileIndex by remember { mutableIntStateOf(0) }
+    val tileButtons = remember { List(libraryTiles.size) { FocusRequester() } }
+    var tilesFocused by remember { mutableStateOf(false) }
     val now = remember { mutableStateMapOf<String, NowPatch>() }
     // What the guide answered, by source and channel id, with when it was asked.
     val nowCache = remember { HashMap<String, HashMap<String, NowEntry>>() }
@@ -160,16 +200,24 @@ fun HomeScreen() {
     var syncsRunning by remember { mutableIntStateOf(0) }
     var syncError by remember { mutableStateOf<Pair<String, Outcome.Err>?>(null) }
 
+    val railRows = homeRails.map { it.first }.filter { states.getValue(it).cards.isNotEmpty() }
+    // Your library shows with any other row: a Home with nothing on it shows its empty state.
     val rows = (if (hero != null && heroActions.isNotEmpty()) listOf(HERO) else emptyList()) +
-        homeRails.map { it.first }.filter { states.getValue(it).cards.isNotEmpty() }
+        (if (railRows.isNotEmpty()) listOf(LIBRARY) else emptyList()) + railRows
     val currentRows by rememberUpdatedState(rows)
     // A function: effects call it long after the composition they started in.
-    fun rowFocused(): Boolean = if (rowId == HERO) heroFocused else states[rowId]?.hasFocus == true
+    fun rowFocused(): Boolean = when (rowId) {
+        HERO -> heroFocused
+        LIBRARY -> tilesFocused
+        else -> states[rowId]?.hasFocus == true
+    }
     val focusedAt = if (rowFocused()) rows.indexOf(rowId) else -1
 
     fun focusRow(id: String) {
         if (id == HERO) {
             tryFocus(heroButtons[heroIndex.coerceIn(0, (heroActions.size - 1).coerceAtLeast(0))])
+        } else if (id == LIBRARY) {
+            tryFocus(tileButtons[tileIndex])
         } else {
             val state = states.getValue(id)
             scope.launch { state.focusAt(state.focusIndex, 1) }
@@ -210,7 +258,7 @@ fun HomeScreen() {
         missingDetails = Home.missingDetails(rails[0].cards, detailsAsked)
         if (lost) {
             refocus = true
-        } else if (had != null && had != HERO) {
+        } else if (had != null && had != HERO && had != LIBRARY) {
             // The focused card may have moved along its rail.
             focusRow(had)
         }
@@ -305,42 +353,57 @@ fun HomeScreen() {
     val failed = syncError
     val showEmpty = rows.isEmpty() && (!waiting || failed != null)
 
-    val focusedCard = if (focusedAt >= 0 && rowId != HERO) states.getValue(rowId).focused else null
+    val focusedCard = if (focusedAt >= 0 && rowId != HERO && rowId != LIBRARY) states.getValue(rowId).focused else null
+    // Back from a lower row goes to the top row; from the top row the shell moves focus to the tabs.
+    val backHint = Hint(stringResource(R.string.hint_back), stringResource(if (focusedAt > 0) R.string.home_hint_top else R.string.hint_tabs))
     // The footer keeps its hints while a menu is open over the screen.
     if (active) ScreenHints(
-        *listOfNotNull(
-            when {
-                focusedCard != null -> Hint(stringResource(R.string.hint_ok), actions.okLabel(focusedCard))
-                focusedAt >= 0 -> Hint(stringResource(R.string.hint_ok), stringResource(R.string.hint_select))
-                showEmpty -> Hint(stringResource(R.string.hint_ok), stringResource(if (failed != null) R.string.common_retry else R.string.home_browse_live))
-                else -> null
-            },
-            if (focusedAt >= 0) Hint(stringResource(R.string.hint_options), stringResource(R.string.hint_options_label)) else null,
-            if (focusedCard != null) Hint(stringResource(R.string.hint_revfwd), stringResource(R.string.hint_page)) else null,
-            Hint(stringResource(R.string.hint_left), stringResource(R.string.hint_menu)),
-        ).toTypedArray(),
+        *when {
+            focusedCard != null -> listOf(
+                Hint(stringResource(R.string.hint_ok), actions.okLabel(focusedCard)),
+                Hint(stringResource(R.string.hint_options), stringResource(R.string.hint_options_label)),
+                Hint(stringResource(R.string.hint_revfwd), stringResource(R.string.hint_page)),
+                backHint,
+            )
+            focusedAt >= 0 && rowId == LIBRARY -> listOf(Hint(stringResource(R.string.hint_ok), stringResource(R.string.hint_open)), backHint)
+            focusedAt >= 0 -> listOf(Hint(stringResource(R.string.hint_options), stringResource(R.string.hint_options_label)), backHint)
+            showEmpty -> listOf(
+                Hint(stringResource(R.string.hint_ok), stringResource(if (failed != null) R.string.common_retry else R.string.home_browse_live)),
+                backHint,
+            )
+            else -> emptyList()
+        }.toTypedArray(),
     )
 
     // ---- layout ----
 
-    // Each rail's y on the page, and the page's y for the focused row.
-    val railY = HashMap<String, Int>()
-    var y = if (HERO in rows) HERO_H else 65
+    // Each row's y on the page, and the page's y for the focused row: it stays at 0 while that row
+    // fits above the footer, else the row moves up to TOP_Y.
+    val rowY = HashMap<String, Int>()
+    var y = if (HERO in rows) HERO_H else TOP_Y
+    if (LIBRARY in rows) {
+        rowY[LIBRARY] = y
+        y += LIBRARY_H + RAIL_GAP
+    }
     for ((id, cardType) in homeRails) {
         if (id !in rows) continue
-        railY[id] = y
+        rowY[id] = y
         y += Home.railHeight(cardType) + RAIL_GAP
     }
     if (focusedAt >= 0) rowAt[0] = focusedAt
-    val focusedRailType = homeRails.firstOrNull { it.first == rowId }?.second
-    val pageTarget = if (focusedRailType != null && rowId in rows) Home.pageY(railY.getValue(rowId), Home.railHeight(focusedRailType), 55, 495) else 0
-    val pageY by animateDpAsState(pageTarget.dp, tween(160), label = "page")
+    fun rowHeight(id: String): Int = if (id == LIBRARY) LIBRARY_H else Home.railHeight(homeRails.first { it.first == id }.second)
+    val pageTarget = if (rowId != HERO && rowId in rows) Home.pageY(rowY.getValue(rowId), rowHeight(rowId), TOP_Y, FIT_Y) else 0
+    val pageY by animateDpAsState(pageTarget.dp, tween(layout.focusMs + 40), label = "page")
+    // Once the page has moved, the rows above the focused one fade out: they would sit under the tabs.
+    val shownFrom = if (pageTarget == 0) 0 else rows.indexOf(rowId).coerceAtLeast(0)
 
     Box(
         Modifier.fillMaxSize().onKeys { key ->
             val list = currentRows
             val at = focusedAt
             when {
+                // Up from the top row is plain focus movement: it lands in the tab bar.
+                key.isUpKey && at == 0 -> false
                 key.isUpKey || key.isDownKey -> {
                     val to = if (key.isUpKey) at - 1 else at + 1
                     if (at >= 0 && to in list.indices) focusRow(list[to])
@@ -351,6 +414,7 @@ fun HomeScreen() {
                     true
                 }
                 at >= 0 && rowId == HERO && key.isRightKey -> heroIndex >= heroActions.size - 1
+                at >= 0 && rowId == LIBRARY && key.isRightKey -> tileIndex >= libraryTiles.size - 1
                 at >= 0 && rowId == HERO && key.isPlayKey -> {
                     val card = hero?.card
                     if (card != null && !key.isRepeat) actions.act(card, Home.playAction(card), emptyList())
@@ -368,30 +432,45 @@ fun HomeScreen() {
                         // A locked title shows no details until the PIN (the screen recomposes on
                         // `unlocked`, which it reads).
                         val info = if (home.isLocked(shown.card)) null else heroInfo?.takeIf { it.first == shown.card.key }?.second
-                        Hero(
-                            hero = shown,
-                            info = info,
-                            meta = remember(shown, info) { home.heroMeta(shown.card, info) },
-                            actions = heroActions,
-                            buttons = heroButtons,
-                            onAction = { actions.act(shown.card, it, emptyList()) },
-                            onMenu = { actions.showMenu(shown.card, emptyList()) },
-                            onFocus = { index, focused ->
-                                if (focused) {
-                                    heroIndex = index
-                                    rowId = HERO
-                                }
-                                if (focused || heroIndex == index) heroFocused = focused
-                            },
-                        )
-                    } else {
-                        Text(
-                            stringResource(R.string.nav_home), Modifier.offset(layout.contentX, layout.safeY),
-                            style = Tsr.type.headline, color = Tsr.colors.fg,
+                        val heroAlpha by animateFloatAsState(if (pageTarget == 0) 1f else 0f, tween(layout.focusMs), label = "hero")
+                        Box(Modifier.alpha(heroAlpha)) {
+                            HeroArt(shown.card, info)
+                            Hero(
+                                hero = shown,
+                                info = info,
+                                meta = remember(shown, info) { home.heroMeta(shown.card, info) },
+                                actions = heroActions,
+                                buttons = heroButtons,
+                                onAction = { actions.act(shown.card, it, emptyList()) },
+                                onMenu = { actions.showMenu(shown.card, emptyList()) },
+                                onFocus = { index, focused ->
+                                    if (focused) {
+                                        heroIndex = index
+                                        rowId = HERO
+                                    }
+                                    if (focused || heroIndex == index) heroFocused = focused
+                                },
+                            )
+                        }
+                    }
+                    val libraryTop = rowY[LIBRARY]
+                    if (libraryTop != null) {
+                        LibraryRow(
+                            buttons = tileButtons,
+                            modifier = Modifier
+                                .offset(layout.contentX, libraryTop.dp)
+                                .rowAlpha(rows.indexOf(LIBRARY) >= shownFrom)
+                                .onFocusChanged {
+                                    tilesFocused = it.hasFocus
+                                    if (it.hasFocus) rowId = LIBRARY
+                                },
+                            defaultFocus = rows.firstOrNull() == LIBRARY,
+                            onFocus = { tileIndex = it },
+                            onOpen = { openLibrary(nav, it) },
                         )
                     }
                     for ((id, cardType) in homeRails) {
-                        val top = railY[id] ?: continue
+                        val top = rowY[id] ?: continue
                         val state = states.getValue(id)
                         key(id) {
                             HomeRailRow(
@@ -400,7 +479,10 @@ fun HomeScreen() {
                                 cardType = cardType,
                                 viewWidth = layout.contentRight - layout.contentX,
                                 rowWidth = layout.screenW - layout.contentX,
-                                modifier = Modifier.offset(layout.contentX, top.dp).onFocusChanged { if (it.hasFocus) rowId = id },
+                                modifier = Modifier
+                                    .offset(layout.contentX, top.dp)
+                                    .rowAlpha(rows.indexOf(id) >= shownFrom)
+                                    .onFocusChanged { if (it.hasFocus) rowId = id },
                                 defaultFocus = rows.firstOrNull() == id,
                                 now = now,
                                 onSelect = { actions.act(it, Home.defaultAction(it), state.cards) },
@@ -410,9 +492,17 @@ fun HomeScreen() {
                         }
                     }
                 }
+                // Rows running on under the footer fade out instead of ending in a hard cut.
+                Box(
+                    Modifier
+                        .offset(y = FADE_Y.dp)
+                        .fillMaxWidth()
+                        .height(layout.hintsY - FADE_Y.dp)
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Tsr.colors.bg))),
+                )
             }
         } else if (showEmpty) {
-            Box(Modifier.offset(layout.contentX, 150.dp).width(layout.contentRight - layout.contentX), contentAlignment = Alignment.TopCenter) {
+            Box(Modifier.offset(layout.contentX, 130.dp).width(layout.contentRight - layout.contentX), contentAlignment = Alignment.TopCenter) {
                 if (failed != null) {
                     EmptyState(
                         title = stringResource(R.string.home_sync_failed, failed.first),
@@ -439,24 +529,32 @@ fun HomeScreen() {
             Spinner(Modifier.align(Alignment.Center), size = 40.dp, text = syncText(progress) ?: stringResource(R.string.home_preparing))
         }
 
-        // "Demo: Movies 2 of 3" while a catalog sync runs behind the content.
+        // "Demo: Movies 2 of 3" while a catalog sync runs behind the content: on the footer's line,
+        // at the right, clear of the tab bar's clock and the toast.
         val text = syncText(progress)
         if (text != null && rows.isNotEmpty()) {
             Row(
                 Modifier
                     .align(Alignment.TopEnd)
-                    .padding(end = layout.screenW - layout.contentRight, top = layout.safeY)
+                    .padding(end = layout.screenW - layout.contentRight, top = layout.hintsY - 1.dp)
                     .clip(RoundedCornerShape(50))
                     .background(Tsr.colors.surface2)
-                    .padding(start = 8.dp, end = 14.dp, top = 5.dp, bottom = 5.dp),
+                    .padding(start = 6.dp, end = 12.dp, top = 3.dp, bottom = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Spinner(size = 16.dp)
+                Spinner(size = 14.dp)
                 Spacer(Modifier.width(8.dp))
                 Text(text, style = Tsr.type.caption, color = Tsr.colors.fgMuted, maxLines = 1)
             }
         }
     }
+}
+
+/** A row fades out (and back in) as the page moves past it. */
+@Composable
+private fun Modifier.rowAlpha(shown: Boolean): Modifier {
+    val alpha by animateFloatAsState(if (shown) 1f else 0f, tween(Tsr.layout.focusMs), label = "row")
+    return alpha(alpha)
 }
 
 /** The line for a running sync, null when none runs. */
@@ -480,6 +578,49 @@ private fun actionIcon(name: String): Int? = when (name) {
     else -> null
 }
 
+/**
+ * The hero's art, full bleed from the top of the screen behind the tab bar: the backdrop on the
+ * right, fading into the background towards the text on the left and the rows below, so the text
+ * stays on the theme's own background (fg on Daylight's light one too). The poster stands in until
+ * a backdrop has loaded, or when the title has none.
+ */
+@Composable
+private fun HeroArt(card: HomeCard, info: HeroInfo?) {
+    val colors = Tsr.colors
+    val layout = Tsr.layout
+    val backdrop = info?.backdrop?.takeIf { it.isNotEmpty() && it != card.image } ?: ""
+    var backdropReady by remember(backdrop) { mutableStateOf(false) }
+    // 16:9, from x 288 to the right edge.
+    val artX = 288.dp
+    val artW = layout.screenW - artX
+    val artH = artW * 9 / 16
+    if (backdrop.isNotEmpty()) {
+        Box(Modifier.offset(x = artX).size(artW, artH).alpha(if (backdropReady) 1f else 0f)) {
+            AsyncImage(
+                model = backdrop, contentDescription = null, contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+                onSuccess = { backdropReady = true },
+            )
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.horizontalGradient(0f to colors.bg, 0.12f to colors.bg.copy(alpha = 0.9f), 0.5f to Color.Transparent),
+                ),
+            )
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to colors.bg)))
+        }
+    }
+    if (!backdropReady && card.image.isNotEmpty()) {
+        AsyncImage(
+            model = card.image, contentDescription = null, contentScale = ContentScale.Crop,
+            modifier = Modifier.offset(layout.contentRight - 140.dp, 74.dp).size(140.dp, 210.dp).clip(RoundedCornerShape(layout.radius)),
+        )
+    }
+}
+
+/**
+ * The hero's text and buttons, laid out upwards from the buttons at the bottom of the hero: a
+ * title without a plot (or with a two-line name) leaves the room above it to the art.
+ */
 @Composable
 private fun Hero(
     hero: HomeHero,
@@ -495,60 +636,103 @@ private fun Hero(
     val layout = Tsr.layout
     val context = LocalContext.current
     val card = hero.card
-    val backdrop = info?.backdrop?.takeIf { it.isNotEmpty() && it != card.image } ?: ""
-    var backdropReady by remember(backdrop) { mutableStateOf(false) }
     var titleLines by remember(card.key) { mutableIntStateOf(1) }
     Box(Modifier.fillMaxWidth().height(HERO_H.dp)) {
-        // A wide backdrop replaces the poster art once it has loaded.
-        if (backdrop.isNotEmpty()) {
-            AsyncImage(
-                model = backdrop, contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.offset(x = 360.dp).size(600.dp, 310.dp).alpha(if (backdropReady) 1f else 0f),
-                onSuccess = { backdropReady = true },
-            )
-            Box(Modifier.offset(x = 358.dp).size(260.dp, 310.dp).background(Brush.horizontalGradient(listOf(colors.bg, Color.Transparent))))
-            Box(Modifier.offset(x = 358.dp, y = 200.dp).size(602.dp, 110.dp).background(Brush.verticalGradient(listOf(Color.Transparent, colors.bg))))
-        }
-        if (!backdropReady && card.image.isNotEmpty()) {
-            AsyncImage(
-                model = card.image, contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.offset(760.dp, 36.dp).size(135.dp, 202.dp).clip(RoundedCornerShape(6.dp)),
-            )
-        }
-        Column(Modifier.padding(start = layout.contentX, top = 50.dp).width(530.dp)) {
+        Column(Modifier.align(Alignment.BottomStart).padding(start = layout.contentX, bottom = 14.dp).width(500.dp)) {
             Text(
                 stringResource(if (hero.resume) R.string.home_kicker_resume else R.string.home_kicker_new),
-                style = Tsr.type.caption, fontWeight = FontWeight.Bold, color = colors.accent,
+                style = Tsr.type.caption, fontWeight = FontWeight.Bold, color = colors.accentText,
             )
+            Spacer(Modifier.height(2.dp))
             Text(
                 card.title, style = Tsr.type.display, color = colors.fg, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 onTextLayout = { titleLines = it.lineCount },
             )
-            Spacer(Modifier.height(5.dp))
-            Text(meta, style = Tsr.type.body, color = colors.fgMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                info?.plot ?: "", Modifier.width(470.dp), style = Tsr.type.body, color = colors.fgMuted,
-                maxLines = if (titleLines > 1) 1 else 2, overflow = TextOverflow.Ellipsis,
-            )
+            if (meta.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Text(meta, style = Tsr.type.body, color = colors.fgMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (card.progress > 0) {
+                Spacer(Modifier.height(8.dp))
+                ProgressBar(card.progress.toFloat(), Modifier.width(220.dp))
+            }
+            val plot = info?.plot ?: ""
+            if (plot.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    plot, Modifier.width(460.dp), style = Tsr.type.body, color = colors.fgMuted,
+                    maxLines = if (titleLines > 1) 1 else 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                actions.forEachIndexed { index, action ->
+                    key(action.id) {
+                        ActionButton(
+                            text = homeLabel(context, action.label),
+                            onClick = { onAction(action.id) },
+                            modifier = Modifier
+                                .widthIn(min = 120.dp)
+                                .focusRequester(buttons[index])
+                                .onFocusChanged { onFocus(index, it.isFocused) }
+                                .defaultFocus(index == 0),
+                            icon = actionIcon(action.icon),
+                            onMenu = onMenu,
+                        )
+                    }
+                }
+            }
         }
-        if (card.progress > 0) {
-            ProgressBar(card.progress.toFloat(), Modifier.offset(layout.contentX, 205.dp).width(210.dp))
-        }
-        Row(Modifier.offset(layout.contentX, 220.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            actions.forEachIndexed { index, action ->
-                key(action.id) {
-                    ActionButton(
-                        text = homeLabel(context, action.label),
-                        onClick = { onAction(action.id) },
-                        modifier = Modifier
-                            .widthIn(min = 110.dp)
-                            .focusRequester(buttons[index])
-                            .onFocusChanged { onFocus(index, it.isFocused) }
-                            .defaultFocus(index == 0),
-                        icon = actionIcon(action.icon),
-                        onMenu = onMenu,
-                    )
+    }
+}
+
+/**
+ * Your library: one tile per Library section, each opening Library on it. `buttons` holds a
+ * requester per tile; `onFocus` gets the index of the tile that gains focus.
+ */
+@Composable
+private fun LibraryRow(
+    buttons: List<FocusRequester>,
+    modifier: Modifier,
+    defaultFocus: Boolean,
+    onFocus: (Int) -> Unit,
+    onOpen: (tab: String) -> Unit,
+) {
+    val colors = Tsr.colors
+    Column(modifier) {
+        Text(
+            stringResource(R.string.home_rail_library), Modifier.height(Home.RAIL_HEADER.dp),
+            style = Tsr.type.title, color = colors.fg, maxLines = 1,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            libraryTiles.forEachIndexed { index, tile ->
+                var focused by remember { mutableStateOf(false) }
+                Row(
+                    Modifier
+                        .focusGrow(focused)
+                        .size(TILE_W.dp, TILE_H.dp)
+                        .focusRequester(buttons[index])
+                        .defaultFocus(defaultFocus && index == 0)
+                        .focusRing(onClick = { onOpen(tile.tab) }, onFocus = {
+                            focused = it
+                            if (it) onFocus(index)
+                        })
+                        .clip(TsrShape)
+                        .background(if (focused) colors.selected else colors.surface2)
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier.size(36.dp).clip(CircleShape).background(if (focused) colors.accent else colors.surface3),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(painterResource(tile.icon), contentDescription = null, Modifier.size(20.dp), tint = if (focused) colors.accentFg else colors.accentText)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text(stringResource(tile.label), style = Tsr.type.body, fontWeight = FontWeight.Medium, color = colors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(stringResource(tile.line), style = Tsr.type.caption, color = colors.fgMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }

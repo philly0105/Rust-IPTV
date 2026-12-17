@@ -4,7 +4,8 @@
 // Focus is in one of two places: a row of the list at the left (the last row is "Add source"), or
 // the panel at the right (the Refresh / Edit / Delete buttons of a source, or the Add cards).
 // Select or Right moves into the panel, Left or Back comes back, Menu opens the same actions as a
-// menu, Play refreshes. The row whose panel has focus is drawn as current.
+// menu, Play refreshes. The row whose panel has focus is drawn as current. Sources opens over
+// Settings, so Back from the list goes back there.
 //
 // Per source, while this screen lives: what a refresh asked here is doing, what the last failed
 // one said, and the account call's answer (fetched for the focused source after a short pause, so
@@ -18,10 +19,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,12 +49,15 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import com.philly.tsrustiptv.core.Account
+import com.philly.tsrustiptv.core.Counts
 import com.philly.tsrustiptv.core.ErrorCode
 import com.philly.tsrustiptv.core.Outcome
 import com.philly.tsrustiptv.core.Source
@@ -334,31 +340,32 @@ fun SourcesScreen() {
     }
 
     val ok = stringResource(R.string.hint_ok)
-    val left = Hint(stringResource(R.string.hint_left), stringResource(R.string.hint_menu))
+    val back = stringResource(R.string.hint_back)
+    val toSettings = Hint(back, stringResource(R.string.nav_settings))
     when {
         inPanel -> ScreenHints(
-            Hint(ok, stringResource(R.string.hint_select)),
-            Hint(stringResource(R.string.hint_back), stringResource(R.string.sources_hint_list)),
+            Hint(ok, stringResource(R.string.sources_hint_choose)),
+            Hint(back, stringResource(R.string.sources_hint_list)),
         )
         current != null -> ScreenHints(
             Hint(ok, stringResource(R.string.sources_hint_actions)),
             Hint(stringResource(R.string.hint_play), stringResource(R.string.sources_refresh)),
             Hint(stringResource(R.string.hint_options), stringResource(R.string.hint_more)),
-            left,
+            toSettings,
         )
-        full -> ScreenHints(left)
-        else -> ScreenHints(Hint(ok, stringResource(R.string.hint_open)), left)
+        full -> ScreenHints(toSettings)
+        else -> ScreenHints(Hint(ok, stringResource(R.string.hint_open)), toSettings)
     }
 
     Column(Modifier.fillMaxSize().padding(start = Tsr.layout.contentX, top = Tsr.layout.safeY, end = Tsr.layout.safeX)) {
         Text(stringResource(R.string.nav_sources), style = Tsr.type.headline, color = colors.fg)
         Text(stringResource(R.string.sources_count_of, sources.size, max), style = Tsr.type.body, color = colors.fgMuted)
-        Spacer(Modifier.height(12.dp))
-        Row(Modifier.height(400.dp)) {
+        Spacer(Modifier.height(16.dp))
+        Row(Modifier.weight(1f).padding(bottom = Tsr.layout.screenH - Tsr.layout.contentBottom)) {
             // ---- the list ----
             Column(
                 Modifier
-                    .width(400.dp)
+                    .width(380.dp)
                     .onKeys { key ->
                         when {
                             key.isUpKey || key.isDownKey -> {
@@ -382,7 +389,7 @@ fun SourcesScreen() {
                         }
                     }
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 for (rowKey in keys) {
                     key(rowKey) {
@@ -395,7 +402,8 @@ fun SourcesScreen() {
                             SourceListRow(
                                 icon = typeIcon(source.type),
                                 title = source.name,
-                                subtitle = typeLabel(context, source.type) + " · " + countsText(context, source.counts),
+                                detail = typeLabel(context, source.type),
+                                counts = countChips(source.counts),
                                 status = status.text,
                                 tone = status.tone,
                                 progress = status.progress,
@@ -409,7 +417,8 @@ fun SourcesScreen() {
                             SourceListRow(
                                 icon = R.drawable.ic_sources_add,
                                 title = stringResource(R.string.sources_add),
-                                subtitle = if (full) stringResource(R.string.sources_full, max) else stringResource(R.string.sources_add_hint),
+                                detail = if (full) stringResource(R.string.sources_full, max) else stringResource(R.string.sources_add_hint),
+                                counts = emptyList(),
                                 status = "",
                                 tone = "muted",
                                 progress = -1f,
@@ -423,13 +432,13 @@ fun SourcesScreen() {
                     }
                 }
             }
-            Spacer(Modifier.width(Tsr.layout.gap))
+            Spacer(Modifier.width(20.dp))
 
             // ---- the panel ----
             Box(
                 Modifier
                     .weight(1f)
-                    .height(400.dp)
+                    .fillMaxHeight()
                     .clip(RoundedCornerShape(10.dp))
                     .background(colors.surface)
                     .onFocusChanged { inPanel = it.hasFocus }
@@ -463,7 +472,7 @@ fun SourcesScreen() {
                             else -> false
                         }
                     }
-                    .padding(18.dp),
+                    .padding(22.dp),
             ) {
                 fun at(i: Int) = Modifier.focusRequester(panelFocus[i]).onFocusChanged { if (it.isFocused) panelAt = i }
                 if (current != null) {
@@ -481,14 +490,14 @@ fun SourcesScreen() {
                 } else {
                     Column {
                         Text(stringResource(R.string.sources_add), style = Tsr.type.headline, color = colors.fg)
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(2.dp))
                         Text(
                             if (full) stringResource(R.string.sources_full, max) else stringResource(R.string.sources_add_hint),
                             style = Tsr.type.body, color = colors.fgMuted,
                         )
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(18.dp))
                         if (!full) {
-                            val card = Modifier.fillMaxWidth().height(60.dp)
+                            val card = Modifier.fillMaxWidth().height(64.dp)
                             ChoiceCard(
                                 stringResource(R.string.sources_add_phone), stringResource(R.string.sources_add_phone_hint), R.drawable.ic_sources_phone,
                                 onClick = { nav.push(Route.PhoneAdd) }, modifier = card.then(at(0)),
@@ -514,7 +523,17 @@ fun SourcesScreen() {
     }
 }
 
-/** The panel for a source: what it is, its counts, its last update or sync, its account, its actions. */
+/** A source's counts as (glyph, number) for its row, leaving out kinds it has none of or doesn't know yet. */
+private fun countChips(counts: Counts): List<Pair<Int, String>> = listOf(
+    counts.live to R.drawable.ic_live,
+    counts.movie to R.drawable.ic_movies,
+    counts.series to R.drawable.ic_series,
+).filter { it.first > 0 }.map { (count, glyph) -> glyph to Sources.formatCount(count) }
+
+/**
+ * The panel for a source: its type tile, name and address, its counts, what its catalog is doing
+ * and what its account says side by side, and its actions along the bottom.
+ */
 @Composable
 private fun SourceDetail(
     source: Source,
@@ -527,65 +546,94 @@ private fun SourceDetail(
     val context = LocalContext.current
     val colors = Tsr.colors
     Column(Modifier.fillMaxSize()) {
-        Text(source.name, style = Tsr.type.headline, color = colors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        val host = Sources.sourceHost(source)
-        val meta = when {
-            source.type == "demo" -> stringResource(R.string.sources_type_hint_demo)
-            host.isNotEmpty() -> typeLabel(context, source.type) + " · " + host
-            else -> typeLabel(context, source.type)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconTile(typeIcon(source.type), active = true, size = 48.dp)
+            Spacer(Modifier.width(16.dp))
+            Column {
+                Text(source.name, style = Tsr.type.headline, color = colors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val host = Sources.sourceHost(source)
+                val meta = when {
+                    source.type == "demo" -> stringResource(R.string.sources_type_hint_demo)
+                    host.isNotEmpty() -> typeLabel(context, source.type) + " · " + host
+                    else -> typeLabel(context, source.type)
+                }
+                Text(meta, style = Tsr.type.body, color = colors.fgMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
-        Text(meta, style = Tsr.type.body, color = colors.fgMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(18.dp))
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             val tiles = listOf(
-                source.counts.live to R.string.sources_live,
-                source.counts.movie to R.string.sources_movies,
-                source.counts.series to R.string.sources_series,
+                Triple(source.counts.live, R.string.sources_live, R.drawable.ic_live),
+                Triple(source.counts.movie, R.string.sources_movies, R.drawable.ic_movies),
+                Triple(source.counts.series, R.string.sources_series, R.drawable.ic_series),
             )
-            for ((count, label) in tiles) {
-                Column(Modifier.weight(1f).clip(RoundedCornerShape(6.dp)).background(colors.surface2).padding(horizontal = 12.dp, vertical = 6.dp)) {
-                    Text(Sources.formatCount(count), style = Tsr.type.headline, color = colors.fg, maxLines = 1)
-                    Text(stringResource(label), style = Tsr.type.caption, color = colors.fgMuted)
+            for ((count, label, glyph) in tiles) {
+                Row(
+                    Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(colors.surface2).padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(painterResource(glyph), contentDescription = null, modifier = Modifier.size(20.dp), tint = colors.fgSubtle)
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        // A count below 0 is one the catalog hasn't learned yet (Xtream lists load when opened).
+                        val shown = if (count < 0) stringResource(R.string.sources_count_unknown) else Sources.formatCount(count)
+                        Text(shown, style = Tsr.type.headline, color = colors.fg, maxLines = 1)
+                        Text(stringResource(label), style = Tsr.type.caption, color = colors.fgMuted)
+                    }
                 }
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(18.dp))
 
-        Text(stringResource(R.string.sources_updated).uppercase(), style = Tsr.type.caption, color = colors.fgSubtle)
-        Text(status.text, style = Tsr.type.body, color = if (status.tone == "accent") colors.accent else colors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (status.progress >= 0f) {
-            Spacer(Modifier.height(6.dp))
-            ProgressBar(status.progress, Modifier.fillMaxWidth(), height = 4.dp)
-        }
-        if (error.isNotEmpty()) {
-            Spacer(Modifier.height(4.dp))
-            Text(error, style = Tsr.type.body, color = colors.danger, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-
-        if (Sources.hasAccount(source.type)) {
-            Spacer(Modifier.height(12.dp))
-            Text(stringResource(R.string.sources_account).uppercase(), style = Tsr.type.caption, color = colors.fgSubtle)
-            when (account) {
-                null, AccountState.Loading -> Spinner(Modifier.padding(top = 2.dp), size = 16.dp, text = stringResource(R.string.sources_acct_loading))
-                AccountState.Failed -> Text(stringResource(R.string.sources_acct_failed), style = Tsr.type.body, color = colors.fgMuted)
-                is AccountState.Loaded -> {
-                    val info = Sources.accountInfo(account.account, now)
-                    val color = when (info.tone) {
+        Row {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.sources_updated).uppercase(), style = Tsr.type.caption, fontWeight = FontWeight.Medium, color = colors.fgSubtle)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    status.text, style = Tsr.type.body,
+                    color = when (status.tone) {
+                        "accent" -> colors.accentText
                         "bad" -> colors.danger
-                        "warn" -> colors.accent
-                        "muted" -> colors.fgMuted
                         else -> colors.fg
+                    },
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                if (status.progress >= 0f) {
+                    Spacer(Modifier.height(6.dp))
+                    ProgressBar(status.progress, Modifier.fillMaxWidth().padding(end = 16.dp), height = 4.dp)
+                }
+                if (error.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(error, Modifier.padding(end = 16.dp), style = Tsr.type.body, color = colors.danger, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            if (Sources.hasAccount(source.type)) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.sources_account).uppercase(), style = Tsr.type.caption, fontWeight = FontWeight.Medium, color = colors.fgSubtle)
+                    Spacer(Modifier.height(4.dp))
+                    when (account) {
+                        null, AccountState.Loading -> Spinner(size = 16.dp, text = stringResource(R.string.sources_acct_loading))
+                        AccountState.Failed -> Text(stringResource(R.string.sources_acct_failed), style = Tsr.type.body, color = colors.fgMuted)
+                        is AccountState.Loaded -> {
+                            val info = Sources.accountInfo(account.account, now)
+                            val color = when (info.tone) {
+                                "bad" -> colors.danger
+                                "warn" -> colors.accentText
+                                "muted" -> colors.fgMuted
+                                else -> colors.fg
+                            }
+                            Text(
+                                info.lines.joinToString("\n") { phraseText(context, it) },
+                                style = Tsr.type.body, color = color, maxLines = 4, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
-                    Text(
-                        info.lines.joinToString("\n") { phraseText(context, it) },
-                        style = Tsr.type.body, fontWeight = FontWeight.Normal, color = color, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                    )
                 }
             }
         }
 
         Spacer(Modifier.weight(1f))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) { actions() }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) { actions() }
     }
 }

@@ -46,9 +46,15 @@ What differs:
   Cinema, Nord, Evergreen and the light Daylight) shown as previews, and seven accent colors:
   **Select** on one applies it at once. **Sources**, no longer a tab, is the second section: it
   lists your sources, and **Select** opens them to add, edit, refresh or remove one.
+- In Search: type on the keys (or a paired keyboard; **Select** on the search field or **Menu** on
+  the keys opens the full keyboard). **Right** from the keys' right edge goes to the results, or
+  before anything is typed to the recent searches; **Back** returns to the keys.
 - Every screen shows its keys along the bottom.
 
 ## Adding a source
+
+On the first start the welcome screen offers the three ways below; later, Sources in Settings has
+them under Add source.
 
 - **From your phone**: choose Add from phone on the TV. It shows an address and a QR code; open
   it on a phone on the same Wi-Fi network, fill in the form and send it.

@@ -298,7 +298,7 @@ fun PhoneAddScreen() {
     if (state == "syncing") {
         ScreenHints(Hint(back, stringResource(R.string.sources_hint_leave)))
     } else {
-        ScreenHints(Hint(stringResource(R.string.hint_ok), stringResource(R.string.hint_select)), Hint(back, stringResource(R.string.common_close)))
+        ScreenHints(Hint(stringResource(R.string.hint_ok), stringResource(R.string.sources_hint_choose)), Hint(back, stringResource(R.string.common_close)))
     }
 
     Row(
@@ -331,7 +331,7 @@ fun PhoneAddScreen() {
                 }
             }
             Spacer(Modifier.height(6.dp))
-            Text(model.address, Modifier.height(30.dp), style = Tsr.type.headline, color = colors.accent, maxLines = 1)
+            Text(model.address, Modifier.height(30.dp), style = Tsr.type.headline, color = colors.accentText, maxLines = 1)
             Spacer(Modifier.height(12.dp))
 
             val name = model.current?.name ?: ""

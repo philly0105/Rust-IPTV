@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Search (home area, ui/home/SearchScreen.kt): the text the redesigned screen added. The older
+     search strings stay in strings_home.xml. -->
+<resources>
+    <string name="search_field">Search</string>
+    <string name="search_short_body">Results show up as you type.</string>
+    <string name="search_rail_title">%1$s · %2$d</string>
+    <string name="search_recent_hint">Recent</string>
+</resources>

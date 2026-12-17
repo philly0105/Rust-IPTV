@@ -1,12 +1,14 @@
-// Search (home area, a port of the Roku SearchScreen): an on-screen keyboard on the left with
-// recent searches under it, results on the right as rails (Channels, Movies, Series) across every
+// Search (home area, a port of the Roku SearchScreen): the search field and an on-screen keyboard
+// on the left, and on the right the results as rows by type (Channels, Movies, Series) across every
 // source. Results appear as you type, after a short wait. A paired keyboard types straight in;
-// Menu on the keys opens the full keyboard dialog. Opening a result saves the query in the recent
-// searches. `query` starts the screen with that text.
+// Select on the field, or Menu on the keys, opens the full keyboard dialog. Before anything is
+// typed the right side lists the recent searches; opening a result saves the query there. `query`
+// starts the screen with that text.
 //
-// Focus areas: the keys, the recent searches under them, and the result rails. Right from the
-// keys' (or the list's) right edge goes to the results; Left from a rail's first card, or Back,
-// comes back to the keys. Left from the keys' left edge opens the nav rail.
+// Focus areas: the field and the keys (one column), and the right side (the recent searches or the
+// result rows). Right from the column's right edge goes to the right side; Left from its left edge,
+// or Back, comes back to the keys. Up from the field, from the first recent search or from the first
+// row of results goes up into the tab bar, and Back on the keys goes there too.
 package com.philly.tsrustiptv.tv.ui.home
 
 import android.os.SystemClock
@@ -14,7 +16,6 @@ import android.view.InputDevice
 import android.view.KeyCharacterMap
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,9 +29,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -44,7 +42,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
@@ -58,6 +55,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -79,6 +77,7 @@ import com.philly.tsrustiptv.tv.ui.Tsr
 import com.philly.tsrustiptv.tv.ui.errorText
 import com.philly.tsrustiptv.tv.ui.isBackKey
 import com.philly.tsrustiptv.tv.ui.isDownKey
+import com.philly.tsrustiptv.tv.ui.isLeftKey
 import com.philly.tsrustiptv.tv.ui.isPlayKey
 import com.philly.tsrustiptv.tv.ui.isRepeat
 import com.philly.tsrustiptv.tv.ui.isRewKey
@@ -96,8 +95,21 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 private const val MAX_QUERY = 60
-private const val KEYS_W = 260
-private const val RESULTS_X = 104 + KEYS_W + 32
+
+/** The left column (field and keys) and the gap to the right side, in dp. */
+private const val KEYS_W = 264
+private const val SIDE_GAP = 40
+private const val FIELD_H = 44
+private const val KEY_H = 38
+private const val KEY_GAP = 5
+
+/** Room left of the results for the first card to grow into on focus. */
+private const val GROW_ROOM = 12
+
+/** The status line over the results, and where the first row of results starts under it. */
+private const val STATUS_H = 24
+private const val RAILS_TOP = 32
+
 private val keyRows = listOf("abcdef", "ghijkl", "mnopqr", "stuvwx", "yz1234", "567890")
 private val searchRails = listOf("searchLive" to HomeCard.CHANNEL, "searchMovie" to HomeCard.POSTER, "searchSeries" to HomeCard.POSTER)
 
@@ -140,10 +152,13 @@ fun SearchScreen(query: String) {
     val keyFocus = remember { HashMap<String, FocusRequester>() }
     val recentFocus = remember { HashMap<String, FocusRequester>() }
     var lastKey by remember { mutableStateOf("a") }
-    var keysFocused by remember { mutableStateOf(false) }
+    var lastRecent by remember { mutableStateOf<String?>(null) }
+    var fieldFocused by remember { mutableStateOf(false) }
     var recentFocused by remember { mutableStateOf(false) }
 
     val visible = searchRails.map { it.first }.filter { states.getValue(it).cards.isNotEmpty() }
+    // Before anything is typed, the right side lists the recent searches.
+    val showRecents = ui.phase == "prompt" && recents.isNotEmpty()
 
     fun resultRow(): Int = visible.indexOfFirst { states.getValue(it).hasFocus }
 
@@ -157,6 +172,14 @@ fun SearchScreen(query: String) {
         row = i
         val state = states.getValue(visible[i])
         scope.launch { state.focusAt(state.focusIndex, 1) }
+    }
+
+    /** Right from the keys: to the results, else to the recent search focus was on last. */
+    fun focusRight() {
+        when {
+            visible.isNotEmpty() -> focusResult(row)
+            showRecents -> (recentFocus[lastRecent] ?: recentFocus[recents.first()])?.let { tryFocus(it) }
+        }
     }
 
     fun setText(text: String) {
@@ -272,41 +295,54 @@ fun SearchScreen(query: String) {
 
     val focusedRow = resultRow()
     val focusedCard = visible.getOrNull(focusedRow)?.let { states.getValue(it).focused }
-    val toResults = if (visible.isNotEmpty()) Hint(stringResource(R.string.hint_right), stringResource(R.string.home_search_results_hint)) else null
+    val back = stringResource(R.string.hint_back)
+    val backToKeys = Hint(back, stringResource(R.string.home_search_keyboard_hint))
+    val toRight = when {
+        visible.isNotEmpty() -> Hint(stringResource(R.string.hint_right), stringResource(R.string.home_search_results_hint))
+        showRecents -> Hint(stringResource(R.string.hint_right), stringResource(R.string.search_recent_hint))
+        else -> null
+    }
+    val retry = if (ui.phase == "timeout") Hint(stringResource(R.string.hint_play), stringResource(R.string.common_retry)) else null
+    val fullKeyboard = stringResource(R.string.home_search_full_keyboard)
     // The footer keeps its hints while a menu is open over the screen.
     if (active) ScreenHints(
         *when {
             focusedCard != null -> listOf(
                 Hint(stringResource(R.string.hint_ok), actions.okLabel(focusedCard)),
                 Hint(stringResource(R.string.hint_options), stringResource(R.string.hint_options_label)),
-                Hint(stringResource(R.string.hint_left), stringResource(R.string.home_search_keyboard_hint)),
+                backToKeys,
             )
-            recentFocused -> listOfNotNull(
+            recentFocused -> listOf(
                 Hint(stringResource(R.string.hint_ok), stringResource(R.string.nav_search)),
                 Hint(stringResource(R.string.hint_options), stringResource(R.string.hint_options_label)),
-                toResults,
+                backToKeys,
             )
             else -> listOfNotNull(
-                Hint(stringResource(R.string.hint_options), stringResource(R.string.home_search_full_keyboard)),
-                toResults,
-                Hint(stringResource(R.string.hint_left), stringResource(R.string.hint_menu)),
+                if (fieldFocused) Hint(stringResource(R.string.hint_ok), fullKeyboard) else Hint(stringResource(R.string.hint_options), fullKeyboard),
+                toRight,
+                retry,
+                Hint(back, stringResource(R.string.hint_tabs)),
             )
         }.toTypedArray(),
     )
 
     // ---- layout ----
 
+    val resultsX = layout.contentX + (KEYS_W + SIDE_GAP).dp
+    val resultsW = layout.contentRight - resultsX
+    // The right side: from under the tab bar to the footer. Results that scroll up are cut off at
+    // its top, so they never run under the tab bar.
+    val sideH = layout.hintsY - layout.contentTop - 6.dp
     val railY = HashMap<String, Int>()
-    var y = 65
+    var y = RAILS_TOP
     for ((id, cardType) in searchRails) {
         if (id !in visible) continue
         railY[id] = y
         y += Home.railHeight(cardType) + RAIL_GAP
     }
     val at = if (focusedRow >= 0) visible[focusedRow] else null
-    val pageTarget = if (at == null) 0 else Home.pageY(railY.getValue(at), Home.railHeight(searchRails.first { it.first == at }.second), 55, 495)
+    val pageTarget = if (at == null) 0 else Home.pageY(railY.getValue(at), Home.railHeight(searchRails.first { it.first == at }.second), 4, sideH.value.toInt())
     val pageY by animateDpAsState(pageTarget.dp, tween(160), label = "page")
-    val resultsW = layout.contentRight - RESULTS_X.dp
 
     Box(
         Modifier.fillMaxSize().onPreviewKeys {
@@ -320,9 +356,10 @@ fun SearchScreen(query: String) {
                     true
                 }
                 focused < 0 -> false
+                // Up from the first row goes on into the tab bar.
                 key.isUpKey -> {
                     if (focused > 0) focusResult(focused - 1)
-                    true
+                    focused > 0
                 }
                 key.isDownKey -> {
                     focusResult(focused + 1)
@@ -336,12 +373,14 @@ fun SearchScreen(query: String) {
             }
         },
     ) {
-        Text(stringResource(R.string.nav_search), Modifier.offset(layout.contentX, layout.safeY), style = Tsr.type.headline, color = colors.fg)
-
-        // ---- the keys and the recent searches ----
+        // ---- the field and the keys ----
+        val toRightKey = Modifier.onKeys { key ->
+            if (key.isRightKey) focusRight()
+            key.isRightKey
+        }
         Column(
             Modifier
-                .offset(layout.contentX, 65.dp)
+                .offset(layout.contentX, layout.contentTop)
                 .width(KEYS_W.dp)
                 .onPreviewKeys { event ->
                     val typed = event.typedChar()
@@ -361,98 +400,67 @@ fun SearchScreen(query: String) {
                         else -> false
                     }
                 }
-                // The D-pad leaves this side only to the left (the nav rail); Right goes to the results by hand.
+                // The D-pad leaves this column only upwards (into the tab bar); Right goes to the
+                // right side by hand.
                 .focusProperties {
-                    onExit = { if (requestedFocusDirection != FocusDirection.Left && requestedFocusDirection != FocusDirection.Enter) cancelFocusChange() }
+                    onExit = { if (requestedFocusDirection != FocusDirection.Up && requestedFocusDirection != FocusDirection.Enter) cancelFocusChange() }
                 }
                 .focusGroup(),
         ) {
-            Box(
-                Modifier.fillMaxWidth().height(34.dp).clip(RoundedCornerShape(6.dp)).background(colors.surface2).padding(horizontal = 10.dp),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                if (ui.query.isEmpty()) {
-                    Text(stringResource(R.string.home_search_keyboard_body), style = Tsr.type.body, color = colors.fgSubtle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                } else {
-                    // The end of the text stays in view, with a caret after it.
-                    Text(ui.query.takeLast(26) + "▏", style = Tsr.type.title, color = colors.fg, maxLines = 1, softWrap = false)
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            val toResultsKey = Modifier.onKeys { key ->
-                if (key.isRightKey) focusResult(row)
-                key.isRightKey
-            }
-            Column(
-                Modifier.onFocusChanged { keysFocused = it.hasFocus }.focusGroup(),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
+            SearchField(
+                text = ui.query,
+                onClick = ::openKeyboard,
+                modifier = toRightKey,
+                onFocus = { fieldFocused = it },
+            )
+            Spacer(Modifier.height(10.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(KEY_GAP.dp)) {
                 for (letters in keyRows) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(KEY_GAP.dp)) {
                         letters.forEachIndexed { column, ch ->
                             val id = ch.toString()
                             SearchKey(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .then(if (column == letters.length - 1) toResultsKey else Modifier)
+                                    .then(if (column == letters.length - 1) toRightKey else Modifier)
                                     .focusRequester(keyFocus.getOrPut(id) { FocusRequester() })
                                     .defaultFocus(id == "a"),
                                 onClick = { setText(ui.query + id) },
                                 onMenu = ::openKeyboard,
                                 onFocus = { lastKey = id },
-                            ) { ink -> Text(id, style = Tsr.type.body, color = ink, textAlign = TextAlign.Center) }
+                            ) { ink -> Text(id, style = Tsr.type.title, color = ink, textAlign = TextAlign.Center) }
                         }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(KEY_GAP.dp)) {
                     SearchKey(
                         Modifier.weight(1f).focusRequester(keyFocus.getOrPut("space") { FocusRequester() }),
                         onClick = { if (ui.query.isNotEmpty() && !ui.query.endsWith(" ")) setText(ui.query + " ") },
                         onMenu = ::openKeyboard, onFocus = { lastKey = "space" },
-                    ) { ink -> Text(stringResource(R.string.home_search_space), style = Tsr.type.caption, color = ink, maxLines = 1) }
+                    ) { ink -> Text(stringResource(R.string.home_search_space), style = Tsr.type.body, color = ink, maxLines = 1) }
                     SearchKey(
                         Modifier.weight(1f).focusRequester(keyFocus.getOrPut("delete") { FocusRequester() }),
                         onClick = { setText(ui.query.dropLast(1)) },
                         onMenu = ::openKeyboard, onFocus = { lastKey = "delete" },
-                    ) { ink -> Icon(painterResource(R.drawable.ic_backspace), contentDescription = stringResource(R.string.home_search_delete), modifier = Modifier.size(16.dp), tint = ink) }
+                    ) { ink -> Icon(painterResource(R.drawable.ic_backspace), contentDescription = stringResource(R.string.home_search_delete), modifier = Modifier.size(20.dp), tint = ink) }
                     SearchKey(
-                        Modifier.weight(1f).then(toResultsKey).focusRequester(keyFocus.getOrPut("clear") { FocusRequester() }),
+                        Modifier.weight(1f).then(toRightKey).focusRequester(keyFocus.getOrPut("clear") { FocusRequester() }),
                         onClick = { setText("") },
                         onMenu = ::openKeyboard, onFocus = { lastKey = "clear" },
-                    ) { ink -> Text(stringResource(R.string.home_search_clear), style = Tsr.type.caption, color = ink, maxLines = 1) }
-                }
-            }
-
-            if (recents.isNotEmpty()) {
-                Spacer(Modifier.height(14.dp))
-                Text(stringResource(R.string.home_search_recent).uppercase(), style = Tsr.type.caption, color = colors.fgSubtle)
-                Spacer(Modifier.height(4.dp))
-                LazyColumn(
-                    Modifier.height(118.dp).onFocusChanged { recentFocused = it.hasFocus }.then(toResultsKey).onKeys { key ->
-                        if (key.isBackKey && !key.isRepeat) focusKeys()
-                        key.isBackKey
-                    },
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    itemsIndexed(recents, key = { _, text -> text }) { _, text ->
-                        FocusBox(
-                            onClick = { searchNow(text) },
-                            modifier = Modifier.fillMaxWidth().height(28.dp).focusRequester(recentFocus.getOrPut(text) { FocusRequester() }),
-                            onMenu = { recentMenu(text) },
-                            fill = true,
-                        ) { focused ->
-                            Text(
-                                text, Modifier.padding(horizontal = 10.dp), style = Tsr.type.body,
-                                color = if (focused) colors.accentFg else colors.fgMuted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
+                    ) { ink -> Text(stringResource(R.string.home_search_clear), style = Tsr.type.body, color = ink, maxLines = 1) }
                 }
             }
         }
 
-        // ---- the results ----
-        Box(Modifier.offset(x = RESULTS_X.dp).width(layout.screenW - RESULTS_X.dp).height(layout.hintsY).clipToBounds()) {
+        // ---- the right side ----
+        Box(
+            Modifier
+                .offset(x = resultsX - GROW_ROOM.dp, y = layout.contentTop)
+                .width(layout.screenW - resultsX + GROW_ROOM.dp)
+                .height(sideH)
+                .clipToBounds()
+                .padding(start = GROW_ROOM.dp),
+        ) {
             Box(Modifier.offset { IntOffset(0, pageY.roundToPx()) }) {
                 for ((id, cardType) in searchRails) {
                     val top = railY[id] ?: continue
@@ -460,10 +468,10 @@ fun SearchScreen(query: String) {
                     key(id) {
                         HomeRailRow(
                             state = state,
-                            title = railTitle(context, id),
+                            title = stringResource(R.string.search_rail_title, railTitle(context, id), state.cards.size),
                             cardType = cardType,
                             viewWidth = resultsW,
-                            rowWidth = layout.screenW - RESULTS_X.dp,
+                            rowWidth = layout.screenW - resultsX,
                             modifier = Modifier.offset(y = top.dp),
                             onLeftEdge = {
                                 focusKeys()
@@ -492,21 +500,15 @@ fun SearchScreen(query: String) {
                 }
             }
 
-            // The line above the results, shown while the page is at its top.
-            if (pageTarget == 0) {
-                val line = when (ui.phase) {
-                    "short" -> stringResource(R.string.home_search_too_short)
-                    "searching" -> stringResource(R.string.home_search_searching)
-                    "results" -> when {
-                        ui.breakdown.isNotEmpty() -> ui.breakdown.joinToString("   /   ") { (id, count) ->
-                            context.getString(R.string.home_search_section, railTitle(context, id), count)
-                        }
+            // The line over the results while the page is at its top: what was found, or that a
+            // new search runs while the last results still show.
+            if (visible.isNotEmpty() && pageTarget == 0) {
+                Row(Modifier.width(resultsW).height(STATUS_H.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val line = when {
+                        ui.phase == "searching" -> stringResource(R.string.home_search_searching)
                         ui.count == 1 -> stringResource(R.string.home_search_one_result, ui.shownQuery)
                         else -> stringResource(R.string.home_search_results, ui.count, ui.shownQuery)
                     }
-                    else -> ""
-                }
-                Row(Modifier.offset(y = 33.dp).width(resultsW).height(22.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (ui.phase == "searching") {
                         Spinner(size = 16.dp)
                         Spacer(Modifier.width(8.dp))
@@ -515,21 +517,116 @@ fun SearchScreen(query: String) {
                 }
             }
 
-            Box(Modifier.offset(y = 150.dp).width(resultsW), contentAlignment = Alignment.TopCenter) {
-                when (ui.phase) {
-                    "prompt" -> EmptyState(
-                        stringResource(R.string.home_search_prompt), message = stringResource(R.string.home_search_prompt_body), icon = R.drawable.ic_search,
-                    )
-                    "none" -> EmptyState(
-                        stringResource(R.string.home_search_no_results, ui.shownQuery), message = stringResource(R.string.home_search_no_results_body),
-                        icon = R.drawable.ic_search,
-                    )
-                    "error" -> EmptyState(
-                        stringResource(R.string.home_search_failed), message = errorText(context, ui.error ?: ErrorCode.UNKNOWN), icon = R.drawable.ic_alert,
-                    )
-                    "timeout" -> EmptyState(
-                        stringResource(R.string.home_search_failed), message = stringResource(R.string.home_search_timeout), icon = R.drawable.ic_alert,
-                    )
+            if (showRecents) {
+                RecentSearches(
+                    recents = recents,
+                    requester = { text -> recentFocus.getOrPut(text) { FocusRequester() } },
+                    onSearch = ::searchNow,
+                    onMenu = ::recentMenu,
+                    onFocus = { text -> lastRecent = text },
+                    onLeave = ::focusKeys,
+                    modifier = Modifier.width(resultsW).onFocusChanged { recentFocused = it.hasFocus },
+                )
+            } else if (visible.isEmpty()) {
+                // Every other state in the middle of the right side.
+                Box(Modifier.width(resultsW).height(layout.contentBottom - layout.contentTop).padding(bottom = 40.dp), contentAlignment = Alignment.Center) {
+                    when (ui.phase) {
+                        "prompt" -> EmptyState(
+                            stringResource(R.string.home_search_prompt), message = stringResource(R.string.home_search_prompt_body), icon = R.drawable.ic_search,
+                        )
+                        "short" -> EmptyState(
+                            stringResource(R.string.home_search_too_short), message = stringResource(R.string.search_short_body), icon = R.drawable.ic_search,
+                        )
+                        "searching" -> Spinner(size = 32.dp, text = stringResource(R.string.home_search_searching))
+                        "none" -> EmptyState(
+                            stringResource(R.string.home_search_no_results, ui.shownQuery), message = stringResource(R.string.home_search_no_results_body),
+                            icon = R.drawable.ic_search,
+                        )
+                        "error" -> EmptyState(
+                            stringResource(R.string.home_search_failed), message = errorText(context, ui.error ?: ErrorCode.UNKNOWN), icon = R.drawable.ic_alert,
+                        )
+                        "timeout" -> EmptyState(
+                            stringResource(R.string.home_search_failed), message = stringResource(R.string.home_search_timeout), icon = R.drawable.ic_alert,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The search field: what is typed with a caret after it, or the "Search" placeholder. Select opens
+ * the full keyboard.
+ */
+@Composable
+private fun SearchField(text: String, onClick: () -> Unit, modifier: Modifier, onFocus: (Boolean) -> Unit) {
+    val colors = Tsr.colors
+    FocusBox(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth().height(FIELD_H.dp),
+        onMenu = onClick,
+        background = colors.surface2,
+        onFocus = onFocus,
+    ) { focused ->
+        Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                painterResource(R.drawable.ic_search), contentDescription = null, modifier = Modifier.size(20.dp),
+                tint = if (focused || text.isNotEmpty()) colors.accentText else colors.fgSubtle,
+            )
+            Spacer(Modifier.width(10.dp))
+            if (text.isEmpty()) {
+                Text(stringResource(R.string.search_field), style = Tsr.type.title, fontWeight = FontWeight.Normal, color = colors.fgSubtle, maxLines = 1)
+            } else {
+                // The end of the text stays in view, with a caret after it.
+                Text(text.takeLast(20) + "▏", style = Tsr.type.title, color = colors.fg, maxLines = 1, softWrap = false)
+            }
+        }
+    }
+}
+
+/**
+ * The recent searches, newest first, under a heading. Left or Back goes back to the keys (`onLeave`);
+ * Up from the first one is left to go on into the tab bar.
+ */
+@Composable
+private fun RecentSearches(
+    recents: List<String>,
+    requester: (String) -> FocusRequester,
+    onSearch: (String) -> Unit,
+    onMenu: (String) -> Unit,
+    onFocus: (String) -> Unit,
+    onLeave: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = Tsr.colors
+    Column(
+        modifier.onKeys { key ->
+            val leave = key.isLeftKey || key.isBackKey
+            if (leave && !key.isRepeat) onLeave()
+            leave
+        },
+    ) {
+        Text(stringResource(R.string.home_search_recent), Modifier.height(28.dp), style = Tsr.type.title, color = colors.fg)
+        Spacer(Modifier.height(6.dp))
+        Column(Modifier.focusGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (text in recents) {
+                key(text) {
+                    FocusBox(
+                        onClick = { onSearch(text) },
+                        modifier = Modifier.width(400.dp).height(40.dp).focusRequester(requester(text)),
+                        onMenu = { onMenu(text) },
+                        fill = true,
+                        background = colors.surface2,
+                        onFocus = { if (it) onFocus(text) },
+                    ) { focused ->
+                        val ink = if (focused) colors.accentFg else colors.fg
+                        Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(painterResource(R.drawable.ic_search), contentDescription = null, modifier = Modifier.size(18.dp), tint = if (focused) ink else colors.fgSubtle)
+                            Spacer(Modifier.width(12.dp))
+                            Text(text, style = Tsr.type.body, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                 }
             }
         }
@@ -548,7 +645,7 @@ private fun SearchKey(
     val colors = Tsr.colors
     FocusBox(
         onClick = onClick,
-        modifier = modifier.height(30.dp),
+        modifier = modifier.height(KEY_H.dp),
         onMenu = onMenu,
         fill = true,
         background = colors.surface3,

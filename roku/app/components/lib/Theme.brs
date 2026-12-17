@@ -17,15 +17,15 @@ end function
 
 function th_baseColors() as object
     return {
-        bg: "0x0C1320FF",
-        surface: "0x121A29FF",
-        surface2: "0x182131FF",
-        surface3: "0x202A3CFF",
-        selected: "0x233047FF",
-        edge: "0x252F40FF",
-        fg: "0xE3E7EEFF",
-        fgMuted: "0xA9B3C5FF",
-        fgSubtle: "0x8F9AB0FF",
+        bg: "0x0B111BFF",
+        surface: "0x111B2AFF",
+        surface2: "0x172537FF",
+        surface3: "0x22354BFF",
+        selected: "0x26445AFF",
+        edge: "0x385269FF",
+        fg: "0xF4F7FBFF",
+        fgMuted: "0xBFCBDAFF",
+        fgSubtle: "0xA1B2C6FF",
         accent: "0xF5B544FF",
         accentFg: "0x1B1204FF",
         danger: "0xFF7A7AFF",
@@ -43,7 +43,7 @@ end function
 function th_accents() as object
     return [
         { id: "amber", name: "Amber", color: "0xF5B544FF", fg: "0x1B1204FF" },
-        { id: "teal", name: "Teal", color: "0x3CCFBDFF", fg: "0x03201CFF" },
+        { id: "teal", name: "Teal", color: "0x6FE7D8FF", fg: "0x03201CFF" },
         { id: "violet", name: "Violet", color: "0xB7A0FFFF", fg: "0x170C33FF" },
         { id: "rose", name: "Rose", color: "0xFF8FB3FF", fg: "0x2E0614FF" },
         { id: "lime", name: "Lime", color: "0xB4E05AFF", fg: "0x141F02FF" },
@@ -61,14 +61,14 @@ function th_accent(id as string) as object
     return list[0]
 end function
 
-' The accent id in use: m.global.accent when it is set, else "amber".
+' The accent id in use: m.global.accent when it is set, else "teal".
 function th_currentAccentId() as string
     g = m.global
-    if g = invalid then return "amber"
-    if not g.hasField("accent") then return "amber"
+    if g = invalid then return "teal"
+    if not g.hasField("accent") then return "teal"
     id = g.accent
-    if type(id) <> "roString" and type(id) <> "String" then return "amber"
-    if id = "" then return "amber"
+    if type(id) <> "roString" and type(id) <> "String" then return "teal"
+    if id = "" then return "teal"
     return id
 end function
 

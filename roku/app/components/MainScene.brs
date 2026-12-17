@@ -184,6 +184,9 @@ end sub
 sub ms_goTop(id as string, params as object)
     item = nav_railItem(id)
     if item = invalid then item = nav_railItem("home")
+    m.homeReturnShortcut = ""
+    shortcut = u_str(params.homeShortcut)
+    if shortcut = item.id and nav_homeQuickIndex(shortcut) >= 0 then m.homeReturnShortcut = shortcut
     ms_setRoot(item.screen, u_merge(item.params, params), item.id)
 end sub
 
@@ -387,7 +390,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
         if action = "pop" then
             ms_pop(invalid)
         else if action = "home" then
-            ms_goTop("home", {})
+            ms_goTop("home", { focusShortcut: u_str(m.homeReturnShortcut) })
         else
             ms_confirmExit()
         end if

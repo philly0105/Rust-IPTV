@@ -3,6 +3,9 @@
 
 sub Main()
     t = newTest()
+    eq(t, "quick guide reselects stable destination", nav_homeQuickIndex("guide"), 1)
+    eq(t, "quick library reselects stable destination", nav_homeQuickIndex("library"), 5)
+    eq(t, "nonshortcut destination does not change Home focus", nav_homeQuickIndex("settings"), -1)
 
     ' --- rail ---
     items = nav_railItems()

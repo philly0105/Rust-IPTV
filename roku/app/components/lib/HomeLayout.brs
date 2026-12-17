@@ -6,7 +6,7 @@
 ' the logo, name and what's on).
 function home_cardMetrics(cardType as string) as object
     if cardType = "channel" then return { w: 320, h: 180, total: 180, stride: 344 }
-    return { w: 200, h: 300, total: 372, stride: 224 }
+    return { w: 176, h: 264, total: 336, stride: 200 }
 end function
 
 ' A rail's height: title, gap, cards.

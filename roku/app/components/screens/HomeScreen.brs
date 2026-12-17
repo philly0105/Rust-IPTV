@@ -20,6 +20,8 @@ sub init()
     m.heroPlot = m.top.findNode("heroPlot")
     m.heroBar = m.top.findNode("heroBar")
     m.heroButtons = m.top.findNode("heroButtons")
+    m.quickLinks = m.top.findNode("quickLinks")
+    home_buildQuickLinks()
     m.pageTitle = m.top.findNode("pageTitle")
     m.railGroup = m.top.findNode("rails")
     m.status = m.top.findNode("status")
@@ -107,7 +109,10 @@ sub onShow(params as object)
         m.global.observeFieldScoped("syncProgress", "home_onSyncProgress")
     end if
     m.shown = true
-    if params.returning <> true then m.needsFocus = true
+    if params.returning <> true then
+        m.needsFocus = true
+        m.focusShortcut = u_str(params.focusShortcut)
+    end if
     home_reload()
     home_onSyncProgress()
     m.nowTimer.control = "start"
@@ -186,7 +191,14 @@ sub home_apply(data as object)
     home_requestNow()
     if m.needsFocus and m.top.isInFocusChain() then
         m.needsFocus = false
-        home_focusRow(0)
+        target = 0
+        quick = nav_homeQuickIndex(u_str(m.focusShortcut))
+        m.focusShortcut = ""
+        if quick >= 0 and m.quickLinks.visible then
+            m.quickIndex = quick
+            if m.hero.visible and m.heroButtons.getChildCount() > 0 then target = 1
+        end if
+        home_focusRow(target)
     else
         home_checkFocus()
     end if
@@ -273,7 +285,11 @@ end sub
 
 ' Spinner, empty state or content.
 sub home_updateState()
-    hasRows = home_rows().Count() > 0
+    hasRows = m.hero.visible and m.heroButtons.getChildCount() > 0
+    for each rail in m.rails
+        if rail.visible then hasRows = true
+    end for
+    m.quickLinks.visible = hasRows
     waiting = not m.loaded or m.syncReqs.Count() > 0 or m.syncing
     if hasRows then
         m.loading.active = false
@@ -503,6 +519,7 @@ end sub
 function home_rows() as object
     out = []
     if m.hero.visible and m.heroButtons.getChildCount() > 0 then out.Push({ kind: "hero", node: m.heroButtons })
+    if m.quickLinks.visible then out.Push({ kind: "quick", node: m.quickLinks })
     for each rail in m.rails
         if rail.visible then out.Push({ kind: "rail", node: rail })
     end for
@@ -511,8 +528,10 @@ end function
 
 sub home_layoutPage()
     m.pageTitle.visible = not m.hero.visible
-    y = 130
-    if m.hero.visible then y = 560
+    quickY = 127
+    if m.hero.visible then quickY = 524
+    m.quickLinks.translation = [th_layout().contentX, quickY]
+    y = quickY + 78
     for each rail in m.rails
         if rail.visible then
             rail.translation = [th_layout().contentX, y]
@@ -554,6 +573,10 @@ sub home_focusRow(i as integer)
         idx = home_heroButtonIndex()
         if idx < 0 then idx = 0
         m.heroButtons.getChild(idx).setFocus(true)
+    else if rows[i].kind = "quick" then
+        idx = home_quickIndex()
+        if idx < 0 then idx = m.quickIndex
+        m.quickLinks.getChild(idx).setFocus(true)
     else
         rows[i].node.setFocus(true)
     end if
@@ -608,16 +631,31 @@ function onKeyEvent(key as string, press as boolean) as boolean
     i = home_focusedRow()
     if key = "up" or key = "down" then
         if i < 0 then return false
+        if rows[i].kind = "quick" and home_quickIndex() >= 0 then m.quickIndex = home_quickIndex()
         if key = "up" and i > 0 then home_focusRow(i - 1)
         if key = "down" and i < rows.Count() - 1 then home_focusRow(i + 1)
         return true
     end if
     if key = "back" and i > 0 then
+        if rows[i].kind = "quick" and home_quickIndex() >= 0 then m.quickIndex = home_quickIndex()
         home_focusRow(0)
         return true
     end if
     if i < 0 then return false
     row = rows[i]
+    if row.kind = "quick" then
+        idx = home_quickIndex()
+        if idx < 0 then return false
+        m.quickIndex = idx
+        if key = "right" then
+            if idx < m.quickLinks.getChildCount() - 1 then m.quickLinks.getChild(idx + 1).setFocus(true)
+            return true
+        else if key = "left" and idx > 0 then
+            m.quickLinks.getChild(idx - 1).setFocus(true)
+            return true
+        end if
+        return false
+    end if
     if row.kind = "hero" then
         idx = home_heroButtonIndex()
         n = m.heroButtons.getChildCount()
@@ -677,6 +715,8 @@ sub home_updateHints()
         if card <> invalid then hints.Push(nav_hint(str_t("hint.ok"), home_okLabel(card)))
         hints.Push(nav_hint(str_t("hint.options"), home_t("hint.optionsLabel")))
         hints.Push(nav_hint(str_t("hint.revfwd"), str_t("hint.page")))
+    else if i >= 0 and rows[i].kind = "quick" then
+        hints.Push(nav_hint(str_t("hint.ok"), str_t("hint.select")))
     else if i >= 0 then
         hints.Push(nav_hint(str_t("hint.ok"), str_t("hint.select")))
         hints.Push(nav_hint(str_t("hint.options"), home_t("hint.optionsLabel")))
@@ -685,4 +725,34 @@ sub home_updateHints()
     end if
     hints.Push(nav_hint(str_t("hint.left"), str_t("hint.menu")))
     home_setHints(hints)
+end sub
+
+
+' Visible remote shortcuts; the full nav still handles all destinations.
+sub home_buildQuickLinks()
+    m.quickIndex = 0
+    for each id in nav_homeQuickIds()
+        item = nav_railItem(id)
+        button = CreateObject("roSGNode", "ActionButton")
+        button.id = id
+        button.text = item.label
+        button.icon = item.icon
+        button.minWidth = 166
+        button.observeField("selected", "home_onQuickLink")
+        m.quickLinks.appendChild(button)
+    end for
+end sub
+
+function home_quickIndex() as integer
+    for i = 0 to m.quickLinks.getChildCount() - 1
+        if m.quickLinks.getChild(i).isInFocusChain() then return i
+    end for
+    return -1
+end function
+
+sub home_onQuickLink(event as object)
+    idx = home_quickIndex()
+    if idx >= 0 then m.quickIndex = idx
+    id = event.getRoSGNode().id
+    nav_go(id, { homeShortcut: id })
 end sub

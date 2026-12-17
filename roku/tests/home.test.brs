@@ -223,7 +223,9 @@ sub Main()
     isInvalid(t, "channel not in answer", home_nowPatch(rails[1].cards[1], {}, 1500))
 
     ' --- layout ---
-    eq(t, "visible posters", home_visibleCount(1616, 200, 224), 7)
+    compact = home_cardMetrics("poster")
+    eq(t, "compact home shelf shows eight posters", home_visibleCount(1616, compact.w, compact.stride), 8)
+    ok(t, "hero and first poster shelf fit", 602 + home_railHeight("poster") <= 1000)
     eq(t, "visible at least one", home_visibleCount(100, 200, 224), 1)
     eq(t, "offset fits all", home_railOffset(3, 0, 7, 5), 0)
     eq(t, "offset stays", home_railOffset(6, 0, 7, 20), 0)

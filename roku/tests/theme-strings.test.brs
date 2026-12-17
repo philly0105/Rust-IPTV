@@ -16,8 +16,8 @@ sub Main()
     eq(t, "accent order", u_join(ids, ","), "amber,teal,violet,rose,lime,sky,coral")
     eq(t, "unknown accent is amber", th_accent("nope").id, "amber")
     c = th_colors()
-    eq(t, "default accent", c.accent, "0xF5B544FF")
-    eq(t, "bg token", c.bg, "0x0C1320FF")
+    eq(t, "default accent", c.accent, "0x6FE7D8FF")
+    eq(t, "bg token", c.bg, "0x0B111BFF")
     eq(t, "scrim token", c.scrim, "0x040810B8")
     eq(t, "plate token", c.plate, "0xEEF1F5FF")
     for each key in ["bg", "surface", "surface2", "surface3", "selected", "edge", "fg", "fgMuted", "fgSubtle", "accent", "accentFg", "danger", "success", "live", "scrim"]
@@ -25,10 +25,10 @@ sub Main()
     end for
 
     g = CreateObject("roSGNode", "Node")
-    g.addFields({ accent: "teal" })
+    g.addFields({ accent: "amber" })
     m.global = g
-    eq(t, "global accent applied", th_colors().accent, "0x3CCFBDFF")
-    eq(t, "global accent fg", th_colors().accentFg, "0x03201CFF")
+    eq(t, "global accent applied", th_colors().accent, "0xF5B544FF")
+    eq(t, "global accent fg", th_colors().accentFg, "0x1B1204FF")
     m.global = invalid
 
     eq(t, "font body", th_fontSize("body"), 26)

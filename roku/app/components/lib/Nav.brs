@@ -43,6 +43,19 @@ function nav_startId(setting as dynamic) as string
     return id
 end function
 
+' Home quick destinations in remote order, shared by navigation and focus restoration.
+function nav_homeQuickIds() as object
+    return ["live", "guide", "movies", "series", "search", "library"]
+end function
+
+function nav_homeQuickIndex(id as string) as integer
+    ids = nav_homeQuickIds()
+    for i = 0 to ids.Count() - 1
+        if ids[i] = id then return i
+    end for
+    return -1
+end function
+
 ' What an unhandled Back does: "pop" on a pushed screen (depth > 1), "home" on a top-level screen
 ' other than Home, "exit" (ask first) on Home. A root that isn't a rail screen (WelcomeScreen)
 ' asks to exit too.

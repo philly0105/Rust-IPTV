@@ -164,7 +164,7 @@ function st_defaultSettings() as object
     return {
         startScreen: "home",
         timeFormat: "12h",
-        accent: "amber",
+        accent: "teal",
         upNext: true,
         qualityFilter: "all",
         groupLanguage: "english",

@@ -49,6 +49,7 @@
                     <LayoutGroup id="heroButtons" translation="[208,440]" layoutDirection="horiz" itemSpacings="[24]" />
                 </Group>
                 <Label id="pageTitle" translation="[208,54]" visible="false" />
+                <LayoutGroup id="quickLinks" visible="false" layoutDirection="horiz" itemSpacings="[16]" />
                 <Group id="rails" />
             </Group>
         </Group>

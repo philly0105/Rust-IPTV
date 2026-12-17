@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -43,11 +44,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import com.philly.tsrustiptv.core.EmptyValue
 import com.philly.tsrustiptv.core.ErrorCode
@@ -470,8 +469,8 @@ fun SourceEditorScreen(sourceId: String?) {
                     Spacer(Modifier.width(32.dp))
                     // What this type is, and a tip.
                     Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(colors.surface).padding(18.dp)) {
-                        Icon(painterResource(typeIcon(model.type)), contentDescription = null, modifier = Modifier.size(24.dp), tint = colors.accent)
-                        Spacer(Modifier.height(10.dp))
+                        IconTile(typeIcon(model.type), active = true, size = 44.dp)
+                        Spacer(Modifier.height(12.dp))
                         Text(typeLabel(context, model.type), style = Tsr.type.title, fontWeight = FontWeight.SemiBold, color = colors.fg)
                         Spacer(Modifier.height(4.dp))
                         Text(sourcesText(context, "typeHint.${model.type}"), style = Tsr.type.body, color = colors.fgMuted)
@@ -520,31 +519,39 @@ fun SourceEditorScreen(sourceId: String?) {
     }
 }
 
-/** The three types side by side, and the way over to Add from phone under them. */
+/**
+ * The three types side by side (they fill the row, so the cards line up with the screen's edges),
+ * and the way over to Add from phone under them, as wide as the row.
+ */
 @Composable
 private fun TypePicker(current: String, onPick: (String) -> Unit, onPhone: () -> Unit) {
     val context = LocalContext.current
     val types = Sources.addableTypes
     val cards = remember { types.map { FocusRequester() } }
     var last by remember { mutableIntStateOf(types.indexOf(current).coerceAtLeast(0)) }
-    Column {
-        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+    Column(Modifier.padding(top = 6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             types.forEachIndexed { i, type ->
                 ChoiceCard(
                     title = typeLabel(context, type),
                     text = sourcesText(context, "typeHint.$type"),
                     icon = typeIcon(type),
                     onClick = { onPick(type) },
-                    modifier = Modifier.size(264.dp, 148.dp).defaultFocus(i == last).focusRequester(cards[i]),
+                    modifier = Modifier.weight(1f).height(176.dp).defaultFocus(i == last).focusRequester(cards[i]),
                     onFocus = { if (it) last = i },
                 )
             }
         }
         Spacer(Modifier.height(24.dp))
         // Up goes back to the card it came from.
-        ActionButton(
-            stringResource(R.string.sources_add_phone), onPhone,
-            Modifier.focusProperties { up = cards[last] }, icon = R.drawable.ic_sources_phone,
+        ChoiceCard(
+            title = stringResource(R.string.sources_add_phone),
+            text = stringResource(R.string.sources_add_phone_hint),
+            icon = R.drawable.ic_sources_phone,
+            onClick = onPhone,
+            modifier = Modifier.fillMaxWidth().height(64.dp).focusProperties { up = cards[last] },
+            badge = stringResource(R.string.sources_welcome_recommended),
+            compact = true,
         )
     }
 }

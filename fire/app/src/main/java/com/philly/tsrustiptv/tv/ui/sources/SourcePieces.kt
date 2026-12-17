@@ -3,6 +3,9 @@
 package com.philly.tsrustiptv.tv.ui.sources
 
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,10 +30,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
@@ -43,8 +47,26 @@ import com.philly.tsrustiptv.tv.ui.widgets.Spinner
 private val cardShape = RoundedCornerShape(8.dp)
 
 /**
- * A choice with an icon, a title and a line or two of text: tall (icon on top) or `compact` (icon
- * at the left, one line of text). `badge` marks the recommended one.
+ * A type or action icon on a rounded tile: on the accent while `active` (the card or row has
+ * focus), else on a quiet surface. `busy` turns the icon into a spinner.
+ */
+@Composable
+fun IconTile(@DrawableRes icon: Int, active: Boolean, modifier: Modifier = Modifier, size: Dp = 36.dp, busy: Boolean = false) {
+    val colors = Tsr.colors
+    val background by animateColorAsState(if (active) colors.accent else colors.surface3, tween(Tsr.layout.focusMs), label = "tile")
+    Box(modifier.size(size).clip(RoundedCornerShape(size / 4)).background(background), contentAlignment = Alignment.Center) {
+        if (busy) {
+            Spinner(size = size * 0.55f)
+        } else {
+            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(size * 0.55f), tint = if (active) colors.accentFg else colors.fgMuted)
+        }
+    }
+}
+
+/**
+ * A choice with an icon, a title and a line or two of text: tall (icon on top; it grows on focus)
+ * or `compact` (icon at the left, one line of text). `badge` marks the recommended one; `busy`
+ * shows a spinner in place of the icon while the choice is under way.
  */
 @Composable
 fun ChoiceCard(
@@ -55,14 +77,19 @@ fun ChoiceCard(
     modifier: Modifier = Modifier,
     badge: String = "",
     compact: Boolean = false,
+    busy: Boolean = false,
     onMenu: (() -> Unit)? = null,
     onFocus: ((Boolean) -> Unit)? = null,
 ) {
     val colors = Tsr.colors
     var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (focused && !compact) Tsr.layout.focusScale else 1f, tween(Tsr.layout.focusMs), label = "grow")
     FocusBox(
         onClick = onClick,
-        modifier = modifier,
+        modifier = Modifier.graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }.then(modifier),
         onMenu = onMenu,
         shape = cardShape,
         selected = focused,
@@ -73,12 +100,11 @@ fun ChoiceCard(
             onFocus?.invoke(it)
         },
     ) { _ ->
-        val iconTint = if (focused) colors.accent else colors.fgMuted
         val textColor = if (focused) colors.fg else colors.fgMuted
         if (compact) {
-            Row(Modifier.fillMaxHeight().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(24.dp), tint = iconTint)
-                Spacer(Modifier.width(12.dp))
+            Row(Modifier.fillMaxHeight().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconTile(icon, active = focused, busy = busy)
+                Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(title, style = Tsr.type.title, fontWeight = FontWeight.SemiBold, color = colors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(text, style = Tsr.type.caption, color = textColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -89,13 +115,13 @@ fun ChoiceCard(
                 }
             }
         } else {
-            Column(Modifier.padding(16.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(24.dp), tint = iconTint)
+            Column(Modifier.padding(18.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                    IconTile(icon, active = focused, size = 44.dp, busy = busy)
                     Spacer(Modifier.weight(1f))
                     if (badge.isNotEmpty()) Badge(badge)
                 }
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(14.dp))
                 Text(title, style = Tsr.type.title, fontWeight = FontWeight.SemiBold, color = colors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(4.dp))
                 Text(text, style = Tsr.type.body, color = textColor, maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -106,7 +132,7 @@ fun ChoiceCard(
 
 @Composable
 private fun Badge(text: String) {
-    Box(Modifier.clip(RoundedCornerShape(50)).background(Tsr.colors.accent).padding(horizontal = 8.dp, vertical = 2.dp)) {
+    Box(Modifier.clip(RoundedCornerShape(50)).background(Tsr.colors.accent).padding(horizontal = 10.dp, vertical = 3.dp)) {
         Text(text, style = Tsr.type.caption, fontWeight = FontWeight.SemiBold, color = Tsr.colors.accentFg, maxLines = 1)
     }
 }
@@ -153,7 +179,7 @@ fun FieldRow(
                 }
                 val noteColor = when {
                     error.isNotEmpty() -> colors.danger
-                    warning.isNotEmpty() -> colors.accent
+                    warning.isNotEmpty() -> colors.accentText
                     else -> colors.fgSubtle
                 }
                 Text(note, style = Tsr.type.caption, color = noteColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -161,22 +187,24 @@ fun FieldRow(
             Spacer(Modifier.width(10.dp))
             Icon(
                 painterResource(R.drawable.ic_sources_keyboard), contentDescription = null, modifier = Modifier.size(18.dp),
-                tint = if (focused) colors.accent else colors.fgSubtle,
+                tint = if (focused) colors.accentText else colors.fgSubtle,
             )
         }
     }
 }
 
 /**
- * One row of the Sources list: a source (or "Add source") with what its catalog is doing at the
- * right. `tone` is accent, bad or muted; `progress` below 0 hides the bar; `current` marks the
- * row whose panel has focus.
+ * One row of the Sources list: a source (or "Add source") on its type's tile, with `detail` (its
+ * type) and its `counts` (icon and number) under the name, and what its catalog is doing at the
+ * right. `tone` is accent, bad or muted; `progress` below 0 hides the sync's bar; `current` marks
+ * the row whose panel has focus.
  */
 @Composable
 fun SourceListRow(
     @DrawableRes icon: Int,
     title: String,
-    subtitle: String,
+    detail: String,
+    counts: List<Pair<Int, String>>,
     status: String,
     tone: String,
     progress: Float,
@@ -190,7 +218,7 @@ fun SourceListRow(
     var focused by remember { mutableStateOf(false) }
     FocusBox(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth().height(54.dp).clip(cardShape),
+        modifier = modifier.fillMaxWidth().height(64.dp).clip(cardShape),
         onMenu = onMenu,
         shape = cardShape,
         selected = focused || current,
@@ -201,33 +229,39 @@ fun SourceListRow(
         },
     ) { _ ->
         if (current && !focused) Box(Modifier.width(3.dp).fillMaxHeight().background(colors.accent))
-        Row(Modifier.padding(start = 14.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                painterResource(icon), contentDescription = null, modifier = Modifier.size(24.dp),
-                tint = if (focused || current) colors.accent else colors.fgMuted,
-            )
-            Spacer(Modifier.width(12.dp))
+        Row(Modifier.padding(start = 14.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconTile(icon, active = focused)
+            Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text(title, style = Tsr.type.title, fontWeight = FontWeight.SemiBold, color = colors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    subtitle, style = Tsr.type.caption, color = if (focused || current) colors.fg else colors.fgMuted,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (status.isNotEmpty()) {
-                Spacer(Modifier.width(10.dp))
-                // As wide as its text; the bar needs the full width.
-                Column(Modifier.widthIn(min = if (progress >= 0f) 132.dp else 0.dp, max = 132.dp), horizontalAlignment = Alignment.End) {
-                    val statusColor = when (tone) {
-                        "bad" -> colors.danger
-                        "accent" -> colors.accent
-                        else -> colors.fgSubtle
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        title, Modifier.weight(1f), style = Tsr.type.title, fontWeight = FontWeight.SemiBold, color = colors.fg,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    if (status.isNotEmpty()) {
+                        Spacer(Modifier.width(10.dp))
+                        val statusColor = when (tone) {
+                            "bad" -> colors.danger
+                            "accent" -> colors.accentText
+                            else -> colors.fgSubtle
+                        }
+                        Text(status, Modifier.widthIn(max = 170.dp), style = Tsr.type.caption, color = statusColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Text(status, style = Tsr.type.caption, color = statusColor, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End)
-                    if (progress >= 0f) {
-                        Spacer(Modifier.height(4.dp))
-                        ProgressBar(progress, Modifier.fillMaxWidth())
+                }
+                Spacer(Modifier.height(2.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val ink = if (focused || current) colors.fgMuted else colors.fgSubtle
+                    Text(detail, style = Tsr.type.caption, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    for ((glyph, count) in counts) {
+                        Spacer(Modifier.width(12.dp))
+                        Icon(painterResource(glyph), contentDescription = null, modifier = Modifier.size(13.dp), tint = ink)
+                        Spacer(Modifier.width(4.dp))
+                        Text(count, style = Tsr.type.caption, color = ink, maxLines = 1)
                     }
+                }
+                if (progress >= 0f) {
+                    Spacer(Modifier.height(5.dp))
+                    ProgressBar(progress, Modifier.fillMaxWidth())
                 }
             }
         }

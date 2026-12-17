@@ -196,14 +196,13 @@ private fun GuideContext(state: GuideState) {
 }
 
 /**
- * What focus is on, above the grid: a programme (its channel's logo, title, catch-up, time, how far
- * it is from now with a progress bar while it airs, description), a gap, or a group.
+ * The grid's focused cell, above the grid: a programme (its channel's logo, title, catch-up, time,
+ * how far it is from now with a progress bar while it airs, description) or a gap.
  */
 @Composable
 private fun GuideDetailPanel(state: GuideState) {
     val colors = Tsr.colors
-    val detail = state.detail()
-    if (detail.title.isEmpty()) return
+    val detail = state.detail() ?: return
     Row(
         Modifier
             .offset(GuideDims.gridX, Tsr.layout.contentTop)
@@ -213,19 +212,17 @@ private fun GuideDetailPanel(state: GuideState) {
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         val ch = detail.channel
-        if (ch != null) {
-            Column(Modifier.width(96.dp)) {
-                LogoPlate(ch.logo, ch.name, width = 96.dp, height = 54.dp)
-                // A gap's title is already the channel's name.
-                if (detail.title != ch.name) {
-                    Text(
-                        if (ch.num > 0) "${ch.num}  ${ch.name}" else ch.name, Modifier.padding(top = 6.dp), style = Tsr.type.caption,
-                        color = colors.fgMuted, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    )
-                }
+        Column(Modifier.width(96.dp)) {
+            LogoPlate(ch.logo, ch.name, GuideDims.plateEdge(), width = 96.dp, height = 54.dp)
+            // A gap's title is already the channel's name.
+            if (detail.title != ch.name) {
+                Text(
+                    if (ch.num > 0) "${ch.num}  ${ch.name}" else ch.name, Modifier.padding(top = 6.dp), style = Tsr.type.caption,
+                    color = colors.fgMuted, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
             }
-            Spacer(Modifier.width(18.dp))
         }
+        Spacer(Modifier.width(18.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(detail.title, Modifier.weight(1f, fill = false), style = Tsr.type.headline, color = colors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -358,10 +355,20 @@ private fun GuideGrid(state: GuideState, focus: FocusRequester, storeStamp: Long
         }
         Box(Modifier.offset(x = GuideDims.timeX, y = 23.dp).size(GuideDims.timeW, 1.dp).background(colors.edge))
 
-        // Only the rows on screen; a row keeps its composition while it scrolls.
-        val gridFocused = state.area == GuideArea.GRID
+        // The now line, behind the cells so it never crosses their text: it shows on the ruler and
+        // between rows, and an airing programme's progress bar marks it inside its cell.
         val first = state.rowTop
         val last = minOf(first + EpgGuide.ROWS, channels.size) - 1
+        if (view.nowInView) {
+            val x = GuideDims.timeX + GuideDims.width(view.now - view.viewStart)
+            // A dot on the ruler's line, under the time labels, then down to the last row's bottom.
+            val bottom = GuideDims.rulerH + GuideDims.rowH * (last - first) + GuideDims.cellH
+            Box(Modifier.offset(x - 4.dp, 19.dp).size(8.dp).clip(CircleShape).background(colors.live))
+            Box(Modifier.offset(x - 1.dp, 23.dp).size(2.dp, bottom - 23.dp).background(colors.live))
+        }
+
+        // Only the rows on screen; a row keeps its composition while it scrolls.
+        val gridFocused = state.area == GuideArea.GRID
         for (index in first..last) {
             val channel = channels[index]
             key(channel.id) {
@@ -377,14 +384,6 @@ private fun GuideGrid(state: GuideState, focus: FocusRequester, storeStamp: Long
                     modifier = Modifier.offset(y = GuideDims.rulerH + GuideDims.rowH * (index - first)),
                 )
             }
-        }
-
-        if (view.nowInView) {
-            val x = GuideDims.timeX + GuideDims.width(view.now - view.viewStart)
-            // From the ruler to the last row's bottom.
-            val bottom = GuideDims.rulerH + GuideDims.rowH * (last - first) + GuideDims.cellH
-            Box(Modifier.offset(x - 4.dp, 11.dp).size(8.dp).clip(CircleShape).background(colors.live))
-            Box(Modifier.offset(x - 1.dp, 15.dp).size(2.dp, bottom - 15.dp).background(colors.live))
         }
     }
 }

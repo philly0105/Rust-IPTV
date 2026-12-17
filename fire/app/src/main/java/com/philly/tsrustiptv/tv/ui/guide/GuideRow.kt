@@ -68,6 +68,10 @@ internal object GuideDims {
     val cellH = 40.dp
     val cellShape = RoundedCornerShape(6.dp)
 
+    /** On a light theme the logo plate is as white as the surface it sits on: an edge marks it. */
+    @Composable
+    fun plateEdge(): Modifier = if (Tsr.colors.isLight) Modifier.border(1.dp, Tsr.colors.edge, RoundedCornerShape(4.dp)) else Modifier
+
     /** How wide a stretch of time is. */
     fun width(seconds: Long): Dp = timeW * (seconds.toFloat() / EpgGuide.SPAN)
 }
@@ -98,7 +102,7 @@ internal fun GuideRow(
                     fontWeight = FontWeight.Medium, color = if (focused) colors.fg else colors.fgSubtle, textAlign = TextAlign.End, maxLines = 1,
                 )
                 Spacer(Modifier.width(7.dp))
-                LogoPlate(channel.logo, channel.name, width = 50.dp, height = 30.dp)
+                LogoPlate(channel.logo, channel.name, GuideDims.plateEdge(), width = 50.dp, height = 30.dp)
                 Spacer(Modifier.width(8.dp))
                 Text(
                     channel.name, Modifier.weight(1f), style = Tsr.type.caption, fontWeight = FontWeight.Medium,
@@ -126,8 +130,8 @@ internal fun GuideRow(
 
 /**
  * One cell. Focused: the accent fill. On now: a raised fill with a progress bar along the bottom.
- * Ended: a faded fill and text. A gap (one cell for a whole run, see [EpgGuide.viewCells]): an
- * outline only, with one quiet line.
+ * Ended: a faded fill and text. A gap (one cell for a whole run, see [EpgGuide.viewCells]): the
+ * background with an outline and one quiet line.
  */
 @Composable
 private fun GuideCellBox(cell: GuideCell, channel: Channel, view: GuideView, loading: Boolean, use24h: Boolean, focused: Boolean) {
@@ -159,7 +163,8 @@ private fun GuideCellBox(cell: GuideCell, channel: Channel, view: GuideView, loa
             .offset(x = GuideDims.width(cell.s - view.viewStart))
             .size(width, GuideDims.cellH)
             .clip(GuideDims.cellShape)
-            .then(if (fill != null) Modifier.background(fill) else Modifier.border(1.dp, colors.edge, GuideDims.cellShape)),
+            .background(fill ?: colors.bg)
+            .then(if (fill == null) Modifier.border(1.dp, colors.edge, GuideDims.cellShape) else Modifier),
     ) {
         if (width - pad * 2 >= 12.dp) {
             Column(Modifier.fillMaxSize().padding(horizontal = pad), verticalArrangement = Arrangement.Center) {
@@ -176,8 +181,10 @@ private fun GuideCellBox(cell: GuideCell, channel: Channel, view: GuideView, loa
                     )
                     if (width >= 60.dp) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            // A half-hour cell has room for the start only.
+                            val range = if (width >= 160.dp) clockText(p.start, use24h) + " – " + clockText(p.stop, use24h) else clockText(p.start, use24h)
                             Text(
-                                clockText(p.start, use24h) + " – " + clockText(p.stop, use24h), Modifier.weight(1f),
+                                range, Modifier.weight(1f),
                                 style = Tsr.type.caption, color = timeInk, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                             // Catch-up plays this one.

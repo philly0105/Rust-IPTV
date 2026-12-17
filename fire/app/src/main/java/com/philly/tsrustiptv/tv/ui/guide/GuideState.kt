@@ -92,14 +92,13 @@ internal class GuideEmpty(val action: String, val title: String, val message: St
 internal class GuideStatus(val text: String = "", val fraction: Float = -1f, val isError: Boolean = false)
 
 /**
- * The details panel above the grid: what focus is on. `channel` is null for a group. `time` is the
- * day, time range and length (or a group's size); `status` is how far the programme is from now,
- * or what a gap holds; `progress` is set while it airs; `catchUp` when it can be played from the
+ * The details panel above the grid: the focused cell of the open group. `time` is the day, time
+ * range and length; `status` is how far the programme is from now, or what a gap holds; `progress` is set while it airs; `catchUp` when it can be played from the
  * start.
  */
 internal class GuideDetail(
-    val title: String = "",
-    val channel: Channel? = null,
+    val title: String,
+    val channel: Channel,
     val time: String = "",
     val status: String = "",
     val at: ProgrammeWhen? = null,
@@ -784,16 +783,14 @@ internal class GuideState(
     fun countText(count: Int): String =
         if (count < 0) "" else context.resources.getQuantityString(R.plurals.guide_channels, count, count)
 
-    /** What the details panel says about the thing in focus: a group in the groups, else the grid's cell. */
-    fun detail(): GuideDetail {
-        val list = groups
-        if (area == GuideArea.GROUPS && list != null) {
-            val g = list.getOrNull(focusedGroup) ?: list.getOrNull(groupIdx)
-            if (g != null) return GuideDetail(g.name, time = countText(if (g.isGroup) g.count else g.refs.size))
-        }
-        val ch = focusChannel
+    /**
+     * What the details panel says about the grid's focused cell, null for nothing to show. It stays
+     * while focus is in the groups (the context block names the group).
+     */
+    fun detail(): GuideDetail? {
+        val ch = focusChannel ?: return null
         val cell = focusCell
-        if (ch == null || cell == null || area == GuideArea.EMPTY) return GuideDetail()
+        if (cell == null || area == GuideArea.EMPTY) return null
         val p = cell.p
         if (p == null) {
             val loaded = progs.containsKey(ch.id) && !ingesting

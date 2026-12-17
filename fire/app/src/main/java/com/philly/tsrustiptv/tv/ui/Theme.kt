@@ -195,7 +195,7 @@ object Tsr {
                 surface3 = Color(0xFFDCE2EA), selected = Color(0xFFD3DCE8), edge = Color(0xFFC6CFDB),
                 fg = Color(0xFF131925), fgMuted = Color(0xFF465163), fgSubtle = Color(0xFF5F6A7C),
                 danger = Color(0xFFC62828), success = Color(0xFF1B7F52), live = Color(0xFFD32F2F),
-                scrim = Color(0x99101622), plate = Color(0xFFFFFFFF), isLight = true,
+                scrim = Color(0x99101622), plate = Color(0xFFE2E7EE), isLight = true,
             ),
         ),
     )

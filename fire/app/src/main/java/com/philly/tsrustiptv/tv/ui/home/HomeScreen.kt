@@ -426,13 +426,21 @@ fun HomeScreen() {
                         },
                     )
                 } else {
-                    EmptyState(
-                        title = stringResource(R.string.home_empty_title),
-                        message = stringResource(R.string.home_empty_body),
-                        icon = R.drawable.ic_home,
-                        actionLabel = stringResource(R.string.home_browse_live),
-                        onAction = { nav.go("live") },
-                    )
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                            .background(Tsr.colors.surface).padding(24.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(stringResource(R.string.nav_home), style = Tsr.type.caption, color = Tsr.colors.accent)
+                        Text(stringResource(R.string.home_empty_title), style = Tsr.type.headline, color = Tsr.colors.fg)
+                        Text(stringResource(R.string.home_empty_body), style = Tsr.type.body, color = Tsr.colors.fgMuted)
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            ActionButton(stringResource(R.string.home_browse_live), { nav.go("live") },
+                                modifier = Modifier.defaultFocus(), icon = R.drawable.ic_live)
+                            ActionButton(stringResource(R.string.nav_guide), { nav.go("guide") }, icon = R.drawable.ic_guide)
+                            ActionButton(stringResource(R.string.nav_search), { nav.go("search") }, icon = R.drawable.ic_search)
+                        }
+                    }
                 }
             }
         } else {
@@ -498,7 +506,9 @@ private fun Hero(
     val backdrop = info?.backdrop?.takeIf { it.isNotEmpty() && it != card.image } ?: ""
     var backdropReady by remember(backdrop) { mutableStateOf(false) }
     var titleLines by remember(card.key) { mutableIntStateOf(1) }
-    Box(Modifier.fillMaxWidth().height(HERO_H.dp)) {
+    Box(Modifier.fillMaxWidth().height(HERO_H.dp).background(
+        Brush.horizontalGradient(listOf(colors.bg, colors.surface2, colors.bg)),
+    )) {
         // A wide backdrop replaces the poster art once it has loaded.
         if (backdrop.isNotEmpty()) {
             AsyncImage(
@@ -506,7 +516,7 @@ private fun Hero(
                 modifier = Modifier.offset(x = 360.dp).size(600.dp, 310.dp).alpha(if (backdropReady) 1f else 0f),
                 onSuccess = { backdropReady = true },
             )
-            Box(Modifier.offset(x = 358.dp).size(260.dp, 310.dp).background(Brush.horizontalGradient(listOf(colors.bg, Color.Transparent))))
+            Box(Modifier.offset(x = 358.dp).size(260.dp, 310.dp).background(Brush.horizontalGradient(listOf(colors.surface2, Color.Transparent))))
             Box(Modifier.offset(x = 358.dp, y = 200.dp).size(602.dp, 110.dp).background(Brush.verticalGradient(listOf(Color.Transparent, colors.bg))))
         }
         if (!backdropReady && card.image.isNotEmpty()) {
@@ -515,9 +525,11 @@ private fun Hero(
                 modifier = Modifier.offset(760.dp, 36.dp).size(135.dp, 202.dp).clip(RoundedCornerShape(6.dp)),
             )
         }
-        Column(Modifier.padding(start = layout.contentX, top = 50.dp).width(530.dp)) {
+        Column(Modifier.padding(start = layout.contentX, top = 34.dp).width(480.dp)) {
             Text(
                 stringResource(if (hero.resume) R.string.home_kicker_resume else R.string.home_kicker_new),
+                modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(colors.selected)
+                    .padding(horizontal = 12.dp, vertical = 3.dp),
                 style = Tsr.type.caption, fontWeight = FontWeight.Bold, color = colors.accent,
             )
             Text(

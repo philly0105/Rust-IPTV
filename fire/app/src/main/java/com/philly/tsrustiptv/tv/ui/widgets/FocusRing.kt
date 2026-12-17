@@ -65,7 +65,7 @@ private class Press {
 
 /**
  * Makes an element focusable and handles its keys. Select clicks on release; holding Select (or
- * the Menu key) calls `onMenu`. `ring` draws the 2 dp accent ring inside the element's bounds
+ * the Menu key) calls `onMenu`. `ring` draws the 3 dp high-contrast ring inside the element's bounds
  * while it has focus; pass false when the element shows focus itself (see [FocusBox] `fill`).
  * `onFocus` tells when focus comes and goes.
  */
@@ -82,7 +82,7 @@ fun Modifier.focusRing(
     val click by rememberUpdatedState(onClick)
     val menu by rememberUpdatedState(onMenu)
     val focusCallback by rememberUpdatedState(onFocus)
-    val accent = Tsr.colors.accent
+    val focusInk = Color(0xFF6FE7D8)
     val alpha by animateFloatAsState(if (focused && ring) 1f else 0f, tween(Tsr.layout.focusMs), label = "ring")
     val layer = LocalFocusLayer.current
     val own = remember { FocusRequester() }
@@ -126,10 +126,10 @@ fun Modifier.focusRing(
         .drawWithContent {
             drawContent()
             if (alpha > 0f) {
-                val stroke = 2.dp.toPx()
-                val outline = shape.createOutline(Size(size.width - stroke, size.height - stroke), layoutDirection, this)
+                val stroke = 3.dp.toPx()
+                val outline = shape.createOutline(Size((size.width - stroke).coerceAtLeast(0f), (size.height - stroke).coerceAtLeast(0f)), layoutDirection, this)
                 translate(stroke / 2, stroke / 2) {
-                    drawOutline(outline, accent.copy(alpha = alpha), style = Stroke(stroke))
+                    drawOutline(outline, focusInk.copy(alpha = alpha), style = Stroke(stroke))
                 }
             }
         }

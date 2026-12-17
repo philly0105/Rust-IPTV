@@ -24,15 +24,15 @@ import com.philly.tsrustiptv.tv.App
 
 /** The colour tokens, with the chosen accent in `accent` and `accentFg`. */
 data class TsrColors(
-    val bg: Color = Color(0xFF0C1320),
-    val surface: Color = Color(0xFF121A29),
-    val surface2: Color = Color(0xFF182131),
-    val surface3: Color = Color(0xFF202A3C),
-    val selected: Color = Color(0xFF233047),
-    val edge: Color = Color(0xFF252F40),
-    val fg: Color = Color(0xFFE3E7EE),
-    val fgMuted: Color = Color(0xFFA9B3C5),
-    val fgSubtle: Color = Color(0xFF8F9AB0),
+    val bg: Color = Color(0xFF0B111B),
+    val surface: Color = Color(0xFF111D2D),
+    val surface2: Color = Color(0xFF172537),
+    val surface3: Color = Color(0xFF20364D),
+    val selected: Color = Color(0xFF263B51),
+    val edge: Color = Color(0xFF345066),
+    val fg: Color = Color(0xFFF4F7FB),
+    val fgMuted: Color = Color(0xFFC0CDD9),
+    val fgSubtle: Color = Color(0xFFA2B4C4),
     val accent: Color = Color(0xFFF5B544),
     val accentFg: Color = Color(0xFF1B1204),
     val danger: Color = Color(0xFFFF7A7A),
@@ -46,13 +46,13 @@ data class TsrColors(
 /** One accent choice of Settings. `name` is a proper name, shown as it is. */
 data class Accent(val id: String, val name: String, val color: Color, val fg: Color)
 
-/** The type scale in sp: caption 12, body 14, title 17, headline 22, display 30. */
+/** The type scale in sp: caption 12, body 14, title 17, headline 22, display 36. */
 class TsrType {
     val caption = TextStyle(fontSize = 12.sp, lineHeight = 16.sp)
     val body = TextStyle(fontSize = 14.sp, lineHeight = 19.sp)
     val title = TextStyle(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium)
     val headline = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold)
-    val display = TextStyle(fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.SemiBold)
+    val display = TextStyle(fontSize = 36.sp, lineHeight = 42.sp, fontWeight = FontWeight.SemiBold)
 }
 
 /**

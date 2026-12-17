@@ -26,7 +26,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusDirection
@@ -62,7 +65,7 @@ fun NavRail(
         modifier
             .fillMaxHeight()
             .width(width)
-            .background(if (expanded) colors.surface else colors.bg)
+            .background(if (expanded) colors.surface2 else colors.surface)
             .clipToBounds(),
     ) {
         Column(
@@ -91,27 +94,28 @@ fun NavRail(
             verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
         ) {
             for (item in items) {
-                val selected = item.id == selectedId
+                val isCurrent = item.id == selectedId
                 FocusBox(
                     onClick = { onChosen(item.id) },
-                    modifier = Modifier.fillMaxWidth().height(40.dp).focusRequester(requesters.getValue(item.id)),
-                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier.fillMaxWidth().height(40.dp).semantics { this.selected = isCurrent }.focusRequester(requesters.getValue(item.id)),
+                    shape = RoundedCornerShape(10.dp),
                     fill = true,
+                    selected = isCurrent,
                 ) { focused ->
                     val ink = when {
                         focused -> colors.accentFg
-                        selected -> colors.accent
+                        isCurrent -> colors.accent
                         else -> colors.fgMuted
                     }
                     Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(painterResource(item.icon), contentDescription = stringResource(item.label), modifier = Modifier.size(24.dp), tint = ink)
                         Spacer(Modifier.width(14.dp))
                         Text(
-                            stringResource(item.label), style = Tsr.type.body, color = ink, maxLines = 1, softWrap = false,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            stringResource(item.label), Modifier.alpha(if (expanded) 1f else 0f), style = Tsr.type.body, color = ink, maxLines = 1, softWrap = false,
+                            fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
                         )
                     }
-                    if (selected && !focused) {
+                    if (isCurrent && !focused) {
                         Box(Modifier.align(Alignment.CenterStart).width(3.dp).height(18.dp).background(colors.accent, RoundedCornerShape(2.dp)))
                     }
                 }

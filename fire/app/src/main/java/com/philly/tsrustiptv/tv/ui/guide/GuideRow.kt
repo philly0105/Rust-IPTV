@@ -4,6 +4,7 @@
 package com.philly.tsrustiptv.tv.ui.guide
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,16 +45,32 @@ import com.philly.tsrustiptv.tv.R
 import com.philly.tsrustiptv.tv.ui.Tsr
 import com.philly.tsrustiptv.tv.ui.widgets.LogoPlate
 
-/** The grid's measures in dp: half the Roku channel's pixels. */
+/**
+ * The screen's measures in dp, under the tab bar: the context block and the groups column on the
+ * left (`sideW`), the details panel above the grid, and the grid down to the footer.
+ */
 internal object GuideDims {
-    val gridX = 248.dp
-    val gridW = 664.dp
-    val chanW = 144.dp
-    val timeX = 148.dp
-    val timeW = 516.dp
+    val sideW = 160.dp
+    val gridX = Tsr.layout.contentX + sideW + 16.dp
+    val gridW = Tsr.layout.contentRight - gridX
+    val panelH = 120.dp
+
+    /** The top of the grid and of the groups column, level with each other. */
+    val gridTop = Tsr.layout.contentTop + panelH + 10.dp
+    val gridH = Tsr.layout.contentBottom - gridTop
+    val chanW = 176.dp
+    val timeX = chanW + 4.dp
+    val timeW = gridW - timeX
     val rulerH = 26.dp
-    val rowH = 43.dp
+
+    /** [EpgGuide.ROWS] rows of this pitch fit between the ruler and the footer. */
+    val rowH = 44.dp
     val cellH = 40.dp
+    val cellShape = RoundedCornerShape(6.dp)
+
+    /** On a light theme the logo plate is as white as the surface it sits on: an edge marks it. */
+    @Composable
+    fun plateEdge(): Modifier = if (Tsr.colors.isLight) Modifier.border(1.dp, Tsr.colors.edge, RoundedCornerShape(4.dp)) else Modifier
 
     /** How wide a stretch of time is. */
     fun width(seconds: Long): Dp = timeW * (seconds.toFloat() / EpgGuide.SPAN)
@@ -77,23 +94,23 @@ internal fun GuideRow(
     val colors = Tsr.colors
     Box(modifier.size(GuideDims.gridW, GuideDims.cellH)) {
         // The channel column: number, logo, name; the focused row is marked with an accent bar.
-        Box(Modifier.size(GuideDims.chanW, GuideDims.cellH).clip(RoundedCornerShape(4.dp)).background(if (focused) colors.selected else colors.surface)) {
-            if (focused) Box(Modifier.width(3.dp).fillMaxHeight().background(colors.accent))
-            Row(Modifier.fillMaxSize().padding(start = 4.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(GuideDims.chanW, GuideDims.cellH).clip(GuideDims.cellShape).background(if (focused) colors.selected else colors.surface)) {
+            if (focused) Box(Modifier.width(4.dp).fillMaxHeight().background(colors.accent))
+            Row(Modifier.fillMaxSize().padding(start = 6.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (channel.num > 0) channel.num.toString() else "", Modifier.width(22.dp), style = Tsr.type.caption,
-                    color = if (focused) colors.fg else colors.fgSubtle, textAlign = TextAlign.End, maxLines = 1,
+                    if (channel.num > 0) channel.num.toString() else "", Modifier.width(26.dp), style = Tsr.type.caption,
+                    fontWeight = FontWeight.Medium, color = if (focused) colors.fg else colors.fgSubtle, textAlign = TextAlign.End, maxLines = 1,
                 )
-                Spacer(Modifier.width(4.dp))
-                LogoPlate(channel.logo, channel.name, width = 44.dp, height = 25.dp)
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(7.dp))
+                LogoPlate(channel.logo, channel.name, GuideDims.plateEdge(), width = 50.dp, height = 30.dp)
+                Spacer(Modifier.width(8.dp))
                 Text(
                     channel.name, Modifier.weight(1f), style = Tsr.type.caption, fontWeight = FontWeight.Medium,
                     color = if (focused) colors.fg else colors.fgMuted, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             }
             if (favorite) {
-                Icon(painterResource(R.drawable.ic_star), contentDescription = null, modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).size(10.dp), tint = colors.accent)
+                Icon(painterResource(R.drawable.ic_star), contentDescription = null, modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).size(10.dp), tint = colors.accentText)
             }
         }
 
@@ -111,55 +128,69 @@ internal fun GuideRow(
     }
 }
 
+/**
+ * One cell. Focused: the accent fill. On now: a raised fill with a progress bar along the bottom.
+ * Ended: a faded fill and text. A gap (one cell for a whole run, see [EpgGuide.viewCells]): the
+ * background with an outline and one quiet line.
+ */
 @Composable
 private fun GuideCellBox(cell: GuideCell, channel: Channel, view: GuideView, loading: Boolean, use24h: Boolean, focused: Boolean) {
-    val width = GuideDims.width(cell.e - cell.s) - 2.dp
+    val width = GuideDims.width(cell.e - cell.s) - 3.dp
     if (width < 2.dp) return
     val colors = Tsr.colors
     val p = cell.p
     val at = p?.let { Epg.whenOf(it, view.now) }
-    val dim = at == null || at == ProgrammeWhen.PAST
     val fill = when {
         focused -> colors.accent
+        p == null -> null
         at == ProgrammeWhen.NOW -> colors.surface3
-        dim -> colors.surface
+        at == ProgrammeWhen.PAST -> colors.surface
         else -> colors.surface2
     }
     val ink = when {
         focused -> colors.accentFg
-        dim -> colors.fgSubtle
+        p == null || at == ProgrammeWhen.PAST -> colors.fgSubtle
         else -> colors.fg
     }
     val timeInk = when {
         focused -> colors.accentFg
-        dim -> colors.fgSubtle
+        at == ProgrammeWhen.PAST -> colors.fgSubtle
         else -> colors.fgMuted
     }
-    val pad = if (width < 30.dp) 3.dp else 7.dp
+    val pad = if (width < 30.dp) 3.dp else 8.dp
     Box(
         Modifier
             .offset(x = GuideDims.width(cell.s - view.viewStart))
             .size(width, GuideDims.cellH)
-            .clip(RoundedCornerShape(4.dp))
-            .background(fill),
+            .clip(GuideDims.cellShape)
+            .background(fill ?: colors.bg)
+            .then(if (fill == null) Modifier.border(1.dp, colors.edge, GuideDims.cellShape) else Modifier),
     ) {
         if (width - pad * 2 >= 12.dp) {
-            val title = when {
-                p == null -> stringResource(if (loading) R.string.guide_loading else R.string.guide_no_info)
-                p.title.isEmpty() -> stringResource(R.string.guide_untitled)
-                else -> p.title
-            }
             Column(Modifier.fillMaxSize().padding(horizontal = pad), verticalArrangement = Arrangement.Center) {
-                Text(title, style = Tsr.type.body, fontWeight = FontWeight.Medium, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (p != null && width >= 55.dp) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            clockText(p.start, use24h) + " – " + clockText(p.stop, use24h), Modifier.weight(1f),
-                            style = Tsr.type.caption, color = timeInk, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                        // Catch-up plays this one.
-                        if (width >= 75.dp && at != ProgrammeWhen.FUTURE && Epg.canCatchUp(channel, p, view.now)) {
-                            Icon(painterResource(R.drawable.ic_play), contentDescription = null, modifier = Modifier.size(11.dp), tint = timeInk)
+                if (p == null) {
+                    Text(
+                        stringResource(if (loading) R.string.guide_loading else R.string.guide_no_info), style = Tsr.type.caption,
+                        color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                } else {
+                    Text(
+                        p.title.ifEmpty { stringResource(R.string.guide_untitled) }, style = Tsr.type.body,
+                        fontWeight = if (at == ProgrammeWhen.PAST && !focused) FontWeight.Normal else FontWeight.Medium,
+                        color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    if (width >= 60.dp) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            // A half-hour cell has room for the start only.
+                            val range = if (width >= 160.dp) clockText(p.start, use24h) + " – " + clockText(p.stop, use24h) else clockText(p.start, use24h)
+                            Text(
+                                range, Modifier.weight(1f),
+                                style = Tsr.type.caption, color = timeInk, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                            // Catch-up plays this one.
+                            if (width >= 80.dp && at != ProgrammeWhen.FUTURE && Epg.canCatchUp(channel, p, view.now)) {
+                                Icon(painterResource(R.drawable.ic_live_catchup), contentDescription = null, modifier = Modifier.size(12.dp), tint = timeInk)
+                            }
                         }
                     }
                 }
@@ -168,7 +199,7 @@ private fun GuideCellBox(cell: GuideCell, channel: Channel, view: GuideView, loa
         if (p != null && at == ProgrammeWhen.NOW) {
             val progress = Epg.progress(p, view.now).toFloat()
             if (progress > 0f) {
-                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(progress).height(2.dp).background(if (focused) colors.accentFg else colors.accent))
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(progress).height(3.dp).background(if (focused) colors.accentFg else colors.accent))
             }
         }
     }

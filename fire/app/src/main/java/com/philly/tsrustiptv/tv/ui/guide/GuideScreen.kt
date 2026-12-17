@@ -1,12 +1,16 @@
-// The TV guide (epg area), a port of roku/app/components/screens/GuideScreen: a groups column on
-// the left like Live TV (Favorites and Recently watched first), then a grid: a time ruler in
-// half-hour slots, the channel column, programme cells sized by duration, a now line, past cells
-// dimmed. Only the rows on screen are composed, and only they ask for listings.
+// The TV guide (epg area), a port of roku/app/components/screens/GuideScreen, under the tab bar:
+// on the left the source and open group, then the groups (Favorites and Recently watched first);
+// on the right a details panel for what focus is on, then the grid: a time ruler in half-hour
+// slots, the channel column, programme cells sized by duration, a now line, past cells faded, a
+// run of no guide data as one quiet cell. Only the rows on screen are composed, and only they ask
+// for listings.
 //
-// Keys in the grid: the D-pad moves, Select plays (airing: live; ended on an archived channel:
-// catch-up; otherwise details), Play watches live, Rewind and Fast forward jump a day, Menu opens
-// the options ("Jump to now" among them; the last-channel key does it too), Back goes to the
-// groups. In the groups: Up and Down pick, Select and Right open, Left the nav rail.
+// Keys in the grid: the D-pad moves (a run of no data is one stop; Up on the top row goes to the
+// tab bar), Select plays (airing: live; ended on an archived channel: catch-up; otherwise
+// details), Play watches live, Rewind and Fast forward jump a day, Menu opens the options ("Jump
+// to now" among them; the last-channel key does it too), Back goes to the groups. In the groups:
+// Up and Down pick (Up from the first goes to the tab bar), Select and Right open, Back goes to
+// the tab bar.
 //
 // The grid is one focusable: GuideState keeps the row and time of focus and the grid paints the
 // focused cell, so moving through thousands of channels never builds or focuses new elements.
@@ -16,7 +20,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,6 +34,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -41,20 +46,24 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import com.philly.tsrustiptv.core.Epg
 import com.philly.tsrustiptv.core.EpgGuide
 import com.philly.tsrustiptv.core.Kind
+import com.philly.tsrustiptv.core.ProgrammeWhen
 import com.philly.tsrustiptv.core.clockText
+import com.philly.tsrustiptv.core.localDay
 import com.philly.tsrustiptv.core.ref
 import com.philly.tsrustiptv.tv.App
 import com.philly.tsrustiptv.tv.R
@@ -73,6 +82,7 @@ import com.philly.tsrustiptv.tv.ui.isRepeat
 import com.philly.tsrustiptv.tv.ui.onKeys
 import com.philly.tsrustiptv.tv.ui.widgets.EmptyState
 import com.philly.tsrustiptv.tv.ui.widgets.FocusBox
+import com.philly.tsrustiptv.tv.ui.widgets.LogoPlate
 import com.philly.tsrustiptv.tv.ui.widgets.ProgressBar
 import com.philly.tsrustiptv.tv.ui.widgets.Spinner
 import com.philly.tsrustiptv.tv.ui.widgets.focusRing
@@ -141,8 +151,8 @@ fun GuideScreen() {
     // Each part reads only what it shows, so a key press redraws that part alone.
     GuideHints(state)
     Box(Modifier.fillMaxSize()) {
-        GuideHeader(state)
-        GuideDetailStrip(state)
+        GuideContext(state)
+        GuideDetailPanel(state)
         if (!state.groups.isNullOrEmpty()) {
             GuideGroups(state, groupList, groupFocus)
             GuideGrid(state, gridFocus, change.stamp)
@@ -156,75 +166,141 @@ private fun GuideHints(state: GuideState) {
     ScreenHints(*state.hints().toTypedArray())
 }
 
-/** Title, source and group, clock, and the guide download's status. */
+/**
+ * Left of the details panel: the source, the open group and its size, and the guide download's
+ * status. The tab bar above has the clock.
+ */
 @Composable
-private fun BoxScope.GuideHeader(state: GuideState) {
+private fun GuideContext(state: GuideState) {
     val colors = Tsr.colors
-    val layout = Tsr.layout
-    Row(Modifier.offset(layout.contentX, 25.dp).width(560.dp), verticalAlignment = Alignment.Bottom) {
-        Text(stringResource(R.string.nav_guide), style = Tsr.type.headline, color = colors.fg)
-        Spacer(Modifier.width(12.dp))
-        Text(
-            listOfNotNull(state.source?.name, state.groups?.getOrNull(state.groupIdx)?.name).joinToString("  ·  "), Modifier.padding(bottom = 3.dp),
-            style = Tsr.type.body, color = colors.fgMuted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
-    }
-    Text(
-        clockText(state.view.now, state.use24h), Modifier.align(Alignment.TopEnd).padding(top = 27.dp, end = layout.safeX),
-        style = Tsr.type.title, fontWeight = FontWeight.Medium, color = colors.fg,
-    )
-    val status = state.status
-    if (status.text.isNotEmpty()) {
-        Column(Modifier.align(Alignment.TopEnd).padding(top = 51.dp, end = layout.safeX).width(400.dp), horizontalAlignment = Alignment.End) {
+    val source = state.source ?: return
+    val group = state.groups?.getOrNull(state.groupIdx)
+    Column(Modifier.offset(Tsr.layout.contentX, Tsr.layout.contentTop).size(GuideDims.sideW, GuideDims.panelH).padding(top = 10.dp)) {
+        Text(source.name, style = Tsr.type.caption, fontWeight = FontWeight.Bold, color = colors.fgSubtle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (group != null) {
+            Text(group.name, Modifier.padding(top = 2.dp), style = Tsr.type.title, color = colors.fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (state.channels.isNotEmpty()) {
+                Text(state.countText(state.channels.size), style = Tsr.type.caption, color = colors.fgMuted, maxLines = 1)
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        val status = state.status
+        if (status.text.isNotEmpty()) {
             Text(
                 status.text, style = Tsr.type.caption, color = if (status.isError) colors.danger else colors.fgMuted,
-                textAlign = TextAlign.End, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
-            if (status.fraction > 0f && status.fraction < 1f) ProgressBar(status.fraction, Modifier.padding(top = 2.dp).width(100.dp), height = 2.dp)
+            if (status.fraction > 0f && status.fraction < 1f) ProgressBar(status.fraction, Modifier.padding(top = 3.dp).width(GuideDims.sideW - 40.dp), height = 3.dp)
         }
     }
 }
 
-/** What focus is on: a programme, a gap or a group. */
+/**
+ * The grid's focused cell, above the grid: a programme (its channel's logo, title, catch-up, time,
+ * how far it is from now with a progress bar while it airs, description) or a gap.
+ */
 @Composable
-private fun GuideDetailStrip(state: GuideState) {
+private fun GuideDetailPanel(state: GuideState) {
     val colors = Tsr.colors
-    val detail = state.detail()
-    Column(Modifier.offset(Tsr.layout.contentX, 62.dp).width(808.dp)) {
-        Text(detail.title, Modifier.width(395.dp), style = Tsr.type.title, color = colors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(detail.meta, style = Tsr.type.body, color = colors.fgMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Box(Modifier.height(7.dp), contentAlignment = Alignment.CenterStart) {
-            if (detail.progress != null) ProgressBar(detail.progress, Modifier.width(160.dp))
+    val detail = state.detail() ?: return
+    Row(
+        Modifier
+            .offset(GuideDims.gridX, Tsr.layout.contentTop)
+            .size(GuideDims.gridW, GuideDims.panelH)
+            .clip(RoundedCornerShape(Tsr.layout.radius))
+            .background(colors.surface)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        val ch = detail.channel
+        Column(Modifier.width(96.dp)) {
+            LogoPlate(ch.logo, ch.name, GuideDims.plateEdge(), width = 96.dp, height = 54.dp)
+            // A gap's title is already the channel's name.
+            if (detail.title != ch.name) {
+                Text(
+                    if (ch.num > 0) "${ch.num}  ${ch.name}" else ch.name, Modifier.padding(top = 6.dp), style = Tsr.type.caption,
+                    color = colors.fgMuted, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
-        Text(detail.desc, style = Tsr.type.body, color = colors.fgSubtle, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.width(18.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(detail.title, Modifier.weight(1f, fill = false), style = Tsr.type.headline, color = colors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (detail.catchUp) CatchUpChip(Modifier.padding(start = 12.dp))
+            }
+            Row(Modifier.padding(top = 2.dp).height(22.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (detail.time.isNotEmpty()) Text(detail.time, style = Tsr.type.body, color = colors.fgMuted, maxLines = 1)
+                if (detail.progress != null) {
+                    ProgressBar(detail.progress, Modifier.padding(horizontal = 12.dp).width(96.dp), height = 4.dp)
+                } else if (detail.time.isNotEmpty() && detail.status.isNotEmpty()) {
+                    Text("  ·  ", style = Tsr.type.body, color = colors.fgSubtle)
+                }
+                if (detail.status.isNotEmpty()) {
+                    Text(
+                        detail.status, Modifier.weight(1f, fill = false), style = Tsr.type.body,
+                        fontWeight = if (detail.at == ProgrammeWhen.NOW) FontWeight.Medium else FontWeight.Normal,
+                        color = when (detail.at) {
+                            ProgrammeWhen.NOW -> colors.accentText
+                            ProgrammeWhen.PAST -> colors.fgSubtle
+                            else -> colors.fgMuted
+                        },
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (detail.desc.isNotEmpty()) {
+                Text(detail.desc, Modifier.padding(top = 6.dp), style = Tsr.type.body, color = colors.fgMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 }
 
+/** "Catch-up" with its mark: the programme can be played from its start. */
+@Composable
+private fun CatchUpChip(modifier: Modifier = Modifier) {
+    val colors = Tsr.colors
+    Row(
+        modifier.clip(RoundedCornerShape(50)).background(colors.surface3).padding(start = 8.dp, end = 10.dp, top = 3.dp, bottom = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(R.drawable.ic_live_catchup), contentDescription = null, modifier = Modifier.size(14.dp), tint = colors.accentText)
+        Spacer(Modifier.width(5.dp))
+        Text(stringResource(R.string.guide_catchup), style = Tsr.type.caption, fontWeight = FontWeight.Medium, color = colors.fg, maxLines = 1)
+    }
+}
+
+/**
+ * The groups, level with the grid's top so Up from either reaches the tab bar. The open group is
+ * marked with the selected fill and an accent bar; the focused one with the accent fill.
+ */
 @Composable
 private fun GuideGroups(state: GuideState, list: LazyListState, selectedFocus: FocusRequester) {
     val colors = Tsr.colors
     val groups = state.groups ?: return
-    Text(
-        stringResource(R.string.guide_groups).uppercase(), Modifier.offset(Tsr.layout.contentX, 153.dp),
-        style = Tsr.type.caption, fontWeight = FontWeight.Bold, color = colors.fgSubtle,
-    )
     LazyColumn(
-        Modifier.offset(Tsr.layout.contentX, 176.dp).size(136.dp, 301.dp).onKeys(state::groupsKey),
+        Modifier
+            .offset(Tsr.layout.contentX, GuideDims.gridTop)
+            .size(GuideDims.sideW, GuideDims.gridH)
+            .onKeys(state::groupsKey)
+            // The focus search from the grid sees the column as one box, level with the grid, never
+            // a part-scrolled row above it.
+            .focusGroup(),
         state = list,
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         itemsIndexed(groups, key = { _, g -> g.key }) { i, g ->
             val selected = i == state.groupIdx
             FocusBox(
                 onClick = { state.onGroupSelected(i) },
-                modifier = Modifier.fillMaxWidth().height(31.dp).then(if (selected) Modifier.focusRequester(selectedFocus) else Modifier),
+                modifier = Modifier.fillMaxWidth().height(32.dp).then(if (selected) Modifier.focusRequester(selectedFocus) else Modifier),
                 onMenu = { state.showMenu(false) },
                 fill = true,
                 selected = selected,
                 onFocus = { if (it) state.onGroupFocused(i) },
             ) { focused ->
+                if (selected && !focused) Box(Modifier.align(Alignment.CenterStart).size(3.dp, 16.dp).background(colors.accent))
                 Text(
-                    g.name, Modifier.padding(horizontal = 8.dp), style = Tsr.type.body,
+                    g.name, Modifier.padding(horizontal = 10.dp), style = Tsr.type.body,
                     fontWeight = if (focused || selected) FontWeight.Medium else FontWeight.Normal,
                     color = if (focused) colors.accentFg else if (selected) colors.fg else colors.fgMuted,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -249,8 +325,8 @@ private fun GuideGrid(state: GuideState, focus: FocusRequester, storeStamp: Long
     val sourceId = state.source?.id ?: ""
     Box(
         Modifier
-            .offset(GuideDims.gridX, 150.dp)
-            .size(GuideDims.gridW, 327.dp)
+            .offset(GuideDims.gridX, GuideDims.gridTop)
+            .size(GuideDims.gridW, GuideDims.gridH)
             .focusRequester(focus)
             .onKeys(state::gridKey)
             .focusRing(
@@ -261,26 +337,38 @@ private fun GuideGrid(state: GuideState, focus: FocusRequester, storeStamp: Long
             ),
     ) {
         if (channels.isEmpty()) return@Box
-        // The ruler: the day, then a label and a tick per half hour.
+        // The ruler: the day over the channel column (in the accent when it isn't today, after
+        // Rewind or Fast forward), then a label and a tick per half hour.
+        val today = localDay(view.viewStart) == localDay(view.now)
         Text(
-            dayText(context, view.viewStart, view.now), Modifier.width(GuideDims.chanW).padding(top = 3.dp),
-            style = Tsr.type.caption, fontWeight = FontWeight.Bold, color = colors.fg, maxLines = 1,
+            dayText(context, view.viewStart, view.now), Modifier.width(GuideDims.chanW).padding(start = 6.dp, top = 2.dp),
+            style = Tsr.type.caption, fontWeight = FontWeight.Bold, color = if (today) colors.fg else colors.accentText, maxLines = 1,
         )
         for (k in 0 until 4) {
             val t = view.viewStart + k * Epg.SLOT
             val x = GuideDims.timeX + GuideDims.width(k * Epg.SLOT)
             Text(
-                clockText(t, use24h), Modifier.offset(x + 5.dp, 3.dp), style = Tsr.type.caption, fontWeight = FontWeight.Bold,
+                clockText(t, use24h), Modifier.offset(x + 6.dp, 2.dp), style = Tsr.type.caption, fontWeight = FontWeight.Bold,
                 color = if (t + Epg.SLOT <= view.now) colors.fgSubtle else colors.fg, maxLines = 1,
             )
-            Box(Modifier.offset(x, 17.dp).size(1.dp, 7.dp).background(colors.edge))
+            Box(Modifier.offset(x, 17.dp).size(1.dp, 6.dp).background(colors.edge))
         }
-        Box(Modifier.offset(y = 24.dp).size(GuideDims.gridW, 1.dp).background(colors.edge))
+        Box(Modifier.offset(x = GuideDims.timeX, y = 23.dp).size(GuideDims.timeW, 1.dp).background(colors.edge))
+
+        // The now line, behind the cells so it never crosses their text: it shows on the ruler and
+        // between rows, and an airing programme's progress bar marks it inside its cell.
+        val first = state.rowTop
+        val last = minOf(first + EpgGuide.ROWS, channels.size) - 1
+        if (view.nowInView) {
+            val x = GuideDims.timeX + GuideDims.width(view.now - view.viewStart)
+            // A dot on the ruler's line, under the time labels, then down to the last row's bottom.
+            val bottom = GuideDims.rulerH + GuideDims.rowH * (last - first) + GuideDims.cellH
+            Box(Modifier.offset(x - 4.dp, 19.dp).size(8.dp).clip(CircleShape).background(colors.live))
+            Box(Modifier.offset(x - 1.dp, 23.dp).size(2.dp, bottom - 23.dp).background(colors.live))
+        }
 
         // Only the rows on screen; a row keeps its composition while it scrolls.
         val gridFocused = state.area == GuideArea.GRID
-        val first = state.rowTop
-        val last = minOf(first + EpgGuide.ROWS, channels.size) - 1
         for (index in first..last) {
             val channel = channels[index]
             key(channel.id) {
@@ -297,30 +385,29 @@ private fun GuideGrid(state: GuideState, focus: FocusRequester, storeStamp: Long
                 )
             }
         }
-
-        if (view.nowInView) {
-            val x = GuideDims.timeX + GuideDims.width(view.now - view.viewStart)
-            Box(Modifier.offset(x - 3.dp, 12.dp).size(6.dp).background(colors.live))
-            Box(Modifier.offset(x - 1.dp, 15.dp).size(2.dp, 11.dp + GuideDims.rowH * (last - first + 1) - 3.dp).background(colors.live))
-        }
     }
 }
 
-/** Loading, empty and error states over the grid's place. */
+/**
+ * Loading, empty and error states over the grid's place, or over the whole width while there are no
+ * groups to show beside them.
+ */
 @Composable
 private fun GuideOverlays(state: GuideState, emptyFocus: FocusRequester) {
+    val hasGroups = !state.groups.isNullOrEmpty()
+    val x = if (hasGroups) GuideDims.gridX else Tsr.layout.contentX
+    val w = if (hasGroups) GuideDims.gridW else Tsr.layout.contentRight - Tsr.layout.contentX
     if (state.busy.isNotEmpty()) {
-        Box(Modifier.offset(GuideDims.gridX, 260.dp).width(GuideDims.gridW), contentAlignment = Alignment.Center) {
+        Box(Modifier.offset(x, GuideDims.gridTop + 100.dp).width(w), contentAlignment = Alignment.Center) {
             Spinner(text = state.busy)
         }
     }
     val empty = state.empty
     if (empty == null || state.channels.isNotEmpty()) return
-    val hasGroups = !state.groups.isNullOrEmpty()
     Box(
         Modifier
-            .offset(GuideDims.gridX, 200.dp)
-            .width(GuideDims.gridW)
+            .offset(x, if (hasGroups) GuideDims.gridTop + 40.dp else Tsr.layout.contentTop + 100.dp)
+            .width(w)
             .onKeys { key ->
                 when {
                     // Back and Left lead to the groups when there are any.

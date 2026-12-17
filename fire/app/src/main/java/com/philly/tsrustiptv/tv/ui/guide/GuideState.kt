@@ -91,8 +91,21 @@ internal class GuideEmpty(val action: String, val title: String, val message: St
 /** The guide download's status line: `fraction` 0..1 draws a bar. */
 internal class GuideStatus(val text: String = "", val fraction: Float = -1f, val isError: Boolean = false)
 
-/** The strip above the grid: what focus is on. */
-internal class GuideDetail(val title: String = "", val meta: String = "", val desc: String = "", val progress: Float? = null)
+/**
+ * The details panel above the grid: the focused cell of the open group. `time` is the day, time
+ * range and length; `status` is how far the programme is from now, or what a gap holds; `progress` is set while it airs; `catchUp` when it can be played from the
+ * start.
+ */
+internal class GuideDetail(
+    val title: String,
+    val channel: Channel,
+    val time: String = "",
+    val status: String = "",
+    val at: ProgrammeWhen? = null,
+    val progress: Float? = null,
+    val catchUp: Boolean = false,
+    val desc: String = "",
+)
 
 internal enum class GuideArea { NONE, GROUPS, GRID, EMPTY }
 
@@ -362,15 +375,16 @@ internal class GuideState(
     }
 
     /**
-     * The keys of the groups column besides Select and Menu. Right opens the grid; Up on the first
-     * group and Down on the last stay put (focus would otherwise wander into the grid beside them).
+     * The keys of the groups column besides Select and Menu. Right opens the grid; Down on the
+     * last group stays put. Up on the first goes on to the tab bar (the grid beside the column
+     * starts level with it, so the focus search can't land there), and Back is left to the shell,
+     * which also moves focus to the tab bar.
      */
     fun groupsKey(key: KeyEvent): Boolean = when {
         key.isRightKey -> {
             if (!key.isRepeat) onGroupRight()
             true
         }
-        key.isUpKey -> focusedGroup <= 0
         key.isDownKey -> focusedGroup >= (groups?.size ?: 0) - 1
         else -> false
     }
@@ -765,49 +779,47 @@ internal class GuideState(
     /** "9:00 PM – 9:30 PM": the clock texts of start and stop. */
     fun rangeText(p: Programme): String = clockText(p.start, use24h) + " – " + clockText(p.stop, use24h)
 
-    /** What the strip above the grid says about the thing in focus. */
-    fun detail(): GuideDetail {
-        val list = groups
-        if (area == GuideArea.GROUPS && list != null) {
-            val g = list.getOrNull(focusedGroup) ?: list.getOrNull(groupIdx)
-            if (g != null) {
-                val meta = when {
-                    // A group fetched on demand: its size is known once it is opened.
-                    g.isGroup && g.count < 0 -> ""
-                    g.isGroup -> context.resources.getQuantityString(R.plurals.guide_channels, g.count, g.count)
-                    else -> context.resources.getQuantityString(R.plurals.guide_channels, g.refs.size, g.refs.size)
-                }
-                return GuideDetail(g.name, meta, t(R.string.guide_group_hint))
-            }
-        }
-        val ch = focusChannel
+    /** "48 channels", or "" while a group fetched on demand hasn't been opened (its size is unknown). */
+    fun countText(count: Int): String =
+        if (count < 0) "" else context.resources.getQuantityString(R.plurals.guide_channels, count, count)
+
+    /**
+     * What the details panel says about the grid's focused cell, null for nothing to show. It stays
+     * while focus is in the groups (the context block names the group).
+     */
+    fun detail(): GuideDetail? {
+        val ch = focusChannel ?: return null
         val cell = focusCell
-        if (ch == null || cell == null || area == GuideArea.EMPTY) return GuideDetail()
+        if (cell == null || area == GuideArea.EMPTY) return null
         val p = cell.p
         if (p == null) {
             val loaded = progs.containsKey(ch.id) && !ingesting
-            return GuideDetail(ch.name, t(if (loaded) R.string.guide_no_data else R.string.guide_loading_data), t(R.string.guide_gap_hint))
+            return GuideDetail(ch.name, ch, status = t(if (loaded) R.string.guide_no_data else R.string.guide_loading_data))
         }
-        val parts = ArrayList<String>()
-        if (localDay(p.start) != localDay(now)) parts.add(dayText(context, p.start, now))
-        parts.add(rangeText(p))
-        parts.add(durationText(p.stop - p.start))
-        var progress: Float? = null
+        var time = rangeText(p) + sep + durationText(p.stop - p.start)
+        if (localDay(p.start) != localDay(now)) time = dayText(context, p.start, now) + "  " + time
         val at = Epg.whenOf(p, now)
-        when (at) {
-            ProgrammeWhen.NOW -> {
-                parts.add(t(R.string.guide_left, durationText(p.stop - now)))
-                progress = Epg.progress(p, now).toFloat()
-            }
-            ProgrammeWhen.FUTURE -> parts.add(t(R.string.guide_starts_in, durationText(p.start - now)))
-            ProgrammeWhen.PAST -> parts.add(t(R.string.guide_ended))
+        val status = when (at) {
+            ProgrammeWhen.NOW -> t(R.string.guide_left, durationText(p.stop - now))
+            ProgrammeWhen.FUTURE -> t(R.string.guide_starts_in, durationText(p.start - now))
+            ProgrammeWhen.PAST -> t(R.string.guide_ended)
         }
-        if (at != ProgrammeWhen.FUTURE && Epg.canCatchUp(ch, p, now)) parts.add(t(R.string.guide_catchup))
-        parts.add(ch.name)
-        return GuideDetail(titleOf(p), parts.joinToString(sep), p.desc, progress)
+        return GuideDetail(
+            title = titleOf(p),
+            channel = ch,
+            time = time,
+            status = status,
+            at = at,
+            progress = if (at == ProgrammeWhen.NOW) Epg.progress(p, now).toFloat() else null,
+            catchUp = at != ProgrammeWhen.FUTURE && Epg.canCatchUp(ch, p, now),
+            desc = p.desc,
+        )
     }
 
-    /** The key hint footer for the area in use; Select's label follows the focused programme. */
+    /**
+     * The key hint footer for the area in use, four keys at most; Select's label follows the
+     * focused programme. Play (watch live) stays a key without a hint: Menu offers it too.
+     */
     fun hints(): List<Hint> {
         val list = ArrayList<Hint>()
         val hasGroups = !groups.isNullOrEmpty()
@@ -820,26 +832,18 @@ internal class GuideState(
                     GuideAction.DETAILS -> R.string.guide_hint_details
                 }
                 list.add(Hint(t(R.string.hint_ok), t(label)))
-                list.add(Hint(t(R.string.hint_play), t(R.string.guide_hint_live)))
                 list.add(Hint(t(R.string.hint_options), t(R.string.guide_hint_options)))
                 list.add(Hint(t(R.string.hint_revfwd), t(R.string.guide_hint_day)))
                 list.add(Hint(t(R.string.hint_back), t(R.string.guide_hint_groups)))
             }
             area == GuideArea.GROUPS && hasGroups -> {
                 list.add(Hint(t(R.string.hint_ok), t(R.string.hint_open)))
-                list.add(Hint(t(R.string.hint_right), t(R.string.guide_hint_guide)))
                 list.add(Hint(t(R.string.hint_options), t(R.string.guide_hint_options)))
-                list.add(Hint(t(R.string.hint_left), t(R.string.hint_menu)))
-                list.add(Hint(t(R.string.hint_back), t(R.string.nav_home)))
+                list.add(Hint(t(R.string.hint_back), t(R.string.guide_hint_tabs)))
             }
             else -> {
                 empty?.actionLabel?.takeIf { it.isNotEmpty() }?.let { list.add(Hint(t(R.string.hint_ok), it)) }
-                if (hasGroups) {
-                    list.add(Hint(t(R.string.hint_left), t(R.string.guide_hint_groups)))
-                } else {
-                    list.add(Hint(t(R.string.hint_left), t(R.string.hint_menu)))
-                    list.add(Hint(t(R.string.hint_back), t(R.string.nav_home)))
-                }
+                list.add(Hint(t(R.string.hint_back), t(if (hasGroups) R.string.guide_hint_groups else R.string.guide_hint_tabs)))
             }
         }
         return list
@@ -847,18 +851,21 @@ internal class GuideState(
 
     // ---- keys ------------------------------------------------------------------------------------
 
-    /** The keys of the grid besides Select and Menu. True when the key was used. */
+    /**
+     * The keys of the grid besides Select and Menu. True when the key was used. Up on the top row
+     * is left to the shell's focus search, which takes it to the tab bar.
+     */
     fun gridKey(key: KeyEvent): Boolean {
         if (channels.isEmpty()) {
-            // Still loading, or nothing to show: only the way back to the groups works.
+            // Still loading, or nothing to show: only the ways back to the groups and the tabs work.
             if (key.isBackKey || key.isLeftKey) {
                 if (!key.isRepeat) focus(GuideArea.GROUPS)
                 return true
             }
-            return key.isUpKey || key.isDownKey || key.isRightKey
+            return key.isDownKey || key.isRightKey
         }
         when {
-            key.isUpKey -> moveRow(-1)
+            key.isUpKey -> if (focusRow == 0) return false else moveRow(-1)
             key.isDownKey -> moveRow(1)
             key.isChannelUpKey -> moveRow(-EpgGuide.ROWS)
             key.isChannelDownKey -> moveRow(EpgGuide.ROWS)

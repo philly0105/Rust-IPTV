@@ -80,7 +80,6 @@ import com.philly.tsrustiptv.tv.ui.isUpKey
 import com.philly.tsrustiptv.tv.ui.pinErrorText
 import com.philly.tsrustiptv.core.text
 import com.philly.tsrustiptv.tv.ui.unlockPromptText
-import com.philly.tsrustiptv.tv.ui.widgets.MenuItem
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -220,6 +219,12 @@ class PlayerSession(
     var facts by mutableStateOf(StreamFacts())
         private set
 
+    /** How many audio and subtitle tracks of the stream this device can play (the banner's badges). */
+    var audioTracks by mutableIntStateOf(0)
+        private set
+    var subtitleTracks by mutableIntStateOf(0)
+        private set
+
     /** True while a relay session plays (the info panel says so). */
     var relayed by mutableStateOf(false)
         private set
@@ -329,7 +334,11 @@ class PlayerSession(
 
         override fun onPlayerError(error: PlaybackException) = onError(error)
 
-        override fun onTracksChanged(tracks: Tracks) = checkTracks(tracks)
+        override fun onTracksChanged(tracks: Tracks) {
+            audioTracks = tracksOf(C.TRACK_TYPE_AUDIO).size
+            subtitleTracks = tracksOf(C.TRACK_TYPE_TEXT).size
+            checkTracks(tracks)
+        }
 
         override fun onCues(cueGroup: CueGroup) {
             cues = cueGroup.cues
@@ -1014,22 +1023,22 @@ class PlayerSession(
                     now - streamStartedAt > 25_000 && screenActive
                 ) {
                     stallAsked = true
-                    nav.toast(context.getString(R.string.player_stall_toast))
-                    nav.menu(
+                    nav.playerNotice(
                         context.getString(R.string.player_stall_title),
-                        listOf(MenuItem("others", context.getString(R.string.player_find_others)), MenuItem("keep", context.getString(R.string.player_keep_waiting))),
-                    ) { id -> if (id == "others") findOthers() }
+                        context.getString(R.string.player_stall_toast),
+                        context.getString(R.string.player_keep_waiting),
+                    ) { findOthers() }
                 }
             }
         }
     }
 
     private fun offerOthers() {
-        nav.toast(context.getString(if (noPicture) R.string.player_no_picture_toast else R.string.player_no_sound_toast))
-        nav.menu(
+        nav.playerNotice(
             context.getString(if (noPicture) R.string.player_no_picture_title else R.string.player_no_sound_title),
-            listOf(MenuItem("others", context.getString(R.string.player_find_others)), MenuItem("keep", context.getString(R.string.player_keep_watching))),
-        ) { id -> if (id == "others") findOthers() }
+            context.getString(if (noPicture) R.string.player_no_picture_toast else R.string.player_no_sound_toast),
+            context.getString(R.string.player_keep_watching),
+        ) { findOthers() }
     }
 
     /** Leaves the player and searches for other versions of this title. */
@@ -1555,49 +1564,67 @@ class PlayerSession(
 
     // ---- options menu ----------------------------------------------------------------------------
 
+    /** The picture shapes of the Picture shape list: the full name, then the short one the options panel shows. */
+    private val shapes = listOf(
+        Triple(VideoScale.FIT, R.string.player_aspect_fit, R.string.player_aspect_fit_short),
+        Triple(VideoScale.WIDE, R.string.player_aspect_wide, R.string.player_aspect_wide_short),
+        Triple(VideoScale.FLAT, R.string.player_aspect_flat, R.string.player_aspect_flat_short),
+        Triple(VideoScale.NARROW, R.string.player_aspect_narrow, R.string.player_aspect_narrow_short),
+        Triple(VideoScale.STRETCH, R.string.player_aspect_stretch, R.string.player_aspect_stretch_short),
+        Triple(VideoScale.ZOOM, R.string.player_aspect_zoom, R.string.player_aspect_zoom_short),
+    )
+
+    /** The options panel (Menu): each line with its current setting. */
     fun openMenu() {
         val it = item ?: return
-        val items = ArrayList<MenuItem>()
-        items.add(MenuItem("audio", context.getString(R.string.player_audio)))
-        items.add(MenuItem("subtitles", context.getString(R.string.player_subtitles)))
-        val sleep = if (sleepEnds > 0) context.getString(R.string.player_sleep_on, sleepLeftText(sleepEnds - nowSec())) else context.getString(R.string.player_sleep)
-        items.add(MenuItem("sleep", sleep))
+        val items = ArrayList<PlayerOption>()
+        val audio = if (tracksOf(C.TRACK_TYPE_AUDIO).size > 1) selectedTrackLabel(C.TRACK_TYPE_AUDIO) else ""
+        items.add(PlayerOption("audio", context.getString(R.string.player_audio), audio))
+        val subtitles = if (tracksOf(C.TRACK_TYPE_TEXT).isEmpty()) "" else selectedTrackLabel(C.TRACK_TYPE_TEXT).ifEmpty { context.getString(R.string.player_subtitles_off) }
+        items.add(PlayerOption("subtitles", context.getString(R.string.player_subtitles), subtitles))
+        val sleep = if (sleepEnds > 0) sleepLeftText(sleepEnds - nowSec()) else context.getString(R.string.player_sleep_off)
+        items.add(PlayerOption("sleep", context.getString(R.string.player_sleep), sleep))
         if (mode != "live") {
-            val label = if (speed == 1f) context.getString(R.string.player_speed) else context.getString(R.string.player_speed_on, PlayerLogic.speedText(speed))
-            items.add(MenuItem("speed", label))
+            val value = if (speed == 1f) context.getString(R.string.player_speed_normal) else PlayerLogic.speedText(speed)
+            items.add(PlayerOption("speed", context.getString(R.string.player_speed), value))
         }
-        items.add(MenuItem("info", context.getString(if (infoVisible) R.string.player_hide_info else R.string.player_stream_info)))
+        items.add(PlayerOption("aspect", context.getString(R.string.player_aspect), shapes.firstOrNull { s -> s.first == scale }?.let { s -> context.getString(s.third) }.orEmpty()))
+        items.add(PlayerOption("info", context.getString(if (infoVisible) R.string.player_hide_info else R.string.player_stream_info)))
         if (mode == "live" || mode == "catchup") {
             val favorite = store.isFavorite(ref(sourceId, Kind.LIVE, it.id))
-            items.add(MenuItem("fav", context.getString(if (favorite) R.string.player_remove_favorite else R.string.player_add_favorite)))
+            items.add(PlayerOption("fav", context.getString(if (favorite) R.string.player_remove_favorite else R.string.player_add_favorite)))
         }
-        if (mode == "live") items.add(MenuItem("last", context.getString(R.string.player_last_channel)))
-        if (mode == "catchup") items.add(MenuItem("live", context.getString(R.string.player_watch_live)))
+        if (mode == "live") items.add(PlayerOption("last", context.getString(R.string.player_last_channel)))
+        if (mode == "catchup") items.add(PlayerOption("live", context.getString(R.string.player_watch_live)))
         if (mode == "vod") {
             val watched = store.isWatched(ref)
-            items.add(MenuItem(if (watched) "unwatched" else "watched", context.getString(if (watched) R.string.player_mark_unwatched else R.string.player_mark_watched)))
-            items.add(MenuItem("restart", context.getString(R.string.player_restart)))
+            items.add(PlayerOption(if (watched) "unwatched" else "watched", context.getString(if (watched) R.string.player_mark_unwatched else R.string.player_mark_watched)))
+            items.add(PlayerOption("restart", context.getString(R.string.player_restart)))
         }
-        items.add(MenuItem("aspect", context.getString(R.string.player_aspect)))
-        nav.menu(context.getString(R.string.player_options_title), items) { id -> menuChosen(id) }
+        nav.playerMenu(context.getString(R.string.player_options_title), items, context = PlayerLogic.itemName(it)) { id -> menuChosen(id) }
     }
 
     private fun menuChosen(id: String) {
         if (closed || item == null) return
+        // Back from a choice list goes back to the options.
+        val back = ::openMenu
         when (id) {
-            "audio" -> audioMenu()
-            "subtitles" -> subtitleMenu()
-            "sleep" -> nav.menu(
+            "audio" -> audioMenu(back)
+            "subtitles" -> subtitleMenu(back)
+            "sleep" -> nav.playerMenu(
                 context.getString(R.string.player_sleep),
                 PlayerLogic.sleepChoices.map { n ->
-                    MenuItem(n.toString(), if (n == 0) context.getString(R.string.player_sleep_off) else context.getString(R.string.player_sleep_minutes, n))
+                    val label = if (n == 0) context.getString(R.string.player_sleep_off) else context.getString(R.string.player_sleep_minutes, n)
+                    PlayerOption(n.toString(), label, checked = n == 0 && sleepEnds <= 0)
                 },
+                onBack = back,
             ) { chosen -> setSleep(chosen.toIntOrNull() ?: 0) }
-            "speed" -> nav.menu(
+            "speed" -> nav.playerMenu(
                 context.getString(R.string.player_speed),
                 PlayerLogic.speedChoices.map { s ->
-                    MenuItem(s.toString(), if (s == 1f) context.getString(R.string.player_speed_normal) else PlayerLogic.speedText(s), checked = speed == s)
+                    PlayerOption(s.toString(), if (s == 1f) context.getString(R.string.player_speed_normal) else PlayerLogic.speedText(s), checked = speed == s)
                 },
+                onBack = back,
             ) { chosen -> chosen.toFloatOrNull()?.let { s -> chooseSpeed(s) } }
             "info" -> {
                 infoVisible = !infoVisible
@@ -1620,16 +1647,10 @@ class PlayerSession(
                 nav.toast(context.getString(R.string.player_unwatched))
             }
             "restart" -> seekTo(0)
-            "aspect" -> nav.menu(
+            "aspect" -> nav.playerMenu(
                 context.getString(R.string.player_aspect),
-                listOf(
-                    VideoScale.FIT to R.string.player_aspect_fit,
-                    VideoScale.WIDE to R.string.player_aspect_wide,
-                    VideoScale.FLAT to R.string.player_aspect_flat,
-                    VideoScale.NARROW to R.string.player_aspect_narrow,
-                    VideoScale.STRETCH to R.string.player_aspect_stretch,
-                    VideoScale.ZOOM to R.string.player_aspect_zoom,
-                ).map { (s, label) -> MenuItem(s.name, context.getString(label), checked = scale == s) },
+                shapes.map { (s, label, _) -> PlayerOption(s.name, context.getString(label), checked = scale == s) },
+                onBack = back,
             ) { chosen ->
                 scale = VideoScale.of(chosen)
                 if (mode == "vod") saveShape(ref, scale)
@@ -1702,36 +1723,47 @@ class PlayerSession(
         return PlayerLogic.trackLabel(info).ifEmpty { context.getString(R.string.player_track, n) }
     }
 
-    private fun audioMenu() {
+    /** The label of the track of `type` that plays, "" when none of them does. */
+    private fun selectedTrackLabel(type: Int): String {
+        val tracks = tracksOf(type)
+        val n = tracks.indexOfFirst { (group, i) -> group.isTrackSelected(i) }
+        if (n < 0) return ""
+        val (group, i) = tracks[n]
+        return trackLabel(group.getTrackFormat(i), n + 1)
+    }
+
+    /** The audio track list; `back` (from the options panel) is where Back goes, else it closes. */
+    private fun audioMenu(back: (() -> Unit)? = null) {
         val tracks = tracksOf(C.TRACK_TYPE_AUDIO)
         if (tracks.size <= 1) {
             nav.toast(context.getString(R.string.player_no_audio_tracks))
             return
         }
         val items = tracks.mapIndexed { n, (group, i) ->
-            MenuItem(n.toString(), trackLabel(group.getTrackFormat(i), n + 1), checked = group.isTrackSelected(i))
+            PlayerOption(n.toString(), trackLabel(group.getTrackFormat(i), n + 1), checked = group.isTrackSelected(i))
         }
-        nav.menu(context.getString(R.string.player_audio), items) { chosen ->
-            val (group, i) = tracks.getOrNull(chosen.toIntOrNull() ?: -1) ?: return@menu
+        nav.playerMenu(context.getString(R.string.player_audio), items, onBack = back) { chosen ->
+            val (group, i) = tracks.getOrNull(chosen.toIntOrNull() ?: -1) ?: return@playerMenu
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                 .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, i))
                 .build()
         }
     }
 
-    private fun subtitleMenu() {
+    /** The subtitle list; `back` as for [audioMenu]. */
+    private fun subtitleMenu(back: (() -> Unit)? = null) {
         val tracks = tracksOf(C.TRACK_TYPE_TEXT)
         if (tracks.isEmpty()) {
             nav.toast(context.getString(R.string.player_no_subtitles))
             return
         }
         val on = tracks.any { (group, i) -> group.isTrackSelected(i) }
-        val items = ArrayList<MenuItem>()
-        items.add(MenuItem("off", context.getString(R.string.player_subtitles_off), checked = !on))
+        val items = ArrayList<PlayerOption>()
+        items.add(PlayerOption("off", context.getString(R.string.player_subtitles_off), checked = !on))
         tracks.forEachIndexed { n, (group, i) ->
-            items.add(MenuItem(n.toString(), trackLabel(group.getTrackFormat(i), n + 1), checked = group.isTrackSelected(i)))
+            items.add(PlayerOption(n.toString(), trackLabel(group.getTrackFormat(i), n + 1), checked = group.isTrackSelected(i)))
         }
-        nav.menu(context.getString(R.string.player_subtitles), items) { chosen ->
+        nav.playerMenu(context.getString(R.string.player_subtitles), items, onBack = back) { chosen ->
             val params = player.trackSelectionParameters.buildUpon()
             val pick = tracks.getOrNull(chosen.toIntOrNull() ?: -1)
             if (pick == null) {

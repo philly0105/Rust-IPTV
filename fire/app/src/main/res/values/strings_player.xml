@@ -9,8 +9,7 @@
     <string name="player_relay_start">Starting a converted version…</string>
 
     <string name="player_error_title">Can\'t play %1$s</string>
-    <string name="player_error_hint_live">"Select try again   Up/Down other channel   Back return"</string>
-    <string name="player_error_hint_one">"Select try again   Back return"</string>
+    <string name="player_try_again">Try again</string>
     <string name="player_stream_auth">The provider refused this stream. Check the account in Sources, then try again.</string>
     <string name="player_stream_refused">The provider refused this stream. The account may be in use on another device, or the channel isn\'t in your package.</string>
     <string name="player_stream_not_found">The provider has no stream for this right now. Try again later, or refresh the source.</string>
@@ -21,35 +20,49 @@
     <string name="player_stream_unknown">The stream couldn\'t start. Try again, or pick another channel.</string>
     <string name="player_no_seek">This stream can\'t be moved forward or back.</string>
 
+    <!-- Key hints over the picture (the key names are the shared hint_ strings). -->
+    <string name="player_hint_zap">Change channel</string>
+    <string name="player_hint_channels">Channels</string>
+    <string name="player_hint_guide">Guide</string>
+    <string name="player_hint_options">Options</string>
+    <string name="player_hint_seek">Seek</string>
+    <string name="player_hint_controls">Controls</string>
+    <string name="player_hint_hide">Hide</string>
+    <string name="player_hint_watch">Watch</string>
+    <string name="player_hint_watch_start">Watch from the start</string>
+    <string name="player_hint_page">Page</string>
+    <string name="player_hint_close">Close</string>
+    <string name="player_hint_choose">Choose</string>
+    <string name="player_hint_other_channel">Other channel</string>
+    <string name="player_hint_leave">Leave</string>
+
     <!-- Live banner. -->
     <string name="player_live">LIVE</string>
     <string name="player_paused">Paused</string>
-    <string name="player_favorite">Favorites</string>
     <string name="player_archive">Catch-up</string>
-    <string name="player_no_guide">No guide information</string>
-    <string name="player_next">Next: %1$s %2$s</string>
+    <string name="player_badge_subtitles">CC</string>
+    <string name="player_badge_audio">%1$d audio</string>
+    <string name="player_position">%1$d of %2$d</string>
+    <string name="player_now">NOW</string>
+    <string name="player_next">NEXT</string>
+    <string name="player_no_guide">No guide information for this channel</string>
     <string name="player_min_left">%1$d min left</string>
-    <string name="player_hints_live">"Up/Down zap   Select info   Left channels   Right guide   Menu options"</string>
     <string name="player_no_last_channel">No previous channel yet</string>
 
     <!-- Channel list and mini guide over the picture. -->
     <string name="player_channels_title">Channels</string>
     <string name="player_channel_count">%1$d channels</string>
-    <string name="player_channels_hint">"Select watch   Rew/FF page   Back close"</string>
-    <string name="player_guide_title">On %1$s</string>
+    <string name="player_guide_context">Guide  ·  %1$s</string>
     <string name="player_guide_empty">No guide for this channel.</string>
     <string name="player_guide_loading">Loading the guide…</string>
-    <string name="player_guide_watch">Select watch from the start</string>
-    <string name="player_guide_close">Back close</string>
 
-    <!-- Options menu. -->
-    <string name="player_options_title">Player</string>
+    <!-- Options panel. -->
+    <string name="player_options_title">Options</string>
     <string name="player_audio">Audio track</string>
     <string name="player_subtitles">Subtitles</string>
     <string name="player_sleep">Sleep timer</string>
-    <string name="player_sleep_on">Sleep timer: %1$s</string>
+    <string name="player_sleep_on">Sleep in %1$s</string>
     <string name="player_speed">Playback speed</string>
-    <string name="player_speed_on">Playback speed: %1$s</string>
     <string name="player_stream_info">Stream info</string>
     <string name="player_hide_info">Hide stream info</string>
     <string name="player_add_favorite">Add to favorites</string>
@@ -66,6 +79,12 @@
     <string name="player_aspect_narrow">Old TV (4:3)</string>
     <string name="player_aspect_stretch">Stretch to fill</string>
     <string name="player_aspect_zoom">Zoom and crop</string>
+    <string name="player_aspect_fit_short">Original</string>
+    <string name="player_aspect_wide_short">2.39:1</string>
+    <string name="player_aspect_flat_short">1.85:1</string>
+    <string name="player_aspect_narrow_short">4:3</string>
+    <string name="player_aspect_stretch_short">Stretch</string>
+    <string name="player_aspect_zoom_short">Zoom</string>
     <string name="player_no_audio_tracks">This stream has one audio track.</string>
     <string name="player_no_subtitles">This stream has no subtitles.</string>
     <string name="player_subtitles_off">Off</string>
@@ -98,7 +117,7 @@
     <string name="player_info_speed">Speed</string>
 
     <!-- Movies, episodes and catch-up. -->
-    <string name="player_catchup">CATCH-UP</string>
+    <string name="player_catchup">Catch-up</string>
     <string name="player_pause">Pause</string>
     <string name="player_play">Play</string>
     <string name="player_back10">-10 s</string>
@@ -107,11 +126,10 @@
     <string name="player_bar_subs">Subtitles</string>
     <string name="player_more">More</string>
     <string name="player_left">%1$s left</string>
-    <string name="player_bar_hint">"Left/Right: seek 10 s     Rew/FF: 30 s     Hold: faster     Up or Back: hide     Menu: more options"</string>
-    <string name="player_up_next">Up next</string>
-    <string name="player_up_next_in">Starts in %1$d</string>
+    <string name="player_ends">Ends %1$s</string>
+    <string name="player_up_next">UP NEXT</string>
+    <string name="player_up_next_in">Starts in %1$d s</string>
     <string name="player_play_now">Play now</string>
-    <string name="player_up_next_hint">"Select play now   Back keep watching"</string>
 
     <!-- A file this device can't decode, or one that never starts. -->
     <string name="player_no_sound_title">No sound on this movie</string>

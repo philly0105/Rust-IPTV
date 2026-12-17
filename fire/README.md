@@ -49,6 +49,8 @@ What differs:
 - In Search: type on the keys (or a paired keyboard; **Select** on the search field or **Menu** on
   the keys opens the full keyboard). **Right** from the keys' right edge goes to the results, or
   before anything is typed to the recent searches; **Back** returns to the keys.
+- In the player's options, **Back** in a list (audio, subtitles, sleep timer, speed, picture
+  shape) returns to the options; **Menu** closes them.
 - Every screen shows its keys along the bottom.
 
 ## Adding a source

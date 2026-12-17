@@ -35,9 +35,15 @@ What differs:
   or **Play/Pause** pause, **Menu** tracks, sleep timer, playback speed (0.5x to 2x, back to
   Normal for each new title; catch-up too), picture shape (remembered for each movie or episode),
   mark watched and start over. **Back** saves where you are.
+- In Search: type on the keys (or a paired keyboard; **Select** on the search field or **Menu** on
+  the keys opens the full keyboard). **Right** from the keys' right edge goes to the results, or
+  before anything is typed to the recent searches; **Back** returns to the keys.
 - Every screen shows its keys along the bottom.
 
 ## Adding a source
+
+On the first start the welcome screen offers the three ways below; later, Sources in Settings has
+them under Add source.
 
 - **From your phone**: choose Add from phone on the TV. It shows an address and a QR code; open
   it on a phone on the same Wi-Fi network, fill in the form and send it.

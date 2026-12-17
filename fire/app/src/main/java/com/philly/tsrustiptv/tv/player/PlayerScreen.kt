@@ -8,7 +8,9 @@
 // list, Right mini guide (Select on a past programme with catch-up plays it), Play pause, Menu
 // options. Movies, episodes and catch-up: Select or Play pauses, Left/Right seek 10 s and
 // Rewind/Fast forward 30 s (presses add up, a held key speeds up, then one seek), Down shows the
-// bar's buttons, Menu options, Back hides the bar or leaves and saves the position.
+// bar's buttons, Menu options, Back hides the bar or leaves and saves the position. The options
+// panel (PlayerOverlays, playerMenu) opens as a dialog over the player: Back from one of its
+// choice lists goes back to the options, Menu closes it.
 package com.philly.tsrustiptv.tv.player
 
 import androidx.compose.foundation.background
@@ -116,8 +118,8 @@ fun PlayerScreen(request: PlayRequest) {
         LiveBanner(session, Modifier.align(Alignment.BottomStart))
         VodBar(session, Modifier.align(Alignment.BottomStart))
         LoadingSpinner(session, Modifier.align(Alignment.Center))
-        // A little above the middle, clear of the live banner.
-        ErrorPanel(session, Modifier.align(Alignment.Center).padding(bottom = 70.dp))
+        // In the upper half, clear of the live banner that shows with it.
+        ErrorPanel(session, Modifier.align(Alignment.TopCenter).padding(top = 36.dp))
         if (session.panel == PlayerPanel.CHANNELS) ChannelOverlay(session, Modifier.align(Alignment.TopStart))
         if (session.panel == PlayerPanel.GUIDE) MiniGuide(session, Modifier.align(Alignment.TopEnd))
         InfoPanel(session, Modifier.align(Alignment.TopEnd))

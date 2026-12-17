@@ -595,6 +595,24 @@ the picture, zapping (Up/Down and Channel Up/Down), last channel, audio and subt
 sleep timer, stream info, resume, position saved every 10 s and on exit, watched past 92%,
 Up next 20 s before the end of an episode with a 10 s countdown.
 
+What the player draws (`PlayerOverlays.kt`) uses Midnight's palette with the chosen accent in every
+theme (`PlayerTheme`; the options panel and the "other versions" card are dialogs, so they wrap
+themselves in it). Text over the picture sits on a black gradient: the live banner and the movie
+bar at the bottom, with their key hints on the row every screen uses; the movie title at the top
+for its first seconds. The live banner shows the channel number, logo, name, badges (LIVE or
+Paused, quality, CC, more than one audio track, catch-up, favorite), the group and place in the
+list, the clock and sleep timer, and now (time, minutes left, progress) and next. The movie bar
+shows the title and episode line, Catch-up, speed and Paused badges, a seek bar whose pending
+target rides above the knob, the time played, what is left and when it ends at the speed it plays,
+and after Down the buttons. The channel list (Left), the mini guide (Right) and the options panel
+(Menu) are one kind of side panel: a header, rows filled with the accent while focused, the row
+that plays or is on now in the selected colour, key hints at the bottom. The options panel shows
+each setting's current value (audio track, subtitles, sleep timer, speed, picture shape); Back from
+one of its choice lists goes back to it, Menu closes it. Loading and buffering show a spinner with
+what the player is doing; an error shows a card with the reason, Try again (Select) and the other
+keys; a file this device can't decode, or one that never starts, shows a card with Find other
+versions, and Back keeps watching or waiting.
+
 ## Private import (`core/Import.kt`)
 
 The import file has the Roku format: a list of sources, or

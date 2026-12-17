@@ -1,13 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Text of the guide area (the Roku channel's gd_strings). Names start with "guide_". -->
 <resources>
-    <string name="guide_groups">Groups</string>
     <string name="guide_favorites">Favorites</string>
     <string name="guide_recent">Recently watched</string>
     <string name="guide_loading_channels">Loading channels…</string>
     <string name="guide_finding">Finding your channels…</string>
     <string name="guide_loading">Loading…</string>
-    <string name="guide_no_info">No information</string>
+    <string name="guide_no_info">No guide data</string>
     <string name="guide_untitled">Untitled</string>
 
     <string name="guide_no_sources_title">No sources yet</string>
@@ -20,20 +19,18 @@
     <string name="guide_gone_body">These channels are no longer in %1$s. Pick another group on the left.</string>
     <string name="guide_error_title">Couldn\'t load the channels</string>
 
-    <!-- The detail strip above the grid. -->
+    <!-- The details panel above the grid. -->
     <string name="guide_left">%1$s left</string>
     <string name="guide_starts_in">Starts in %1$s</string>
     <string name="guide_ended">Ended</string>
-    <string name="guide_catchup">Catch-up available</string>
+    <string name="guide_catchup">Catch-up</string>
     <string name="guide_no_catchup">This programme has ended, and this channel has no catch-up.</string>
     <string name="guide_no_data">No guide information for this time.</string>
     <string name="guide_loading_data">Loading the guide…</string>
-    <string name="guide_gap_hint">Press Select to watch the channel live.</string>
     <plurals name="guide_channels">
         <item quantity="one">%1$d channel</item>
         <item quantity="other">%1$d channels</item>
     </plurals>
-    <string name="guide_group_hint">Press Right to see this group\'s guide.</string>
 
     <!-- The guide download's status line. -->
     <string name="guide_status_prepare">Preparing the guide…</string>
@@ -66,9 +63,8 @@
     <string name="guide_hint_watch">Watch</string>
     <string name="guide_hint_catchup">Catch-up</string>
     <string name="guide_hint_details">Details</string>
-    <string name="guide_hint_live">Live</string>
     <string name="guide_hint_options">Options</string>
     <string name="guide_hint_day">Day</string>
     <string name="guide_hint_groups">Groups</string>
-    <string name="guide_hint_guide">Guide</string>
+    <string name="guide_hint_tabs">Tabs</string>
 </resources>

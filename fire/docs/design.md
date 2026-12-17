@@ -408,6 +408,13 @@ The Guide screen reads its group list again after a sync that rewrites the catal
 open row and channel by name and id, so a group row never loads another group's channels or
 checks the lock under an old name.
 
+The Guide screen sits under the tab bar: on the left the source, the open group and the groups
+list; on the right a details panel for the focused programme above the grid of six channel rows.
+A run of half hours without guide data is drawn as one cell and is one stop for Left and Right;
+on an empty stretch past the screen each press moves the view two hours. Up from the grid's top
+row or the first group goes to the tab bar; Back goes from the grid to the groups and from the
+groups to the tab bar.
+
 One ingest per source at a time: a second call, forced or not, joins the one queued or running
 (a forced call makes a queued one download). Within 30 minutes of a failure for the same
 addresses an unforced call answers that failure without downloading; Refresh guide forces it. An

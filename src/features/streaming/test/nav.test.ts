@@ -7,6 +7,8 @@ import { SERVICE_IDS } from '@/api/types';
 import {
   STREAMING_PATH,
   identPlayed,
+  isServiceLang,
+  isServiceLangKey,
   isStreamingPath,
   markIdentPlayed,
   parseStreamingPath,
@@ -163,6 +165,26 @@ describe('remembered state', () => {
     expect(localStorage.getItem('tsrust.streaming.lang.netflix')).toBeNull();
     rememberServiceLang('hulu', '');
     expect(readServiceLang('hulu')).toBeUndefined();
+  });
+
+  it('ignores a stored language that is not one, so the tab follows the English-only setting', () => {
+    for (const junk of ['zz zz', '<b>x', 'en-', '-en', 'e', 'en-a', 'en_US', 'x'.repeat(40), 'ALL']) {
+      localStorage.setItem('tsrust.streaming.lang.netflix', junk);
+      expect(readServiceLang('netflix'), junk).toBeUndefined();
+    }
+    // What the language menu writes: a group id, 'all' or a tag from the core, unknown ones included.
+    for (const good of ['all', 'en', 'fr', 'pt-BR', 'fr-CA', 'multisub', 'southIndian', 'exYu', 'xx']) {
+      localStorage.setItem('tsrust.streaming.lang.netflix', good);
+      expect(readServiceLang('netflix'), good).toBe(good);
+    }
+    expect(isServiceLang('zh-Hant-TW')).toBe(true);
+    expect(isServiceLang('zz zz')).toBe(false);
+  });
+
+  it("tells a tab language's storage key from the others", () => {
+    expect(isServiceLangKey('tsrust.streaming.lang.netflix')).toBe(true);
+    expect(isServiceLangKey('tsrust.streaming.lastService')).toBe(false);
+    expect(isServiceLangKey(null)).toBe(false);
   });
 
   it('remembers whether the sidebar row showed', () => {

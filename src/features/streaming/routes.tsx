@@ -39,7 +39,8 @@ function browse(kind: ServiceKind): RouteObject['lazy'] {
 
 export const streamingRoutes: RouteObject[] = [
   // Absolute paths, so they resolve the same wherever the table is mounted under `/`.
-  { path: STREAMING_PATH, lazy: async () => ({ Component: (await import('./frame/StreamingIndex')).StreamingIndex }) },
+  // The frame's index page, behind the pages' own state for a playlist whose every tab is hidden.
+  { path: STREAMING_PATH, lazy: async () => ({ Component: (await import('./pages/StreamingStart')).StreamingStart }) },
   {
     path: `${STREAMING_PATH}/:serviceId`,
     lazy: async () => ({ Component: (await import('./frame/ServiceFrame')).ServiceFrame }),

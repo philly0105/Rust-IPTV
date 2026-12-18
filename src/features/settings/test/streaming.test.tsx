@@ -7,11 +7,11 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ServiceSummary, Settings, StreamingSettings } from '@/api/types';
-import { DEFAULT_SETTINGS } from '@/api/types';
+import { DEFAULT_SETTINGS, SERVICE_IDS } from '@/api/types';
 import { makeStreamingSettings, makeSummary } from '@/features/streaming/test/fixtures';
 
 import { eagerRoutes, installDomStubs, pending, renderAt, rpcMock, settings } from '../../sources/test/harness';
-import { fullOrder, movedOrder, tabEntries, withHidden } from '../lib/streamingTabs';
+import { fullOrder, movedOrder, tabEntries, tabKey, withHidden } from '../lib/streamingTabs';
 
 vi.mock('@/api/transport', async (orig) => ({
   ...(await orig<typeof import('@/api/transport')>()),
@@ -98,6 +98,11 @@ describe('tab ordering rules', () => {
     expect(movedOrder(LIST, withGap, 'disney-plus', 'up')).toBeNull();
   });
 
+  it('names the digit that opens each place: 1 to 9, 0 for the tenth, none past it', () => {
+    expect([1, 2, 9, 10, 11, 12].map(tabKey)).toEqual(['1', '2', '9', '0', undefined, undefined]);
+    expect(tabKey(undefined)).toBeUndefined();
+  });
+
   it('writes hidden as a whole list', () => {
     expect(withHidden(s({ hidden: ['hulu'] }), 'netflix', true)).toEqual(['hulu', 'netflix']);
     expect(withHidden(s({ hidden: ['hulu', 'netflix'] }), 'hulu', false)).toEqual(['netflix']);
@@ -113,6 +118,14 @@ describe('Settings > Streaming', () => {
     await screen.findAllByTestId('streaming-tab-row');
     for (const sw of section.querySelectorAll('[role="switch"]')) expect(sw.querySelector('[data-switch-knob]')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Streaming' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('badges each tab with the key that opens it: 0 on the tenth, none on the eleventh and twelfth', async () => {
+    serve({}, {}, SERVICE_IDS.map((id) => makeSummary(id)));
+    await open();
+    await waitFor(() => expect(rowIds()).toHaveLength(12));
+    const keys = screen.getAllByTestId('streaming-tab-place').map((b) => b.textContent);
+    expect(keys).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '', '']);
   });
 
   it('lists each service by brand name and title count, with its place in the strip', async () => {

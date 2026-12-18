@@ -82,9 +82,13 @@ export function useServices(opts?: RpcQueryOptions): UseQueryResult<ServiceSumma
   return useRpcQuery('services.list', undefined, opts);
 }
 
-/** `list` minus hidden services, in the user's order first, then as returned. */
+/**
+ * `list` minus hidden services, in the user's order first, then as returned. An answer that is not
+ * a list (a mismatched or broken server) gives no tabs instead of throwing in every reader: the
+ * frame and the shell's sidebar row both call this while they render.
+ */
 export function visibleServices(list: readonly ServiceSummary[] | undefined, streaming: StreamingSettings): ServiceSummary[] {
-  if (!list || list.length === 0) return [];
+  if (!Array.isArray(list) || list.length === 0) return [];
   const hidden = new Set(streaming.hidden);
   const byId = new Map<string, ServiceSummary>();
   for (const s of list) if (!hidden.has(s.id) && !byId.has(s.id)) byId.set(s.id, s);
@@ -104,14 +108,14 @@ export function visibleServices(list: readonly ServiceSummary[] | undefined, str
 /**
  * The tabs to show. `ready` turns true once both `services.list` and the settings have answered;
  * until then `services` is empty, and a failed `services.list` keeps it false so a passing error
- * is never taken for "no tabs".
+ * is never taken for "no tabs". An answer that is not a list counts as failed.
  */
 export function useVisibleServices(): { services: ServiceSummary[]; ready: boolean } {
   const list = useServices();
   const settings = useRpcQuery('settings.get', undefined);
   const streaming = settings.data?.streaming ?? DEFAULT_SETTINGS.streaming;
   const services = useMemo(() => visibleServices(list.data, streaming), [list.data, streaming]);
-  return { services, ready: list.data !== undefined && settings.data !== undefined };
+  return { services, ready: Array.isArray(list.data) && settings.data !== undefined };
 }
 
 /** `services.groups`: the groups feeding a tab, hidden and left-out ones flagged. */

@@ -2,8 +2,8 @@
  * Home, Series and Movies of a tab: a banner over rows. Home's order is Continue watching, My List,
  * the rows `services.rows` gives (the top rated row drawn as the top ten beside numerals when the
  * look asks for it), Disney+'s brand tiles and the Live row; a look's `layout.rowOrder` may move
- * any of them. Series and Movies are the same shape for one kind, with a smaller banner and no
- * Live row.
+ * any of them, and Continue watching and My List stay first unless it names them. Series and
+ * Movies are the same shape for one kind, with a smaller banner and no Live row.
  *
  * The page owns its scroller and comes back to the same place, and the same card, on Back.
  */
@@ -43,6 +43,12 @@ export function ServiceLanding({ kind }: { kind?: ServiceKind }) {
   useTabHeader(service, page);
 
   const rows = useServiceRows(service, { kind, lang: tab.lang });
+  // Nothing in the tab's language: asked once under every language, to tell "nothing in French"
+  // (offer all languages) from a tab whose groups are gone (offer the way out). Offering the
+  // language switch for a gone tab would only store 'all' as the tab's language by the way.
+  const narrowed = tab.effective !== 'all';
+  const everyLang = useServiceRows(service, { kind, lang: 'all' }, { enabled: narrowed && rows.data?.length === 0 });
+  const emptyInLang = narrowed && (everyLang.isError || (everyLang.data?.length ?? 0) > 0);
   const labels = useRowLabels();
   const cards = useCardCallbacks(service);
   const { pathname, search } = useLocation();
@@ -92,7 +98,7 @@ export function ServiceLanding({ kind }: { kind?: ServiceKind }) {
         action={{ label: t('exitTab', { service: name }), onClick: exit }}
       />
     );
-  } else if (!rows.data) {
+  } else if (!rows.data || (rows.data.length === 0 && narrowed && everyLang.isPending)) {
     body = (
       <div aria-hidden data-svc-page="rows-loading">
         <RowSkeleton />
@@ -100,7 +106,7 @@ export function ServiceLanding({ kind }: { kind?: ServiceKind }) {
       </div>
     );
   } else if (rows.data.length === 0) {
-    if (tab.effective !== 'all') {
+    if (emptyInLang) {
       const language = langName(tab.effective);
       body = (
         <EmptyPanel

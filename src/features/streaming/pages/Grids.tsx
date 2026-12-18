@@ -8,7 +8,7 @@
  */
 
 import { Bookmark, Languages, Search, SearchX, TriangleAlert } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router';
 
@@ -16,9 +16,12 @@ import type { ServiceId, ServiceKind, ServiceSort, ServiceTitlesArgs } from '@/a
 import { SERVICE_NAMES } from '@/api/types';
 import { recallSpot, rememberSpot, useScrollMemory } from '@/features/vod/hooks/useScrollMemory';
 import { useGoBack } from '@/features/vod/hooks/useBackKey';
+import { SEARCH_FIELD, focusSearchWhenReady } from '@/shell/focusSearch';
+import { PHONE_QUERY } from '@/shell/navigation';
+import { useMediaQuery } from '@/shell/useMediaQuery';
 import { Select } from '@/ui';
 
-import { rowFromId, rowTitlesArgs, useServiceMyList, useServiceTitlesPage } from '../hooks/queries';
+import { rowFromId, rowTitlesArgs, useServiceMyList, useServiceTitles, useServiceTitlesPage } from '../hooks/queries';
 import { EmptyPanel, ErrorPanel } from '../kit';
 import { TitleGrid, TitleGridSkeleton, type TitleGridPage, type TitleView } from '../kit/content';
 import { servicePath } from '../nav';
@@ -53,9 +56,9 @@ const previewActions = (view: TitleView) => <PreviewActions view={view} />;
  * scroller keeps its scrollbar's room inside that gutter, so the heading's end (the sort control)
  * pads by the gutter plus that room and ends on the line of the last column and of the bar's Exit.
  */
-function GridFrame({ testId, head, children }: { testId: string; head: ReactNode; children: ReactNode }) {
+function GridFrame({ testId, head, children, rootRef }: { testId: string; head: ReactNode; children: ReactNode; rootRef?: Ref<HTMLDivElement> }) {
   return (
-    <div data-own-scroll-memory="" data-svc-page={testId} data-testid={testId} className="absolute inset-0 flex flex-col overflow-hidden" style={{ paddingTop: 'var(--svc-top-bar-offset)' }}>
+    <div ref={rootRef} data-own-scroll-memory="" data-svc-page={testId} data-testid={testId} className="absolute inset-0 flex flex-col overflow-hidden" style={{ paddingTop: 'var(--svc-top-bar-offset)' }}>
       <div data-svc-page="grid-head" className="flex shrink-0 flex-wrap items-end gap-x-6 gap-y-3 ps-(--svc-gutter) pe-(--svc-gutter-end) pt-6 pb-2">
         {head}
       </div>
@@ -66,8 +69,21 @@ function GridFrame({ testId, head, children }: { testId: string; head: ReactNode
   );
 }
 
-/** Scroll and cursor memory of a grid, keyed by path and query. */
-function useGridMemory(ready: boolean, frame: React.RefObject<HTMLDivElement | null>) {
+/**
+ * The heading block keeps room for a readable name (16rem) before it shares the line with the
+ * tools: on a phone the Sort by control wraps under it instead of squeezing the page's name to
+ * "New on Disne...". A name longer than the line wraps rather than being cut.
+ */
+const HEADING_BLOCK = 'flex min-w-0 flex-1 basis-64 flex-col gap-1';
+const HEADING = 'text-2xl font-semibold text-balance break-words text-fg';
+
+/**
+ * Scroll and cursor memory of a grid, keyed by path and query. `frame` must be on an element the
+ * calling component renders itself (its GridFrame): React attaches a parent's ref only after the
+ * child's layout effects, so on a Back with the titles cached a parent's ref was still empty when
+ * the memory looked for the grid, and nothing was restored.
+ */
+function useGridMemory(ready: boolean, frame: RefObject<HTMLDivElement | null>) {
   const { pathname, search } = useLocation();
   const key = pathname + search;
   const navType = useNavigationType();
@@ -77,6 +93,11 @@ function useGridMemory(ready: boolean, frame: React.RefObject<HTMLDivElement | n
     getScroller: () => frame.current?.querySelector<HTMLElement>('[role="listbox"]') ?? null,
     ready,
     restore: navType === 'POP',
+    // Back to the grid: the cursor is already on the title opened (initialIndex), and the grid takes
+    // the focus again so the arrows carry on from there, as Home hands focus back to its card.
+    onRestored: (spot, scroller) => {
+      if (spot.index !== undefined && !scroller.contains(document.activeElement)) scroller.focus({ preventScroll: true });
+    },
   });
   const onOpen = useCallback((_: TitleView, index: number) => rememberSpot(key, { index }), [key]);
   return { initialIndex, onOpen };
@@ -140,8 +161,6 @@ function SeeAll({ service }: { service: ServiceId }) {
     // The row is parsed from the id each render; its id stands for its shape.
     [row?.id, sort, service, kind, tab.lang],
   );
-  const frame = useRef<HTMLDivElement>(null);
-
   if (!row || !args) {
     return (
       <GridFrame testId="streaming-see-all" head={<h1 className="text-2xl font-semibold text-fg">{title}</h1>}>
@@ -159,26 +178,23 @@ function SeeAll({ service }: { service: ServiceId }) {
   };
 
   return (
-    <div ref={frame} className="contents">
-      <TitlesGrid
-        service={service}
-        args={args}
-        title={title}
-        testId="streaming-see-all"
-        resetKey={sort}
-        tools={
-          <Select
-            label={t('sortLabel')}
-            value={sort}
-            onValueChange={setSort}
-            options={SORTS.map((s) => ({ value: s, label: t(s === 'added' ? 'sortAdded' : s === 'rating' ? 'sortRating' : s === 'year' ? 'sortYear' : 'sortName') }))}
-            wrapperClassName="w-44"
-            data-testid="streaming-sort"
-          />
-        }
-        frame={frame}
-      />
-    </div>
+    <TitlesGrid
+      service={service}
+      args={args}
+      title={title}
+      testId="streaming-see-all"
+      resetKey={sort}
+      tools={
+        <Select
+          label={t('sortLabel')}
+          value={sort}
+          onValueChange={setSort}
+          options={SORTS.map((s) => ({ value: s, label: t(s === 'added' ? 'sortAdded' : s === 'rating' ? 'sortRating' : s === 'year' ? 'sortYear' : 'sortName') }))}
+          wrapperClassName="w-44"
+          data-testid="streaming-sort"
+        />
+      }
+    />
   );
 }
 
@@ -194,7 +210,6 @@ function TitlesGrid({
   testId,
   resetKey,
   tools,
-  frame,
   empty,
   failedTitle,
 }: {
@@ -205,7 +220,6 @@ function TitlesGrid({
   testId: string;
   resetKey?: string;
   tools?: ReactNode;
-  frame: React.RefObject<HTMLDivElement | null>;
   empty?: ReactNode;
   failedTitle?: string;
 }) {
@@ -218,7 +232,14 @@ function TitlesGrid({
   const usePage = usePageHook(args);
   const labels = useGridLabels(title, total);
   const cards = useCardCallbacks(service);
+  const frame = useRef<HTMLDivElement>(null);
   const { initialIndex, onOpen } = useGridMemory(first.data !== undefined, frame);
+  // Empty in the tab's language: one title asked for under every language tells "nothing in
+  // French" (offer all languages) from a row whose groups are gone, as the landing does.
+  const narrowed = tab.effective !== 'all';
+  const everyLangArgs = useMemo<ServiceTitlesArgs>(() => ({ ...args, lang: 'all', offset: 0, limit: 1 }), [args]);
+  const everyLang = useServiceTitles(everyLangArgs, { enabled: !empty && narrowed && first.data?.total === 0 });
+  const emptyInLang = narrowed && (everyLang.isError || (everyLang.data?.total ?? 0) > 0);
 
   let body: ReactNode;
   if (first.isError && !first.data) {
@@ -230,12 +251,12 @@ function TitlesGrid({
         retry={{ label: t('retry'), onClick: () => void first.refetch(), busy: first.isFetching }}
       />
     );
-  } else if (!first.data) {
+  } else if (!first.data || (total === 0 && !empty && narrowed && everyLang.isPending)) {
     body = <TitleGridSkeleton />;
   } else if (total === 0) {
     body =
       empty ??
-      (tab.effective !== 'all' ? (
+      (emptyInLang ? (
         <EmptyPanel
           icon={<Languages aria-hidden size={28} />}
           title={t('emptyLangTitle', { language: langName(tab.effective), service: name })}
@@ -269,10 +290,11 @@ function TitlesGrid({
   return (
     <GridFrame
       testId={testId}
+      rootRef={frame}
       head={
         <>
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <h1 className="truncate text-2xl font-semibold text-fg" dir="auto">
+          <div className={HEADING_BLOCK}>
+            <h1 className={HEADING} dir="auto">
               {heading ?? title}
             </h1>
             {first.data && total > 0 && (
@@ -305,6 +327,22 @@ export function useDebounced<T>(value: T, ms: number): T {
   return settled;
 }
 
+/**
+ * Arriving on Search (the phone's bottom bar, a link, the palette) puts the cursor in the field, so
+ * the keyboard opens and the prompt's "type in the field above" is already true. Typing from another
+ * page arrives with the field focused and is left alone; Back keeps the focus the grid gives back.
+ */
+function useFocusFieldOnArrival(): void {
+  const navType = useNavigationType();
+  const arrivedBy = useRef(navType);
+  useEffect(() => {
+    if (arrivedBy.current === 'POP') return;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active.matches(SEARCH_FIELD)) return;
+    focusSearchWhenReady();
+  }, []);
+}
+
 export function ServiceSearchPage() {
   const service = useServiceId();
   return (
@@ -324,8 +362,12 @@ function SearchResults({ service }: { service: ServiceId }) {
   const langName = useLanguageNamer();
   const goBack = useGoBack(servicePath(service));
   const back = useMemo(() => ({ onClick: goBack }), [goBack]);
-  useTabHeader(service, t('searchTitle'), back);
-  const frame = useRef<HTMLDivElement>(null);
+  // A phone's bar holds Back, the field and Exit here: the language and groups buttons would leave
+  // the field too narrow for its placeholder. Both stay on the tab's other pages, and a search with
+  // no result in the tab's language offers all languages itself.
+  const phone = useMediaQuery(PHONE_QUERY);
+  useTabHeader(service, t('searchTitle'), back, !phone);
+  useFocusFieldOnArrival();
   const args = useMemo<ServiceTitlesArgs>(() => (tab.lang ? { service, search: query, lang: tab.lang } : { service, search: query }), [service, query, tab.lang]);
 
   if (query.length < SEARCH_MIN_CHARS) {
@@ -346,9 +388,7 @@ function SearchResults({ service }: { service: ServiceId }) {
     />
   );
   return (
-    <div ref={frame} className="contents">
-      <TitlesGrid service={service} args={args} title={t('searchHeading', { service: name })} heading={t('searchResultsHeading', { query })} testId="streaming-search" frame={frame} empty={none} failedTitle={t('searchFailedTitle')} />
-    </div>
+    <TitlesGrid service={service} args={args} title={t('searchHeading', { service: name })} heading={t('searchResultsHeading', { query })} testId="streaming-search" empty={none} failedTitle={t('searchFailedTitle')} />
   );
 }
 
@@ -431,18 +471,17 @@ function MyListGrid({ service }: { service: ServiceId }) {
   }
 
   return (
-    <div ref={frame} className="contents">
-      <GridFrame
-        testId="streaming-my-list"
-        head={
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <h1 className="truncate text-2xl font-semibold text-fg">{heading}</h1>
-            {total > 0 && <p className="tabular text-sm text-fg-muted">{t('titleCount', { count: total })}</p>}
-          </div>
-        }
-      >
-        {body}
-      </GridFrame>
-    </div>
+    <GridFrame
+      testId="streaming-my-list"
+      rootRef={frame}
+      head={
+        <div className={HEADING_BLOCK}>
+          <h1 className={HEADING}>{heading}</h1>
+          {total > 0 && <p className="tabular text-sm text-fg-muted">{t('titleCount', { count: total })}</p>}
+        </div>
+      }
+    >
+      {body}
+    </GridFrame>
   );
 }

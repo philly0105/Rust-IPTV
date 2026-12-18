@@ -266,5 +266,6 @@
   "scStreamingTab": "Streaming: open the tab with that number (0 is the tenth)",
   "scStreamingExit": "Streaming: leave the page, or go back from search and See all",
   "scStreamingTabs": "Streaming tabs: move to the previous or next service",
+  "scStreamingPreview": "Streaming: open or close the focused title's preview, in tabs whose cards open one",
   "settingsStreamingKeywords": "streaming, services, tabs, tab order, netflix, disney, apple tv, prime video, hbo, hulu, paramount, peacock, showtime, discovery, crunchyroll, viaplay, trailers, trailer banners, banner, entrance animation, intro, motion, hide tab, reorder, left out groups"
 }

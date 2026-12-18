@@ -266,5 +266,6 @@
   "scStreamingTab": "Streaming: Tab mit dieser Nummer öffnen (0 ist der zehnte)",
   "scStreamingExit": "Streaming: Seite verlassen oder aus der Suche und „Alle anzeigen“ zurückgehen",
   "scStreamingTabs": "Streaming-Tabs: zum vorherigen oder nächsten Dienst wechseln",
+  "scStreamingPreview": "Streaming: Vorschau des fokussierten Titels öffnen oder schließen (in Tabs, deren Karten eine Vorschau öffnen)",
   "settingsStreamingKeywords": "Streaming, Streamingdienste, Dienste, Tabs, Reihenfolge, sortieren, Netflix, Disney, Apple TV, Prime Video, HBO, Hulu, Paramount, Peacock, Showtime, Discovery, Crunchyroll, Viaplay, Trailer, Trailer-Banner, Banner, Intro, Intro-Animation, Animation, Bewegung, Tab ausblenden, ausgeschlossene Gruppen"
 }

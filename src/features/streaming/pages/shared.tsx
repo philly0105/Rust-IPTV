@@ -25,7 +25,7 @@ import { useSettingsValue } from '@/shell/useSettings';
 import { BRAND_FACETS } from '@/api/types';
 import { titleView, viewMyListTarget, type TitleView } from '../kit/content';
 import type { TitleRowLabels } from '../kit/content';
-import { readServiceLang, rememberServiceLang, serviceTitlePath } from '../nav';
+import { isServiceLangKey, readServiceLang, rememberServiceLang, serviceTitlePath } from '../nav';
 import { TabActions } from './TabActions';
 
 // ---------------------------------------------------------------------------
@@ -43,9 +43,23 @@ export function useServiceId(): ServiceId {
 // ---------------------------------------------------------------------------
 
 const langListeners = new Set<() => void>();
+
+/**
+ * Another window of the app picked a language (or the storage was cleared): every page of every
+ * tab here reads it again, so two windows on one device never show a tab in two languages.
+ */
+function onStorage(e: StorageEvent): void {
+  if (e.key !== null && !isServiceLangKey(e.key)) return;
+  for (const l of langListeners) l();
+}
+
 function subscribeLang(listener: () => void): () => void {
+  if (langListeners.size === 0 && typeof window !== 'undefined') window.addEventListener('storage', onStorage);
   langListeners.add(listener);
-  return () => langListeners.delete(listener);
+  return () => {
+    langListeners.delete(listener);
+    if (langListeners.size === 0 && typeof window !== 'undefined') window.removeEventListener('storage', onStorage);
+  };
 }
 
 /** Remembers a tab's language and tells every page of the tab at once. */
@@ -89,7 +103,12 @@ export function useLanguageNamer(): (lang: string) => string {
       if (lang === 'all') return t('streaming:languageAll');
       if (lang === 'en') return t('streaming:languageEnglish');
       const item = isLanguageGroup(lang) ? { code: lang, group: lang } : { code: lang.toUpperCase(), tag: lang };
-      return languageName(item, i18n.language, (g) => t(`vod:languageGroup_${g}`));
+      try {
+        return languageName(item, i18n.language, (g) => t(`vod:languageGroup_${g}`));
+      } catch {
+        // A tag the browser cannot name (Intl.DisplayNames throws on a malformed one) reads as its code.
+        return item.code;
+      }
     },
     [t, i18n.language],
   );

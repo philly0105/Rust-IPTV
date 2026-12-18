@@ -74,6 +74,8 @@ const { matchKey } = await import('@/features/vod/lib/pins');
 const { cachedCatalogRow } = await import('@/features/vod/hooks/queries');
 const { buildPageRequest } = await import('@/features/vod/lib/paging');
 const { PreviewActions } = await import('../pages/PreviewActions');
+const { PlayAction } = await import('../pages/Banner');
+const { StreamingStart } = await import('../pages/StreamingStart');
 const { PreviewPanel, titleView } = await import('../kit/content');
 type ServiceTheme = import('../kit').ServiceTheme;
 type HeroLayoutProps = import('../kit/content').HeroLayoutProps;
@@ -189,11 +191,13 @@ function HeaderActions() {
   return <div data-testid="header-actions">{actions}</div>;
 }
 
-function Frame({ children }: { children?: ReactNode }) {
+function Frame({ children, searchField = false }: { children?: ReactNode; searchField?: boolean }) {
   return (
     <div className="relative" style={{ height: 800 }}>
       <LocationProbe />
       <HeaderActions />
+      {/* The top bar's field, which the shell's Ctrl+F and the search page find by this mark. */}
+      {searchField && <input type="search" aria-label="Search Netflix" data-page-search="" />}
       {children ?? <Outlet />}
     </div>
   );
@@ -204,6 +208,8 @@ interface MountOptions {
   look?: Partial<ServiceTheme>;
   /** Draw the real movie and series pages on the title routes, and the app's own movie page. */
   titlePages?: boolean;
+  /** Draw the top bar's search field above the pages. */
+  searchField?: boolean;
 }
 
 function mount(path: string, layout: Partial<ReturnType<typeof referenceTheme>['layout']> = {}, service: ServiceId = 'netflix', opts: MountOptions = {}) {
@@ -214,7 +220,7 @@ function mount(path: string, layout: Partial<ReturnType<typeof referenceTheme>['
       path: '/streaming/:serviceId',
       element: (
         <ServiceThemeProvider theme={theme}>
-          <Frame />
+          <Frame searchField={opts.searchField} />
         </ServiceThemeProvider>
       ),
       children: [
@@ -343,7 +349,8 @@ describe('Home', () => {
   it("follows the look's row order, prefixes included", async () => {
     mount('/streaming/netflix', { rowOrder: ['top', 'facet-', 'continue'] });
     await waitFor(() => expect(sectionOrder()).toContain('live'));
-    expect(sectionOrder().slice(0, 5)).toEqual(['top', 'facet-kids', 'facet-uhd', 'facet-marvel', 'continue']);
+    // The look names Continue watching, so it moves; My List it leaves alone, so it stays at the top.
+    expect(sectionOrder().slice(0, 6)).toEqual(['my-list', 'top', 'facet-kids', 'facet-uhd', 'facet-marvel', 'continue']);
   });
 
   it('gives Disney+ brand tiles in place of brand rows', async () => {
@@ -396,13 +403,49 @@ describe('Home', () => {
   });
 
   it('says plainly when nothing is in the chosen language, with a one-press switch', async () => {
-    rows = [];
+    const everything = makeRows();
+    rpcMock.handlers['services.rows'] = (args) => ((args as { lang?: string }).lang === 'all' ? everything : []);
     mount('/streaming/netflix');
     expect(await screen.findByRole('heading', { name: 'Nothing in English on Netflix' })).toBeTruthy();
-    rows = makeRows();
     fireEvent.click(screen.getByRole('button', { name: 'Show all languages' }));
-    await waitFor(() => expect(callsOf('services.rows')).toContainEqual({ service: 'netflix', lang: 'all' }));
-    expect(localStorage.getItem('tsrust.streaming.lang.netflix')).toBe('all');
+    await waitFor(() => expect(localStorage.getItem('tsrust.streaming.lang.netflix')).toBe('all'));
+    await waitFor(() => expect(sectionOrder()).toContain('new'));
+  });
+
+  it('shows the gone state, not the language switch, when no language has anything left, and stores no language', async () => {
+    // English only is on (beforeEach), and a refresh took every Netflix group away.
+    rows = [];
+    mount('/streaming/netflix');
+    expect(await screen.findByRole('heading', { name: 'No titles from Netflix any more' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Show all languages' })).toBeNull();
+    expect(callsOf('services.rows')).toContainEqual({ service: 'netflix', lang: 'all' });
+    expect(localStorage.getItem('tsrust.streaming.lang.netflix')).toBeNull();
+  });
+
+  it('ignores a stored language that is not one and follows the setting', async () => {
+    localStorage.setItem('tsrust.streaming.lang.netflix', 'zz zz');
+    mount('/streaming/netflix');
+    expect(await screen.findByRole('button', { name: 'Language: English' })).toBeTruthy();
+    await waitFor(() => expect(sectionOrder()).toContain('new'));
+    expect(callsOf('services.rows')).toContainEqual({ service: 'netflix' });
+  });
+
+  it('follows a language picked in another window of the app', async () => {
+    mount('/streaming/netflix');
+    await screen.findByRole('button', { name: 'Language: English' });
+    act(() => {
+      localStorage.setItem('tsrust.streaming.lang.netflix', 'fr');
+      window.dispatchEvent(new StorageEvent('storage', { key: 'tsrust.streaming.lang.netflix', newValue: 'fr', storageArea: localStorage }));
+    });
+    expect(await screen.findByRole('button', { name: 'Language: French' })).toBeTruthy();
+    await waitFor(() => expect(callsOf('services.rows')).toContainEqual({ service: 'netflix', lang: 'fr' }));
+  });
+
+  it("names the banner's Episodes button with its own word first, then the title", () => {
+    const view = titleView(makeServiceTitle({ kind: 'series', item: { ref: { sourceId: 'src1', contentType: 'series', itemId: 's9' }, title: 'Saffron Almanac', titleBase: 'Saffron Almanac' } }));
+    renderInTab(<PlayAction view={view} href="/streaming/netflix/series/src1/s9" />);
+    const button = screen.getByRole('button', { name: 'Episodes: Saffron Almanac' });
+    expect(button.textContent).toBe('Episodes');
   });
 
   it('says when the service has no titles any more, with the way out', async () => {
@@ -493,7 +536,8 @@ describe('the groups sheet', () => {
   it('lists the groups by kind and writes a left-out group to the settings', async () => {
     mount('/streaming/netflix');
     fireEvent.click(await screen.findByRole('button', { name: 'Groups in this tab' }));
-    const sheet = await screen.findByTestId('streaming-groups-sheet');
+    // The sheet is its own chunk: preloaded in beforeAll, and given room on a loaded machine.
+    const sheet = await screen.findByTestId('streaming-groups-sheet', {}, { timeout: 20_000 });
     await within(sheet).findByText('NETFLIX SERIES');
     expect(within(sheet).getAllByRole('heading', { level: 3 }).map((h) => h.textContent?.replace(/\d+$/, ''))).toEqual(['Series', 'Movies', 'Live']);
     fireEvent.click(within(sheet).getByRole('switch', { name: 'Show NETFLIX SERIES in this tab' }));
@@ -546,6 +590,47 @@ describe('Search', () => {
     await waitFor(() => expect(titleCalls().some((a) => a.search === 'zzz' && a.lang === 'all')).toBe(true));
   });
 
+  it('puts the cursor in the field when the page opens, but not on Back', async () => {
+    const router = mount('/streaming/netflix', {}, 'netflix', { searchField: true });
+    await waitFor(() => expect(sectionOrder()).toContain('new'));
+    await act(async () => {
+      await router.navigate('/streaming/netflix/search');
+    });
+    await waitFor(() => expect(document.activeElement?.hasAttribute('data-page-search')).toBe(true));
+    (document.activeElement as HTMLElement).blur();
+    await act(async () => {
+      await router.navigate('/streaming/netflix');
+    });
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    await waitFor(() => expect(location).toBe('/streaming/netflix/search'));
+    await new Promise((r) => setTimeout(r, 120));
+    expect(document.activeElement?.hasAttribute('data-page-search')).toBe(false);
+  });
+
+  it("leaves the tab's actions out of a phone's bar on the search page, so the field has the room", async () => {
+    const saved = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query === '(max-width: 639px)',
+      media: query,
+      onchange: null,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia;
+    try {
+      mount('/streaming/netflix/search?q=cob');
+      await waitFor(() => expect(useShellStore.getState().header?.title).toBe('Search'));
+      expect(useShellStore.getState().header?.actions).toBeUndefined();
+      expect(within(screen.getByTestId('header-actions')).queryByRole('button', { name: 'Groups in this tab' })).toBeNull();
+    } finally {
+      window.matchMedia = saved;
+    }
+  });
+
   it('shows a failed search with Retry', async () => {
     rpcMock.handlers['services.titles'] = () => {
       throw new Error('down');
@@ -592,6 +677,50 @@ describe('See all', () => {
     fireEvent.change(select, { target: { value: 'name' } });
     await waitFor(() => expect(location).toBe('/streaming/netflix/browse/new?kind=movie&sort=name'));
     await waitFor(() => expect(titleCalls().some((a) => a.sort === 'name' && a.kind === 'movie')).toBe(true));
+  });
+
+  it('offers all languages only when another language has the row, and says the row is gone otherwise', async () => {
+    const answer = rpcMock.handlers['services.titles']!;
+    let elsewhere = 5;
+    total = 0;
+    rpcMock.handlers['services.titles'] = (args) => {
+      const a = args as ServiceTitlesArgs;
+      if (a.lang === 'all') return { items: [], total: elsewhere, offset: 0, limit: a.limit ?? 40 };
+      return answer(args);
+    };
+    mount('/streaming/netflix/browse/new');
+    expect(await screen.findByRole('heading', { name: 'Nothing in English on Netflix' })).toBeTruthy();
+    cleanup();
+    elsewhere = 0;
+    mount('/streaming/netflix/browse/top');
+    expect(await screen.findByRole('heading', { name: 'No titles from Netflix any more' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Show all languages' })).toBeNull();
+  });
+
+  it('wraps a long page name under narrow tools instead of cutting it', async () => {
+    mount('/streaming/netflix/browse/new');
+    const h1 = await screen.findByRole('heading', { level: 1, name: 'New on Netflix' });
+    expect(h1.className).not.toMatch(/\btruncate\b/);
+    expect(h1.className).toMatch(/\bbreak-words\b/);
+    expect(h1.parentElement!.className).toMatch(/\bbasis-64\b/);
+  });
+
+  it('gives the grid the focus back on the title opened, on Back', async () => {
+    const router = mount('/streaming/netflix/browse/new');
+    const grid = await screen.findByRole('listbox');
+    const option = await waitFor(() => {
+      const second = within(grid).getAllByRole('option')[1];
+      if (!second?.querySelector('[data-svc="card"]')) throw new Error('no card yet');
+      return second;
+    });
+    fireEvent.click(option);
+    await waitFor(() => expect(location).toMatch(/^\/streaming\/netflix\/(movie|series)\//));
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    await waitFor(() => expect(document.activeElement?.getAttribute('role')).toBe('listbox'));
+    const active = document.activeElement!.getAttribute('aria-activedescendant');
+    expect(active && document.getElementById(active)?.getAttribute('aria-posinset')).toBe('2');
   });
 
   it('says so for a row the service does not have', async () => {
@@ -820,6 +949,12 @@ describe('actions the pages build', () => {
       ['action', 'secondary', 'true'],
       ['action', 'secondary', 'true'],
     ]));
+    // One pair: More info is the same small icon button My List is, so size and corner match in every look.
+    const myList = box.querySelector('[data-testid="mylist-button"]')!;
+    const moreInfo = within(box as HTMLElement).getByRole('link', { name: 'More info' });
+    const shape = (el: Element) => el.className.split(/\s+/).filter((c) => /^(h|w|size|rounded|px)-|^rounded$/.test(c)).sort();
+    expect(shape(moreInfo)).toEqual(shape(myList));
+    expect(shape(moreInfo)).toEqual(expect.arrayContaining(['h-8', 'w-8']));
   });
 
   it('reach the buttons of the empty and error panels', async () => {
@@ -903,11 +1038,135 @@ describe('source pins of a title opened from a tab', () => {
   });
 });
 
+describe('/streaming with every tab hidden', () => {
+  function start() {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const router = createMemoryRouter(
+      [
+        { path: '/streaming', element: <Frame>{<StreamingStart />}</Frame> },
+        { path: '*', element: <Frame>{<div data-testid="elsewhere" />}</Frame> },
+      ],
+      { initialEntries: ['/streaming'] },
+    );
+    render(
+      <QueryClientProvider client={client}>
+        <I18nextProvider i18n={i18n}>
+          <RouterProvider router={router} />
+        </I18nextProvider>
+      </QueryClientProvider>,
+    );
+  }
+
+  it('says the tabs are hidden and leads to Settings > Streaming, not to the sources', async () => {
+    settings = settingsWith({ streaming: makeStreamingSettings({ hidden: ['netflix', 'disney-plus'] }) });
+    start();
+    expect(await screen.findByRole('heading', { name: 'Every streaming tab is hidden' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Manage sources' })).toBeNull();
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('link', { name: 'Open Streaming settings' }));
+    await waitFor(() => expect(location).toBe('/settings/streaming'));
+  });
+
+  it('leaves every other case to the index: a visible tab opens', async () => {
+    settings = settingsWith({ streaming: makeStreamingSettings({ hidden: ['netflix'] }) });
+    start();
+    await waitFor(() => expect(location).toBe('/streaming/disney-plus'));
+  });
+
+  it('still says no service was found when the playlists have none', async () => {
+    rpcMock.handlers['services.list'] = () => [];
+    start();
+    expect(await screen.findByRole('heading', { name: 'No streaming services in your playlists yet' })).toBeTruthy();
+  });
+});
+
+describe('a title under a service that does not hold it', () => {
+  /** The catalog row of Harbor Lights in `categoryId`, as `catalog.items` answers. */
+  function catalogRowIn(categoryId: string) {
+    rpcMock.handlers['catalog.items'] = () => [{ item: { ...HARBOR_DETAIL, categoryId } }];
+  }
+  /** Netflix's groups plus the one Harbor Lights is in, flagged as given. */
+  function netflixHolds(flags: { hidden?: boolean; excluded?: boolean } = {}) {
+    rpcMock.handlers['services.groups'] = (args) => [
+      ...makeGroups((args as { service: ServiceId }).service),
+      ...((args as { service: ServiceId }).service === 'netflix'
+        ? [{ sourceId: 'src-fixture', contentType: 'movie' as const, categoryId: 'cat-movies', name: 'NETFLIX FILMS', itemCount: 1, facets: [], excluded: !!flags.excluded, hidden: !!flags.hidden }]
+        : []),
+    ];
+  }
+
+  beforeEach(() => {
+    mockDetailPage();
+    catalogRowIn('cat-movies');
+  });
+
+  it("opens the title's own page in the app instead of drawing it in the other service's look", async () => {
+    netflixHolds();
+    mount('/streaming/hbo-max/movie/src-fixture/m-harbor', {}, 'hbo-max', { titlePages: true });
+    await waitFor(() => expect(location).toBe('/s/src-fixture/movie/m-harbor'));
+    expect(document.querySelector('[data-svc-page="title"]')).toBeNull();
+  });
+
+  it('draws it in the look of a tab whose groups hold it', async () => {
+    netflixHolds();
+    mount('/streaming/netflix/movie/src-fixture/m-harbor', {}, 'netflix', { titlePages: true });
+    await waitFor(() => expect(document.querySelector('[data-svc-page="title"] [data-testid="vod-hero-actions"]')).toBeTruthy());
+    expect(location).toBe('/streaming/netflix/movie/src-fixture/m-harbor');
+  });
+
+  it('counts a left-out or hidden group as not holding it', async () => {
+    netflixHolds({ excluded: true });
+    mount('/streaming/netflix/movie/src-fixture/m-harbor', {}, 'netflix', { titlePages: true });
+    await waitFor(() => expect(location).toBe('/s/src-fixture/movie/m-harbor'));
+    cleanup();
+    netflixHolds({ hidden: true });
+    mount('/streaming/netflix/movie/src-fixture/m-harbor', {}, 'netflix', { titlePages: true });
+    await waitFor(() => expect(location).toBe('/s/src-fixture/movie/m-harbor'));
+  });
+
+  it('keeps the page in the tab when the check cannot answer', async () => {
+    rpcMock.handlers['services.groups'] = () => {
+      throw new Error('down');
+    };
+    mount('/streaming/netflix/movie/src-fixture/m-harbor', {}, 'netflix', { titlePages: true });
+    await waitFor(() => expect(document.querySelector('[data-svc-page="title"] [data-testid="vod-hero-actions"]')).toBeTruthy());
+    expect(location).toBe('/streaming/netflix/movie/src-fixture/m-harbor');
+  });
+});
+
 describe('row order helper', () => {
   it('keeps unlisted sections in their order', () => {
     const s = ['continue', 'my-list', 'new', 'top', 'facet-kids', 'year-2025', 'live'].map((id) => ({ id }));
     expect(orderSections(s, undefined).map((x) => x.id)).toEqual(s.map((x) => x.id));
-    expect(orderSections(s, ['live', 'year-']).map((x) => x.id)).toEqual(['live', 'year-2025', 'continue', 'my-list', 'new', 'top', 'facet-kids']);
+    expect(orderSections(s, ['live', 'year-']).map((x) => x.id)).toEqual(['continue', 'my-list', 'live', 'year-2025', 'new', 'top', 'facet-kids']);
+  });
+
+  it('keeps Continue watching and My List at the top unless the look names them', () => {
+    const s = ['continue', 'my-list', 'new', 'new-series', 'top', 'new-movies', 'facet-kids', 'year-2025'].map((id) => ({ id }));
+    // Showtime's order names neither: the viewer's rows stay first, not after every listed row.
+    expect(orderSections(s, ['new-series', 'top', 'new-movies', 'new', 'facet-', 'year-']).map((x) => x.id)).toEqual([
+      'continue',
+      'my-list',
+      'new-series',
+      'top',
+      'new-movies',
+      'new',
+      'facet-kids',
+      'year-2025',
+    ]);
+    // Netflix places both itself, My List after the top ten.
+    expect(orderSections(s, ['continue', 'new', 'top', 'my-list', 'new-series', 'new-movies', 'facet-']).map((x) => x.id)).toEqual([
+      'continue',
+      'new',
+      'top',
+      'my-list',
+      'new-series',
+      'new-movies',
+      'facet-kids',
+      'year-2025',
+    ]);
+    // A look that names only one keeps the other at the top.
+    expect(orderSections(s, ['new', 'my-list']).map((x) => x.id)).toEqual(['continue', 'new', 'my-list', 'new-series', 'top', 'new-movies', 'facet-kids', 'year-2025']);
   });
 });
 

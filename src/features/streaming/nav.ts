@@ -114,10 +114,36 @@ export function rememberLastService(id: ServiceId): void {
   write('local', LAST_SERVICE_KEY, id);
 }
 
-/** The language picked in a tab; undefined follows the English-only setting. */
+/** Language groups the core tags a group with when no single language fits (ServiceGroup.lang). */
+const LANGUAGE_GROUP_IDS: ReadonlySet<string> = new Set(['multisub', 'scandinavian', 'african', 'indian', 'southIndian', 'exYu']);
+/** A BCP 47 tag the way the core writes one: a language, then region or script subtags ('en', 'pt-BR'). */
+const LANGUAGE_TAG = /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/;
+
+/**
+ * True for a value a tab's language can hold: 'all', a language group id, or a well-formed
+ * language tag. Anything else in storage (hand-edited, or written by a broken build) would reach
+ * the language namer and every query, so it is ignored rather than trusted.
+ */
+export function isServiceLang(value: string): boolean {
+  if (value === 'all' || LANGUAGE_GROUP_IDS.has(value)) return true;
+  if (value.length > 35 || !LANGUAGE_TAG.test(value)) return false;
+  try {
+    // The browser's own check: a tag it rejects here would throw again wherever it is named.
+    return Intl.getCanonicalLocales(value).length === 1;
+  } catch {
+    return false;
+  }
+}
+
+/** The language picked in a tab; undefined follows the English-only setting, as does a stored value that is not a language. */
 export function readServiceLang(id: ServiceId): string | undefined {
   const value = read('local', LANG_KEY_PREFIX + id);
-  return value ? value : undefined;
+  return value && isServiceLang(value) ? value : undefined;
+}
+
+/** True for the storage key of a tab's language, so another window's change can be followed. */
+export function isServiceLangKey(key: string | null): boolean {
+  return key !== null && key.startsWith(LANG_KEY_PREFIX);
 }
 
 /** `undefined` (or '') forgets the choice, so the tab follows the English-only setting again. */

@@ -266,5 +266,6 @@
   "scStreamingTab": "스트리밍: 해당 번호의 탭 열기 (0은 열 번째 탭)",
   "scStreamingExit": "스트리밍: 페이지 나가기 또는 검색·모두 보기에서 돌아가기",
   "scStreamingTabs": "스트리밍 탭: 이전 또는 다음 서비스로 이동",
+  "scStreamingPreview": "스트리밍: 포커스된 작품의 미리보기 열기 또는 닫기 (카드에서 미리보기가 열리는 탭)",
   "settingsStreamingKeywords": "스트리밍, OTT, 서비스, 탭, 탭 순서, netflix, 넷플릭스, disney, 디즈니, apple tv, 애플 TV, prime video, 프라임 비디오, hbo, hulu, 훌루, paramount, 파라마운트, peacock, 피콕, showtime, 쇼타임, discovery, 디스커버리, crunchyroll, 크런치롤, viaplay, 예고편, 예고편 배너, 배너, 시작 애니메이션, 인트로, 움직임, 모션, 탭 숨기기, 순서 변경, 제외한 그룹"
 }

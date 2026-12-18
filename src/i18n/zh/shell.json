@@ -266,5 +266,6 @@
   "scStreamingTab": "流媒体：打开对应编号的标签页（0 为第十个）",
   "scStreamingExit": "流媒体：离开页面，或从搜索和“查看全部”返回",
   "scStreamingTabs": "流媒体标签页：切换到上一个或下一个服务",
+  "scStreamingPreview": "流媒体：打开或关闭当前作品的预览（仅限卡片会打开预览的标签页）",
   "settingsStreamingKeywords": "流媒体, 服务, 标签页, 标签顺序, netflix, 奈飞, disney, 迪士尼, apple tv, prime video, hbo, hulu, paramount, peacock, showtime, discovery, crunchyroll, viaplay, 预告片, 预告片横幅, 横幅, 开场动画, 片头, 动效, 隐藏标签页, 排序, 已排除的分组, streaming"
 }

@@ -189,7 +189,8 @@ export function PlayAction({ view, href, size = 'md' }: { view: TitleView; href:
   const resume = marks.resume.has(resumeKey(view.ref));
   if (view.ref.contentType !== 'movie') {
     return (
-      <Button variant="primary" size={size} onClick={() => navigate(href)} aria-label={t('openTitle', { title: view.title })} data-svc-page="play" {...hook}>
+      // The name starts with the word on the button, so a voice user's "click Episodes" finds it.
+      <Button variant="primary" size={size} onClick={() => navigate(href)} aria-label={t('actionOnTitle', { action: t('episodes'), title: view.title })} data-svc-page="play" {...hook}>
         <Play aria-hidden size={18} />
         {t('episodes')}
       </Button>

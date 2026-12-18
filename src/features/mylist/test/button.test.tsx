@@ -77,6 +77,28 @@ describe('MyListButton', () => {
     await waitFor(() => expect(h.location.current).toBe('/my-list'));
   });
 
+  it("opens the tab's own My List from a title saved inside a Streaming tab", async () => {
+    const { useShellStore } = await import('@/shell/store');
+    h.installCore(rpc, [h.entry(dark, 'Dark')]);
+    render(
+      <Wrap>
+        <MyListButton itemRef={arrival} snapshot={snap('Arrival', arrival)} />
+      </Wrap>,
+    );
+    await waitFor(() => expect(button().dataset['state']).toBe('ready'));
+    try {
+      act(() => useShellStore.getState().setTakeover('netflix'));
+      fireEvent.click(button());
+      await waitFor(() => expect(h.lastToast()?.title).toBe('Added Arrival to My List'));
+      // Leaving the tab before pressing it still opens the My List of the tab it was saved in.
+      act(() => useShellStore.getState().setTakeover(null));
+      act(() => h.lastToast()!.action!.onClick());
+      await waitFor(() => expect(h.location.current).toBe('/streaming/netflix/my-list'));
+    } finally {
+      act(() => useShellStore.getState().setTakeover(null));
+    }
+  });
+
   it('removes a title and Undo puts it back in its old place', async () => {
     const core = h.installCore(rpc, [h.entry(dark, 'Dark'), h.entry(arrival, 'Arrival'), h.entry(severance, 'Severance')]);
     render(

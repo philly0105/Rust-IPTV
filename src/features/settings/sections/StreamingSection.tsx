@@ -9,7 +9,7 @@ import { useServices } from '@/features/streaming/hooks/queries';
 import { Button, Dialog, IconButton, Skeleton, Switch, TEXT_LINK, errorDescription } from '@/ui';
 import { RowMark, SettingsGroup, SettingsNote, SettingsRow, SettingsSection, SwitchRow } from '../components';
 import { streamingPatch } from '../lib/patch';
-import { movedOrder, tabEntries, withHidden, type MoveDirection, type TabEntry } from '../lib/streamingTabs';
+import { movedOrder, tabEntries, tabKey, withHidden, type MoveDirection, type TabEntry } from '../lib/streamingTabs';
 import type { SectionProps } from './types';
 
 /**
@@ -110,7 +110,8 @@ function TabsGroup({
 }) {
   const { t } = useTranslation('settings');
   const list = useServices();
-  const entries = useMemo(() => (list.data ? tabEntries(list.data, streaming) : []), [list.data, streaming]);
+  // An answer that is not a list (a mismatched server) lists no tabs rather than breaking the page.
+  const entries = useMemo(() => (Array.isArray(list.data) ? tabEntries(list.data, streaming) : []), [list.data, streaming]);
   const visibleCount = entries.filter((e) => !e.hidden).length;
   const groupRef = useRef<HTMLDivElement>(null);
   // The button pressed last, so focus follows its row to the new place (a keyed row that React
@@ -129,7 +130,7 @@ function TabsGroup({
   }, [entries]);
 
   const move = (entry: TabEntry, dir: MoveDirection) => {
-    if (!list.data) return;
+    if (!Array.isArray(list.data)) return;
     const order = movedOrder(list.data, streaming, entry.id, dir);
     if (!order) return;
     pendingFocus.current = { id: entry.id, dir };
@@ -236,6 +237,7 @@ function TabRow({
   const name = SERVICE_NAMES[entry.id];
   const count = titleCount(entry.summary);
   const quiet = off || entry.hidden;
+  const key = tabKey(entry.position);
   return (
     <div
       data-settings-row={id}
@@ -244,17 +246,18 @@ function TabRow({
       data-hidden={entry.hidden || undefined}
       className="relative flex items-center gap-3 px-4 py-3 max-md:gap-2.5 max-md:px-3"
     >
-      {/* Brand names are never translated (SERVICE_NAMES). The place is the key that opens the
-          tab on the Streaming page (0 for the tenth); a hidden tab has none. */}
+      {/* Brand names are never translated (SERVICE_NAMES). The badge is the key that opens the tab
+          on the Streaming page: 1 to 9, 0 for the tenth, and an empty slot past it, since the
+          digit row has no more keys. A hidden tab has none. */}
       <span
         aria-hidden
         className={clsx(
-          'flex size-7 shrink-0 items-center justify-center rounded-md border text-caption font-semibold tabular-nums',
-          entry.hidden ? 'border-dashed border-edge text-fg-subtle' : 'border-edge bg-surface-2 text-fg-muted',
+          'flex size-7 shrink-0 items-center justify-center rounded-md text-caption font-semibold tabular-nums',
+          entry.hidden ? 'border border-dashed border-edge text-fg-subtle' : key !== undefined ? 'border border-edge bg-surface-2 text-fg-muted' : '',
         )}
         data-testid="streaming-tab-place"
       >
-        {entry.position ?? <EyeOff size={14} />}
+        {entry.hidden ? <EyeOff size={14} /> : key}
       </span>
       <div className="flex min-w-0 flex-1 flex-col">
         <label htmlFor={id} className={clsx('truncate text-body font-medium', quiet ? 'text-fg-muted' : 'text-fg')}>

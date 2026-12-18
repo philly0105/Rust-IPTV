@@ -271,5 +271,6 @@
   "scStreamingTab": "Streaming: apri la scheda con quel numero (0 è la decima)",
   "scStreamingExit": "Streaming: esci dalla pagina o torna indietro dalla ricerca e da Vedi tutto",
   "scStreamingTabs": "Schede di Streaming: passa al servizio precedente o successivo",
+  "scStreamingPreview": "Streaming: apri o chiudi l'anteprima del titolo attivo, nelle schede i cui titoli ne aprono una",
   "settingsStreamingKeywords": "streaming, servizi, schede, ordine delle schede, netflix, disney, apple tv, prime video, hbo, hulu, paramount, peacock, showtime, discovery, crunchyroll, viaplay, trailer, banner dei trailer, banner, animazione d'apertura, intro, animazioni, movimento, nascondi scheda, riordina, gruppi esclusi"
 }

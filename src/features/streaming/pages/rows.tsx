@@ -265,14 +265,22 @@ export interface Section {
 }
 
 /**
- * Sorts sections by the look's `rowOrder`: listed ids (or prefixes ending in '-') first, in that
- * order; the rest follow in their own order.
+ * The viewer's own rows. Every service puts what you were watching and what you saved near the
+ * top, so a look that orders the catalogue rows without naming these leaves them there.
+ */
+const VIEWER_SECTIONS: ReadonlySet<string> = new Set<SectionId>(['continue', 'my-list']);
+
+/**
+ * Sorts sections by the look's `rowOrder`: listed ids (or prefixes ending in '-') in that order,
+ * after Continue watching and My List unless the look names those itself; the rest follow in
+ * their own order.
  */
 export function orderSections<T extends { id: string }>(sections: readonly T[], rowOrder: readonly string[] | undefined): T[] {
   if (!rowOrder || rowOrder.length === 0) return [...sections];
   const rank = (id: string) => {
     const i = rowOrder.findIndex((o) => (o.endsWith('-') ? id.startsWith(o) : id === o));
-    return i === -1 ? rowOrder.length : i;
+    if (i !== -1) return i;
+    return VIEWER_SECTIONS.has(id) ? -1 : rowOrder.length;
   };
   return sections
     .map((s, i) => ({ s, i, r: rank(s.id) }))

@@ -51,6 +51,15 @@ export function tabEntries(list: readonly ServiceSummary[], streaming: Streaming
   return [...shown, ...rest];
 }
 
+/**
+ * The digit that opens the tab at `position` on the Streaming page: 1 to 9 for the first nine, 0
+ * for the tenth (the keyboard's digit row ends in 0), and none past it.
+ */
+export function tabKey(position: number | undefined): string | undefined {
+  if (position === undefined || position < 1 || position > 10) return undefined;
+  return position === 10 ? '0' : String(position);
+}
+
 export type MoveDirection = 'up' | 'down';
 
 /**

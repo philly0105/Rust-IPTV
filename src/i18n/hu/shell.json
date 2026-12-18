@@ -266,5 +266,6 @@
   "scStreamingTab": "Streaming: az adott számú lap megnyitása (a 0 a tizedik)",
   "scStreamingExit": "Streaming: az oldal elhagyása, illetve visszalépés a keresésből és az Összes megjelenítése nézetből",
   "scStreamingTabs": "Streaming-lapok: ugrás az előző vagy a következő szolgáltatásra",
+  "scStreamingPreview": "Streaming: a kijelölt cím előnézetének megnyitása vagy bezárása (azokon a lapokon, ahol a kártyák előnézetet nyitnak)",
   "settingsStreamingKeywords": "streaming, szolgáltatások, streamingszolgáltatások, lapok, fülek, lapsorrend, netflix, disney, apple tv, prime video, hbo, hulu, paramount, peacock, showtime, discovery, crunchyroll, viaplay, előzetesek, trailer, kiemelt sáv, banner, nyitóanimáció, intro, mozgás, animáció, lap elrejtése, átrendezés, sorrend, kihagyott csoportok"
 }

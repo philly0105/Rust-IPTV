@@ -186,6 +186,8 @@ export const DOCUMENTED_SHORTCUTS: readonly { combo: string; descKey: string; ar
   { combo: 'escape', descKey: 'scStreamingExit', area: 'Streaming' },
   { combo: 'arrowleft', descKey: 'scStreamingTabs', area: 'Streaming' },
   { combo: 'arrowright', descKey: 'scStreamingTabs', area: 'Streaming' },
+  // A focused card of a look whose cards expand (kit/content's preview host): nothing on the card says so.
+  { combo: 'space', descKey: 'scStreamingPreview', area: 'Streaming' },
   // Run 3 first-run tour (onboarding/tour/Tour.tsx): its own capture-phase key handler while it is
   // open. The arrows follow the reading direction (mirrored in RTL), so one text covers both.
   { combo: 'escape', descKey: 'scTourSkip', area: 'Tour' },

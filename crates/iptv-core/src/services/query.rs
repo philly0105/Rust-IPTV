@@ -11,8 +11,8 @@
 //! title key in index order with `min(rank)` choosing the shown copy;
 //! only the rows of the returned page are read from `items`.
 
-use super::catalogue::{FacetSet, ServiceFacet, ServiceId};
-use super::index::kind_code;
+use super::catalogue::{in_english_scope, FacetSet, ServiceFacet, ServiceId};
+use super::index::{kind_code, title_name};
 use crate::catalog::vodfilter::YEAR_RANGE;
 use crate::catalog::NamedRow;
 use crate::error::{CoreError, CoreResult};
@@ -377,7 +377,8 @@ impl TitleWhere {
 /// The language filter a scope resolves to.
 enum LangScope {
     Any,
-    /// Rows the English-only rule keeps.
+    /// Groups in English, untagged or multi-subtitle ([`in_english_scope`]),
+    /// and in them the rows the English-only rule keeps.
     English,
     /// Groups whose language is exactly this.
     Group(String),
@@ -455,7 +456,8 @@ fn title_where(
         .filter(|g| g.feeds_tab())
         .filter(|g| match &lang {
             LangScope::Group(l) => g.lang.as_deref() == Some(l.as_str()),
-            _ => true,
+            LangScope::English => in_english_scope(g.lang.as_deref()),
+            LangScope::Any => true,
         })
         .filter(|g| scope.facet.is_none_or(|f| has_facet(g.facets, f)))
         .collect();
@@ -585,20 +587,20 @@ pub fn titles(
     };
     let by_gid: HashMap<i64, &Group> = groups.iter().map(|g| (g.gid, g)).collect();
     let mut items = Vec::with_capacity(picked.len());
-    for (gid, item_id, copies) in picked {
-        let Some(g) = by_gid.get(&gid) else {
+    for p in picked {
+        let Some(g) = by_gid.get(&p.gid) else {
             continue;
         };
-        let r = ItemRef::new(g.source_id.clone(), g.content_type, item_id);
+        let r = ItemRef::new(g.source_id.clone(), g.content_type, p.item_id);
         // A row the index still lists but the catalog lost between the
         // freshness check and this read is skipped, not an error.
         let Some(named) = crate::catalog::get_named(conn, &r)? else {
             continue;
         };
         items.push(ServiceTitle {
-            item: to_item(named),
+            item: to_item(named, p.ryear),
             facets: g.facets.to_vec(),
-            copies,
+            copies: p.copies,
         });
     }
     Ok(Page {
@@ -659,7 +661,16 @@ fn walk_order(sort: ServiceSort) -> Option<(&'static str, &'static str)> {
     }
 }
 
-/// The shown copies of one page as `(group, item, copies)`.
+/// The shown copy of one title on a page.
+struct Picked {
+    gid: i64,
+    item_id: String,
+    /// The title key's year after resolution; 0 when it has none.
+    ryear: i64,
+    copies: i64,
+}
+
+/// The shown copies of one page.
 ///
 /// Default (descending) date, rating and year sorts walk that column's
 /// index and keep a row only when no better copy of its title is in scope,
@@ -672,7 +683,7 @@ fn page_rows(
     q: &TitlesQuery,
     offset: i64,
     limit: i64,
-) -> CoreResult<Vec<(i64, String, i64)>> {
+) -> CoreResult<Vec<Picked>> {
     let default_dir = if q.sort == ServiceSort::Name {
         SortDir::Asc
     } else {
@@ -737,16 +748,34 @@ fn page_rows(
             SqlValue::Integer(ryear),
         ]);
         let copies: i64 = count.query_row(params_from_iter(a.iter()), |r| r.get(0))?;
-        out.push((gid, item_id, copies));
+        out.push(Picked {
+            gid,
+            item_id,
+            ryear,
+            copies,
+        });
     }
     Ok(out)
 }
 
-fn to_item(named: NamedRow) -> TitleItem {
+/// The item as `catalog.movies` / `catalog.series` return it, except
+/// `titleBase` and `year`: the name the tab shows ([`title_name`] of the raw
+/// title, so cards and TMDB lookups get the clean name) and the title key's
+/// resolved year (`ryear`, 0 for none).
+fn to_item(named: NamedRow, ryear: i64) -> TitleItem {
+    let name = title_name(&named.row.title);
+    let display = Some(name.display).filter(|d| !d.trim().is_empty());
+    let year = (ryear != 0).then_some(ryear);
     if named.row.content_type == ContentType::Series {
-        TitleItem::Series(named.into_series())
+        let mut s = named.into_series();
+        s.title_base = display;
+        s.year = year;
+        TitleItem::Series(s)
     } else {
-        TitleItem::Vod(named.into_vod())
+        let mut v = named.into_vod();
+        v.title_base = display;
+        v.year = year;
+        TitleItem::Vod(v)
     }
 }
 

@@ -14,14 +14,19 @@ const COLON_PREFIX_CODES = new Set(
 );
 /** `|EN|`, `[EN]`, `(EN)` prefix tags (short, no spaces inside). */
 const BRACKET_PREFIX = /^\s*(?:\|[^|\s]{1,8}\||\[[^\]\s]{1,8}\]|\([A-Za-z]{2,3}\))\s*[-:|]?\s*/;
-/** `EN - Title`, `EN-US - Title`, `EN | Title`, `4K-EN - Title`. */
-const DASH_PREFIX = /^\s*[A-Z0-9]{1,3}[A-Z](?:[-_][A-Z]{2,4})?\s*(?:\s-|\|)\s+/;
+/**
+ * `EN - Title`, `EN-US - Title`, `EN | Title`, `4K-EN - Title`. Service prefixes carry a plus
+ * (`D+ - Title`, `DSC+ - Title`, `4K-A+ - Title`): panels name the service a title was taken from.
+ */
+const DASH_PREFIX = /^\s*((?:[A-Z0-9]{1,3}[A-Z]\+?|[A-Z]\+)(?:[-_](?:[A-Z]{2,4}\+?|[A-Z]\+))?)\s*(?:\s-|\|)\s+/;
+/** What may follow a dash prefix without leaving a title behind: years, dashes and tags. */
+const YEAR_OR_TAGS = /^(?:\s|[-–]|(?:19|20)\d{2}|\[[^\]]*\]|\([^)]*\))*$/;
 /** `EN: Title` (code checked against COLON_PREFIX_CODES). */
 const COLON_PREFIX = /^\s*([A-Z0-9]{2,4})\s*:\s+/;
 /** `(2019)` or `[2019]` anywhere. */
 const PAREN_YEAR = /[([]\s*((?:19|20)\d{2})\s*[)\]]/;
-/** `Title - 2019` at the end. */
-const DASH_YEAR = /\s[-–]\s*((?:19|20)\d{2})\s*$/;
+/** `Title - 2019` at the end, or followed only by tags, which stay for the tag rules below. */
+const DASH_YEAR = /\s[-–]\s*((?:19|20)\d{2})((?:\s*(?:\[[^\]]*\]|\([^)]*\)))*)\s*$/;
 /** Any bracketed tag, after the year has been taken: `[4K]`, `[MULTI-SUB]`. */
 const BRACKET_TAG = /\[[^\]]*\]/g;
 const QUALITY = '4k|uhd|fhd|hd|sd|hdr|hdr10|1080p|720p|2160p|480p|hevc|x26[45]|h\\.?26[45]|multi(?:[- ]?sub)?|vostfr|vost';
@@ -35,6 +40,18 @@ const EDGES = /^[\s\-–:|_.,]+|[\s\-–:|_.,]+$/g;
 function plausibleYear(s: string | undefined): number | undefined {
   const y = Number(s);
   return Number.isInteger(y) && y >= 1900 && y <= new Date().getFullYear() + 2 ? y : undefined;
+}
+
+/**
+ * A dash-prefix token that is a code wherever it stands: letters with an optional plus (`EN`,
+ * `D+`), a colon code (`4K`), or a pair of those (`4K-D+`). Anything else (`14TH`) is a prefix
+ * only when a title follows it: `EN| 14TH - 2026` is the series "14TH", `EN - 1917 (2019)` the film.
+ */
+function isCodeToken(token: string): boolean {
+  return token.split(/[-_]/).every((part) => {
+    const letters = part.endsWith('+') ? part.slice(0, -1) : part;
+    return /^[A-Z]+$/.test(letters) || COLON_PREFIX_CODES.has(part);
+  });
 }
 
 /**
@@ -52,7 +69,9 @@ export function baseTitle(title: string): { title: string; year?: number } {
     const bracket = BRACKET_PREFIX.exec(s);
     if (bracket && bracket[0].length < s.length) s = s.slice(bracket[0].length);
     const dash = DASH_PREFIX.exec(s);
-    if (dash && dash[0].length < s.length) s = s.slice(dash[0].length);
+    if (dash && dash[0].length < s.length && (isCodeToken(dash[1] ?? '') || !YEAR_OR_TAGS.test(s.slice(dash[0].length)))) {
+      s = s.slice(dash[0].length);
+    }
     const colon = COLON_PREFIX.exec(s);
     if (colon && COLON_PREFIX_CODES.has(colon[1] ?? '') && colon[0].length < s.length) s = s.slice(colon[0].length);
     if (s.length === before) break;
@@ -68,7 +87,7 @@ export function baseTitle(title: string): { title: string; year?: number } {
     const dashYear = dash ? plausibleYear(dash[1]) : undefined;
     if (dash && dashYear !== undefined) {
       year = dashYear;
-      s = s.slice(0, dash.index);
+      s = `${s.slice(0, dash.index)} ${dash[2] ?? ''}`;
     }
   }
 

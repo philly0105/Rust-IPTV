@@ -48,6 +48,33 @@ describe('baseTitle (core title_base)', () => {
   ])('provider title %s', (raw, title, year) => {
     expect(baseTitle(raw)).toEqual(year === undefined ? { title } : { title, year });
   });
+
+  // The Rust tests' provider shapes, one for one.
+  it('treats service prefixes with a plus as prefixes', () => {
+    for (const prefix of ['D+', 'A+', 'P+', 'DSC+', '4K-D+', '4K-A+']) {
+      expect(tb(`${prefix} - Harbor Lights (2026)`)).toEqual(['Harbor Lights', 2026]);
+    }
+    expect(tb('D+ | Harbor Lights')).toEqual(['Harbor Lights', undefined]);
+    expect(tb('M - Harbor Lights')[0]).toBe('M - Harbor Lights');
+  });
+
+  it('keeps a token followed only by a year as the title', () => {
+    expect(tb('EN| 14TH - 2026')).toEqual(['14TH', 2026]);
+    expect(tb('EN| 14TH (2026)')).toEqual(['14TH', 2026]);
+    expect(tb('EN| 14TH - 2026 [MULTI-SUB]')).toEqual(['14TH', 2026]);
+    expect(tb('EN| 14TH - Harbor Lights')).toEqual(['Harbor Lights', undefined]);
+    expect(tb('EN - 1917 (2019)')).toEqual(['1917', 2019]);
+    expect(tb('NF - 2012 (2009)')).toEqual(['2012', 2009]);
+    expect(tb('4K - 1917')).toEqual(['1917', undefined]);
+  });
+
+  it('reads a dash year followed by tags', () => {
+    expect(tb('Harbor Lights - 2026 [MULTI-SUB]')).toEqual(['Harbor Lights', 2026]);
+    expect(tb('Harbor Lights - 2026 [4K] (HEVC)')).toEqual(['Harbor Lights', 2026]);
+    expect(tb('Harbor Lights - 2019 (US)')).toEqual(['Harbor Lights (US)', 2019]);
+    expect(tb('NF - Harbor Lights (2019) (US)')).toEqual(['Harbor Lights (US)', 2019]);
+    expect(tb('Harbor Lights - 2026 Edition')[0]).toBe('Harbor Lights - 2026 Edition');
+  });
 });
 
 describe('snapshotTitle', () => {

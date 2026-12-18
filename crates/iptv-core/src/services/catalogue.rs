@@ -288,9 +288,13 @@ pub fn match_group(name: &str) -> Option<ServiceMatch> {
     })
 }
 
-/// The language a group name says, in the spelling the UI translates.
+/// The language a group name says, in the spelling the UI translates:
+/// the catalog's reading first, then [`LOCAL_REGION_CODES`].
 pub fn group_language(name: &str) -> Option<&'static str> {
-    Some(match language::item_language("", Some(name))? {
+    let Some(lang) = language::item_language("", Some(name)) else {
+        return local_language(name);
+    };
+    Some(match lang {
         Lang::Tag(tag) => tag,
         Lang::Group(Group::Multisub) => "multisub",
         Lang::Group(Group::Scandinavian) => "scandinavian",
@@ -299,6 +303,49 @@ pub fn group_language(name: &str) -> Option<&'static str> {
         Lang::Group(Group::SouthIndian) => "southIndian",
         Lang::Group(Group::ExYu) => "exYu",
     })
+}
+
+/// Region codes some panels put on their service groups that the
+/// catalog's language tables do not read: `[GE] NETFLIX` holds German
+/// titles, `[SW] NETFLIX` Swedish ones, `QC - NETFLIX` Quebec French,
+/// `PT/BR NETFLIX` Brazilian Portuguese. Kept here rather than in the
+/// catalog's tables because outside a service group `GE` and `SW` are too
+/// ambiguous to trust (`GE` is also Georgia's code, `SW` can be Star
+/// Wars). Read only in bracket or prefix position.
+pub const LOCAL_REGION_CODES: [(&str, &str); 5] = [
+    ("PT/BR", "pt-BR"),
+    ("BR", "pt-BR"),
+    ("GE", "de"),
+    ("SW", "sv"),
+    ("QC", "fr-CA"),
+];
+
+/// The language [`LOCAL_REGION_CODES`] give a group name: a code that
+/// starts the name before a separator (`QC - `, `GE| `, `PT/BR `), or
+/// one in brackets anywhere (`[GE]`, `|SW|`, `(QC)`).
+fn local_language(name: &str) -> Option<&'static str> {
+    let upper = name.trim().to_ascii_uppercase();
+    LOCAL_REGION_CODES.iter().find_map(|(code, tag)| {
+        let prefix = upper
+            .strip_prefix(code)
+            .is_some_and(|rest| rest.starts_with([' ', '-', '|', ':']));
+        let bracketed = [('[', ']'), ('|', '|'), ('(', ')')]
+            .iter()
+            .any(|(open, close)| upper.contains(&format!("{open}{code}{close}")));
+        (prefix || bracketed).then_some(*tag)
+    })
+}
+
+/// True when a group's language keeps it in the English scope: English,
+/// untagged, multi-subtitle, or African (often English-language), the
+/// groups the catalog's English-only rule keeps. A group in any other
+/// specific language is out as a whole, whatever its titles' own tags say:
+/// `[GE] NETFLIX` copies German dubs of English titles with untagged names.
+pub fn in_english_scope(lang: Option<&str>) -> bool {
+    match lang {
+        None => true,
+        Some(l) => l == "en" || l.starts_with("en-") || matches!(l, "multisub" | "african"),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -416,10 +463,51 @@ impl Context {
     }
 }
 
+/// Country and region names live lists put before a service ("EU |
+/// DENMARK MAX PPV", "AM | USA MAX PPV"): as generic as a region code.
+const REGION_NAMES: [&str; 31] = [
+    "USA",
+    "AMERICA",
+    "CANADA",
+    "MEXICO",
+    "LATAM",
+    "LATINO",
+    "EUROPE",
+    "NORDIC",
+    "DENMARK",
+    "NORWAY",
+    "SWEDEN",
+    "FINLAND",
+    "ICELAND",
+    "FRANCE",
+    "GERMANY",
+    "NETHERLANDS",
+    "BELGIUM",
+    "SPAIN",
+    "ESPAÑA",
+    "PORTUGAL",
+    "ITALY",
+    "POLAND",
+    "GREECE",
+    "TURKEY",
+    "BRAZIL",
+    "ROMANIA",
+    "HUNGARY",
+    "CZECH",
+    "BULGARIA",
+    "CROATIA",
+    "SERBIA",
+];
+
 /// Words that say nothing about the service: list prefixes, kinds,
-/// qualities and two-letter country or language codes.
+/// qualities, sports and round-the-clock markers (`24/7` splits into `24`
+/// and `7`), country names and two-letter country or language codes.
 fn is_generic_word(word: &str) -> bool {
-    const GENERIC: [&str; 33] = [
+    const GENERIC: [&str; 37] = [
+        "24",
+        "7",
+        "SPORT",
+        "SPORTS",
         "SRS",
         "VOD",
         "VIP",
@@ -454,7 +542,9 @@ fn is_generic_word(word: &str) -> bool {
         "1080P",
         "60FPS",
     ];
-    GENERIC.contains(&word) || (word.len() == 2 && word.bytes().all(|b| b.is_ascii_uppercase()))
+    GENERIC.contains(&word)
+        || REGION_NAMES.contains(&word)
+        || (word.len() == 2 && word.bytes().all(|b| b.is_ascii_uppercase()))
 }
 
 /// The service the token at `i` names in its context, if any.
@@ -1062,13 +1152,24 @@ mod tests {
             ("[EXYU] HBO", Some("exYu")),
             ("NORDIC NETFLIX", Some("scandinavian")),
             ("[PT] DISNEY+", Some("pt")),
-            // The language module reads no code from a slash pair.
-            ("PT/BR HBO MAX", None),
             ("GERMANY NETFLIX", Some("de")),
             ("ESPAÑA HULU", Some("es")),
             ("SRS - NETFLIX [ES]", Some("es")),
             ("NETFLIX MOVIES", None),
             ("DISNEY+ KIDS SERIES", None),
+            // Region codes the catalog's tables do not read, from the local
+            // table: German, Swedish, Quebec and Brazilian service groups.
+            ("[GE] NETFLIX", Some("de")),
+            ("GE| NETFLIX", Some("de")),
+            ("[SW] NETFLIX", Some("sv")),
+            ("SW - DISNEY+", Some("sv")),
+            ("QC - NETFLIX", Some("fr-CA")),
+            ("NETFLIX (QC)", Some("fr-CA")),
+            ("PT/BR NETFLIX", Some("pt-BR")),
+            ("PT/BR HBO MAX", Some("pt-BR")),
+            ("PT/BR - SHOWTIME", Some("pt-BR")),
+            ("BR - NETFLIX", Some("pt-BR")),
+            ("|BR| NETFLIX", Some("pt-BR")),
         ];
         for (name, lang) in cases {
             assert_eq!(group_language(name), *lang, "language of {name:?}");
@@ -1077,6 +1178,70 @@ mod tests {
                 *lang,
                 "match language of {name:?}"
             );
+        }
+        // Only in bracket or prefix position: a code inside a word or
+        // after other words says nothing.
+        for name in [
+            "NETFLIX GEMS",
+            "NETFLIX SWEDEN SW",
+            "NETFLIX BRAVO",
+            "NETFLIX QCX",
+        ] {
+            assert_eq!(local_language(name), None, "{name:?}");
+        }
+        // The catalog's reading wins over the local table.
+        assert_eq!(group_language("[FR] GE NETFLIX"), Some("fr"));
+    }
+
+    #[test]
+    fn english_scope_keeps_english_untagged_and_multi_subtitle_groups() {
+        for lang in [
+            None,
+            Some("en"),
+            Some("en-GB"),
+            Some("multisub"),
+            Some("african"),
+        ] {
+            assert!(in_english_scope(lang), "{lang:?}");
+        }
+        for lang in [
+            "de",
+            "sv",
+            "fr-CA",
+            "pt-BR",
+            "fr",
+            "scandinavian",
+            "exYu",
+            "indian",
+            "southIndian",
+        ] {
+            assert!(!in_english_scope(Some(lang)), "{lang}");
+        }
+    }
+
+    #[test]
+    fn max_beside_a_country_or_region_name_is_hbo_max() {
+        for name in [
+            "AM | USA MAX PPV",
+            "EU | DENMARK MAX PPV",
+            "EU | NORWAY MAX",
+            "EU | SWEDEN MAX",
+            "EU | FRANCE MAX SPORTS",
+            "NL| MAX 24/7 ᴿᴬᵂ",
+            "UK| MAX PPV",
+        ] {
+            let m = match_group(name).unwrap_or_else(|| panic!("{name:?} matched nothing"));
+            assert_eq!(m.service, HboMax, "{name:?}");
+        }
+        // Another word beside MAX names another channel or service.
+        for name in [
+            "DE| 24/7 SKY MAX PPV 4K",
+            "UK| MONO MAX PPV",
+            "US| B/R MAX SPORTS PPV",
+            "SKY MAX",
+            "MAXIMUM ACTION",
+        ] {
+            none(name);
         }
     }
 

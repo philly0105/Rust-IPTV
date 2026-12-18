@@ -21,6 +21,8 @@ use crate::catalog::language;
 use crate::error::CoreResult;
 use crate::model::ContentType;
 use crate::state::AppState;
+use once_cell::sync::Lazy;
+use regex::Regex;
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -28,7 +30,11 @@ use std::sync::Arc;
 /// Layout and rule version of the index rows. Raising it rebuilds every
 /// pair on the next check, so a change to the matcher or to the row
 /// format reaches databases indexed by an earlier build of this code.
-pub const INDEX_VERSION: i64 = 1;
+///
+/// 2: title keys, years and the English-only verdict come from the raw
+/// title through the current rules; group languages read the local region
+/// codes; `MAX` beside a country name is HBO Max.
+pub const INDEX_VERSION: i64 = 2;
 
 /// Content types the index covers: movies and series are titles; live
 /// groups only list and count channels.
@@ -106,19 +112,53 @@ fn rank(lang: Option<&str>, facets: FacetSet, source: i64, category: i64, item: 
 // Title keys
 // ---------------------------------------------------------------------------
 
-/// The folded base title of a copy: the de-duplication key without its
-/// year. Rows written without a base (direct inserts, very old catalogs)
-/// get it computed the way the catalog writer would.
-pub fn title_key(title: &str, title_base: Option<&str>) -> (String, Option<i64>) {
-    let (base, year) = match title_base.map(str::trim).filter(|b| !b.is_empty()) {
-        Some(b) => (b.to_string(), None),
-        None => crate::catalog::title_base(title),
-    };
-    let mut key = crate::epg::search::fold(base.trim());
+/// One trailing two-letter origin tag in parentheses: `Harbor Lights (US)`.
+static ORIGIN_TAG: Lazy<Regex> = Lazy::new(|| Regex::new(r"\s*\([A-Z]{2}\)\s*$").unwrap());
+
+/// What a service tab calls a copy: its title key, the name a card shows
+/// and the year its title carries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TitleName {
+    /// The folded display name: the de-duplication key without its year.
+    pub key: String,
+    /// The base title less one trailing origin tag.
+    pub display: String,
+    /// The year the title carries, if any.
+    pub year: Option<i64>,
+}
+
+/// The name of a copy, read from its raw provider title through the
+/// current [`crate::catalog::title_base`] (never from the stored
+/// `items.title_base`, which the rules of the import that wrote it made).
+///
+/// The catalog's base keeps a trailing origin tag, since it tells local
+/// versions apart in the catalog's own lists (`The Office (US)`). Service
+/// groups are a different case: providers tag nearly every title of a
+/// service group with its origin (`NF - Harbor Lights (2019) (US)`), while
+/// another provider's copy of the same title has no tag, so the key and
+/// the shown name drop one such tag. When the tag hid a year (`Harbor
+/// Lights - 2019 (US) FHD`), the year is read from what is left.
+pub fn title_name(title: &str) -> TitleName {
+    let (base, mut year) = crate::catalog::title_base(title);
+    let mut display = base;
+    if let Some(m) = ORIGIN_TAG.find(&display) {
+        let kept = display[..m.start()].trim_end().to_string();
+        if !kept.is_empty() {
+            display = kept;
+            if year.is_none() {
+                let (again, found) = crate::catalog::title_base(&display);
+                if found.is_some() {
+                    display = again;
+                    year = found;
+                }
+            }
+        }
+    }
+    let mut key = crate::epg::search::fold(display.trim());
     if key.is_empty() {
         key = crate::epg::search::fold(title.trim());
     }
-    (key, year)
+    TitleName { key, display, year }
 }
 
 // ---------------------------------------------------------------------------
@@ -459,14 +499,12 @@ fn rebuild_pair(
         rows.collect::<Result<_, _>>()?
     };
     let kind = kind_code(ct);
-    // Catalogs written before stored verdicts existed get the rule per row.
-    let pending = kind.is_some() && language::is_pending(tx, source_id, ct.as_str())?;
     let mut titles = 0;
     let mut insert_group = tx.prepare_cached(
         "INSERT INTO service_groups (source_id, content_type, category_id, service, facets, lang) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
     )?;
     let mut items = tx.prepare_cached(
-        "SELECT item_id, title, title_base, year, rating, added, backdrop_url, position, non_english
+        "SELECT item_id, title, year, rating, added, backdrop_url, position
          FROM items WHERE source_id = ?1 AND content_type = ?2 AND category_id = ?3",
     )?;
     let mut insert_title = tx.prepare_cached(
@@ -492,40 +530,43 @@ fn rebuild_pair(
         let Some(kind) = kind else {
             continue;
         };
+        let category = language::category_verdict(name);
         let mut rows = items.query(params![source_id, ct.as_str(), category_id])?;
         while let Some(r) = rows.next()? {
             let item_id: String = r.get(0)?;
             let title: String = r.get(1)?;
-            let base: Option<String> = r.get(2)?;
-            let (fkey, title_year) = title_key(&title, base.as_deref());
-            let fkey = if fkey.is_empty() {
+            // The stored base, year and verdict were written by the rules
+            // of the import that stored the row; the current rules read
+            // the raw title, so nothing waits for a re-import.
+            let named = title_name(&title);
+            let fkey = if named.key.is_empty() {
                 // No letters to match on: keep the copy as a title of its own.
                 format!("\u{1}{item_id}")
             } else {
-                fkey
+                named.key
             };
-            let year = r
-                .get::<_, Option<i64>>(3)?
-                .or(title_year)
+            // The title's year first, so copies whose providers disagree on
+            // the metadata year still meet; the provider's year otherwise.
+            let year = named
+                .year
+                .or(r.get::<_, Option<i64>>(2)?)
                 .filter(|y| (1..=9999).contains(y))
                 .unwrap_or(0);
             let backdrop = r
-                .get_ref(6)?
+                .get_ref(5)?
                 .as_str_or_null()
                 .ok()
                 .flatten()
                 .is_some_and(|b| !b.trim().is_empty());
-            let non_english = if pending {
-                language::is_non_english(&title, Some(name))
-            } else {
-                r.get::<_, i64>(8)? != 0
-            };
+            // `language::is_non_english(title, Some(name))`, with its
+            // category half read once per group.
+            let non_english = language::combine(language::title_verdict(&title), category);
             let rank = rank(
                 m.lang,
                 m.facets,
                 facts.source_position,
                 *position,
-                r.get(7)?,
+                r.get(6)?,
             );
             titles += insert_title.execute(params![
                 i64::from(m.service.index()),
@@ -536,8 +577,8 @@ fn rebuild_pair(
                 gid,
                 item_id,
                 year,
-                r.get::<_, Option<String>>(5)?,
-                r.get::<_, Option<f64>>(4)?,
+                r.get::<_, Option<String>>(4)?,
+                r.get::<_, Option<f64>>(3)?,
                 non_english,
                 backdrop
             ])?;
@@ -712,12 +753,73 @@ mod tests {
         );
     }
 
+    #[track_caller]
+    fn name(title: &str) -> (String, String, Option<i64>) {
+        let n = title_name(title);
+        (n.key, n.display, n.year)
+    }
+
     #[test]
     fn title_keys_fold_the_base_title() {
-        assert_eq!(title_key("The Crown", Some("The Crown")).0, "the crown");
-        assert_eq!(title_key("FR - Amélie (2001)", None).0, "amelie");
-        assert_eq!(title_key("FR - Amélie (2001)", None).1, Some(2001));
-        assert_eq!(title_key("Dark", Some("  ")).0, "dark");
+        assert_eq!(title_name("The Crown").key, "the crown");
+        assert_eq!(
+            name("FR - Amélie (2001)"),
+            ("amelie".into(), "Amélie".into(), Some(2001))
+        );
+        assert_eq!(title_name("  ").key, "");
+    }
+
+    /// Every provider shape the real-library probe found, with invented
+    /// titles: decorated and plain copies of one title share a key.
+    #[test]
+    fn provider_shapes_share_the_plain_title_key() {
+        let plain = ("harbor lights".to_string(), "Harbor Lights".to_string());
+        for (raw, year) in [
+            ("Harbor Lights (2026)", Some(2026)),
+            ("D+ - Harbor Lights (2026)", Some(2026)),
+            ("A+ - Harbor Lights (2026)", Some(2026)),
+            ("P+ - Harbor Lights (2026)", Some(2026)),
+            ("DSC+ - Harbor Lights (2026)", Some(2026)),
+            ("4K-D+ - Harbor Lights (2026)", Some(2026)),
+            ("4K-A+ - Harbor Lights (2026)", Some(2026)),
+            ("Harbor Lights - 2026 [MULTI-SUB]", Some(2026)),
+            ("NF - Harbor Lights (2019) (US)", Some(2019)),
+            ("MAX - Harbor Lights (2022) (US)", Some(2022)),
+            ("CR - Harbor Lights (2024) (JP)", Some(2024)),
+            ("GE| Harbor Lights", None),
+            ("SW| Harbor Lights - 2024", Some(2024)),
+            ("QC - Harbor Lights (2023)", Some(2023)),
+            ("PT - Harbor Lights (2026)", Some(2026)),
+            // The origin tag hid a dash year; it is read once the tag goes.
+            ("Harbor Lights - 2019 (US) FHD", Some(2019)),
+        ] {
+            let (key, display, y) = name(raw);
+            assert_eq!((key, display), plain, "{raw:?}");
+            assert_eq!(y, year, "year of {raw:?}");
+        }
+        assert_eq!(
+            name("EN| 14TH - 2026"),
+            ("14th".into(), "14TH".into(), Some(2026))
+        );
+    }
+
+    #[test]
+    fn only_one_trailing_two_letter_origin_tag_goes() {
+        // One tag: the last.
+        assert_eq!(
+            title_name("Harbor Lights (UK) (US)").display,
+            "Harbor Lights (UK)"
+        );
+        // Not two letters, not in capitals, or not at the end: part of the title.
+        for raw in [
+            "Harbor Lights (USA)",
+            "Harbor Lights (us)",
+            "Harbor Lights (US) Returns",
+        ] {
+            assert_eq!(title_name(raw).display, raw, "{raw:?}");
+        }
+        // A title that is only a tag keeps it.
+        assert_eq!(title_name("(US)").display, "(US)");
     }
 
     #[test]

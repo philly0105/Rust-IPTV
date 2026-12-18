@@ -5,7 +5,10 @@
 //! both ways, every sort paged without overlap or gap, `withBackdrop`,
 //! search, year bounds, the rows a tab shows, the summary list, the groups
 //! sheet, continue watching and My List membership, an index left stale
-//! by catalog writes it did not see, and a removed source.
+//! by catalog writes it did not see, and a removed source. A second
+//! catalog pins the provider title and group shapes a real library showed
+//! (service prefixes with a plus, origin tags, tags after a dash year,
+//! region-coded foreign groups, `MAX` live groups), with invented titles.
 
 use iptv_core::catalog::language::is_non_english;
 use iptv_core::error::{RpcError, RpcErrorCode};
@@ -663,20 +666,25 @@ async fn duplicates_collapse_inside_one_source_and_across_sources() {
         .await;
     assert_eq!(refs(&page), ["s2/b3"]);
     assert_eq!(page["items"][0]["copies"], 2);
-    // The item is exactly what catalog.movies returns for it.
+    // The item is what catalog.movies returns for it, with the tab's name
+    // and the resolved year (the row was written with no base title).
     let cat = a
         .call(
             "catalog.movies",
             json!({"sourceId": "s2", "categoryId": "d_nf", "query": {"limit": 10}}),
         )
         .await;
-    let same = cat["items"]
+    let mut same = cat["items"]
         .as_array()
         .unwrap()
         .iter()
         .find(|i| i["ref"]["itemId"] == "b3")
-        .unwrap();
-    assert_eq!(&page["items"][0]["item"], same);
+        .unwrap()
+        .clone();
+    assert!(same.get("titleBase").is_none());
+    same["titleBase"] = json!("Title A03");
+    assert_eq!(same["year"], 2020);
+    assert_eq!(page["items"][0]["item"], same);
 }
 
 #[tokio::test]
@@ -1223,4 +1231,356 @@ async fn streaming_settings_normalize_validate_and_survive_a_backup() {
         a.call("settings.get", Value::Null).await["streaming"],
         merged
     );
+}
+
+// ---------------------------------------------------------------------------
+// Provider shapes from the real-library probe, with invented titles
+// ---------------------------------------------------------------------------
+
+/// `(source, type, category id, name, position)`.
+const SHAPE_CATEGORIES: &[(&str, &str, &str, &str, i64)] = &[
+    ("p1", "movie", "g_en", "NETFLIX MOVIES", 0),
+    ("p1", "movie", "g_ge", "[GE] NETFLIX", 1),
+    ("p1", "movie", "g_sw", "[SW] NETFLIX", 2),
+    ("p1", "movie", "g_qc", "QC - NETFLIX", 3),
+    ("p1", "movie", "g_ptbr", "PT/BR NETFLIX", 4),
+    ("p1", "movie", "g_multi", "VOD - NETFLIX [MULTISUB]", 5),
+    ("p1", "live", "l_den", "EU | DENMARK MAX PPV", 0),
+    ("p1", "live", "l_nl", "NL| MAX 24/7 ᴿᴬᵂ", 1),
+    ("p1", "live", "l_usa", "AM | USA MAX PPV", 2),
+    ("p1", "live", "l_mono", "UK| MONO MAX PPV", 3),
+    ("p1", "live", "l_sky", "DE| 24/7 SKY MAX PPV 4K", 4),
+    ("p2", "movie", "h_nf", "NETFLIX MOVIES", 0),
+    ("p2", "movie", "h_dis", "DISNEY+ MOVIES", 1),
+];
+
+/// `(source, type, category, item id, raw title, stored base title)`. The
+/// stored base, year (none) and English-only verdict (0) are what an
+/// import under the old rules left; the answers must not read them.
+const SHAPE_ITEMS: &[(&str, &str, &str, &str, &str, &str)] = &[
+    (
+        "p1",
+        "movie",
+        "g_en",
+        "e1",
+        "NF - Harbor Lights (2019) (US)",
+        "Harbor Lights (US)",
+    ),
+    ("p1", "movie", "g_en", "f14", "EN| 14TH - 2026", "2026"),
+    (
+        "p1",
+        "movie",
+        "g_en",
+        "fr1",
+        "FR - Le Phare (2021)",
+        "Le Phare",
+    ),
+    (
+        "p1",
+        "movie",
+        "g_ge",
+        "ge1",
+        "GE| Harbor Lights",
+        "GE| Harbor Lights",
+    ),
+    (
+        "p1",
+        "movie",
+        "g_ge",
+        "ge2",
+        "GE| Nordlicht (2020)",
+        "GE| Nordlicht",
+    ),
+    (
+        "p1",
+        "movie",
+        "g_sw",
+        "sw1",
+        "SW| Quiet Coast - 2024",
+        "SW| Quiet Coast - 2024",
+    ),
+    (
+        "p1",
+        "movie",
+        "g_qc",
+        "qc1",
+        "QC - Quiet Coast (2024)",
+        "Quiet Coast",
+    ),
+    (
+        "p1",
+        "movie",
+        "g_ptbr",
+        "pt1",
+        "PT - Harbor Lights (2019)",
+        "Harbor Lights",
+    ),
+    (
+        "p1",
+        "movie",
+        "g_multi",
+        "mu1",
+        "Quiet Coast (2024)",
+        "Quiet Coast",
+    ),
+    ("p1", "live", "l_den", "c1", "Max Event 1", ""),
+    ("p1", "live", "l_nl", "c2", "Max Event 2", ""),
+    ("p1", "live", "l_usa", "c3", "Max Event 3", ""),
+    ("p1", "live", "l_mono", "c4", "Mono Max 1", ""),
+    ("p1", "live", "l_sky", "c5", "Sky Max 1", ""),
+    (
+        "p2",
+        "movie",
+        "h_nf",
+        "e2",
+        "Harbor Lights - 2019 [MULTI-SUB]",
+        "Harbor Lights - 2019",
+    ),
+    ("p2", "movie", "h_nf", "f14b", "14TH (2026)", "14TH"),
+    (
+        "p2",
+        "movie",
+        "h_dis",
+        "d1",
+        "D+ - Harbor Lights (2026)",
+        "D+ - Harbor Lights",
+    ),
+    (
+        "p2",
+        "movie",
+        "h_dis",
+        "d2",
+        "4K-D+ - Harbor Lights (2026)",
+        "4K-D+ - Harbor Lights",
+    ),
+    (
+        "p2",
+        "movie",
+        "h_dis",
+        "d3",
+        "A+ - Harbor Lights (2026)",
+        "A+ - Harbor Lights",
+    ),
+    (
+        "p2",
+        "movie",
+        "h_dis",
+        "d4",
+        "Harbor Lights (2026)",
+        "Harbor Lights",
+    ),
+];
+
+async fn shapes_app() -> App {
+    let dir = tempfile::tempdir().unwrap();
+    let (sink, _events) = BroadcastSink::channel(256);
+    let state = AppState::new(dir.path().to_path_buf(), Arc::new(sink), false)
+        .await
+        .unwrap();
+    state
+        .db_call(|c| {
+            for (id, pos) in [("p1", 0), ("p2", 1)] {
+                c.execute(
+                    "INSERT INTO sources(id, kind, name, position, created_at, config_json)
+                     VALUES (?1, 'xtream', ?1, ?2, CURRENT_TIMESTAMP, '{}')",
+                    params![id, pos],
+                )?;
+            }
+            for (src, ct, id, name, pos) in SHAPE_CATEGORIES {
+                c.execute(
+                    "INSERT INTO categories(source_id, content_type, category_id, name, position)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![src, ct, id, name, pos],
+                )?;
+            }
+            for (pos, (src, ct, cat, id, title, base)) in SHAPE_ITEMS.iter().enumerate() {
+                c.execute(
+                    "INSERT INTO items(source_id, content_type, item_id, category_id, title, title_base, position, non_english)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0)",
+                    params![
+                        src,
+                        ct,
+                        id,
+                        cat,
+                        title,
+                        Some(*base).filter(|b| !b.is_empty()),
+                        pos as i64
+                    ],
+                )?;
+            }
+            for (src, ct) in [
+                ("p1", ContentType::Movie),
+                ("p1", ContentType::Live),
+                ("p2", ContentType::Movie),
+            ] {
+                iptv_core::catalog::recount_categories(c, src, ct)?;
+            }
+            Ok(())
+        })
+        .await
+        .unwrap();
+    App {
+        state,
+        router: build_router(),
+        _dir: dir,
+    }
+}
+
+type Shown = (String, String, Option<i64>, i64);
+
+/// `(source/item, titleBase, year, copies)` of every title of a page.
+fn shown(page: &Value) -> Vec<Shown> {
+    let ids = refs(page);
+    page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(ids)
+        .map(|(t, id)| {
+            (
+                id,
+                t["item"]["titleBase"].as_str().unwrap().to_string(),
+                t["item"]["year"].as_i64(),
+                t["copies"].as_i64().unwrap(),
+            )
+        })
+        .collect()
+}
+
+fn s(id: &str, name: &str, year: Option<i64>, copies: i64) -> Shown {
+    (id.into(), name.into(), year, copies)
+}
+
+#[tokio::test]
+async fn decorated_and_plain_copies_are_one_title_with_the_clean_name() {
+    let a = shapes_app().await;
+    let page = a
+        .call(
+            "services.titles",
+            json!({"service": "netflix", "lang": "all", "sort": "name", "limit": 50}),
+        )
+        .await;
+    assert_eq!(
+        shown(&page),
+        [
+            // "EN| 14TH - 2026" and "14TH (2026)": the token before the
+            // year is the title.
+            s("p1/f14", "14TH", Some(2026), 2),
+            // An origin tag, a bracket tag after a dash year, a German copy
+            // without a year (it takes the others' one year) and a
+            // Brazilian copy: one title. The plain English copy is shown.
+            s("p1/e1", "Harbor Lights", Some(2019), 4),
+            s("p1/fr1", "Le Phare", Some(2021), 1),
+            s("p1/ge2", "Nordlicht", Some(2020), 1),
+            // Swedish, Quebec and multi-subtitle copies: the
+            // multi-subtitle one is shown before the other languages.
+            s("p1/mu1", "Quiet Coast", Some(2024), 3),
+        ]
+    );
+    assert_eq!(page["total"], 5);
+    // The raw title is unchanged; only the name and year are the tab's.
+    assert_eq!(
+        page["items"][1]["item"]["title"],
+        "NF - Harbor Lights (2019) (US)"
+    );
+
+    // Service prefixes with a plus, from Disney+ and its 4K list.
+    let page = a
+        .call("services.titles", json!({"service": "disney-plus"}))
+        .await;
+    assert_eq!(shown(&page), [s("p2/d1", "Harbor Lights", Some(2026), 4)]);
+}
+
+#[tokio::test]
+async fn foreign_language_groups_leave_the_english_scope_as_a_whole() {
+    let a = shapes_app().await;
+    let groups = a
+        .call("services.groups", json!({"service": "netflix"}))
+        .await;
+    let lang = |id: &str| {
+        groups
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|g| g["categoryId"] == id)
+            .unwrap()
+            .get("lang")
+            .cloned()
+    };
+    assert_eq!(lang("g_ge"), Some(json!("de")));
+    assert_eq!(lang("g_sw"), Some(json!("sv")));
+    assert_eq!(lang("g_qc"), Some(json!("fr-CA")));
+    assert_eq!(lang("g_ptbr"), Some(json!("pt-BR")));
+    assert_eq!(lang("g_multi"), Some(json!("multisub")));
+    assert_eq!(lang("g_en"), None);
+
+    // English scope: the [GE], [SW], QC and PT/BR groups are out, even for
+    // untagged titles; the English group's French title is out by the
+    // per-title rule read from the raw title (its stored verdict says 0).
+    let page = a
+        .call(
+            "services.titles",
+            json!({"service": "netflix", "lang": "en", "sort": "name"}),
+        )
+        .await;
+    assert_eq!(
+        shown(&page),
+        [
+            s("p1/f14", "14TH", Some(2026), 2),
+            s("p1/e1", "Harbor Lights", Some(2019), 2),
+            s("p1/mu1", "Quiet Coast", Some(2024), 1),
+        ]
+    );
+    // The setting follows the same scope, in the list and the rows.
+    a.settings(json!({"englishOnly": true})).await;
+    let default = a.all(json!({"service": "netflix", "sort": "name"})).await;
+    assert_eq!(default, ["p1/f14", "p1/e1", "p1/mu1"]);
+    assert_eq!(a.summary("netflix").await.unwrap()["movies"], 3);
+    assert_eq!(
+        a.row_ids(json!({"service": "netflix"})).await,
+        [("new".to_string(), 3)]
+    );
+    // 'all' and the group's own language take the German group back in.
+    let all = a
+        .all(json!({"service": "netflix", "lang": "all", "sort": "name"}))
+        .await;
+    assert!(all.contains(&"p1/ge2".to_string()), "{all:?}");
+    let page = a
+        .call(
+            "services.titles",
+            json!({"service": "netflix", "lang": "de", "sort": "name"}),
+        )
+        .await;
+    assert_eq!(
+        shown(&page),
+        [
+            s("p1/ge1", "Harbor Lights", Some(2019), 1),
+            s("p1/ge2", "Nordlicht", Some(2020), 1),
+        ]
+    );
+    let (ids, _) = a
+        .titles(json!({"service": "netflix", "lang": "pt-BR"}))
+        .await;
+    assert_eq!(ids, ["p1/pt1"]);
+    let (ids, _) = a
+        .titles(json!({"service": "netflix", "lang": "fr-CA"}))
+        .await;
+    assert_eq!(ids, ["p1/qc1"]);
+}
+
+#[tokio::test]
+async fn max_beside_a_country_name_is_an_hbo_max_live_group() {
+    let a = shapes_app().await;
+    let groups = a
+        .call("services.groups", json!({"service": "hbo-max"}))
+        .await;
+    let ids: Vec<&str> = groups
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| g["categoryId"].as_str().unwrap())
+        .collect();
+    // Denmark, the Netherlands' round-the-clock list and the USA; the
+    // MONO MAX and SKY MAX channels stay out.
+    assert_eq!(ids, ["l_den", "l_nl", "l_usa"]);
 }

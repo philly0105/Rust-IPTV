@@ -1,7 +1,9 @@
 //! Prints what the Streaming page would make of a library: per service,
-//! the playlist groups matched to it and its distinct title counts, then
-//! every unmatched group whose name comes close to a service name, so a
-//! missed shape or a look-alike shows up before a user sees it.
+//! the playlist groups matched to it, its distinct title counts and how
+//! many titles the title key could not merge, then every unmatched group
+//! whose name comes close to a service name, and last the most common
+//! provider decorations still left in display names, so a missed shape or
+//! a look-alike shows up before a user sees it.
 //!
 //! ```text
 //! cargo run -p iptv-core --example services_probe -- <data directory or iptv.db>
@@ -19,6 +21,7 @@ use iptv_core::services::index;
 use iptv_core::services::query::{self, QueryEnv, Scope};
 use iptv_core::services::ServiceId;
 use iptv_core::CoreResult;
+use regex::Regex;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -128,6 +131,10 @@ fn run(path: &std::path::Path) -> CoreResult<()> {
             service.as_str(),
             groups.len(),
         );
+        println!(
+            "  unmerged: {} title(s) share a folded name with a title of another year or none",
+            unmerged(&conn, service)?
+        );
         for g in &groups {
             let facets: Vec<&str> = g.facets.iter().map(|f| f.as_str()).collect();
             let mut flags = Vec::new();
@@ -184,5 +191,74 @@ fn run(path: &std::path::Path) -> CoreResult<()> {
         misses += 1;
     }
     println!("{misses} near-miss group(s)");
+
+    leftover_shapes(&conn)?;
+    Ok(())
+}
+
+/// Distinct titles (all languages, every group) whose folded name another
+/// title of the service shares with a different year or with none: a
+/// rough count of the copies the title key could not merge.
+fn unmerged(conn: &rusqlite::Connection, service: ServiceId) -> CoreResult<i64> {
+    Ok(conn.query_row(
+        "SELECT COALESCE(sum(n), 0) FROM (
+           SELECT count(DISTINCT ryear) AS n FROM service_titles WHERE service = ?1
+           GROUP BY kind, fkey HAVING count(DISTINCT ryear) > 1)",
+        [i64::from(service.index())],
+        |r| r.get(0),
+    )?)
+}
+
+/// How many of each shape to print.
+const TOP_SHAPES: usize = 5;
+
+/// The most common decorations still left in display names over every
+/// indexed copy: a leading code before a separator (`XX - `, `XX| `) and a
+/// trailing bracketed tag or capitals token. Prints the token text and its
+/// count only, never a title.
+fn leftover_shapes(conn: &rusqlite::Connection) -> CoreResult<()> {
+    let leading = Regex::new(r"^([A-Z0-9+]{1,6}(?:[-_][A-Z0-9+]{1,4})?)\s*(?:-|\||:)\s").unwrap();
+    let trailing =
+        // A space before the tag: a one-word title is never printed.
+        Regex::new(r"\s(\([^)]{1,12}\)|\[[^\]]{1,12}\]|[A-Z0-9+]{2,6})$").unwrap();
+    let mut leads: HashMap<String, usize> = HashMap::new();
+    let mut tails: HashMap<String, usize> = HashMap::new();
+    let mut copies = 0usize;
+    let mut stmt = conn.prepare(
+        "SELECT i.title FROM service_titles t
+         JOIN service_groups g ON g.gid = t.gid
+         JOIN items i ON i.source_id = g.source_id AND i.content_type = g.content_type AND i.item_id = t.item_id",
+    )?;
+    let mut rows = stmt.query([])?;
+    while let Some(r) = rows.next()? {
+        let title: String = r.get(0)?;
+        let display = index::title_name(&title).display;
+        copies += 1;
+        if let Some(c) = leading.captures(&display) {
+            *leads.entry(c[1].to_string()).or_default() += 1;
+        }
+        if let Some(c) = trailing.captures(&display) {
+            *tails.entry(c[1].to_string()).or_default() += 1;
+        }
+    }
+    let top = |m: HashMap<String, usize>| {
+        let mut v: Vec<(String, usize)> = m.into_iter().collect();
+        v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        v.truncate(TOP_SHAPES);
+        v
+    };
+    println!();
+    println!("== Decorations left in display names ({copies} indexed copies)");
+    for (label, shapes) in [
+        ("leading tokens", top(leads)),
+        ("trailing tags", top(tails)),
+    ] {
+        if shapes.is_empty() {
+            println!("  {label}: none");
+            continue;
+        }
+        let list: Vec<String> = shapes.iter().map(|(s, n)| format!("{s:?} x{n}")).collect();
+        println!("  {label}: {}", list.join(", "));
+    }
     Ok(())
 }

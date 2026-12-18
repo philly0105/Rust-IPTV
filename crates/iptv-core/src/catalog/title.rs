@@ -1,10 +1,12 @@
 //! Title normalization for multi-source VOD matching (`catalog::title_base`).
 //!
-//! Provider titles carry noise around the real title: language prefixes
-//! (`EN - `, `|FR| `, `[DE] `), quality tags (`[4K]`, `FHD`, `1080p`, `HEVC`),
-//! and the year (`(2019)`, `- 2019`). `title_base` strips that noise so the
-//! same movie from two providers compares equal, and returns the year when one
-//! was present.
+//! Provider titles carry noise around the real title: language and service
+//! prefixes (`EN - `, `|FR| `, `[DE] `, `D+ - `), quality tags (`[4K]`, `FHD`,
+//! `1080p`, `HEVC`), and the year (`(2019)`, `- 2019`, `- 2019 [MULTI-SUB]`).
+//! `title_base` strips that noise so the same movie from two providers
+//! compares equal, and returns the year when one was present. When a shape
+//! is ambiguous the words stay in the title: a wrong merge of two titles is
+//! worse than a missed one.
 
 use once_cell::sync::Lazy;
 use regex::Regex;
@@ -22,16 +24,30 @@ const COLON_PREFIX_CODES: &[&str] = &[
 static BRACKET_PREFIX: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"^\s*(?:\|[^|\s]{1,8}\||\[[^\]\s]{1,8}\]|\([A-Za-z]{2,3}\))\s*[-:|]?\s*").unwrap()
 });
-/// `EN - Title`, `EN-US - Title`, `EN | Title`, `4K-EN - Title`.
-static DASH_PREFIX: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"^\s*[A-Z0-9]{1,3}[A-Z](?:[-_][A-Z]{2,4})?\s*(?:\s-|\|)\s+").unwrap());
+/// `EN - Title`, `EN-US - Title`, `EN | Title`, `4K-EN - Title`. Service
+/// prefixes carry a plus (`D+ - Title`, `DSC+ - Title`, `4K-A+ - Title`):
+/// panels name the service a title was taken from that way.
+static DASH_PREFIX: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(
+        r"^\s*((?:[A-Z0-9]{1,3}[A-Z]\+?|[A-Z]\+)(?:[-_](?:[A-Z]{2,4}\+?|[A-Z]\+))?)\s*(?:\s-|\|)\s+",
+    )
+    .unwrap()
+});
+/// What may follow a dash prefix without leaving a title behind: years,
+/// dashes and bracketed or parenthesized tags (`2026`, `- 2026 [MULTI-SUB]`).
+static YEAR_OR_TAGS: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"^(?:\s|[-–]|(?:19|20)\d{2}|\[[^\]]*\]|\([^)]*\))*$").unwrap());
 /// `EN: Title` (code checked against [`COLON_PREFIX_CODES`]).
 static COLON_PREFIX: Lazy<Regex> = Lazy::new(|| Regex::new(r"^\s*([A-Z0-9]{2,4})\s*:\s+").unwrap());
 /// `(2019)` or `[2019]` anywhere.
 static PAREN_YEAR: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"[\(\[]\s*((?:19|20)\d{2})\s*[\)\]]").unwrap());
-/// `Title - 2019` at the end.
-static DASH_YEAR: Lazy<Regex> = Lazy::new(|| Regex::new(r"\s[-–]\s*((?:19|20)\d{2})\s*$").unwrap());
+/// `Title - 2019` at the end, or followed only by tags (`Title - 2019
+/// [MULTI-SUB]`, `Title - 2019 (US)`): the tags are kept for the tag rules
+/// below, so a dash year reads like a parenthesized one.
+static DASH_YEAR: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"\s[-–]\s*((?:19|20)\d{2})((?:\s*(?:\[[^\]]*\]|\([^)]*\)))*)\s*$").unwrap()
+});
 /// Any bracketed tag (after the year has been extracted): `[4K]`, `[MULTI-SUB]`.
 static BRACKET_TAG: Lazy<Regex> = Lazy::new(|| Regex::new(r"\[[^\]]*\]").unwrap());
 /// Parenthesized quality/language tags: `(4K)`, `(VOSTFR)`, `(Dual Audio)`.
@@ -62,6 +78,19 @@ fn plausible_year(s: &str) -> Option<i64> {
     (1900..=max_year()).contains(&y).then_some(y)
 }
 
+/// True for a dash-prefix token that is a code wherever it stands: letters
+/// with an optional plus (`EN`, `NF`, `D+`), a colon code (`4K`), or a
+/// pair of those (`4K-EN`, `4K-D+`). Anything else (`14TH`, `3D`) is a
+/// prefix only when a title follows it: `EN| 14TH - 2026` is the series
+/// "14TH" from 2026, while `EN - 1917 (2019)` is still the film "1917".
+fn is_code_token(token: &str) -> bool {
+    token.split(['-', '_']).all(|part| {
+        let letters = part.strip_suffix('+').unwrap_or(part);
+        (!letters.is_empty() && letters.bytes().all(|b| b.is_ascii_uppercase()))
+            || COLON_PREFIX_CODES.contains(&part)
+    })
+}
+
 /// Strips language prefixes, quality tags and the year from a provider title.
 /// Returns the cleaned base title and the year when one was found. When
 /// stripping would leave nothing, the trimmed original is returned.
@@ -78,9 +107,11 @@ pub fn title_base(title: &str) -> (String, Option<i64>) {
                 s = s[m.end()..].to_string();
             }
         }
-        if let Some(m) = DASH_PREFIX.find(&s) {
-            if m.end() < s.len() {
-                s = s[m.end()..].to_string();
+        if let Some(c) = DASH_PREFIX.captures(&s) {
+            let end = c.get(0).map(|m| m.end()).unwrap_or(0);
+            let token = c.get(1).map(|m| m.as_str()).unwrap_or_default();
+            if end < s.len() && (is_code_token(token) || !YEAR_OR_TAGS.is_match(&s[end..])) {
+                s = s[end..].to_string();
             }
         }
         if let Some(c) = COLON_PREFIX.captures(&s) {
@@ -107,7 +138,10 @@ pub fn title_base(title: &str) -> (String, Option<i64>) {
             if let Some(y) = c.get(1).and_then(|m| plausible_year(m.as_str())) {
                 year = Some(y);
                 let start = c.get(0).map(|m| m.start()).unwrap_or(s.len());
+                let tags = c.get(2).map(|m| m.as_str()).unwrap_or_default().to_string();
                 s.truncate(start);
+                s.push(' ');
+                s.push_str(&tags);
             }
         }
     }
@@ -195,6 +229,68 @@ mod tests {
         assert_eq!(tb("HD"), ("HD".into(), None));
         assert_eq!(tb("  "), ("".into(), None));
         assert_eq!(tb("Movie (3000)").1, None);
+    }
+
+    #[test]
+    fn service_prefixes_with_a_plus_are_prefixes() {
+        // Panels name the service a title came from: Disney+, Apple TV+,
+        // Paramount+, Discovery+, and their 4K lists.
+        for prefix in ["D+", "A+", "P+", "DSC+", "4K-D+", "4K-A+"] {
+            assert_eq!(
+                tb(&format!("{prefix} - Harbor Lights (2026)")),
+                ("Harbor Lights".into(), Some(2026)),
+                "{prefix}"
+            );
+        }
+        assert_eq!(tb("D+ | Harbor Lights"), ("Harbor Lights".into(), None));
+        // A lone letter without a plus stays part of the title.
+        assert_eq!(tb("M - Harbor Lights").0, "M - Harbor Lights");
+    }
+
+    #[test]
+    fn a_token_followed_only_by_a_year_is_the_title() {
+        // "EN| 14TH - 2026": the series "14TH", not a "14TH" prefix.
+        assert_eq!(tb("EN| 14TH - 2026"), ("14TH".into(), Some(2026)));
+        assert_eq!(tb("EN| 14TH (2026)"), ("14TH".into(), Some(2026)));
+        assert_eq!(
+            tb("EN| 14TH - 2026 [MULTI-SUB]"),
+            ("14TH".into(), Some(2026))
+        );
+        // Still a prefix when a title follows.
+        assert_eq!(
+            tb("EN| 14TH - Harbor Lights"),
+            ("Harbor Lights".into(), None)
+        );
+        // Language and service codes stay prefixes before a number title.
+        assert_eq!(tb("EN - 1917 (2019)"), ("1917".into(), Some(2019)));
+        assert_eq!(tb("NF - 2012 (2009)"), ("2012".into(), Some(2009)));
+        assert_eq!(tb("4K - 1917"), ("1917".into(), None));
+    }
+
+    #[test]
+    fn a_dash_year_followed_by_tags_is_the_year() {
+        assert_eq!(
+            tb("Harbor Lights - 2026 [MULTI-SUB]"),
+            ("Harbor Lights".into(), Some(2026))
+        );
+        assert_eq!(
+            tb("Harbor Lights - 2026 [4K] (HEVC)"),
+            ("Harbor Lights".into(), Some(2026))
+        );
+        // An origin tag after the year stays, as after a parenthesized year.
+        assert_eq!(
+            tb("Harbor Lights - 2019 (US)"),
+            ("Harbor Lights (US)".into(), Some(2019))
+        );
+        assert_eq!(
+            tb("NF - Harbor Lights (2019) (US)"),
+            ("Harbor Lights (US)".into(), Some(2019))
+        );
+        // Words after the year keep it in the title.
+        assert_eq!(
+            tb("Harbor Lights - 2026 Edition").0,
+            "Harbor Lights - 2026 Edition"
+        );
     }
 
     #[test]

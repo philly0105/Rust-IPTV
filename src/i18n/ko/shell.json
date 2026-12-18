@@ -259,12 +259,12 @@
   "paletteHintClose": "닫기",
   "getStartedGuideHint": "지금과 다음 방송",
   "getStartedSearchHint": "채널, 영화, 시리즈",
-  "navStreaming": "Streaming",
-  "groupStreaming": "Streaming",
-  "areaStreaming": "Streaming",
-  "scStreaming": "Open Streaming",
-  "scStreamingTab": "Streaming: open the tab with that number (0 is the tenth)",
-  "scStreamingExit": "Streaming: leave the page, or go back from search and See all",
-  "scStreamingTabs": "Streaming tabs: move to the previous or next service",
-  "settingsStreamingKeywords": "streaming, services, tabs, tab order, netflix, disney, apple tv, prime video, hbo, hulu, paramount, peacock, showtime, discovery, crunchyroll, viaplay, trailers, trailer banners, banner, entrance animation, intro, motion, hide tab, reorder, left out groups"
+  "navStreaming": "스트리밍",
+  "groupStreaming": "스트리밍",
+  "areaStreaming": "스트리밍",
+  "scStreaming": "스트리밍 열기",
+  "scStreamingTab": "스트리밍: 해당 번호의 탭 열기 (0은 열 번째 탭)",
+  "scStreamingExit": "스트리밍: 페이지 나가기 또는 검색·모두 보기에서 돌아가기",
+  "scStreamingTabs": "스트리밍 탭: 이전 또는 다음 서비스로 이동",
+  "settingsStreamingKeywords": "스트리밍, OTT, 서비스, 탭, 탭 순서, netflix, 넷플릭스, disney, 디즈니, apple tv, 애플 TV, prime video, 프라임 비디오, hbo, hulu, 훌루, paramount, 파라마운트, peacock, 피콕, showtime, 쇼타임, discovery, 디스커버리, crunchyroll, 크런치롤, viaplay, 예고편, 예고편 배너, 배너, 시작 애니메이션, 인트로, 움직임, 모션, 탭 숨기기, 순서 변경, 제외한 그룹"
 }

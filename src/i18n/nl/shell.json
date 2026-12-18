@@ -262,9 +262,9 @@
   "navStreaming": "Streaming",
   "groupStreaming": "Streaming",
   "areaStreaming": "Streaming",
-  "scStreaming": "Open Streaming",
-  "scStreamingTab": "Streaming: open the tab with that number (0 is the tenth)",
-  "scStreamingExit": "Streaming: leave the page, or go back from search and See all",
-  "scStreamingTabs": "Streaming tabs: move to the previous or next service",
-  "settingsStreamingKeywords": "streaming, services, tabs, tab order, netflix, disney, apple tv, prime video, hbo, hulu, paramount, peacock, showtime, discovery, crunchyroll, viaplay, trailers, trailer banners, banner, entrance animation, intro, motion, hide tab, reorder, left out groups"
+  "scStreaming": "Streaming openen",
+  "scStreamingTab": "Streaming: het tabblad met dat nummer openen (0 is het tiende)",
+  "scStreamingExit": "Streaming: de pagina verlaten, of terug vanuit zoeken en Alles bekijken",
+  "scStreamingTabs": "Streamingtabbladen: naar de vorige of volgende dienst",
+  "settingsStreamingKeywords": "streaming, streamingdiensten, diensten, tabbladen, tabs, volgorde, netflix, disney, apple tv, prime video, hbo, hulu, paramount, peacock, showtime, discovery, crunchyroll, viaplay, trailers, trailerbanners, banner, openingsanimatie, intro, animatie, beweging, tabblad verbergen, herschikken, uitgesloten groepen"
 }

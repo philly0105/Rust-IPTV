@@ -259,12 +259,12 @@
   "paletteHintClose": "で閉じる",
   "getStartedGuideHint": "今と次の番組",
   "getStartedSearchHint": "チャンネル、映画、シリーズ",
-  "navStreaming": "Streaming",
-  "groupStreaming": "Streaming",
-  "areaStreaming": "Streaming",
-  "scStreaming": "Open Streaming",
-  "scStreamingTab": "Streaming: open the tab with that number (0 is the tenth)",
-  "scStreamingExit": "Streaming: leave the page, or go back from search and See all",
-  "scStreamingTabs": "Streaming tabs: move to the previous or next service",
-  "settingsStreamingKeywords": "streaming, services, tabs, tab order, netflix, disney, apple tv, prime video, hbo, hulu, paramount, peacock, showtime, discovery, crunchyroll, viaplay, trailers, trailer banners, banner, entrance animation, intro, motion, hide tab, reorder, left out groups"
+  "navStreaming": "ストリーミング",
+  "groupStreaming": "ストリーミング",
+  "areaStreaming": "ストリーミング",
+  "scStreaming": "ストリーミングを開く",
+  "scStreamingTab": "ストリーミング: その番号のタブを開く（0は10番目）",
+  "scStreamingExit": "ストリーミング: ページを終了、または検索や「すべて表示」から戻る",
+  "scStreamingTabs": "ストリーミングのタブ: 前または次のサービスへ移動",
+  "settingsStreamingKeywords": "ストリーミング, streaming, 配信, 動画配信, サービス, タブ, タブの順番, 並び替え, netflix, ネットフリックス, disney, ディズニー, apple tv, prime video, プライムビデオ, hbo, hulu, paramount, peacock, showtime, discovery, crunchyroll, viaplay, 予告編, トレーラー, バナー, オープニング, アニメーション, イントロ, 動き, モーション, タブを隠す, 非表示, 除外したグループ, グループ"
 }

@@ -262,9 +262,9 @@
   "navStreaming": "Streaming",
   "groupStreaming": "Streaming",
   "areaStreaming": "Streaming",
-  "scStreaming": "Open Streaming",
-  "scStreamingTab": "Streaming: open the tab with that number (0 is the tenth)",
-  "scStreamingExit": "Streaming: leave the page, or go back from search and See all",
-  "scStreamingTabs": "Streaming tabs: move to the previous or next service",
-  "settingsStreamingKeywords": "streaming, services, tabs, tab order, netflix, disney, apple tv, prime video, hbo, hulu, paramount, peacock, showtime, discovery, crunchyroll, viaplay, trailers, trailer banners, banner, entrance animation, intro, motion, hide tab, reorder, left out groups"
+  "scStreaming": "Streaming megnyitása",
+  "scStreamingTab": "Streaming: az adott számú lap megnyitása (a 0 a tizedik)",
+  "scStreamingExit": "Streaming: az oldal elhagyása, illetve visszalépés a keresésből és az Összes megjelenítése nézetből",
+  "scStreamingTabs": "Streaming-lapok: ugrás az előző vagy a következő szolgáltatásra",
+  "settingsStreamingKeywords": "streaming, szolgáltatások, streamingszolgáltatások, lapok, fülek, lapsorrend, netflix, disney, apple tv, prime video, hbo, hulu, paramount, peacock, showtime, discovery, crunchyroll, viaplay, előzetesek, trailer, kiemelt sáv, banner, nyitóanimáció, intro, mozgás, animáció, lap elrejtése, átrendezés, sorrend, kihagyott csoportok"
 }

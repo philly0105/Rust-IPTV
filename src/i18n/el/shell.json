@@ -262,9 +262,9 @@
   "navStreaming": "Streaming",
   "groupStreaming": "Streaming",
   "areaStreaming": "Streaming",
-  "scStreaming": "Open Streaming",
-  "scStreamingTab": "Streaming: open the tab with that number (0 is the tenth)",
-  "scStreamingExit": "Streaming: leave the page, or go back from search and See all",
-  "scStreamingTabs": "Streaming tabs: move to the previous or next service",
-  "settingsStreamingKeywords": "streaming, services, tabs, tab order, netflix, disney, apple tv, prime video, hbo, hulu, paramount, peacock, showtime, discovery, crunchyroll, viaplay, trailers, trailer banners, banner, entrance animation, intro, motion, hide tab, reorder, left out groups"
+  "scStreaming": "Άνοιγμα του Streaming",
+  "scStreamingTab": "Streaming: άνοιγμα της καρτέλας με αυτόν τον αριθμό (το 0 είναι η δέκατη)",
+  "scStreamingExit": "Streaming: έξοδος από τη σελίδα ή επιστροφή από την αναζήτηση και το «Δείτε όλα»",
+  "scStreamingTabs": "Καρτέλες Streaming: μετάβαση στην προηγούμενη ή την επόμενη υπηρεσία",
+  "settingsStreamingKeywords": "streaming, υπηρεσίες, καρτέλες, σειρά καρτελών, netflix, disney, apple tv, prime video, hbo, hulu, paramount, peacock, showtime, discovery, crunchyroll, viaplay, τρέιλερ, μπάνερ, κινούμενη εισαγωγή, εισαγωγή, κίνηση, απόκρυψη καρτέλας, αναδιάταξη, εξαιρεμένες ομάδες"
 }

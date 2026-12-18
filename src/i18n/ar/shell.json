@@ -279,12 +279,12 @@
   "paletteHintClose": "للإغلاق",
   "getStartedGuideHint": "ما يُعرض الآن وما يليه",
   "getStartedSearchHint": "القنوات والأفلام والمسلسلات",
-  "navStreaming": "Streaming",
-  "groupStreaming": "Streaming",
-  "areaStreaming": "Streaming",
-  "scStreaming": "Open Streaming",
-  "scStreamingTab": "Streaming: open the tab with that number (0 is the tenth)",
-  "scStreamingExit": "Streaming: leave the page, or go back from search and See all",
-  "scStreamingTabs": "Streaming tabs: move to the previous or next service",
-  "settingsStreamingKeywords": "streaming, services, tabs, tab order, netflix, disney, apple tv, prime video, hbo, hulu, paramount, peacock, showtime, discovery, crunchyroll, viaplay, trailers, trailer banners, banner, entrance animation, intro, motion, hide tab, reorder, left out groups"
+  "navStreaming": "منصات البث",
+  "groupStreaming": "منصات البث",
+  "areaStreaming": "منصات البث",
+  "scStreaming": "فتح منصات البث",
+  "scStreamingTab": "منصات البث: فتح التبويب الذي يحمل هذا الرقم (0 للتبويب العاشر)",
+  "scStreamingExit": "منصات البث: مغادرة الصفحة، أو الرجوع من البحث و«عرض الكل»",
+  "scStreamingTabs": "تبويبات منصات البث: الانتقال إلى المنصة السابقة أو التالية",
+  "settingsStreamingKeywords": "منصات البث, خدمات البث, البث, streaming, المنصات, التبويبات, ترتيب التبويبات, netflix, نتفليكس, disney, ديزني, apple tv, prime video, برايم فيديو, hbo, hulu, paramount, peacock, showtime, discovery, crunchyroll, viaplay, الإعلانات التشويقية, تريلر, لافتة, اللافتات, حركة الافتتاح, المقدمة, الحركة, إخفاء التبويب, إعادة الترتيب, المجموعات المستبعدة"
 }

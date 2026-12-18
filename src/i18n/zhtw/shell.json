@@ -259,12 +259,12 @@
   "paletteHintClose": "關閉",
   "getStartedGuideHint": "正在播出與接下來的節目",
   "getStartedSearchHint": "頻道、電影與影集",
-  "navStreaming": "Streaming",
-  "groupStreaming": "Streaming",
-  "areaStreaming": "Streaming",
-  "scStreaming": "Open Streaming",
-  "scStreamingTab": "Streaming: open the tab with that number (0 is the tenth)",
-  "scStreamingExit": "Streaming: leave the page, or go back from search and See all",
-  "scStreamingTabs": "Streaming tabs: move to the previous or next service",
-  "settingsStreamingKeywords": "streaming, services, tabs, tab order, netflix, disney, apple tv, prime video, hbo, hulu, paramount, peacock, showtime, discovery, crunchyroll, viaplay, trailers, trailer banners, banner, entrance animation, intro, motion, hide tab, reorder, left out groups"
+  "navStreaming": "串流",
+  "groupStreaming": "串流",
+  "areaStreaming": "串流",
+  "scStreaming": "開啟串流",
+  "scStreamingTab": "串流：開啟對應編號的分頁（0 為第十個）",
+  "scStreamingExit": "串流：離開頁面，或從搜尋和「查看全部」返回",
+  "scStreamingTabs": "串流分頁：切換到上一個或下一個服務",
+  "settingsStreamingKeywords": "串流, 串流服務, 串流平台, 影音平台, 分頁, 分頁順序, netflix, disney, apple tv, prime video, hbo, hulu, paramount, peacock, showtime, discovery, crunchyroll, viaplay, 預告片, 預告片橫幅, 橫幅, 開場動畫, 片頭, 動態, 隱藏分頁, 重新排序, 排除的群組"
 }

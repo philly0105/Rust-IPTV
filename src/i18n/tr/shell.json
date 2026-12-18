@@ -259,12 +259,12 @@
   "paletteHintClose": "kapatmak için",
   "getStartedGuideHint": "Şimdi ve sonra ne var",
   "getStartedSearchHint": "Kanallar, filmler ve diziler",
-  "navStreaming": "Streaming",
-  "groupStreaming": "Streaming",
-  "areaStreaming": "Streaming",
-  "scStreaming": "Open Streaming",
-  "scStreamingTab": "Streaming: open the tab with that number (0 is the tenth)",
-  "scStreamingExit": "Streaming: leave the page, or go back from search and See all",
-  "scStreamingTabs": "Streaming tabs: move to the previous or next service",
-  "settingsStreamingKeywords": "streaming, services, tabs, tab order, netflix, disney, apple tv, prime video, hbo, hulu, paramount, peacock, showtime, discovery, crunchyroll, viaplay, trailers, trailer banners, banner, entrance animation, intro, motion, hide tab, reorder, left out groups"
+  "navStreaming": "Platformlar",
+  "groupStreaming": "Platformlar",
+  "areaStreaming": "Platformlar",
+  "scStreaming": "Platformlar'ı aç",
+  "scStreamingTab": "Platformlar: o numaradaki sekmeyi aç (0 onuncu sekmedir)",
+  "scStreamingExit": "Platformlar: sayfadan çık veya aramadan ve Tümünü gör'den geri dön",
+  "scStreamingTabs": "Platform sekmeleri: önceki veya sonraki platforma geç",
+  "settingsStreamingKeywords": "platformlar, dijital platformlar, streaming, yayın hizmetleri, sekmeler, sekme sırası, netflix, disney, apple tv, prime video, hbo, hulu, paramount, peacock, showtime, discovery, crunchyroll, viaplay, fragmanlar, vitrin fragmanları, vitrin, banner, açılış animasyonu, giriş, hareket, sekmeyi gizle, yeniden sırala, dışarıda bırakılan gruplar"
 }

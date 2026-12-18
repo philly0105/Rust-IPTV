@@ -267,9 +267,9 @@
   "navStreaming": "Streaming",
   "groupStreaming": "Streaming",
   "areaStreaming": "Streaming",
-  "scStreaming": "Open Streaming",
-  "scStreamingTab": "Streaming: open the tab with that number (0 is the tenth)",
-  "scStreamingExit": "Streaming: leave the page, or go back from search and See all",
-  "scStreamingTabs": "Streaming tabs: move to the previous or next service",
-  "settingsStreamingKeywords": "streaming, services, tabs, tab order, netflix, disney, apple tv, prime video, hbo, hulu, paramount, peacock, showtime, discovery, crunchyroll, viaplay, trailers, trailer banners, banner, entrance animation, intro, motion, hide tab, reorder, left out groups"
+  "scStreaming": "Ouvrir Streaming",
+  "scStreamingTab": "Streaming : ouvrir l'onglet de ce numéro (0 pour le dixième)",
+  "scStreamingExit": "Streaming : quitter la page, ou revenir de la recherche ou de Voir tout",
+  "scStreamingTabs": "Onglets Streaming : passer au service précédent ou suivant",
+  "settingsStreamingKeywords": "streaming, services, onglets, ordre des onglets, netflix, disney, apple tv, prime video, hbo, hulu, paramount, peacock, showtime, discovery, crunchyroll, viaplay, bandes-annonces, bande-annonce, bannière, bannières, animation d'ouverture, intro, animations, mouvement, masquer un onglet, réorganiser, groupes exclus"
 }

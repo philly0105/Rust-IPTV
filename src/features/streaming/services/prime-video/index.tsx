@@ -34,6 +34,10 @@ export const theme: ServiceTheme = {
     heroChange: 'slide',
     heroDwellMs: 7000,
     heroDrift: true,
+    // Rows glide a page in a long, settling slide on the look's one easing. The service shows no
+    // page marks on its rows, so the kit's marks stay hidden.
+    pageMs: 650,
+    pageEase: [0.2, 0.45, 0, 1],
   },
   Ident: PrimeVideoIdent,
 };

@@ -150,12 +150,33 @@
   --pv-blue: #1a98ff;
   --pv-midnight: #00050d;
   --pv-on-white: #0f171e;
+  /* Slate glass for secondary buttons on art: white reads on it at 5:1 or better even over white art. */
+  --pv-glass: rgb(35 45 56 / 0.74);
+  --pv-glass-hover: rgb(62 74 88 / 0.86);
+  /* A little more air between rows, to match the roomier gap under each heading. */
+  --svc-row-space: clamp(2rem, 1.5rem + 1vw, 2.75rem);
+  /* Continue watching cards for titles with only a poster: a midnight shade over the blurred field. */
+  --svc-fallback-field-opacity: 0.75;
+  --svc-fallback-scrim:
+    linear-gradient(to right, rgb(0 5 13 / 0.88) 0%, rgb(0 5 13 / 0.62) 45%, rgb(0 5 13 / 0.22) 70%, rgb(0 5 13 / 0.1) 100%),
+    linear-gradient(to top, rgb(0 5 13 / 0.5), rgb(0 5 13 / 0) 60%);
+  --svc-fallback-poster-shadow: 0 0 1.5rem 0.25rem rgb(0 5 13 / 0.7);
+  --svc-fallback-title-weight: 800;
+  --svc-fallback-title-color: #ffffff;
+}
+:root[data-service='prime-video'][dir='rtl'],
+:root[data-service='prime-video'] [dir='rtl'] {
+  --svc-fallback-scrim:
+    linear-gradient(to left, rgb(0 5 13 / 0.88) 0%, rgb(0 5 13 / 0.62) 45%, rgb(0 5 13 / 0.22) 70%, rgb(0 5 13 / 0.1) 100%),
+    linear-gradient(to top, rgb(0 5 13 / 0.5), rgb(0 5 13 / 0) 60%);
 }
 
 /* ------------------------------------------------------------------ chrome */
 
 :root[data-service='prime-video'] [data-svc='top-bar'] {
   height: calc(72rem / 15);
+  /* The look's wider gutter, so the wordmark lines up with the banner copy and the rows. */
+  padding-inline: var(--svc-gutter);
   box-shadow: none;
 }
 :root[data-service='prime-video'] [data-svc='top-bar'][data-phone] {
@@ -291,16 +312,17 @@
 
 /* ------------------------------------------------------------------ banner */
 
+/* The side shade holds past the copy's 34rem measure before it lets the art through. */
 :root[data-service='prime-video'] [data-svc='hero-scrim'] {
   background:
     linear-gradient(to top, #00050d 0%, rgb(0 5 13 / 0.75) 14%, rgb(0 5 13 / 0.2) 38%, rgb(0 5 13 / 0) 55%),
-    linear-gradient(to right, rgb(0 5 13 / 0.94) 0%, rgb(0 5 13 / 0.7) 26%, rgb(0 5 13 / 0.18) 52%, rgb(0 5 13 / 0) 66%);
+    linear-gradient(to right, rgb(0 5 13 / 0.94) 0%, rgb(0 5 13 / 0.74) 28%, rgb(0 5 13 / 0.42) 46%, rgb(0 5 13 / 0) 68%);
 }
 :root[data-service='prime-video'][dir='rtl'] [data-svc='hero-scrim'],
 :root[data-service='prime-video'] [dir='rtl'] [data-svc='hero-scrim'] {
   background:
     linear-gradient(to top, #00050d 0%, rgb(0 5 13 / 0.75) 14%, rgb(0 5 13 / 0.2) 38%, rgb(0 5 13 / 0) 55%),
-    linear-gradient(to left, rgb(0 5 13 / 0.94) 0%, rgb(0 5 13 / 0.7) 26%, rgb(0 5 13 / 0.18) 52%, rgb(0 5 13 / 0) 66%);
+    linear-gradient(to left, rgb(0 5 13 / 0.94) 0%, rgb(0 5 13 / 0.74) 28%, rgb(0 5 13 / 0.42) 46%, rgb(0 5 13 / 0) 68%);
 }
 :root[data-service='prime-video'] [data-svc='hero-image'][data-kind='backdrop'] {
   object-position: 70% 20%;
@@ -354,42 +376,57 @@
   margin-top: 0.75rem;
 }
 
-/* Actions on art: a big white primary, then round translucent icon buttons. */
-:root[data-service='prime-video'] [data-svc='hero-actions'] > button:first-child,
-:root[data-service='prime-video'] [data-svc='hero-actions'] > a:first-child {
+/*
+ * Actions on art: a big white primary, a slate-glass secondary that keeps its words, and round
+ * glass buttons for the actions that show only an icon. The glass is a dark slate rather than a
+ * white wash, so white type and icons on it stay legible over pale artwork as well as dark.
+ */
+:root[data-service='prime-video'] [data-svc='hero-actions'] [data-svc='action'] {
   height: 3.5rem;
-  padding-inline: 1.25rem 1.625rem;
   border: 0;
   border-radius: 8px;
+  font-weight: 700;
+}
+:root[data-service='prime-video'] [data-svc='hero-actions'] [data-svc='action'][data-variant='primary'] {
+  padding-inline: 1.25rem 1.625rem;
   background: #ffffff;
   color: var(--pv-on-white);
   font-size: 1.1875rem;
-  font-weight: 700;
   box-shadow: 0 6px 20px rgb(0 0 0 / 0.35);
 }
-:root[data-service='prime-video'] [data-svc='hero-actions'] > button:first-child:hover,
-:root[data-service='prime-video'] [data-svc='hero-actions'] > a:first-child:hover {
+:root[data-service='prime-video'] [data-svc='hero-actions'] [data-svc='action'][data-variant='primary']:hover {
   background: #e6ecf2;
 }
-:root[data-service='prime-video'] [data-svc='hero-actions'] > :is(button, a):not(:first-child):has(svg) {
+:root[data-service='prime-video'] [data-svc='hero-actions'] [data-svc='action'][data-variant='secondary'] {
+  background: var(--pv-glass);
+  color: #ffffff;
+}
+:root[data-service='prime-video'] [data-svc='hero-actions'] [data-svc='action'][data-variant='secondary']:hover {
+  background: var(--pv-glass-hover);
+}
+:root[data-service='prime-video'] [data-svc='hero-actions'] [data-svc='action'][data-variant='secondary']:not([data-icon-only]) {
+  gap: 0.5rem;
+  padding-inline: 1.125rem 1.375rem;
+  font-size: 1.0625rem;
+}
+:root[data-service='prime-video'] [data-svc='hero-actions'] [data-svc='action'][data-variant='secondary']:not([data-icon-only]) svg {
+  width: 1.375rem;
+  height: 1.375rem;
+}
+:root[data-service='prime-video'] [data-svc='hero-actions'] [data-svc='action'][data-icon-only] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 3.5rem;
-  height: 3.5rem;
   padding: 0;
   gap: 0;
-  border: 0;
   border-radius: 999px;
-  background: rgb(255 255 255 / 0.2);
-  color: #ffffff;
-  font-size: 0;
 }
-:root[data-service='prime-video'] [data-svc='hero-actions'] > :is(button, a):not(:first-child):has(svg) svg {
+:root[data-service='prime-video'] [data-svc='hero-actions'] [data-svc='action'][data-icon-only] svg {
   width: 1.5rem;
   height: 1.5rem;
 }
-:root[data-service='prime-video'] [data-svc='hero-actions'] > :is(button, a):not(:first-child):hover {
-  background: rgb(255 255 255 / 0.34);
-}
-:root[data-service='prime-video'] [data-svc='hero-actions'] > :is(button, a):focus-visible {
+:root[data-service='prime-video'] [data-svc='hero-actions'] [data-svc='action']:focus-visible {
   outline: 3px solid #ffffff;
   outline-offset: 3px;
   box-shadow: 0 0 0 8px var(--color-glow);
@@ -447,14 +484,28 @@
   :root[data-service='prime-video'] [data-svc='hero-plot'] {
     font-size: 0.9375rem;
   }
-  :root[data-service='prime-video'] [data-svc='hero-actions'] > button:first-child,
-  :root[data-service='prime-video'] [data-svc='hero-actions'] > a:first-child {
+  /* On a phone the copy runs the full width, past where the side shade ends, so the foot shade
+     rises to cover all of it, as the service's phone banner does. */
+  :root[data-service='prime-video'] [data-svc='hero-scrim'],
+  :root[data-service='prime-video'][dir='rtl'] [data-svc='hero-scrim'],
+  :root[data-service='prime-video'] [dir='rtl'] [data-svc='hero-scrim'] {
+    background: linear-gradient(to top, #00050d 0%, rgb(0 5 13 / 0.9) 30%, rgb(0 5 13 / 0.82) 68%, rgb(0 5 13 / 0.45) 84%, rgb(0 5 13 / 0) 100%);
+  }
+  :root[data-service='prime-video'] [data-svc='hero-actions'] {
+    gap: 0.625rem;
+  }
+  :root[data-service='prime-video'] [data-svc='hero-actions'] [data-svc='action'] {
     height: 3rem;
+  }
+  :root[data-service='prime-video'] [data-svc='hero-actions'] [data-svc='action'][data-variant='primary'] {
     font-size: 1.0625rem;
   }
-  :root[data-service='prime-video'] [data-svc='hero-actions'] > :is(button, a):not(:first-child):has(svg) {
+  :root[data-service='prime-video'] [data-svc='hero-actions'] [data-svc='action'][data-variant='secondary']:not([data-icon-only]) {
+    padding-inline: 0.875rem 1.125rem;
+    font-size: 1rem;
+  }
+  :root[data-service='prime-video'] [data-svc='hero-actions'] [data-svc='action'][data-icon-only] {
     width: 3rem;
-    height: 3rem;
   }
   :root[data-service='prime-video'] [data-svc='hero-controls'] {
     bottom: 0.5rem;
@@ -464,7 +515,7 @@
 /* -------------------------------------------------------------------- rows */
 
 :root[data-service='prime-video'] [data-svc='row'] {
-  gap: 0.25rem;
+  gap: 0.625rem;
 }
 :root[data-service='prime-video'] [data-svc='row-header'] {
   align-items: center;
@@ -474,15 +525,6 @@
   font-size: clamp(1.1875rem, 1.6vw, 1.5rem);
   font-weight: 700;
   letter-spacing: 0;
-}
-/* New arrivals carry the blue "included" tick before their heading. */
-:root[data-service='prime-video'] [data-svc='row'][data-row^='new'] [data-svc='row-header']::before {
-  content: '';
-  flex: none;
-  width: 1.125rem;
-  height: 1.125rem;
-  background-color: var(--pv-blue);
-  mask: url('./check.svg') center / contain no-repeat;
 }
 :root[data-service='prime-video'] [data-svc='row-count'] {
   font-size: 0.875rem;
@@ -500,7 +542,7 @@
 
 /* Paging arrows: a tall dark band with a large white chevron, as on the service. */
 @media (hover: hover) and (pointer: fine) {
-  :root[data-service='prime-video'] [data-svc='row-page']:not([hidden]) {
+  :root[data-service='prime-video'] [data-svc='row-page'][data-dir]:not([hidden]) {
     width: max(var(--svc-gutter), 3rem);
     color: #ffffff;
   }
@@ -510,12 +552,12 @@
   :root[data-service='prime-video'] [data-svc='row-page'][data-dir='next'] {
     background: linear-gradient(to left, rgb(0 5 13 / 0.92), rgb(0 5 13 / 0.5) 70%, rgb(0 5 13 / 0));
   }
-  :root[data-service='prime-video'] [data-svc='row-page'] svg {
+  :root[data-service='prime-video'] [data-svc='row-page'][data-dir] svg {
     width: 2rem;
     height: 2rem;
   }
 }
-:root[data-service='prime-video'] [data-svc='row-page']:focus-visible {
+:root[data-service='prime-video'] [data-svc='row-page'][data-dir]:focus-visible {
   outline: 2px solid var(--color-focus);
   outline-offset: -4px;
 }
@@ -610,11 +652,16 @@
   gap: 0.5rem;
   margin-bottom: 0.375rem;
 }
-/* The first action becomes the service's round white play disc with its words beside it. */
-:root[data-service='prime-video'] [data-svc='preview-actions'] > :is(button, a):first-child:has(svg) {
+/*
+ * The primary becomes the service's round white play disc with its words beside it, and takes the
+ * spare room after it, so the round icon-only buttons gather at the panel's end.
+ */
+:root[data-service='prime-video'] [data-svc='preview-actions'] [data-svc='action'][data-variant='primary'] {
   position: relative;
   height: 3rem;
-  padding: 0 0.75rem 0 3.625rem;
+  margin-inline-end: auto;
+  padding-block: 0;
+  padding-inline: 3.625rem 0.75rem;
   border: 0;
   border-radius: 999px;
   background: transparent;
@@ -623,7 +670,7 @@
   font-weight: 700;
   box-shadow: none;
 }
-:root[data-service='prime-video'] [data-svc='preview-actions'] > :is(button, a):first-child:has(svg)::before {
+:root[data-service='prime-video'] [data-svc='preview-actions'] [data-svc='action'][data-variant='primary']::before {
   content: '';
   position: absolute;
   inset-inline-start: 0;
@@ -633,7 +680,7 @@
   border-radius: 999px;
   background: #ffffff;
 }
-:root[data-service='prime-video'] [data-svc='preview-actions'] > :is(button, a):first-child:has(svg) svg {
+:root[data-service='prime-video'] [data-svc='preview-actions'] [data-svc='action'][data-variant='primary'] svg {
   position: absolute;
   inset-inline-start: 0.875rem;
   top: 0.875rem;
@@ -641,34 +688,38 @@
   height: 1.25rem;
   color: var(--pv-midnight);
 }
-:root[data-service='prime-video'] [data-svc='preview-actions'] > :is(button, a):first-child:hover {
+:root[data-service='prime-video'] [data-svc='preview-actions'] [data-svc='action'][data-variant='primary']:hover {
   background: rgb(255 255 255 / 0.08);
 }
-:root[data-service='prime-video'] [data-svc='preview-actions'] > :is(button, a):not(:first-child):has(svg) {
-  width: 2.75rem;
+:root[data-service='prime-video'] [data-svc='preview-actions'] [data-svc='action'][data-variant='secondary'] {
   height: 2.75rem;
-  padding: 0;
-  gap: 0;
   border: 0;
-  border-radius: 999px;
   background: rgb(255 255 255 / 0.16);
   color: #ffffff;
-  font-size: 0;
+  font-weight: 700;
 }
-:root[data-service='prime-video'] [data-svc='preview-actions'] > :is(button, a):not(:first-child):has(svg) svg {
+:root[data-service='prime-video'] [data-svc='preview-actions'] [data-svc='action'][data-variant='secondary']:hover {
+  background: rgb(255 255 255 / 0.3);
+}
+:root[data-service='prime-video'] [data-svc='preview-actions'] [data-svc='action'][data-variant='secondary']:not([data-icon-only]) {
+  gap: 0.375rem;
+  padding-inline: 0.875rem 1rem;
+  border-radius: 8px;
+}
+:root[data-service='prime-video'] [data-svc='preview-actions'] [data-svc='action'][data-icon-only] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  padding: 0;
+  gap: 0;
+  border-radius: 999px;
+}
+:root[data-service='prime-video'] [data-svc='preview-actions'] [data-svc='action'][data-variant='secondary'] svg {
   width: 1.25rem;
   height: 1.25rem;
 }
-:root[data-service='prime-video'] [data-svc='preview-actions'] > :is(button, a):not(:first-child):hover {
-  background: rgb(255 255 255 / 0.3);
-}
-:root[data-service='prime-video'] [data-svc='preview-actions'] > :is(button, a):not(:first-child) {
-  margin-inline-start: auto;
-}
-:root[data-service='prime-video'] [data-svc='preview-actions'] > :is(button, a):not(:first-child) ~ :is(button, a) {
-  margin-inline-start: 0;
-}
-:root[data-service='prime-video'] [data-svc='preview-actions'] > :is(button, a):focus-visible {
+:root[data-service='prime-video'] [data-svc='preview-actions'] [data-svc='action']:focus-visible {
   outline: 2px solid #ffffff;
   outline-offset: 2px;
   box-shadow: 0 0 0 6px var(--color-glow);
@@ -738,15 +789,29 @@
   font-weight: 800;
   letter-spacing: -0.005em;
 }
-:root[data-service='prime-video'] [data-svc='panel-actions'] > :is(button, a):first-child {
-  border: 0;
+:root[data-service='prime-video'] [data-svc='panel-actions'] [data-svc='action'] {
   border-radius: 8px;
-  background: #ffffff;
-  color: var(--pv-on-white);
   font-weight: 700;
 }
-:root[data-service='prime-video'] [data-svc='panel-actions'] > :is(button, a):first-child:hover {
+:root[data-service='prime-video'] [data-svc='panel-actions'] [data-svc='action'][data-variant='primary'] {
+  border: 0;
+  background: #ffffff;
+  color: var(--pv-on-white);
+}
+:root[data-service='prime-video'] [data-svc='panel-actions'] [data-svc='action'][data-variant='primary']:hover {
   background: #e6ecf2;
+}
+
+/*
+ * Title pages: the primary action is white here too, as on the banner and the panels, so Play
+ * looks the same wherever it appears. The fill tokens are re-pointed on the page's own buttons
+ * and links only; the player and every other blue mark keep Prime blue.
+ */
+:root[data-service='prime-video'] [data-svc-page='title'] :is(button, a):not([data-player-stage] *) {
+  --color-accent-solid: #ffffff;
+  --color-accent-solid-hover: #e6ecf2;
+  --color-accent-solid-pressed: #d3dbe3;
+  --color-accent-solid-fg: #0f171e;
 }
 
 /* ------------------------------------------------------- entrance animation */
@@ -830,19 +895,19 @@
   }
 
   /* Buttons on art: a quick swell under the pointer and a press that sinks. */
-  html:not([data-reduced-motion='true'])[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) > :is(button, a) {
+  html:not([data-reduced-motion='true'])[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action'] {
     transition:
       background-color 180ms var(--svc-ease),
       transform 220ms var(--svc-ease),
       box-shadow 220ms var(--svc-ease);
   }
-  html:not([data-reduced-motion='true'])[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='preview-actions']) > :is(button, a):hover {
+  html:not([data-reduced-motion='true'])[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='preview-actions']) [data-svc='action']:hover {
     transform: scale(1.05);
   }
-  html:not([data-reduced-motion='true'])[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) > :is(button, a):active {
+  html:not([data-reduced-motion='true'])[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action']:active {
     transform: scale(0.96);
   }
-  html:not([data-reduced-motion='true'])[data-service='prime-video'] [data-svc='preview-actions'] > :is(button, a):first-child::before {
+  html:not([data-reduced-motion='true'])[data-service='prime-video'] [data-svc='preview-actions'] [data-svc='action'][data-variant='primary']::before {
     transition: transform 220ms var(--svc-ease);
   }
   html:not([data-reduced-motion='true'])[data-service='prime-video'] [data-svc='row-see-all'] {
@@ -892,7 +957,7 @@
 }
 
 @media (prefers-reduced-motion: no-preference) and (hover: hover) {
-  html:not([data-reduced-motion='true'])[data-service='prime-video'] [data-svc='row-page']:not([hidden]) {
+  html:not([data-reduced-motion='true'])[data-service='prime-video'] [data-svc='row-page'][data-dir]:not([hidden]) {
     transition: opacity 220ms var(--svc-ease);
   }
 }

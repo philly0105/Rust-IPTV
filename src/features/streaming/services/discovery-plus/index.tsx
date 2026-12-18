@@ -35,6 +35,11 @@ export const theme: ServiceTheme = {
     heroChange: 'slide',
     heroDwellMs: 7000,
     heroDrift: true,
+    // Rails push a page along in a little over half a second and settle softly, on the same
+    // ease-in-out as the banner's slide. The service shows no page marks on its rails, so the look
+    // leaves the kit's marks hidden.
+    pageMs: 560,
+    pageEase: [0.45, 0, 0.2, 1],
   },
   Ident: DiscoveryPlusIdent,
 };

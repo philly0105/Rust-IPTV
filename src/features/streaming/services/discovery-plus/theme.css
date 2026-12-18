@@ -257,17 +257,52 @@
 
 /* ----------------------------------------------------------------- banner */
 
+/*
+ * The billboard darkens hard behind its copy, as the service's own does. The start-edge shade is
+ * measured from the copy column (the gutter plus the copy's 36rem), not from the banner's width, so
+ * it stays at 0.74 or more to the end of the longest line at any width: white and the plot grey
+ * then keep 4.5:1 even over a white sky or snow.
+ */
 :root[data-service='discovery-plus'] [data-svc='hero-scrim'] {
   background:
     linear-gradient(to top, #1a1c21 0%, rgb(26 28 33 / 0.75) 20%, rgb(26 28 33 / 0) 55%),
-    linear-gradient(to right, rgb(26 28 33 / 0.92) 0%, rgb(26 28 33 / 0.55) 38%, rgb(26 28 33 / 0) 66%),
+    linear-gradient(
+      to right,
+      rgb(26 28 33 / 0.94) 0,
+      rgb(26 28 33 / 0.84) calc(var(--svc-gutter) + 22rem),
+      rgb(26 28 33 / 0.74) calc(var(--svc-gutter) + 36rem),
+      rgb(26 28 33 / 0) calc(var(--svc-gutter) + 60rem)
+    ),
     radial-gradient(70% 60% at 0% 100%, rgb(25 104 199 / 0.28), rgb(25 104 199 / 0) 70%);
 }
 :root[dir='rtl'][data-service='discovery-plus'] [data-svc='hero-scrim'] {
   background:
     linear-gradient(to top, #1a1c21 0%, rgb(26 28 33 / 0.75) 20%, rgb(26 28 33 / 0) 55%),
-    linear-gradient(to left, rgb(26 28 33 / 0.92) 0%, rgb(26 28 33 / 0.55) 38%, rgb(26 28 33 / 0) 66%),
+    linear-gradient(
+      to left,
+      rgb(26 28 33 / 0.94) 0,
+      rgb(26 28 33 / 0.84) calc(var(--svc-gutter) + 22rem),
+      rgb(26 28 33 / 0.74) calc(var(--svc-gutter) + 36rem),
+      rgb(26 28 33 / 0) calc(var(--svc-gutter) + 60rem)
+    ),
     radial-gradient(70% 60% at 100% 100%, rgb(25 104 199 / 0.28), rgb(25 104 199 / 0) 70%);
+}
+/*
+ * On a phone the copy runs the full width and fills the lower two thirds of the banner, so the foot
+ * shade carries it instead: 0.8 or more up to 21rem from the foot (the top of a two-line title),
+ * then a quick fade that leaves the top of the art clear.
+ */
+@media (max-width: 639px) {
+  :root[data-service='discovery-plus'] [data-svc='hero-scrim'],
+  :root[dir='rtl'][data-service='discovery-plus'] [data-svc='hero-scrim'] {
+    background:
+      linear-gradient(to top, #1a1c21 0, rgb(26 28 33 / 0.92) 9rem, rgb(26 28 33 / 0.8) 21rem, rgb(26 28 33 / 0) 30rem),
+      radial-gradient(90% 50% at 50% 100%, rgb(25 104 199 / 0.26), rgb(25 104 199 / 0) 70%);
+  }
+}
+/* A row's gap between the banner's control pill and the first row's heading. */
+:root[data-service='discovery-plus'] [data-svc='hero'] {
+  margin-block-end: 1rem;
 }
 :root[data-service='discovery-plus'] [data-svc='hero-copy'] {
   gap: 0.875rem;
@@ -302,6 +337,40 @@
 :root[data-service='discovery-plus'] [data-svc='hero-actions'] {
   gap: 0.75rem;
   margin-top: 0.625rem;
+}
+/*
+ * The banner's buttons as one matched set, the way the service draws them: one height, one corner,
+ * a filled blue primary and quiet translucent slate secondaries with no edge. The pages build them
+ * from three different components, so the look evens them out here.
+ */
+:root[data-service='discovery-plus'] [data-svc='hero-actions'] [data-svc='action'] {
+  height: 3rem;
+  min-height: 3rem;
+  padding-inline: 1.375rem;
+  border: 0;
+  border-radius: 6px;
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+:root[data-service='discovery-plus'] [data-svc='hero-actions'] [data-svc='action'][data-variant='primary'] {
+  box-shadow: 0 6px 16px rgb(0 0 0 / 0.3);
+}
+:root[data-service='discovery-plus'] [data-svc='hero-actions'] [data-svc='action'][data-variant='secondary'] {
+  background: rgb(56 62 71 / 0.8);
+  color: #ffffff;
+}
+:root[data-service='discovery-plus'] [data-svc='hero-actions'] [data-svc='action'][data-variant='secondary']:hover {
+  background: rgb(76 84 96 / 0.9);
+}
+/* A saved title: the selected slate, so My List reads as on without turning into a second primary. */
+:root[data-service='discovery-plus'] [data-svc='hero-actions'] [data-svc='action'][data-variant='secondary'][aria-pressed='true'] {
+  background: #2c3a52;
+  box-shadow: inset 0 0 0 1px rgb(110 176 255 / 0.45);
+}
+:root[data-service='discovery-plus'] [data-svc='hero-actions'] [data-svc='action'][data-icon-only] {
+  width: 3rem;
+  min-width: 3rem;
+  padding: 0;
 }
 :root[data-service='discovery-plus'] [data-svc='hero-poster'] {
   border-radius: 6px;
@@ -358,8 +427,11 @@
   mask-image: none;
 }
 @media (hover: hover) and (pointer: fine) {
-  /* Paging: round dark discs at the row's edges, over the tiles' centre line. */
-  :root[data-service='discovery-plus'] [data-svc='row-page']:not([hidden]) {
+  /*
+   * Paging: round dark discs at the row's edges, over the tiles' centre line. Only the arrows
+   * (`data-dir`): the page marks share the hook name and keep their own thin bars.
+   */
+  :root[data-service='discovery-plus'] [data-svc='row-page'][data-dir]:not([hidden]) {
     top: var(--svc-track-pad);
     bottom: auto;
     width: calc(44rem / 15);
@@ -372,16 +444,16 @@
     color: #ffffff;
     box-shadow: 0 6px 16px rgb(0 0 0 / 0.45);
   }
-  :root[data-service='discovery-plus'] [data-svc='row-page']:not([hidden]):hover {
+  :root[data-service='discovery-plus'] [data-svc='row-page'][data-dir]:not([hidden]):hover {
     background: #1968c7;
     border-color: #1968c7;
   }
-  :root[data-service='discovery-plus'] [data-svc='row-page']:focus-visible {
+  :root[data-service='discovery-plus'] [data-svc='row-page'][data-dir]:focus-visible {
     outline: 2px solid var(--color-focus);
     outline-offset: 2px;
     opacity: 1;
   }
-  :root[data-service='discovery-plus'] [data-svc='row'][data-art='poster'] [data-svc='row-page']:not([hidden]) {
+  :root[data-service='discovery-plus'] [data-svc='row'][data-art='poster'] [data-svc='row-page'][data-dir]:not([hidden]) {
     margin-top: calc(var(--svc-card-width, 10.5rem) * 3 / 4 - 22rem / 15);
   }
 }
@@ -413,9 +485,40 @@
 :root[data-service='discovery-plus'] [data-svc='card']:focus-within [data-svc='card-sheen'] {
   opacity: 1;
 }
-/* A poster standing in for missing wide art keeps faces and titles, which sit high on a poster. */
-:root[data-service='discovery-plus'] [data-svc='card-art'][data-art='landscape'] img {
+/*
+ * When a wide card's backdrop fails to load, the Poster falls back to the title's poster cropped
+ * into the 16:9 box; keep faces and title art, which sit high on a poster, in the crop. Titles with
+ * no backdrop at all take the kit's whole-poster card below and never reach this.
+ */
+:root[data-service='discovery-plus'] [data-svc='card-art'][data-art='landscape'][data-art-src='backdrop'] img {
   object-position: center 22%;
+}
+/*
+ * The wide card for a poster-only title, in the look's graphite: the field shaded from the start
+ * edge in the page colour with a breath of the button blue at the foot, the whole poster flush at
+ * the end like a tile, and the title in the banner's 800 weight.
+ */
+:root[data-service='discovery-plus'] [data-svc='card-fallback'] {
+  --svc-fallback-field-opacity: 0.8;
+  --svc-fallback-title-weight: 800;
+  --svc-fallback-title-color: #ffffff;
+  --svc-fallback-poster-shadow: -0.5rem 0 1.5rem rgb(10 12 16 / 0.55);
+}
+:root[data-service='discovery-plus'] [data-svc='card-fallback']::after {
+  background:
+    linear-gradient(to right, rgb(26 28 33 / 0.9) 0%, rgb(26 28 33 / 0.66) 48%, rgb(26 28 33 / 0.22) 72%, rgb(26 28 33 / 0.08) 100%),
+    linear-gradient(to top, rgb(25 104 199 / 0.26), rgb(25 104 199 / 0) 60%);
+}
+:root[dir='rtl'][data-service='discovery-plus'] [data-svc='card-fallback']::after {
+  background:
+    linear-gradient(to left, rgb(26 28 33 / 0.9) 0%, rgb(26 28 33 / 0.66) 48%, rgb(26 28 33 / 0.22) 72%, rgb(26 28 33 / 0.08) 100%),
+    linear-gradient(to top, rgb(25 104 199 / 0.26), rgb(25 104 199 / 0) 60%);
+}
+:root[dir='rtl'][data-service='discovery-plus'] [data-svc='card-fallback'] {
+  --svc-fallback-poster-shadow: 0.5rem 0 1.5rem rgb(10 12 16 / 0.55);
+}
+:root[data-service='discovery-plus'] [data-svc='card-fallback-title'] {
+  letter-spacing: -0.02em;
 }
 :root[data-service='discovery-plus'] [data-svc='card-badge'],
 :root[data-service='discovery-plus'] [data-svc='card-mark'],
@@ -580,13 +683,17 @@
   html:not([data-reduced-motion='true'])[data-service='discovery-plus'] [data-svc='card-title'] {
     transition: color 150ms ease-in-out;
   }
-  html:not([data-reduced-motion='true'])[data-service='discovery-plus'] [data-svc='row-page'] {
+  html:not([data-reduced-motion='true'])[data-service='discovery-plus'] [data-svc='row-page'][data-dir] {
     transition:
       opacity 200ms ease-in-out,
       background-color 150ms ease-in-out,
       border-color 150ms ease-in-out;
   }
-  /* Rows glide a page at a time when the arrows page them. */
+  /*
+   * Arrow paging is the kit's scripted slide (pageMs and pageEase in index.tsx), which sets its own
+   * scroll behaviour while it runs. This smooths the rest: the arrow keys along a row and the jump
+   * that brings a focused card into view.
+   */
   html:not([data-reduced-motion='true'])[data-service='discovery-plus'] [data-svc='row-track'] {
     scroll-behavior: smooth;
   }

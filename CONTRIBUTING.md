@@ -53,7 +53,10 @@ To try the app without a real provider, run `pnpm mock` and add a source:
 
 - M3U URL: `http://127.0.0.1:7290/m3u/sample.m3u`
 - Xtream: server `http://127.0.0.1:7290/xtream`, user `demo`, password `secret`
+- Xtream with groups named after streaming services, which fill the Streaming page: the same server, user `streamer`, password `secret`. Add user `streamer2` (same password) as a second source for multi-subtitle groups and titles that repeat across sources.
 - Stalker: portal `http://127.0.0.1:7290/stalker/c/`, MAC `00:1A:79:00:00:01`
+
+In a development build, `/streaming/preview/<service id>` (for example `/streaming/preview/netflix`) shows a Streaming look's top bar, rows, cards and states from sample data, with no server needed. Anyone adding or changing a look should read [src/features/streaming/kit/THEMING.md](src/features/streaming/kit/THEMING.md) first.
 
 ## Checks
 

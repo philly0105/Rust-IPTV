@@ -12,6 +12,10 @@
  * - Continue watching stays wide, as the service draws it, with the progress along the foot.
  * - No captions: the service shows art alone and keeps the title for the accessible name.
  * - The banner slides its track; it does not drift.
+ * - Home opens on the brand tiles, straight under the banner, then Continue watching and My List,
+ *   as the service lays out its home page.
+ * - Rows page with an unhurried slide on the same soft in-out curve the banner track uses, and
+ *   show no page marks: the service's rows have none.
  */
 
 import './theme.css';
@@ -31,12 +35,15 @@ export const theme: ServiceTheme = {
     continueCard: 'landscape',
     topRow: 'plain',
     caption: 'none',
+    rowOrder: ['brands', 'continue', 'my-list'],
   },
   motion: {
     cardHover: 'scale',
     heroChange: 'slide',
     heroDwellMs: 7000,
     heroDrift: false,
+    pageMs: 650,
+    pageEase: [0.45, 0, 0.2, 1],
   },
   Ident: DisneyPlusIdent,
 };

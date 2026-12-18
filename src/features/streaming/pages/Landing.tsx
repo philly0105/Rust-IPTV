@@ -115,7 +115,7 @@ export function ServiceLanding({ kind }: { kind?: ServiceKind }) {
         <EmptyPanel
           icon={<SearchX aria-hidden size={28} />}
           title={kind === 'series' ? t('emptySeriesTitle', { service: name }) : t('emptyMoviesTitle', { service: name })}
-          description={t('emptyKindText')}
+          description={kind === 'series' ? t('emptySeriesText') : t('emptyMoviesText')}
           action={{ label: t('emptyKindAction', { service: name }), onClick: () => navigate(servicePath(service)) }}
         />
       );

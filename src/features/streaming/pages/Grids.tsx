@@ -93,7 +93,7 @@ function useGridLabels(title: string, count: number) {
   const { t } = useTranslation('streaming');
   const row = useRowLabels();
   return useMemo(
-    () => ({ ...row, grid: t('gridLabel', { title, count }), pageError: t('gridPageError'), myListShortcut: t('myListShortcut') }),
+    () => ({ ...row, grid: t('gridLabel', { title, countLabel: t('titleCount', { count }) }), pageError: t('gridPageError'), myListShortcut: t('myListShortcut') }),
     [row, t, title, count],
   );
 }

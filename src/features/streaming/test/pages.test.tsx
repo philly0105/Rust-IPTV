@@ -415,6 +415,20 @@ describe('Home', () => {
     await waitFor(() => expect(location).toBe('/epg'));
   });
 
+  it('names what is missing on an empty Series or Movies page, and points Home', async () => {
+    rows = [];
+    settings = settingsWith({ englishOnly: false });
+    mount('/streaming/netflix/series');
+    expect(await screen.findByRole('heading', { name: 'No series on Netflix' })).toBeTruthy();
+    expect(screen.getByText('The playlist groups feeding this tab hold no series. Home shows everything the tab has.')).toBeTruthy();
+    cleanup();
+    mount('/streaming/netflix/movies');
+    expect(await screen.findByRole('heading', { name: 'No movies on Netflix' })).toBeTruthy();
+    expect(screen.getByText('The playlist groups feeding this tab hold no movies. Home shows everything the tab has.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Go to Netflix home' }));
+    await waitFor(() => expect(location).toBe('/streaming/netflix'));
+  });
+
   it('shows a failure with Retry', async () => {
     let fail = true;
     rpcMock.handlers['services.rows'] = () => {
@@ -553,6 +567,25 @@ describe('See all', () => {
     expect(titleCalls().every((a) => a.sort === 'rating')).toBe(true);
   });
 
+  it('names the grid with the count in agreement: one title, several titles', async () => {
+    total = 1;
+    mount('/streaming/netflix/browse/top');
+    expect(await screen.findByRole('listbox', { name: 'Top rated, 1 title' })).toBeTruthy();
+    cleanup();
+    total = 3;
+    mount('/streaming/netflix/browse/top');
+    expect(await screen.findByRole('listbox', { name: 'Top rated, 3 titles' })).toBeTruthy();
+  });
+
+  it("gives every language's grid label the title and the count phrase, and nothing else", () => {
+    const locales = import.meta.glob<Record<string, string>>('@/i18n/*/streaming.json', { eager: true, import: 'default' });
+    expect(Object.keys(locales)).toHaveLength(19);
+    for (const [file, strings] of Object.entries(locales)) {
+      const holes = (strings.gridLabel ?? '').match(/\{\{[^}]*\}\}/g) ?? [];
+      expect([file, holes.sort()]).toEqual([file, ['{{countLabel}}', '{{title}}']]);
+    }
+  });
+
   it('keeps the sort in the URL and asks with it', async () => {
     mount('/streaming/netflix/browse/new?kind=movie');
     const select = (await screen.findByTestId('streaming-sort')) as HTMLSelectElement;
@@ -570,7 +603,7 @@ describe('See all', () => {
 describe('My List', () => {
   it("lists the service's saved titles", async () => {
     mount('/streaming/netflix/my-list');
-    expect(await screen.findByRole('listbox', { name: 'My List on Netflix, 1 titles' })).toBeTruthy();
+    expect(await screen.findByRole('listbox', { name: 'My List on Netflix, 1 title' })).toBeTruthy();
     expect(await screen.findByText('Saffron Almanac')).toBeTruthy();
   });
 

@@ -226,10 +226,12 @@ describe('phone', () => {
     expect(bottom.getAttribute('data-svc')).toBe('bottom-bar');
     expect(bottom.hasAttribute('data-toast-avoid')).toBe(true);
     const items = within(bottom).getAllByRole('link');
-    // The short word fits the narrow cell; the link keeps the full name for screen readers.
+    // The short word fits the narrow cell and names the link; the full label describes it.
     expect(items.map((l) => l.textContent)).toEqual(['Home', 'Series', 'Movies', 'My List', 'Search']);
     expect(within(bottom).getByRole('link', { name: 'Series' }).getAttribute('aria-current')).toBe('page');
-    expect(within(bottom).getByRole('link', { name: 'Search Netflix' }).getAttribute('href')).toBe('/streaming/netflix/search');
+    const search = within(bottom).getByRole('link', { name: 'Search', description: 'Search Netflix' });
+    expect(search.getAttribute('href')).toBe('/streaming/netflix/search');
+    expect(search.hasAttribute('aria-label')).toBe(false);
     const style = (container.querySelector("[data-svc='chrome']") as HTMLElement).style;
     expect(style.getPropertyValue('--svc-bottom-bar-height')).toContain('56rem / 15');
   });
@@ -238,7 +240,18 @@ describe('phone', () => {
     draw(props({ phone: true, search: { ...props().search, label: 'Search' } }));
     const link = within(screen.getByRole('navigation', { name: 'Netflix sections' })).getByRole('link', { name: 'Search' });
     expect(link.hasAttribute('aria-label')).toBe(false);
+    expect(link.hasAttribute('aria-describedby')).toBe(false);
     expect(link.textContent).toBe('Search');
+  });
+
+  it('names the Search item by the word on show even when the long label does not start with it', () => {
+    // A language whose short word is not the first word of "Search Netflix": a voice-control user
+    // says the word they see, so that word must be the name.
+    draw(props({ phone: true, labels: { navigation: 'Netflix sections', back: 'Back', search: 'Find' } }));
+    const bottom = screen.getByRole('navigation', { name: 'Netflix sections' });
+    const link = within(bottom).getByRole('link', { name: 'Find', description: 'Search Netflix' });
+    expect(link.textContent).toBe('Find');
+    expect(within(bottom).queryByRole('link', { name: 'Search Netflix' })).toBeNull();
   });
 
   it('hands a bottom bar override the short Search word', () => {
@@ -251,7 +264,7 @@ describe('phone', () => {
   it('shows the field on the search page', () => {
     draw(props({ phone: true, nav: nav(null), search: { ...props().search, current: true } }));
     expect(screen.getByRole('searchbox', { name: 'Search Netflix' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Search Netflix' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('link', { name: 'Search', description: 'Search Netflix' }).getAttribute('aria-current')).toBe('page');
   });
 
   it('puts Back and the title in place of the wordmark on a title page', () => {
@@ -293,6 +306,33 @@ describe('states', () => {
     expect(screen.getByRole('alert').textContent).toContain('The titles did not load');
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(retry).toHaveBeenCalled();
+  });
+
+  it('hooks every panel button as an action, primary first, with its classes as before', () => {
+    const { container } = render(
+      <>
+        <EmptyPanel title="Nothing here" action={{ label: 'Every language', onClick: () => {} }} secondaryAction={{ label: 'Leave', onClick: () => {} }} />
+        <ErrorPanel title="Failed" retry={{ label: 'Try again', onClick: () => {} }} action={{ label: 'Exit', onClick: () => {} }} />
+      </>,
+    );
+    const actions = [...container.querySelectorAll("[data-svc='panel-actions'] > *")];
+    expect(actions.map((b) => [b.textContent, b.getAttribute('data-svc'), b.getAttribute('data-variant')])).toEqual([
+      ['Every language', 'action', 'primary'],
+      ['Leave', 'action', 'secondary'],
+      ['Try again', 'action', 'primary'],
+      ['Exit', 'action', 'secondary'],
+    ]);
+    // Still the kit's own buttons: a look keeps any rule it had for them by class.
+    for (const button of actions) expect(button.tagName).toBe('BUTTON');
+    expect(actions[0]!.className).not.toBe('');
+  });
+
+  it('leaves a filling skeleton block to the content parts, whichever stylesheet loads last', () => {
+    const css = readFileSync(resolve(__dirname, '../kit/states/states.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    // Every rule here that positions a skeleton block must leave data-shape="fill" out.
+    for (const rule of css.matchAll(/([^{}]*skeleton-block[^{}]*)\{([^}]*)\}/g)) {
+      if (/(^|[\s;])position\s*:/.test(rule[2]!) && !rule[1]!.includes('::after')) expect(rule[1], rule[1]).toContain(":not([data-shape='fill'])");
+    }
   });
 
   it('labels the skeleton as busy only when given a label', () => {

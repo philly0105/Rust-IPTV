@@ -99,6 +99,18 @@ describe('route tree (C7)', () => {
     expect(isKnownPath('/lists/l1')).toBe(true);
     expect(isKnownPath('/settings/general')).toBe(true);
   });
+
+  it('counts a Streaming path as known only for one of the twelve services', () => {
+    expect(isKnownPath('/streaming')).toBe(true);
+    expect(isKnownPath('/streaming/netflix')).toBe(true);
+    expect(isKnownPath('/streaming/disney-plus/browse/new')).toBe(true);
+    expect(isKnownPath('/streaming/hulu/movie/s1/7')).toBe(true);
+    // The frame draws the not-found page for these, so startup must not restore them.
+    expect(isKnownPath('/streaming/videoland')).toBe(false);
+    expect(isKnownPath('/streaming/videoland/series')).toBe(false);
+    expect(isKnownPath('/streaming/Netflix')).toBe(false);
+    expect(isKnownPath('/streaming/netflix/no/such/page')).toBe(false);
+  });
 });
 
 describe('startup default (D22)', () => {

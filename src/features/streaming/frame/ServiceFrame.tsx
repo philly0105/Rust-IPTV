@@ -24,7 +24,7 @@ import { ServiceChrome, ServiceThemeProvider, useLoadedTheme, type ChromeNavItem
 import { parseStreamingPath, rememberLastService, servicePath, STREAMING_PATH, streamingExitTarget, type ServiceSection } from '../nav';
 import { loadStreamingPages } from '../routes';
 import { IdentHost } from './IdentHost';
-import { FrameSkeleton } from './FrameSkeleton';
+import { FrameSkeleton, readCardShapes, rememberCardShapes } from './FrameSkeleton';
 import { useFrameShortcuts } from './shortcuts';
 import { serviceTabId, TabStrip } from './TabStrip';
 
@@ -59,6 +59,11 @@ function KnownServiceFrame({ service }: { service: ServiceId }) {
 
   useTakeover(service);
   useEffect(() => rememberLastService(service), [service]);
+  // The look's card shapes, for the skeleton of the next cold start of this tab.
+  const ownLook = ready && theme ? theme : null;
+  useEffect(() => {
+    if (ownLook) rememberCardShapes(ownLook.id, ownLook.layout);
+  }, [ownLook]);
   // The pages come in one chunk: start it with the frame rather than after it.
   useEffect(() => void loadStreamingPages().catch(() => undefined), []);
 
@@ -144,7 +149,7 @@ function KnownServiceFrame({ service }: { service: ServiceId }) {
         </ServiceChrome>
       </ServiceThemeProvider>
     ) : (
-      <FrameSkeleton label={t('loading', { service: name })} phone={phone} />
+      <FrameSkeleton label={t('loading', { service: name })} phone={phone} cards={readCardShapes(service)} />
     );
 
   return (

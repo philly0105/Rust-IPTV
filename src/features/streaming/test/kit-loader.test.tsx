@@ -19,6 +19,7 @@ import {
   serviceBrand,
   useLoadedTheme,
   useServiceTheme,
+  type ServiceMotion,
   type ServiceTheme,
   type WordmarkProps,
 } from '../kit';
@@ -164,6 +165,22 @@ describe('loadServiceTheme', () => {
       rowOrder: ['top', 'facet-'],
     });
     expect(normalizeMotion(null, REFERENCE_MOTION)).toEqual(REFERENCE_MOTION);
+  });
+
+  it('passes a row page slide through when it is valid and drops it when it is not', () => {
+    const base = { cardHover: 'lift', heroChange: 'fade', heroDrift: false };
+    expect(normalizeMotion({ ...base, pageMs: 600, pageEase: [0.2, 0, 0, 1] })).toMatchObject({ pageMs: 600, pageEase: [0.2, 0, 0, 1] });
+    // y may overshoot (a spring-like curve); x may not leave 0..1.
+    expect(normalizeMotion({ ...base, pageEase: [0.3, -0.4, 0.6, 1.5] }).pageEase).toEqual([0.3, -0.4, 0.6, 1.5]);
+    for (const pageEase of [[0.4, 0, 1.2, 1], [-0.1, 0, 0.2, 1], [0.4, 0, 0.2], [0.4, 0, 0.2, Number.NaN], ['0.4', 0, 0.2, 1], 'ease']) {
+      expect(normalizeMotion({ ...base, pageEase })).not.toHaveProperty('pageEase');
+    }
+    for (const pageMs of [0, -100, Number.POSITIVE_INFINITY, '450']) {
+      expect(normalizeMotion({ ...base, pageMs })).not.toHaveProperty('pageMs');
+    }
+    // An invalid value takes the fallback's.
+    const fallback: ServiceMotion = { cardHover: 'lift', heroChange: 'fade', heroDrift: false, pageMs: 500, pageEase: [0.5, 0, 0.5, 1] };
+    expect(normalizeMotion({ ...base, pageMs: -1, pageEase: [9, 9, 9, 9] }, fallback)).toMatchObject({ pageMs: 500, pageEase: [0.5, 0, 0.5, 1] });
   });
 });
 

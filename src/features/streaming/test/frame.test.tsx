@@ -13,7 +13,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import { queryClient } from '@/api/query';
 import type { ServiceId, Settings } from '@/api/types';
-import { DEFAULT_SETTINGS } from '@/api/types';
+import { DEFAULT_SETTINGS, SERVICE_IDS } from '@/api/types';
 
 import { makeStreamingSettings, makeSummary } from './fixtures';
 
@@ -61,9 +61,14 @@ const { ShellLayout } = await import('@/shell/ShellLayout');
 const { useShellStore } = await import('@/shell/store');
 const { NotFoundPage } = await import('@/routes');
 const { streamingRoutes } = await import('../routes');
-const { rememberLastService, rememberStreamingEntry } = await import('../nav');
+const { markIdentPlayed, rememberLastService, rememberStreamingEntry } = await import('../nav');
 const { digitTab } = await import('../frame/shortcuts');
 const { switchTarget } = await import('../frame/ServiceFrame');
+const { FrameSkeleton, readCardShapes, SKELETON_CARD_GAP, SKELETON_CARD_WIDTHS } = await import('../frame/FrameSkeleton');
+const { CARD_GAP, CARD_WIDTHS } = await import('../kit/content/Row');
+const { setLookLoadersForTest } = await import('../kit/loader/load');
+const { serviceBrand } = await import('../kit');
+const { identPlayed } = await import('../nav');
 
 function Plain() {
   const navigate = useNavigate();
@@ -144,6 +149,10 @@ beforeEach(() => {
   rpcMock.calls.length = 0;
   localStorage.clear();
   sessionStorage.clear();
+  // Every look ships an entrance, and its first press only ends it. These tests are about the
+  // frame, not the entrance, so each starts with every entrance already played this session; the
+  // tests about the entrance clear the marks themselves.
+  for (const id of SERVICE_IDS) markIdentPlayed(id);
   useShellStore.setState({ takeover: null, header: null, headerOwner: null });
   document.documentElement.style.direction = '';
 });
@@ -405,6 +414,47 @@ describe('the frame', () => {
     expect(router.state.location.pathname).toBe('/streaming/netflix');
   });
 
+  it('Escape during the entrance ends the entrance only; the next Escape leaves', async () => {
+    sessionStorage.removeItem('tsrust.streaming.ident');
+    mockApp();
+    rememberStreamingEntry('/plain');
+    const router = mount('/streaming/netflix');
+    await frameReady();
+    // The look settles on screen under a cover, then the entrance plays.
+    await waitFor(() => expect(document.querySelector('[data-streaming-ident="netflix"]')?.getAttribute('data-stage')).toBe('playing'));
+    press('Escape');
+    expect(document.querySelector('[data-streaming-ident]')).toBeNull();
+    fireEvent.keyUp(document.activeElement ?? window, { key: 'Escape' });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(router.state.location.pathname).toBe('/streaming/netflix');
+    press('Escape');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/plain'));
+  });
+
+  it('a digit or an arrow during the entrance ends it; pressed again, it acts', async () => {
+    sessionStorage.removeItem('tsrust.streaming.ident');
+    mockApp();
+    const router = mount('/streaming/netflix');
+    await frameReady();
+    await waitFor(() => expect(document.querySelector('[data-streaming-ident]')).not.toBeNull());
+    fireEvent.keyDown(document.body, { key: '2', code: 'Digit2' });
+    fireEvent.keyUp(document.body, { key: '2', code: 'Digit2' });
+    expect(document.querySelector('[data-streaming-ident]')).toBeNull();
+    expect(router.state.location.pathname).toBe('/streaming/netflix');
+    fireEvent.keyDown(document.body, { key: '2', code: 'Digit2' });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/streaming/hulu'));
+    // Hulu's entrance has not played yet: an arrow on the strip ends it and stays put.
+    await waitFor(() => expect(document.querySelector('[data-streaming-ident="hulu"]')).not.toBeNull());
+    const tab = screen.getByRole('tab', { name: 'Hulu' });
+    tab.focus();
+    fireEvent.keyDown(tab, { key: 'ArrowRight' });
+    fireEvent.keyUp(tab, { key: 'ArrowRight' });
+    expect(document.querySelector('[data-streaming-ident]')).toBeNull();
+    expect(router.state.location.pathname).toBe('/streaming/hulu');
+    fireEvent.keyDown(tab, { key: 'ArrowRight' });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/streaming/peacock'));
+  });
+
   it('title pages keep Escape for themselves', async () => {
     mockApp();
     rememberStreamingEntry('/plain');
@@ -422,5 +472,87 @@ describe('the frame', () => {
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ha' } });
     await waitFor(() => expect(router.state.location.pathname).toBe('/streaming/netflix/search'));
     expect(router.state.location.search).toBe('?q=ha');
+  });
+});
+
+describe('a look that loads late', () => {
+  function lateLook(id: ServiceId, card: 'poster' | 'landscape') {
+    return {
+      id,
+      brand: serviceBrand(id),
+      layout: { topBar: 'solid', navAlign: 'start', hero: 'billboard', card, continueCard: 'landscape', topRow: 'plain', caption: 'always' },
+      motion: { cardHover: 'lift', heroChange: 'fade', heroDrift: false },
+      Ident: ({ brand }: { brand: { name: string } }) => <div data-testid="late-ident">{brand.name}</div>,
+    } as const;
+  }
+
+  it('shows the skeleton with no entrance while it loads, then plays the whole entrance once it is on screen', async () => {
+    sessionStorage.removeItem('tsrust.streaming.ident');
+    let arrive: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (arrive = resolve));
+    const restore = setLookLoadersForTest({ netflix: () => gate.then(() => ({ theme: lateLook('netflix', 'landscape') })) });
+    try {
+      mockApp();
+      mount('/streaming/netflix');
+      const skeleton = await screen.findByRole('status', { name: /Netflix/ });
+      // Never seen on this device: posters.
+      expect([...skeleton.querySelectorAll('[data-skeleton-row]')].map((r) => r.getAttribute('data-skeleton-row'))).toEqual(['poster', 'poster']);
+      await new Promise((r) => setTimeout(r, 300));
+      expect(document.querySelector('[data-streaming-ident]')).toBeNull();
+      expect(identPlayed('netflix')).toBe(false);
+      act(() => arrive());
+      await frameReady();
+      await screen.findByTestId('late-ident');
+      await waitFor(() => expect(identPlayed('netflix')).toBe(true));
+      // Its shapes stay behind for the next cold start.
+      expect(readCardShapes('netflix')).toEqual({ card: 'landscape', continueCard: 'landscape' });
+    } finally {
+      restore();
+    }
+  });
+
+  it('a look that fails to load plays nothing and leaves the frame usable', async () => {
+    sessionStorage.removeItem('tsrust.streaming.ident');
+    const restore = setLookLoadersForTest({ netflix: () => Promise.reject(new Error('chunk failed')) });
+    try {
+      mockApp();
+      rememberStreamingEntry('/plain');
+      const router = mount('/streaming/netflix');
+      await frameReady();
+      await new Promise((r) => setTimeout(r, 150));
+      expect(document.querySelector('[data-streaming-ident]')).toBeNull();
+      press('Escape');
+      await waitFor(() => expect(router.state.location.pathname).toBe('/plain'));
+    } finally {
+      restore();
+    }
+  });
+});
+
+describe('the frame skeleton', () => {
+  const rowShapes = () => [...document.querySelectorAll('[data-skeleton-row]')].map((r) => r.getAttribute('data-skeleton-row'));
+
+  it('draws posters until the look is known, then the Continue row and a title row in its shapes', () => {
+    render(<FrameSkeleton label="Loading Netflix" phone={false} />);
+    expect(rowShapes()).toEqual(['poster', 'poster']);
+    cleanup();
+    render(<FrameSkeleton label="Loading Netflix" phone={false} cards={{ card: 'poster', continueCard: 'landscape' }} />);
+    expect(rowShapes()).toEqual(['landscape', 'poster']);
+    const [continueRow, titleRow] = document.querySelectorAll('[data-skeleton-row]');
+    expect(continueRow!.querySelector('.aspect-video')).not.toBeNull();
+    expect(titleRow!.querySelector('[class~="aspect-[2/3]"]')).not.toBeNull();
+  });
+
+  it('sizes its cards as the kit sizes the real ones, so nothing jumps when the rows arrive', () => {
+    expect(SKELETON_CARD_WIDTHS).toEqual({ poster: CARD_WIDTHS.poster, landscape: CARD_WIDTHS.landscape });
+    expect(SKELETON_CARD_GAP).toBe(CARD_GAP);
+  });
+
+  it('reads remembered shapes only when they are whole', () => {
+    localStorage.setItem('tsrust.streaming.cards.hulu', 'landscape,poster');
+    expect(readCardShapes('hulu')).toEqual({ card: 'landscape', continueCard: 'poster' });
+    localStorage.setItem('tsrust.streaming.cards.hulu', 'square,poster');
+    expect(readCardShapes('hulu')).toBeNull();
+    expect(readCardShapes('peacock')).toBeNull();
   });
 });

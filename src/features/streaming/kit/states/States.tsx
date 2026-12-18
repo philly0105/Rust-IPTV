@@ -4,6 +4,11 @@ import type { ReactElement, ReactNode } from 'react';
 
 import { Button } from '@/ui';
 
+/**
+ * A way forward in an empty or error panel. Its button carries `data-svc="action"` with
+ * `data-variant="primary"` (an empty panel's `action`, an error panel's `retry`) or `"secondary"`
+ * (the other one): the hooks a look styles buttons by everywhere in the kit.
+ */
 export interface PanelAction {
   label: string;
   onClick(): void;
@@ -100,12 +105,12 @@ export function EmptyPanel({ title, description, action, secondaryAction, icon, 
       {(action || secondaryAction) && (
         <div data-svc="panel-actions">
           {action && (
-            <Button variant="primary" onClick={action.onClick} data-svc="panel-action">
+            <Button variant="primary" onClick={action.onClick} data-svc="action" data-variant="primary">
               {action.label}
             </Button>
           )}
           {secondaryAction && (
-            <Button variant="ghost" onClick={secondaryAction.onClick} data-svc="panel-action-secondary">
+            <Button variant="ghost" onClick={secondaryAction.onClick} data-svc="action" data-variant="secondary">
               {secondaryAction.label}
             </Button>
           )}
@@ -140,12 +145,12 @@ export function ErrorPanel({ title, description, retry, action, icon, size = 'pa
       {(retry || action) && (
         <div data-svc="panel-actions">
           {retry && (
-            <Button variant="primary" onClick={retry.onClick} loading={retry.busy} data-svc="panel-action">
+            <Button variant="primary" onClick={retry.onClick} loading={retry.busy} data-svc="action" data-variant="primary">
               {retry.label}
             </Button>
           )}
           {action && (
-            <Button variant="secondary" onClick={action.onClick} data-svc="panel-action-secondary">
+            <Button variant="secondary" onClick={action.onClick} data-svc="action" data-variant="secondary">
               {action.label}
             </Button>
           )}

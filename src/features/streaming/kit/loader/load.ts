@@ -79,17 +79,32 @@ export function normalizeLayout(value: unknown, fallback: ServiceLayout = LAST_R
   };
 }
 
+/**
+ * A cubic-bezier curve as its four control points, or undefined. The x of both points must lie in
+ * 0..1, or the browser and the scripted slide both refuse the curve.
+ */
+function bezier(value: unknown): readonly [number, number, number, number] | undefined {
+  if (!Array.isArray(value) || value.length !== 4) return undefined;
+  if (!value.every((n): n is number => typeof n === 'number' && Number.isFinite(n))) return undefined;
+  const [x1, y1, x2, y2] = value as [number, number, number, number];
+  return x1 >= 0 && x1 <= 1 && x2 >= 0 && x2 <= 1 ? [x1, y1, x2, y2] : undefined;
+}
+
 /** Motion with every field valid. */
 export function normalizeMotion(value: unknown, fallback: ServiceMotion = LAST_RESORT_MOTION): ServiceMotion {
   const v = record(value);
   const hoverDelayMs = positive(v['hoverDelayMs']) ?? fallback.hoverDelayMs;
   const heroDwellMs = positive(v['heroDwellMs']) ?? fallback.heroDwellMs;
+  const pageMs = positive(v['pageMs']) ?? fallback.pageMs;
+  const pageEase = bezier(v['pageEase']) ?? fallback.pageEase;
   return {
     cardHover: oneOf(v['cardHover'], ['lift', 'scale', 'glow', 'expand'], fallback.cardHover),
     heroChange: oneOf(v['heroChange'], ['fade', 'slide'], fallback.heroChange),
     heroDrift: typeof v['heroDrift'] === 'boolean' ? v['heroDrift'] : fallback.heroDrift,
     ...(hoverDelayMs !== undefined ? { hoverDelayMs } : {}),
     ...(heroDwellMs !== undefined ? { heroDwellMs } : {}),
+    ...(pageMs !== undefined ? { pageMs } : {}),
+    ...(pageEase !== undefined ? { pageEase } : {}),
   };
 }
 

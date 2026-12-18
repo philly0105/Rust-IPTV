@@ -14,6 +14,13 @@ import { DEFAULT_SETTINGS } from '@/api/types';
 
 import { installDomStubs, makeSource, Page, renderRoutes, rpcMock, settings } from './harness';
 
+/**
+ * The rail row and the palette entries wait on settings and services.list, then on the rail's or
+ * the palette's own render. On a busy machine that chain outlasts the library's one-second default,
+ * so these waits get room; what they wait for is unchanged.
+ */
+const SLOW = { timeout: 10_000 };
+
 vi.mock('@/api/transport', async (orig) => ({
   ...(await orig<typeof import('@/api/transport')>()),
   rpc: (cmd: string, args?: unknown) => rpcMock.call(cmd, args),
@@ -262,7 +269,7 @@ describe('the Streaming row', () => {
   it('appears in the rail after Series once known, and is remembered for the next start', async () => {
     mockApp();
     renderRoutes(routes(), '/plain');
-    await waitFor(() => expect(railTexts()).toContain('Streaming'));
+    await waitFor(() => expect(railTexts()).toContain('Streaming'), SLOW);
     const texts = railTexts();
     expect(texts.indexOf('Streaming')).toBe(texts.indexOf('Series') + 1);
     expect(localStorage.getItem('tsrust.streaming.navVisible')).toBe('1');
@@ -271,14 +278,14 @@ describe('the Streaming row', () => {
   it('stays out while the page is off or every service is hidden', async () => {
     mockApp({ streaming: { ...on, hidden: ['netflix', 'hulu'] } });
     renderRoutes(routes(), '/plain');
-    await waitFor(() => expect(localStorage.getItem('tsrust.streaming.navVisible')).toBe('0'));
+    await waitFor(() => expect(localStorage.getItem('tsrust.streaming.navVisible')).toBe('0'), SLOW);
     expect(railTexts()).not.toContain('Streaming');
     cleanup();
     localStorage.clear();
     rpcMock.reset();
     mockApp({ streaming: { ...on, enabled: false } });
     renderRoutes(routes(), '/plain');
-    await waitFor(() => expect(localStorage.getItem('tsrust.streaming.navVisible')).toBe('0'));
+    await waitFor(() => expect(localStorage.getItem('tsrust.streaming.navVisible')).toBe('0'), SLOW);
     expect(railTexts()).not.toContain('Streaming');
     expect(rpcMock.calls.some((c) => c.cmd === 'services.list')).toBe(false);
   });
@@ -287,13 +294,13 @@ describe('the Streaming row', () => {
     localStorage.setItem('tsrust.streaming.navVisible', '1');
     mockApp({}, null);
     renderRoutes(routes(), '/plain');
-    await screen.findByTestId('page');
+    await screen.findByTestId('page', undefined, SLOW);
     expect(railTexts()).toContain('Streaming');
     cleanup();
     localStorage.clear();
     mockApp({}, null);
     renderRoutes(routes(), '/plain');
-    await screen.findByTestId('page');
+    await screen.findByTestId('page', undefined, SLOW);
     // Never known: hidden, so a first start does not grow a row.
     expect(railTexts()).not.toContain('Streaming');
   });
@@ -303,23 +310,23 @@ describe('the Streaming row', () => {
     stubMedia();
     mockApp();
     renderRoutes(routes(), '/plain');
-    fireEvent.click(await screen.findByRole('button', { name: 'More' }));
-    const sheet = await screen.findByTestId('more-sheet');
-    await waitFor(() => expect(within(sheet).getByRole('link', { name: 'Streaming' })).toBeTruthy());
+    fireEvent.click(await screen.findByRole('button', { name: 'More' }, SLOW));
+    const sheet = await screen.findByTestId('more-sheet', undefined, SLOW);
+    await waitFor(() => expect(within(sheet).getByRole('link', { name: 'Streaming' })).toBeTruthy(), SLOW);
   });
 
   it('Alt+Shift+S opens Streaming while the row shows', async () => {
     mockApp();
     const view = renderRoutes(routes(), '/plain');
-    await waitFor(() => expect(railTexts()).toContain('Streaming'));
+    await waitFor(() => expect(railTexts()).toContain('Streaming'), SLOW);
     fireEvent.keyDown(window, { key: 'S', code: 'KeyS', altKey: true, shiftKey: true });
-    await waitFor(() => expect(view.router.state.location.pathname).toBe('/streaming'));
+    await waitFor(() => expect(view.router.state.location.pathname).toBe('/streaming'), SLOW);
   });
 
   it('Alt+Shift+S does nothing while the row is hidden', async () => {
     mockApp({ streaming: { ...on, enabled: false } });
     const view = renderRoutes(routes(), '/plain');
-    await waitFor(() => expect(localStorage.getItem('tsrust.streaming.navVisible')).toBe('0'));
+    await waitFor(() => expect(localStorage.getItem('tsrust.streaming.navVisible')).toBe('0'), SLOW);
     fireEvent.keyDown(window, { key: 'S', code: 'KeyS', altKey: true, shiftKey: true });
     expect(view.router.state.location.pathname).toBe('/plain');
   });
@@ -329,15 +336,15 @@ describe('the palette', () => {
   it('offers Streaming and one entry per visible service under its own group', async () => {
     mockApp({ streaming: { ...DEFAULT_SETTINGS.streaming, hidden: ['hulu'] } }, [summary('netflix'), summary('hulu'), summary('peacock')]);
     const view = renderRoutes(routes(), '/plain');
-    await screen.findByTestId('page');
+    await screen.findByTestId('page', undefined, SLOW);
     act(() => useShellStore.getState().setPaletteOpen(true));
-    const dialog = await screen.findByRole('dialog');
-    await waitFor(() => expect(within(dialog).getByRole('option', { name: /^Streaming/ })).toBeTruthy());
+    const dialog = await screen.findByRole('dialog', undefined, SLOW);
+    await waitFor(() => expect(within(dialog).getByRole('option', { name: /^Streaming/ })).toBeTruthy(), SLOW);
     const field = within(dialog).getByRole('combobox');
     fireEvent.change(field, { target: { value: 'peacock' } });
-    const option = await within(dialog).findByRole('option', { name: /Peacock/ });
+    const option = await within(dialog).findByRole('option', { name: /Peacock/ }, SLOW);
     expect(within(dialog).queryByRole('option', { name: /Hulu/ })).toBeNull();
     fireEvent.click(option);
-    await waitFor(() => expect(view.router.state.location.pathname).toBe('/streaming/peacock'));
+    await waitFor(() => expect(view.router.state.location.pathname).toBe('/streaming/peacock'), SLOW);
   });
 });

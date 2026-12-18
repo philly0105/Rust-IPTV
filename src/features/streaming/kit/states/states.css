@@ -13,8 +13,15 @@
   background: var(--color-bg);
 }
 
-:where([data-svc='skeleton-block']) {
+/*
+ * A block that fills its frame (data-shape="fill", the banner's art) is positioned by the content
+ * parts. It is left out here rather than overridden later, so the result does not depend on which
+ * stylesheet happens to load last: both rules weigh nothing, and the later one would win.
+ */
+:where([data-svc='skeleton-block']:not([data-shape='fill'])) {
   position: relative;
+}
+:where([data-svc='skeleton-block']) {
   display: block;
   overflow: hidden;
   border-radius: var(--radius-sm);

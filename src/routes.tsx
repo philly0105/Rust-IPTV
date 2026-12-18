@@ -17,6 +17,7 @@ import { settingsRoutes } from '@/features/settings/routes';
 import { sourcesRoutes } from '@/features/sources/routes';
 import { sportsRoutes } from '@/features/sports/routes';
 import { statsRoutes } from '@/features/stats/routes';
+import { streamingDevRoutes, streamingRoutes } from '@/features/streaming/routes';
 import { vodRoutes } from '@/features/vod/routes';
 import { ShellLayout, sourceHomePath, useShellHeader, useShellStore } from '@/shell';
 import { useOffline } from '@/shell/connection';
@@ -254,6 +255,8 @@ const featureRoutes: RouteObject[] = [
   ...listsRoutes,
   ...statsRoutes,
   ...sportsRoutes,
+  // Outside SourceGuard (no `:sourceId` at the root): a Streaming tab draws on every source.
+  ...streamingRoutes,
 ];
 
 /** C7 route tree: the shell layout at `/` with every feature's relative routes. */
@@ -278,6 +281,8 @@ export const routes: RouteObject[] = [
       },
     ],
   },
+  // Development only: the Streaming kit's gallery, a page of its own outside the shell.
+  ...streamingDevRoutes,
 ];
 
 /**

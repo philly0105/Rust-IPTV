@@ -14,10 +14,12 @@ import { matchPath } from 'react-router';
 
 // A leaf module (no imports): the source the guide opens on when its URL names none.
 import { defaultGuideSource } from '@/features/live/guide/lastSource';
+// Paths and remembered state only (it imports nothing but the types).
+import { isStreamingPath, parseStreamingPath, readServiceLang } from '@/features/streaming/nav';
 
 import { queryClient, rpcKey, type RpcCommand } from './query';
 import { rpcRaw, type RpcArgs } from './transport';
-import type { Channel, ContentType, ItemRef, Page, Settings, Source } from './types';
+import type { Channel, ContentType, ItemRef, Page, ServiceId, ServiceKind, Settings, Source } from './types';
 
 /** Rows per `catalog.channels` page (usePagedChannels). */
 export const CHANNEL_PAGE_SIZE = 120;
@@ -136,6 +138,14 @@ export function homeRecentlyAddedArgs(kind: 'movie' | 'series'): RpcArgs<'catalo
   return { contentType: kind, limit: HOME_RAIL_LIMIT };
 }
 
+/**
+ * `services.rows` as a Streaming tab asks it: the service, the section's kind (Series, Movies) and
+ * the tab's remembered language, with absent fields left out so the key matches the page's.
+ */
+export function serviceRowsArgs(service: ServiceId, kind?: ServiceKind, lang?: string): RpcArgs<'services.rows'> {
+  return { service, ...(kind ? { kind } : {}), ...(lang ? { lang } : {}) };
+}
+
 function prefetch<K extends RpcCommand>(cmd: K, args: RpcArgs<K>): void {
   void fetched(cmd, args).catch(() => undefined);
 }
@@ -234,11 +244,24 @@ function prefetchHome(): void {
 }
 
 /**
+ * The Streaming page: its tab list (which the index redirect and the tab strip wait for), and on
+ * a tab's Home, Series or Movies the rows it lays out, in the tab's remembered language.
+ */
+function prefetchStreaming(pathname: string): void {
+  prefetch('services.list', undefined);
+  const at = parseStreamingPath(pathname);
+  if (!at) return;
+  const kind = at.section === 'series' ? 'series' : at.section === 'movies' ? 'movie' : at.section === 'home' ? undefined : null;
+  if (kind === null) return;
+  prefetch('services.rows', serviceRowsArgs(at.service, kind, readServiceLang(at.service)));
+}
+
+/**
  * Starts the first requests of the page at `path` (pathname and query), if it is a channel list
  * (`/s/:id/live[/:categoryId]`, `/s/:id/radio[?category=]`, Favorites and Recently watched
  * included; a group's first page with its now/next and favourite flags), the TV guide (`/epg`),
- * a VOD landing page (`/s/:id/movies`, `/s/:id/series`) or Home (`/dashboard`). Any other path
- * asks for nothing.
+ * a VOD landing page (`/s/:id/movies`, `/s/:id/series`), Home (`/dashboard`) or the Streaming
+ * page (`/streaming...`). Any other path asks for nothing.
  */
 export function prefetchScreenData(path: string): void {
   let url: URL;
@@ -257,6 +280,7 @@ export function prefetchScreenData(path: string): void {
   }
   const at = (pattern: string) => matchPath(pattern, pathname)?.params;
   if (at('/dashboard')) return prefetchHome();
+  if (isStreamingPath(url.pathname)) return prefetchStreaming(url.pathname);
   if (at('/epg')) return prefetchGuide(url.searchParams);
   const live = at('/s/:sourceId/live/:categoryId') ?? at('/s/:sourceId/live');
   if (live?.sourceId) return prefetchChannelList(live.sourceId, live.categoryId, false);

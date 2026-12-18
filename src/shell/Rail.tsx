@@ -14,6 +14,7 @@ import { archiveFromGuide, LIBRARY_LINKS, loneSourceRadio, readLastSource, secti
 import { railLinkCurrent, railLinks, routeSourceId, type RailLink } from './railLinks';
 import { useRouteIntent } from './routeIntent';
 import { kindShortKey } from './sourceKind';
+import { useStreamingNav } from './streamingNav';
 import { useShellStore } from './store';
 import { useVisibleSources } from './useVisibleSources';
 
@@ -756,11 +757,17 @@ export const Rail = memo(function Rail({
   autoCollapsed,
   peek = false,
   aside = false,
+  transit,
 }: {
   collapsed: boolean;
   autoCollapsed: boolean;
   peek?: boolean;
   aside?: boolean;
+  /**
+   * The rail is sliding away for a streaming takeover (`out`, at no width and faded) or back
+   * (`in`, at its width). Unset, the rail has no width transition, so Collapse stays instant.
+   */
+  transit?: 'in' | 'out';
 }) {
   const { t } = useTranslation('shell');
   const setRailPeek = useShellStore((s) => s.setRailPeek);
@@ -783,7 +790,8 @@ export const Rail = memo(function Rail({
   // Search is left out: the header's search box is the way in (notInRail).
   // With one source its Radio is a Watch row, after Live TV (its entry is a single row then).
   const radio = loneSourceRadio(sources.data);
-  const watch = watchLinks(sources.data, activeSourceId ?? readLastSource())
+  const streaming = useStreamingNav().visible;
+  const watch = watchLinks(sources.data, activeSourceId ?? readLastSource(), streaming)
     .filter((l) => !l.notInRail)
     .flatMap((l) => (l.section === 'live' && radio ? [l, radio] : [l]));
   const lone = sourceCount === 1 ? sources.data![0] : undefined;
@@ -958,10 +966,14 @@ export const Rail = memo(function Rail({
         data-testid="shell-rail"
         data-collapsed={collapsed || undefined}
         data-peek={peek || undefined}
+        data-transit={transit}
+        inert={transit === 'out' || undefined}
         className={cn(
           'flex h-full shrink-0 flex-col border-e border-divider bg-surface',
           collapsed ? 'w-(--rail-width-collapsed)' : 'w-(--rail-width)',
           peek && 'fixed inset-y-0 start-[env(safe-area-inset-left,0px)] z-40 shadow-3',
+          transit && 'overflow-hidden motion-safe:transition-[width,opacity] motion-safe:duration-(--duration-slow) motion-safe:ease-enter',
+          transit === 'out' && 'w-0 border-e-0 opacity-0',
         )}
       >
         <div className={cn('flex h-(--header-height) shrink-0 items-center gap-2', collapsed ? 'justify-center px-2' : 'px-4')}>

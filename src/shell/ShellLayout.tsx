@@ -5,6 +5,7 @@ import { Outlet, useLocation, useNavigate, useNavigationType } from 'react-route
 
 import type { Settings } from '@/api/types';
 import { isDesktop } from '@/api/transport';
+import { rememberStreamingEntry, STREAMING_PATH } from '@/features/streaming/nav';
 import { leaveBareWindowFullscreen } from '@/api/window';
 import { ChannelEditDialogHost } from '@/features/channeledit/DialogHost';
 import { ListsDialogHost } from '@/features/lists/host';
@@ -27,7 +28,8 @@ import { bufferPaletteKeys } from './paletteKeys';
 import { modalOpen, useShortcut } from './shortcuts';
 import { PLAYER_PREFETCH_DELAY_MS, scheduleIdleLoad, schedulePlayerLoad } from './idleLoad';
 import { useShellStore, type ShellStore } from './store';
-import { ThemeSync, useTheme } from './theme';
+import { useStreamingNav } from './streamingNav';
+import { ThemeSync, useReducedMotion, useTheme } from './theme';
 import { useMediaQuery } from './useMediaQuery';
 import { useSettings, useSettingsValue } from './useSettings';
 import { SHELL_BOTTOM_INSET, TabBar, TAB_BAR_HEIGHT } from './TabBar';
@@ -252,6 +254,16 @@ function GlobalShortcuts() {
     { description: t('scTheme'), area, allowInInput: true, allowInModal: true },
   );
   useShortcut('f8', () => focusToasts(), { description: t('scNotifications'), area, allowInInput: true });
+  // Open Streaming, only while its sidebar row shows (the rule lives in useStreamingNav).
+  const streamingShown = useStreamingNav().visible;
+  useShortcut(
+    'alt+shift+s',
+    () => {
+      if (modalOpen()) return;
+      navigate(STREAMING_PATH);
+    },
+    { description: t('scStreaming'), area, enabled: streamingShown },
+  );
   useShortcut('f11', toggleFullscreenKey, { description: t('scFullscreen'), area, allowInInput: true, allowInModal: true });
   useShortcut(
     'escape',
@@ -306,13 +318,19 @@ export function isTextEntry(el: HTMLElement): boolean {
  * Forward included, and the outlet keeps its scroll position and focus per history entry.
  */
 function ShellNavigationEffects() {
-  const { key, pathname } = useLocation();
+  const { key, pathname, search } = useLocation();
   const last = useRef(key);
   // The phone tab bar's Live TV tab, and Live TV, Movies and Series in the rail and the palette,
   // open the source the user last opened.
   useEffect(() => {
     rememberRouteSource(pathname);
   }, [pathname]);
+  // The Streaming page's Exit and Escape lead back to the last page outside it (paths under
+  // /streaming are ignored there). Not `/`: it only redirects to the startup screen, and a cold
+  // start passes through it on the way to a deep link.
+  useEffect(() => {
+    if (pathname !== '/') rememberStreamingEntry(pathname + search);
+  }, [pathname, search]);
   useEffect(() => {
     if (last.current === key) return;
     last.current = key;
@@ -626,6 +644,55 @@ function useShellBottomInset(tabBar: boolean): void {
   }, [tabBar]);
 }
 
+/** A little longer than --duration-slow, so the rail's width transition has ended before it unmounts. */
+export const RAIL_TRANSIT_MS = 320;
+
+/**
+ * Where the rail is in leaving or coming back for a streaming takeover:
+ * - `shown`: in place, no transition classes (collapse and expand stay instant as ever);
+ * - `leaving`: shrinking to nothing, then `gone`;
+ * - `gone`: not rendered;
+ * - `arriving`: mounted at no width for one frame, then `entering`;
+ * - `entering`: growing back to its width, then `shown`.
+ * With reduced motion it goes straight between `shown` and `gone`.
+ */
+type RailPresence = 'shown' | 'leaving' | 'gone' | 'arriving' | 'entering';
+
+/** A takeover that starts this soon after the shell first draws is the page opening there (a reload): no slide. */
+const RAIL_SETTLE_MS = 600;
+
+function useRailPresence(away: boolean, drawn: boolean): RailPresence {
+  const reduced = useReducedMotion();
+  const [phase, setPhase] = useState<RailPresence>(away ? 'gone' : 'shown');
+  const [wasAway, setWasAway] = useState(away);
+  const [drawnAt, setDrawnAt] = useState<number | null>(null);
+  if (drawn && drawnAt === null) setDrawnAt(performance.now());
+  if (wasAway !== away) {
+    setWasAway(away);
+    const instant = reduced || drawnAt === null || performance.now() - drawnAt < RAIL_SETTLE_MS;
+    if (instant) setPhase(away ? 'gone' : 'shown');
+    else if (away) setPhase(phase === 'gone' || phase === 'arriving' ? 'gone' : 'leaving');
+    else setPhase(phase === 'shown' || phase === 'entering' ? phase : 'arriving');
+  }
+  useEffect(() => {
+    if (phase === 'leaving' || phase === 'entering') {
+      const timer = window.setTimeout(() => setPhase(phase === 'leaving' ? 'gone' : 'shown'), RAIL_TRANSIT_MS);
+      return () => window.clearTimeout(timer);
+    }
+    if (phase !== 'arriving') return;
+    // Two frames: the browser must lay the rail out at no width before the width can grow.
+    let second = 0;
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => setPhase('entering'));
+    });
+    return () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
+    };
+  }, [phase]);
+  return phase;
+}
+
 /**
  * Layout route (C7): rail (or, on a phone, the bottom tab bar), header, the offline strip,
  * context panel, outlet, player dock, and the external playback footer, plus palette, shortcut
@@ -649,6 +716,10 @@ export function ShellLayout() {
   // A page that takes the whole window (header.stepAside: Multi-view on a phone held sideways)
   // takes the docked icon rail's column too; a floating Expand sidebar opens it over the page.
   const railAside = useShellStore((s) => !!s.header?.stepAside) && narrow && !phone && !railHidden;
+  // A streaming service has the window: its own top bar (and on a phone its bottom bar) stands in
+  // for the header, the rail and the tab bar. Set by the Streaming frame through useTakeover, so the
+  // shell still reads no router state.
+  const takeover = useShellStore((s) => s.takeover);
   // A window widened past the narrow range (or narrowed to a phone) leaves no peek to come back to.
   useEffect(() => {
     if (railPeekPref && !railPeek) useShellStore.getState().setRailPeek(false);
@@ -662,7 +733,10 @@ export function ShellLayout() {
   // while their chunk loads) waits in the queue instead of being refused.
   useEffect(() => registerGateHost(), []);
   const languageSettled = useLanguageSync(language.data, language.isError);
+  const railPresence = useRailPresence(takeover !== null, languageSettled);
   useWindowStatePersistence();
+  // The mini player keeps floating above the bottom of the window during a takeover, where the
+  // service's own bottom bar sits in the page; the inset stays as tall as the tab bar it replaces.
   useShellBottomInset(phone && languageSettled);
 
   useEffect(() => {
@@ -698,7 +772,11 @@ export function ShellLayout() {
     <>
       {leaves}
       {/* The side safe areas: a phone on its side keeps the rail and the header off the notch. */}
-      <div className="flex h-dvh min-h-0 w-full overflow-hidden bg-bg ps-[env(safe-area-inset-left,0px)] pe-[env(safe-area-inset-right,0px)] text-fg" data-testid="shell">
+      <div
+        className="flex h-dvh min-h-0 w-full overflow-hidden bg-bg ps-[env(safe-area-inset-left,0px)] pe-[env(safe-area-inset-right,0px)] text-fg"
+        data-testid="shell"
+        data-takeover={takeover ?? undefined}
+      >
         <a
           href="#main"
           // Past the page's toolbar to what it is about (the channel list, the guide grid) when the
@@ -712,10 +790,18 @@ export function ShellLayout() {
           {t('skipToContent')}
         </a>
         <GlobalShortcuts />
-        {!railHidden && !phone && (!railAside || railPeek) && <Rail collapsed={collapsed} autoCollapsed={narrow} peek={railPeek} aside={railAside} />}
-        {railAside && !railPeek && <RailAsideButton />}
+        {!railHidden && !phone && (!railAside || railPeek) && railPresence !== 'gone' && (
+          <Rail
+            collapsed={collapsed}
+            autoCollapsed={narrow}
+            peek={railPeek}
+            aside={railAside}
+            transit={railPresence === 'shown' ? undefined : railPresence === 'entering' ? 'in' : 'out'}
+          />
+        )}
+        {railAside && !railPeek && !takeover && <RailAsideButton />}
         <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
-          <Header panelInline={wide} railHidden={railHidden} phone={phone} />
+          <Header panelInline={wide} railHidden={railHidden} phone={phone} aside={takeover !== null} />
           <ConnectionBanner />
           <div className="flex min-h-0 flex-1">
             {/*
@@ -745,7 +831,7 @@ export function ShellLayout() {
             every scroller inside one ends above the bar instead of under it.
           */}
           {phone && <div aria-hidden className="shrink-0" style={{ height: 'var(--player-bar-inset, 0px)' }} data-player-bar-spacer="" />}
-          {phone && <TabBar />}
+          {phone && !takeover && <TabBar />}
         </div>
         {player && <player.PlayerDock />}
         <OnFirstOpen isOpen={selectPaletteOpen} preload={loadCommandPalette}>

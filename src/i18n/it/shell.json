@@ -263,5 +263,12 @@
   "groupSuggested": "Suggerimenti",
   "paletteHintClose": "per chiudere",
   "getStartedGuideHint": "Cosa va in onda ora e dopo",
-  "getStartedSearchHint": "Canali, film e serie"
+  "getStartedSearchHint": "Canali, film e serie",
+  "navStreaming": "Streaming",
+  "groupStreaming": "Streaming",
+  "areaStreaming": "Streaming",
+  "scStreaming": "Open Streaming",
+  "scStreamingTab": "Streaming: open the tab with that number (0 is the tenth)",
+  "scStreamingExit": "Streaming: leave the page, or go back from search and See all",
+  "scStreamingTabs": "Streaming tabs: move to the previous or next service"
 }

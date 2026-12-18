@@ -258,5 +258,12 @@
   "groupSuggested": "建议",
   "paletteHintClose": "关闭",
   "getStartedGuideHint": "正在播出和即将播出",
-  "getStartedSearchHint": "频道、电影和剧集"
+  "getStartedSearchHint": "频道、电影和剧集",
+  "navStreaming": "Streaming",
+  "groupStreaming": "Streaming",
+  "areaStreaming": "Streaming",
+  "scStreaming": "Open Streaming",
+  "scStreamingTab": "Streaming: open the tab with that number (0 is the tenth)",
+  "scStreamingExit": "Streaming: leave the page, or go back from search and See all",
+  "scStreamingTabs": "Streaming tabs: move to the previous or next service"
 }

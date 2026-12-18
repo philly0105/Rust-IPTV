@@ -1,0 +1,402 @@
+/**
+ * The Streaming frame inside the real shell: the index redirect and its two states, an unknown
+ * service id, the takeover with its tab strip, switching tabs (the section stays), the keyboard on
+ * the strip (mirrored right to left), its overflow fades, digits, Escape on each kind of page, and
+ * where Exit leads.
+ */
+
+import { QueryClientProvider } from '@tanstack/react-query';
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useNavigate } from 'react-router';
+import { createMemoryRouter, RouterProvider, type RouteObject } from 'react-router';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { queryClient } from '@/api/query';
+import type { ServiceId, Settings } from '@/api/types';
+import { DEFAULT_SETTINGS } from '@/api/types';
+
+import { makeStreamingSettings, makeSummary } from './fixtures';
+
+configure({ asyncUtilTimeout: 4000 });
+
+const rpcMock = vi.hoisted(() => {
+  const handlers: Record<string, (args: unknown) => unknown> = {};
+  const calls: { cmd: string; args: unknown }[] = [];
+  const call = async (cmd: string, args?: unknown) => {
+    calls.push({ cmd, args });
+    const h = handlers[cmd];
+    if (!h) throw new Error(`unmocked rpc ${cmd}`);
+    return h(args);
+  };
+  return { handlers, calls, call };
+});
+
+vi.mock('@/api/transport', async (orig) => ({
+  ...(await orig<typeof import('@/api/transport')>()),
+  rpc: (cmd: string, args?: unknown) => rpcMock.call(cmd, args),
+  rpcRaw: (cmd: string, args?: unknown) => rpcMock.call(cmd, args),
+  isDesktop: false,
+}));
+vi.mock('@/api/events', () => ({
+  onAppEvent: () => () => undefined,
+  onAnyAppEvent: () => () => undefined,
+  onConnectionState: () => () => undefined,
+}));
+vi.mock('@/features/player', () => ({
+  playItem: async () => {},
+  restorePlayback: async () => false,
+  PlayerDock: () => null,
+  ExternalPlaybackFooter: () => null,
+}));
+
+const { ShellLayout } = await import('@/shell/ShellLayout');
+const { useShellStore } = await import('@/shell/store');
+const { NotFoundPage } = await import('@/routes');
+const { streamingRoutes } = await import('../routes');
+const { rememberLastService, rememberStreamingEntry } = await import('../nav');
+const { digitTab } = await import('../frame/shortcuts');
+const { switchTarget } = await import('../frame/ServiceFrame');
+
+function Plain() {
+  const navigate = useNavigate();
+  return (
+    <div data-testid="plain">
+      <button type="button" onClick={() => navigate('/streaming/netflix')}>
+        Open Netflix
+      </button>
+    </div>
+  );
+}
+
+const routes: RouteObject[] = [
+  {
+    path: '/',
+    element: <ShellLayout />,
+    children: [
+      { path: 'plain', element: <Plain /> },
+      { path: 'dashboard', element: <Plain /> },
+      { path: 'sources', element: <Plain /> },
+      { path: 'settings/:section', element: <Plain /> },
+      ...streamingRoutes,
+      { path: '*', element: <NotFoundPage /> },
+    ],
+  },
+];
+
+function mount(path: string | string[]) {
+  queryClient.clear();
+  queryClient.setDefaultOptions({ queries: { retry: false, gcTime: Infinity } });
+  const router = createMemoryRouter(routes, { initialEntries: Array.isArray(path) ? path : [path], initialIndex: Array.isArray(path) ? path.length - 1 : 0 });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  return router;
+}
+
+function mockApp(over: Partial<Settings> = {}, services: ServiceId[] = ['netflix', 'hulu', 'peacock']) {
+  rpcMock.handlers['settings.get'] = () => ({ ...DEFAULT_SETTINGS, ...over });
+  rpcMock.handlers['sources.list'] = () => [];
+  rpcMock.handlers['services.list'] = () => services.map((id) => makeSummary(id));
+}
+
+const tabs = () => within(screen.getByRole('tablist')).getAllByRole('tab');
+const tabNames = () => tabs().map((t) => t.getAttribute('aria-label'));
+const press = (key: string, init: KeyboardEventInit = {}) => fireEvent.keyDown(document.activeElement ?? window, { key, ...init });
+
+/** The frame with its look loaded (the chrome's Exit is on screen). */
+async function frameReady() {
+  await screen.findByRole('tablist');
+  return screen.findByRole('button', { name: 'Exit' });
+}
+
+beforeAll(() => {
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+  window.matchMedia = ((query: string) => ({
+    matches: false,
+    media: query,
+    addEventListener() {},
+    removeEventListener() {},
+    addListener() {},
+    removeListener() {},
+    dispatchEvent: () => false,
+  })) as unknown as typeof window.matchMedia;
+  Element.prototype.scrollTo ??= function scrollTo() {};
+  Element.prototype.scrollBy ??= function scrollBy() {};
+  Element.prototype.scrollIntoView ??= function scrollIntoView() {};
+});
+
+beforeEach(() => {
+  for (const k of Object.keys(rpcMock.handlers)) delete rpcMock.handlers[k];
+  rpcMock.calls.length = 0;
+  localStorage.clear();
+  sessionStorage.clear();
+  useShellStore.setState({ takeover: null, header: null, headerOwner: null });
+  document.documentElement.style.direction = '';
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe('the index', () => {
+  it('opens the remembered tab, else the first one', async () => {
+    mockApp();
+    rememberLastService('hulu');
+    const router = mount('/streaming');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/streaming/hulu'));
+    cleanup();
+    localStorage.clear();
+    // A remembered tab that is hidden now does not count.
+    rememberLastService('hulu');
+    mockApp({ streaming: makeStreamingSettings({ hidden: ['hulu'] }) });
+    const again = mount('/streaming');
+    await waitFor(() => expect(again.state.location.pathname).toBe('/streaming/netflix'));
+  });
+
+  it('with no service found says so inside the app frame, with the way to the sources', async () => {
+    mockApp({}, []);
+    const router = mount('/streaming');
+    const heading = await screen.findByRole('heading', { level: 2, name: /No streaming services/ });
+    expect(heading).toBeTruthy();
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(useShellStore.getState().takeover).toBeNull();
+    expect(screen.getByTestId('shell-rail')).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('main')).getByRole('link', { name: 'Manage sources' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/sources'));
+  });
+
+  it('turned off in Settings says so and leads there', async () => {
+    mockApp({ streaming: makeStreamingSettings({ enabled: false }) });
+    const router = mount('/streaming');
+    await screen.findByRole('heading', { level: 2, name: /turned off/ });
+    expect(rpcMock.calls.some((c) => c.cmd === 'services.list')).toBe(false);
+    fireEvent.click(screen.getByRole('link', { name: 'Open Streaming settings' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/settings/streaming'));
+  });
+
+  it('a service tab opened while the page is off goes to the index', async () => {
+    mockApp({ streaming: makeStreamingSettings({ enabled: false }) });
+    const router = mount('/streaming/netflix');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/streaming'));
+  });
+});
+
+describe('the frame', () => {
+  it('an unknown service id is the app not-found page, with no takeover', async () => {
+    mockApp();
+    mount('/streaming/videoland');
+    await screen.findByRole('heading', { level: 1, name: 'Page not found' });
+    expect(useShellStore.getState().takeover).toBeNull();
+    expect(screen.queryByRole('tablist')).toBeNull();
+    expect(screen.getByTestId('shell-rail')).toBeTruthy();
+  });
+
+  it('takes the window and draws one tab per visible service, the open one selected', async () => {
+    mockApp();
+    mount('/streaming/hulu');
+    await frameReady();
+    expect(screen.getByTestId('shell').dataset['takeover']).toBe('hulu');
+    expect(document.documentElement.dataset['service']).toBe('hulu');
+    expect(screen.queryByTestId('shell-header')).toBeNull();
+    expect(screen.getByRole('tablist').getAttribute('aria-label')).toBe('Streaming services');
+    expect(tabNames()).toEqual(['Netflix', 'Hulu', 'Peacock']);
+    const selected = tabs().filter((t) => t.getAttribute('aria-selected') === 'true');
+    expect(selected.map((t) => t.getAttribute('aria-label'))).toEqual(['Hulu']);
+    // Roving: only the open tab takes Tab.
+    expect(tabs().map((t) => t.tabIndex)).toEqual([-1, 0, -1]);
+    const panel = screen.getByRole('tabpanel');
+    expect(panel.getAttribute('aria-labelledby')).toBe(selected[0]!.id);
+    expect(localStorage.getItem('tsrust.streaming.lastService')).toBe('hulu');
+  });
+
+  it('keeps a hidden service on show among the tabs', async () => {
+    mockApp({ streaming: makeStreamingSettings({ hidden: ['peacock'] }) });
+    mount('/streaming/peacock');
+    await frameReady();
+    await waitFor(() => expect(tabNames()).toEqual(['Netflix', 'Hulu', 'Peacock']));
+  });
+
+  it('the window title names the page and the service', async () => {
+    mockApp();
+    mount('/streaming/netflix/series');
+    await frameReady();
+    await waitFor(() => expect(document.title).toBe('Series · Netflix · Tsrust IPTV'));
+  });
+
+  it('switching tabs keeps the section, and from search, See all or a title lands on Home', () => {
+    expect(switchTarget('hulu', '/streaming/netflix')).toBe('/streaming/hulu');
+    expect(switchTarget('hulu', '/streaming/netflix/series')).toBe('/streaming/hulu/series');
+    expect(switchTarget('hulu', '/streaming/netflix/movies')).toBe('/streaming/hulu/movies');
+    expect(switchTarget('hulu', '/streaming/netflix/my-list')).toBe('/streaming/hulu/my-list');
+    expect(switchTarget('hulu', '/streaming/netflix/search')).toBe('/streaming/hulu');
+    expect(switchTarget('hulu', '/streaming/netflix/browse/new')).toBe('/streaming/hulu');
+    expect(switchTarget('hulu', '/streaming/netflix/movie/s1/42')).toBe('/streaming/hulu');
+  });
+
+  it('a press on a tab switches with the section kept, and the takeover follows', async () => {
+    mockApp();
+    const router = mount('/streaming/netflix/movies');
+    await frameReady();
+    fireEvent.click(screen.getByRole('tab', { name: 'Peacock' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/streaming/peacock/movies'));
+    await waitFor(() => expect(document.documentElement.dataset['service']).toBe('peacock'));
+    expect(useShellStore.getState().takeover).toBe('peacock');
+  });
+
+  it('arrow keys move along the strip and open the tab they land on, wrapping at the ends', async () => {
+    mockApp();
+    const router = mount('/streaming/netflix');
+    await frameReady();
+    const first = screen.getByRole('tab', { name: 'Netflix' });
+    first.focus();
+    fireEvent.keyDown(first, { key: 'ArrowRight' });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/streaming/hulu'));
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Hulu' }));
+    fireEvent.keyDown(document.activeElement!, { key: 'End' });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/streaming/peacock'));
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/streaming/netflix'));
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/streaming/peacock'));
+    fireEvent.keyDown(document.activeElement!, { key: 'Home' });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/streaming/netflix'));
+  });
+
+  it('right to left, the arrows follow the reading direction', async () => {
+    mockApp();
+    const real = window.getComputedStyle.bind(window);
+    const style = vi.spyOn(window, 'getComputedStyle').mockImplementation((el: Element, pseudo?: string | null) => {
+      const computed = real(el, pseudo);
+      const rtl = el instanceof HTMLElement && el.getAttribute('role') === 'tablist';
+      return new Proxy(computed, {
+        get: (target, prop) => {
+          if (prop === 'direction') return rtl ? 'rtl' : 'ltr';
+          const value: unknown = Reflect.get(target, prop);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      });
+    });
+    const router = mount('/streaming/netflix');
+    await frameReady();
+    const first = screen.getByRole('tab', { name: 'Netflix' });
+    first.focus();
+    // Re-measure with the direction in place (the strip reads it as it lays out).
+    fireEvent.scroll(screen.getByRole('tablist'));
+    fireEvent.keyDown(first, { key: 'ArrowLeft' });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/streaming/hulu'));
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/streaming/netflix'));
+    style.mockRestore();
+  });
+
+  it('fades the ends with tabs scrolled out of view', async () => {
+    mockApp({}, ['netflix', 'hulu', 'peacock', 'showtime', 'viaplay', 'crunchyroll']);
+    mount('/streaming/netflix');
+    await frameReady();
+    const list = screen.getByRole('tablist');
+    expect(list.dataset['overflowEnd']).toBeUndefined();
+    Object.defineProperty(list, 'clientWidth', { configurable: true, value: 300 });
+    Object.defineProperty(list, 'scrollWidth', { configurable: true, value: 900 });
+    Object.defineProperty(list, 'scrollLeft', { configurable: true, value: 0 });
+    fireEvent.scroll(list);
+    expect(list.dataset['overflowEnd']).toBe('true');
+    expect(list.dataset['overflowStart']).toBeUndefined();
+    expect(list.style.maskImage).toContain('linear-gradient');
+    Object.defineProperty(list, 'scrollLeft', { configurable: true, value: 600 });
+    fireEvent.scroll(list);
+    expect(list.dataset['overflowStart']).toBe('true');
+    expect(list.dataset['overflowEnd']).toBeUndefined();
+  });
+
+  it('digits open the tab with that number, 0 the tenth; not while typing', async () => {
+    expect([1, 2, 9, 0].map((n) => digitTab(String(n)))).toEqual([0, 1, 8, 9]);
+    expect(digitTab('a')).toBeNull();
+    mockApp();
+    const router = mount('/streaming/netflix/series');
+    await frameReady();
+    fireEvent.keyDown(document.body, { key: '3', code: 'Digit3' });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/streaming/peacock/series'));
+    // No tenth tab: nothing happens.
+    fireEvent.keyDown(document.body, { key: '0', code: 'Digit0' });
+    expect(router.state.location.pathname).toBe('/streaming/peacock/series');
+    const field = screen.getByRole('searchbox');
+    field.focus();
+    fireEvent.keyDown(field, { key: '1', code: 'Digit1' });
+    expect(router.state.location.pathname).toBe('/streaming/peacock/series');
+  });
+
+  it('Exit and Escape on Home lead back to the page the user came from', async () => {
+    mockApp();
+    rememberStreamingEntry('/plain');
+    const router = mount('/streaming/netflix');
+    fireEvent.click(await frameReady());
+    await waitFor(() => expect(router.state.location.pathname).toBe('/plain'));
+    expect(useShellStore.getState().takeover).toBeNull();
+    expect(document.documentElement.dataset['service']).toBeUndefined();
+
+    await act(() => router.navigate('/streaming/netflix/my-list'));
+    await frameReady();
+    press('Escape');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/plain'));
+  });
+
+  it('with no page to go back to, Exit leads Home', async () => {
+    mockApp();
+    const router = mount('/streaming/netflix');
+    fireEvent.click(await frameReady());
+    await waitFor(() => expect(router.state.location.pathname).toBe('/dashboard'));
+  });
+
+  it('Escape on Search and See all goes back inside the service', async () => {
+    mockApp();
+    rememberStreamingEntry('/plain');
+    const router = mount('/streaming/netflix/series');
+    await frameReady();
+    await act(() => router.navigate('/streaming/netflix/browse/new'));
+    press('Escape');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/streaming/netflix/series'));
+    // Opened cold: to the service's Home.
+    cleanup();
+    const cold = mount('/streaming/netflix/search?q=star');
+    await frameReady();
+    press('Escape');
+    await waitFor(() => expect(cold.state.location.pathname).toBe('/streaming/netflix'));
+  });
+
+  it('Escape in the search field leaves the field first', async () => {
+    mockApp();
+    rememberStreamingEntry('/plain');
+    const router = mount('/streaming/netflix');
+    await frameReady();
+    const field = screen.getByRole('searchbox');
+    field.focus();
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(document.activeElement).not.toBe(field);
+    expect(router.state.location.pathname).toBe('/streaming/netflix');
+  });
+
+  it('title pages keep Escape for themselves', async () => {
+    mockApp();
+    rememberStreamingEntry('/plain');
+    const router = mount('/streaming/netflix/movie/s1/42');
+    await frameReady();
+    press('Escape');
+    await new Promise((r) => setTimeout(r, 50));
+    expect(router.state.location.pathname).toBe('/streaming/netflix/movie/s1/42');
+  });
+
+  it('typing in the service search opens its search page with the words in the URL', async () => {
+    mockApp();
+    const router = mount('/streaming/netflix');
+    await frameReady();
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ha' } });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/streaming/netflix/search'));
+    expect(router.state.location.search).toBe('?q=ha');
+  });
+});

@@ -163,6 +163,19 @@ describe('section targets', () => {
     expect(watchLinks([], null).filter((l) => l.dim).map((l) => l.labelKey)).toEqual(['railLive', 'navGuide', 'railMovies', 'railSeries', 'navMultiview']);
     // Still loading: every row holds its place, at full strength.
     expect(watchLinks(undefined, null).some((l) => l.dim)).toBe(false);
+    // Streaming shows only when told it does, right after Series, and steps back with no sources.
+    expect(labels(watchLinks([night, backup], 's1', true))).toEqual([
+      'navDashboard',
+      'navSearch',
+      'railLive',
+      'navGuide',
+      'railMovies',
+      'railSeries',
+      'navStreaming',
+      'sports:title',
+      'navMultiview',
+    ]);
+    expect(watchLinks([], null, true).find((l) => l.labelKey === 'navStreaming')?.dim).toBe(true);
   });
 });
 

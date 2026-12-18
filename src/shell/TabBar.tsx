@@ -39,6 +39,7 @@ import {
 } from './navigation';
 import { railLinkCurrent, railLinks, routeSourceId } from './railLinks';
 import { useRouteIntent } from './routeIntent';
+import { useStreamingNav } from './streamingNav';
 import { useVisibleSources } from './useVisibleSources';
 
 /** The bar's own height, in rem against the 15 px root: it follows the UI scale, not density. */
@@ -77,6 +78,7 @@ function sourceGone(sources: readonly Source[] | undefined, pathname: string): b
 export const TabBar = memo(function TabBar() {
   const { t } = useTranslation('shell');
   const sources = useVisibleSources();
+  const streaming = useStreamingNav().visible;
   const { pathname, search, key, state } = useLocation();
   // The archive the guide opened is the guide's page here, not Live TV's.
   const fromGuide = archiveFromGuide(pathname, state);
@@ -122,7 +124,7 @@ export const TabBar = memo(function TabBar() {
   // The page on show lives in the sheet: More is the current tab. It keeps its own icon and name
   // ("More" fits every locale; a page's name was cut to "Recently wat…" and hid the way into the
   // sheet). A page in no tab and no tile (a 404, a source's search) marks no tab.
-  const moreActive = !tabs.some((tab) => tab.active) && !sourceGone(sources.data, pathname) && inSheet(sources.data, pathname, forSearch);
+  const moreActive = !tabs.some((tab) => tab.active) && !sourceGone(sources.data, pathname) && inSheet(sources.data, pathname, forSearch, streaming);
 
   return (
     <nav
@@ -159,7 +161,7 @@ export const TabBar = memo(function TabBar() {
           </button>
         </li>
       </ul>
-      <MoreSheet open={moreOpen} onClose={() => setMoreOpen(false)} sources={sources.data} pathname={pathname} search={forSearch} fromGuide={fromGuide} />
+      <MoreSheet open={moreOpen} onClose={() => setMoreOpen(false)} sources={sources.data} pathname={pathname} search={forSearch} fromGuide={fromGuide} streaming={streaming} />
     </nav>
   );
 });
@@ -193,10 +195,15 @@ const TAB_PAGES = new Set(['/dashboard', '/epg', '/search']);
  * rail puts it, after Live TV. Movies and Series lead the sheet because the bar has no room for
  * them: before, they were 30 px chips in the source's card under eight Library tiles.
  */
-function sheetWatchLinks(sources: readonly Source[] | undefined, pathname: string, search: string): { link: NavLinkDef; active: boolean }[] {
+function sheetWatchLinks(
+  sources: readonly Source[] | undefined,
+  pathname: string,
+  search: string,
+  streaming: boolean,
+): { link: NavLinkDef; active: boolean }[] {
   const radio = loneSourceRadio(sources);
   const under = (to: string) => pathname === to || pathname.startsWith(`${to}/`);
-  return watchLinks(sources, routeSourceId(pathname) ?? readLastSource()).flatMap((l) => {
+  return watchLinks(sources, routeSourceId(pathname) ?? readLastSource(), streaming).flatMap((l) => {
     if (l.section === 'live') return radio ? [{ link: radio, active: under(radio.to) }] : [];
     if (l.section) return [{ link: l, active: sectionCurrent(l.section, pathname, search) }];
     return TAB_PAGES.has(l.to) ? [] : [{ link: l, active: under(l.to) }];
@@ -207,8 +214,8 @@ function sheetWatchLinks(sources: readonly Source[] | undefined, pathname: strin
  * The page on show has an entry in the sheet: a Watch tile, a Library tile, the Sources page or
  * Settings, by the rules that mark them current in the sheet.
  */
-function inSheet(sources: readonly Source[] | undefined, pathname: string, search: string): boolean {
-  if (sheetWatchLinks(sources, pathname, search).some((l) => l.active)) return true;
+function inSheet(sources: readonly Source[] | undefined, pathname: string, search: string, streaming: boolean): boolean {
+  if (sheetWatchLinks(sources, pathname, search, streaming).some((l) => l.active)) return true;
   const under = (to: string) => pathname === to || pathname.startsWith(`${to}/`);
   return LIBRARY_LINKS.some((l) => under(l.to)) || pathname === '/sources' || under('/settings');
 }
@@ -250,6 +257,7 @@ function MoreSheet({
   pathname,
   search,
   fromGuide,
+  streaming,
 }: {
   open: boolean;
   onClose: () => void;
@@ -259,6 +267,8 @@ function MoreSheet({
   search: string;
   /** The page is the archive the guide opened: a source's Live TV does not claim it. */
   fromGuide: boolean;
+  /** The Streaming tile shows (useStreamingNav). */
+  streaming: boolean;
 }) {
   const { t } = useTranslation('shell');
   // On the Sources page a Movies or Series tile led to, that tile is current, not Manage sources.
@@ -282,7 +292,7 @@ function MoreSheet({
           {t('navGroupWatch')}
         </h3>
         <ul className="grid grid-cols-4 gap-2">
-          {sheetWatchLinks(sources, pathname, search).map(({ link, active }) => (
+          {sheetWatchLinks(sources, pathname, search, streaming).map(({ link, active }) => (
             <SheetTile key={link.labelKey} to={link.to} label={t(link.labelKey)} icon={link.icon} active={active} />
           ))}
         </ul>

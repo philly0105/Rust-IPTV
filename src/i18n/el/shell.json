@@ -258,5 +258,12 @@
   "groupSuggested": "Προτάσεις",
   "paletteHintClose": "για κλείσιμο",
   "getStartedGuideHint": "Τι παίζει τώρα και μετά",
-  "getStartedSearchHint": "Κανάλια, ταινίες και σειρές"
+  "getStartedSearchHint": "Κανάλια, ταινίες και σειρές",
+  "navStreaming": "Streaming",
+  "groupStreaming": "Streaming",
+  "areaStreaming": "Streaming",
+  "scStreaming": "Open Streaming",
+  "scStreamingTab": "Streaming: open the tab with that number (0 is the tenth)",
+  "scStreamingExit": "Streaming: leave the page, or go back from search and See all",
+  "scStreamingTabs": "Streaming tabs: move to the previous or next service"
 }

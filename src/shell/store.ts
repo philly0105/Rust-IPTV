@@ -3,8 +3,10 @@
  * store so `useShell()` works anywhere (pages, tests) without a provider.
  */
 
-import { useCallback, useEffect, useId, useMemo, type KeyboardEvent, type ReactNode, type Ref, type RefCallback } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, type KeyboardEvent, type ReactNode, type Ref, type RefCallback } from 'react';
 import { create } from 'zustand';
+
+import type { ServiceId } from '@/api/types';
 
 export interface HeaderSearch {
   value: string;
@@ -100,6 +102,12 @@ export interface ShellStore {
    * moment (Expand sidebar), until a link is followed, Escape, a press outside or Collapse.
    */
   railPeek: boolean;
+  /**
+   * The streaming service whose look has taken over the window, or null. While set, the shell
+   * draws no rail, header or phone tab bar, and the document is dark in that service's colours.
+   */
+  takeover: ServiceId | null;
+  setTakeover(service: ServiceId | null): void;
   setPaletteOpen(open: boolean): void;
   setHelpOpen(open: boolean): void;
   setPanelOpen(open: boolean): void;
@@ -139,6 +147,10 @@ export const useShellStore = create<ShellStore>((set, get) => ({
   railCollapsed: storedFlag(RAIL_KEY),
   railHidden: storedFlag(RAIL_HIDDEN_KEY),
   railPeek: false,
+  takeover: null,
+  setTakeover: (service) => {
+    if (get().takeover !== service) set({ takeover: service, ...(service ? { railPeek: false } : {}) });
+  },
   setPaletteOpen: (open) => set({ paletteOpen: open, ...(open ? { helpOpen: false } : {}) }),
   setHelpOpen: (open) => set({ helpOpen: open, ...(open ? { paletteOpen: false } : {}) }),
   setPanelOpen: (open) => set({ panelOpen: open }),
@@ -222,4 +234,21 @@ export function useShellHeader(h: HeaderState, deps: readonly unknown[]): void {
     shell.setHeader(h);
     // h is rebuilt each render; deps decide when to push it.
   }, [shell, ...deps]);
+}
+
+/**
+ * Holds the takeover while mounted: sets it on mount and whenever `service` changes, and clears it
+ * on unmount if it still names this caller's service. A tab switch hands the window from one
+ * service to the next in one store write, so the rail never flickers back in between. A layout
+ * effect: the document's colours change before the new service's first frame is painted.
+ */
+export function useTakeover(service: ServiceId | null): void {
+  useLayoutEffect(() => {
+    if (service === null) return;
+    useShellStore.getState().setTakeover(service);
+    return () => {
+      const s = useShellStore.getState();
+      if (s.takeover === service) s.setTakeover(null);
+    };
+  }, [service]);
 }

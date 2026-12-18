@@ -258,5 +258,12 @@
   "groupSuggested": "Voorgesteld",
   "paletteHintClose": "om te sluiten",
   "getStartedGuideHint": "Wat er nu en straks op is",
-  "getStartedSearchHint": "Zenders, films en series"
+  "getStartedSearchHint": "Zenders, films en series",
+  "navStreaming": "Streaming",
+  "groupStreaming": "Streaming",
+  "areaStreaming": "Streaming",
+  "scStreaming": "Open Streaming",
+  "scStreamingTab": "Streaming: open the tab with that number (0 is the tenth)",
+  "scStreamingExit": "Streaming: leave the page, or go back from search and See all",
+  "scStreamingTabs": "Streaming tabs: move to the previous or next service"
 }

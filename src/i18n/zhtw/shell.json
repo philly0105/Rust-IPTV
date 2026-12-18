@@ -258,5 +258,12 @@
   "groupSuggested": "建議",
   "paletteHintClose": "關閉",
   "getStartedGuideHint": "正在播出與接下來的節目",
-  "getStartedSearchHint": "頻道、電影與影集"
+  "getStartedSearchHint": "頻道、電影與影集",
+  "navStreaming": "Streaming",
+  "groupStreaming": "Streaming",
+  "areaStreaming": "Streaming",
+  "scStreaming": "Open Streaming",
+  "scStreamingTab": "Streaming: open the tab with that number (0 is the tenth)",
+  "scStreamingExit": "Streaming: leave the page, or go back from search and See all",
+  "scStreamingTabs": "Streaming tabs: move to the previous or next service"
 }

@@ -37,6 +37,9 @@ export const theme: ServiceTheme = {
     heroChange: 'fade',
     heroDwellMs: 7000,
     heroDrift: true,
+    // A row's page glides on the same soft ease as the rest of the look and takes its time to settle.
+    pageMs: 600,
+    pageEase: [0.25, 0.1, 0.25, 1],
   },
   components: {
     TopBar: AppleTopBar,

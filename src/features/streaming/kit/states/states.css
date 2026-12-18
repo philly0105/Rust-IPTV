@@ -1,0 +1,182 @@
+/*
+ * Loading, empty and error states of the kit. Weightless selectors (:where), colours from tokens
+ * only, so a look restyles them under :root[data-service='<id>'] or leaves them as they are.
+ */
+
+:where([data-svc='page-skeleton']) {
+  display: flex;
+  flex-direction: column;
+  gap: 2rem;
+  min-height: 100%;
+  overflow: hidden;
+  padding-bottom: 2rem;
+  background: var(--color-bg);
+}
+
+:where([data-svc='skeleton-block']) {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-skeleton);
+}
+
+:where([data-svc='skeleton-hero']) {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  height: clamp(16rem, 52vh, 34rem);
+  padding: calc(var(--svc-top-bar-offset, 0px) + 2rem) var(--page-gutter) 2.5rem;
+  background: linear-gradient(to top, var(--color-bg), var(--color-surface) 70%);
+}
+:where([data-svc='skeleton-hero-copy']) {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: min(32rem, 100%);
+}
+:where([data-svc='skeleton-block'][data-shape='title']) {
+  width: 70%;
+  height: 2.75rem;
+  border-radius: var(--radius-md);
+}
+:where([data-svc='skeleton-block'][data-shape='line']) {
+  width: 100%;
+  height: 0.875rem;
+}
+:where([data-svc='skeleton-block'][data-shape='line-short']) {
+  width: 62%;
+  height: 0.875rem;
+}
+:where([data-svc='skeleton-actions']) {
+  display: flex;
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+}
+:where([data-svc='skeleton-block'][data-shape='button']) {
+  width: 8rem;
+  height: calc(40rem / 15);
+  border-radius: var(--radius-md);
+}
+
+:where([data-svc='skeleton-row']) {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding-inline: var(--page-gutter);
+}
+:where([data-svc='skeleton-block'][data-shape='heading']) {
+  width: min(12rem, 50%);
+  height: 1.125rem;
+}
+:where([data-svc='skeleton-cards']) {
+  display: flex;
+  gap: 0.625rem;
+  overflow: hidden;
+}
+:where([data-svc='skeleton-cards'] [data-shape='card']) {
+  flex: none;
+  width: clamp(7rem, 13vw, 11rem);
+  aspect-ratio: 2 / 3;
+  border-radius: var(--radius-lg);
+}
+
+:where([data-svc='skeleton-grid-page']) {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding: calc(var(--svc-top-bar-offset, 0px) + 1.5rem) var(--page-gutter) 0;
+}
+:where([data-svc='skeleton-grid']) {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(7.5rem, 40%), 1fr));
+  gap: 0.75rem;
+}
+:where([data-svc='skeleton-grid'] [data-shape='card']) {
+  aspect-ratio: 2 / 3;
+  border-radius: var(--radius-lg);
+}
+
+/* Empty and error panels */
+
+:where([data-svc='empty-panel'], [data-svc='error-panel']) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  box-sizing: border-box;
+  max-width: 34rem;
+  margin-inline: auto;
+  padding: 2.5rem var(--page-gutter);
+  text-align: center;
+  color: var(--color-fg);
+}
+:where([data-svc='empty-panel'][data-size='page'], [data-svc='error-panel'][data-size='page']) {
+  min-height: min(100%, 28rem);
+  padding-top: calc(var(--svc-top-bar-offset, 0px) + 3rem);
+}
+:where([data-svc='empty-panel'][data-size='inline'], [data-svc='error-panel'][data-size='inline']) {
+  max-width: none;
+  margin-inline: 0;
+  padding: 1.75rem 1.5rem;
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: inset 0 0 0 1px var(--color-edge);
+}
+:where([data-svc='panel-icon']) {
+  display: grid;
+  place-items: center;
+  width: 3.5rem;
+  height: 3.5rem;
+  margin-bottom: 0.25rem;
+  border-radius: 999px;
+  background: var(--color-surface-2);
+  color: var(--color-accent-mark);
+}
+:where([data-svc='error-panel'] [data-svc='panel-icon']) {
+  color: var(--color-danger);
+}
+:where([data-svc='panel-title']) {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: calc(22rem / 15);
+  font-weight: 600;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+:where([data-svc='panel-description']) {
+  margin: 0;
+  max-width: 30rem;
+  color: var(--color-fg-muted);
+  font-size: calc(14.5rem / 15);
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+:where([data-svc='panel-actions']) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.625rem;
+  margin-top: 0.75rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduced-motion='true']) :where([data-svc='skeleton-block'])::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, rgb(0 0 0 / 0), var(--color-skeleton-shine), rgb(0 0 0 / 0));
+    transform: translateX(-100%);
+    animation: svc-skeleton-shine 1.6s linear infinite;
+  }
+  html[data-page-hidden]:not([data-reduced-motion='true']) :where([data-svc='skeleton-block'])::after {
+    animation-play-state: paused;
+  }
+}
+
+@keyframes svc-skeleton-shine {
+  to {
+    transform: translateX(100%);
+  }
+}

@@ -833,9 +833,9 @@ export interface RpcMap {
   'services.rows': Cmd<{ service: ServiceId; kind?: ServiceKind; lang?: string }, ServiceRow[]>;
   /** A page of de-duplicated titles; `total` counts distinct titles under the same filters. */
   'services.titles': Cmd<ServiceTitlesArgs, Page<ServiceTitle>>;
-  /** `positions.continueWatching` entries whose item is in the service; limit default 20, 1..=200. */
+  /** `positions.continueWatching` entries whose item is in the service, each snapshot titled with the name `services.titles` shows; limit default 20, 1..=200. */
   'services.continueWatching': Cmd<{ service: ServiceId; limit?: number }, PlaybackPosition[]>;
-  /** `watchlist.list {}` entries whose item is in the service, same order. */
+  /** `watchlist.list {}` entries whose item is in the service, same order, each snapshot titled with the name `services.titles` shows. */
   'services.myList': Cmd<{ service: ServiceId }, WatchlistEntry[]>;
 }
 

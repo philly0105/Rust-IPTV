@@ -17,7 +17,8 @@ use crate::catalog::vodfilter::YEAR_RANGE;
 use crate::catalog::NamedRow;
 use crate::error::{CoreError, CoreResult};
 use crate::model::{
-    ContentType, ItemRef, Page, PlaybackPosition, SeriesItem, SortDir, VodItem, WatchlistEntry,
+    ContentType, ItemRef, ItemSnapshot, Page, PlaybackPosition, SeriesItem, SortDir, VodItem,
+    WatchlistEntry,
 };
 use crate::parental::{self, Hide};
 use rusqlite::types::Value as SqlValue;
@@ -1094,29 +1095,47 @@ fn member_groups(
         .collect())
 }
 
-/// True when the catalog item `r` is a title of a group in `members`.
-fn is_member(
+/// The raw catalog title of item `r` when it is a title of a group in
+/// `members`; `None` when it is not.
+fn member_title(
     conn: &Connection,
     r: &ItemRef,
     members: &HashSet<(String, ContentType, String)>,
-) -> CoreResult<bool> {
+) -> CoreResult<Option<String>> {
     if kind_code(r.content_type).is_none() {
-        return Ok(false);
+        return Ok(None);
     }
-    let category: Option<String> = conn
+    let row: Option<(String, String)> = conn
         .prepare_cached(
-            "SELECT category_id FROM items WHERE source_id = ?1 AND content_type = ?2 AND item_id = ?3",
+            "SELECT category_id, title FROM items WHERE source_id = ?1 AND content_type = ?2 AND item_id = ?3",
         )?
         .query_row(
             params![r.source_id, r.content_type.as_str(), r.item_id],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
-    Ok(category.is_some_and(|c| members.contains(&(r.source_id.clone(), r.content_type, c))))
+    Ok(row
+        .filter(|(c, _)| members.contains(&(r.source_id.clone(), r.content_type, c.clone())))
+        .map(|(_, title)| title))
+}
+
+/// Gives a stored snapshot the name `services.titles` shows for the same
+/// item: [`title_name`] of the item's raw catalog title. The snapshot keeps
+/// the title it was saved with when that name would be empty. Snapshots carry
+/// no year, so there is no year to resolve.
+fn rename_snapshot(snapshot: &mut ItemSnapshot, raw_title: &str) {
+    let display = title_name(raw_title).display;
+    if !display.trim().is_empty() {
+        snapshot.title = display;
+    }
 }
 
 /// `positions.continueWatching` entries whose item belongs to `service`,
-/// in the same order.
+/// in the same order. Each snapshot's title is the clean name the tab shows
+/// (the one `services.titles` gives the item), not the provider's decorated
+/// title; an entry without a snapshot comes back as it is. The stored rows
+/// are not changed, so `positions.continueWatching` still answers with the
+/// saved title.
 pub fn continue_watching(
     conn: &Connection,
     service: ServiceId,
@@ -1136,11 +1155,14 @@ pub fn continue_watching(
         env.hide,
     )?;
     let mut out = Vec::new();
-    for p in all {
+    for mut p in all {
         if out.len() == limit {
             break;
         }
-        if is_member(conn, &p.item_ref, &members)? {
+        if let Some(raw) = member_title(conn, &p.item_ref, &members)? {
+            if let Some(snapshot) = p.snapshot.as_mut() {
+                rename_snapshot(snapshot, &raw);
+            }
             out.push(p);
         }
     }
@@ -1148,7 +1170,10 @@ pub fn continue_watching(
 }
 
 /// `watchlist.list {}` entries whose item belongs to `service`, in the
-/// same order.
+/// same order. Each snapshot's title is the clean name the tab shows (the
+/// one `services.titles` gives the item), not the provider's decorated
+/// title. The stored rows are not changed, so `watchlist.list` still answers
+/// with the saved title.
 pub fn my_list(
     conn: &Connection,
     service: ServiceId,
@@ -1159,8 +1184,9 @@ pub fn my_list(
         return Ok(Vec::new());
     }
     let mut out = Vec::new();
-    for e in crate::watchlist::list_filtered(conn, None, None, env.hide)? {
-        if is_member(conn, &e.item_ref, &members)? {
+    for mut e in crate::watchlist::list_filtered(conn, None, None, env.hide)? {
+        if let Some(raw) = member_title(conn, &e.item_ref, &members)? {
+            rename_snapshot(&mut e.snapshot, &raw);
             out.push(e);
         }
     }
@@ -1191,4 +1217,28 @@ pub fn count_titles(
         counts[i] = titles(conn, service, &q, env)?.total;
     }
     Ok((counts[0], counts[1]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn snapshot(title: &str) -> ItemSnapshot {
+        ItemSnapshot {
+            title: title.into(),
+            subtitle: None,
+            poster_url: None,
+            content_type: ContentType::Movie,
+        }
+    }
+
+    #[test]
+    fn a_snapshot_takes_the_clean_name_unless_it_is_empty() {
+        let mut s = snapshot("saved");
+        rename_snapshot(&mut s, "4K-D+ - Harbor Lights (2026) (US)");
+        assert_eq!(s.title, "Harbor Lights");
+        let mut s = snapshot("saved");
+        rename_snapshot(&mut s, "   ");
+        assert_eq!(s.title, "saved");
+    }
 }

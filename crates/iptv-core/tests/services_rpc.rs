@@ -1492,6 +1492,103 @@ async fn decorated_and_plain_copies_are_one_title_with_the_clean_name() {
 }
 
 #[tokio::test]
+async fn continue_watching_and_my_list_show_the_clean_name() {
+    let a = shapes_app().await;
+    let raw_nf = "NF - Harbor Lights (2019) (US)";
+    let raw_dis = "D+ - Harbor Lights (2026)";
+    for (src, id, snapshot) in [
+        ("p1", "e1", Some(raw_nf)),
+        ("p2", "d1", Some(raw_dis)),
+        // Saved without a snapshot.
+        ("p2", "d2", None),
+    ] {
+        let mut args = json!({"ref": rf(src, "movie", id), "positionSeconds": 120});
+        if let Some(title) = snapshot {
+            args["snapshot"] = json!({"title": title, "contentType": "movie"});
+        }
+        a.call("positions.set", args).await;
+    }
+    for (src, id, title) in [("p1", "e1", raw_nf), ("p2", "d1", raw_dis)] {
+        a.call(
+            "watchlist.toggle",
+            json!({"ref": rf(src, "movie", id), "snapshot": {"title": title, "contentType": "movie"}}),
+        )
+        .await;
+    }
+    // `(item, snapshot title)` of every entry.
+    let named = |v: Value| -> Vec<(String, String)> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|e| {
+                (
+                    e["ref"]["itemId"].as_str().unwrap().to_string(),
+                    e["snapshot"]["title"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect()
+    };
+    let pair = |id: &str, title: &str| (id.to_string(), title.to_string());
+
+    // The names `services.titles` gives the same items.
+    let nf_name = a
+        .call(
+            "services.titles",
+            json!({"service": "netflix", "lang": "all", "search": "harbor"}),
+        )
+        .await["items"][0]["item"]["titleBase"]
+        .clone();
+    assert_eq!(nf_name, "Harbor Lights");
+    let dis_name = a
+        .call("services.titles", json!({"service": "disney-plus"}))
+        .await["items"][0]["item"]["titleBase"]
+        .clone();
+    assert_eq!(dis_name, "Harbor Lights");
+
+    let nf = a
+        .call("services.continueWatching", json!({"service": "netflix"}))
+        .await;
+    assert_eq!(named(nf), [pair("e1", "Harbor Lights")]);
+    let dis = a
+        .call(
+            "services.continueWatching",
+            json!({"service": "disney-plus"}),
+        )
+        .await;
+    // The entry saved without a snapshot is still there, named the same way.
+    assert_eq!(
+        named(dis),
+        [pair("d2", "Harbor Lights"), pair("d1", "Harbor Lights")]
+    );
+    assert_eq!(
+        named(
+            a.call("services.myList", json!({"service": "netflix"}))
+                .await
+        ),
+        [pair("e1", "Harbor Lights")]
+    );
+    assert_eq!(
+        named(
+            a.call("services.myList", json!({"service": "disney-plus"}))
+                .await
+        ),
+        [pair("d1", "Harbor Lights")]
+    );
+
+    // The app-wide lists keep the titles as they were saved.
+    let all = named(a.call("positions.continueWatching", json!({})).await);
+    assert!(all.contains(&pair("e1", raw_nf)), "{all:?}");
+    assert!(all.contains(&pair("d1", raw_dis)), "{all:?}");
+    assert!(
+        all.contains(&pair("d2", "4K-D+ - Harbor Lights (2026)")),
+        "{all:?}"
+    );
+    let mut list = named(a.call("watchlist.list", json!({})).await);
+    list.sort();
+    assert_eq!(list, [pair("d1", raw_dis), pair("e1", raw_nf)]);
+}
+
+#[tokio::test]
 async fn foreign_language_groups_leave_the_english_scope_as_a_whole() {
     let a = shapes_app().await;
     let groups = a

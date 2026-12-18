@@ -157,6 +157,29 @@
   --svc-hero-height: clamp(26rem, 50vw, min(42rem, 80vh));
   --svc-drift-ms: 40s;
   --svc-track-pad: 0.875rem;
+
+  /* A wide card from a poster: the whole poster squared off at the end, a dim field of the same
+     art running to black at the start, and the title in heavy Lato over the dark side. */
+  --svc-fallback-field-opacity: 0.75;
+  --svc-fallback-scrim:
+    linear-gradient(to right, rgb(0 0 0 / 0.86) 0%, rgb(0 0 0 / 0.62) 50%, rgb(0 0 0 / 0.25) 75%, rgb(0 0 0 / 0.1) 100%),
+    linear-gradient(to top, rgb(0 0 0 / 0.45), transparent 60%);
+  --svc-fallback-poster-radius: 0;
+  --svc-fallback-poster-shadow: 0 0 1.5rem 0.25rem rgb(0 0 0 / 0.6);
+  --svc-fallback-title-font: var(--font-display);
+  --svc-fallback-title-weight: 900;
+  --svc-fallback-title-color: #ffffff;
+}
+/* The scrim runs from the start edge, so it flips with the reading direction. */
+:root[data-service='crunchyroll'] [dir='rtl'] [data-svc='card-fallback'],
+:root[data-service='crunchyroll'][dir='rtl'] [data-svc='card-fallback'] {
+  --svc-fallback-scrim:
+    linear-gradient(to left, rgb(0 0 0 / 0.86) 0%, rgb(0 0 0 / 0.62) 50%, rgb(0 0 0 / 0.25) 75%, rgb(0 0 0 / 0.1) 100%),
+    linear-gradient(to top, rgb(0 0 0 / 0.45), transparent 60%);
+}
+:root[data-service='crunchyroll'] [data-svc='card-fallback-title'] {
+  letter-spacing: 0;
+  line-height: 1.12;
 }
 
 /* ------------------------------------------------------------ top bar */
@@ -175,7 +198,13 @@
 :root[data-service='crunchyroll'] [data-svc='top-bar'][data-phone] {
   height: calc(54rem / 15);
 }
+/* The bar shares the page's edges: the wordmark lines up with the banner copy and the row titles,
+   and Exit with each row's See all, at every width. */
+:root[data-service='crunchyroll'] [data-svc='top-bar'] {
+  padding-inline: var(--svc-gutter);
+}
 :root[data-service='crunchyroll'] [data-svc='top-bar-inner'] {
+  max-width: none;
   column-gap: clamp(0.75rem, 1.6vw, 1.75rem);
 }
 :root[data-service='crunchyroll'] [data-svc='brand-link'] {
@@ -257,31 +286,50 @@
 
 /* ------------------------------------------------------------- buttons */
 
-/* The service's buttons are square, in heavy capitals; the second action is an orange outline. */
-:root[data-service='crunchyroll'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) > :is(button, a) {
+/*
+ * The service's buttons are square, in heavy capitals, and flat: the primary is a plain orange fill
+ * and every second action, wherever it sits, is the same orange outline.
+ */
+:root[data-service='crunchyroll'] [data-svc='action'] {
   border-radius: 0;
   font-weight: 900;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+  box-shadow: none;
 }
-:root[data-service='crunchyroll'] [data-svc='hero-actions'] > :is(button, a) {
+:root[data-service='crunchyroll'] [data-svc='hero-actions'] [data-svc='action'] {
   height: calc(42rem / 15);
   padding-inline: 1.25rem;
   font-size: calc(14rem / 15);
 }
-:root[data-service='crunchyroll'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) > .bg-surface-2 {
+:root[data-service='crunchyroll'] [data-svc='action'][data-variant='secondary'] {
   border: 2px solid var(--color-accent-solid);
   background-color: rgb(0 0 0 / 0);
   color: var(--color-accent);
-  box-shadow: none;
 }
-:root[data-service='crunchyroll'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) > .bg-surface-2:hover {
+:root[data-service='crunchyroll'] [data-svc='action'][data-variant='secondary']:hover {
   border-color: var(--color-accent-solid-hover);
   background-color: var(--color-hover);
   color: var(--color-accent-hover);
 }
-:root[data-service='crunchyroll'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) > .bg-surface-2:active {
+:root[data-service='crunchyroll'] [data-svc='action'][data-variant='secondary']:active {
   background-color: var(--color-active);
+}
+/* An icon-only action (the banner's bookmark) is a square box the height of its row, icon centred. */
+:root[data-service='crunchyroll'] [data-svc='action'][data-icon-only] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1;
+  padding-inline: 0;
+  letter-spacing: 0;
+}
+:root[data-service='crunchyroll'] [data-svc='hero-actions'] [data-svc='action'][data-icon-only] {
+  inline-size: calc(42rem / 15);
+  padding-inline: 0;
+}
+:root[data-service='crunchyroll'] [data-svc='action'][data-icon-only] svg {
+  flex: none;
 }
 
 /* -------------------------------------------------------------- banner */
@@ -367,10 +415,11 @@
   color: var(--color-fg);
   text-decoration: none;
 }
-:root[data-service='crunchyroll'] [data-svc='row-page'] {
+/* Arrows only: the page marks share the hook name, and the service shows no marks, so they stay hidden. */
+:root[data-service='crunchyroll'] [data-svc='row-page'][data-dir] {
   width: max(var(--svc-gutter), 3rem);
 }
-:root[data-service='crunchyroll'] [data-svc='row-page']:hover {
+:root[data-service='crunchyroll'] [data-svc='row-page'][data-dir]:hover {
   color: var(--color-accent);
 }
 
@@ -581,7 +630,7 @@
     transition: box-shadow 300ms ease;
   }
   html:not([data-reduced-motion='true'])[data-service='crunchyroll'] [data-svc='row-see-all'],
-  html:not([data-reduced-motion='true'])[data-service='crunchyroll'] [data-svc='row-page'] {
+  html:not([data-reduced-motion='true'])[data-service='crunchyroll'] [data-svc='row-page'][data-dir] {
     transition:
       color 150ms ease,
       opacity 200ms ease;
@@ -607,7 +656,7 @@
     transform: scale(1.15);
   }
 
-  html:not([data-reduced-motion='true'])[data-service='crunchyroll'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) > :is(button, a) {
+  html:not([data-reduced-motion='true'])[data-service='crunchyroll'] [data-svc='action'] {
     transition:
       color 150ms ease,
       background-color 150ms ease,

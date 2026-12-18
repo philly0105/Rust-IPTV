@@ -671,6 +671,24 @@ export interface TmdbSettings {
   language?: string;
 }
 
+/** `settings.streaming`: the Streaming page. The core keeps only known service ids in `hidden` and `order`. */
+export interface StreamingSettings {
+  /** Show the Streaming page and its sidebar row. */
+  enabled: boolean;
+  /** Service ids taken off the tab strip. */
+  hidden: string[];
+  /** Service ids in the user's order; the rest follow by title count. */
+  order: string[];
+  /** Entrance animation when a tab opens. */
+  ident: boolean;
+  /** Banner rotation and drift. */
+  heroMotion: boolean;
+  /** Trailers in banners (YouTube's privacy-enhanced player; needs TMDB). */
+  trailerBanners: boolean;
+  /** Groups left out of their tab, each `serviceGroupKey(group)`. At most 5000, each at most 700 characters. */
+  excludedGroups: string[];
+}
+
 /** Default port 7310. */
 export interface RemoteControlSettings {
   enabled: boolean;
@@ -814,6 +832,9 @@ export interface Settings {
   // desktop (machine-local: never in backups).
   /** How the desktop window opens, applied when it is first shown. The browser ignores it. */
   windowStart: WindowStart;
+  // streaming:
+  /** The Streaming page: its tabs, their order, motion and the groups left out of them. */
+  streaming: StreamingSettings;
 }
 
 /** Defaults identical to `impl Default for Settings` in model.rs. */
@@ -901,6 +922,16 @@ export const DEFAULT_SETTINGS: Settings = {
   lastSeenVersion: '',
   // desktop:
   windowStart: 'normal',
+  // streaming:
+  streaming: {
+    enabled: true,
+    hidden: [],
+    order: [],
+    ident: true,
+    heroMotion: true,
+    trailerBanners: false,
+    excludedGroups: [],
+  },
 };
 
 export interface WindowState {
@@ -1600,4 +1631,167 @@ export interface ImageCacheStats {
 export interface ScreenshotResult {
   path: string;
   fileName: string;
+}
+
+// ---------------------------------------------------------------------------
+// Streaming services (crates/iptv-core/src/services)
+// ---------------------------------------------------------------------------
+
+// The core's tests parse SERVICE_IDS and SERVICE_FACETS from this file's text: keep one quoted entry per line.
+
+/** The services the Streaming page has tabs for, in tie-break order (`services.list`, matching). */
+export const SERVICE_IDS = [
+  'netflix',
+  'disney-plus',
+  'apple-tv-plus',
+  'prime-video',
+  'hbo-max',
+  'hulu',
+  'paramount-plus',
+  'peacock',
+  'showtime',
+  'discovery-plus',
+  'crunchyroll',
+  'viaplay',
+] as const;
+export type ServiceId = (typeof SERVICE_IDS)[number];
+
+const SERVICE_ID_SET: ReadonlySet<string> = new Set(SERVICE_IDS);
+
+/** True for one of the twelve service ids. */
+export function isServiceId(value: unknown): value is ServiceId {
+  return typeof value === 'string' && SERVICE_ID_SET.has(value);
+}
+
+/** Brand names. Never translated. */
+export const SERVICE_NAMES: Readonly<Record<ServiceId, string>> = {
+  netflix: 'Netflix',
+  'disney-plus': 'Disney+',
+  'apple-tv-plus': 'Apple TV+',
+  'prime-video': 'Prime Video',
+  'hbo-max': 'HBO Max',
+  hulu: 'Hulu',
+  'paramount-plus': 'Paramount+',
+  peacock: 'Peacock',
+  showtime: 'Showtime',
+  'discovery-plus': 'Discovery+',
+  crunchyroll: 'Crunchyroll',
+  viaplay: 'Viaplay',
+};
+
+/** What a playlist group's name says about its titles, beyond the service. */
+export const SERVICE_FACETS = [
+  'kids',
+  'docs',
+  'reality',
+  'anime',
+  'stand-up',
+  'asia',
+  'music',
+  'sports',
+  'podcast',
+  'adult-animation',
+  'uhd',
+  'dolby-vision',
+  'dolby-audio',
+  'hevc',
+  'marvel',
+  'star-wars',
+  'pixar',
+  'nat-geo',
+] as const;
+export type ServiceFacet = (typeof SERVICE_FACETS)[number];
+
+/** The four brand facets (Disney+ brand tiles). */
+export const BRAND_FACETS = ['marvel', 'star-wars', 'pixar', 'nat-geo'] as const satisfies readonly ServiceFacet[];
+
+export type ServiceKind = 'movie' | 'series';
+export type ServiceSort = 'added' | 'rating' | 'year' | 'name';
+
+/** `services.list`: one service that has titles. */
+export interface ServiceSummary {
+  id: ServiceId;
+  /** Distinct movies under the default language scope, after de-duplication. */
+  movies: number;
+  /** Distinct series under the default language scope, after de-duplication. */
+  series: number;
+  /** Channels in live groups that name the service. */
+  liveChannels: number;
+  /** Playlist groups feeding the tab (hidden and left-out groups not counted). */
+  groups: number;
+}
+
+/** `services.groups`: one playlist group matched to a service. */
+export interface ServiceGroup {
+  sourceId: string;
+  contentType: 'movie' | 'series' | 'live';
+  categoryId: string;
+  name: string;
+  itemCount: number;
+  facets: ServiceFacet[];
+  /** A BCP 47 tag ('en', 'fr', 'pt-BR') or a group id ('multisub', 'scandinavian', 'african', 'indian', 'southIndian', 'exYu'); absent when the name says nothing. */
+  lang?: string;
+  /** Left out of the tab by the user (settings.streaming.excludedGroups). */
+  excluded: boolean;
+  /** Hidden in Movies, Series or Live TV (the catalog's hidden flag). Hidden groups never feed a tab. */
+  hidden: boolean;
+}
+
+/** The key of a group in `settings.streaming.excludedGroups`: `<sourceId>|<contentType>|<categoryId>`. */
+export function serviceGroupKey(g: { sourceId: string; contentType: string; categoryId: string }): string {
+  return `${g.sourceId}|${g.contentType}|${g.categoryId}`;
+}
+
+/** Which of a service's titles a query covers. */
+export interface ServiceScope {
+  service: ServiceId;
+  kind?: ServiceKind;
+  facet?: ServiceFacet;
+  /**
+   * Omitted: follow the English-only setting (on: titles the English-only filter keeps; off: every language).
+   * 'all': every language. 'en': titles the English-only filter keeps.
+   * Any other value: only groups whose `lang` equals it.
+   */
+  lang?: string;
+  /** 1900..=2100, yearFrom <= yearTo. Titles without a year drop out when either is set. */
+  yearFrom?: number;
+  yearTo?: number;
+}
+
+/** `services.titles` arguments. */
+export interface ServiceTitlesArgs extends ServiceScope {
+  /** Default 'added'. */
+  sort?: ServiceSort;
+  /** Default: 'desc' for added, rating and year; 'asc' for name. */
+  dir?: SortDir;
+  /** Words in any order, each matched anywhere in the title, diacritics and case ignored. Shorter than 2 characters after trimming: ignored. */
+  search?: string;
+  /** Only titles whose shown copy has a provider backdrop. */
+  withBackdrop?: boolean;
+  /** Default 0. */
+  offset?: number;
+  /** Default 40; clamped to 1..=200. */
+  limit?: number;
+}
+
+/** One de-duplicated title of a service. */
+export interface ServiceTitle {
+  /** The copy shown. `item.ref.contentType` is 'movie' or 'series'. */
+  item: VodItem | SeriesItem;
+  /** Facets of the group the shown copy is in. */
+  facets: ServiceFacet[];
+  /** How many copies of this title are in scope (same title and year, across sources and groups). */
+  copies: number;
+}
+
+/** `services.rows`: one row a tab can show. */
+export interface ServiceRow {
+  /** 'new', 'top', 'new-series', 'new-movies', 'facet-<facet>', 'year-<yyyy>'. Also the :rowId of the see-all route. */
+  id: string;
+  kind?: ServiceKind;
+  facet?: ServiceFacet;
+  year?: number;
+  sort: ServiceSort;
+  /** Distinct titles in the row under the scope asked for. */
+  count: number;
 }

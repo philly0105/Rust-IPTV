@@ -49,8 +49,12 @@
   --color-live: #ff9aa6;
   --color-live-solid: #c9302c;
 
-  /* The service rings focus in its near-white; the halo carries the magenta. */
-  --color-focus: #f1f0fa;
+  /*
+   * Focus is the magenta lifted to a rose bright enough for 3:1 on every level of the floor (3.1:1
+   * on the pressed fill, 5.8:1 on the page); the halo carries the full-strength magenta. Over
+   * banner art the kit swaps the ring for the text colour, where a rose ring could vanish.
+   */
+  --color-focus: #ff5c86;
   --color-skeleton: #252433;
   --color-skeleton-shine: #322f42;
   --color-logo-plate: #f1f0fa;
@@ -208,14 +212,20 @@
 :root[data-service='viaplay'] [data-svc='search-input']:hover {
   border-color: var(--color-border);
 }
+/*
+ * A focused field takes the rose border and a full ring just outside it, so the mark is more than a
+ * one-pixel colour change. The overlay bar's quieter border below steps aside while it has focus.
+ */
 :root[data-service='viaplay'] [data-svc='search-input']:focus-visible {
   border-color: var(--color-focus);
-  box-shadow: 0 0 0 3px var(--color-glow);
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px var(--color-glow);
 }
 :root[data-service='viaplay'] [data-svc='search-icon'] {
   inset-inline-start: 0.9375rem;
 }
-:root[data-service='viaplay'] [data-svc='top-bar'][data-variant='overlay']:not([data-scrolled]) [data-svc='search-input'] {
+:root[data-service='viaplay'] [data-svc='top-bar'][data-variant='overlay']:not([data-scrolled]) [data-svc='search-input']:not(:focus-visible) {
   background: rgb(27 27 36 / 0.55);
   border-color: rgb(255 255 255 / 0.28);
 }
@@ -364,8 +374,15 @@
 :root[data-service='viaplay'] [data-svc='action'][data-icon-only] svg {
   flex-shrink: 0;
 }
+/*
+ * The ring stands 2 px off the pill, and that gap is filled with the floor colour so the ring never
+ * touches the magenta fill of a primary pill or bright art behind a secondary one; the halo sits
+ * outside the ring.
+ */
 :root[data-service='viaplay'] [data-svc='action']:focus-visible {
-  box-shadow: 0 0 0 4px var(--color-glow);
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--color-bg), 0 0 0 7px var(--color-glow);
 }
 
 :root[data-service='viaplay'] [data-svc='hero-controls'] {

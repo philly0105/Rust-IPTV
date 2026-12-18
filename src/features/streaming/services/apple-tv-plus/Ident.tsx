@@ -1,7 +1,7 @@
 /*
  * The Apple TV+ entrance: a dark room before the lights come up. A soft white bloom opens behind
- * the centre, the "tv+" letters surface out of focus and settle from a slight overscale, a band of
- * light glances across them the way a focused tile catches a highlight, and the whole layer lifts
+ * the centre, the wordmark surfaces out of focus and settles from a slight overscale, a band of
+ * light glances across it the way a focused tile catches a highlight, and the whole layer lifts
  * away to the page. IDENT_MS long, drawn from the look's own wordmark and colours; the motion
  * lives in theme.css under the reduced-motion guard.
  */

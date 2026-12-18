@@ -1,6 +1,6 @@
 /*
  * Apple TV+: a black screening room. The artwork carries all the colour; the interface is white
- * type in a few translucent tones, glass pills over the art, and one blue for links and focus.
+ * type in a few translucent tones, glass pills over the art, and one blue for links.
  * Type is Inter, set large and tight the way Apple sets its display sizes. Motion is slow and
  * soft: cards grow a little and catch a glancing light, banner slides dissolve into each other,
  * and the top bar turns to frosted glass once the page moves under it.
@@ -27,7 +27,7 @@
   --color-fg-muted: #a1a1a6;
   --color-fg-subtle: #949499;
 
-  /* Blue is for links and focus only. Primary buttons are the white pill with black text. */
+  /* Blue is for links only. Primary buttons are the white pill with black text. */
   --color-accent: #2997ff;
   --color-accent-hover: #5cb0ff;
   --color-accent-pressed: #1a85f0;
@@ -47,7 +47,12 @@
   --color-live: #ff6961;
   --color-live-solid: #d70015;
 
-  --color-focus: #2997ff;
+  /*
+   * The focus ring is the brand's own off-white. White on white would vanish, so the ring always
+   * stands off what it marks and the dark glow fills that gap: a second, black line between a white
+   * pill or pale artwork and the ring, invisible on the black page.
+   */
+  --color-focus: #f5f5f7;
   --color-skeleton: #1a1a1c;
   --color-skeleton-shine: #2a2a2d;
   --color-logo-plate: #f5f5f7;
@@ -60,7 +65,7 @@
   --color-hover: rgb(255 255 255 / 0.08);
   --color-active: rgb(255 255 255 / 0.14);
   --color-scrim: rgb(0 0 0 / 0.72);
-  --color-glow: rgb(41 151 255 / 0.35);
+  --color-glow: rgb(0 0 0 / 0.72);
   --color-glass: rgb(36 36 38 / 0.78);
   --color-glass-strong: rgb(22 22 23 / 0.9);
   --color-glass-border: rgb(255 255 255 / 0.14);
@@ -203,13 +208,17 @@
 }
 :root[data-service='apple-tv-plus'] [data-svc='search-input']:focus-visible {
   border-color: var(--color-focus);
-  outline: 2px solid var(--color-glow);
-  outline-offset: 0;
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px var(--color-glow);
 }
 :root[data-service='apple-tv-plus'] [data-svc='top-bar'][data-variant='overlay'] [data-svc='search-input'] {
   background: var(--color-glass);
   border-color: var(--color-glass-border);
   color: var(--color-on-glass);
+}
+:root[data-service='apple-tv-plus'] [data-svc='top-bar'][data-variant='overlay'] [data-svc='search-input']:focus-visible {
+  border-color: var(--color-focus);
 }
 :root[data-service='apple-tv-plus'] [data-svc='top-bar'][data-variant='overlay'] [data-svc='search-input']::placeholder {
   color: var(--color-on-glass-muted);
@@ -226,6 +235,13 @@
 :root[data-service='apple-tv-plus'] [data-svc='back'] {
   border-radius: 999px;
   padding-inline: 0.625rem 0.875rem;
+}
+:root[data-service='apple-tv-plus'] [data-svc='exit']:focus-visible,
+:root[data-service='apple-tv-plus'] [data-svc='back']:focus-visible,
+:root[data-service='apple-tv-plus'] [data-svc='top-bar-actions'] :is(a, button):focus-visible {
+  box-shadow:
+    inset 0 0 0 1px var(--color-glass-border),
+    0 0 0 4px var(--color-glow);
 }
 :root[data-service='apple-tv-plus'] [data-svc='exit']:hover,
 :root[data-service='apple-tv-plus'] [data-svc='back']:hover {
@@ -435,10 +451,12 @@
 :root[data-service='apple-tv-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='secondary']:hover {
   background-color: var(--atv-glass-pill-hover);
 }
-/* The kit points the focus token at the text colour inside the banner, so the ring stays white on art. */
+/* The kit points the focus token at the text colour inside the banner, so the ring stays white on
+   art; the dark glow fills the gap, so the ring holds on pale art and around the white pill. */
 :root[data-service='apple-tv-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action']:focus-visible {
   outline: 2px solid var(--color-focus);
   outline-offset: 3px;
+  box-shadow: 0 0 0 5px var(--color-glow);
 }
 
 /* Page dots centred at the foot, with the pause and step buttons kept quiet beside them. */
@@ -489,7 +507,13 @@
   font-size: 0.875rem;
   color: var(--color-fg-subtle);
 }
-/* The heading as the link: name, then a chevron that steps forward under the pointer. */
+/*
+ * The heading as the link: name, then a chevron that steps forward under the pointer. The heading
+ * lets the ring draw outside it; the name inside the link takes the ellipsis instead.
+ */
+:root[data-service='apple-tv-plus'] [data-atv-linked] > [data-svc='row-title'] {
+  overflow: visible;
+}
 :root[data-service='apple-tv-plus'] [data-atv='row-link'] {
   display: inline-flex;
   align-items: center;
@@ -502,6 +526,11 @@
   color: var(--color-fg);
   text-decoration: none;
   border-radius: var(--radius-xs);
+}
+:root[data-service='apple-tv-plus'] [data-atv='row-link']:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 5px var(--color-glow);
 }
 :root[data-service='apple-tv-plus'] [data-atv='row-link']:hover {
   color: var(--color-fg);
@@ -563,14 +592,14 @@
 /*
  * The top ten: solid grey numerals set beside the poster, not under it, as the app's charts set
  * the rank next to the art. Smaller than the kit's, so the whole figure sits in its own column
- * and every rank reads at a glance.
+ * and every rank reads at a glance. The grey stays quiet but reads at 5.3:1 on the black page.
  */
 :root[data-service='apple-tv-plus'] [data-svc='rank-numeral'] {
   margin-inline-end: calc(var(--svc-numeral-width) * 0.06);
   font-size: calc(var(--svc-card-width) * 1.08);
   font-weight: 800;
   letter-spacing: -0.05em;
-  color: #56565b;
+  color: #808085;
   -webkit-text-stroke: 0;
 }
 :root[data-service='apple-tv-plus'] [data-svc='rank-numeral'][data-digits='2'] {
@@ -742,7 +771,7 @@
 }
 :root[data-service='apple-tv-plus'] [data-atv='ident-mark'] {
   position: relative;
-  font-size: clamp(4.5rem, 13vw, 8.5rem);
+  font-size: clamp(2.75rem, 11vw, 6.5rem);
   line-height: 1;
   opacity: 0;
 }

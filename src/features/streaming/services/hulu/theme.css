@@ -385,6 +385,22 @@
   justify-content: center;
   letter-spacing: 0;
 }
+/*
+ * Focus over artwork. The kit falls back to a white ring on the banner, because an accent ring can
+ * vanish on a picture. Hulu keeps its green ring there and on the title page's header, and makes it
+ * hold on any picture and around the green Play button with a rich-black line on each side of it:
+ * the 2px gap between button and ring is filled black, and a 2px black band runs outside the ring.
+ * Forced-colours mode drops the bands and still draws the ring itself, which is an outline.
+ */
+:root[data-service='hulu'] [data-svc='hero'] {
+  --color-focus: var(--hulu-green);
+}
+:root[data-service='hulu'] [data-svc='hero'] :is(a, button):focus-visible,
+:root[data-service='hulu'] :is([data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action']:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px rgb(4 4 5 / 0.92);
+}
 /* On a phone the three sit on one line: a hair less padding and tracking makes the room. */
 @container (max-width: 40rem) {
   :root[data-service='hulu'] [data-svc='hero-actions'] {

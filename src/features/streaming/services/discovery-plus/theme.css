@@ -1,8 +1,8 @@
 /*
  * Discovery+: a graphite page (the service's own #1a1c21), white type, and one blue doing all the
  * work: the button blue #1968c7 in fills, a brighter link blue for small accent text. Wide 16:9
- * tiles with 6 px corners and the title under them; the title under the pointer or the remote
- * gets a white ring, the way the service marks the tile in focus. Controls answer in 150 ms with
+ * tiles with 6 px corners and the title under them; the tile under the pointer gets the service's
+ * white ring, and keyboard focus is a link-blue ring in a blue halo. Controls answer in 150 ms with
  * ease-in-out, the service's own timing. Type is Manrope, a rounded geometric sans close to the
  * friendly feel of the service's interface face.
  */
@@ -47,8 +47,12 @@
   --color-live: #ff8080;
   --color-live-solid: #db0000;
 
-  /* White focus with a blue halo: the service's remote-control focus, readable on every surface. */
-  --color-focus: #ffffff;
+  /*
+   * Keyboard focus in the link blue with the brand blue's halo: 4.5:1 or better on every surface,
+   * and about 3.5:1 over the halo where it meets a blue button. Over banner art the kit swaps in the
+   * text colour, since a blue ring can vanish into a picture.
+   */
+  --color-focus: #6eb0ff;
   --color-skeleton: #23262e;
   --color-skeleton-shine: #30343f;
   --color-logo-plate: #eceef2;
@@ -142,7 +146,7 @@
   --svc-drift-ms: 40s;
   --svc-track-pad: 1.5rem;
   --dp-ring: 0 0 0 2px #ffffff;
-  --dp-halo: 0 0 0 2px #ffffff, 0 0 0 6px rgb(39 137 255 / 0.45), 0 12px 30px rgb(0 0 0 / 0.55);
+  --dp-halo: 0 0 0 6px rgb(39 137 255 / 0.45), 0 12px 30px rgb(0 0 0 / 0.55);
 }
 
 /* ---------------------------------------------------------------- top bar */
@@ -445,16 +449,48 @@
 :root[data-service='discovery-plus'] [data-svc='card-frame'] {
   border-radius: 6px;
 }
-/* The white ring of the tile in focus: drawn on the pointer's tile and the keyboard's. */
+/* The service's white ring around the tile under the pointer. */
 @media (hover: hover) {
   :root[data-service='discovery-plus'] [data-svc='card']:hover [data-svc='card-frame'] {
     box-shadow: var(--dp-ring), 0 14px 30px rgb(0 0 0 / 0.55);
   }
 }
+/*
+ * The keyboard's tile: a focus ring hugging the tile's edge inside a blue halo. The ring is a real
+ * outline, not part of the shadow, so a forced-colours theme, which drops shadows, still draws it.
+ */
 :root[data-service='discovery-plus'] [data-svc='card-link']:focus-visible [data-svc='card-frame'],
 :root[data-service='discovery-plus'] [data-svc='grid'] [role='listbox']:focus-visible [data-svc='card'][data-current] [data-svc='card-frame'] {
-  outline: none;
+  outline: 2px solid var(--color-focus);
+  outline-offset: 0;
   box-shadow: var(--dp-halo);
+}
+/*
+ * The grid pads nothing, so its first column meets the scroller's edge and a ring outside the tile
+ * would lose its start side. There the tile keeps its size and the ring is a border on a layer
+ * over the art, inside the tile; forced colours keep borders, so it stays drawn there too.
+ */
+:root[data-service='discovery-plus'] [data-svc='grid'] [role='listbox']:focus-visible [data-svc='card'][data-current] [data-svc='card-frame'] {
+  outline: none;
+  transform: none;
+}
+:root[data-service='discovery-plus'] [data-svc='grid'] [role='listbox']:focus-visible [data-svc='card'][data-current] [data-svc='card-frame']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  border: 2px solid var(--color-focus);
+  border-radius: inherit;
+  pointer-events: none;
+}
+@media (forced-colors: active) {
+  :root[data-service='discovery-plus'] [data-svc='card-link']:focus-visible [data-svc='card-frame'],
+  :root[data-service='discovery-plus'] [data-svc='grid'] [role='listbox']:focus-visible [data-svc='card'][data-current] [data-svc='card-frame'] {
+    outline-color: Highlight;
+  }
+  :root[data-service='discovery-plus'] [data-svc='grid'] [role='listbox']:focus-visible [data-svc='card'][data-current] [data-svc='card-frame']::after {
+    border-color: Highlight;
+  }
 }
 /* The frame carries the ring and halo; the app's own glow on the whole link would box the caption too. */
 :root[data-service='discovery-plus'] [data-svc='card-link']:focus-visible {
@@ -550,6 +586,38 @@
   border-color: #343a46;
   background: #1f232c;
   box-shadow: var(--dp-ring), 0 24px 60px rgb(0 0 0 / 0.65);
+}
+/*
+ * The preview's actions as the banner's matched set at Play's smaller height: one corner, no edge,
+ * and the two icon-only ones (My List and More info) as equal slate squares with equal icons. The
+ * page builds those two from different components, a rounded button and a round link.
+ */
+:root[data-service='discovery-plus'] [data-svc='preview-actions'] [data-svc='action'] {
+  height: 2.5rem;
+  min-height: 2.5rem;
+  border: 0;
+  border-radius: 6px;
+  font-weight: 700;
+}
+:root[data-service='discovery-plus'] [data-svc='preview-actions'] [data-svc='action'][data-variant='secondary'] {
+  background: rgb(56 62 71 / 0.8);
+  color: #ffffff;
+}
+:root[data-service='discovery-plus'] [data-svc='preview-actions'] [data-svc='action'][data-variant='secondary']:hover {
+  background: rgb(76 84 96 / 0.9);
+}
+:root[data-service='discovery-plus'] [data-svc='preview-actions'] [data-svc='action'][data-variant='secondary'][aria-pressed='true'] {
+  background: #2c3a52;
+  box-shadow: inset 0 0 0 1px rgb(110 176 255 / 0.45);
+}
+:root[data-service='discovery-plus'] [data-svc='preview-actions'] [data-svc='action'][data-icon-only] {
+  width: 2.5rem;
+  min-width: 2.5rem;
+  padding: 0;
+}
+:root[data-service='discovery-plus'] [data-svc='preview-actions'] [data-svc='action'][data-icon-only] svg {
+  width: 1.125rem;
+  height: 1.125rem;
 }
 :root[data-service='discovery-plus'] [data-svc='preview-title'] {
   font-weight: 800;

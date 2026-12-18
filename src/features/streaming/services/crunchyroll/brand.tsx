@@ -2,7 +2,7 @@
  * Crunchyroll's brand for the tab strip and the top bar.
  *
  * The wordmark is the name in lowercase set in Rubik ExtraBold (800) with letter-spacing of
- * -0.01em, converted to outlines with the run's wordmark tool, so no font loads for it. Rubik is
+ * -0.01em and converted to SVG outlines (the steps are in kit/THEMING.md), so no font loads for it. Rubik is
  * by Hubert and Fischer, under the SIL Open Font Licence 1.1. Its softened corners give the round,
  * heavy lowercase the name is known for without using the service's own lettering or symbol.
  * The compact mark is the first two letters in the same face.

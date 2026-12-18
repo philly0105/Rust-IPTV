@@ -1,7 +1,7 @@
 /*
  * The Paramount+ look: a navy night sky, the brand blue (#0064ff) in every fill and mark, white
- * type in Plus Jakarta Sans, and a white focus ring with a blue halo, the way the service lights
- * the tile under the remote. The banner slides sideways like the service's marquee, posters grow
+ * type in Plus Jakarta Sans, and a light blue focus ring in a brand-blue halo, the service's blue
+ * lifted until it reads on every navy surface. The banner slides sideways like the service's marquee, posters grow
  * and pick up a blue ring under the pointer, and calls to action are set in tracked capitals.
  */
 
@@ -44,7 +44,12 @@
   --color-live: #ff7f7f;
   --color-live-solid: #d12c35;
 
-  --color-focus: #ffffff;
+  /*
+   * The brand blue itself drops under 3:1 on the raised navy, so the ring takes the lighter tone
+   * of it (7.7:1 on the page, 5.8:1 on the highest surface). Over banner art the kit turns the ring
+   * white. The halo stays the brand blue.
+   */
+  --color-focus: #6fa2ff;
   --color-skeleton: #121831;
   --color-skeleton-shine: #1d2648;
   --color-logo-plate: #eef1f8;
@@ -200,14 +205,21 @@
   border-color: rgb(185 193 217 / 0.45);
   background: rgb(16 21 42 / 0.85);
 }
-:root[data-service='paramount-plus'] [data-svc='search-input']:focus-visible {
-  border-color: #ffffff;
-  box-shadow: 0 0 0 3px var(--color-glow);
-  outline: none;
-}
 :root[data-service='paramount-plus'] [data-svc='top-bar'][data-variant='overlay']:not([data-scrolled]) [data-svc='search-input'] {
   background: rgb(8 11 23 / 0.55);
   border-color: rgb(255 255 255 / 0.3);
+}
+/*
+ * Focus on the field: a white edge inside and the focus ring outside, so one of the two lines
+ * reads whether the bar is solid navy or still over the banner's art. The halo is only an extra.
+ * The second selector outranks the clear bar's edge colour above.
+ */
+:root[data-service='paramount-plus'] [data-svc='search-input']:focus-visible,
+:root[data-service='paramount-plus'] [data-svc='top-bar'][data-variant='overlay']:not([data-scrolled]) [data-svc='search-input']:focus-visible {
+  border-color: #ffffff;
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px var(--color-glow);
 }
 
 :root[data-service='paramount-plus'] [data-svc='exit'] {
@@ -490,10 +502,13 @@
     opacity: 1;
   }
 }
-/* Keyboard focus: the white ring the service draws for the remote, over the blue halo. */
+/*
+ * Keyboard focus: the focus ring a step out from the poster, in a wider brand-blue halo, so it
+ * reads apart from the pointer's tighter blue edge.
+ */
 :root[data-service='paramount-plus'] [data-svc='card']:has([data-svc='card-link']:focus-visible) [data-svc='card-frame'],
 :root[data-service='paramount-plus'] [data-svc='grid'] [role='listbox']:focus-visible [data-svc='card'][data-current] [data-svc='card-frame'] {
-  outline: 2px solid #ffffff;
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
   box-shadow: 0 0 0 6px rgb(0 100 255 / 0.55), 0 18px 40px rgb(0 0 0 / 0.6);
 }
@@ -527,17 +542,6 @@
 }
 :root[data-service='paramount-plus'] [data-svc='card-time-left'] {
   font-weight: 600;
-}
-/*
- * A frame drawn from a poster already names its title beside the poster on its own shade, so the
- * time left's shade stays over the poster and leaves that name at full strength.
- */
-:root[data-service='paramount-plus'] [data-svc='card-frame']:has([data-art-src='poster']) > [data-svc='card-art-foot']::before {
-  mask-image: linear-gradient(to right, transparent 55%, #000 65%);
-}
-:root[data-service='paramount-plus'] [dir='rtl'] [data-svc='card-frame']:has([data-art-src='poster']) > [data-svc='card-art-foot']::before,
-:root[data-service='paramount-plus'][dir='rtl'] [data-svc='card-frame']:has([data-art-src='poster']) > [data-svc='card-art-foot']::before {
-  mask-image: linear-gradient(to left, transparent 55%, #000 65%);
 }
 
 /*

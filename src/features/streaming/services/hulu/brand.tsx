@@ -2,9 +2,9 @@
  * Hulu's brand for the tab strip and the top bar.
  *
  * The wordmark is "hulu" in lowercase, set in Rubik Black (weight 900, SIL Open Font Licence 1.1)
- * with -0.02em tracking and converted to outlines with the run's wordmark tool, so no font loads
- * for it. Rubik's softened corners give the heavy, rounded lowercase the service is known for
- * without tracing its logo.
+ * with -0.02em tracking and converted to a single SVG path, so no font loads for it. Rubik's
+ * softened corners give the heavy, rounded lowercase the service is known for without tracing its
+ * logo.
  */
 
 import type { ServiceBrand, WordmarkProps } from '../../kit/theme';

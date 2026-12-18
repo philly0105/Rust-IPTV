@@ -1,8 +1,9 @@
 /*
  * HBO Max brand for the tab strip and the top bar.
  *
- * The wordmark is the name set in Outfit (Rodrigo Fuenzalida, SIL Open Font Licence 1.1), converted
- * to outlines with the run's wordmark tool: "HBO" in the 800 weight with a little tracking, then a
+ * The wordmark is the name set in Outfit (Rodrigo Fuenzalida, SIL Open Font Licence 1.1, the
+ * @fontsource-variable/outfit package), converted to SVG outlines as THEMING.md describes under
+ * "Fonts and wordmarks": "HBO" in the 800 weight with a little tracking, then a
  * lowercase "max" in the 400 weight on the same baseline. That heavy-capitals-and-light-lowercase
  * contrast is what the service's 2025 lockup trades on; the letterforms are Outfit's own, nothing is
  * traced from the official logo. The compact mark is the capitals alone.

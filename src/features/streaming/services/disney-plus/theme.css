@@ -3,7 +3,7 @@
  *
  * A navy so deep it reads as night (#040714), lifting to a lighter blue at the top of the page
  * with a faint field of stars. Text is the service's soft white (#f9f9f9) in Nunito Sans, the
- * closest open face in the run's packages to the service's humanist geometric type. Primary
+ * closest of the @fontsource faces in package.json to the service's humanist geometric type. Primary
  * buttons are that white with navy text, as Play is on the service; secondary buttons are a dark
  * veil with a white edge. The brand blue fills the tab, and a light aurora cyan carries links,
  * marks and the focus ring.
@@ -254,7 +254,7 @@
   border-color: rgb(249 249 249 / 0.6);
 }
 :root[data-service='disney-plus'] [data-svc='search-input']:focus-visible {
-  border-color: var(--color-fg);
+  border-color: var(--color-focus);
   background: rgb(249 249 249 / 0.1);
 }
 :root[data-service='disney-plus'] [data-svc='search-icon'] {
@@ -266,6 +266,12 @@
 :root[data-service='disney-plus'] [data-svc='exit']:hover {
   background: rgb(249 249 249 / 0.1);
   box-shadow: inset 0 0 0 1px rgb(249 249 249 / 0.8);
+}
+/* The edge above replaces the app's focus halo, so the halo is added back beside it. */
+:root[data-service='disney-plus'] [data-svc='exit']:focus-visible {
+  box-shadow:
+    inset 0 0 0 1px rgb(249 249 249 / 0.8),
+    0 0 0 4px var(--color-glow);
 }
 
 /* Phone bottom bar: icons on night navy, the current one bright with a small lit dot. */
@@ -428,6 +434,18 @@
 }
 :root[data-service='disney-plus'] [data-svc='action'][data-icon-only] svg {
   flex: none;
+}
+/*
+ * Over the banner art the kit draws the ring in the text white, the same white as Play's fill. A
+ * navy line fills the gap between button and ring, so the ring never runs into the button or into
+ * bright art, and the cyan halo sits outside it. Forced colours drop both shadows and keep the
+ * outline and its offset.
+ */
+:root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action']:focus-visible {
+  outline-offset: 2px;
+  box-shadow:
+    0 0 0 2px #040714,
+    0 0 0 7px var(--color-glow);
 }
 
 /* Controls under the track: round dots, the current one a white pill that fills with the dwell. */
@@ -717,9 +735,18 @@
     box-shadow: var(--dp-shadow-lit);
   }
 }
+/*
+ * The ring goes round the tile's art, not round the whole link with its count under it, so the
+ * app's halo moves from the link to the art.
+ */
+:root[data-service='disney-plus'] [data-svc='brand-tile']:focus-visible {
+  box-shadow: none;
+}
 :root[data-service='disney-plus'] [data-svc='brand-tile']:focus-visible [data-svc='brand-art'] {
   border-color: var(--dp-edge-lit);
-  box-shadow: var(--dp-shadow-lit);
+  box-shadow:
+    var(--dp-shadow-lit),
+    0 0 0 9px var(--color-glow);
   outline: 2px solid var(--color-focus);
   outline-offset: 4px;
 }

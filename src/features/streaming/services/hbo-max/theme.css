@@ -225,6 +225,23 @@
   outline: 2px solid var(--color-focus);
   outline-offset: 3px;
 }
+/*
+ * The focus ring. The brand colour is white, so the ring is white, and a white ring alone would
+ * melt into the white Play button or a bright poster behind it. Every ring in the look therefore
+ * has two lines: a black band fills the gap between the part and the white outline (3px, wide
+ * enough for every offset the look and the kit use), and the brand's violet light glows faintly
+ * outside it. The outline carries the meaning, so forced colours, which drop shadows, still draw
+ * it in the system colour. Cards, brand tiles and a grid's current card draw the ring on their
+ * frame rather than on the focused element, so they take the two lines there (see below). Only
+ * the kit's own parts (the ones with a data-svc hook) take the band: the app's shared controls on a
+ * title page draw their ring as a box-shadow, and a band set here would replace that ring.
+ */
+:root[data-service='hbo-max'] {
+  --hbo-ring-halo: 0 0 0 3px #000000, 0 0 0 7px var(--color-glow);
+}
+:root[data-service='hbo-max'] [data-svc='chrome'] [data-svc]:focus-visible:not([data-svc='card-link'], [data-svc='brand-tile'], [data-svc='preview'], [role='listbox']) {
+  box-shadow: var(--hbo-ring-halo);
+}
 :root[data-service='hbo-max'] [data-svc='page-title'] {
   font-weight: 600;
   letter-spacing: -0.005em;
@@ -451,12 +468,14 @@
     opacity: 1;
   }
 }
-/* Keyboard: the same white outline, drawn as the focus ring. */
+/* Keyboard: the same white outline, drawn as the focus ring with the look's black band and halo. */
 :root[data-service='hbo-max'] [data-svc='card-link']:focus-visible [data-svc='card-frame'],
 :root[data-service='hbo-max'] [data-svc='grid'] [role='listbox']:focus-visible [data-svc='card'][data-current] [data-svc='card-frame'] {
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
-  box-shadow: 0 14px 30px rgb(0 0 0 / 0.75);
+  box-shadow:
+    var(--hbo-ring-halo),
+    0 14px 30px rgb(0 0 0 / 0.75);
 }
 :root[data-service='hbo-max'] [data-svc='card-link']:focus-visible [data-svc='card-sheen'] {
   opacity: 1;
@@ -546,6 +565,11 @@
   border-color: rgb(255 255 255 / 0.1);
   background: var(--color-surface);
 }
+:root[data-service='hbo-max'] [data-svc='preview']:focus-visible {
+  box-shadow:
+    var(--hbo-ring-halo),
+    var(--elevation-3);
+}
 :root[data-service='hbo-max'] [data-svc='brand-art'] {
   border-color: var(--color-edge);
   background: radial-gradient(130% 120% at 50% 0%, #26233f, #0d0d12 72%);
@@ -555,6 +579,12 @@
     border-color: #ffffff;
     box-shadow: 0 0 0 1px #ffffff, 0 14px 30px rgb(0 0 0 / 0.7);
   }
+}
+:root[data-service='hbo-max'] [data-svc='brand-tile']:focus-visible [data-svc='brand-art'] {
+  outline-offset: 2px;
+  box-shadow:
+    var(--hbo-ring-halo),
+    0 14px 30px rgb(0 0 0 / 0.7);
 }
 :root[data-service='hbo-max'] [data-svc='brand-name'] {
   font-weight: 700;

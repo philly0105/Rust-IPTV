@@ -2,8 +2,8 @@
  * The Paramount+ brand for the tab strip and the top bar.
  *
  * The wordmark is the name set in Montserrat SemiBold (SIL Open Font Licence 1.1), title case with
- * the tracking pulled in by a hundredth of an em, converted to outlines with the run's wordmark
- * tool so no font loads for it. The plus is a plain geometric cross of two bars, raised to sit
+ * the tracking pulled in by a hundredth of an em, and converted to outline paths ahead of time, so
+ * no font loads for it. The plus is a plain geometric cross of two bars, raised to sit
  * beside the cap height. No official logo artwork, symbol or typeface is used.
  *
  * #0064ff is the brand blue; white on it reads at 4.92:1.

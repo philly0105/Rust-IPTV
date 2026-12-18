@@ -50,8 +50,9 @@
   --color-live: #ff6b6b;
   --color-live-solid: #cc2f38;
 
-  /* Focus is white with a blue halo: it reads on midnight, slate and art alike. */
-  --color-focus: #ffffff;
+  /* Focus is the service's blue itself: 3.9:1 or better on every panel and 6.8:1 on the page,
+     and 3:1 even against the white buttons and the current section pill it can sit beside. */
+  --color-focus: #1a98ff;
   --color-skeleton: #121c26;
   --color-skeleton-shine: #1e2a37;
   --color-logo-plate: #e9eef3;
@@ -248,10 +249,12 @@
   background: var(--color-surface);
   font-size: calc(15rem / 15);
 }
+/* The blue ring stands outside the field's white edge; forced colours keep the outline. */
 :root[data-service='prime-video'] [data-svc='search-input']:focus-visible {
   border-color: #ffffff;
-  box-shadow: 0 0 0 3px var(--color-glow);
-  outline: none;
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 7px var(--color-glow);
 }
 :root[data-service='prime-video'] [data-svc='search-icon'] {
   color: #e3e8ee;
@@ -423,10 +426,20 @@
   width: 1.5rem;
   height: 1.5rem;
 }
+/*
+ * On art the blue ring runs between two midnight lines (the shadow fills the gap inside the ring
+ * and shows 2 px past it), so it holds on pale, dark and blue pictures alike. The kit makes the
+ * banner's ring the text colour; this look keeps its blue there too.
+ */
+:root[data-service='prime-video'] [data-svc='hero'] {
+  --color-focus: var(--pv-blue);
+}
 :root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action']:focus-visible {
-  outline: 3px solid #ffffff;
+  outline: 3px solid var(--color-focus);
   outline-offset: 3px;
-  box-shadow: 0 0 0 8px var(--color-glow);
+  box-shadow:
+    0 0 0 8px var(--pv-midnight),
+    0 0 1rem 8px var(--color-glow);
 }
 
 /* Position: plain dots centred at the foot, the current one a white pill; arrows ride beside them. */
@@ -552,9 +565,12 @@
     height: 2rem;
   }
 }
+/* The arrow's band fades to clear over the cards, so its inset ring keeps a midnight line on
+   both sides. */
 :root[data-service='prime-video'] [data-svc='row-page'][data-dir]:focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: -4px;
+  outline: 3px solid var(--color-focus);
+  outline-offset: -6px;
+  box-shadow: inset 0 0 0 11px var(--pv-midnight);
 }
 
 /* Top 10: tall numerals in a white-to-slate fade, the poster tucked over their foot. */
@@ -588,7 +604,8 @@
     box-shadow: 0 12px 32px rgb(0 0 0 / 0.65);
   }
 }
-:root[data-service='prime-video'] [data-svc='card-link']:focus-visible [data-svc='card-frame'] {
+:root[data-service='prime-video'] [data-svc='card-link']:focus-visible [data-svc='card-frame'],
+:root[data-service='prime-video'] [data-svc='grid'] [role='listbox']:focus-visible [data-svc='card'][data-current] [data-svc='card-frame'] {
   outline: 3px solid var(--color-focus);
   outline-offset: 3px;
   box-shadow: 0 0 0 8px var(--color-glow);
@@ -727,7 +744,7 @@
   height: 1.25rem;
 }
 :root[data-service='prime-video'] [data-svc='preview-actions'] [data-svc='action']:focus-visible {
-  outline: 2px solid #ffffff;
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
   box-shadow: 0 0 0 6px var(--color-glow);
 }

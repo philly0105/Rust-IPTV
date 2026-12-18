@@ -49,8 +49,9 @@
   --color-live: #ff6a6a;
   --color-live-solid: #c4101c;
 
-  /* White focus: a red ring would vanish on the red buttons and read as a hover. */
-  --color-focus: #ffffff;
+  /* Focus is the screen red, which keeps 3:1 on every surface. A black line fills the gap between
+     the ring and what it marks (see "focus" below), so the ring stays apart from a red button. */
+  --color-focus: #ff2a2a;
   --color-skeleton: #161616;
   --color-skeleton-shine: #242424;
   --color-logo-plate: #efefef;
@@ -135,6 +136,26 @@
   --svc-drift-ms: 32s;
   --svc-track-pad: 1.5rem;
   --sho-caps: 0.14em;
+}
+
+/* -------------------------------------------------------------- focus */
+
+/* Every ring is drawn 2px off its control. A black line fills that gap and the brand red glows
+   beyond the ring, so the ring reads on a red fill, on banner art and on the black page alike.
+   Fields keep their own focus treatment, and a control that hands its ring to a child (the cards,
+   which ring the poster) is left alone, or a second box would frame its caption. In forced colours
+   the shadows drop out and the outline alone remains, in the system colour. */
+:root[data-service='showtime']
+  :focus-visible:not(input, textarea, select, [class~='outline-none'], [class~='focus-visible:outline-none']) {
+  box-shadow:
+    0 0 0 2px #000000,
+    0 0 0 7px var(--color-glow);
+}
+/* A See all or search grid holds focus itself and rings its current card. A second ring round the
+   whole grid would only frame the page, so it turns transparent: forced colours still draw it. */
+:root[data-service='showtime'] [data-svc='grid'] [role='listbox']:focus-visible:has([data-svc='card'][data-current]) {
+  outline-color: transparent;
+  box-shadow: none;
 }
 
 /* ------------------------------------------------------------ top bar */
@@ -587,6 +608,37 @@
   font-weight: 900;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+
+/* A title page speaks the banner's type: its name in the billboard's heavy capitals, its section
+   headings like the row headings, and the actions beside a heading (See all, Download season) like
+   the rows' See all link. The size tops out lower than the banner's because the poster shares the
+   line, and a third line is allowed as there. */
+:root[data-service='showtime'] [data-svc-page='title'] h1 {
+  font-size: clamp(1.75rem, 3.2vw + 0.5rem, 3.25rem);
+  font-weight: 900;
+  line-height: 0.98;
+  letter-spacing: 0.015em;
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+:root[data-service='showtime'] [data-svc-page='title'] h2 {
+  font-size: clamp(0.9375rem, 1.15vw, 1.125rem);
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+:root[data-service='showtime'] [data-svc-page='title'] h2 + div :is(a, button) {
+  font-size: calc(11.5rem / 15);
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+:root[data-service='showtime'] [data-svc-page='title'] h2 + div a {
+  color: var(--color-accent);
+}
+:root[data-service='showtime'] [data-svc-page='title'] h2 + div a:hover {
+  color: var(--color-accent-hover);
 }
 
 :root[data-service='showtime'] [data-svc='preview'] {

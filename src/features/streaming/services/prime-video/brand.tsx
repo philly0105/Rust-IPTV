@@ -2,8 +2,8 @@
  * Prime Video's brand for the tab strip and the top bar.
  *
  * The wordmark is the name in lowercase, set in Source Sans 3 ExtraBold (800) with the letters
- * drawn a touch closer, then converted to SVG outlines with the run's wordmark tool, so no font
- * file loads for it. Source Sans 3 is by Paul D. Hunt for Adobe, released under the SIL Open Font
+ * drawn a touch closer, then converted to SVG path outlines (THEMING.md, Fonts and wordmarks,
+ * gives the steps), so no font file loads for it. Source Sans 3 is by Paul D. Hunt for Adobe, released under the SIL Open Font
  * Licence 1.1. It is not the service's own typeface, and the mark carries none of its logo art.
  *
  * The brand colour is the service's published blue; dark ink reads on it at 6.8:1 (white would

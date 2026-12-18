@@ -2,8 +2,8 @@
  * The Showtime brand for the tab strip and the top bar.
  *
  * Wordmark: the name in capitals, set in League Gothic (SIL Open Font Licence 1.1, from the
- * @fontsource/league-gothic package) with 0.06em of letter-spacing, converted to outlines with the
- * run's wordmark tool, so no font file loads for it. The one geometric accent is a plain rule
+ * @fontsource/league-gothic package) with 0.06em of letter-spacing and converted to the outline
+ * path below, so no font file loads for it. The one geometric accent is a plain rule
  * under the letters, standing for the red bar the network frames its key art with. No
  * official artwork, symbol or typeface is used, and the circle of the real logo is left out.
  */

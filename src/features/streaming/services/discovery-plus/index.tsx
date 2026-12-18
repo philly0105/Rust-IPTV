@@ -1,7 +1,7 @@
 /*
  * The Discovery+ look: a graphite page lit by the service's button blue, wide 16:9 tiles with the
  * title under them, a billboard that pushes its slides along, and the white tile ring the service
- * draws around the title under the pointer or the remote.
+ * draws around the title under the pointer (keyboard focus takes the link blue).
  *
  * Layout and motion come from a study of the service's web app and its public design-system
  * tokens: the page colour, the button blues, 6 px tile corners, 150 ms ease-in-out control

@@ -2,9 +2,9 @@
  * The Disney+ brand for the tab strip and the top bar.
  *
  * The wordmark is the name set in Quicksand Bold (SIL Open Font Licence 1.1), tracked in a touch
- * and converted to outlines with the run's wordmark tool, so no font file loads for it. Its round
- * terminals give the friendly, storybook warmth the service is known for without borrowing any of
- * its own lettering. The compact mark is the same face setting D+.
+ * and converted to SVG outlines (see THEMING.md, Fonts and wordmarks), so no font file loads for
+ * it. Its round terminals give the friendly, storybook warmth the service is known for without
+ * borrowing any of its own lettering. The compact mark is the same face setting D+.
  *
  * The tab colour is the service's classic royal blue; white reads on it at 5.4:1.
  */

@@ -250,8 +250,12 @@
 :root[data-service='crunchyroll'] [data-svc='search-input']:hover {
   border-color: var(--color-fg-subtle);
 }
+/* The field has only a bottom line, so a recoloured border alone is too thin to find: the whole
+   field takes the focus ring, flush with its edge, and keeps the orange glow outside it. */
 :root[data-service='crunchyroll'] [data-svc='search-input']:focus-visible {
   border-color: var(--color-focus);
+  outline: 2px solid var(--color-focus);
+  outline-offset: 0;
 }
 
 :root[data-service='crunchyroll'] [data-svc='exit'],
@@ -297,6 +301,11 @@
   height: calc(42rem / 15);
   padding-inline: 1.25rem;
   font-size: calc(14rem / 15);
+}
+/* The pale ring stands a step further off the buttons, so it never merges with the orange fill or
+   the orange outline of a second action. */
+:root[data-service='crunchyroll'] [data-svc='action']:focus-visible {
+  outline-offset: 3px;
 }
 :root[data-service='crunchyroll'] [data-svc='action'][data-variant='secondary'] {
   border: 2px solid var(--color-accent-solid);
@@ -547,6 +556,20 @@
   opacity: 1;
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
+}
+/* A grid's scroller has no side padding, so the first column's sheet and a ring outside it would
+   be cut off at the start edge. In a grid the sheet keeps to the card's width and the ring is drawn
+   just inside its edge; the frame's own ring, which would peek out at the sides, gives way to it. */
+:root[data-service='crunchyroll'] [data-svc='grid'] [data-svc='card-cover'] {
+  inset-inline: 0;
+}
+:root[data-service='crunchyroll'] [data-svc='grid'] [data-svc='card']:has(> [data-svc='card-link']:focus-visible) [data-svc='card-cover'],
+:root[data-service='crunchyroll'] [data-svc='grid'] [role='listbox']:focus-visible [data-svc='card'][data-current] [data-svc='card-cover'] {
+  outline-offset: -2px;
+}
+:root[data-service='crunchyroll'] [data-svc='grid'] [data-svc='card']:has(> [data-svc='card-link']:focus-visible) [data-svc='card-frame'],
+:root[data-service='crunchyroll'] [data-svc='grid'] [role='listbox']:focus-visible [data-svc='card'][data-current] [data-svc='card-frame'] {
+  outline-color: transparent;
 }
 
 /* ------------------------------------------------ preview, tiles, grid */

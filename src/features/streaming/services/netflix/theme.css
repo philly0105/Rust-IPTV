@@ -4,8 +4,13 @@
  * Palette: the near-black #141414 page of the service's web app, #181818 for the expanded card,
  * greys stepping up from there, white primary text and #b3b3b3 secondary text. The brand red
  * #e50914 is a fill and a mark only (primary buttons, progress, badges, the wordmark); red text
- * uses a lighter tone that reads at 4.5:1 on every surface. Focus is white, as on the service's
- * TV apps, because a red ring disappears against red fills.
+ * uses a lighter tone that reads at 4.5:1 on every surface.
+ *
+ * Focus is a ring in the brand red, which holds 3:1 on the page and all three surfaces. A red ring
+ * alone would melt into red fills (the primary button, the wordmark) and red box art, so the
+ * "glow" token is a near-black band: every ring stands off its control and the band fills that
+ * gap, putting a dark line between the control and the red. Over the billboard art the band also
+ * keeps the ring clear of the picture. Forced colours drop the band and keep the outline.
  *
  * Type: Hanken Grotesk for the interface and titles (the service's own face is not open), Bebas
  * Neue for the top 10 numerals.
@@ -48,7 +53,7 @@
   --color-live: #ff5f66;
   --color-live-solid: #c11119;
 
-  --color-focus: #ffffff;
+  --color-focus: #e50914;
   --color-skeleton: #222222;
   --color-skeleton-shine: #2c2c2c;
   --color-logo-plate: #e5e5e5;
@@ -61,7 +66,7 @@
   --color-hover: rgb(255 255 255 / 0.08);
   --color-active: rgb(255 255 255 / 0.14);
   --color-scrim: rgb(0 0 0 / 0.72);
-  --color-glow: rgb(255 255 255 / 0.3);
+  --color-glow: rgb(0 0 0 / 0.8);
   --color-glass: rgb(20 20 20 / 0.72);
   --color-glass-strong: rgb(20 20 20 / 0.88);
   --color-glass-border: rgb(255 255 255 / 0.22);
@@ -222,6 +227,7 @@
 :root[data-service='netflix'] [data-svc='nav-link']:focus-visible {
   outline: 2px solid var(--color-focus);
   outline-offset: 4px;
+  box-shadow: 0 0 0 4px var(--color-glow);
 }
 
 /* Search folds to its magnifier at every width and opens into a black box with a white edge. */
@@ -263,13 +269,16 @@
 :root[data-service='netflix'] [data-svc='search-input']:focus-visible {
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--color-glow);
 }
 
+/* The wordmark is red too: the dark band keeps its ring apart from the letters. */
 :root[data-service='netflix'] [data-svc='exit']:focus-visible,
 :root[data-service='netflix'] [data-svc='back']:focus-visible,
 :root[data-service='netflix'] [data-svc='brand-link']:focus-visible {
   outline: 2px solid var(--color-focus);
   outline-offset: 3px;
+  box-shadow: 0 0 0 3px var(--color-glow);
 }
 
 /* Phone bottom bar: near-black, grey icons, the current one white. */
@@ -287,6 +296,19 @@
 }
 
 /* ----------------------------------------------------------------- banner */
+
+/*
+ * The kit turns the ring white over artwork. This look keeps it red there as well: the dark band
+ * under every ring keeps it readable on any picture.
+ */
+:root[data-service='netflix'] [data-svc='hero'] {
+  --color-focus: #e50914;
+}
+:root[data-service='netflix'] :is([data-svc='hero-control'], [data-svc='hero-tick']):focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--color-glow);
+}
 
 /*
  * A whisper of the service's vignette from the start edge, and the page colour rising from the
@@ -409,8 +431,9 @@
   height: 1.25rem;
 }
 :root[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action']:focus-visible {
-  outline: 2px solid #ffffff;
+  outline: 2px solid var(--color-focus);
   outline-offset: 3px;
+  box-shadow: 0 0 0 3px var(--color-glow);
 }
 
 /* The slide controls ride the end edge on a grey plate with a pale rule, like the rating plate there. */
@@ -602,7 +625,11 @@
   }
 }
 
-/* The top 10: tall outlined Bebas numerals in the page colour with the poster tucked over them. */
+/*
+ * The top 10: tall outlined Bebas numerals in the page colour with the poster tucked over them.
+ * The outline carries the rank, so its grey reads at 4.5:1 on the page (#808080 on #141414 is
+ * 4.67:1).
+ */
 :root[data-service='netflix'] [data-svc='rank-numeral'] {
   margin-inline-end: calc(var(--svc-numeral-width) * -0.12);
   font-size: calc(var(--svc-card-width) * 1.7);
@@ -610,7 +637,7 @@
   line-height: 0.76;
   letter-spacing: -0.02em;
   color: var(--color-bg);
-  -webkit-text-stroke: max(3px, 0.022em) #595959;
+  -webkit-text-stroke: max(3px, 0.022em) #808080;
 }
 :root[data-service='netflix'] [data-svc='rank-numeral'][data-skeleton] {
   -webkit-text-stroke: 0;
@@ -708,9 +735,11 @@
 :root[data-service='netflix'] [data-svc='card'][data-open] [data-svc='card-frame'] {
   opacity: 1;
 }
-:root[data-service='netflix'] [data-svc='card-link']:focus-visible [data-svc='card-frame'] {
-  outline: 2px solid #ffffff;
+:root[data-service='netflix'] [data-svc='card-link']:focus-visible [data-svc='card-frame'],
+:root[data-service='netflix'] [data-svc='grid'] [role='listbox']:focus-visible [data-svc='card'][data-current] [data-svc='card-frame'] {
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--color-glow);
 }
 
 /* ---------------------------------------------------------- preview panel */
@@ -765,8 +794,9 @@
   margin-inline-start: auto;
 }
 :root[data-service='netflix'] [data-svc='preview-actions'] > :is(button, a):focus-visible {
-  outline: 2px solid #ffffff;
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--color-glow);
 }
 :root[data-service='netflix'] [data-svc='preview-title'] {
   font-size: calc(16rem / 15);

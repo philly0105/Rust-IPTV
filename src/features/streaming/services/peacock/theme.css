@@ -6,8 +6,14 @@
  * grow a little and take a white ring under the pointer, the way the service's own tiles do.
  *
  * Values come from the service's public web toolkit: black page, #1d1e20 and #323538 panels,
- * #a4a5a7 secondary text, a white focus border, and primary buttons filled with a vertical
- * #ffe000 to #fccc12 to #ffa800 gradient with black text.
+ * #a4a5a7 secondary text, and primary buttons filled with a vertical #ffe000 to #fccc12 to
+ * #ffa800 gradient with black text.
+ *
+ * The keyboard ring is the brand yellow, which holds at least 8:1 on the black page and on every
+ * panel. Where the ring could meet yellow (a gold button, a poster with yellow art, bright banner
+ * art) a black line fills the gap between the part and the ring, so the ring never merges with
+ * what it surrounds. That line is a shadow, which forced-colours mode drops; the ring itself is an
+ * outline, which that mode keeps and draws in the system colour.
  */
 
 :root[data-service='peacock'][data-theme='dark'] {
@@ -47,7 +53,7 @@
   --color-live: #ff7a7a;
   --color-live-solid: #cc0000;
 
-  --color-focus: #ffffff;
+  --color-focus: #fccc12;
   --color-skeleton: #17181a;
   --color-skeleton-shine: #2a2c2f;
   --color-logo-plate: #f4f4f4;
@@ -60,7 +66,7 @@
   --color-hover: rgb(255 255 255 / 0.08);
   --color-active: rgb(255 255 255 / 0.14);
   --color-scrim: rgb(0 0 0 / 0.78);
-  --color-glow: rgb(255 255 255 / 0.3);
+  --color-glow: rgb(252 204 18 / 0.3);
   --color-glass: rgb(29 30 32 / 0.78);
   --color-glass-strong: rgb(0 0 0 / 0.86);
   --color-glass-border: rgb(255 255 255 / 0.16);
@@ -334,6 +340,13 @@
   outline: 2px solid var(--color-focus);
   outline-offset: 3px;
 }
+/* The black line between a gold button and its yellow ring keeps the two apart. */
+:root[data-service='peacock'] [data-svc='action']:focus-visible,
+:root[data-service='peacock'] [data-svc='action'][data-variant='primary']:not(:disabled, [aria-disabled='true']):focus-visible {
+  box-shadow:
+    0 0 0 3px #000000,
+    0 0 0 8px var(--color-glow);
+}
 
 /* ------------------------------------------------------------- banner */
 
@@ -349,6 +362,13 @@
 :root[data-service='peacock'][dir='rtl'] [data-svc='hero-scrim'] {
   background:
     linear-gradient(to top, #000000 0%, rgb(0 0 0 / 0.6) 14%, rgb(0 0 0 / 0) 40%);
+}
+/*
+ * The kit turns the ring white over banner art. Here it stays yellow: the copy sits on the dark
+ * copy shade, the buttons carry a black line inside the ring, and the slide controls sit on a dark pill.
+ */
+:root[data-service='peacock'] [data-svc='hero'] {
+  --color-focus: #fccc12;
 }
 :root[data-service='peacock'] [data-svc='hero-copy'] {
   gap: 0.875rem;
@@ -479,12 +499,15 @@
       var(--elevation-3);
   }
 }
-/* Keyboard: the same ring, a pixel heavier, hugging the art. */
+/* Keyboard: a heavier ring in the brand yellow, with a black line between it and the art. */
 :root[data-service='peacock'] [data-svc='card-link']:focus-visible [data-svc='card-frame'],
 :root[data-service='peacock'] [data-svc='grid'] [role='listbox']:focus-visible [data-svc='card'][data-current] [data-svc='card-frame'] {
   outline: 3px solid var(--color-focus);
   outline-offset: 2px;
-  box-shadow: var(--elevation-3);
+  box-shadow:
+    0 0 0 2px #000000,
+    0 0 0 9px var(--color-glow),
+    var(--elevation-3);
 }
 /* A soft light from the top edge, as if the tile were lit from above. */
 :root[data-service='peacock'] [data-svc='card-sheen'] {

@@ -3,7 +3,7 @@
  * confident type, a centred glass tab pill over a tall billboard, upright posters that grow
  * slowly under the pointer and catch a glancing highlight, and a floating glass tab bar on phones.
  *
- * Choices, from a study of the Apple TV app and tv.apple.com (sources in the build report):
+ * Choices, from a study of the Apple TV app and its web player:
  * - Posters for ordinary rows: the 2025 redesign moved the app to upright poster art, which is
  *   also what most playlist titles carry. Continue watching stays landscape, like Up Next.
  * - A numbered top row, after the app's Top 10 charts.

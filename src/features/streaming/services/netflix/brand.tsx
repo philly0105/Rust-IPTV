@@ -2,9 +2,10 @@
  * The Netflix brand for the tab strip and the top bar.
  *
  * The wordmark is the name set in Anton (Vernon Adams, SIL Open Font Licence 1.1), a heavy
- * condensed grotesque, with letter-spacing 0.01 em, converted to outlines with the run's wordmark
- * tool so no font loads for it. It is plain typesetting: no official logo artwork, symbol or
- * typeface is traced or embedded. The compact mark is the same face's capital N.
+ * condensed grotesque, with letter-spacing 0.01 em, and converted to SVG outlines (the steps are
+ * in THEMING.md, under Fonts and wordmarks) so no font loads for it. It is plain typesetting: no
+ * official logo artwork, symbol or typeface is traced or embedded. The compact mark is the same
+ * face's capital N.
  */
 
 import type { ServiceBrand, WordmarkProps } from '../../kit/theme';

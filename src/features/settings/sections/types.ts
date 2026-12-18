@@ -37,6 +37,7 @@ export const SECTION_IDS = [
   'epg',
   'recording',
   'metadata',
+  'streaming',
   'appearance',
   'parental',
   'remote',

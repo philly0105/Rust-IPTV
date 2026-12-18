@@ -57,7 +57,7 @@ function SavedMark({ state, className }: { state: SaveState; className?: string 
  * row: the bottom padding (py-3.5) holds the 12 px mark (leading-none) with 2 px to spare, and
  * the control sits above it, the description at the start.
  */
-function RowMark({ rowId }: { rowId: string }) {
+export function RowMark({ rowId }: { rowId: string }) {
   const fb = useContext(SaveFeedback);
   return (
     <SavedMark

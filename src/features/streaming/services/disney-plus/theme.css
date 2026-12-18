@@ -1,0 +1,848 @@
+/*
+ * The Disney+ look.
+ *
+ * A navy so deep it reads as night (#040714), lifting to a lighter blue at the top of the page
+ * with a faint field of stars. Text is the service's soft white (#f9f9f9) in Nunito Sans, the
+ * closest open face in the run's packages to the service's humanist geometric type. Primary
+ * buttons are that white with navy text, as Play is on the service; secondary buttons are a dark
+ * veil with a white edge. The brand blue fills the tab, and a light aurora cyan carries links,
+ * marks and the focus ring.
+ *
+ * The signature is the card: a 3 px hairline border at 10 % white and a two-layer drop shadow at
+ * rest; under the pointer the card grows 5 %, the border turns nearly white and the shadow deepens,
+ * over 250 ms on a soft ease-out. Brand tiles, the banner cards and the bar's links share the
+ * same quiet, bright-edged vocabulary.
+ */
+
+:root[data-service='disney-plus'][data-theme='dark'] {
+  color-scheme: dark;
+
+  --color-bg: #040714;
+  --color-surface: #0f1323;
+  --color-surface-2: #171b2c;
+  --color-surface-3: #20253a;
+  --color-pressed: #2a3048;
+  --color-raised: #1c2134;
+  --color-selected: #262c44;
+  --color-border: #7d849c;
+  --color-edge: #2b3149;
+  --color-divider: #1b2033;
+
+  --color-fg: #f9f9f9;
+  --color-fg-muted: #cacaca;
+  --color-fg-subtle: #a0a4b2;
+
+  --color-accent: #66d3f4;
+  --color-accent-hover: #8fe0f8;
+  --color-accent-pressed: #45c3ec;
+  --color-accent-fg: #04121e;
+  --color-accent-mark: #3cc8f0;
+  --color-accent-solid: #f9f9f9;
+  --color-accent-solid-hover: #ffffff;
+  --color-accent-solid-pressed: #d6d8de;
+  --color-accent-solid-fg: #040714;
+
+  --color-danger: #ff8a80;
+  --color-danger-solid: #c62f3a;
+  --color-danger-solid-hover: #b02833;
+  --color-danger-solid-pressed: #96212b;
+  --color-success: #4fd8a5;
+  --color-warning: #f2c75c;
+  --color-live: #ff7a72;
+  --color-live-solid: #c8303a;
+
+  --color-focus: #8fe0f8;
+  --color-skeleton: #141930;
+  --color-skeleton-shine: #222944;
+  --color-logo-plate: #eef0f4;
+  --color-logo-plate-dark: #151a2c;
+  --color-on-glass: #f9f9f9;
+  --color-on-glass-muted: #d6d8de;
+  --color-glass-accent: #8fe0f8;
+  --color-glass-accent-fg: #04121e;
+
+  --color-hover: rgb(249 249 249 / 0.07);
+  --color-active: rgb(249 249 249 / 0.12);
+  --color-scrim: rgb(4 7 20 / 0.8);
+  --color-glow: rgb(2 214 232 / 0.32);
+  --color-glass: rgb(4 7 20 / 0.72);
+  --color-glass-strong: rgb(4 7 20 / 0.88);
+  --color-glass-border: rgb(249 249 249 / 0.24);
+
+  --elevation-1: 0 1px 0 rgb(249 249 249 / 0.04), 0 10px 20px -12px rgb(0 0 0 / 0.8);
+  --elevation-2: 0 16px 10px -10px rgb(0 0 0 / 0.73), 0 26px 30px -10px rgb(0 0 0 / 0.69);
+  --elevation-3: 0 30px 22px -10px rgb(0 0 0 / 0.72), 0 40px 58px -16px rgb(0 0 0 / 0.8);
+
+  --font-sans: 'Nunito Sans Variable', 'Avenir Next', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  --font-display: 'Nunito Sans Variable', 'Avenir Next', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+
+  --radius-xs: calc(3rem / 15);
+  --radius-sm: calc(4rem / 15);
+  --radius-md: calc(5rem / 15);
+  --radius-lg: calc(10rem / 15);
+  --radius-xl: calc(12rem / 15);
+  --duration-fast: 150ms;
+  --duration-base: 250ms;
+  --duration-slow: 400ms;
+}
+
+/* Nunito Sans from its @fontsource package: latin and latin-ext, the variable weight axis. */
+@font-face {
+  font-family: 'Nunito Sans Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 1000;
+  src: url('@fontsource-variable/nunito-sans/files/nunito-sans-latin-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Nunito Sans Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 1000;
+  src: url('@fontsource-variable/nunito-sans/files/nunito-sans-latin-ext-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Nunito Sans Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 1000;
+  src: url('@fontsource-variable/nunito-sans/files/nunito-sans-cyrillic-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: 'Nunito Sans Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 1000;
+  src: url('@fontsource-variable/nunito-sans/files/nunito-sans-vietnamese-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+}
+
+/* ------------------------------------------------------------------ knobs */
+
+:root[data-service='disney-plus'] {
+  --svc-card-radius: calc(10rem / 15);
+  --svc-card-scale: 1.05;
+  --svc-hover-ms: 250ms;
+  --svc-ease: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  --svc-ease-in-out: cubic-bezier(0.45, 0, 0.2, 1);
+  --svc-hero-change-ms: 700ms;
+  --svc-hero-card: min(91cqw, 110rem);
+  --svc-hero-gap: calc(20rem / 15);
+  --svc-track-pad: calc(34rem / 15);
+
+  /* The card's edge and shadow at rest and under the pointer. */
+  --dp-edge: rgb(249 249 249 / 0.1);
+  --dp-edge-lit: rgb(249 249 249 / 0.8);
+  --dp-shadow: 0 26px 30px -10px rgb(0 0 0 / 0.69), 0 16px 10px -10px rgb(0 0 0 / 0.73);
+  --dp-shadow-lit: 0 40px 58px -16px rgb(0 0 0 / 0.8), 0 30px 22px -10px rgb(0 0 0 / 0.72);
+}
+
+/* -------------------------------------------------------------- the sky */
+
+/*
+ * The page: a lighter navy at the top falling into night, and a faint fixed starfield that fades
+ * out below the banner. Three tiled layers of tiny dots at different pitches keep the stars from
+ * reading as a grid.
+ */
+:root[data-service='disney-plus'] [data-svc='chrome'] {
+  isolation: isolate;
+  background:
+    radial-gradient(ellipse 90% 55% at 50% -12%, #1b2a5e 0%, rgb(27 42 94 / 0.35) 45%, rgb(4 7 20 / 0) 75%),
+    linear-gradient(180deg, #0b1130 0%, #060a1d 38%, #040714 70%);
+}
+:root[data-service='disney-plus'] [data-svc='chrome']::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    radial-gradient(circle at 17px 23px, rgb(249 249 249 / 0.55) 0 0.6px, rgb(249 249 249 / 0) 1.3px),
+    radial-gradient(circle at 141px 87px, rgb(196 236 255 / 0.45) 0 0.7px, rgb(196 236 255 / 0) 1.4px),
+    radial-gradient(circle at 63px 151px, rgb(249 249 249 / 0.35) 0 0.5px, rgb(249 249 249 / 0) 1.1px);
+  background-size:
+    197px 173px,
+    263px 229px,
+    331px 307px;
+  mask-image: linear-gradient(180deg, #000 0%, rgb(0 0 0 / 0.55) 40%, rgb(0 0 0 / 0) 78%);
+  opacity: 0.8;
+}
+
+/* ---------------------------------------------------------------- top bar */
+
+:root[data-service='disney-plus'] [data-svc='top-bar'] {
+  height: calc(72rem / 15);
+  background-color: rgb(4 7 20 / 0);
+  box-shadow: none;
+}
+:root[data-service='disney-plus'] [data-svc='top-bar'][data-scrolled] {
+  background-color: #090b13;
+  box-shadow: 0 1px 0 rgb(249 249 249 / 0.05), 0 14px 24px -14px rgb(0 0 0 / 0.9);
+}
+:root[data-service='disney-plus'] [data-svc='top-bar'][data-phone] {
+  height: calc(58rem / 15);
+}
+:root[data-service='disney-plus'] [data-svc='brand-link'] {
+  font-size: calc(34rem / 15);
+  color: #f9f9f9;
+  margin-inline-end: 0.5rem;
+}
+:root[data-service='disney-plus'] [data-svc='top-bar'][data-phone] [data-svc='brand-link'] {
+  font-size: calc(27rem / 15);
+}
+
+/* Small tracked capitals, all in the soft white, with an underline that grows from the start edge. */
+:root[data-service='disney-plus'] [data-svc='nav-list'] {
+  gap: clamp(0.25rem, 1.2vw, 1.25rem);
+}
+:root[data-service='disney-plus'] [data-svc='nav-link'] {
+  height: calc(40rem / 15);
+  padding-inline: 0.375rem;
+  border-radius: var(--radius-sm);
+  color: var(--color-fg);
+  font-size: calc(13rem / 15);
+  font-weight: 700;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+}
+:root[data-service='disney-plus'] [data-svc='nav-link'][data-current] {
+  font-weight: 800;
+}
+:root[data-service='disney-plus'] [data-svc='nav-link']::after {
+  inset-inline: 0.375rem;
+  bottom: calc(5rem / 15);
+  height: 2px;
+  border-radius: 0 0 4px 4px;
+  background: var(--color-fg);
+  opacity: 0;
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+:root[data-service='disney-plus'][dir='rtl'] [data-svc='nav-link']::after,
+:root[data-service='disney-plus'] [dir='rtl'] [data-svc='nav-link']::after {
+  transform-origin: right center;
+}
+:root[data-service='disney-plus'] [data-svc='nav-link']:hover::after,
+:root[data-service='disney-plus'] [data-svc='nav-link'][data-current]::after {
+  opacity: 1;
+  transform: scaleX(1);
+}
+
+:root[data-service='disney-plus'] [data-svc='page-title'] {
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
+:root[data-service='disney-plus'] [data-svc='back'] {
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-size: calc(12.5rem / 15);
+}
+
+:root[data-service='disney-plus'] [data-svc='search-input'] {
+  height: calc(38rem / 15);
+  border-radius: var(--radius-sm);
+  background: rgb(249 249 249 / 0.06);
+  border-color: rgb(249 249 249 / 0.32);
+  color: var(--color-fg);
+  font-size: calc(14rem / 15);
+}
+:root[data-service='disney-plus'] [data-svc='search-input']:hover {
+  border-color: rgb(249 249 249 / 0.6);
+}
+:root[data-service='disney-plus'] [data-svc='search-input']:focus-visible {
+  border-color: var(--color-fg);
+  background: rgb(249 249 249 / 0.1);
+}
+:root[data-service='disney-plus'] [data-svc='search-icon'] {
+  color: var(--color-fg-muted);
+}
+:root[data-service='disney-plus'] [data-svc='exit'] {
+  box-shadow: inset 0 0 0 1px rgb(249 249 249 / 0.3);
+}
+:root[data-service='disney-plus'] [data-svc='exit']:hover {
+  background: rgb(249 249 249 / 0.1);
+  box-shadow: inset 0 0 0 1px rgb(249 249 249 / 0.8);
+}
+
+/* Phone bottom bar: icons on night navy, the current one bright with a small lit dot. */
+:root[data-service='disney-plus'] [data-svc='bottom-bar'] {
+  background: #090b13;
+  box-shadow: 0 -1px 0 rgb(249 249 249 / 0.06);
+}
+:root[data-service='disney-plus'] [data-svc='bottom-bar-item'] {
+  position: relative;
+  color: var(--color-fg-subtle);
+  font-size: calc(11rem / 15);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+:root[data-service='disney-plus'] [data-svc='bottom-bar-item'][data-current] {
+  color: var(--color-fg);
+  font-weight: 800;
+}
+:root[data-service='disney-plus'] [data-svc='bottom-bar-item'][data-current] [data-svc='bottom-bar-icon'] {
+  color: var(--color-fg);
+}
+:root[data-service='disney-plus'] [data-svc='bottom-bar-item']::before {
+  content: '';
+  position: absolute;
+  top: calc(5rem / 15);
+  inset-inline-start: 50%;
+  width: calc(4rem / 15);
+  height: calc(4rem / 15);
+  margin-inline-start: calc(-2rem / 15);
+  border-radius: 999px;
+  background: var(--color-accent-mark);
+  box-shadow: 0 0 6px var(--color-accent-mark);
+  opacity: 0;
+}
+:root[data-service='disney-plus'] [data-svc='bottom-bar-item'][data-current]::before {
+  opacity: 1;
+}
+
+/* ----------------------------------------------------------------- banner */
+
+:root[data-service='disney-plus'] [data-svc='hero'] {
+  background: transparent;
+}
+:root[data-service='disney-plus'] [data-svc='hero'][data-variant='carousel'] {
+  padding-block: calc(10rem / 15) 0;
+}
+:root[data-service='disney-plus'] [data-svc='hero-card'] {
+  height: clamp(16rem, 31cqw, 31rem);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--dp-shadow);
+}
+/* The same lit hairline the cards wear, drawn over the art. */
+:root[data-service='disney-plus'] [data-svc='hero-card']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 3px var(--dp-edge);
+  pointer-events: none;
+}
+:root[data-service='disney-plus'] [data-svc='hero-slide'][data-state='active'] [data-svc='hero-card']:hover::after {
+  box-shadow: inset 0 0 0 3px var(--dp-edge-lit);
+}
+/* Neighbours peek in at full size, dimmed, rather than shrunk. */
+:root[data-service='disney-plus'] [data-svc='hero-track'] > [data-svc='hero-slide']:is([data-state='idle'], [data-state='leaving']) {
+  opacity: 0.5;
+  transform: none;
+}
+:root[data-service='disney-plus'] [data-svc='hero-scrim'] {
+  background:
+    linear-gradient(to top, rgb(4 7 20 / 0.92) 0%, rgb(4 7 20 / 0.55) 30%, rgb(4 7 20 / 0) 62%),
+    linear-gradient(to right, rgb(4 7 20 / 0.85) 0%, rgb(4 7 20 / 0.35) 38%, rgb(4 7 20 / 0) 62%);
+}
+:root[data-service='disney-plus'][dir='rtl'] [data-svc='hero-scrim'],
+:root[data-service='disney-plus'] [dir='rtl'] [data-svc='hero-scrim'] {
+  background:
+    linear-gradient(to top, rgb(4 7 20 / 0.92) 0%, rgb(4 7 20 / 0.55) 30%, rgb(4 7 20 / 0) 62%),
+    linear-gradient(to left, rgb(4 7 20 / 0.85) 0%, rgb(4 7 20 / 0.35) 38%, rgb(4 7 20 / 0) 62%);
+}
+:root[data-service='disney-plus'] [data-svc='hero-card'] > [data-svc='hero-copy'] {
+  gap: 0.625rem;
+  padding: clamp(1.25rem, 3cqw, 2.75rem) clamp(1.25rem, 3.6cqw, 3.25rem);
+}
+:root[data-service='disney-plus'] [data-svc='hero-kicker'] {
+  font-size: calc(11.5rem / 15);
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-accent);
+}
+:root[data-service='disney-plus'] [data-svc='hero-title'] {
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.05;
+}
+:root[data-service='disney-plus'] [data-svc='hero-card'] [data-svc='hero-title'] {
+  font-size: clamp(1.625rem, 3.3cqw, 3rem);
+}
+:root[data-service='disney-plus'] [data-svc='hero-meta'] {
+  font-weight: 600;
+  color: var(--color-on-glass-muted);
+}
+:root[data-service='disney-plus'] [data-svc='hero-plot'] {
+  color: var(--color-on-glass-muted);
+}
+
+/* Banner buttons: Play in soft white with navy text; the others a dark veil with a white edge. */
+:root[data-service='disney-plus'] [data-svc='hero-actions'] {
+  gap: 0.875rem;
+}
+:root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) :is(button, a) {
+  border-radius: var(--radius-sm);
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+:root[data-service='disney-plus'] [data-svc='hero-actions'] :is(button, a) {
+  min-height: calc(50rem / 15);
+  padding-inline: 1.5rem;
+  font-size: calc(14rem / 15);
+}
+:root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) :is(button, a).bg-surface-2 {
+  border: 1px solid #f9f9f9;
+  background-color: rgb(0 0 0 / 0.32);
+  color: #f9f9f9;
+}
+:root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) :is(button, a).bg-surface-2:hover {
+  background-color: #c6c6c6;
+  border-color: #c6c6c6;
+  color: #040714;
+}
+:root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) :is(button, a).bg-accent-solid:hover {
+  background-color: #dcdcdc;
+}
+
+/* Controls under the track: round dots, the current one a white pill that fills with the dwell. */
+:root[data-service='disney-plus'] [data-svc='hero'][data-variant='carousel'] [data-svc='hero-controls'] {
+  margin-top: 0.625rem;
+  color: var(--color-fg-subtle);
+}
+:root[data-service='disney-plus'] [data-svc='hero-tick-bar'] {
+  width: calc(7rem / 15);
+  height: calc(7rem / 15);
+  background: rgb(150 158 171 / 0.7);
+}
+:root[data-service='disney-plus'] [data-svc='hero-tick'][data-current] [data-svc='hero-tick-bar'] {
+  width: calc(22rem / 15);
+  background: rgb(249 249 249 / 0.3);
+}
+:root[data-service='disney-plus'] [data-svc='hero-tick-fill'] {
+  background: #f9f9f9;
+}
+:root[data-service='disney-plus'] [data-svc='hero-tick']:hover [data-svc='hero-tick-bar'] {
+  background: rgb(249 249 249 / 0.85);
+}
+:root[data-service='disney-plus'] [data-svc='hero-control']:hover {
+  color: var(--color-fg);
+}
+
+@media (max-width: 639px) {
+  :root[data-service='disney-plus'] [data-svc='hero'] {
+    --svc-hero-card: 88cqw;
+    --svc-hero-gap: calc(10rem / 15);
+  }
+  :root[data-service='disney-plus'] [data-svc='hero-card'] {
+    height: 24rem;
+  }
+  :root[data-service='disney-plus'] [data-svc='hero-actions'] :is(button, a) {
+    min-height: calc(44rem / 15);
+    padding-inline: 1.125rem;
+    font-size: calc(13rem / 15);
+  }
+}
+
+/* ------------------------------------------------------------------- rows */
+
+:root[data-service='disney-plus'] [data-svc='row'] {
+  gap: 0.125rem;
+}
+:root[data-service='disney-plus'] [data-svc='row-title'] {
+  font-size: clamp(calc(17rem / 15), 1.45vw, calc(21rem / 15));
+  font-weight: 700;
+  letter-spacing: 0;
+}
+:root[data-service='disney-plus'] [data-svc='row-count'] {
+  font-weight: 600;
+}
+:root[data-service='disney-plus'] [data-svc='row-see-all'] {
+  font-size: calc(12rem / 15);
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--color-fg-muted);
+}
+:root[data-service='disney-plus'] [data-svc='row-see-all']:hover {
+  color: var(--color-fg);
+  text-decoration: none;
+}
+
+/* Paging strips: a navy fade with a large thin chevron, as on the service. */
+@media (hover: hover) and (pointer: fine) {
+  :root[data-service='disney-plus'] [data-svc='row-page']:not([hidden]) {
+    width: max(var(--svc-gutter), 3.25rem);
+    color: #f9f9f9;
+  }
+  :root[data-service='disney-plus'] [data-svc='row-page'] svg {
+    width: 2rem;
+    height: 2rem;
+    filter: drop-shadow(0 2px 6px rgb(0 0 0 / 0.8));
+  }
+}
+
+/* ------------------------------------------------------------------ cards */
+
+:root[data-service='disney-plus'] [data-svc='card-frame'] {
+  box-shadow: var(--dp-shadow);
+}
+/* The hairline: a 3 px inner border over the art, nearly white when lit. */
+:root[data-service='disney-plus'] [data-svc='card-sheen'] {
+  z-index: 1;
+  opacity: 1;
+  box-shadow: inset 0 0 0 3px var(--dp-edge);
+}
+:root[data-service='disney-plus'] [data-svc='card']:has(> [data-svc='card-link']:focus-visible) [data-svc='card-frame'],
+:root[data-service='disney-plus'] [data-svc='grid'] [role='listbox']:focus-visible [data-svc='card'][data-current] [data-svc='card-frame'] {
+  box-shadow: var(--dp-shadow-lit);
+}
+:root[data-service='disney-plus'] [data-svc='card']:has(> [data-svc='card-link']:focus-visible) [data-svc='card-sheen'],
+:root[data-service='disney-plus'] [data-svc='grid'] [role='listbox']:focus-visible [data-svc='card'][data-current] [data-svc='card-sheen'] {
+  box-shadow: inset 0 0 0 3px var(--dp-edge-lit);
+}
+@media (hover: hover) {
+  :root[data-service='disney-plus'] [data-svc='card']:hover [data-svc='card-frame'] {
+    box-shadow: var(--dp-shadow-lit);
+  }
+  :root[data-service='disney-plus'] [data-svc='card']:hover [data-svc='card-sheen'] {
+    box-shadow: inset 0 0 0 3px var(--dp-edge-lit);
+  }
+}
+/* The focus ring sits clear of the lit border, in aurora cyan with a soft halo. */
+:root[data-service='disney-plus'] [data-svc='card-link']:focus-visible [data-svc='card-frame'],
+:root[data-service='disney-plus'] [data-svc='grid'] [role='listbox']:focus-visible [data-svc='card'][data-current] [data-svc='card-frame'] {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 4px;
+}
+:root[data-service='disney-plus'] [data-svc='card-badges'],
+:root[data-service='disney-plus'] [data-svc='card-marks'] {
+  top: 0.5rem;
+  z-index: 2;
+}
+:root[data-service='disney-plus'] [data-svc='card-badges'] {
+  inset-inline-start: 0.5rem;
+}
+:root[data-service='disney-plus'] [data-svc='card-marks'] {
+  inset-inline-end: 0.5rem;
+}
+:root[data-service='disney-plus'] :is([data-svc='card-badge'], [data-svc='card-mark'], [data-svc='card-lock']) {
+  border-radius: var(--radius-xs);
+  font-size: calc(10rem / 15);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+:root[data-service='disney-plus'] [data-svc='card-progress'] {
+  z-index: 2;
+  inset-inline: 0.625rem;
+  bottom: 0.625rem;
+  height: calc(4rem / 15);
+  background: rgb(249 249 249 / 0.28);
+}
+:root[data-service='disney-plus'] [data-svc='card-progress-fill'] {
+  background: var(--color-accent-mark);
+}
+:root[data-service='disney-plus'] [data-svc='row'][data-variant='continue'] [data-svc='card-progress'] {
+  inset-inline: 0.75rem;
+  bottom: 0.75rem;
+  border-radius: 999px;
+}
+
+/* Numbered row, should a page use it: soft white numerals on night, outlined in mist. */
+:root[data-service='disney-plus'] [data-svc='rank-numeral'] {
+  font-weight: 900;
+  -webkit-text-stroke-color: #7d849c;
+}
+
+/* --------------------------------------------------------- preview panel */
+
+:root[data-service='disney-plus'] [data-svc='preview'] {
+  border-radius: var(--radius-xl);
+  border: 1px solid rgb(249 249 249 / 0.12);
+  background: #131829;
+  box-shadow: 0 40px 64px -20px rgb(0 0 0 / 0.9), 0 0 0 1px rgb(0 0 0 / 0.4);
+}
+:root[data-service='disney-plus'] [data-svc='preview-title'] {
+  font-weight: 800;
+}
+
+/* ------------------------------------------------------------ brand tiles */
+
+/*
+ * The service's brand tiles: a slate gradient, the same 3 px hairline and deep shadow as a card,
+ * and a low glow of each brand's colour rising from the foot. On hover the tile grows and the
+ * hairline lights.
+ */
+:root[data-service='disney-plus'] [data-svc='brand-art'] {
+  --dp-tint: rgb(60 200 240 / 0.28);
+  border: 3px solid var(--dp-edge);
+  border-radius: var(--svc-card-radius);
+  background:
+    radial-gradient(120% 85% at 50% 120%, var(--dp-tint), rgb(0 0 0 / 0) 70%),
+    linear-gradient(180deg, #30323e 0%, #1e1f2a 100%);
+  box-shadow: var(--dp-shadow);
+}
+:root[data-service='disney-plus'] [data-svc='brand-tile'][data-facet='marvel'] [data-svc='brand-art'],
+:root[data-service='disney-plus'] [data-svc='brand'][data-facet='marvel'] [data-svc='brand-art'] {
+  --dp-tint: rgb(226 32 40 / 0.42);
+}
+:root[data-service='disney-plus'] [data-svc='brand'][data-facet='pixar'] [data-svc='brand-art'] {
+  --dp-tint: rgb(40 140 255 / 0.4);
+}
+:root[data-service='disney-plus'] [data-svc='brand'][data-facet='star-wars'] [data-svc='brand-art'] {
+  --dp-tint: rgb(255 226 60 / 0.26);
+  background:
+    radial-gradient(120% 85% at 50% 120%, var(--dp-tint), rgb(0 0 0 / 0) 70%),
+    radial-gradient(circle at 22% 30%, rgb(249 249 249 / 0.5) 0 0.6px, rgb(249 249 249 / 0) 1.2px) 0 0 / 53px 41px,
+    linear-gradient(180deg, #1a1b24 0%, #0c0d14 100%);
+}
+:root[data-service='disney-plus'] [data-svc='brand'][data-facet='nat-geo'] [data-svc='brand-art'] {
+  --dp-tint: rgb(255 196 0 / 0.32);
+}
+:root[data-service='disney-plus'] [data-svc='brand-art'] > .svc-poster {
+  opacity: 0.32;
+}
+:root[data-service='disney-plus'] [data-svc='brand-name'] {
+  font-size: calc(var(--svc-card-width, 15rem) * 0.088);
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  text-shadow: 0 2px 12px rgb(0 0 0 / 0.6);
+}
+:root[data-service='disney-plus'] [data-svc='brand-count'] {
+  padding-top: 0.625rem;
+  font-weight: 600;
+  text-align: center;
+}
+@media (hover: hover) {
+  :root[data-service='disney-plus'] [data-svc='brand']:hover [data-svc='brand-art'] {
+    border-color: var(--dp-edge-lit);
+    box-shadow: var(--dp-shadow-lit);
+  }
+}
+:root[data-service='disney-plus'] [data-svc='brand-tile']:focus-visible [data-svc='brand-art'] {
+  border-color: var(--dp-edge-lit);
+  box-shadow: var(--dp-shadow-lit);
+  outline: 2px solid var(--color-focus);
+  outline-offset: 4px;
+}
+
+/* ----------------------------------------------------------------- states */
+
+:root[data-service='disney-plus'] [data-svc='skeleton-block'],
+:root[data-service='disney-plus'] [data-svc='skeleton-line'] {
+  border-radius: var(--radius-sm);
+}
+:root[data-service='disney-plus'] [data-svc='skeleton-block']:is([data-shape='art'], [data-shape='wide'], [data-shape='brand'], [data-shape='card']) {
+  border-radius: var(--svc-card-radius);
+}
+:root[data-service='disney-plus'] [data-svc='hero'][data-skeleton] [data-svc='hero-card'] {
+  background: linear-gradient(180deg, #161c36 0%, #0f1323 100%);
+}
+:root[data-service='disney-plus'] [data-svc='panel-icon'] {
+  background: radial-gradient(circle at 50% 35%, #1d2a55, #0f1323 75%);
+  box-shadow: inset 0 0 0 2px rgb(249 249 249 / 0.14), 0 0 26px rgb(2 214 232 / 0.2);
+  color: var(--color-accent);
+}
+:root[data-service='disney-plus'] [data-svc='error-panel'] [data-svc='panel-icon'] {
+  box-shadow: inset 0 0 0 2px rgb(255 138 128 / 0.3), 0 0 26px rgb(255 138 128 / 0.14);
+  color: var(--color-danger);
+}
+:root[data-service='disney-plus'] [data-svc='panel-title'] {
+  font-weight: 800;
+}
+:root[data-service='disney-plus'] :is([data-svc='empty-panel'], [data-svc='error-panel'])[data-size='inline'] {
+  border-radius: var(--radius-lg);
+  background: linear-gradient(180deg, #131a33 0%, #0f1323 100%);
+  box-shadow: inset 0 0 0 1px rgb(249 249 249 / 0.1);
+}
+
+/* --------------------------------------------------------------- entrance */
+
+:root[data-service='disney-plus'] .dp-ident {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #f9f9f9;
+  background:
+    radial-gradient(ellipse 70% 50% at 50% 55%, #16245a 0%, rgb(22 36 90 / 0) 70%),
+    linear-gradient(180deg, #0b1130 0%, #040714 80%);
+  opacity: 0;
+}
+:root[data-service='disney-plus'] .dp-ident-sky {
+  position: absolute;
+  inset: 0;
+}
+:root[data-service='disney-plus'] .dp-ident-star {
+  position: absolute;
+  width: var(--dp-star);
+  height: var(--dp-star);
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 0 6px 1px rgb(189 243 255 / 0.8);
+  opacity: 0;
+}
+:root[data-service='disney-plus'] .dp-ident-stage {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: clamp(0.75rem, 2vw, 1.25rem);
+}
+:root[data-service='disney-plus'] .dp-ident-mark {
+  display: block;
+  height: clamp(3.25rem, 10vw, 6.5rem);
+  width: auto;
+  overflow: visible;
+  opacity: 0;
+}
+:root[data-service='disney-plus'] .dp-ident-glint {
+  transform-box: view-box;
+}
+:root[data-service='disney-plus'] .dp-ident-horizon {
+  display: block;
+  width: min(70vw, 40rem);
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgb(2 214 232 / 0), #bdf3ff 50%, rgb(2 214 232 / 0));
+  box-shadow: 0 0 18px 2px rgb(2 214 232 / 0.55);
+  transform: scaleX(0);
+  opacity: 0;
+}
+
+/* ----------------------------------------------------------------- motion */
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduced-motion='true'])[data-service='disney-plus'] [data-svc='nav-link']::after {
+    transition:
+      transform 250ms cubic-bezier(0.25, 0.46, 0.45, 0.94),
+      opacity 250ms cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  }
+  html:not([data-reduced-motion='true'])[data-service='disney-plus'] [data-svc='top-bar'] {
+    transition:
+      background-color 400ms ease,
+      box-shadow 400ms ease;
+  }
+  html:not([data-reduced-motion='true'])[data-service='disney-plus'] [data-svc='card-sheen'] {
+    transition: box-shadow var(--svc-hover-ms) var(--svc-ease);
+  }
+  html:not([data-reduced-motion='true'])[data-service='disney-plus'] [data-svc='hero-card']::after {
+    transition: box-shadow 300ms var(--svc-ease);
+  }
+  html:not([data-reduced-motion='true'])[data-service='disney-plus'] [data-svc='brand-art'] {
+    transition:
+      transform 300ms var(--svc-ease),
+      box-shadow 300ms var(--svc-ease),
+      border-color 300ms var(--svc-ease);
+  }
+  html:not([data-reduced-motion='true'])[data-service='disney-plus'] [data-svc='brand-tile']:focus-visible [data-svc='brand-art'] {
+    transform: scale(1.05);
+  }
+  html:not([data-reduced-motion='true'])[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) :is(button, a) {
+    transition:
+      background-color 200ms ease,
+      border-color 200ms ease,
+      color 200ms ease,
+      translate 150ms ease;
+  }
+  html:not([data-reduced-motion='true'])[data-service='disney-plus'] [data-svc='hero-track'] {
+    transition: transform 700ms var(--svc-ease-in-out);
+  }
+  html:not([data-reduced-motion='true'])[data-service='disney-plus'] [data-svc='hero-track'] > [data-svc='hero-slide'] {
+    transition: opacity 500ms var(--svc-ease);
+  }
+  html:not([data-reduced-motion='true'])[data-service='disney-plus'] [data-svc='exit'],
+  html:not([data-reduced-motion='true'])[data-service='disney-plus'] [data-svc='search-input'] {
+    transition:
+      background-color 200ms ease,
+      border-color 200ms ease,
+      box-shadow 200ms ease;
+  }
+  html:not([data-reduced-motion='true'])[data-service='disney-plus'] [data-svc='bottom-bar-item']::before {
+    transition: opacity 250ms ease;
+  }
+
+  /* The entrance. */
+  html:not([data-reduced-motion='true'])[data-service='disney-plus'] .dp-ident {
+    animation: dp-ident-veil 1150ms linear both;
+  }
+  html:not([data-reduced-motion='true'])[data-service='disney-plus'] .dp-ident-star {
+    animation: dp-ident-star 620ms cubic-bezier(0.25, 0.46, 0.45, 0.94) both;
+  }
+  html:not([data-reduced-motion='true'])[data-service='disney-plus'] .dp-ident-mark {
+    animation: dp-ident-rise 560ms cubic-bezier(0.22, 1, 0.36, 1) 150ms both;
+  }
+  html:not([data-reduced-motion='true'])[data-service='disney-plus'] .dp-ident-glint {
+    animation: dp-ident-glint 480ms cubic-bezier(0.45, 0, 0.2, 1) 460ms both;
+  }
+  html:not([data-reduced-motion='true'])[data-service='disney-plus'] .dp-ident-horizon {
+    animation: dp-ident-horizon 620ms cubic-bezier(0.22, 1, 0.36, 1) 260ms both;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+  html:not([data-reduced-motion='true'])[data-service='disney-plus'] [data-svc='brand']:hover [data-svc='brand-art'] {
+    transform: scale(1.05);
+  }
+}
+
+@keyframes dp-ident-veil {
+  0% {
+    opacity: 0;
+  }
+  14% {
+    opacity: 1;
+  }
+  76% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes dp-ident-star {
+  0% {
+    opacity: 0;
+    transform: scale(0);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.5);
+  }
+  100% {
+    opacity: 0.7;
+    transform: scale(1);
+  }
+}
+@keyframes dp-ident-rise {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem) scale(0.94);
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: blur(0);
+  }
+}
+@keyframes dp-ident-glint {
+  from {
+    transform: translateX(0) skewX(-18deg);
+  }
+  to {
+    transform: translateX(560px) skewX(-18deg);
+  }
+}
+@keyframes dp-ident-horizon {
+  from {
+    opacity: 0;
+    transform: scaleX(0);
+  }
+  60% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.85;
+    transform: scaleX(1);
+  }
+}

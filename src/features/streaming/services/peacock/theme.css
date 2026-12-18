@@ -120,9 +120,25 @@
   --svc-hero-height: clamp(26rem, 50vw, min(46rem, 80vh));
   --svc-drift-ms: 36s;
   --svc-track-pad: 1.125rem;
+
+  /*
+   * A wide card for a title with only a poster: the poster stands at the end on a dim field of
+   * itself, and the title sits on black in the same heavy, tight weight as the banner title.
+   */
+  --svc-fallback-field-opacity: 0.7;
+  --svc-fallback-scrim:
+    linear-gradient(to right, rgb(0 0 0 / 0.88) 0%, rgb(0 0 0 / 0.6) 45%, rgb(0 0 0 / 0.1) 75%),
+    linear-gradient(to top, rgb(0 0 0 / 0.7) 0%, rgb(0 0 0 / 0) 55%);
+  --svc-fallback-poster-shadow: 0 0 1.5rem 0.375rem rgb(0 0 0 / 0.7);
+  --svc-fallback-title-font: var(--font-display);
+  --svc-fallback-title-weight: 800;
+  --svc-fallback-title-color: #ffffff;
 }
 :root[data-service='peacock'][dir='rtl'] {
   --pk-spectrum: linear-gradient(270deg, #fccc12 0%, #ff6a08 20%, #f5003a 40%, #8a5cf0 60%, #00a1df 80%, #00ab49 100%);
+  --svc-fallback-scrim:
+    linear-gradient(to left, rgb(0 0 0 / 0.88) 0%, rgb(0 0 0 / 0.6) 45%, rgb(0 0 0 / 0.1) 75%),
+    linear-gradient(to top, rgb(0 0 0 / 0.7) 0%, rgb(0 0 0 / 0) 55%);
 }
 
 /* ------------------------------------------------------------ top bar */
@@ -282,36 +298,45 @@
 /* ------------------------------------------------------------ buttons */
 
 /*
- * Primary actions wear the service's gold gradient over the flat token fill; secondary actions on
- * the banner, the preview and the panels wear its coal gradient with a hairline edge.
+ * Every primary action on the banner, the preview and the panels wears the service's gold
+ * gradient; every secondary one wears its coal gradient with a hairline edge. They are picked by
+ * role, not by how the caller built the button, so a ghost Exit and a filled Exit draw the same.
+ * Fill and ink are set here too, because a caller may hand either role any Button variant.
  */
-:root[data-service='peacock'] :is(a, button).bg-accent-solid:not(:disabled, [aria-disabled='true']) {
-  background-image: var(--pk-gold);
+:root[data-service='peacock'] [data-svc='action'] {
   font-weight: 700;
+}
+:root[data-service='peacock'] [data-svc='action'][data-variant='primary']:not(:disabled, [aria-disabled='true']) {
+  border-color: transparent;
+  background-color: var(--color-accent-solid);
+  background-image: var(--pk-gold);
+  color: var(--color-accent-solid-fg);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35), 0 2px 10px rgb(0 0 0 / 0.4);
 }
-:root[data-service='peacock'] :is(a, button).bg-accent-solid:not(:disabled, [aria-disabled='true']):hover {
+:root[data-service='peacock'] [data-svc='action'][data-variant='primary']:not(:disabled, [aria-disabled='true']):hover {
   background-image: var(--pk-gold-hover);
 }
-:root[data-service='peacock'] :is(a, button).bg-accent-solid:not(:disabled, [aria-disabled='true']):active {
+:root[data-service='peacock'] [data-svc='action'][data-variant='primary']:not(:disabled, [aria-disabled='true']):active {
   background-image: var(--pk-gold-pressed);
   box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.25);
 }
-:root[data-service='peacock'] :is(a, button).bg-accent-solid:focus-visible {
+:root[data-service='peacock'] [data-svc='action'][data-variant='secondary']:not(:disabled, [aria-disabled='true']) {
+  border: 1px solid rgb(255 255 255 / 0.16);
+  background-color: var(--color-surface-2);
+  background-image: var(--pk-coal);
+  color: var(--color-fg);
+}
+:root[data-service='peacock'] [data-svc='action'][data-variant='secondary']:not(:disabled, [aria-disabled='true']):hover {
+  border-color: rgb(255 255 255 / 0.32);
+  background-image: var(--pk-coal-hover);
+}
+:root[data-service='peacock'] [data-svc='action']:focus-visible {
   outline: 2px solid var(--color-focus);
   outline-offset: 3px;
 }
-:root[data-service='peacock'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) :is(a, button).bg-surface-2 {
-  background-image: var(--pk-coal);
-  border-color: rgb(255 255 255 / 0.16);
-  font-weight: 700;
-}
-:root[data-service='peacock'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) :is(a, button).bg-surface-2:hover {
-  background-image: var(--pk-coal-hover);
-  border-color: rgb(255 255 255 / 0.32);
-}
-:root[data-service='peacock'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) :is(a, button) {
-  font-weight: 700;
+/* The banner's text buttons share one height, whichever element the page built them from; the round My List matches it. */
+:root[data-service='peacock'] [data-svc='hero-actions'] [data-svc='action']:not([data-icon-only]) {
+  min-height: 3rem;
 }
 
 /* ------------------------------------------------------------- banner */
@@ -325,6 +350,23 @@
   background:
     linear-gradient(to top, #000000 0%, rgb(0 0 0 / 0.72) 18%, rgb(0 0 0 / 0) 52%),
     linear-gradient(to left, rgb(0 0 0 / 0.92) 0%, rgb(0 0 0 / 0.55) 36%, rgb(0 0 0 / 0) 64%);
+}
+/*
+ * On a narrow banner the copy runs nearly edge to edge and fills the lower two thirds, past where
+ * the wide shades end. Here the foot shade rises over the whole copy block and the side shade
+ * never quite lets go, so the title, the plot and the gold kicker hold 4.5:1 even on white art.
+ */
+@container (max-width: 60rem) {
+  :root[data-service='peacock'] [data-svc='hero'][data-variant='billboard'] [data-svc='hero-scrim'] {
+    background:
+      linear-gradient(to top, #000000 0%, rgb(0 0 0 / 0.9) 30%, rgb(0 0 0 / 0.78) 60%, rgb(0 0 0 / 0.68) 72%, rgb(0 0 0 / 0) 96%),
+      linear-gradient(to right, rgb(0 0 0 / 0.6) 0%, rgb(0 0 0 / 0.35) 60%, rgb(0 0 0 / 0.18) 100%);
+  }
+  :root[data-service='peacock'][dir='rtl'] [data-svc='hero'][data-variant='billboard'] [data-svc='hero-scrim'] {
+    background:
+      linear-gradient(to top, #000000 0%, rgb(0 0 0 / 0.9) 30%, rgb(0 0 0 / 0.78) 60%, rgb(0 0 0 / 0.68) 72%, rgb(0 0 0 / 0) 96%),
+      linear-gradient(to left, rgb(0 0 0 / 0.6) 0%, rgb(0 0 0 / 0.35) 60%, rgb(0 0 0 / 0.18) 100%);
+  }
 }
 :root[data-service='peacock'] [data-svc='hero-copy'] {
   gap: 0.875rem;
@@ -404,7 +446,7 @@
 }
 /* Paging arrows: a dark panel at each edge with a large white chevron that turns gold under the pointer. */
 @media (hover: hover) and (pointer: fine) {
-  :root[data-service='peacock'] [data-svc='row-page']:not([hidden]) {
+  :root[data-service='peacock'] [data-svc='row-page'][data-dir]:not([hidden]) {
     width: max(var(--svc-gutter), 3.25rem);
   }
   :root[data-service='peacock'] [data-svc='row-page'][data-dir='previous'] {
@@ -419,11 +461,11 @@
   :root[data-service='peacock'][dir='rtl'] [data-svc='row-page'][data-dir='next'] {
     background: linear-gradient(to right, rgb(0 0 0 / 0.92) 20%, rgb(0 0 0 / 0));
   }
-  :root[data-service='peacock'] [data-svc='row-page']:hover {
+  :root[data-service='peacock'] [data-svc='row-page'][data-dir]:hover {
     color: var(--color-accent);
   }
 }
-:root[data-service='peacock'] [data-svc='row-page']:focus-visible {
+:root[data-service='peacock'] [data-svc='row-page'][data-dir]:focus-visible {
   outline: 2px solid var(--color-focus);
   outline-offset: -4px;
 }
@@ -482,6 +524,10 @@
 :root[data-service='peacock'] [data-svc='card-title'] {
   font-weight: 700;
 }
+:root[data-service='peacock'] [data-svc='card-fallback-title'] {
+  letter-spacing: -0.025em;
+  line-height: 1.02;
+}
 
 /* ----------------------------------------------- preview, tiles, grid */
 
@@ -531,10 +577,8 @@
 :root[data-service='peacock'] [data-svc='skeleton-hero'] {
   background: linear-gradient(to top, #000000, #17181a 75%);
 }
-/* A banner still loading holds the night-blue glow, so the page does not open on a black hole. */
+/* A banner still loading glows night blue from its top end, the service's branded backdrop. */
 :root[data-service='peacock'] [data-svc='hero'][data-skeleton] [data-svc='skeleton-block'][data-shape='fill'] {
-  position: absolute;
-  inset: 0;
   background: radial-gradient(90% 120% at 70% 0%, #1f303e 0%, #0d141a 45%, #000000 85%);
 }
 :root[data-service='peacock'] [data-svc='skeleton-block'][data-shape='button'] {
@@ -648,20 +692,17 @@
   html:not([data-reduced-motion='true'])[data-service='peacock'] [data-svc='bottom-bar-item'][data-current]::before {
     animation: pk-cap-in 320ms var(--pk-ease) both;
   }
-  html:not([data-reduced-motion='true'])[data-service='peacock'] :is(a, button).bg-accent-solid,
-  html:not([data-reduced-motion='true'])[data-service='peacock'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) :is(a, button) {
+  html:not([data-reduced-motion='true'])[data-service='peacock'] [data-svc='action'] {
     transition:
       transform 150ms var(--pk-ease),
       box-shadow 150ms var(--pk-ease),
       border-color 150ms var(--pk-ease),
       color 150ms var(--pk-ease);
   }
-  html:not([data-reduced-motion='true'])[data-service='peacock'] :is(a, button).bg-accent-solid:not(:disabled, [aria-disabled='true']):hover,
-  html:not([data-reduced-motion='true'])[data-service='peacock'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) :is(a, button):hover {
+  html:not([data-reduced-motion='true'])[data-service='peacock'] [data-svc='action']:not(:disabled, [aria-disabled='true']):hover {
     transform: scale(1.03);
   }
-  html:not([data-reduced-motion='true'])[data-service='peacock'] :is(a, button).bg-accent-solid:not(:disabled, [aria-disabled='true']):active,
-  html:not([data-reduced-motion='true'])[data-service='peacock'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) :is(a, button):active {
+  html:not([data-reduced-motion='true'])[data-service='peacock'] [data-svc='action']:not(:disabled, [aria-disabled='true']):active {
     transform: scale(0.98);
   }
   html:not([data-reduced-motion='true'])[data-service='peacock'] [data-svc='row-see-all'] {
@@ -670,7 +711,7 @@
   html:not([data-reduced-motion='true'])[data-service='peacock'] [data-svc='card-sheen'] {
     transition: opacity 200ms var(--pk-ease);
   }
-  html:not([data-reduced-motion='true'])[data-service='peacock'] [data-svc='row-page'] {
+  html:not([data-reduced-motion='true'])[data-service='peacock'] [data-svc='row-page'][data-dir] {
     transition:
       opacity 200ms var(--pk-ease),
       color 150ms var(--pk-ease);

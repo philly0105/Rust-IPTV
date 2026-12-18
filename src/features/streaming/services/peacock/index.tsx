@@ -30,6 +30,9 @@ export const theme: ServiceTheme = {
     heroChange: 'slide',
     heroDwellMs: 7000,
     heroDrift: true,
+    // The service's rows glide a page in a little over half a second on its toolkit curve, and show no page dots.
+    pageMs: 560,
+    pageEase: [0.4, 0, 0.2, 1],
   },
   Ident: PeacockIdent,
 };

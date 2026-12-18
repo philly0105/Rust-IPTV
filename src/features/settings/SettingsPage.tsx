@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Smartphone,
+  TvMinimalPlay,
   type LucideIcon,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ComponentType, type PointerEvent } from 'react';
@@ -41,6 +42,7 @@ import { PlayersSection } from './sections/PlayersSection';
 import { RecordingSection } from './sections/RecordingSection';
 import { RemoteSection } from './sections/RemoteSection';
 import { ShortcutsSection } from './sections/ShortcutsSection';
+import { StreamingSection } from './sections/StreamingSection';
 import { isSectionId, type SectionId, type SectionProps } from './sections/types';
 
 const SECTIONS: Record<SectionId, { icon: LucideIcon; label: string; lead?: string; component: ComponentType<SectionProps> }> = {
@@ -51,6 +53,7 @@ const SECTIONS: Record<SectionId, { icon: LucideIcon; label: string; lead?: stri
   // recording:
   recording: { icon: CircleDot, label: 'sectionRecording', lead: 'recordingSectionHint', component: RecordingSection },
   metadata: { icon: Clapperboard, label: 'sectionMetadata', lead: 'sectionMetadataLead', component: MetadataSection },
+  streaming: { icon: TvMinimalPlay, label: 'sectionStreaming', lead: 'sectionStreamingLead', component: StreamingSection },
   appearance: { icon: Palette, label: 'sectionAppearance', lead: 'sectionAppearanceLead', component: AppearanceSection },
   parental: { icon: ShieldCheck, label: 'sectionParental', lead: 'sectionParentalLead', component: ParentalSection },
   remote: { icon: Smartphone, label: 'sectionRemote', lead: 'sectionRemoteLead', component: RemoteSection },
@@ -73,7 +76,7 @@ export function sectionAvailable(id: SectionId): boolean {
  */
 export const NAV_GROUPS: readonly { id: string; label: string; sections: readonly SectionId[] }[] = [
   { id: 'app', label: 'navGroupApp', sections: ['general', 'appearance', 'shortcuts'] },
-  { id: 'watching', label: 'navGroupWatching', sections: ['playback', 'players', 'epg', 'recording', 'metadata'] },
+  { id: 'watching', label: 'navGroupWatching', sections: ['playback', 'players', 'epg', 'recording', 'metadata', 'streaming'] },
   { id: 'household', label: 'navGroupHousehold', sections: ['parental', 'remote'] },
   { id: 'system', label: 'navGroupSystem', sections: ['backup', 'about'] },
 ];

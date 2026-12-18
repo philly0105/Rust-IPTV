@@ -132,6 +132,8 @@ describe('settings words (L3-app-8)', () => {
     ['reset settings', 'backup'],
     ['time zone', 'epg'],
     ['report a problem', 'about'],
+    ['tab order', 'streaming'],
+    ['trailers', 'streaming'],
   ])("'%s' finds the %s section", async (query, section) => {
     const { palette } = await openPaletteWith(query);
     await waitFor(() => expect(sections(palette)).toContain(section));

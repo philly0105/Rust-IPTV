@@ -4,7 +4,7 @@
  * to deep-merge, and so a partial object can never drop sibling fields.
  */
 
-import type { DashboardRails, RemoteControlSettings, Settings, TmdbSettings } from '@/api/types';
+import type { DashboardRails, RemoteControlSettings, Settings, StreamingSettings, TmdbSettings } from '@/api/types';
 
 import { checkHttpUrl } from '../../sources/lib/validate';
 
@@ -54,6 +54,11 @@ function tmdbFromPatch(p: TmdbPatch): TmdbSettings {
     ...(p.apiKey != null ? { apiKey: p.apiKey } : {}),
     ...(p.language != null ? { language: p.language } : {}),
   };
+}
+
+/** The whole `streaming` object with `partial` applied: the core replaces it, never merges it. */
+export function streamingPatch(s: Settings, partial: Partial<StreamingSettings>): SettingsPatch {
+  return { streaming: { ...s.streaming, ...partial } };
 }
 
 export function remotePatch(s: Settings, partial: Partial<RemoteControlSettings>): SettingsPatch {

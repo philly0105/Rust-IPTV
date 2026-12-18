@@ -14,7 +14,7 @@ import { I18nextProvider } from 'react-i18next';
 import { createMemoryRouter, Outlet, RouterProvider, useLocation, type RouteObject } from 'react-router';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ItemRef, ParentalStatus, ServiceId, ServiceRow, ServiceTitle, ServiceTitlesArgs, Settings, Source } from '@/api/types';
+import type { ItemRef, Page, ParentalStatus, ServiceId, ServiceRow, ServiceTitle, ServiceTitlesArgs, Settings, Source, VodDetail, VodItem } from '@/api/types';
 import { DEFAULT_SETTINGS } from '@/api/types';
 
 import { makeGroups, makeRows, makeServiceTitle, makeStreamingSettings, makeSummary, makeTitles } from './fixtures';
@@ -69,6 +69,14 @@ const { OtherSourcesList } = await import('@/features/vod/components/detail/Othe
 const { langToRemember } = await import('../pages/shared');
 const { orderSections } = await import('../pages/rows');
 const { forgetSpots } = await import('@/features/vod/hooks/useScrollMemory');
+const { MovieDetailPage } = await import('@/features/vod/pages/MovieDetailPage');
+const { matchKey } = await import('@/features/vod/lib/pins');
+const { cachedCatalogRow } = await import('@/features/vod/hooks/queries');
+const { buildPageRequest } = await import('@/features/vod/lib/paging');
+const { PreviewActions } = await import('../pages/PreviewActions');
+const { PreviewPanel, titleView } = await import('../kit/content');
+type ServiceTheme = import('../kit').ServiceTheme;
+type HeroLayoutProps = import('../kit/content').HeroLayoutProps;
 
 // ---------------------------------------------------------------------------
 // Harness
@@ -191,9 +199,16 @@ function Frame({ children }: { children?: ReactNode }) {
   );
 }
 
-function mount(path: string, layout: Partial<ReturnType<typeof referenceTheme>['layout']> = {}, service: ServiceId = 'netflix') {
+interface MountOptions {
+  /** Parts of the look besides its layout (component overrides). */
+  look?: Partial<ServiceTheme>;
+  /** Draw the real movie and series pages on the title routes, and the app's own movie page. */
+  titlePages?: boolean;
+}
+
+function mount(path: string, layout: Partial<ReturnType<typeof referenceTheme>['layout']> = {}, service: ServiceId = 'netflix', opts: MountOptions = {}) {
   const base = referenceTheme(serviceBrand(service));
-  const theme = { ...base, layout: { ...base.layout, ...layout } };
+  const theme = { ...base, ...opts.look, layout: { ...base.layout, ...layout } };
   const routes: RouteObject[] = [
     {
       path: '/streaming/:serviceId',
@@ -209,10 +224,11 @@ function mount(path: string, layout: Partial<ReturnType<typeof referenceTheme>['
         { path: 'my-list', element: <pages.ServiceMyListPage /> },
         { path: 'search', element: <pages.ServiceSearchPage /> },
         { path: 'browse/:rowId', element: <pages.ServiceGridPage /> },
-        { path: 'movie/:sourceId/:itemId', element: <div data-testid="title-page" /> },
-        { path: 'series/:sourceId/:itemId', element: <div data-testid="title-page" /> },
+        { path: 'movie/:sourceId/:itemId', element: opts.titlePages ? <pages.ServiceMoviePage /> : <div data-testid="title-page" /> },
+        { path: 'series/:sourceId/:itemId', element: opts.titlePages ? <pages.ServiceSeriesPage /> : <div data-testid="title-page" /> },
       ],
     },
+    ...(opts.titlePages ? [{ path: '/s/:sourceId/movie/:itemId', element: <Frame>{<MovieDetailPage />}</Frame> }] : []),
     { path: '*', element: <Frame>{<div data-testid="elsewhere" />}</Frame> },
   ];
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
@@ -658,6 +674,199 @@ describe('title links', () => {
     });
     fireEvent.click(option);
     await waitFor(() => expect(location).toMatch(/^\/streaming\/netflix\/(movie|series)\/src-fixture\//));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Names from the core, action hooks, the slide on show and source pins
+// ---------------------------------------------------------------------------
+
+const HARBOR_REF: ItemRef = { sourceId: 'src-fixture', contentType: 'movie', itemId: 'm-harbor' };
+const HARBOR_RAW = 'D+ - Harbor Lights (2026) (US)';
+
+/** A title as `services.titles` gives it: the raw provider title, and the cleaned name and year beside it. */
+function harbor(): ServiceTitle {
+  return makeServiceTitle({ item: { ref: HARBOR_REF, title: HARBOR_RAW, titleBase: 'Harbor Lights', year: 2026, categoryId: 'cat-movies' } });
+}
+
+/** The same title as the catalog and the provider's detail know it, with the catalog's own base. */
+const HARBOR_DETAIL: VodItem = { ref: HARBOR_REF, title: HARBOR_RAW, titleBase: 'Harbor Lights (US)', year: 2026, categoryId: 'cat-movies' };
+
+const tmdbOn = () => settingsWith({ englishOnly: true, tmdb: { ...DEFAULT_SETTINGS.tmdb, enabled: true, apiKey: 'k' } });
+
+/** What the movie page asks for besides the tab's own commands. */
+function mockDetailPage() {
+  const h = rpcMock.handlers;
+  h['xtream.vodDetail'] = (): VodDetail => ({ item: HARBOR_DETAIL, cast: [], backdrops: [], providerDetailsUnavailable: false });
+  h['catalog.categories'] = () => [];
+  h['favorites.contains'] = () => [];
+  h['downloads.list'] = () => [];
+  h['catalog.sameTitle'] = () => [];
+  h['sourcePins.get'] = () => null;
+  h['positions.get'] = () => null;
+  h['positions.forSeries'] = () => [];
+  h['tmdb.similar'] = () => [];
+}
+
+/** Renders `element` on a tab's path, inside the look, as a page of the tab would sit. */
+function renderInTab(element: ReactNode, service: ServiceId = 'netflix') {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createMemoryRouter(
+    [{ path: '/streaming/:serviceId', element: <ServiceThemeProvider theme={referenceTheme(serviceBrand(service))}>{element}</ServiceThemeProvider> }],
+    { initialEntries: [`/streaming/${service}`] },
+  );
+  render(
+    <QueryClientProvider client={client}>
+      <I18nextProvider i18n={i18n}>
+        <RouterProvider router={router} />
+      </I18nextProvider>
+    </QueryClientProvider>,
+  );
+}
+
+const hooksOf = (els: Iterable<Element>) => [...els].map((el) => [el.getAttribute('data-svc'), el.getAttribute('data-variant'), el.getAttribute('data-icon-only')]);
+
+describe('names from the core', () => {
+  it('shows and looks up the cleaned name and the year as given, never the raw title', async () => {
+    settings = tmdbOn();
+    const entry = harbor();
+    titlesFor = () => [entry];
+    total = 1;
+    mount('/streaming/netflix');
+    expect((await screen.findAllByRole('heading', { name: 'Harbor Lights' })).length).toBeGreaterThan(0);
+    await waitFor(() => expect(callsOf('tmdb.movie')).toContainEqual(expect.objectContaining({ title: 'Harbor Lights', year: 2026 })));
+    for (const args of callsOf('tmdb.movie')) expect(args).toMatchObject({ title: 'Harbor Lights', year: 2026 });
+    await waitFor(() => expect(document.querySelector('[data-svc="card"]')).toBeTruthy());
+    const cardNames = [...document.querySelectorAll('[data-svc="card"] [aria-label]')].map((el) => el.getAttribute('aria-label') ?? '');
+    expect(cardNames.some((n) => n.includes('Harbor Lights'))).toBe(true);
+    // The raw title never reaches the screen or an accessible name.
+    expect(document.body.textContent).not.toContain(HARBOR_RAW);
+    expect([...document.querySelectorAll('[aria-label]')].some((el) => el.getAttribute('aria-label')!.includes('D+ -'))).toBe(false);
+    expect(screen.getAllByRole('button', { name: /Harbor Lights/ }).length).toBeGreaterThan(0);
+  });
+
+  it('keeps the cleaned name and year in what a card, the preview and My List carry', () => {
+    const view = titleView(harbor());
+    expect(view.title).toBe('Harbor Lights');
+    expect(view.year).toBe(2026);
+    // A name that only looks decorated is not cleaned a second time.
+    const plain = makeServiceTitle({ item: { ref: HARBOR_REF, title: 'NF - 2012 (2009)', titleBase: 'NF - 2012', year: 2009 } });
+    expect(titleView(plain).title).toBe('NF - 2012');
+  });
+});
+
+describe('actions the pages build', () => {
+  it("carry the kit's action hooks in the banner: Play primary, More info and an icon-only My List secondary", async () => {
+    const entry = harbor();
+    titlesFor = () => [entry];
+    total = 1;
+    mount('/streaming/netflix');
+    const box = await waitFor(() => {
+      const el = document.querySelector('[data-svc="hero-slide"][data-state="active"] [data-svc="hero-actions"]');
+      if (!el?.querySelector('[data-testid="mylist-button"]')) throw new Error('no My List yet');
+      return el;
+    });
+    await waitFor(() => expect(hooksOf(box.querySelectorAll('a[href], button'))).toEqual([
+      ['action', 'primary', null],
+      ['action', 'secondary', null],
+      ['action', 'secondary', 'true'],
+    ]));
+    expect(box.querySelector('[data-testid="mylist-button"]')!.getAttribute('aria-label')).toContain('Harbor Lights');
+  });
+
+  it('carry them in the preview panel: Play primary, then My List and More info as icons', async () => {
+    const view = titleView(harbor());
+    renderInTab(<PreviewPanel pinned id="p" label={view.title} view={view} labels={{}} actions={<PreviewActions view={view} />} />);
+    const box = await waitFor(() => {
+      const el = document.querySelector('[data-svc="preview-actions"]');
+      if (!el?.querySelector('[data-testid="mylist-button"]')) throw new Error('no My List yet');
+      return el;
+    });
+    await waitFor(() => expect(hooksOf(box.querySelectorAll('a[href], button'))).toEqual([
+      ['action', 'primary', null],
+      ['action', 'secondary', 'true'],
+      ['action', 'secondary', 'true'],
+    ]));
+  });
+
+  it('reach the buttons of the empty and error panels', async () => {
+    mount('/streaming/netflix/browse/facet-nothing');
+    const panel = await waitFor(() => {
+      const el = document.querySelector('[data-svc="panel-actions"]');
+      if (!el) throw new Error('no panel yet');
+      return el;
+    });
+    expect(hooksOf(panel.querySelectorAll('button'))).toEqual([['action', 'primary', null]]);
+  });
+});
+
+describe('the banner and the slide on show', () => {
+  it("asks TMDB for the slide on show and the next as the banner reports them, under a look's layout without slide marks", async () => {
+    settings = tmdbOn();
+    // A look's own banner layout: only the active slide's copy and the controls, no data-state.
+    function Bare({ slides, active, controls }: HeroLayoutProps) {
+      return (
+        <div data-testid="bare-banner">
+          {slides[active]?.copy}
+          {controls}
+        </div>
+      );
+    }
+    const pool = makeTitles(12, 5);
+    titlesFor = () => pool;
+    total = 12;
+    const lookupName = (i: number) => pool[i]!.item.titleBase || pool[i]!.item.title;
+    const asked = () => [...callsOf('tmdb.movie'), ...callsOf('tmdb.tv')].map((a) => (a as { title: string }).title);
+    mount('/streaming/netflix', {}, 'netflix', { look: { components: { HeroLayout: Bare } } });
+    await screen.findByTestId('bare-banner');
+    expect(document.querySelector('[data-svc="hero-slide"]')).toBeNull();
+    await waitFor(() => expect(asked()).toEqual(expect.arrayContaining([lookupName(0), lookupName(1)])));
+    expect(asked()).not.toContain(lookupName(2));
+    fireEvent.click(document.querySelector<HTMLElement>('[data-control="next"]')!);
+    await waitFor(() => expect(asked()).toContain(lookupName(2)));
+    fireEvent.click(document.querySelector<HTMLElement>('[data-control="next"]')!);
+    await waitFor(() => expect(asked()).toContain(lookupName(3)));
+    expect(asked()).not.toContain(lookupName(5));
+  });
+});
+
+describe('source pins of a title opened from a tab', () => {
+  it("use the key the app's own movie page uses: from the title's detail, not the card's cleaned name", async () => {
+    const entry = harbor();
+    titlesFor = () => [entry];
+    total = 1;
+    mockDetailPage();
+    mount('/streaming/netflix/browse/new', {}, 'netflix', { titlePages: true });
+    const grid = await screen.findByRole('listbox');
+    const option = await waitFor(() => {
+      const first = within(grid).getAllByRole('option')[0];
+      if (!first?.querySelector('[data-svc="card"]')) throw new Error('no card yet');
+      return first;
+    });
+    fireEvent.click(option);
+    await waitFor(() => expect(location).toBe('/streaming/netflix/movie/src-fixture/m-harbor'));
+    await waitFor(() => expect(callsOf('sourcePins.get').length).toBeGreaterThan(0));
+    const fromTab = new Set(callsOf('sourcePins.get').map((a) => (a as { matchKey: string }).matchKey));
+
+    cleanup();
+    rpcMock.calls.length = 0;
+    mount('/s/src-fixture/movie/m-harbor', {}, 'netflix', { titlePages: true });
+    await waitFor(() => expect(callsOf('sourcePins.get').length).toBeGreaterThan(0));
+    const fromApp = new Set(callsOf('sourcePins.get').map((a) => (a as { matchKey: string }).matchKey));
+
+    expect(fromTab).toEqual(new Set([matchKey(HARBOR_DETAIL)]));
+    expect(fromApp).toEqual(fromTab);
+    // The card's cleaned name would have made another key, so a pin made on one page would not hold on the other.
+    expect(matchKey(entry.item)).not.toBe(matchKey(HARBOR_DETAIL));
+  });
+
+  it("never takes a tab's answer as the movie page's placeholder row, which would seed the key", () => {
+    const client = new QueryClient();
+    client.setQueryData(['services.titles', { service: 'netflix' }], { items: [harbor()], total: 1, offset: 0, limit: 40 });
+    expect(cachedCatalogRow(client, HARBOR_REF)).toBeUndefined();
+    const req = buildPageRequest({ sourceKind: 'xtream', kind: 'movie', sourceId: 'src-fixture', categoryId: 'cat-movies', sort: 'added', dir: 'desc' }, 0);
+    client.setQueryData<Page<VodItem>>([req.cmd, req.args], { items: [HARBOR_DETAIL], total: 1, offset: 0, limit: 60 });
+    expect(cachedCatalogRow(client, HARBOR_REF)?.titleBase).toBe('Harbor Lights (US)');
   });
 });
 

@@ -4,6 +4,8 @@ import { useSyncExternalStore } from 'react';
 
 import type { PlayerSource } from '@/api/types';
 import { archivePath } from '@/features/live/lib/archive';
+import { serviceTitlePath } from '@/features/streaming/nav';
+import { useShellStore } from '@/shell/store';
 
 import { usePlayerStore, type ZapContext } from './store';
 
@@ -96,13 +98,20 @@ function stagePathOf(source: PlayerSource): string | null {
  * (a download too, by its catalog ref) opens its detail page, catch-up its channel's archive. A
  * stream with no ref (a recording file) goes back to the page that first showed it in a stage, if
  * one did; otherwise null, and Expand goes fullscreen.
+ *
+ * Inside a Streaming tab (a service's look has taken over the window) a movie or a series opens
+ * that service's own title page instead, so Expand keeps the look rather than dropping back to
+ * the app's page.
  */
 export function expandPath(source: PlayerSource | undefined, ctx: ZapContext | undefined): string | null {
   if (!source) return null;
   const ref = source.ref;
   if (!ref) return stagePathOf(source);
   const base = `/s/${encodeURIComponent(ref.sourceId)}`;
-  if (ref.contentType === 'movie' || ref.contentType === 'series') return `${base}/${ref.contentType}/${encodeURIComponent(ref.itemId)}`;
+  if (ref.contentType === 'movie' || ref.contentType === 'series') {
+    const takeover = useShellStore.getState().takeover;
+    return (takeover && serviceTitlePath(takeover, ref)) || `${base}/${ref.contentType}/${encodeURIComponent(ref.itemId)}`;
+  }
   // Catch-up plays its channel's ref as a recording.
   if (!source.isLive) return ref.contentType === 'live' ? archivePath(ref) : stagePathOf(source);
   if (ctx?.listId) return `/lists/${encodeURIComponent(ctx.listId)}`;

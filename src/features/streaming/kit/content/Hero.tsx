@@ -120,6 +120,12 @@ export interface HeroBannerProps {
   variant?: HeroVariant;
   /** Dwell per slide; default the look's `motion.heroDwellMs`. */
   dwellMs?: number;
+  /**
+   * The slide on show changed (also called once for the first slide). The caller learns it from
+   * here, not from the DOM, because a look's own `HeroLayout` may draw its slides without the
+   * kit's `data-state` marks.
+   */
+  onActiveChange?(index: number): void;
 }
 
 /**
@@ -331,7 +337,7 @@ export function HeroLayout({ variant, slides, active, controls, onOpen, onSelect
 const HERO_DEFAULTS = { HeroLayout } satisfies Pick<ContentComponents, 'HeroLayout'>;
 
 /** The banner container: rotation, pauses, controls, swipe, art fallbacks and the trailer. */
-export function HeroBanner({ slides, labels, motion = true, trailers = false, hrefFor, onOpen, variant, dwellMs }: HeroBannerProps) {
+export function HeroBanner({ slides, labels, motion = true, trailers = false, hrefFor, onOpen, variant, dwellMs, onActiveChange }: HeroBannerProps) {
   const look = useContentLook(HERO_DEFAULTS);
   const navigate = useNavigate();
   const Layout = look.components.HeroLayout;
@@ -350,6 +356,13 @@ export function HeroBanner({ slides, labels, motion = true, trailers = false, hr
   const found = slides.findIndex((s) => s.key === state.key);
   const index = found >= 0 ? found : 0;
   const activeSlide = slides[index];
+
+  // Told after commit, once per change of index; a new callback alone does not call it again.
+  const activeChange = useRef(onActiveChange);
+  activeChange.current = onActiveChange;
+  useEffect(() => {
+    if (count > 0) activeChange.current?.(index);
+  }, [index, count]);
 
   const still = look.reducedMotion || !motion;
   const visible = useDocumentVisible();

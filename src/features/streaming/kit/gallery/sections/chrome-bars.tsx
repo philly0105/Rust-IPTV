@@ -69,6 +69,8 @@ function Bars({ service, theme, phone }: GalleryContext) {
       <IconButton label="Share" icon={<Share2 aria-hidden size={18} />} />
     </>
   );
+  // What the real search page hands the bar: Back, its title and the tab's actions.
+  const searchPage = { title: 'Search', back: { label: 'Back', onClick: noop } };
   const bottom: BottomBarProps = { service, nav: navItems('series'), search: searchProps(name), labels: { navigation: `${name} sections`, search: 'Search' } };
 
   return (
@@ -97,8 +99,8 @@ function Bars({ service, theme, phone }: GalleryContext) {
       <Frame label="A title page: Back, the page title and the page's own actions">
         <TopBar {...base({ nav: navItems(null), page: { title: 'The Long Quiet Harbour', back: { label: 'Back', onClick: noop }, actions } })} />
       </Frame>
-      <Frame label="Searching: the field filled and marked current">
-        <TopBar {...base({ nav: navItems(null), search: searchProps(name, 'harbour', true) })} />
+      <Frame label="The search page: Back, the field filled and marked current">
+        <TopBar {...base({ nav: navItems(null), search: searchProps(name, 'harbour', true), page: { ...searchPage, actions } })} />
       </Frame>
       {!phone && <div className="grid gap-6 sm:grid-cols-2">
         <Frame label="Phone top bar" art narrow>
@@ -108,7 +110,7 @@ function Bars({ service, theme, phone }: GalleryContext) {
           <TopBar {...base({ phone: true, nav: navItems(null), page: { title: 'The Long Quiet Harbour', back: { label: 'Back', onClick: noop }, actions } })} />
         </Frame>
         <Frame label="Phone top bar on the search page" narrow>
-          <TopBar {...base({ phone: true, nav: navItems(null), search: searchProps(name, 'harbour', true) })} />
+          <TopBar {...base({ phone: true, nav: navItems(null), search: searchProps(name, 'harbour', true), page: { ...searchPage, actions } })} />
         </Frame>
         <Frame label="Phone bottom bar, Series current" narrow>
           <div style={{ height: 'calc(56rem / 15)' }}>

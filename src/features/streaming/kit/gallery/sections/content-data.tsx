@@ -4,12 +4,12 @@
  * here: the gallery skips a file without a `section` export.
  */
 
-import { Info, Play, Plus } from 'lucide-react';
+import { BookmarkPlus, Info, Play } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { SERVICE_NAMES, type ServiceId } from '@/api/types';
 import { makeTitles } from '@/features/streaming/test/fixtures';
-import { Button, toast } from '@/ui';
+import { Button, IconButton, toast } from '@/ui';
 
 import type { ServiceTheme } from '../../theme';
 import type { BrandTileView, HeroLabels, HeroSlideView, TitleRowLabels, TitleView } from '../../content';
@@ -83,6 +83,10 @@ export const HERO_LABELS: HeroLabels = {
   trailer: (title) => `Trailer: ${title}`,
 };
 
+/**
+ * The banner's actions as the pages build them: Play (primary), More info, and My List as an
+ * icon-only round button, so a look author sees the icon-only action here too.
+ */
 export function heroActions(title: string): ReactNode {
   return (
     <>
@@ -94,10 +98,12 @@ export function heroActions(title: string): ReactNode {
         <Info aria-hidden size={18} />
         More info
       </Button>
+      <IconButton variant="secondary" size="lg" label={`My List: ${title}`} icon={<BookmarkPlus aria-hidden size={18} />} onClick={say(`Add ${title} to My List`)} />
     </>
   );
 }
 
+/** The preview panel's actions as the pages build them: Play, then My List and More info as icons. */
 export function previewActions(view: TitleView): ReactNode {
   return (
     <>
@@ -105,10 +111,8 @@ export function previewActions(view: TitleView): ReactNode {
         <Play aria-hidden size={14} fill="currentColor" />
         Play
       </Button>
-      <Button variant="secondary" size="sm" onClick={say(`Add ${view.title} to My List`)}>
-        <Plus aria-hidden size={14} />
-        My List
-      </Button>
+      <IconButton variant="secondary" size="sm" label={`My List: ${view.title}`} icon={<BookmarkPlus aria-hidden size={16} />} onClick={say(`Add ${view.title} to My List`)} />
+      <IconButton variant="secondary" size="sm" label="More info" icon={<Info aria-hidden size={16} />} onClick={say(`More about ${view.title}`)} />
     </>
   );
 }

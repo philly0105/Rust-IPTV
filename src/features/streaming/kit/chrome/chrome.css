@@ -98,7 +98,20 @@
   grid-template-columns: auto minmax(0, 1fr);
 }
 :where([data-svc='top-bar'][data-phone][data-has-back] [data-svc='top-bar-inner']) {
-  grid-template-columns: minmax(0, 1fr) auto;
+  /* The lead never gets narrower than the phone's Back button, so the end's controls cannot slide
+     under it; the page title beside Back is the part that shrinks. */
+  grid-template-columns: minmax(calc(40rem / 15), 1fr) auto;
+}
+/* The phone search page: Back, then the field taking all the room the end's buttons leave. The
+   page's title would only repeat what the field says, so it gives its room to the field. */
+:where([data-svc='top-bar'][data-phone][data-has-back][data-searching] [data-svc='top-bar-inner']) {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+:where([data-svc='top-bar'][data-phone][data-searching] [data-svc='page-title']) {
+  display: none;
+}
+:where([data-svc='top-bar'][data-phone][data-searching] [data-svc='search']) {
+  flex: 1 1 0;
 }
 
 :where([data-svc='top-bar-lead']) {

@@ -16,6 +16,7 @@
  *   --svc-hero-card       the carousel card's width
  *   --svc-drift-ms        one sweep of the banner's slow drift
  *   --svc-track-pad       room above and below a row for lifted or scaled cards
+ *   --svc-row-space       room after each row, before the next row's heading
  *   --svc-fallback-*      the wide card drawn from a poster (listed at its rules)
  *
  * Motion lives only in the blocks at the end, under prefers-reduced-motion: no-preference and the
@@ -36,6 +37,7 @@
   --svc-hero-gap: 1rem;
   --svc-drift-ms: 28s;
   --svc-track-pad: 1.25rem;
+  --svc-row-space: clamp(1.75rem, 1.25rem + 1vw, 2.5rem);
   --svc-dir: 1;
 }
 :where([dir='rtl']) {
@@ -421,6 +423,10 @@
   flex-direction: column;
   gap: 0.375rem;
   min-width: 0;
+  /* The track's padding for lifted cards is taken back by its negative margin, so without this the
+     next heading would sit right under the caption lines. A skeleton row has the same room, so
+     nothing moves when the titles arrive. */
+  margin-block-end: var(--svc-row-space);
 }
 :where([data-svc='row-header']) {
   display: flex;
@@ -603,8 +609,9 @@
 :where([data-svc='row-pages']) > :where([data-svc='row-page'][data-current]) {
   background: var(--color-fg);
 }
-/* The reference look shows them; a look that does the same gets the heading's room with it. */
-:where([data-svc='row'][data-look='reference']) > :where([data-svc='row-pages']) {
+/* The reference look shows them (as a stand-in, or named in the gallery as _default); a look that
+   does the same gets the heading's room with it. */
+:where([data-svc='row'][data-look='reference'], :root[data-service='_default'] [data-svc='row']) > :where([data-svc='row-pages']) {
   display: flex;
 }
 :where([data-svc='row']:has(> [data-svc='row-pages'])) > :where([data-svc='row-header']) {
@@ -613,7 +620,7 @@
 :where([data-svc='row']) {
   --svc-pages-width: min(40%, 12rem);
 }
-:where([data-svc='row'][data-look='reference']) {
+:where([data-svc='row'][data-look='reference'], :root[data-service='_default'] [data-svc='row']) {
   --svc-pages-room: calc(var(--svc-pages-width) + 0.75rem);
 }
 @media (max-width: 639px) {

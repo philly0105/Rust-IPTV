@@ -30,6 +30,7 @@ import {
   cardArtSource,
   markActionElements,
   type HeroLabels,
+  type HeroLayoutProps,
   type HeroSlideView,
   type TitleRowLabels,
   type TitleView,
@@ -265,6 +266,136 @@ describe('action hooks', () => {
   });
 });
 
+describe('icon-only actions and the weight of a component’s own variant', () => {
+  it('replaces a variant that is not a weight (My List’s round button says round)', () => {
+    const box = document.createElement('div');
+    const play = document.createElement('button');
+    play.textContent = 'Play';
+    const round = document.createElement('button');
+    round.setAttribute('data-variant', 'round');
+    round.setAttribute('aria-label', 'Save Harbor Lights to My List');
+    round.innerHTML = '<svg aria-hidden="true"></svg>';
+    box.append(play, round);
+    markActionElements(box);
+    expect([play, round].map((b) => [b.getAttribute('data-svc'), b.getAttribute('data-variant'), b.getAttribute('data-icon-only')])).toEqual([
+      ['action', 'primary', null],
+      ['action', 'secondary', 'true'],
+    ]);
+  });
+
+  it('counts only words on show: an icon with hidden or screen-reader text is icon-only', () => {
+    const box = document.createElement('div');
+    const hidden = document.createElement('button');
+    hidden.innerHTML = '<svg aria-hidden="true"><title>x</title></svg><span class="sr-only">My List</span><span aria-hidden="true"> </span>';
+    const worded = document.createElement('a');
+    worded.setAttribute('href', '/x');
+    worded.innerHTML = '<svg aria-hidden="true"></svg><span>More info</span>';
+    const bare = document.createElement('button');
+    bare.textContent = 'Retry';
+    box.append(hidden, worded, bare);
+    markActionElements(box);
+    expect([hidden, worded, bare].map((b) => b.getAttribute('data-icon-only'))).toEqual(['true', null, null]);
+  });
+
+  it('judges each action by its own text, not by a hidden slide around it', () => {
+    const slide = document.createElement('div');
+    slide.setAttribute('aria-hidden', 'true');
+    const box = document.createElement('div');
+    slide.append(box);
+    const play = document.createElement('button');
+    play.innerHTML = '<svg aria-hidden="true"></svg>Play';
+    box.append(play);
+    markActionElements(box);
+    expect(play.hasAttribute('data-icon-only')).toBe(false);
+  });
+
+  it('takes back its own mark when words appear, and leaves a caller’s mark alone', () => {
+    const box = document.createElement('div');
+    const toggle = document.createElement('button');
+    toggle.innerHTML = '<svg aria-hidden="true"></svg>';
+    const own = document.createElement('a');
+    own.setAttribute('href', '/x');
+    own.setAttribute('data-icon-only', 'true');
+    own.innerHTML = '<svg aria-hidden="true"></svg><span class="max-sm:hidden">More info</span>';
+    box.append(toggle, own);
+    markActionElements(box);
+    expect(toggle.getAttribute('data-icon-only')).toBe('true');
+    toggle.append('My List');
+    markActionElements(box);
+    expect(toggle.hasAttribute('data-icon-only')).toBe(false);
+    expect(own.getAttribute('data-icon-only')).toBe('true');
+  });
+
+  it('marks a round icon button in a rendered banner, and keeps the text actions unmarked', () => {
+    function RoundSave() {
+      // Like My List's round button: a component that drops data props and sets its own variant.
+      return (
+        <button type="button" aria-label="Save to My List" data-variant="round">
+          <svg aria-hidden />
+        </button>
+      );
+    }
+    const slides: HeroSlideView[] = views(1).map((v) => ({
+      ...v,
+      actions: (
+        <>
+          <Button variant="primary">Play</Button>
+          <Button variant="secondary">More info</Button>
+          <RoundSave />
+        </>
+      ),
+    }));
+    render(wrap(<HeroBanner slides={slides} labels={HERO_LABELS} />));
+    const buttons = [...document.querySelectorAll<HTMLElement>('[data-svc="hero-actions"] button')];
+    expect(buttons.map((b) => [b.dataset['svc'], b.dataset['variant'], b.dataset['iconOnly']])).toEqual([
+      ['action', 'primary', undefined],
+      ['action', 'secondary', undefined],
+      ['action', 'secondary', 'true'],
+    ]);
+  });
+});
+
+describe('the banner reports the slide on show', () => {
+  it('tells the caller the first slide and each change, even under a layout that drops the slide marks', () => {
+    // A look's own layout that draws only the active slide's copy, with no data-state anywhere.
+    function Bare({ slides, active, controls }: HeroLayoutProps) {
+      return (
+        <div>
+          {slides[active]?.copy}
+          {controls}
+        </div>
+      );
+    }
+    const seen: number[] = [];
+    render(wrap(<HeroBanner slides={views(3)} labels={HERO_LABELS} onActiveChange={(i) => seen.push(i)} />, { ...theme(), components: { HeroLayout: Bare } }));
+    expect(document.querySelector('[data-state]')).toBeNull();
+    expect(seen).toEqual([0]);
+    fireEvent.click(document.querySelector<HTMLElement>('[data-control="next"]')!);
+    fireEvent.click(document.querySelector<HTMLElement>('[data-control="next"]')!);
+    expect(seen).toEqual([0, 1, 2]);
+    fireEvent.click(document.querySelector<HTMLElement>('[data-control="previous"]')!);
+    expect(seen).toEqual([0, 1, 2, 1]);
+  });
+
+  it('does not call again for a new callback alone', () => {
+    const first: number[] = [];
+    const second: number[] = [];
+    const slides = views(2);
+    const view = render(wrap(<HeroBanner slides={slides} labels={HERO_LABELS} onActiveChange={(i) => first.push(i)} />));
+    view.rerender(wrap(<HeroBanner slides={slides} labels={HERO_LABELS} onActiveChange={(i) => second.push(i)} />));
+    expect(first).toEqual([0]);
+    expect(second).toEqual([]);
+  });
+});
+
+describe('room between rows', () => {
+  it('ends every row, skeletons included, with the same room before the next heading', () => {
+    const css = readFileSync(join(__dirname, '../kit/content/content.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).toMatch(/:where\(:root\) \{[^}]*--svc-row-space: clamp\(1\.75rem, 1\.25rem \+ 1vw, 2\.5rem\);/);
+    expect(css).toMatch(/:where\(\[data-svc='row'\]\) \{[^}]*margin-block-end: var\(--svc-row-space\);/);
+  });
+});
+
 // ---------------------------------------------------------------- paging
 
 describe('row paging', () => {
@@ -485,7 +616,9 @@ describe('page marks', () => {
   it('is hidden by the kit and shown by the reference look', async () => {
     const css = readFileSync(join(__dirname, '../kit/content/content.css'), 'utf8');
     expect(css).toMatch(/:where\(\[data-svc='row-pages'\]\) \{\s*display: none;/);
-    expect(css).toMatch(/:where\(\[data-svc='row'\]\[data-look='reference'\]\) > :where\(\[data-svc='row-pages'\]\) \{\s*display: flex;/);
+    expect(css).toMatch(/:where\(\[data-svc='row'\]\[data-look='reference'\][^)]*\) > :where\(\[data-svc='row-pages'\]\) \{\s*display: flex;/);
+    // The gallery's _default page shows the reference look by name, so its rows show them too.
+    expect(css).toMatch(/:where\(\[data-svc='row'\]\[data-look='reference'\], :root\[data-service='_default'\] \[data-svc='row'\]\) > :where\(\[data-svc='row-pages'\]\)/);
     // The arrows' rules no longer reach the marks that share their hook name.
     expect(css).not.toMatch(/(?<!> ):where\(\[data-svc='row-page'\]\)/);
     const restore = setLookLoadersForTest({}, () => import('../services/_default/index'));

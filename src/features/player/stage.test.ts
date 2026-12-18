@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import type { PlayerSource } from '@/api/types';
 
+import { useShellStore } from '@/shell/store';
+
 import { expandPath, noteStageShown, pushStageTarget } from './stage';
 
 function live(sourceId: string, itemId: string, contentType: 'live' | 'radio' = 'live'): PlayerSource {
@@ -67,6 +69,22 @@ describe('expandPath (LG-05: the mini player opens the playing channel, not the 
     expect(expandPath(movie('20000'), { sourceId: 'A' })).toBe('/s/A/movie/20000');
     // An episode carries its series' ref; a download carries its title's.
     const episode: PlayerSource = { ...movie('7'), episodeId: 'e3', ref: { sourceId: 'A b', contentType: 'series', itemId: '7' } };
+    expect(expandPath(episode, undefined)).toBe('/s/A%20b/series/7');
+  });
+
+  it("opens the service's own title page while a Streaming tab has the window, and the app's page otherwise", () => {
+    const film: PlayerSource = { url: 'http://h/m9.mp4', kind: 'direct', title: 'Harbor Lights', isLive: false, isRadio: false, ref: { sourceId: 'A b', contentType: 'movie', itemId: '9' } };
+    const episode: PlayerSource = { ...film, url: 'http://h/e3.mp4', episodeId: 'e3', ref: { sourceId: 'A b', contentType: 'series', itemId: '7' } };
+    try {
+      useShellStore.getState().setTakeover('netflix');
+      expect(expandPath(film, { sourceId: 'A b' })).toBe('/streaming/netflix/movie/A%20b/9');
+      expect(expandPath(episode, undefined)).toBe('/streaming/netflix/series/A%20b/7');
+      // A channel has no page inside a tab: it still opens Live TV.
+      expect(expandPath(live('A', '7'), { sourceId: 'A' })).toBe('/s/A/live');
+    } finally {
+      useShellStore.getState().setTakeover(null);
+    }
+    expect(expandPath(film, { sourceId: 'A b' })).toBe('/s/A%20b/movie/9');
     expect(expandPath(episode, undefined)).toBe('/s/A%20b/series/7');
   });
 

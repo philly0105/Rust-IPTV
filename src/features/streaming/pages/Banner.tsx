@@ -10,7 +10,7 @@
  */
 
 import { Info, Play, RotateCcw } from 'lucide-react';
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
 
@@ -57,11 +57,11 @@ export function Banner({ service, kind, lang, compact, onSlides }: BannerProps) 
     if (settled) onSlides?.(views?.length ?? 0);
   }, [settled, views?.length, onSlides]);
 
-  // Which slide is on show, read from the kit's slide states, so TMDB is asked for it and the next.
-  const holder = useRef<HTMLDivElement>(null);
-  const active = useActiveSlide(holder, views?.length ?? 0);
+  // Which slide is on show, as the banner reports it, so TMDB is asked for it and the next.
+  const [shown, setShown] = useState(0);
   const tmdbOn = settings.tmdb.enabled;
   const count = entries?.length ?? 0;
+  const active = shown < count ? shown : 0;
   const a = entries?.[active];
   const b = count > 1 ? entries?.[(active + 1) % count] : undefined;
   const extraA = useSlideTmdb(a, tmdbOn);
@@ -109,13 +109,14 @@ export function Banner({ service, kind, lang, compact, onSlides }: BannerProps) 
   }
   if (!slides || slides.length === 0) return null;
   return (
-    <div ref={holder} style={style as React.CSSProperties} data-svc-page="banner" data-compact={compact || undefined}>
+    <div style={style as React.CSSProperties} data-svc-page="banner" data-compact={compact || undefined}>
       <HeroBanner
         slides={slides}
         labels={labels}
         motion={settings.streaming?.heroMotion ?? true}
         trailers={!!settings.streaming?.trailerBanners && tmdbOn}
         hrefFor={hrefFor}
+        onActiveChange={setShown}
       />
     </div>
   );
@@ -125,29 +126,6 @@ function strip(args: ServiceTitlesArgs): ServiceTitlesArgs {
   const out: ServiceTitlesArgs = { service: args.service };
   for (const [k, v] of Object.entries(args)) if (v !== undefined) Object.assign(out, { [k]: v });
   return out;
-}
-
-/**
- * The index of the slide on show. The kit marks it with `data-state="active"`; a look that draws
- * its own slides without that mark leaves the index at 0, which only means TMDB is asked for the
- * first two slides.
- */
-function useActiveSlide(holder: React.RefObject<HTMLElement | null>, count: number): number {
-  const [active, setActive] = useState(0);
-  useEffect(() => {
-    const el = holder.current;
-    if (!el || count === 0 || typeof MutationObserver === 'undefined') return;
-    const read = () => {
-      const slides = [...el.querySelectorAll('[data-svc="hero-slide"]')];
-      const i = slides.findIndex((s) => s.getAttribute('data-state') === 'active');
-      setActive(i >= 0 && i < count ? i : 0);
-    };
-    read();
-    const mo = new MutationObserver(read);
-    mo.observe(el, { subtree: true, attributes: true, attributeFilter: ['data-state'] });
-    return () => mo.disconnect();
-  }, [holder, count]);
-  return active;
 }
 
 interface SlideExtra {
@@ -172,14 +150,17 @@ function useSlideTmdb(entry: ServiceTitle | undefined, on: boolean): SlideExtra 
   }, [on, data]);
 }
 
-/** Play or Resume (movies), Episodes (series), More info and My List. */
+/**
+ * Play or Resume (movies), Episodes (series), More info and My List. Each carries the kit's action
+ * hook; My List's button takes it from the kit's DOM pass, which also marks it icon-only.
+ */
 const SlideActions = memo(function SlideActions({ service, view }: { service: ServiceId; view: TitleView }) {
   const { t } = useTranslation('streaming');
   const href = serviceTitlePath(service, view.ref) ?? '';
   return (
     <>
       <PlayAction view={view} href={href} size="lg" />
-      <Link to={href} className="inline-flex h-11 items-center gap-2 rounded-md bg-surface-2 px-4 text-sm font-semibold text-fg hover:bg-surface-3" data-svc-page="more-info">
+      <Link to={href} className="inline-flex h-11 items-center gap-2 rounded-md bg-surface-2 px-4 text-sm font-semibold text-fg hover:bg-surface-3" data-svc-page="more-info" data-svc="action" data-variant="secondary">
         <Info aria-hidden size={18} />
         {t('moreInfo')}
       </Link>
@@ -193,6 +174,9 @@ const SlideActions = memo(function SlideActions({ service, view }: { service: Se
  * or a link to a series' page.
  */
 export function PlayAction({ view, href, size = 'md' }: { view: TitleView; href: string; size?: 'md' | 'lg' }): ReactNode {
+  // The primary action of every group it sits in, carried on the button itself: the kit's marks
+  // on this component's element would stop here.
+  const hook = { 'data-svc': 'action', 'data-variant': 'primary' } as const;
   const { t } = useTranslation('streaming');
   const play = usePlayTitle();
   const sources = useSourceMap();
@@ -201,7 +185,7 @@ export function PlayAction({ view, href, size = 'md' }: { view: TitleView; href:
   const resume = marks.resume.has(resumeKey(view.ref));
   if (view.ref.contentType !== 'movie') {
     return (
-      <Button variant="primary" size={size} onClick={() => navigate(href)} aria-label={t('openTitle', { title: view.title })} data-svc-page="play">
+      <Button variant="primary" size={size} onClick={() => navigate(href)} aria-label={t('openTitle', { title: view.title })} data-svc-page="play" {...hook}>
         <Play aria-hidden size={18} />
         {t('episodes')}
       </Button>
@@ -217,7 +201,7 @@ export function PlayAction({ view, href, size = 'md' }: { view: TitleView; href:
     void play({ ref: view.ref, sourceKind: source.kind, title: view.title, ...(view.posterUrl ? { posterUrl: view.posterUrl } : {}), ...(categoryId ? { categoryId } : {}) });
   };
   return (
-    <Button variant="primary" size={size} onClick={onPlay} aria-label={resume ? t('resumeTitle', { title: view.title }) : t('playTitle', { title: view.title })} data-svc-page="play">
+    <Button variant="primary" size={size} onClick={onPlay} aria-label={resume ? t('resumeTitle', { title: view.title }) : t('playTitle', { title: view.title })} data-svc-page="play" {...hook}>
       {resume ? <RotateCcw aria-hidden size={18} /> : <Play aria-hidden size={18} />}
       {resume ? t('resume') : t('play')}
     </Button>

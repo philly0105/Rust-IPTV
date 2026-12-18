@@ -137,7 +137,7 @@ The frame draws `ServiceChrome` around every page of a tab. Attributes marked "f
 |---|---|---|
 | `chrome` | The whole takeover below the tab strip | `data-top-bar` (`overlay`, `solid`), `data-scrolled` (flag), `data-phone` (flag), `data-service-chrome` (the id). Sets `--svc-top-bar-height`, `--svc-top-bar-offset`, `--svc-bottom-bar-height`. |
 | `top-bar-slot` | Holder of the bar: in the flow when solid, absolutely placed when overlay | |
-| `top-bar` | `<header>`, the bar itself. It is a size container named `svc-top-bar`. | `data-variant` (`overlay`, `solid`), `data-scrolled`, `data-phone`, `data-has-back` (flags), `data-nav-align` (`start`, `center`) |
+| `top-bar` | `<header>`, the bar itself. It is a size container named `svc-top-bar`. | `data-variant` (`overlay`, `solid`), `data-scrolled`, `data-phone`, `data-has-back`, `data-searching` (flags; `data-searching` is the phone search page, where Back and the field share the bar and the page title is hidden), `data-nav-align` (`start`, `center`) |
 | `top-bar` `::before` | The shade behind an overlay bar; fades out when scrolled | |
 | `top-bar-inner` | The grid inside the bar: lead, nav, end | |
 | `top-bar-lead` | Holds the wordmark link (or, on a phone title page, Back and the title) | |
@@ -199,7 +199,8 @@ A pill-shaped centred nav, a text Exit button and a rounded search field are all
 | `skeleton-hero`, `skeleton-hero-copy`, `skeleton-actions`, `skeleton-row`, `skeleton-cards`, `skeleton-grid-page`, `skeleton-grid` | Its layout | |
 | `skeleton-block` | Every placeholder shape; `::after` is the shimmer | `data-shape` (`title`, `line`, `line-short`, `button`, `heading`, `card`) |
 | `empty-panel`, `error-panel` | The panels (the error panel is `role="alert"`) | `data-size` (`page`, `inline`) |
-| `panel-icon`, `panel-title`, `panel-description`, `panel-actions`, `panel-action`, `panel-action-secondary` | Their parts | |
+| `panel-icon`, `panel-title`, `panel-description`, `panel-actions` | Their parts | |
+| `action` | Each button in `panel-actions` | `data-variant` (`primary`: an empty panel's `action`, an error panel's `retry`; `secondary`: the other one) |
 
 ## Override points
 
@@ -342,6 +343,7 @@ Set these on `:root[data-service='<id>']`:
 | `--svc-hero-gap` | `1rem` | Gap between carousel cards. |
 | `--svc-drift-ms` | `28s` | One sweep of the drift. |
 | `--svc-track-pad` | `1.25rem` | Room above and below a row for lifted or scaled cards. Raise it with a large `--svc-card-scale`. |
+| `--svc-row-space` | `clamp(1.75rem, 1.25rem + 1vw, 2.5rem)` | Room after each row (its `margin-block-end`), so the next heading never sits on the caption lines. Set it to space rows more or less tightly; `gap` on `[data-svc='row']` stays the room between a row's heading and its cards. |
 | `--svc-pages-width` | `min(40%, 12rem)` (`min(26%, 5.5rem)` on phones) | The most room the page marks take at the end of the heading line; the marks shrink to fit it. |
 | `--svc-pages-room` | `0px` | Room the heading keeps clear for the page marks. Set it to `calc(var(--svc-pages-width) + 0.75rem)` when you show them. |
 
@@ -408,7 +410,7 @@ Preview panel, brand tiles, grid and skeletons:
 | `preview-layer` | `data-placement` (`below`, `above`) | The layer under `<body>` an open panel sits in. |
 | `preview` | `data-pinned`, `data-skeleton` | The panel. It grows from the card using `--svc-preview-origin-x`, `--svc-preview-origin-y` and `--svc-preview-from`. |
 | `preview-art`, `preview-body`, `preview-actions`, `preview-title`, `preview-meta`, `preview-rating`, `preview-plot` | | Its parts. |
-| `action` | `data-variant` (`primary`, `secondary`) | Every action button in `hero-actions` and `preview-actions`. Select buttons by this hook, never by the `@/ui` Button's utility classes. The variant is the caller's `data-variant` when it gives one, else the Button's own `variant`, else the place: the first action is primary, the rest secondary. A button that already has another `data-svc` keeps it and only gains the variant. Brand tiles have no action buttons. |
+| `action` | `data-variant` (`primary`, `secondary`), `data-icon-only` | Every action button in `hero-actions` and `preview-actions`. Select buttons by this hook, never by the `@/ui` Button's utility classes. The variant is the caller's `data-variant` when it gives one, else the Button's own `variant`, else the place: the first action is primary, the rest secondary. A button that already has another `data-svc` keeps it and only gains the variant. An action that shows only an icon (the round My List button, the preview's More info) also carries `data-icon-only="true"`: keep it square or round with a fixed size and no text padding, as `[data-svc='action'][data-icon-only]`, so a look that styles banner buttons as text buttons does not draw it as an empty box. The pages build the banner and preview actions as Play or Episodes (primary), More info and My List (both secondary). Brand tiles have no action buttons. |
 | `brand` | `data-facet`, `data-current`, `data-skeleton` | A brand slot. |
 | `brand-tile`, `brand-art`, `brand-name`, `brand-count` | `data-facet` on the tile | The tile and its parts. |
 | `grid`, `grid-error`, `grid-skeleton` | `data-art`, `data-caption` on the grid | The title grid, a page that failed, the grid loading. |
@@ -476,6 +478,7 @@ View models:
 - `labels: HeroLabels`: `region`, `roleDescription`, `slide`, `slidePosition(i, n)`, `previous`, `next`, `pause`, `play`, `ticks`, `trailer(title)` and an optional `rating`.
 - `motion?` (`settings.streaming.heroMotion`, default true) and `trailers?` (`settings.streaming.trailerBanners` and TMDB on; default false).
 - `hrefFor?(slide)`, `onOpen?(slide, index)`, `variant?`, `dwellMs?`.
+- `onActiveChange?(index)`: the slide on show changed (called once for the first slide too). Use it for work that follows the slide, such as the pages' TMDB lookups for the slide on show and the next; never read `data-state` from the DOM for it, since a look's `HeroLayout` may drop that mark.
 
 The trailer plays only from `www.youtube-nocookie.com`, after 2.5 s on the slide, and for 30 s at most.
 
@@ -555,4 +558,4 @@ The gallery's "Entrance animation" section plays the entrance on demand in a sta
 - The frame's own skeleton (`frame/FrameSkeleton.tsx`) shows while a look loads for the first time. It uses fixed greys on black, because the look's CSS is what is still on its way. Its first row takes the look's `continueCard` shape, its second the look's `card` shape, at the kit's row card widths. A look loaded before on this device left its shapes behind, so a reload draws them before the look's chunk is back. A look never seen draws posters.
 - `PageSkeleton` and the content skeletons draw in the look's `--color-skeleton`, with a shine where motion is allowed. Restyle them under `[data-svc='skeleton-block']` and its `data-shape`.
 - A block with `data-shape='fill'` (the banner's art) is absolutely positioned to fill its frame. The states stylesheet leaves it out of its own `position: relative`, so it fills whichever stylesheet loads last. A look that positions skeleton blocks should leave `fill` out the same way: `[data-svc='skeleton-block']:not([data-shape='fill'])`.
-- Every button in an empty or error panel carries `data-svc='action'` with `data-variant='primary'` (an empty panel's `action`, an error panel's `retry`) or `'secondary'`. These hooks replace the `panel-action` and `panel-action-secondary` names in the States table above. Select the buttons as `[data-svc='panel-actions'] [data-svc='action']`.
+- Every button in an empty or error panel carries `data-svc='action'` with `data-variant='primary'` (an empty panel's `action`, an error panel's `retry`) or `'secondary'`. They replaced the old `panel-action` and `panel-action-secondary` names. Select the buttons as `[data-svc='panel-actions'] [data-svc='action']`.

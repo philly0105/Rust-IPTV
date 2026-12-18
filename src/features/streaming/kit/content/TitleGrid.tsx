@@ -23,6 +23,7 @@ import { useShortcut } from '@/shell/shortcuts';
 import { VirtualGrid } from '@/ui';
 
 import { CardSkeleton, TitleCard as KitTitleCard } from './Card';
+import { PHONE_QUERY, useMedia } from './hooks';
 import { PreviewPanel as KitPreviewPanel, usePreviewHost, type PreviewHost } from './Preview';
 import { CARD_GAP, CARD_WIDTHS, useCardRootProps } from './Row';
 import { useContentLook } from './theme';
@@ -140,7 +141,9 @@ export function TitleGrid({
     host.cardHandlers(view.key).onKeyDown(e);
   };
 
-  const width = CARD_WIDTHS[art].wide;
+  // A phone takes the rows' phone card width, so a 390 px window holds three posters, not one.
+  const phone = useMedia(PHONE_QUERY);
+  const width = phone ? CARD_WIDTHS[art].phone : CARD_WIDTHS[art].wide;
   return (
     <div
       data-svc="grid"

@@ -8,6 +8,9 @@
  * The variant is the caller's `data-variant` when it gives one, else the Button's own `variant`
  * (`primary` is primary, any other is secondary), else the place in the group: the first action is
  * primary and the rest secondary.
+ *
+ * An action that shows only an icon (the round My List button) also carries
+ * `data-icon-only="true"`, so a look that draws banner buttons as text buttons keeps it square.
  */
 
 import { Children, cloneElement, Fragment, isValidElement, type ReactNode } from 'react';
@@ -62,8 +65,12 @@ export function actionNodes(nodes: ReactNode): ReactNode {
 
 /**
  * The DOM side of the same hook, for an action component that does not pass `data-*` props on to
- * its button: each child of `container` (or the first link or button inside it) that has no hook
- * yet gets one, by its place in the group. Run it after each commit of the container.
+ * its button: each child of `container` (or the first link or button inside it) gets the hook, by
+ * its place in the group, unless it already has one. A `data-variant` that is neither `primary`
+ * nor `secondary` is the component's own (My List's round button says `round`) and is replaced,
+ * since a look reads the attribute as the action's weight. An action with no visible text beside
+ * its icon also gets `data-icon-only="true"`, so a look that draws banner buttons as text buttons
+ * can keep it square. Run it after each commit of the container.
  */
 export function markActionElements(container: HTMLElement | null): void {
   if (!container) return;
@@ -73,6 +80,41 @@ export function markActionElements(container: HTMLElement | null): void {
     if (!el) continue;
     const at = index++;
     if (!el.hasAttribute('data-svc')) el.setAttribute('data-svc', 'action');
-    if (!el.hasAttribute('data-variant')) el.setAttribute('data-variant', at === 0 ? 'primary' : 'secondary');
+    const variant = el.getAttribute('data-variant');
+    if (variant !== 'primary' && variant !== 'secondary') el.setAttribute('data-variant', at === 0 ? 'primary' : 'secondary');
+    markIconOnly(el);
   }
+}
+
+/** Elements this module marked icon-only, so a later pass may take back only its own mark. */
+const markedIconOnly = new WeakSet<Element>();
+
+/** Marks or unmarks an action as icon-only. A caller's own `data-icon-only` is left alone. */
+function markIconOnly(el: Element): void {
+  const own = el.hasAttribute('data-icon-only') && !markedIconOnly.has(el);
+  if (own) return;
+  if (isIconOnly(el)) {
+    el.setAttribute('data-icon-only', 'true');
+    markedIconOnly.add(el);
+  } else if (markedIconOnly.has(el)) {
+    el.removeAttribute('data-icon-only');
+    markedIconOnly.delete(el);
+  }
+}
+
+/** Text that is not drawn: inside an icon, hidden from sight or kept for screen readers only. */
+const UNSEEN_TEXT = 'svg, [aria-hidden="true"], [hidden], .sr-only';
+
+/** An icon and no visible words: the accessible name lives in `aria-label` or hidden text. */
+export function isIconOnly(el: Element): boolean {
+  if (!el.querySelector('svg, img')) return false;
+  const doc = el.ownerDocument;
+  const walker = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (!node.textContent?.trim()) continue;
+    const parent = node.parentElement;
+    if (parent && parent !== el && parent.closest(UNSEEN_TEXT) && el.contains(parent.closest(UNSEEN_TEXT))) continue;
+    return false;
+  }
+  return true;
 }

@@ -81,6 +81,8 @@ export function TopBar({ service, nav, search, exit, labels, phone, page, scroll
   // no section link marks where the user is; otherwise the marked link already says it.
   const context = page && (page.back || !anyCurrent) ? page : null;
   const phoneBack = phone && !!context?.back;
+  // On a phone the field shows only on the search page, where it shares the bar with Back.
+  const searching = phone && search.current;
 
   return (
     <header
@@ -90,6 +92,7 @@ export function TopBar({ service, nav, search, exit, labels, phone, page, scroll
       data-nav-align={navAlign}
       data-phone={flag(phone)}
       data-has-back={flag(!!context?.back)}
+      data-searching={flag(searching)}
     >
       <div data-svc="top-bar-inner">
         <div data-svc="top-bar-lead">
@@ -123,7 +126,7 @@ export function TopBar({ service, nav, search, exit, labels, phone, page, scroll
         <div data-svc="top-bar-end">
           {!phoneBack && context && !phone && <PageContext page={context} phone={false} />}
           {!phoneBack && context && phone && !context.back && <PageContext page={context} phone />}
-          {(!phone || search.current) && <SearchField search={search} compact={phone} />}
+          {(!phone || searching) && <SearchField search={search} compact={phone} />}
           {page?.actions && <div data-svc="top-bar-actions">{page.actions}</div>}
           <button type="button" data-svc="exit" onClick={exit.onClick} aria-label={exit.label} title={exit.label}>
             <X aria-hidden size={20} data-svc="exit-icon" />

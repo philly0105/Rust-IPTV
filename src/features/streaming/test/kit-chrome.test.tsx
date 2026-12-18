@@ -267,6 +267,29 @@ describe('phone', () => {
     expect(screen.getByRole('link', { name: 'Search', description: 'Search Netflix' }).getAttribute('aria-current')).toBe('page');
   });
 
+  it('gives the search page Back and then the field, side by side, in every look', () => {
+    const { container } = draw(props({ phone: true, nav: nav(null), search: { ...props().search, current: true } }));
+    act(() => useShellStore.setState({ header: { title: 'Search', back: { onClick: () => {} } } }));
+    const top = container.querySelector<HTMLElement>("[data-svc='top-bar']")!;
+    expect(top.hasAttribute('data-searching')).toBe(true);
+    expect(within(top).getByRole('button', { name: 'Back' })).toBeTruthy();
+    expect(within(top).getByRole('searchbox', { name: 'Search Netflix' })).toBeTruthy();
+    // The layout itself is CSS: Back's column fits Back, the field takes the rest, and the title
+    // that would only repeat the field gives up its room. A title page keeps room for Back too.
+    const css = readFileSync(resolve(__dirname, '../kit/chrome/chrome.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).toMatch(/\[data-phone\]\[data-has-back\]\[data-searching\] \[data-svc='top-bar-inner'\]\) \{\s*grid-template-columns: auto minmax\(0, 1fr\);/);
+    expect(css).toMatch(/\[data-phone\]\[data-searching\] \[data-svc='page-title'\]\) \{\s*display: none;/);
+    expect(css).toMatch(/\[data-phone\]\[data-has-back\] \[data-svc='top-bar-inner'\]\) \{\s*grid-template-columns: minmax\(calc\(40rem \/ 15\), 1fr\) auto;/);
+  });
+
+  it('marks no search on a phone page that does not show the field', () => {
+    const { container } = draw(props({ phone: true }));
+    expect(container.querySelector("[data-svc='top-bar']")!.hasAttribute('data-searching')).toBe(false);
+    cleanup();
+    const desk = draw(props({ search: { ...props().search, current: true } }));
+    expect(desk.container.querySelector("[data-svc='top-bar']")!.hasAttribute('data-searching')).toBe(false);
+  });
+
   it('puts Back and the title in place of the wordmark on a title page', () => {
     draw(props({ phone: true, nav: nav(null) }));
     act(() => useShellStore.setState({ header: { title: 'The Long Quiet Harbour', back: { onClick: () => {} } } }));

@@ -165,10 +165,17 @@ function isExitTarget(value: string): boolean {
   if (value.length === 0 || value.length > ENTRY_MAX_LENGTH) return false;
   // One leading slash: '//host' would read as another origin.
   if (!value.startsWith('/') || value.startsWith('//')) return false;
-  return !isStreamingPath(value.split(/[?#]/, 1)[0] ?? '');
+  const pathname = value.split(/[?#]/, 1)[0] ?? '';
+  // The root only redirects to the start screen: passing through it on the way in must not
+  // replace the page the user was actually on.
+  if (pathname === '/') return false;
+  return !isStreamingPath(pathname);
 }
 
-/** Remembers where the user was before the Streaming page (path plus search); paths under `/streaming` are ignored. */
+/**
+ * Remembers where the user was before the Streaming page (path plus search). Paths under
+ * `/streaming`, the root redirect `/` and the empty path are ignored, whoever calls.
+ */
 export function rememberStreamingEntry(pathWithSearch: string): void {
   if (isExitTarget(pathWithSearch)) write('session', ENTRY_KEY, pathWithSearch);
 }

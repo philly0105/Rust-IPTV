@@ -4,12 +4,15 @@
  * change to the groups left out), and the requests a cold start or a navigation to it starts early.
  */
 
-import { act, cleanup } from '@testing-library/react';
+import { hashKey, QueryClientProvider } from '@tanstack/react-query';
+import { act, cleanup, renderHook } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { Outlet } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_EVENT_INVALIDATION, invalidationPrefixes, queryClient, queryDefaultsFor, rpcKey, type RpcCommand } from '@/api/query';
-import type { AppEvent, Settings } from '@/api/types';
+import type { AppEvent, ServiceId, ServiceKind, Settings } from '@/api/types';
+import { useServiceRows } from '@/features/streaming/hooks/queries';
 
 import { renderRoutes, rpcMock, settings } from './harness';
 
@@ -164,5 +167,40 @@ describe('boot and navigation prefetch', () => {
     prefetchScreenData('/streaming/hulu/movie/s1/2');
     await vi.waitFor(() => expect(asked().length).toBeGreaterThan(0));
     expect(asked().every(([cmd]) => cmd === 'services.list')).toBe(true);
+  });
+
+  const withClient = ({ children }: { children: ReactNode }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+
+  /** The hash of the `services.rows` key a tab's hook settles on for these inputs. */
+  function hookRowsHash(service: ServiceId, kind?: ServiceKind, lang?: string): string {
+    const view = renderHook(() => useServiceRows(service, { kind, lang }), { wrapper: withClient });
+    const query = queryClient
+      .getQueryCache()
+      .getAll()
+      .find((q) => q.queryKey[0] === 'services.rows');
+    view.unmount();
+    queryClient.clear();
+    return query!.queryHash;
+  }
+
+  it.each<[ServiceId, ServiceKind | undefined, string | undefined]>([
+    ['netflix', undefined, undefined],
+    ['netflix', 'series', undefined],
+    ['hulu', 'movie', 'fr'],
+    ['peacock', undefined, 'pt-BR'],
+    // An empty language is no language, on both sides.
+    ['viaplay', 'series', ''],
+  ])('prefetches %s %s %s under the key the hook asks with', (service, kind, lang) => {
+    expect(hashKey(rpcKey('services.rows', serviceRowsArgs(service, kind, lang)))).toBe(hookRowsHash(service, kind, lang));
+  });
+
+  it('lets a tab opened on a cold start read the prefetched rows instead of asking again', async () => {
+    localStorage.setItem('tsrust.streaming.lang.hulu', 'fr');
+    prefetchScreenData('/streaming/hulu/movies');
+    await vi.waitFor(() => expect(queryClient.getQueryData(rpcKey('services.rows', serviceRowsArgs('hulu', 'movie', 'fr')))).toEqual([]));
+    const view = renderHook(() => useServiceRows('hulu', { kind: 'movie', lang: 'fr' }), { wrapper: withClient });
+    await vi.waitFor(() => expect(view.result.current.data).toEqual([]));
+    expect(asked().filter(([cmd]) => cmd === 'services.rows')).toHaveLength(1);
+    view.unmount();
   });
 });

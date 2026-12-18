@@ -42,6 +42,14 @@ vi.mock('@/api/events', () => ({
   onAnyAppEvent: () => () => undefined,
   onConnectionState: () => () => undefined,
 }));
+const preloadSpy = vi.hoisted(() => ({ fn: null as null | ((id: ServiceId) => void) }));
+vi.mock('../kit/loader/load', async (orig) => {
+  const actual = await orig<typeof import('../kit/loader/load')>();
+  const fn = vi.fn((id: ServiceId) => actual.preloadServiceTheme(id));
+  preloadSpy.fn = fn;
+  return { ...actual, preloadServiceTheme: fn };
+});
+const preloaded = () => (preloadSpy.fn as unknown as ReturnType<typeof vi.fn>).mock.calls.map(([id]) => id as ServiceId);
 vi.mock('@/features/player', () => ({
   playItem: async () => {},
   restorePlayback: async () => false,
@@ -247,6 +255,22 @@ describe('the frame', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/streaming/peacock/movies'));
     await waitFor(() => expect(document.documentElement.dataset['service']).toBe('peacock'));
     expect(useShellStore.getState().takeover).toBe('peacock');
+  });
+
+  it('starts loading a look when its tab is hovered or focused, once per tab, never for the open one', async () => {
+    mockApp();
+    mount('/streaming/netflix');
+    await frameReady();
+    (preloadSpy.fn as unknown as ReturnType<typeof vi.fn>).mockClear();
+    const hulu = screen.getByRole('tab', { name: 'Hulu' });
+    const peacock = screen.getByRole('tab', { name: 'Peacock' });
+    fireEvent.pointerEnter(hulu);
+    fireEvent.pointerEnter(hulu);
+    fireEvent.focus(hulu);
+    fireEvent.focus(peacock);
+    fireEvent.pointerEnter(peacock);
+    fireEvent.pointerEnter(screen.getByRole('tab', { name: 'Netflix' }));
+    expect(preloaded()).toEqual(['hulu', 'peacock']);
   });
 
   it('arrow keys move along the strip and open the tab they land on, wrapping at the ends', async () => {

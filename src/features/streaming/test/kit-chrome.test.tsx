@@ -66,7 +66,7 @@ function props(over: Partial<ChromeProps> = {}): ChromeProps & { spies: { change
       to: '/streaming/netflix/search',
     },
     exit: { label: 'Exit Netflix', onClick: spies.exit },
-    labels: { navigation: 'Netflix sections', back: 'Back' },
+    labels: { navigation: 'Netflix sections', back: 'Back', search: 'Search' },
     phone: false,
     children: <p>Page body</p>,
     ...over,
@@ -226,11 +226,26 @@ describe('phone', () => {
     expect(bottom.getAttribute('data-svc')).toBe('bottom-bar');
     expect(bottom.hasAttribute('data-toast-avoid')).toBe(true);
     const items = within(bottom).getAllByRole('link');
-    expect(items.map((l) => l.textContent)).toEqual(['Home', 'Series', 'Movies', 'My List', 'Search Netflix']);
+    // The short word fits the narrow cell; the link keeps the full name for screen readers.
+    expect(items.map((l) => l.textContent)).toEqual(['Home', 'Series', 'Movies', 'My List', 'Search']);
     expect(within(bottom).getByRole('link', { name: 'Series' }).getAttribute('aria-current')).toBe('page');
     expect(within(bottom).getByRole('link', { name: 'Search Netflix' }).getAttribute('href')).toBe('/streaming/netflix/search');
     const style = (container.querySelector("[data-svc='chrome']") as HTMLElement).style;
     expect(style.getPropertyValue('--svc-bottom-bar-height')).toContain('56rem / 15');
+  });
+
+  it('names the Search item only by its word when the long label says the same', () => {
+    draw(props({ phone: true, search: { ...props().search, label: 'Search' } }));
+    const link = within(screen.getByRole('navigation', { name: 'Netflix sections' })).getByRole('link', { name: 'Search' });
+    expect(link.hasAttribute('aria-label')).toBe(false);
+    expect(link.textContent).toBe('Search');
+  });
+
+  it('hands a bottom bar override the short Search word', () => {
+    const bottom = vi.fn((p: BottomBarProps) => <div data-testid="custom-bottom">{p.labels.search}</div>);
+    draw(props({ phone: true, labels: { navigation: 'Netflix sections', back: 'Back', search: 'Find' } }), theme({ components: { BottomBar: bottom } }));
+    expect(bottom.mock.calls.at(-1)![0].labels).toEqual({ navigation: 'Netflix sections', search: 'Find' });
+    expect(screen.getByTestId('custom-bottom').textContent).toBe('Find');
   });
 
   it('shows the field on the search page', () => {

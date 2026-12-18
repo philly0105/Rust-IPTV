@@ -13,12 +13,22 @@ const ICONS: Record<ChromeNavItem['id'] | 'search', LucideIcon> = {
   search: Search,
 };
 
-function Item({ id, to, label, current }: { id: keyof typeof ICONS; to: string; label: string; current: boolean }): ReactElement {
+interface ItemProps {
+  id: keyof typeof ICONS;
+  to: string;
+  label: string;
+  /** A fuller accessible name than the short word on show; left out when it says the same. */
+  name?: string;
+  current: boolean;
+}
+
+function Item({ id, to, label, name, current }: ItemProps): ReactElement {
   const Icon = ICONS[id];
   return (
     <li data-svc="bottom-bar-cell">
       <Link
         to={to}
+        aria-label={name}
         data-svc="bottom-bar-item"
         data-nav-id={id}
         data-current={flag(current)}
@@ -43,7 +53,15 @@ export function BottomBar({ nav, search, labels }: BottomBarProps): ReactElement
         {nav.map((item) => (
           <Item key={item.id} id={item.id} to={item.to} label={item.label} current={item.current} />
         ))}
-        <Item id="search" to={search.to} label={search.label} current={search.current} />
+        {/* The cell is a fifth of a phone: the short word fits it where "Search Netflix" would be cut
+            off. The long label still names the link, so a screen reader hears which service it searches. */}
+        <Item
+          id="search"
+          to={search.to}
+          label={labels.search}
+          name={search.label !== labels.search ? search.label : undefined}
+          current={search.current}
+        />
       </ul>
     </nav>
   );

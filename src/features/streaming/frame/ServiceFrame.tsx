@@ -137,7 +137,7 @@ function KnownServiceFrame({ service }: { service: ServiceId }) {
           nav={nav}
           search={search}
           exit={{ label: t('exit'), onClick: exit }}
-          labels={{ navigation: t('sectionsLabel', { service: name }), back: t('back') }}
+          labels={{ navigation: t('sectionsLabel', { service: name }), back: t('back'), search: t('shell:navSearch') }}
           phone={phone}
         >
           <Outlet />

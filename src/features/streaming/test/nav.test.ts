@@ -208,6 +208,15 @@ describe('remembered state', () => {
     expect(streamingExitTarget()).toBe('/epg');
   });
 
+  it('ignores the root redirect and the empty path, keeping the page before them', () => {
+    rememberStreamingEntry('/live?category=7');
+    for (const passing of ['/', '/?from=tray', '/#top', '']) rememberStreamingEntry(passing);
+    expect(streamingExitTarget()).toBe('/live?category=7');
+    // A root stored by an older build is no place to go back to either.
+    sessionStorage.setItem('tsrust.streaming.entry', '/');
+    expect(streamingExitTarget()).toBe('/dashboard');
+  });
+
   it('ignores an Exit target that is not an in-app path', () => {
     for (const bad of ['//elsewhere/page', 'relative', '', '/streaming/hulu', `/${'x'.repeat(3000)}`]) {
       sessionStorage.setItem('tsrust.streaming.entry', bad);

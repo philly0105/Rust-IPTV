@@ -29,8 +29,8 @@ export interface ChromeProps {
   search: ChromeSearch;
   /** Leaves the takeover. */
   exit: { label: string; onClick(): void };
-  /** Labels for controls the chrome draws itself. */
-  labels: { navigation: string; back: string };
+  /** Labels for controls the chrome draws itself. `search` is the short word under the phone bottom bar's Search item. */
+  labels: { navigation: string; back: string; search: string };
   phone: boolean;
   children: ReactNode;
 }
@@ -69,5 +69,6 @@ export interface BottomBarProps {
   service: ServiceId;
   nav: readonly ChromeNavItem[];
   search: ChromeSearch;
-  labels: { navigation: string };
+  /** `search` is the short word shown under the Search item; `search.label` stays its accessible name when the two differ. */
+  labels: { navigation: string; search: string };
 }

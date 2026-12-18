@@ -27,6 +27,8 @@ import type {
 } from '@/api/types';
 import { DEFAULT_SETTINGS, SERVICE_FACETS, type ServiceFacet } from '@/api/types';
 
+import { serviceArgs as buildServiceArgs, serviceContinueArgs, serviceRowsArgs, serviceTitlesArgs, serviceTitlesPageArgs } from '../args';
+
 // ---------------------------------------------------------------------------
 // Shared argument objects
 // ---------------------------------------------------------------------------
@@ -59,21 +61,12 @@ function interned<T extends object>(cache: Map<string, T>, parts: readonly (stri
   return value;
 }
 
-/** Copies `value` without its undefined fields, so the key and the payload match what was given. */
-function defined<T extends object>(value: T): T {
-  const out: Partial<T> = {};
-  for (const key of Object.keys(value) as (keyof T)[]) {
-    if (value[key] !== undefined) out[key] = value[key];
-  }
-  return out as T;
-}
-
 const serviceArgsCache = new Map<string, { service: ServiceId }>();
 const rowsArgsCache = new Map<string, { service: ServiceId; kind?: ServiceKind; lang?: string }>();
 const continueArgsCache = new Map<string, { service: ServiceId; limit?: number }>();
 
 function serviceArgs(service: ServiceId): { service: ServiceId } {
-  return interned(serviceArgsCache, [service], () => ({ service }));
+  return interned(serviceArgsCache, [service], () => buildServiceArgs(service));
 }
 
 function withSharedHash(opts: RpcQueryOptions | undefined): RpcQueryOptions {
@@ -134,7 +127,7 @@ export function useServiceRows(
 ): UseQueryResult<ServiceRow[], RpcError> {
   const kind = scope?.kind;
   const lang = scope?.lang;
-  const args = interned(rowsArgsCache, [service, kind, lang], () => defined({ service, kind, lang }));
+  const args = interned(rowsArgsCache, [service, kind, lang], () => serviceRowsArgs(service, kind, lang));
   return useRpcQuery('services.rows', args, withSharedHash(opts));
 }
 
@@ -156,7 +149,7 @@ const pageArgsCache = new WeakMap<ServiceTitlesArgs, Map<string, ServiceTitlesAr
 function pageArgs(args: ServiceTitlesArgs, pageIndex: number, pageSize: number): ServiceTitlesArgs {
   let byPage = pageArgsCache.get(args);
   if (!byPage) pageArgsCache.set(args, (byPage = new Map()));
-  return interned(byPage, [pageIndex, pageSize], () => defined({ ...args, offset: pageIndex * pageSize, limit: pageSize }));
+  return interned(byPage, [pageIndex, pageSize], () => serviceTitlesPageArgs(args, pageIndex, pageSize));
 }
 
 /** Same grid slot: the same service, kind and facet at the same offset and size. Sort, search, language or years may differ. */
@@ -197,7 +190,7 @@ export function useServiceTitlesPage(
 
 /** `services.continueWatching`: resume points of the service's titles, newest first. */
 export function useServiceContinue(service: ServiceId, limit?: number): UseQueryResult<PlaybackPosition[], RpcError> {
-  const args = interned(continueArgsCache, [service, limit], () => defined({ service, limit }));
+  const args = interned(continueArgsCache, [service, limit], () => serviceContinueArgs(service, limit));
   return useRpcQuery('services.continueWatching', args, withSharedHash(undefined));
 }
 
@@ -214,7 +207,7 @@ type RowShape = Pick<ServiceRow, 'id' | 'kind' | 'facet' | 'year' | 'sort'>;
 
 /** The `services.titles` arguments of a row under a scope. A row's own kind wins over the scope's. */
 export function rowTitlesArgs(row: RowShape, scope: { service: ServiceId; kind?: ServiceKind; lang?: string }): ServiceTitlesArgs {
-  return defined({
+  return serviceTitlesArgs({
     service: scope.service,
     kind: row.kind ?? scope.kind,
     facet: row.facet,

@@ -83,7 +83,7 @@ export function ServiceChrome({ service, nav, search, exit, labels, phone, child
   }, [phone]);
 
   const topBarProps: TopBarProps = { service, nav, search, exit, labels, phone, page, scrolled, overlay, navAlign };
-  const bottomBarProps: BottomBarProps = { service, nav, search, labels: { navigation: labels.navigation } };
+  const bottomBarProps: BottomBarProps = { service, nav, search, labels: { navigation: labels.navigation, search: labels.search } };
   const style = { '--svc-bottom-bar-height': phone ? SHELL_BOTTOM_INSET : '0px' } as CSSProperties;
 
   return (

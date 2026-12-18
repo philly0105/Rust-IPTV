@@ -14,12 +14,14 @@ import { matchPath } from 'react-router';
 
 // A leaf module (no imports): the source the guide opens on when its URL names none.
 import { defaultGuideSource } from '@/features/live/guide/lastSource';
+// The Streaming page's query arguments, shared with its hooks so the keys match (types only).
+import { serviceRowsArgs } from '@/features/streaming/args';
 // Paths and remembered state only (it imports nothing but the types).
 import { isStreamingPath, parseStreamingPath, readServiceLang } from '@/features/streaming/nav';
 
 import { queryClient, rpcKey, type RpcCommand } from './query';
 import { rpcRaw, type RpcArgs } from './transport';
-import type { Channel, ContentType, ItemRef, Page, ServiceId, ServiceKind, Settings, Source } from './types';
+import type { Channel, ContentType, ItemRef, Page, Settings, Source } from './types';
 
 /** Rows per `catalog.channels` page (usePagedChannels). */
 export const CHANNEL_PAGE_SIZE = 120;
@@ -138,13 +140,8 @@ export function homeRecentlyAddedArgs(kind: 'movie' | 'series'): RpcArgs<'catalo
   return { contentType: kind, limit: HOME_RAIL_LIMIT };
 }
 
-/**
- * `services.rows` as a Streaming tab asks it: the service, the section's kind (Series, Movies) and
- * the tab's remembered language, with absent fields left out so the key matches the page's.
- */
-export function serviceRowsArgs(service: ServiceId, kind?: ServiceKind, lang?: string): RpcArgs<'services.rows'> {
-  return { service, ...(kind ? { kind } : {}), ...(lang ? { lang } : {}) };
-}
+/** `services.rows` as a Streaming tab asks it; re-exported for the callers that found it here. */
+export { serviceRowsArgs };
 
 function prefetch<K extends RpcCommand>(cmd: K, args: RpcArgs<K>): void {
   void fetched(cmd, args).catch(() => undefined);

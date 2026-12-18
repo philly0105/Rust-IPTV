@@ -1,7 +1,8 @@
 /**
  * The entrance animation host: it plays a look's Ident once per service per session, only with
  * the setting on and motion allowed; it ends after 1200 ms at the latest, at once on a key or
- * pointer press, or when the Ident calls onDone; and it never takes focus or a press.
+ * pointer press, or when the Ident calls onDone. The press that skips it does nothing else on the
+ * page, the next press acts as usual, and the layer never takes focus.
  */
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -70,18 +71,98 @@ describe('IdentHost', () => {
     expect(screen.queryByTestId('ident')).toBeNull();
   });
 
-  it('a key or a pointer press ends it at once, and the press still reaches the page', () => {
-    const onKey = vi.fn();
-    window.addEventListener('keydown', onKey);
+  it('a key or a pointer press ends it at once', () => {
     render(<IdentHost theme={theme('hulu')} enabled />);
     fireEvent.keyDown(window, { key: 'ArrowDown' });
     expect(screen.queryByTestId('ident')).toBeNull();
-    expect(onKey).toHaveBeenCalledTimes(1);
-    window.removeEventListener('keydown', onKey);
     cleanup();
     render(<IdentHost theme={theme('peacock')} enabled />);
     fireEvent.pointerDown(document.body);
     expect(screen.queryByTestId('ident')).toBeNull();
+  });
+
+  it('a click that skips it does not also open the card under the pointer; the next click does', () => {
+    const open = vi.fn();
+    const pressed = vi.fn();
+    render(
+      <>
+        <button type="button" onClick={open} onPointerDown={pressed} onPointerUp={pressed}>
+          A card
+        </button>
+        <IdentHost theme={theme('disney-plus')} enabled />
+      </>,
+    );
+    const card = screen.getByRole('button', { name: 'A card' });
+    const down = fireEvent.pointerDown(card, { pointerId: 1 });
+    expect(screen.queryByTestId('ident')).toBeNull();
+    // Cancelled, so the browser derives no mousedown from it and focus stays put.
+    expect(down).toBe(false);
+    fireEvent.mouseDown(card);
+    fireEvent.pointerUp(card, { pointerId: 1 });
+    fireEvent.mouseUp(card);
+    const click = fireEvent.click(card);
+    expect(click).toBe(false);
+    expect(open).not.toHaveBeenCalled();
+    expect(pressed).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(card, { pointerId: 1 });
+    fireEvent.pointerUp(card, { pointerId: 1 });
+    fireEvent.click(card);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(pressed).toHaveBeenCalledTimes(2);
+  });
+
+  it('a key that skips it does not also act, held or released; the next key does', () => {
+    const keys = vi.fn();
+    render(
+      <div onKeyDown={(e) => keys(`down ${e.key}`)} onKeyUp={(e) => keys(`up ${e.key}`)}>
+        <button type="button">A card</button>
+        <IdentHost theme={theme('hbo-max')} enabled />
+      </div>,
+    );
+    const card = screen.getByRole('button', { name: 'A card' });
+    expect(fireEvent.keyDown(card, { key: 'Enter', code: 'Enter' })).toBe(false);
+    expect(screen.queryByTestId('ident')).toBeNull();
+    fireEvent.keyDown(card, { key: 'Enter', code: 'Enter', repeat: true });
+    expect(fireEvent.keyUp(card, { key: 'Enter', code: 'Enter' })).toBe(false);
+    expect(keys).not.toHaveBeenCalled();
+
+    expect(fireEvent.keyDown(card, { key: 'Enter', code: 'Enter' })).toBe(true);
+    fireEvent.keyUp(card, { key: 'Enter', code: 'Enter' });
+    expect(keys.mock.calls.map(([k]) => k)).toEqual(['down Enter', 'up Enter']);
+  });
+
+  it('holds back only that one press: a press that never finishes leaves the next one alone', () => {
+    const open = vi.fn();
+    render(
+      <>
+        <button type="button" onClick={open}>
+          A card
+        </button>
+        <IdentHost theme={theme('paramount-plus')} enabled />
+      </>,
+    );
+    const card = screen.getByRole('button', { name: 'A card' });
+    // A drag off the window: no click ever comes for the skipping press.
+    fireEvent.pointerDown(card, { pointerId: 3 });
+    act(() => vi.advanceTimersByTime(2000));
+    fireEvent.click(card);
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps focus where it was through a skipping press', () => {
+    render(
+      <>
+        <button type="button">Focused</button>
+        <button type="button">Under the pointer</button>
+        <IdentHost theme={theme('crunchyroll')} enabled />
+      </>,
+    );
+    const focused = screen.getByRole('button', { name: 'Focused' });
+    focused.focus();
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Under the pointer' }), { pointerId: 1 });
+    expect(document.activeElement).toBe(focused);
+    expect(document.querySelector('[inert]')).toBeNull();
   });
 
   it('ends when the animation says it is done', () => {

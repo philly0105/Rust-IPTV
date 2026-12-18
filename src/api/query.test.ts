@@ -172,7 +172,7 @@ describe('useRpcQuery (C4)', () => {
 describe('event invalidation', () => {
   it('maps core events to query prefixes', () => {
     expect(invalidationPrefixes({ type: 'epg.changed' })).toEqual(['epg.']);
-    expect(invalidationPrefixes({ type: 'sources.changed' })).toEqual(['catalog.', 'sources.', 'lists.']);
+    expect(invalidationPrefixes({ type: 'sources.changed' })).toEqual(['catalog.', 'sources.', 'lists.', 'services.']);
     // L2-guide-library-11: not downloads.dir, which a progress tick cannot change.
     expect(invalidationPrefixes({ type: 'downloads.update' })).toEqual(['downloads.list', 'myvideos.']);
     expect(invalidationPrefixes({ type: 'settings.changed' })).toEqual(['settings.']);
@@ -199,14 +199,15 @@ describe('event invalidation', () => {
     expect(invalidationPrefixes({ type: 'sources.changed', payload: { sourceId: 'a', reason: 'status' } }, extra)).toEqual(['sources.']);
     expect(invalidationPrefixes({ type: 'sources.changed', payload: { sourceId: 'a', reason: 'added' } }, extra)).toEqual(['sources.']);
     for (const reason of ['catalog', 'config', 'removed']) {
-      expect(invalidationPrefixes({ type: 'sources.changed', payload: { sourceId: 'a', reason } })).toEqual(['catalog.', 'sources.', 'lists.']);
+      expect(invalidationPrefixes({ type: 'sources.changed', payload: { sourceId: 'a', reason } })).toEqual(['catalog.', 'sources.', 'lists.', 'services.']);
     }
-    expect(invalidationPrefixes({ type: 'sources.changed', payload: {} })).toEqual(['catalog.', 'sources.', 'lists.']);
-    expect(invalidationPrefixes({ type: 'sources.changed', payload: null })).toEqual(['catalog.', 'sources.', 'lists.']);
+    expect(invalidationPrefixes({ type: 'sources.changed', payload: {} })).toEqual(['catalog.', 'sources.', 'lists.', 'services.']);
+    expect(invalidationPrefixes({ type: 'sources.changed', payload: null })).toEqual(['catalog.', 'sources.', 'lists.', 'services.']);
     expect(invalidationPrefixes({ type: 'sources.changed', payload: { reason: 'catalog' } }, extra)).toEqual([
       'catalog.',
       'sources.',
       'lists.',
+      'services.',
       'favorites.',
       'recent.',
     ]);
@@ -232,7 +233,7 @@ describe('event invalidation', () => {
 
   it('only invalidates on a finished import', () => {
     expect(invalidationPrefixes({ type: 'import.progress', payload: { phase: 'parsing' } })).toEqual([]);
-    expect(invalidationPrefixes({ type: 'import.progress', payload: { phase: 'done' } })).toEqual(['catalog.', 'sources.', 'lists.']);
+    expect(invalidationPrefixes({ type: 'import.progress', payload: { phase: 'done' } })).toEqual(['catalog.', 'sources.', 'lists.', 'services.']);
   });
 
   it('merges caller prefixes without duplicates', () => {
@@ -240,6 +241,7 @@ describe('event invalidation', () => {
       'catalog.',
       'sources.',
       'lists.',
+      'services.',
       'favorites.',
     ]);
   });

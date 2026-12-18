@@ -8,6 +8,9 @@
  *
  * Keyboard: one tab takes Tab (the open one); the arrow keys move along the strip in reading
  * order (mirrored right to left) and open the tab they land on, Home and End jump to the ends.
+ *
+ * A tab under the pointer or the focus starts loading its look, once per tab, so a press usually
+ * finds it ready instead of showing the black skeleton while the look's CSS and fonts arrive.
  */
 
 import { MonitorPlay } from 'lucide-react';
@@ -16,7 +19,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import type { ServiceId } from '@/api/types';
 import { cn } from '@/ui';
 
-import { serviceBrand, ServiceWordmark } from '../kit';
+import { preloadServiceTheme, serviceBrand, ServiceWordmark } from '../kit';
 
 export interface TabStripProps {
   /** The tabs in order. */
@@ -69,6 +72,13 @@ export function TabStrip({ services, active, onSelect, label, phone = false, pan
   const scroller = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState<Edges>({ start: false, end: false });
   const [dir, setDir] = useState<'ltr' | 'rtl'>('ltr');
+  const preloaded = useRef(new Set<ServiceId>());
+
+  const preload = (id: ServiceId) => {
+    if (id === active || preloaded.current.has(id)) return;
+    preloaded.current.add(id);
+    preloadServiceTheme(id);
+  };
 
   const measure = useCallback(() => {
     const el = scroller.current;
@@ -161,6 +171,8 @@ export function TabStrip({ services, active, onSelect, label, phone = false, pan
               onClick={() => {
                 if (!selected) onSelect(id);
               }}
+              onPointerEnter={() => preload(id)}
+              onFocus={() => preload(id)}
               className={cn(
                 'inline-flex h-[calc(34rem/15)] shrink-0 items-center rounded-full px-3.5 text-[calc(14rem/15)] leading-none outline-offset-2 select-none pointer-coarse:h-[calc(44rem/15)]',
                 'focus-visible:outline-2 focus-visible:outline-focus',

@@ -143,7 +143,7 @@ function Gallery({ service }: { service: ServiceId }) {
           to: linkWith('nav', 'search'),
         }}
         exit={{ label: 'Exit preview', onClick: () => (window.history.length > 1 ? navigate(-1) : navigate('/')) }}
-        labels={{ navigation: `${name} sections`, back: 'Back' }}
+        labels={{ navigation: `${name} sections`, back: 'Back', search: 'Search' }}
         phone={phone}
       >
         <div data-gallery-scroller="" className="h-full overflow-x-clip overflow-y-auto">

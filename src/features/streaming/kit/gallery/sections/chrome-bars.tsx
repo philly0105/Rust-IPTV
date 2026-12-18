@@ -69,7 +69,7 @@ function Bars({ service, theme, phone }: GalleryContext) {
       <IconButton label="Share" icon={<Share2 aria-hidden size={18} />} />
     </>
   );
-  const bottom: BottomBarProps = { service, nav: navItems('series'), search: searchProps(name), labels: { navigation: `${name} sections` } };
+  const bottom: BottomBarProps = { service, nav: navItems('series'), search: searchProps(name), labels: { navigation: `${name} sections`, search: 'Search' } };
 
   return (
     <div className="grid gap-6 px-(--page-gutter)">

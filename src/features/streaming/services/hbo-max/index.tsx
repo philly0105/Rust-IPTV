@@ -32,6 +32,9 @@ export const theme: ServiceTheme = {
     heroChange: 'fade',
     heroDwellMs: 10000,
     heroDrift: true,
+    // A row page glides and settles hard, on the same decelerating curve as the cards' hover.
+    pageMs: 600,
+    pageEase: [0.2, 0, 0, 1],
   },
   Ident: HboMaxIdent,
 };

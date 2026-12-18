@@ -97,8 +97,8 @@ The selector is exactly that, with no nested braces inside the block. Opaque col
 | `--color-accent` | Accent text and links. Often a lighter tone of the brand colour so it reads at 4.5:1. |
 | `--color-accent-hover`, `--color-accent-pressed` | The accent text under the pointer and pressed. |
 | `--color-accent-fg` | Text on an `--color-accent` fill. |
-| `--color-accent-mark` | Indicators: the current link's underline, the bottom bar's current icon, progress fills (the player's seek bar). |
-| `--color-accent-solid` | Fill of primary buttons. The exact brand colour belongs here. |
+| `--color-accent-mark` | Indicators: the current link's underline, the bottom bar's current icon. |
+| `--color-accent-solid` | Fill of primary buttons, and progress fills: the Continue cards' bar and, inside a tab, the player's seek bar and its thumb (`chrome.css` points the seek bar's `--color-accent` here). The exact brand colour belongs here. |
 | `--color-accent-solid-hover`, `--color-accent-solid-pressed` | That fill under the pointer and pressed. |
 | `--color-accent-solid-fg` | Text on the primary fill. |
 | `--color-danger` | Error text and icons. |
@@ -254,7 +254,7 @@ Content overrides (`HeroLayout`, `RowHeader`, `TitleCard`, `PreviewPanel`, `Bran
 
 ## Fonts and wordmarks
 
-Interface type comes only from the installed `@fontsource` packages (the run's dependency list: Hanken Grotesk, Nunito Sans, Source Sans 3, Outfit, Albert Sans, Plus Jakarta Sans, DM Sans, Montserrat, Manrope, Figtree, Lato, Bebas Neue, plus the app's Inter and Barlow Semi Condensed). Write plain `@font-face` rules in `theme.css`, the way `src/styles/fonts.css` does: the package's own family name, `font-display: swap`, `src: url('@fontsource-variable/<family>/files/<file>.woff2')`, and the package's `unicode-range` for latin and latin-ext at least. Vite bundles the files into the look's chunk; nothing is fetched from outside.
+Interface type comes only from the installed `@fontsource` packages (the ones in `package.json`: Hanken Grotesk, Nunito Sans, Source Sans 3, Outfit, Albert Sans, Plus Jakarta Sans, DM Sans, Montserrat, Manrope, Figtree, Lato, Bebas Neue, plus the app's Inter and Barlow Semi Condensed). Write plain `@font-face` rules in `theme.css`, the way `src/styles/fonts.css` does: the package's own family name, `font-display: swap`, `src: url('@fontsource-variable/<family>/files/<file>.woff2')`, and the package's `unicode-range` for latin and latin-ext at least. Vite bundles the files into the look's chunk; nothing is fetched from outside.
 
 The wordmark is the service's name set in an open-licensed typeface (SIL OFL or Apache 2.0), converted to SVG outlines, so no font loads for it. Letter-spacing, weight, case and one simple geometric accent are fine. Never trace or embed an official logo or symbol, and never use a service's own typeface. Name the typeface and its licence in a comment in `brand.tsx`.
 
@@ -387,20 +387,20 @@ Banner:
 
 | Hook | State attributes | What it is |
 |---|---|---|
-| `hero` | `data-variant` (`billboard`, `spotlight`, `carousel`), `data-change` (`fade`, `slide`, `none`), `data-direction` (`next`, `previous`), `data-drift`, `data-running`, `data-trailer`, `data-art` (the active slide's art kind) | The region. `--color-focus` is the text colour here. |
+| `hero` | `data-variant` (`billboard`, `spotlight`, `carousel`), `data-change` (`fade`, `slide`, `none`), `data-direction` (`next`, `previous`), `data-drift`, `data-running`, `data-trailer` (a trailer is really playing), `data-art` (the active slide's art kind), `data-room` (`short`, `tight`; see "Short windows") | The region. `--color-focus` is the text colour here. The banner writes `--svc-hero-room` on it: the px from its top to the foot of the page area (or a bottom bar over it). |
 | `hero-frame` | | Holds the layout; the slide group with the live position. |
 | `hero-stage` | | Billboard and spotlight: the art layers; a press opens the active slide. |
 | `hero-layer` | `data-state` (`active`, `leaving`, `idle`) | One slide's art layer. |
 | `hero-art` | `data-kind` (`backdrop`, `extra`, `poster`, `tint`), `data-loaded` | The art: provider backdrop, the caller's resolved backdrop, the poster as a field, or the title's tint. |
 | `hero-image` | `data-kind` (`backdrop`, `poster-field`) | The picture. A poster field is drawn quarter-size and blurred. |
 | `hero-poster` | | The upright poster beside a poster field (billboard only). It starts below an overlay top bar (`--svc-top-bar-offset`), so the bar never covers it. |
-| `hero-trailer` | `data-shown` | The muted trailer frame over the art. |
+| `hero-trailer` | `data-shown` | The muted trailer frame over the art. `data-shown` comes only once the player reports that the video plays; until then the frame is transparent. |
 | `hero-scrim` | | The look's own blend: by default the page colour rising from the foot (and a light vignette in the spotlight). It is not what keeps the copy readable; keep it to a blend. |
 | `hero-shade` | `data-shape` (`pool`, `band`) | The copy shade, one per banner and one per carousel card, over the scrim and under the copy (`aria-hidden`). The banner writes its size on it (`--svc-shade-rise`, and for a pool `--svc-shade-x`, `--svc-shade-rx`, `--svc-shade-ry`, `--svc-shade-core`). Tune it with the knobs, not with rules on the hook. A look that replaces `HeroLayout` draws `<div data-svc="hero-shade" aria-hidden />` beside each `hero-scrim`. |
 | `hero-slides` | | Billboard and spotlight: the copy layers, one grid cell. |
-| `hero-slide` | `data-state` | One slide's copy (or, in the carousel, its card). |
-| `hero-track`, `hero-card` | | Carousel track and card; the track reads `--svc-hero-index`. |
-| `hero-copy`, `hero-kicker`, `hero-title`, `hero-meta`, `hero-rating`, `hero-plot`, `hero-actions` | | The copy. `hero-copy` is `position: relative` and `isolation: isolate`; both its `::before` and `::after` are left for the look. On phones the meta keeps one line and the plot two. |
+| `hero-slide` | `data-state`, `data-clone` (`start`, `end`) | One slide's copy (or, in the carousel, its card). A carousel also draws copies of the slides, two before the first card and two after the last, so a neighbour peeks in at both sides of every card and the track turns forward from the last card to the first. A copy carries `data-clone`, the `data-state` of the slide it copies (so it looks the same), `inert` and `aria-hidden`, and no ids or trailer. Copies follow the real slides in the document; the start ones are placed first with `order: -1`. To select the real active slide, add `:not([data-clone])`. |
+| `hero-track`, `hero-card` | `data-clones` on the track | Carousel track and card. The banner writes `--svc-hero-index` on the track as the position along [start copies, slides, end copies]; a turn past either end slides onto a copy and then lands on the real slide with the transition switched off for that one change. Keep the track's motion a `transform` transition. |
+| `hero-copy`, `hero-kicker`, `hero-title`, `hero-meta`, `hero-rating`, `hero-plot`, `hero-actions` | | The copy. `hero-copy` is `position: relative` and `isolation: isolate`; both its `::before` and `::after` are left for the look. On phones the meta keeps one line and the plot two. `hero-title` clamps to two lines with `0.2em` of padding below, taken back by a negative margin, so the last line's descenders show at tight leading; a title that would run past its clamp is cut to whole words and an ellipsis, so no third line shows in that padding, and its `aria-label` keeps the whole title. Keep the padding if you change the margin. |
 | `hero-controls`, `hero-control` | `data-control` (`pause`, `previous`, `next`) | The control pill and its buttons. |
 | `hero-ticks`, `hero-tick`, `hero-tick-bar`, `hero-tick-fill` | `data-current` on the tick | The slide ticks; the fill grows with the dwell (a transform set by a timer). |
 
@@ -411,7 +411,8 @@ Rows and cards:
 | `row` | `data-row` (the row id), `data-variant` (`plain`, `numbered`, `continue`, `brands`), `data-art`, `data-skeleton`, `data-look="reference"` while the reference look stands in | A row. |
 | `row-header`, `row-title`, `row-count`, `row-see-all` | | The heading line. |
 | `row-body` | `data-at-start`, `data-at-end`, `data-loading` | Holds the track and paging arrows; the edge fades follow the two edge flags. |
-| `row-track` | `data-variant` | The scroller (`data-svc-nav` marks it for the arrow keys between rows). |
+| `row-track` | `data-variant`, `data-pending` | The scroller (`data-svc-nav` marks it for the arrow keys between rows). A row whose cards are not drawn yet (it is not near the view, or its titles are loading) has a pending track of placeholder cards, also marked `data-svc-nav`. |
+| `row-pending` | | In a pending track, the first placeholder card as the row's stand-in for keyboard focus: one Tab stop (`role="group"`, named by the row's heading, `aria-busy`), and the item the arrows land on. Focus on it draws the row's cards and moves to the card nearest the column it came from, at once when the titles are there and as soon as they arrive otherwise, unless focus has moved on. Its ring is the focus token on the placeholder's corners. |
 | `row-item` | `data-placeholder` | One slot; a placeholder holds the place of a card not mounted yet. |
 | `row-page` with `data-dir` | `data-dir` (`previous`, `next`) | Paging arrows, shown only for a fine pointer that hovers. The page marks below share the hook name, so select the arrows as `[data-svc='row-page'][data-dir]`. |
 | `row-pages` | `data-count` | The page marks, in the header area, drawn when the track holds more than one page. Decorative (`aria-hidden`, no tab stop). Hidden by the kit (`display: none`); show them with `display: flex`, and set `--svc-pages-room` so the heading leaves them room. |
@@ -419,9 +420,10 @@ Rows and cards:
 | `row-empty` | | Where the caller's empty state sits. |
 | `rank`, `rank-numeral` | `data-digits` on the numeral | A numbered slot and its numeral (`--font-numeric`, else `--font-display`). |
 | `card` | `data-art`, `data-hover`, `data-caption`, `data-current`, `data-open`, `data-watched`, `data-locked`, `data-rank` | The card. `data-current` marks the row's Tab stop (or the grid's cursor); `data-open` marks an open preview. |
-| `card-link` | | The focusable root (a link, a button, or a plain element inside the grid). |
+| `card-link` | | The focusable root (a link, a button, or a plain element inside the grid). In a row of expanding cards it says Space opens a panel: `aria-haspopup="dialog"`, `aria-keyshortcuts="Space"`, `aria-expanded`, and `aria-controls` while the panel is open. |
 | `card-frame` | | Everything over the art; hover transforms apply to it. |
-| `card-art` | `data-art`, `data-art-src` (`backdrop`, `poster`; absent with no art), `data-failed` | The picture (an `@/ui` Poster with the class `svc-poster`, or the wide poster fallback below). `data-failed` marks a fallback whose poster did not load; it then shows the initials tile. |
+| `card-art` | `data-art`, `data-art-src` (`backdrop`, `poster`; absent with no art), `data-failed` | The picture (an `@/ui` Poster with the class `svc-poster`, or the wide poster fallback below). `data-failed` marks a fallback whose poster did not load; it then shows the kit's tile. `position: relative`. |
+| `card-art-name` | | The title over the kit's tile when a card's picture is missing or failed (the tile is `[data-poster-fallback]` inside `card-art`), on cards whose caption is not always on; the tile's initials give way to it. Its words come from its `data-title` through `::before { content: attr(data-title) }` (so the card's text holds the title once), clamped to `--svc-art-name-lines` (4); restyle the `::before` for type. Type knobs: `--svc-art-name-font`, `--svc-art-name-size`, `--svc-art-name-weight`, falling back to the `--svc-art-title-*` ones. A wide card drawn from a backdrop has none: its `card-art-title` shows instead when its art fails, in every look. `aria-hidden`. |
 | `card-fallback` | | A landscape card with only a poster: a 16:9 box (class `svc-poster`) on the title's tint. |
 | `card-fallback-field` | `data-state="loaded"` | The poster blurred into the box's background, shown once the poster has loaded. |
 | `card-fallback-poster` | | The whole poster standing at the inline end; its `<img>` has `data-state` (`loading`, `loaded`). |
@@ -442,7 +444,7 @@ Preview panel, brand tiles, grid and skeletons:
 | Hook | State attributes | What it is |
 |---|---|---|
 | `preview-layer` | `data-placement` (`below`, `above`) | The layer under `<body>` an open panel sits in. |
-| `preview` | `data-pinned`, `data-skeleton` | The panel. It grows from the card using `--svc-preview-origin-x`, `--svc-preview-origin-y` and `--svc-preview-from`. |
+| `preview` | `data-pinned`, `data-skeleton` | The panel. It grows from the card using `--svc-preview-origin-x`, `--svc-preview-origin-y` and `--svc-preview-from`. It lives at the end of `<body>`, so Tab past its last action or Shift+Tab before its first closes it and gives focus back to the card, and focus that falls to the page closes it too. |
 | `preview-art`, `preview-body`, `preview-actions`, `preview-title`, `preview-meta`, `preview-rating`, `preview-plot` | | Its parts. For a title with only a poster, `preview-art` holds the wide card's whole-poster treatment (`card-art` with `data-art-src="poster"`, `card-fallback` and its parts) rather than a crop: one image request, and the initials tile when the poster fails. Restyling the `card-fallback-*` hooks restyles both. |
 | `action` | `data-variant` (`primary`, `secondary`), `data-icon-only` | Every action button in `hero-actions` and `preview-actions`. Select buttons by this hook, never by the `@/ui` Button's utility classes. The variant is the caller's `data-variant` when it gives one, else the Button's own `variant`, else the place: the first action is primary, the rest secondary. A button that already has another `data-svc` keeps it and only gains the variant. An action that shows only an icon (the round My List button, the preview's More info) also carries `data-icon-only="true"`: keep it square or round with a fixed size and no text padding, as `[data-svc='action'][data-icon-only]`, so a look that styles banner buttons as text buttons does not draw it as an empty box. The pages build the banner and preview actions as Play or Episodes (primary), More info and My List (both secondary). Brand tiles have no action buttons. |
 | `brand` | `data-facet`, `data-current`, `data-skeleton` | A brand slot. |
@@ -470,6 +472,10 @@ Since the shade carries the copy, a look's own `hero-scrim` should only blend th
 #### Phones
 
 A phone's banner is a picture first. The copy sits at the foot under a clear room for the art, `--svc-hero-art-room` (`--svc-hero-card-art-room` inside a carousel card, which grows to its copy instead of a fixed height), and the kit tightens it so it never climbs into that room: the meta keeps one line and the plot two. The shade is a band from the foot that ends above the copy with its long fade. With the defaults, at 390 x 844 every look keeps at least 35 % of a white picture untouched with every line of the copy at 4.5:1 or better. A look with taller copy (a large two-line title, stacked actions) raises its room rather than shortening the fade.
+
+#### Short windows
+
+A phone held sideways or a high zoom leaves little height under the bars. The banner measures that room (`--svc-hero-room`, from its top to the foot of the page area or the top of a bottom bar over it) and is never taller than it: the billboard and spotlight height is `min(--svc-hero-height, --svc-hero-room)`, so a look's `rem` floor no longer pushes the actions below the fold. When the banner's natural height still does not fit, it marks `data-room="short"`, or `"tight"` under `20rem`, and draws a compact copy: the plot goes, the spacing tightens to the bar's offset above and room for the controls below, and a carousel card takes the room beside its controls. In a tight room the kicker and meta go too, the title keeps one line and only the primary action stays (the title page, a press on the art away, has the rest). It leaves compact mode once the room holds the height it had before. These rules are deliberately heavier than `:where()`, so they apply over a look's spacing for tall banners; a look that wants its own compact banner writes rules that name `[data-room]` with more weight. A look that pulls the first row up over the banner should not do so under `[data-room]`, where the compact copy reaches the banner's foot.
 
 ### Words over a card's art
 
@@ -519,7 +525,7 @@ A look may replace five content components through `theme.components`. The kit's
 `HeroLayout: ComponentType<HeroLayoutProps>` draws the banner's slides.
 
 - `variant`, `active` (index), `direction` (`1` or `-1`), `change` (`'fade' | 'slide' | 'none'`), `drift` (boolean).
-- `slides`: one `HeroSlideRender` per slide: `view` (the `HeroSlideView`: title, art URLs, kicker, meta, badges, plot, `actions`), `index`, `state` (`'active' | 'leaving' | 'idle'`), `art` (the art layer with fallbacks and the trailer, or null until due), `copy` (the kit's copy block, which you may use or replace) and `titleId` (put it on your title element).
+- `slides`: one `HeroSlideRender` per slide: `view` (the `HeroSlideView`: title, art URLs, kicker, meta, badges, plot, `actions`), `index`, `state` (`'active' | 'leaving' | 'idle'`), `art` (the art layer with fallbacks and the trailer, or null until due), `copy` (the kit's copy block, which you may use or replace), `titleId` (put it on your title element) and, in the carousel, `clone` (`art` without a trailer and `copy` without ids, for copies of the slide a looping layout draws; make such copies `inert` and `aria-hidden`).
 - `controls`: the control pill. Place it anywhere.
 - `onOpen(index)`, `onSelect(index)`: open a slide; move to it.
 - Keep a non-active slide hidden from assistive tech (`aria-hidden`) and out of the Tab order.
@@ -555,7 +561,7 @@ View models:
 - `hrefFor?(slide)`, `onOpen?(slide, index)`, `variant?`, `dwellMs?`.
 - `onActiveChange?(index)`: the slide on show changed (called once for the first slide too). Use it for work that follows the slide, such as the pages' TMDB lookups for the slide on show and the next; never read `data-state` from the DOM for it, since a look's `HeroLayout` may drop that mark.
 
-The trailer plays only from `www.youtube-nocookie.com`, after 2.5 s on the slide, and for 30 s at most.
+The trailer plays only from `www.youtube-nocookie.com`, after 2.5 s on the slide, and for 30 s at most. The frame asks the player for its state by message (`enablejsapi=1`, with the page's own origin) and shows only once the player reports that the video plays; only then does the rotation hold. A frame that loads an error page instead (offline, a DNS filter, a blocked host) stays transparent while the rotation goes on, and a player that has not started after 10 s, or reports an error (the owner keeps the video off other sites), is removed: that slide keeps its art and does not try again while the banner is on screen.
 
 `TitleRow`, and `NumberedRow` (the first ten) take `TitleRowProps`:
 

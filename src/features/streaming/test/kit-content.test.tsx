@@ -396,6 +396,11 @@ describe('banner art', () => {
 
 describe('banner trailer', () => {
   const trailerFrame = () => document.querySelector<HTMLIFrameElement>('iframe[data-svc="hero-trailer"]');
+  /** The player in the frame reports that the video plays, as YouTube's widget does. */
+  const playerSays = (data: unknown) =>
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(data), origin: 'https://www.youtube-nocookie.com', source: trailerFrame()!.contentWindow }));
+    });
 
   async function renderTrailer(props: Partial<Parameters<typeof HeroBanner>[0]> = {}) {
     const list = slides(2, (i) => ({ trailerKey: i === 0 ? 'abcDEF12345' : 'zyxWVU98765' }));
@@ -416,8 +421,14 @@ describe('banner trailer', () => {
     expect(url.pathname).toBe('/embed/abcDEF12345');
     expect(url.searchParams.get('mute')).toBe('1');
     expect(url.searchParams.get('autoplay')).toBe('1');
+    expect(url.searchParams.get('enablejsapi')).toBe('1');
     expect(frame.title).toBe(`Trailer: ${list[0]!.title}`);
     expect(frame.tabIndex).toBe(-1);
+    // Hidden until the player says it plays.
+    expect(frame.dataset['shown']).toBeUndefined();
+    expect(hero().dataset['trailer']).toBeUndefined();
+    playerSays({ event: 'infoDelivery', info: { playerState: 1 } });
+    expect(trailerFrame()!.dataset['shown']).toBe('true');
     expect(hero().dataset['trailer']).toBe('true');
     expect(new URL(trailerSrc('a b')).host).toBe('www.youtube-nocookie.com');
   });
@@ -452,6 +463,7 @@ describe('banner trailer', () => {
     const list = await renderTrailer({ dwellMs: TRAILER_DELAY_MS + 500 });
     act(() => vi.advanceTimersByTime(TRAILER_DELAY_MS + 10));
     expect(trailerFrame()).not.toBeNull();
+    playerSays({ event: 'onStateChange', info: 1 });
     act(() => vi.advanceTimersByTime(TRAILER_MAX_MS - 100));
     expect(activeTitle()).toBe(list[0]!.title);
     act(() => vi.advanceTimersByTime(200));

@@ -228,8 +228,9 @@ describe('the banner copy shade', () => {
     expect(shades[0]!.dataset['shape']).toMatch(/^(band|pool)$/);
     unmount();
     const carousel = render(wrap(<HeroBanner slides={slides} labels={HERO_LABELS} variant="carousel" />));
+    // Three cards and the looping track's copies, two at each end: one shade each.
     const cards = [...document.querySelectorAll('[data-svc="hero-card"]')];
-    expect(cards.map((c) => c.querySelectorAll(':scope > [data-svc="hero-shade"]').length)).toEqual([1, 1, 1]);
+    expect(cards.map((c) => c.querySelectorAll(':scope > [data-svc="hero-shade"]').length)).toEqual([1, 1, 1, 1, 1, 1, 1]);
     carousel.unmount();
     render(wrap(<HeroSkeleton />));
     expect(document.querySelector('[data-svc="hero-shade"]')).toBeNull();

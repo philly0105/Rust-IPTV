@@ -141,6 +141,11 @@ export function PreviewPanelSkeleton() {
   );
 }
 
+/** The elements inside `root` that Tab stops on, in order. */
+function tabStops(root: HTMLElement): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]')).filter((el) => el.tabIndex >= 0 && !(el as HTMLButtonElement).disabled && !el.closest('[inert], [hidden]'));
+}
+
 /** Where an open panel sits, worked out from the card's box when it opens. */
 export interface PreviewPlacement {
   left: number;
@@ -201,6 +206,8 @@ export interface PreviewHost {
   panel(render: (key: string, props: { id: string; style: CSSProperties; rootProps: NonNullable<PreviewPanelProps['rootProps']> }) => ReactNode): ReactNode;
   /** Id of the open panel, for `aria-controls`. */
   panelId: string;
+  /** Cards open a panel here (the look's hover is 'expand'). */
+  enabled: boolean;
 }
 
 /**
@@ -346,6 +353,18 @@ export function usePreviewHost({ enabled, delayMs }: { enabled: boolean; delayMs
         if (e.pointerType !== 'touch') scheduleClose();
       },
       onKeyDown: (e) => {
+        if (e.key === 'Tab' && !e.altKey && !e.ctrlKey && !e.metaKey) {
+          // The panel lives at the end of <body>, so Tab past its edges would leave for the end of
+          // the document or the page's last control. Its edges lead back to the card instead.
+          const stops = tabStops(e.currentTarget);
+          const edge = e.shiftKey ? stops[0] : stops[stops.length - 1];
+          if (stops.length === 0 || e.target === edge || (e.shiftKey && e.target === e.currentTarget)) {
+            e.preventDefault();
+            e.stopPropagation();
+            close(true);
+          }
+          return;
+        }
         if (e.key !== 'Escape') return;
         e.preventDefault();
         e.stopPropagation();
@@ -355,7 +374,18 @@ export function usePreviewHost({ enabled, delayMs }: { enabled: boolean; delayMs
         const to = e.relatedTarget;
         const card = cards.current.get(open.key);
         if (to instanceof Node && (e.currentTarget.contains(to) || card?.contains(to))) return;
-        if (to) close(false);
+        if (to) {
+          close(false);
+          return;
+        }
+        // Focus went nowhere in particular (the page itself, or out of the window). Once it settles,
+        // close unless it came back or the window lost focus to another app.
+        const panel = e.currentTarget;
+        setTimeout(() => {
+          const at = document.activeElement;
+          if (!document.hasFocus() || (at && (panel.contains(at) || card?.contains(at)))) return;
+          close(false);
+        }, 0);
       },
     };
     return createPortal(
@@ -366,5 +396,5 @@ export function usePreviewHost({ enabled, delayMs }: { enabled: boolean; delayMs
     );
   };
 
-  return { openKey: open?.key ?? null, cardHandlers, register, close, panel, panelId };
+  return { openKey: open?.key ?? null, cardHandlers, register, close, panel, panelId, enabled };
 }

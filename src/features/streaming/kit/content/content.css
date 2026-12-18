@@ -75,8 +75,10 @@
      scroll size, so no script can scroll the banner sideways. */
   overflow-x: clip;
 }
+/* Never taller than the room under the bars (--svc-hero-room, measured by the banner), whatever
+   floor a look's height clamp has. */
 :where([data-svc='hero']:is([data-variant='billboard'], [data-variant='spotlight'])) :where([data-svc='hero-frame']) {
-  min-height: var(--svc-hero-height);
+  min-height: min(var(--svc-hero-height), var(--svc-hero-room, 100vh));
 }
 :where([data-svc='hero-stage']) {
   position: absolute;
@@ -267,8 +269,12 @@
   letter-spacing: 0.02em;
   color: var(--color-accent);
 }
+/* The clamp clips at the padding edge, and at the tight leading the looks use the last line's
+   descenders (g, p, y) reach below its line box: the padding keeps them inside the clip, and the
+   negative margin gives the room back so nothing below moves. */
 :where([data-svc='hero-title']) {
-  margin: 0;
+  margin: 0 0 -0.2em;
+  padding-block-end: 0.2em;
   font-family: var(--font-display);
   font-size: clamp(2rem, 4.4cqw, 3.75rem);
   font-weight: 700;
@@ -341,6 +347,11 @@
   flex: 0 0 var(--svc-hero-card);
   min-width: 0;
   cursor: pointer;
+}
+/* The copies before the first card follow the real slides in the document and are placed first
+   here; --svc-hero-index counts them (Hero.tsx, useLoopTrack). */
+:where([data-svc='hero-track']) > :where([data-svc='hero-slide'][data-clone='start']) {
+  order: -1;
 }
 :where([data-svc='hero-track']) > :where([data-svc='hero-slide'][data-state='idle'], [data-svc='hero-slide'][data-state='leaving']) {
   visibility: visible;
@@ -520,6 +531,49 @@
   }
 }
 
+/*
+ * A short window (a phone held sideways, a high zoom): the banner's copy would not fit the room
+ * under the bars, so the banner marks itself `data-room="short"`, or `"tight"` under about 20rem
+ * (Hero.tsx, useHeroRoom), and draws a compact copy that fits: the plot goes, the spacing tightens,
+ * and in a tight room the kicker and meta go and the title keeps one line. A carousel card takes
+ * the room left beside its controls. These rules are not in :where(): a fit to the window comes
+ * before a look's spacing for tall banners. A look restyles the compact banner with rules that name
+ * `[data-room]` and outweigh these.
+ */
+[data-svc='hero'][data-room] [data-svc='hero-frame'] [data-svc='hero-slides'] [data-svc='hero-slide'] {
+  padding-block: calc(var(--svc-top-bar-offset, 0px) + 0.75rem) 3.25rem;
+}
+[data-svc='hero'][data-room] [data-svc='hero-frame'] [data-svc='hero-copy'] {
+  gap: 0.5rem;
+}
+[data-svc='hero'][data-room] [data-svc='hero-frame'] [data-svc='hero-plot'] {
+  display: none;
+}
+[data-svc='hero'][data-room] [data-svc='hero-frame'] [data-svc='hero-actions'] {
+  margin-top: 0;
+}
+[data-svc='hero'][data-room='tight'] [data-svc='hero-frame'] :is([data-svc='hero-kicker'], [data-svc='hero-meta']) {
+  display: none;
+}
+[data-svc='hero'][data-room='tight'] [data-svc='hero-frame'] [data-svc='hero-title'] {
+  -webkit-line-clamp: 1;
+}
+/* One row of actions: the primary one. The title page, a press on the art away, has the rest. */
+[data-svc='hero'][data-room='tight'] [data-svc='hero-frame'] [data-svc='hero-actions'] {
+  flex-wrap: nowrap;
+}
+[data-svc='hero'][data-room='tight'] [data-svc='hero-frame'] [data-svc='hero-actions'] > [data-svc='action'][data-variant='secondary'] {
+  display: none;
+}
+[data-svc='hero'][data-room][data-variant='carousel'] [data-svc='hero-frame'] [data-svc='hero-track'] [data-svc='hero-card'] {
+  height: max(9rem, calc(var(--svc-hero-room) - 5.75rem));
+  min-height: 0;
+  padding-top: 0;
+}
+[data-svc='hero'][data-room] [data-svc='hero-frame'] [data-svc='hero-track'] [data-svc='hero-card'] > [data-svc='hero-copy'] {
+  padding: 0.75rem clamp(0.875rem, 2.5cqw, 1.5rem);
+}
+
 /* -------------------------------------------------------------------- rows */
 
 :where([data-svc='row']) {
@@ -637,6 +691,16 @@
 }
 :where([data-svc='row'][data-art='landscape']) :where([data-svc='card-placeholder']) {
   aspect-ratio: 16 / 9;
+}
+/* A row's stand-in for keyboard focus until its cards are drawn: the first placeholder card. */
+:where([data-svc='row-pending']) {
+  display: block;
+  border-radius: var(--svc-card-radius);
+  outline: none;
+}
+:where([data-svc='row-pending']):focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 3px;
 }
 :where([data-svc='row-empty']) {
   padding: 1rem var(--svc-gutter);
@@ -808,8 +872,52 @@
   transform-origin: center;
 }
 :where([data-svc='card-art']) {
+  position: relative;
   display: block;
   border-radius: inherit;
+}
+/*
+ * A card whose picture is missing or failed shows the kit's tile (`[data-poster-fallback]`). Where
+ * the caption is not always on screen, the tile carries the title in place of its two initials, so
+ * a row of failed art still reads; a wide backdrop card shows its foot's title (card-art-title) for
+ * the same reason, whether or not the look shows that title over pictures. Knobs:
+ *   --svc-art-name-font, --svc-art-name-size, --svc-art-name-weight, --svc-art-name-lines
+ */
+:where([data-svc='card-art-name']) {
+  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  align-items: flex-end;
+  padding: 0.625rem 0.75rem;
+  border-radius: inherit;
+  pointer-events: none;
+  font-family: var(--svc-art-name-font, var(--svc-art-title-font, var(--font-display)));
+  font-size: var(--svc-art-name-size, 0.9375rem);
+  font-weight: var(--svc-art-name-weight, var(--svc-art-title-weight, 700));
+  line-height: 1.15;
+  color: var(--color-on-glass);
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.5);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+/* The words come from the element's data-title, so the card's text holds the title once. */
+:where([data-svc='card-art-name'])::before {
+  content: attr(data-title);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--svc-art-name-lines, 4);
+  overflow: hidden;
+}
+:where([data-svc='card']:not([data-caption='always'])) :where([data-svc='card-art']:has([data-poster-fallback])) > :where([data-svc='card-art-name']) {
+  display: flex;
+}
+:where([data-svc='card']:not([data-caption='always'])) :where([data-svc='card-frame']:has(> [data-svc='card-art'] [data-poster-fallback])) > :where([data-svc='card-art-foot']) :where([data-svc='card-art-title']) {
+  display: block;
+}
+/* The title stands in for the initials. */
+:where([data-svc='card']:not([data-caption='always'])) :where([data-svc='card-art']) :where([data-poster-fallback]) > * {
+  visibility: hidden;
 }
 :where([data-svc='card-art'] .svc-poster, [data-svc='preview-art'] .svc-poster, [data-svc='brand-art'] .svc-poster) {
   border-radius: var(--svc-card-radius);

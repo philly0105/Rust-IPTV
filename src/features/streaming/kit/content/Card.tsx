@@ -66,6 +66,8 @@ export function CardArtwork({ view, art, width, eager }: { view: TitleView; art:
   if (wide && source === 'poster') return <WidePosterArt view={view} width={width} eager={eager} />;
   return (
     <div data-svc="card-art" data-art={art} data-art-src={source}>
+      {/* A wide backdrop card names itself through its foot's title (CardArtFoot) instead. */}
+      {!(wide && source === 'backdrop') && <CardArtName title={view.title} />}
       <Poster
         src={wide ? (view.backdropUrl ?? view.posterUrl) : (view.posterUrl ?? view.backdropUrl)}
         fallbackSrc={wide ? view.posterUrl : view.backdropUrl}
@@ -84,6 +86,18 @@ export function CardArtwork({ view, art, width, eager }: { view: TitleView; art:
 }
 
 /**
+ * The title set over the art's fallback tile. A card whose picture is missing or failed would
+ * otherwise show only two initials, and in a look without captions nothing else names it on
+ * screen. The stylesheet shows it only then (the tile is drawn, `[data-poster-fallback]`) and only
+ * on cards whose caption is not always shown; it is hidden from assistive tech, as the card's name
+ * already says it. The words come from `data-title` through CSS `content`, so the card's text
+ * holds the title once (text search and find-in-page see one, not a hidden copy).
+ */
+function CardArtName({ title }: { title: string }) {
+  return <span data-svc="card-art-name" data-title={title} dir="auto" aria-hidden />;
+}
+
+/**
  * A wide card for a title that has only a poster: the whole poster standing at the inline end, a
  * soft field behind it made from the same picture, and the title set in the room beside it.
  *
@@ -91,7 +105,8 @@ export function CardArtwork({ view, art, width, eager }: { view: TitleView; art:
  * has loaded the field takes the same URL from the browser's cache as a background, blurred the
  * cheap way (QUARTER_BLUR). Both are written on the DOM, so a picture arriving re-renders nothing.
  * Every layer is absolutely placed in a 16:9 box, so nothing moves when it arrives. Before that the
- * box shows the title's tint; when every attempt fails it is the kit's usual initials tile.
+ * box shows the title's tint; when every attempt fails it is the kit's usual tile, named by
+ * CardArtName in looks that do not always show the caption.
  */
 export function WidePosterArt({ view, width, eager }: { view: TitleView; width: number; eager?: boolean }) {
   const posterWidth = width > 0 ? fallbackPosterWidth(width) : undefined;
@@ -123,6 +138,7 @@ export function WidePosterArt({ view, width, eager }: { view: TitleView; width: 
   if (image.failed) {
     return (
       <div data-svc="card-art" data-art="landscape" data-art-src="poster" data-failed="">
+        <CardArtName title={view.title} />
         <Poster src={null} alt="" label={view.title} aspect="wide" rounded="md" tint="dark" className="svc-poster" />
       </div>
     );

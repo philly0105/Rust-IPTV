@@ -51,11 +51,47 @@ export const TRAILER_MAX_MS = 30_000;
 export const HERO_SWIPE_PX = 48;
 /** The privacy-enhanced player, the one host the trailer dialog uses too. */
 export const TRAILER_EMBED = 'https://www.youtube-nocookie.com/embed/';
+/** The origin the player's messages come from. */
+const TRAILER_ORIGIN = new URL(TRAILER_EMBED).origin;
+/**
+ * A trailer that has not started playing this long after its frame mounted is given up: the frame
+ * goes and that slide does not try again. Blocked, offline, or a video its owner keeps off other
+ * sites all end here, with the art and the rotation as they were.
+ */
+export const TRAILER_START_MS = 10_000;
+/** How often the banner asks the player for its state until it answers. */
+const TRAILER_HELLO_MS = 250;
 
-/** The embed address of a muted, chrome-free, looping trailer. */
+/**
+ * The embed address of a muted, chrome-free, looping trailer. The player reports its state by
+ * message (`enablejsapi`), so the banner shows the frame only once the video really plays; `origin`
+ * is the page's own, which the player already learns from the request.
+ */
 export function trailerSrc(key: string): string {
   const k = encodeURIComponent(key);
-  return `${TRAILER_EMBED}${k}?autoplay=1&mute=1&controls=0&disablekb=1&fs=0&loop=1&playlist=${k}&playsinline=1&rel=0&iv_load_policy=3`;
+  const here = typeof location !== 'undefined' && /^https?:$/.test(location.protocol) ? `&origin=${encodeURIComponent(location.origin)}` : '';
+  return `${TRAILER_EMBED}${k}?autoplay=1&mute=1&controls=0&disablekb=1&fs=0&loop=1&playlist=${k}&playsinline=1&rel=0&iv_load_policy=3&enablejsapi=1${here}`;
+}
+
+/**
+ * What a message from the player says about playback: 'playing' once the video runs, 'error' when
+ * it cannot play (the owner keeps it off other sites, it was removed), null for anything else.
+ */
+export function trailerState(data: unknown): 'playing' | 'error' | null {
+  let msg = data;
+  if (typeof data === 'string') {
+    try {
+      msg = JSON.parse(data);
+    } catch {
+      return null;
+    }
+  }
+  if (!msg || typeof msg !== 'object') return null;
+  const { event, info } = msg as { event?: unknown; info?: unknown };
+  if (event === 'onError') return 'error';
+  if (event === 'onStateChange') return info === 1 ? 'playing' : null;
+  if ((event === 'infoDelivery' || event === 'initialDelivery') && info && typeof info === 'object') return (info as { playerState?: unknown }).playerState === 1 ? 'playing' : null;
+  return null;
 }
 
 /** The slide step a touch that travelled (dx, dy) asks for. Mostly sideways only. */
@@ -185,6 +221,70 @@ function useShadePlacement(section: RefObject<HTMLElement | null>, activeKey: st
   }, [section, activeKey, slides, variant]);
 }
 
+/** The nearest ancestor that scrolls vertically: the page area the banner sits in. */
+function scrollerOf(el: HTMLElement): HTMLElement | null {
+  for (let at = el.parentElement; at && at !== document.body; at = at.parentElement) {
+    const y = getComputedStyle(at).overflowY;
+    if (y === 'auto' || y === 'scroll') return at;
+  }
+  return null;
+}
+
+/** Below this room, in rem, the compact banner also drops its kicker and meta line. */
+export const HERO_TIGHT_REM = 20;
+
+/** The banner's room tier for `room` px when its natural height is `natural` px. */
+export function heroRoomTier(room: number, natural: number, rem: number): 'short' | 'tight' | undefined {
+  if (room <= 0 || natural <= room + 1) return undefined;
+  return room < HERO_TIGHT_REM * rem ? 'tight' : 'short';
+}
+
+/**
+ * Measures the room the banner has, from its top (scrolled to the page's start) to the foot of the
+ * page area or the top of a bottom bar over it, and writes it as `--svc-hero-room`. When the
+ * banner's own height does not fit, it marks `data-room` so the stylesheet draws the compact copy;
+ * it leaves that mode only once the room holds the height it had before. Read in a layout effect
+ * and in ResizeObserver callbacks, after layout.
+ */
+function useHeroRoom(section: RefObject<HTMLElement | null>, ready: boolean) {
+  useLayoutEffect(() => {
+    const el = section.current;
+    if (!el || !ready) return;
+    const scroller = scrollerOf(el);
+    let natural = 0;
+    let frame = 0;
+    const measure = () => {
+      const top = el.getBoundingClientRect().top + (scroller ? scroller.scrollTop : window.scrollY);
+      let bottom = scroller ? scroller.getBoundingClientRect().bottom : window.innerHeight;
+      const bar = document.querySelector<HTMLElement>("[data-svc='bottom-bar']");
+      const barBox = bar?.getBoundingClientRect();
+      if (barBox && barBox.height > 0 && barBox.top < bottom) bottom = barBox.top;
+      const room = Math.max(0, Math.round(bottom - top));
+      el.style.setProperty('--svc-hero-room', `${room}px`);
+      if (el.dataset['room'] === undefined) natural = el.offsetHeight;
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      const tier = heroRoomTier(room, natural, rem);
+      if (tier === el.dataset['room']) return;
+      if (tier) el.dataset['room'] = tier;
+      else delete el.dataset['room'];
+      // The compact copy changes how many lines a title may take.
+      for (const t of el.querySelectorAll<HTMLElement>("[data-svc='hero-title'][aria-label]")) fitTitle(t, t.getAttribute('aria-label') ?? '');
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    });
+    ro.observe(el);
+    if (scroller) ro.observe(scroller);
+    return () => {
+      cancelAnimationFrame(frame);
+      ro.disconnect();
+    };
+  }, [section, ready]);
+}
+
 /** The art a slide asks for, in the order the banner tries it. */
 export function heroArtSources(view: HeroSlideView): (string | undefined)[] {
   return [view.backdropUrl, view.extraBackdropUrl, view.posterUrl];
@@ -288,22 +388,70 @@ interface HeroArtProps {
   trailer: boolean;
   trailerLabel: string;
   onKind(index: number, kind: HeroArtKind): void;
+  /** The trailer of slide `key` is really playing, or will not play. */
+  onTrailer(key: string, state: 'playing' | 'failed'): void;
   index: number;
 }
 
-/** One slide's art: the first source that loads, the poster as a field, or the tint; the trailer above. */
-const HeroArt = memo(function HeroArt({ view, active, trailer, trailerLabel, onKind, index }: HeroArtProps) {
+/**
+ * Asks the player in `frame` for its state and reports when the video really plays or cannot. An
+ * iframe fires `load` for a browser error page too (offline, blocked by a filter), so only the
+ * player's own word counts; with none by TRAILER_START_MS the trailer has failed.
+ */
+function useTrailerState(frame: RefObject<HTMLIFrameElement | null>, on: boolean, report: (state: 'playing' | 'failed') => void) {
+  const reportRef = useRef(report);
+  reportRef.current = report;
+  useEffect(() => {
+    const el = frame.current;
+    if (!on || !el) return;
+    let heard = false;
+    let playing = false;
+    const hello = () => {
+      if (!heard) el.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), TRAILER_ORIGIN);
+    };
+    const onMessage = (e: MessageEvent) => {
+      if (e.origin !== TRAILER_ORIGIN || e.source !== el.contentWindow) return;
+      heard = true;
+      const state = trailerState(e.data);
+      if (state === 'playing' && !playing) {
+        playing = true;
+        reportRef.current('playing');
+      } else if (state === 'error') reportRef.current('failed');
+    };
+    window.addEventListener('message', onMessage);
+    el.addEventListener('load', hello);
+    const asking = window.setInterval(hello, TRAILER_HELLO_MS);
+    const giveUp = window.setTimeout(() => {
+      if (!playing) reportRef.current('failed');
+    }, TRAILER_START_MS);
+    return () => {
+      window.removeEventListener('message', onMessage);
+      el.removeEventListener('load', hello);
+      window.clearInterval(asking);
+      window.clearTimeout(giveUp);
+    };
+  }, [frame, on]);
+}
+
+/** One slide's art: the first source that loads, the poster as a field, or the tint; the trailer above once it plays. */
+const HeroArt = memo(function HeroArt({ view, active, trailer, trailerLabel, onKind, onTrailer, index }: HeroArtProps) {
   const image = useImageChain(heroArtSources(view), view.ref.sourceId);
   const [loaded, setLoaded] = useState<string | null>(null);
   const [trailerShown, setTrailerShown] = useState(false);
+  const frameRef = useRef<HTMLIFrameElement>(null);
   const kind = heroArtKind(view, image.source, image.failed);
   const url = image.url;
   const wide = kind === 'backdrop' || kind === 'extra';
   const shown = !!url && loaded === url;
+  const withTrailer = trailer && !!view.trailerKey;
   useEffect(() => onKind(index, kind), [onKind, index, kind]);
   useEffect(() => {
     if (!trailer) setTrailerShown(false);
   }, [trailer]);
+  useTrailerState(frameRef, withTrailer, (state) => {
+    if (state === 'playing') setTrailerShown(true);
+    onTrailer(view.key, state);
+  });
   return (
     <div data-svc="hero-art" data-kind={kind} data-loaded={shown || undefined} aria-hidden style={kind === 'tint' ? { background: tintBackground(view.title) } : undefined}>
       {url && (
@@ -324,28 +472,87 @@ const HeroArt = memo(function HeroArt({ view, active, trailer, trailerLabel, onK
         />
       )}
       {kind === 'poster' && shown && <img src={url} alt="" draggable={false} decoding="async" referrerPolicy="no-referrer" data-svc="hero-poster" />}
-      {trailer && view.trailerKey && (
+      {withTrailer && (
         <iframe
+          ref={frameRef}
           data-svc="hero-trailer"
           data-shown={trailerShown || undefined}
-          src={trailerSrc(view.trailerKey)}
+          src={trailerSrc(view.trailerKey!)}
           title={trailerLabel}
           tabIndex={-1}
           allow="autoplay; encrypted-media; picture-in-picture"
           referrerPolicy="strict-origin-when-cross-origin"
-          onLoad={() => setTrailerShown(true)}
         />
       )}
     </div>
   );
 });
 
-/** The copy of a slide: kicker, title, meta line, badges, plot and the caller's actions. */
-export function HeroCopy({ slide, labels }: { slide: HeroSlideRender; labels: { rating?: CardLabels['rating'] } }) {
+/**
+ * Shortens the title shown in `el` to whole words and an ellipsis when it would overflow its
+ * clamp. The clamp's box is padded below so the last line's descenders show; a third line would
+ * show its tops in that padding, so the text is cut until no third line exists. Measured after
+ * layout (a layout effect, then a ResizeObserver), and the full title stays the heading's name.
+ */
+export function fitTitle(el: HTMLElement, full: string): void {
+  const node = el.firstChild;
+  if (!(node instanceof Text)) return;
+  node.nodeValue = full;
+  const over = () => el.scrollHeight - el.clientHeight > 1;
+  if (!over()) return;
+  const words = full.split(/(\s+)/).filter((w) => w.trim());
+  let lo = 0;
+  let hi = words.length - 1;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    node.nodeValue = `${words.slice(0, mid).join(' ')}…`;
+    if (over()) hi = mid - 1;
+    else lo = mid;
+  }
+  node.nodeValue = lo > 0 ? `${words.slice(0, lo).join(' ')}…` : full;
+}
+
+function useFitTitle(ref: RefObject<HTMLElement | null>, full: string) {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    fitTitle(el, full);
+    let live = true;
+    // The look's display face arriving rewraps the lines.
+    void document.fonts?.ready.then(() => live && fitTitle(el, full));
+    if (typeof ResizeObserver === 'undefined')
+      return () => {
+        live = false;
+      };
+    let width = el.clientWidth;
+    let frame = 0;
+    const ro = new ResizeObserver(() => {
+      // Only a new width changes the lines; the fit's own height changes are ignored.
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => fitTitle(el, full));
+    });
+    ro.observe(el);
+    return () => {
+      live = false;
+      cancelAnimationFrame(frame);
+      ro.disconnect();
+    };
+  }, [ref, full]);
+}
+
+/**
+ * The copy of a slide: kicker, title, meta line, badges, plot and the caller's actions. `copyOf`
+ * draws it for a looping layout's copy of the slide: the same block without the title's id.
+ */
+export function HeroCopy({ slide, labels, copyOf = false }: { slide: HeroSlideRender; labels: { rating?: CardLabels['rating'] }; copyOf?: boolean }) {
   const v = slide.view;
   const actionsRef = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
   // After every commit: an action component that drops data-* props still gets the hook.
   useLayoutEffect(() => markActionElements(actionsRef.current));
+  useFitTitle(titleRef, v.title);
   const meta: ReactNode[] = [];
   if (v.meta) meta.push(<span key="meta">{v.meta}</span>);
   else if (v.year !== undefined) meta.push(<span key="year">{v.year}</span>);
@@ -358,7 +565,7 @@ export function HeroCopy({ slide, labels }: { slide: HeroSlideRender; labels: { 
   return (
     <div data-svc="hero-copy">
       {v.kicker && <p data-svc="hero-kicker">{v.kicker}</p>}
-      <h2 id={slide.titleId} data-svc="hero-title" dir="auto">
+      <h2 ref={titleRef} id={copyOf ? undefined : slide.titleId} data-svc="hero-title" dir="auto" aria-label={v.title}>
         {v.title}
       </h2>
       {(meta.length > 0 || (v.badges?.length ?? 0) > 0) && (
@@ -393,41 +600,143 @@ export function HeroCopy({ slide, labels }: { slide: HeroSlideRender; labels: { 
 }
 
 /**
+ * Copies of the slides drawn before the first and after the last card of a carousel, so a
+ * neighbour peeks in at both sides of every card and the track can turn forward from the last card
+ * to the first. Two a side keep the edges filled however wide the banner is next to its cards.
+ */
+export const CAROUSEL_CLONES = 2;
+
+/** The longest transition the element runs, in ms (0 when it has none). */
+function transitionMs(el: HTMLElement): number {
+  const cs = getComputedStyle(el);
+  const list = (v: string) => v.split(',').map((s) => (s.trim().endsWith('ms') ? parseFloat(s) : parseFloat(s) * 1000) || 0);
+  const durations = list(cs.transitionDuration);
+  const delays = list(cs.transitionDelay);
+  return Math.max(0, ...durations.map((d, i) => d + (delays[i % delays.length] ?? 0)));
+}
+
+/**
+ * Moves the carousel track to `active`, by position along [start copies, slides, end copies]. A turn
+ * from the last card forward to the first slides on to the copy of the first and then lands on the
+ * real one without motion (back from the first to the last the same way), so the track never sweeps
+ * back across every card. A turn while a landing is due lands it first. Written on the element, not
+ * through React's style, so the landing and the next move are two separate style changes.
+ */
+function useLoopTrack(track: RefObject<HTMLDivElement | null>, active: number, count: number, direction: 1 | -1, clones: number) {
+  const last = useRef<number | null>(null);
+  const land = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    const el = track.current;
+    if (!el) return;
+    const from = last.current;
+    last.current = active;
+    const place = (pos: number, animate: boolean) => {
+      el.style.transition = animate ? '' : 'none';
+      el.style.setProperty('--svc-hero-index', String(pos));
+      if (!animate) {
+        // Applied without motion before the transition comes back.
+        void el.offsetWidth;
+        el.style.transition = '';
+      }
+    };
+    land.current?.();
+    if (from === null || from === active || count < 2) {
+      place(clones + active, false);
+      return;
+    }
+    const loop = direction === 1 && from === count - 1 && active === 0 ? clones + count : direction === -1 && from === 0 && active === count - 1 ? clones - 1 : null;
+    const ms = loop === null ? 0 : transitionMs(el);
+    if (loop === null || ms <= 0) {
+      place(clones + active, true);
+      return;
+    }
+    place(loop, true);
+    let timer = 0;
+    const done = () => {
+      el.removeEventListener('transitionend', onEnd);
+      window.clearTimeout(timer);
+      land.current = null;
+      place(clones + active, false);
+    };
+    const onEnd = (e: TransitionEvent) => {
+      if (e.target === el && e.propertyName === 'transform') done();
+    };
+    el.addEventListener('transitionend', onEnd);
+    // A hidden window runs no transition and sends no end.
+    timer = window.setTimeout(done, ms + 60);
+    land.current = done;
+  }, [track, active, count, direction, clones]);
+  // Unmounting: drop the pending landing without touching the element.
+  useEffect(
+    () => () => {
+      land.current = null;
+    },
+    [],
+  );
+}
+
+/** One carousel card: the real slide, or a copy of one (inert, hidden from assistive tech, no ids). */
+function CarouselCard({ s, clone, onOpen, onSelect }: { s: HeroSlideRender; clone?: 'start' | 'end'; onOpen(index: number): void; onSelect(index: number): void }) {
+  const art = clone ? (s.clone?.art ?? null) : s.art;
+  const copy = clone ? (s.clone?.copy ?? null) : s.copy;
+  return (
+    <div
+      data-svc="hero-slide"
+      data-state={s.state}
+      data-clone={clone}
+      {...(s.state === 'active' && !clone ? {} : { 'aria-hidden': true, inert: true })}
+      onClick={(e) => {
+        if (clone) return;
+        if (s.state === 'active') {
+          if (!(e.target instanceof Element && e.target.closest('a, button'))) onOpen(s.index);
+        } else onSelect(s.index);
+      }}
+    >
+      <div data-svc="hero-card">
+        {art}
+        <div data-svc="hero-scrim" aria-hidden />
+        <div data-svc="hero-shade" aria-hidden />
+        {s.state === 'active' && copy ? (
+          copy
+        ) : (
+          <div data-svc="hero-copy">
+            <p data-svc="hero-title">{s.view.title}</p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
  * The kit's banner layout. All slides sit in one grid cell, so the banner keeps the height of its
  * tallest copy and nothing below it moves when a slide turns. The carousel lays the slides along a
- * track that moves by one card per turn.
+ * looping track that moves by one card per turn, with copies of the slides at both ends (after the
+ * real slides in the document, the start ones placed first by `order`, so the real slides come
+ * first for anything that reads the page).
  */
-export function HeroLayout({ variant, slides, active, controls, onOpen, onSelect }: HeroLayoutProps) {
+export function HeroLayout({ variant, slides, active, direction, controls, onOpen, onSelect }: HeroLayoutProps) {
+  const trackRef = useRef<HTMLDivElement>(null);
+  const count = slides.length;
+  const clones = variant === 'carousel' && count > 1 ? CAROUSEL_CLONES : 0;
+  useLoopTrack(trackRef, active, count, direction, clones);
   if (variant === 'carousel') {
+    const ends: ReactNode[] = [];
+    for (let k = 0; k < clones; k++) {
+      const head = slides[wrap(k, 0, count)]!;
+      ends.push(<CarouselCard key={`end:${k}`} s={head} clone="end" onOpen={onOpen} onSelect={onSelect} />);
+    }
+    for (let k = 0; k < clones; k++) {
+      const tail = slides[wrap(k - clones, 0, count)]!;
+      ends.push(<CarouselCard key={`start:${k}`} s={tail} clone="start" onOpen={onOpen} onSelect={onSelect} />);
+    }
     return (
       <>
-        <div data-svc="hero-track" style={{ '--svc-hero-index': active } as CSSProperties}>
+        <div ref={trackRef} data-svc="hero-track" data-clones={clones || undefined}>
           {slides.map((s) => (
-            <div
-              key={s.view.key}
-              data-svc="hero-slide"
-              data-state={s.state}
-              {...(s.state === 'active' ? {} : { 'aria-hidden': true, inert: true })}
-              onClick={(e) => {
-                if (s.state === 'active') {
-                  if (!(e.target instanceof Element && e.target.closest('a, button'))) onOpen(s.index);
-                } else onSelect(s.index);
-              }}
-            >
-              <div data-svc="hero-card">
-                {s.art}
-                <div data-svc="hero-scrim" aria-hidden />
-                <div data-svc="hero-shade" aria-hidden />
-                {s.state === 'active' ? (
-                  s.copy
-                ) : (
-                  <div data-svc="hero-copy">
-                    <p data-svc="hero-title">{s.view.title}</p>
-                  </div>
-                )}
-              </div>
-            </div>
+            <CarouselCard key={s.view.key} s={s} onOpen={onOpen} onSelect={onSelect} />
           ))}
+          {ends}
         </div>
         {controls}
       </>
@@ -496,22 +805,42 @@ export function HeroBanner({ slides, labels, motion = true, trailers = false, hr
   const canRotate = count > 1 && !still;
   const rest = useInputRest(HERO_IDLE_ROUNDS * count, canRotate);
 
-  // The trailer: armed after a dwell on the active slide while everything allows it.
+  // The trailer: armed after a dwell on the active slide while everything allows it. It shows, and
+  // holds the rotation, only once the player says it plays; a slide whose trailer failed keeps its
+  // art and does not try again.
   const trailerKey = activeSlide?.trailerKey;
-  const trailerAllowed = trailers && !look.reducedMotion && !!trailerKey && visible && onScreen;
+  const [trailerFailed, setTrailerFailed] = useState<ReadonlySet<string>>(() => new Set());
+  const trailerAllowed = trailers && !look.reducedMotion && !!trailerKey && visible && onScreen && !!activeSlide && !trailerFailed.has(activeSlide.key);
   const [trailerOn, setTrailerOn] = useState(false);
+  const [trailerPlaying, setTrailerPlaying] = useState(false);
   useEffect(() => {
     setTrailerOn(false);
+    setTrailerPlaying(false);
     if (!trailerAllowed) return;
     const start = setTimeout(() => setTrailerOn(true), TRAILER_DELAY_MS);
-    const stop = setTimeout(() => setTrailerOn(false), TRAILER_DELAY_MS + TRAILER_MAX_MS);
+    const stop = setTimeout(() => {
+      setTrailerOn(false);
+      setTrailerPlaying(false);
+    }, TRAILER_DELAY_MS + TRAILER_MAX_MS);
     return () => {
       clearTimeout(start);
       clearTimeout(stop);
     };
   }, [trailerAllowed, activeSlide?.key]);
+  const activeKeyRef = useRef(activeSlide?.key);
+  activeKeyRef.current = activeSlide?.key;
+  const onTrailer = useCallback((key: string, state: 'playing' | 'failed') => {
+    if (key !== activeKeyRef.current) return;
+    if (state === 'playing') {
+      setTrailerPlaying(true);
+      return;
+    }
+    setTrailerFailed((prev) => (prev.has(key) ? prev : new Set([...prev, key])));
+    setTrailerOn(false);
+    setTrailerPlaying(false);
+  }, []);
 
-  const running = canRotate && !userPaused && !hovered && !focused && visible && windowFocused && onScreen && !rest.resting && !trailerOn;
+  const running = canRotate && !userPaused && !hovered && !focused && visible && windowFocused && onScreen && !rest.resting && !trailerPlaying;
 
   const go = useCallback(
     (step: number) => {
@@ -566,6 +895,7 @@ export function HeroBanner({ slides, labels, motion = true, trailers = false, hr
   const swipedAt = useRef(Number.NEGATIVE_INFINITY);
 
   useShadePlacement(sectionRef, activeSlide?.key, slides, layoutVariant);
+  useHeroRoom(sectionRef, count > 0);
 
   if (!activeSlide) return null;
 
@@ -577,7 +907,8 @@ export function HeroBanner({ slides, labels, motion = true, trailers = false, hr
   const renders: HeroSlideRender[] = drawn.map((view, i) => {
     // A carousel shows its neighbours, so their art is due as soon as they peek in.
     const peeking = layoutVariant === 'carousel' && (i === wrap(index, 1, count) || i === wrap(index, -1, count));
-    const art = seen.has(view.key) || i === index || peeking ? <HeroArt view={view} index={i} active={i === index} trailer={i === index && trailerOn} trailerLabel={labels.trailer(view.title)} onKind={onKind} /> : null;
+    const due = seen.has(view.key) || i === index || peeking;
+    const art = due ? <HeroArt view={view} index={i} active={i === index} trailer={i === index && trailerOn} trailerLabel={labels.trailer(view.title)} onKind={onKind} onTrailer={onTrailer} /> : null;
     const render: HeroSlideRender = {
       view,
       index: i,
@@ -587,6 +918,11 @@ export function HeroBanner({ slides, labels, motion = true, trailers = false, hr
       titleId: `${baseId}-title-${i}`,
     };
     render.copy = <HeroCopy slide={render} labels={labels} />;
+    if (layoutVariant === 'carousel')
+      render.clone = {
+        art: due ? <HeroArt view={view} index={i} active={false} trailer={false} trailerLabel="" onKind={onKind} onTrailer={onTrailer} /> : null,
+        copy: <HeroCopy slide={render} labels={labels} copyOf />,
+      };
     return render;
   });
 
@@ -661,7 +997,7 @@ export function HeroBanner({ slides, labels, motion = true, trailers = false, hr
       data-direction={state.direction === 1 ? 'next' : 'previous'}
       data-drift={drift && onScreen && visible ? '' : undefined}
       data-running={running || undefined}
-      data-trailer={trailerOn || undefined}
+      data-trailer={(trailerOn && trailerPlaying) || undefined}
       data-art={kinds[index]}
       aria-roledescription={labels.roleDescription}
       aria-label={labels.region}

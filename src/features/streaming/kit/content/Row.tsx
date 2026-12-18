@@ -7,7 +7,8 @@
  * art, caption and hover from `useServiceTheme()`; a look may replace the heading and the card.
  */
 
-import { memo, useCallback, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { memo, useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 
 import type { PrefetchTarget } from '@/features/vod/hooks/prefetch';
 import { usePrefetchIntent } from '@/features/vod/hooks/prefetch';
@@ -21,6 +22,7 @@ import { PHONE_QUERY, useInView, useMedia } from './hooks';
 import { PreviewPanel as KitPreviewPanel, usePreviewHost, type PreviewHost } from './Preview';
 import { isReferenceTheme } from '../loader/load';
 import { useServiceTheme } from '../loader/context';
+import { focusAcrossTracks, focusTrackItem } from './rowNav';
 import { useContentLook } from './theme';
 import { RowPages, Track, usePagesStore, type PagesStore } from './Track';
 import './content.css';
@@ -140,6 +142,10 @@ function RowBase(props: TitleRowProps & { variant: RowVariant; timeLeft?(view: T
   const sectionRef = useRef<HTMLElement>(null);
   const near = useInView(sectionRef, { margin: '600px 0px', sticky: true });
   const phone = useMedia(PHONE_QUERY);
+  // Keyboard focus reached the row before it came near: it draws its cards at once, and focus moves
+  // from the stand-in to the card nearest the column it came from (`x`, null for Tab).
+  const [wanted, setWanted] = useState(false);
+  const handoff = useRef<{ x: number | null } | null>(null);
 
   const art: CardArt = variant === 'numbered' ? 'poster' : variant === 'continue' ? look.layout.continueCard : (props.art ?? look.layout.card);
   const sizeKey = variant === 'numbered' ? 'numbered' : art;
@@ -152,6 +158,36 @@ function RowBase(props: TitleRowProps & { variant: RowVariant; timeLeft?(view: T
   const list = useMemo(() => (variant === 'numbered' ? titles?.slice(0, NUMBERED_LIMIT) : titles), [titles, variant]);
   const n = list?.length ?? 0;
   const waiting = !list && (loading ?? true);
+  const drawn = !waiting && (near || eager || wanted);
+
+  // Hands focus from the stand-in to a real card once the cards are drawn, unless focus moved on
+  // meanwhile (to anything but the page itself, where it falls when the stand-in leaves).
+  useLayoutEffect(() => {
+    const pending = handoff.current;
+    if (!pending || !drawn) return;
+    handoff.current = null;
+    const section = sectionRef.current;
+    const at = document.activeElement;
+    if (!section || (at && at !== document.body && !section.contains(at))) return;
+    focusTrackItem(section.querySelector<HTMLElement>('[data-svc-nav]'), pending.x);
+  });
+
+  const pending: PendingTrack = {
+    labelledBy: headingId,
+    onFocus: (e) => {
+      const raw = e.currentTarget.dataset['navX'];
+      delete e.currentTarget.dataset['navX'];
+      const x = raw ? Number(raw) : Number.NaN;
+      handoff.current = { x: Number.isFinite(x) ? x : null };
+      // With the titles here the cards draw now, in this event; otherwise when they arrive (the
+      // page loads a row's titles as it nears the view, and focus has scrolled it there).
+      if (!waiting) flushSync(() => setWanted(true));
+      else setWanted(true);
+    },
+    onBlur: (e) => {
+      if (e.relatedTarget instanceof Node) handoff.current = null;
+    },
+  };
 
   if (!waiting && n === 0 && !empty) return null;
 
@@ -161,8 +197,8 @@ function RowBase(props: TitleRowProps & { variant: RowVariant; timeLeft?(view: T
     <section ref={sectionRef} data-svc="row" data-row={id} data-variant={variant} data-art={art} data-look={reference ? 'reference' : undefined} aria-labelledby={headingId} style={style}>
       <Header id={headingId} title={title} count={count} seeAll={seeAll} level={level} />
       {!waiting && n > 0 && <RowPages store={pages} />}
-      {waiting || (!near && !eager) ? (
-        <RowSkeletonTrack count={skeletonCount(variant)} art={art} caption={caption} variant={variant} />
+      {!drawn ? (
+        <RowSkeletonTrack count={skeletonCount(variant)} art={art} caption={caption} variant={variant} pending={pending} />
       ) : n === 0 ? (
         <div data-svc="row-empty">{empty}</div>
       ) : (
@@ -333,6 +369,9 @@ export function useCardRootProps({
     'aria-label': cardLabel(view, labels, { rank, timeLeft }),
     'data-svc': 'card-link',
     'data-grid-index': index,
+    // A card that expands says so before it opens: Space opens its panel (a non-modal dialog).
+    // Grid cards are not the control (their listbox option is), so they carry none of it.
+    ...(host?.enabled && tabIndex === undefined ? { 'aria-haspopup': 'dialog' as const, 'aria-keyshortcuts': 'Space', 'aria-expanded': host.openKey === key } : {}),
     ...(host && host.openKey === key ? { 'aria-expanded': true, 'aria-controls': host.panelId } : {}),
     onClick: () => onOpen(index),
     onPointerEnter: (e) => {
@@ -350,29 +389,71 @@ export function useCardRootProps({
   };
 }
 
-/** A track of placeholder cards, the size of the real row. */
-function RowSkeletonTrack({ count, art, caption, variant }: { count: number; art: CardArt; caption: CardCaption; variant: RowVariant }) {
+/**
+ * A row's place in the keyboard paths before its cards are drawn: its track is a navigable track
+ * (`data-svc-nav`) whose one item is a stand-in holding the Tab stop. Focus on the stand-in asks the
+ * row for its cards, then moves to a real one, so the arrows and Tab reach every row however fast
+ * they go, without every row's cards drawn up front.
+ */
+interface PendingTrack {
+  labelledBy: string;
+  onFocus(e: FocusEvent<HTMLElement>): void;
+  onBlur(e: FocusEvent<HTMLElement>): void;
+}
+
+/** A track of placeholder cards, the size of the real row; with `pending`, the row's stand-in for focus. */
+function RowSkeletonTrack({ count, art, caption, variant, pending }: { count: number; art: CardArt; caption: CardCaption; variant: RowVariant; pending?: PendingTrack }) {
   const cells: ReactNode[] = [];
-  for (let i = 0; i < count; i++)
+  for (let i = 0; i < count; i++) {
+    const card =
+      variant === 'numbered' ? (
+        <div data-svc="rank" data-skeleton="">
+          <span data-svc="rank-numeral" data-skeleton="">
+            <span data-svc="skeleton-block" className="motion-safe:animate-shimmer" data-shape="numeral" />
+          </span>
+          <CardSkeleton art={art} caption={caption} />
+        </div>
+      ) : (
+        <CardSkeleton art={art} caption={caption} />
+      );
     cells.push(
-      <li key={i} data-svc="row-item">
-        {variant === 'numbered' ? (
-          <div data-svc="rank" data-skeleton="">
-            <span data-svc="rank-numeral" data-skeleton="">
-              <span data-svc="skeleton-block" className="motion-safe:animate-shimmer" data-shape="numeral" />
-            </span>
-            <CardSkeleton art={art} caption={caption} />
+      <li key={i} data-svc="row-item" aria-hidden={pending && i > 0 ? true : undefined}>
+        {pending && i === 0 ? (
+          <div
+            data-svc="row-pending"
+            data-grid-index={0}
+            tabIndex={0}
+            role="group"
+            aria-labelledby={pending.labelledBy}
+            aria-busy
+            onFocus={pending.onFocus}
+            onBlur={pending.onBlur}
+            onKeyDown={(e) => {
+              if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+              if (e.altKey || e.ctrlKey || e.metaKey) return;
+              const track = e.currentTarget.closest<HTMLElement>('[data-svc-nav]');
+              if (track && focusAcrossTracks(track, e.currentTarget, e.key === 'ArrowDown' ? 1 : -1)) e.preventDefault();
+            }}
+          >
+            {card}
           </div>
         ) : (
-          <CardSkeleton art={art} caption={caption} />
+          card
         )}
       </li>,
     );
+  }
   return (
     <div data-svc="row-body" data-at-start="" data-loading="">
-      <ul data-svc="row-track" data-variant={variant} aria-hidden>
-        {cells}
-      </ul>
+      {pending ? (
+        <ul data-svc="row-track" data-variant={variant} data-svc-nav="" data-pending="">
+          {cells}
+        </ul>
+      ) : (
+        <ul data-svc="row-track" data-variant={variant} aria-hidden>
+          {cells}
+        </ul>
+      )}
     </div>
   );
 }

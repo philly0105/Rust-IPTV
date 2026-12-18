@@ -163,6 +163,12 @@ export interface HeroSlideRender {
   state: 'active' | 'leaving' | 'idle';
   /** Id of the slide's title element, for `aria-describedby` on its actions. */
   titleId: string;
+  /**
+   * What a looping layout draws for a copy of this slide (the carousel's cards before the first and
+   * after the last): the art without a trailer, so a copy never loads one, and the copy block with
+   * no ids. A copy is inert and hidden from assistive tech. Null art until the slide's art is due.
+   */
+  clone?: { art: ReactNode; copy: ReactNode };
 }
 
 export interface HeroLayoutProps {

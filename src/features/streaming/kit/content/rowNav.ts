@@ -6,7 +6,7 @@
  */
 
 /** The banner's actions on the slide on show. */
-export const HERO_ACTIONS = '[data-svc="hero-slide"][data-state="active"] [data-svc="hero-actions"] :is(a[href], button:not(:disabled))';
+export const HERO_ACTIONS = '[data-svc="hero-slide"][data-state="active"]:not([data-clone]) [data-svc="hero-actions"] :is(a[href], button:not(:disabled))';
 
 /** The tracks of the page, in document order. */
 function tracks(): HTMLElement[] {
@@ -44,8 +44,24 @@ export function nearestItem(items: readonly HTMLElement[], x: number | null, ind
 const MOUNT_RETRY_FRAMES = 12;
 
 /**
- * Moves focus from `item` in `from` to the next track up (`dir = -1`) or down. A track that is
- * still a placeholder (rows mount near the viewport) is scrolled into view and focused once its
+ * Focuses the item of `track` nearest `x` (a centre in client coordinates; null for the item that
+ * holds the track's Tab stop) and scrolls it into view. Returns whether anything took focus.
+ */
+export function focusTrackItem(track: HTMLElement | null, x: number | null): boolean {
+  if (!track) return false;
+  const items = itemsOf(track);
+  const el = x === null ? (items.find((i) => i.tabIndex === 0) ?? items[0]) : nearestItem(items, x, 0);
+  if (!el) return false;
+  el.focus({ preventScroll: true });
+  el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  return true;
+}
+
+/**
+ * Moves focus from `item` in `from` to the next track up (`dir = -1`) or down. A row whose cards
+ * are not drawn yet offers a stand-in item (`data-svc="row-pending"`): it takes focus at once, told
+ * the column it came from (`data-nav-x`), and hands focus to the nearest card once they are drawn.
+ * A track with no item at all (a look's own placeholder) is scrolled into view and focused once its
  * items arrive. Up from the first track goes to the banner's actions. Returns whether it moved.
  */
 export function focusAcrossTracks(from: HTMLElement, item: HTMLElement, dir: 1 | -1): boolean {
@@ -69,6 +85,13 @@ export function focusAcrossTracks(from: HTMLElement, item: HTMLElement, dir: 1 |
   const land = (): boolean => {
     const next = nearestItem(itemsOf(target), x, index);
     if (!next) return false;
+    if (next.dataset['svc'] === 'row-pending') {
+      if (x !== null) next.dataset['navX'] = String(x);
+      // Into view first: the row's cards may take its place as it takes focus.
+      next.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      next.focus({ preventScroll: true });
+      return true;
+    }
     next.focus({ preventScroll: true });
     next.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     return true;
@@ -86,14 +109,7 @@ export function focusAcrossTracks(from: HTMLElement, item: HTMLElement, dir: 1 |
 
 /** Down from the banner's actions: the first track's item that holds its Tab stop. */
 export function focusFirstTrack(): boolean {
-  const first = tracks()[0];
-  if (!first) return false;
-  const items = itemsOf(first);
-  const el = items.find((i) => i.tabIndex === 0) ?? items[0];
-  if (!el) return false;
-  el.focus({ preventScroll: true });
-  el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  return true;
+  return focusTrackItem(tracks()[0] ?? null, null);
 }
 
 /**

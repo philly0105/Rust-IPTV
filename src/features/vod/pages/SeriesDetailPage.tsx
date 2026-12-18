@@ -54,7 +54,7 @@ import { itemLanguage, languageName } from '../lib/language';
 import { effectiveMinRating } from '../lib/paging';
 import { episodeOrder, mergeSeasonEpisodes, mergeSeriesDetail, nextEpisode, previousEpisode, resumeTarget, sortSeasons, youtubeKey } from '../lib/merge';
 import { Button, EmptyState, ErrorState, IconButton, Menu, Page, Skeleton, useToast, errorDescription, type MenuItem } from '@/ui';
-import { detailHref } from '../lib/search';
+import { useTitleLinks } from '../lib/titleLinks';
 import { startEpisodeQueue } from '../lib/episodeQueue';
 import { captureWatched } from '@/features/library/lib/watchedUndo';
 import { resumePoint } from '@/features/library/lib/myvideos';
@@ -64,6 +64,7 @@ import { seriesWatchedTargets, seriesWatchedWrite, watchedToastId, watchedUndoAl
 export function SeriesDetailPage() {
   const { t, i18n } = useTranslation('vod');
   const { sourceId = '', itemId = '' } = useParams();
+  const links = useTitleLinks();
   const ref = useMemo<ItemRef>(() => ({ sourceId, contentType: 'series', itemId }), [sourceId, itemId]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const settings = useSettings();
@@ -199,7 +200,7 @@ export function SeriesDetailPage() {
   const playback = usePlayback(target);
   const downloads = useItemDownloads(ref, playback.canDownload);
   useEscapeToClose(watch.active, playback.stop);
-  const seriesHref = `/s/${encodeURIComponent(sourceId)}/series`;
+  const seriesHref = links.sectionHref('series', sourceId);
   useDetailEscapeBack(!watch.active, seriesHref);
   // The header's Back does what Escape does: back where you came from, or to the series landing.
   const goBack = useGoBack(seriesHref);
@@ -275,7 +276,7 @@ export function SeriesDetailPage() {
   const playing = order.find((e) => e.id === watch.episodeId);
 
   if (twin.data) {
-    return <Navigate replace to={detailHref(twin.data) ?? '/'} />;
+    return <Navigate replace to={links.detailHref(twin.data) ?? '/'} />;
   }
   if (gate.state !== 'open') {
     return (
@@ -290,7 +291,7 @@ export function SeriesDetailPage() {
             title={model?.titleBase ?? model?.title}
             failed={gate.state === 'failed'}
             onRetry={gate.retry}
-            fallbackHref={`/s/${encodeURIComponent(sourceId)}/series`}
+            fallbackHref={seriesHref}
           />
         )}
       </div>
@@ -468,7 +469,7 @@ export function SeriesDetailPage() {
       tabIndex={rail.tabIndex}
       title={rel.titleBase || rel.title}
       fullTitle={rel.title}
-      href={detailHref(rel.ref) ?? '#'}
+      href={links.detailHref(rel.ref) ?? '#'}
       posterUrl={rel.posterUrl}
       year={rel.year}
       rating={rel.rating}

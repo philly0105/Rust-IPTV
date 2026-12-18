@@ -505,7 +505,7 @@ describe('a look that loads late', () => {
       await screen.findByTestId('late-ident');
       await waitFor(() => expect(identPlayed('netflix')).toBe(true));
       // Its shapes stay behind for the next cold start.
-      expect(readCardShapes('netflix')).toEqual({ card: 'landscape', continueCard: 'landscape' });
+      expect(readCardShapes('netflix')).toEqual({ card: 'landscape', continueCard: 'landscape', caption: 'always' });
     } finally {
       restore();
     }

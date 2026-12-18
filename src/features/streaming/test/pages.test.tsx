@@ -910,3 +910,92 @@ describe('row order helper', () => {
     expect(orderSections(s, ['live', 'year-']).map((x) => x.id)).toEqual(['live', 'year-2025', 'continue', 'my-list', 'new', 'top', 'facet-kids']);
   });
 });
+
+// ---------------------------------------------------------------------------
+// One gutter, the banner's More info, and the title page's actions in a tab
+// ---------------------------------------------------------------------------
+
+describe('one gutter in a tab', () => {
+  it('pads a grid page once, by the look gutter: the heading and the grid start on the same line', async () => {
+    mount('/streaming/netflix/browse/new');
+    await screen.findByRole('listbox');
+    const head = document.querySelector('[data-svc-page="grid-head"]')!;
+    const body = document.querySelector('[data-svc-page="grid-body"]')!;
+    expect(head.className).toContain('ps-(--svc-gutter)');
+    expect(head.className).toContain('pe-(--svc-gutter-end)');
+    expect(body.className).toContain('px-(--svc-gutter)');
+    // Nothing inside pads by the app's page gutter a second time.
+    expect(document.querySelector('[data-svc-page="see-all"], [data-testid="streaming-see-all"]')!.outerHTML).not.toContain('--page-gutter');
+  });
+
+  it('draws More info as the Button beside it: the same size and type, a link with the hooks', async () => {
+    const { buttonClass } = await import('@/ui');
+    titlesFor = () => [harbor()];
+    total = 1;
+    mount('/streaming/netflix');
+    const more = await waitFor(() => {
+      const el = document.querySelector<HTMLAnchorElement>('[data-svc="hero-slide"][data-state="active"] [data-svc-page="more-info"]');
+      if (!el) throw new Error('no More info yet');
+      return el;
+    });
+    expect(more.tagName).toBe('A');
+    expect(more.className).toBe(buttonClass('secondary', 'lg'));
+    expect([more.getAttribute('data-svc'), more.getAttribute('data-variant')]).toEqual(['action', 'secondary']);
+    const play = document.querySelector('[data-svc="hero-slide"][data-state="active"] [data-svc-page="play"]')!;
+    for (const cls of ['h-12', 'px-6', 'text-base']) {
+      expect(more.classList.contains(cls), cls).toBe(true);
+      expect(play.classList.contains(cls), cls).toBe(true);
+    }
+  });
+
+  it("gives a title page's actions the banner's hooks inside a tab, and leaves the same page alone outside", async () => {
+    titlesFor = () => [harbor()];
+    total = 1;
+    mockDetailPage();
+    mount('/streaming/netflix/movie/src-fixture/m-harbor', {}, 'netflix', { titlePages: true });
+    const row = await waitFor(() => {
+      const el = document.querySelector('[data-testid="vod-hero-actions"]');
+      if (!el?.querySelector('[data-testid="vod-hero-icons"] button')) throw new Error('no actions yet');
+      return el;
+    });
+    await waitFor(() => expect(row.getAttribute('data-svc')).toBe('title-actions'));
+    const play = within(row as HTMLElement).getByRole('button', { name: /^(Play|Resume)/ });
+    expect([play.getAttribute('data-svc'), play.getAttribute('data-variant')]).toEqual(['action', 'primary']);
+    const icons = row.querySelector('[data-testid="vod-hero-icons"]')!;
+    expect(icons.getAttribute('data-svc')).toBe('title-icons');
+    const iconHooks = hooksOf([...icons.children].map((c) => (c.matches('button, a[href]') ? c : c.querySelector('button, a[href]'))!));
+    expect(iconHooks.length).toBeGreaterThan(1);
+    for (const [svc, variant] of iconHooks) expect([svc, variant]).toEqual(['action', 'secondary']);
+    // Favorite and Watched show only their icon; My List names itself from the sm width (jsdom has no media, so it shows its words).
+    expect(within(icons as HTMLElement).getByRole('button', { name: /Favorite/i }).getAttribute('data-icon-only')).toBe('true');
+    expect(within(icons as HTMLElement).getByTestId('mylist-button').getAttribute('data-icon-only')).toBeNull();
+
+    cleanup();
+    mount('/s/src-fixture/movie/m-harbor', {}, 'netflix', { titlePages: true });
+    const outside = await waitFor(() => {
+      const el = document.querySelector('[data-testid="vod-hero-actions"]');
+      if (!el?.querySelector('[data-testid="vod-hero-icons"] button')) throw new Error('no actions yet');
+      return el;
+    });
+    expect(outside.getAttribute('data-svc')).toBeNull();
+    expect(outside.querySelector('[data-svc]')).toBeNull();
+    expect(within(outside as HTMLElement).getByTestId('mylist-button').getAttribute('data-variant')).toBe('hero');
+  });
+
+  it('marks a lone text action primary and settles after one pass', async () => {
+    const { markTitleActions } = await import('../pages/ServiceTitlePage');
+    const root = document.createElement('div');
+    root.innerHTML =
+      '<div data-testid="vod-hero-actions"><div><button>Trailer</button></div>' +
+      '<div data-testid="vod-hero-icons"><div><button data-variant="round" aria-label="Save"><svg></svg></button><span aria-hidden="true">My List</span></div></div></div>';
+    markTitleActions(root);
+    const before = root.innerHTML;
+    markTitleActions(root);
+    expect(root.innerHTML).toBe(before);
+    const [trailer, save] = root.querySelectorAll('button');
+    expect(hooksOf([trailer!, save!])).toEqual([
+      ['action', 'primary', null],
+      ['action', 'secondary', 'true'],
+    ]);
+  });
+});

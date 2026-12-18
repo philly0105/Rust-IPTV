@@ -17,6 +17,8 @@
  *   --svc-drift-ms        one sweep of the banner's slow drift
  *   --svc-track-pad       room above and below a row for lifted or scaled cards
  *   --svc-row-space       room after each row, before the next row's heading
+ *   --svc-grid-poster, --svc-grid-landscape
+ *                         a grid column's least width (read by TitleGrid, in px or rem)
  *   --svc-fallback-*      the wide card drawn from a poster (listed at its rules)
  *
  * Motion lives only in the blocks at the end, under prefers-reduced-motion: no-preference and the
@@ -115,8 +117,9 @@
 :where([data-svc='hero-poster']) {
   position: absolute;
   inset-inline-end: var(--svc-gutter);
-  top: 10%;
-  height: 60%;
+  /* Below an overlay top bar (the offset is 0 under a solid one), so the bar never covers it. */
+  top: calc(var(--svc-top-bar-offset, 0px) + 10%);
+  height: min(60%, 90% - var(--svc-top-bar-offset, 0px));
   aspect-ratio: 2 / 3;
   width: auto;
   object-fit: cover;
@@ -139,7 +142,9 @@
   opacity: 1;
 }
 
-/* The scrims: the page colour rising from the foot, and from the start edge behind the copy. */
+/* The scrims: the page colour rising from the foot, and a light one from the start edge that
+   settles the art under the copy. The copy's own shade (below) is what keeps it readable, so this
+   one stays light and leaves the picture clear. */
 :where([data-svc='hero-scrim']) {
   position: absolute;
   inset: 0;
@@ -147,12 +152,12 @@
   pointer-events: none;
   background:
     linear-gradient(to top, var(--color-bg) 0%, color-mix(in srgb, var(--color-bg) 70%, transparent) 22%, transparent 58%),
-    linear-gradient(to right, color-mix(in srgb, var(--color-bg) 88%, transparent) 0%, color-mix(in srgb, var(--color-bg) 40%, transparent) 42%, transparent 68%);
+    linear-gradient(to right, color-mix(in srgb, var(--color-bg) 62%, transparent) 0%, color-mix(in srgb, var(--color-bg) 22%, transparent) 30%, transparent 52%);
 }
 :where([dir='rtl'] [data-svc='hero-scrim']) {
   background:
     linear-gradient(to top, var(--color-bg) 0%, color-mix(in srgb, var(--color-bg) 70%, transparent) 22%, transparent 58%),
-    linear-gradient(to left, color-mix(in srgb, var(--color-bg) 88%, transparent) 0%, color-mix(in srgb, var(--color-bg) 40%, transparent) 42%, transparent 68%);
+    linear-gradient(to left, color-mix(in srgb, var(--color-bg) 62%, transparent) 0%, color-mix(in srgb, var(--color-bg) 22%, transparent) 30%, transparent 52%);
 }
 :where([data-svc='hero'][data-variant='spotlight']) :where([data-svc='hero-scrim']) {
   background:
@@ -178,12 +183,68 @@
   visibility: hidden;
 }
 :where([data-svc='hero-copy']) {
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
   max-width: 38rem;
   min-width: 0;
   pointer-events: auto;
+}
+/*
+ * The copy shade: a pool of the look's page colour that belongs to the copy block. It is full
+ * strength inside the copy's box, wherever a look puts that box, and eases to nothing over the
+ * reach beyond it, so the copy holds 4.5:1 over a white picture while the rest of the picture
+ * stays clear. Two eased ramps are intersected, so the corners fade round instead of square. It
+ * is drawn behind the text, placed absolutely, and never changes layout. Knobs:
+ *   --svc-copy-shade        its strength, 0 to 1 (0 switches it off)
+ *   --svc-copy-shade-reach  how far past the copy's box it fades out
+ *   --svc-copy-shade-color  its colour; the look's page colour by default
+ */
+:where([data-svc='hero']:not([data-skeleton])) :where([data-svc='hero-copy'])::after {
+  /* Across, the fade is long, so the sides never draw an edge; up and down it is shorter, so the
+     top of the picture stays clear. The reach knob sets both. */
+  --svc-shade-ri: var(--svc-copy-shade-reach, clamp(5rem, 14cqw, 11rem));
+  --svc-shade-rb: var(--svc-copy-shade-reach, clamp(2.5rem, 7cqw, 6rem));
+  /* Smootherstep falloffs: no edge the eye can find, so it reads as light, not as a panel. */
+  --svc-shade-across:
+    transparent 0, rgb(0 0 0 / 0.03) calc(var(--svc-shade-ri) * 0.12),
+    rgb(0 0 0 / 0.1) calc(var(--svc-shade-ri) * 0.24), rgb(0 0 0 / 0.22) calc(var(--svc-shade-ri) * 0.36),
+    rgb(0 0 0 / 0.38) calc(var(--svc-shade-ri) * 0.48), rgb(0 0 0 / 0.56) calc(var(--svc-shade-ri) * 0.6),
+    rgb(0 0 0 / 0.73) calc(var(--svc-shade-ri) * 0.72), rgb(0 0 0 / 0.87) calc(var(--svc-shade-ri) * 0.84),
+    rgb(0 0 0 / 0.97) calc(var(--svc-shade-ri) * 0.95), #000 var(--svc-shade-ri),
+    #000 calc(100% - var(--svc-shade-ri)), rgb(0 0 0 / 0.97) calc(100% - var(--svc-shade-ri) * 0.95),
+    rgb(0 0 0 / 0.87) calc(100% - var(--svc-shade-ri) * 0.84),
+    rgb(0 0 0 / 0.73) calc(100% - var(--svc-shade-ri) * 0.72),
+    rgb(0 0 0 / 0.56) calc(100% - var(--svc-shade-ri) * 0.6),
+    rgb(0 0 0 / 0.38) calc(100% - var(--svc-shade-ri) * 0.48),
+    rgb(0 0 0 / 0.22) calc(100% - var(--svc-shade-ri) * 0.36),
+    rgb(0 0 0 / 0.1) calc(100% - var(--svc-shade-ri) * 0.24),
+    rgb(0 0 0 / 0.03) calc(100% - var(--svc-shade-ri) * 0.12), transparent 100%;
+  --svc-shade-down:
+    transparent 0, rgb(0 0 0 / 0.03) calc(var(--svc-shade-rb) * 0.12),
+    rgb(0 0 0 / 0.1) calc(var(--svc-shade-rb) * 0.24), rgb(0 0 0 / 0.22) calc(var(--svc-shade-rb) * 0.36),
+    rgb(0 0 0 / 0.38) calc(var(--svc-shade-rb) * 0.48), rgb(0 0 0 / 0.56) calc(var(--svc-shade-rb) * 0.6),
+    rgb(0 0 0 / 0.73) calc(var(--svc-shade-rb) * 0.72), rgb(0 0 0 / 0.87) calc(var(--svc-shade-rb) * 0.84),
+    rgb(0 0 0 / 0.97) calc(var(--svc-shade-rb) * 0.95), #000 var(--svc-shade-rb),
+    #000 calc(100% - var(--svc-shade-rb)), rgb(0 0 0 / 0.97) calc(100% - var(--svc-shade-rb) * 0.95),
+    rgb(0 0 0 / 0.87) calc(100% - var(--svc-shade-rb) * 0.84),
+    rgb(0 0 0 / 0.73) calc(100% - var(--svc-shade-rb) * 0.72),
+    rgb(0 0 0 / 0.56) calc(100% - var(--svc-shade-rb) * 0.6),
+    rgb(0 0 0 / 0.38) calc(100% - var(--svc-shade-rb) * 0.48),
+    rgb(0 0 0 / 0.22) calc(100% - var(--svc-shade-rb) * 0.36),
+    rgb(0 0 0 / 0.1) calc(100% - var(--svc-shade-rb) * 0.24),
+    rgb(0 0 0 / 0.03) calc(100% - var(--svc-shade-rb) * 0.12), transparent 100%;
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: calc(-1 * var(--svc-shade-rb)) calc(-1 * var(--svc-shade-ri));
+  pointer-events: none;
+  background: var(--svc-copy-shade-color, var(--color-bg));
+  opacity: var(--svc-copy-shade, 0.78);
+  mask-image: linear-gradient(to right, var(--svc-shade-across)), linear-gradient(to bottom, var(--svc-shade-down));
+  mask-composite: intersect;
 }
 :where([data-svc='hero-kicker']) {
   margin: 0;
@@ -393,8 +454,13 @@
     -webkit-line-clamp: 2;
     font-size: 0.9375rem;
   }
+  /* The copy spans the phone, so the shade's sideways fade falls past the screen's edges: the
+     shade crosses the banner whole rather than stopping a gutter short of the edge. */
+  :where([data-svc='hero']:not([data-skeleton])) :where([data-svc='hero-copy'])::after {
+    --svc-shade-ri: var(--svc-copy-shade-reach, clamp(5rem, 80cqw, 20rem));
+  }
   :where([data-svc='hero-poster']) {
-    top: 1.25rem;
+    top: calc(var(--svc-top-bar-offset, 0px) + 1.25rem);
     height: 40%;
   }
   :where([data-svc='hero-control'][data-control='previous'], [data-svc='hero-control'][data-control='next']) {
@@ -806,6 +872,93 @@
   overflow: hidden;
 }
 
+/*
+ * Words over the foot of the art, for looks without captions: a wide card's title over its
+ * backdrop (card-art-title) and a continue card's time left (card-time-left). Both are hidden
+ * here, so no look changes until it shows one with `display: block`. The foot's shade rises from
+ * the art's lower edge and sizes to what shows: with both hidden the foot has no height and draws
+ * nothing. The words sit above the progress bar and stay clear of the badges at the top. Knobs:
+ *   --svc-art-foot-shade        the shade's strength, 0 to 1
+ *   --svc-art-foot-shade-color  its colour; the look's page colour by default
+ *   --svc-art-title-font, --svc-art-title-size, --svc-art-title-weight, --svc-art-title-lines
+ */
+:where([data-svc='card-art-foot']) {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  isolation: isolate;
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+  max-height: calc(100% - 2rem);
+  overflow: hidden;
+  border-end-start-radius: inherit;
+  border-end-end-radius: inherit;
+  pointer-events: none;
+  --svc-art-foot-fade: 2.5rem;
+  --svc-art-foot-pad: 0.625rem;
+}
+:where([data-svc='card-frame']:has(> [data-svc='card-progress'])) > :where([data-svc='card-art-foot']) {
+  --svc-art-foot-pad: 1.125rem;
+}
+:where([data-svc='card-art-foot'])::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(
+    to top,
+    var(--svc-art-foot-shade-color, var(--color-bg)) 0,
+    var(--svc-art-foot-shade-color, var(--color-bg)) calc(100% - var(--svc-art-foot-fade)),
+    color-mix(in srgb, var(--svc-art-foot-shade-color, var(--color-bg)) 72%, transparent) calc(100% - var(--svc-art-foot-fade) * 0.7),
+    color-mix(in srgb, var(--svc-art-foot-shade-color, var(--color-bg)) 34%, transparent) calc(100% - var(--svc-art-foot-fade) * 0.38),
+    color-mix(in srgb, var(--svc-art-foot-shade-color, var(--color-bg)) 8%, transparent) calc(100% - var(--svc-art-foot-fade) * 0.12),
+    transparent 100%
+  );
+  opacity: var(--svc-art-foot-shade, 0.8);
+}
+:where([data-svc='card-art-title'], [data-svc='card-time-left']) {
+  display: none;
+  min-width: 0;
+  padding: var(--svc-art-foot-fade) 0.625rem var(--svc-art-foot-pad);
+}
+:where([data-svc='card-art-title']) {
+  flex: 1 1 auto;
+  font-family: var(--svc-art-title-font, var(--font-display));
+  font-size: var(--svc-art-title-size, 0.9375rem);
+  font-weight: var(--svc-art-title-weight, 700);
+  line-height: 1.15;
+  letter-spacing: -0.005em;
+  color: var(--color-on-glass);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+/* The text inside clamps its own lines, so the look's one `display: block` is all it takes. */
+:where([data-svc='card-art-title-text']) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--svc-art-title-lines, 2);
+  overflow: hidden;
+}
+:where([data-svc='card-time-left']) {
+  flex: none;
+  margin-inline-start: auto;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--color-on-glass-muted);
+}
+@media (max-width: 639px) {
+  :where([data-svc='card-art-foot']) {
+    --svc-art-foot-fade: 1.875rem;
+  }
+  :where([data-svc='card-art-title']) {
+    font-size: var(--svc-art-title-size, 0.8125rem);
+  }
+}
+
 :where([data-svc='card-sheen']) {
   position: absolute;
   inset: 0;
@@ -1099,10 +1252,15 @@
 
 /* -------------------------------------------------------------------- grid */
 
+/* The grid adds no side padding: the page around it pads by the gutter, so the first column starts
+   under the heading's first letter. Its scroller keeps the scrollbar's room even when the titles fit,
+   so the columns end on the same line whether it scrolls or not. */
 :where([data-svc='grid']) {
   height: 100%;
   min-height: 0;
-  padding-inline: var(--svc-gutter);
+}
+:where([data-svc='grid']) > :where([role='listbox']) {
+  scrollbar-gutter: stable;
 }
 :where([data-svc='grid-error']) {
   display: grid;
@@ -1118,14 +1276,25 @@
 :where([data-svc='grid'][data-art='landscape']) :where([data-svc='grid-error']) {
   aspect-ratio: 16 / 9;
 }
+/* The grid while its first page loads, in the grid's own columns: TitleGridSkeleton sets the
+   column width, gap and top room the grid will use, so no card moves when the titles arrive. The
+   end keeps the scrollbar's room the grid's scroller will take. */
 :where([data-svc='grid-skeleton']) {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 10.5rem), 1fr));
-  gap: 1rem;
-  padding: 0.75rem var(--svc-gutter);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--svc-grid-cell, 10.5rem)), 1fr));
+  gap: var(--svc-grid-gap, 1rem);
+  padding-block-start: var(--svc-grid-top, 0.75rem);
+  padding-inline-end: var(--svc-scrollbar, 0px);
+  overflow: hidden;
 }
-:where([data-svc='grid-skeleton'][data-art='landscape']) {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18.5rem), 1fr));
+:where([data-svc='grid-skeleton-cell']) {
+  min-width: 0;
+  container-type: inline-size;
+}
+/* As tall as the grid's row: the art at this cell's width, then the caption room. */
+:where([data-svc='grid-skeleton-slot']) {
+  height: calc(100cqw / var(--svc-grid-aspect, 0.6667) + var(--svc-grid-caption, 0px));
+  overflow: hidden;
 }
 
 /* --------------------------------------------------------------- skeletons */

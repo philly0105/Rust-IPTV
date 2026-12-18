@@ -135,11 +135,11 @@ The frame draws `ServiceChrome` around every page of a tab. Attributes marked "f
 
 | Hook (`data-svc`) | Element | State attributes |
 |---|---|---|
-| `chrome` | The whole takeover below the tab strip | `data-top-bar` (`overlay`, `solid`), `data-scrolled` (flag), `data-phone` (flag), `data-service-chrome` (the id). Sets `--svc-top-bar-height`, `--svc-top-bar-offset`, `--svc-bottom-bar-height`. |
+| `chrome` | The whole takeover below the tab strip | `data-top-bar` (`overlay`, `solid`), `data-scrolled` (flag), `data-phone` (flag), `data-service-chrome` (the id). Sets `--svc-top-bar-height`, `--svc-top-bar-offset`, `--svc-bottom-bar-height`, `--svc-scrollbar` and `--svc-gutter-end` (see One gutter below). |
 | `top-bar-slot` | Holder of the bar: in the flow when solid, absolutely placed when overlay | |
 | `top-bar` | `<header>`, the bar itself. It is a size container named `svc-top-bar`. | `data-variant` (`overlay`, `solid`), `data-scrolled`, `data-phone`, `data-has-back`, `data-searching` (flags; `data-searching` is the phone search page, where Back and the field share the bar and the page title is hidden), `data-nav-align` (`start`, `center`) |
 | `top-bar` `::before` | The shade behind an overlay bar; fades out when scrolled | |
-| `top-bar-inner` | The grid inside the bar: lead, nav, end | |
+| `top-bar-inner` | The grid inside the bar: lead, nav, end. Not capped: it runs from gutter to gutter at every width, and keeps the page scroller's scrollbar room at its end (`margin-inline-end`). | |
 | `top-bar-lead` | Holds the wordmark link (or, on a phone title page, Back and the title) | |
 | `brand-link` | The wordmark's link to Home. Its `font-size` sets the wordmark's height (the mark is 1em tall). | |
 | `.svc-wordmark` / `wordmark` | The wordmark element (class on any wordmark; `data-svc="wordmark"` on the text fallback) | |
@@ -155,7 +155,7 @@ The frame draws `ServiceChrome` around every page of a tab. Attributes marked "f
 | `search-icon`, `search-input` | The magnifier and the field (`data-page-search=""`, so `/` and Ctrl+F focus it) | |
 | `top-bar-actions` | The page's own header actions | |
 | `exit`, `exit-icon`, `exit-label` | Leaves the takeover. The label is visually hidden by default; unhide it to draw a text button. | |
-| `page` | The page area (`relative min-h-0 flex-1`); pages scroll inside it | |
+| `page` | The page area (`relative min-h-0 flex-1`); pages scroll inside it. Sets `--page-gutter` to the look's `--svc-gutter`, so the app's own movie and series pages pad by the look's gutter here. | |
 | `bottom-bar-slot` | Fixed to the bottom on phones, at the app tab bar's height | |
 | `bottom-bar` | The phone `<nav>`; carries `data-toast-avoid` so toasts sit above it | |
 | `bottom-bar-list`, `bottom-bar-cell` | `<ul>` (a grid, one column per item), `<li>` | |
@@ -168,6 +168,22 @@ Behaviour worth knowing:
 - `useChromeScroll()` from the kit gives pages `{ scrolled, report }`. The chrome already hears every vertical scroller inside the page area; `report(scrollTop)` is only for scrolling that is not an element's.
 - On a phone the section links leave the top bar for the bottom bar, the search field shows in the top bar only on the search page, and a title page puts Back and its title in place of the wordmark.
 - SVG wordmarks should paint with `fill="currentColor"` so `brand-link`'s `color` reaches them.
+
+### One gutter
+
+Everything in a tab starts and ends on one pair of lines, the look's `--svc-gutter` (the kit's default is the app's `--page-gutter`: 1rem on phones, 1.5rem from 40rem, 2rem from 64rem), at every width from 390 px to 2560 px:
+
+- The top bar pads by it on both sides. Its contents are not capped or centred, so on a wide screen the wordmark and Exit stay over the banner copy and the rows' ends.
+- Home's banner copy, row headings and the first card of each row start on it; See all and the page marks end on it.
+- See all, Search and My List pad their heading and their grid once, by the same gutter: the grid adds no padding of its own, so its first card sits under the heading's first letter, and the sort control ends over the last column.
+- The movie and series pages pad by it too (the page area sets `--page-gutter` to it), so their poster, headings and rows start under the wordmark; their 120rem cap is lifted inside a tab.
+- Loading skeletons stand on the same lines, so nothing moves sideways when the titles arrive.
+
+A page scroller keeps its scrollbar's room even when its page fits (`scrollbar-gutter: stable`), and the chrome measures that room into `--svc-scrollbar` (0 where scrollbars overlay the page, as on phones and macOS). Parts inside a scroller end at the gutter; parts outside it end at `--svc-gutter-end`, the gutter plus that room. The top bar keeps the room on `top-bar-inner`, so the bar's own padding stays plain `var(--svc-gutter)`.
+
+So set `--svc-gutter` once, on `:root[data-service='<id>']`, and nothing else: no `padding-inline` on `top-bar`, no `max-width` on `top-bar-inner`. A rule that pads part of the page by its own amount puts that part off the line.
+
+Title pages inside a tab also carry the banner's action hooks. The detail page's action row is `data-svc="title-actions"`: its text buttons (Play, Resume, the episode's Play, Trailer) carry `data-svc="action"` with the first `primary` and the rest `secondary`. Its round buttons sit in `data-svc="title-icons"` (also under the player while one plays): My List, Favorite, Watched, Download, Start over and More, each `action` and `secondary`, with `data-icon-only="true"` while it shows no words (My List names itself from 40rem up). A rule on `[data-svc='action'][data-variant='primary']` reaches the title page's Play as it reaches the banner's; scope with `[data-svc='hero-actions']` or `[data-svc='title-actions']` when the two should differ. Outside a tab the same pages carry none of these.
 
 ### Restyling the top bar from CSS
 
@@ -200,7 +216,7 @@ A pill-shaped centred nav, a text Exit button and a rounded search field are all
 | `skeleton-block` | Every placeholder shape; `::after` is the shimmer | `data-shape` (`title`, `line`, `line-short`, `button`, `heading`, `card`) |
 | `empty-panel`, `error-panel` | The panels (the error panel is `role="alert"`) | `data-size` (`page`, `inline`) |
 | `panel-icon`, `panel-title`, `panel-description`, `panel-actions` | Their parts | |
-| `action` | Each button in `panel-actions` | `data-variant` (`primary`: an empty panel's `action`, an error panel's `retry`; `secondary`: the other one) |
+| `action` | Each button in `panel-actions` | `data-variant` (`primary`: an empty panel's `action`, an error panel's `retry`; `secondary`: the other one). Both panels draw their second action as the same secondary button, so one look's "Exit" is one control wherever it appears. |
 
 ## Override points
 
@@ -242,10 +258,12 @@ Interface type comes only from the installed `@fontsource` packages (the run's d
 
 The wordmark is the service's name set in an open-licensed typeface (SIL OFL or Apache 2.0), converted to SVG outlines, so no font loads for it. Letter-spacing, weight, case and one simple geometric accent are fine. Never trace or embed an official logo or symbol, and never use a service's own typeface. Name the typeface and its licence in a comment in `brand.tsx`.
 
-Two tools sit outside the repository, in the run folder `C:/Users/aideo/.claude/nuts-runs/streaming-20261218-0225/tools/`:
+To turn the name into outlines, with whatever tools you prefer:
 
-- `wordmark.mjs --font <.woff/.woff2/.ttf/.otf> --text "NAME" [--size 100] [--letter-spacing 0]` prints a `viewBox` and path data. Static-weight fonts for it are in that folder's `node_modules/@fontsource/<family>/files/`.
-- `shot.mjs --url <url> --out <file.png> [--width 1280] [--height 800] [--wait-for <selector>] [--hover <selector>] [--scroll-to <selector>] [--reduced-motion]` captures a page with Edge. Run it from the repository root.
+1. Pick an open-licensed face. Read its licence file (`OFL.txt`, `LICENSE`) and check that it is the SIL Open Font License or Apache 2.0, and that the face is not the service's own.
+2. Set the name in it at a large size (100 units is easy to work with), with the letter-spacing and case you want.
+3. Convert the text to paths. A vector editor does this (in Inkscape, Path > Object to Path; in Figma, Outline stroke or Flatten), and so does a script on a font library such as opentype.js (`font.getPath(text, x, y, size).toPathData()`).
+4. Keep only the `<path d="...">` data and a `viewBox` that fits it tightly, and paste them into `brand.tsx`. No font file ships for the wordmark and nothing loads at run time.
 
 A wordmark component takes `{ className, title }`: put `className` on the `<svg>`, size it `height: 1em` (`.svc-wordmark` does), fill with `currentColor`, and set `role="img"` and `aria-label={title}` only when `title` is given (otherwise `aria-hidden`).
 
@@ -268,14 +286,14 @@ Run it with `pnpm vitest run src/features/streaming/test/contrast.test.ts`. A fa
 
 `/streaming/preview/<id>` in the dev server (`pnpm exec vite --port <port> --strictPort`) shows the look's chrome around every gallery section, from fixture data with no backend. `?state=ready|loading|empty|error` switches the content sections' state. The kit's sections show the top bar in each layout variant (overlay at the top and scrolled, solid, centred, a narrow window, a title page, searching, the phone forms and the bottom bar), buttons and fields, a dialog, a menu and toasts drawn in place (buttons open the real ones), the page skeletons, and the empty and error panels.
 
-Capture it at both sizes:
+Capture it at both sizes with Playwright, which the repository already has for its end-to-end tests (Edge is the channel `playwright.config.ts` uses):
 
 ```
-node C:/Users/aideo/.claude/nuts-runs/streaming-20261218-0225/tools/shot.mjs --url http://localhost:<port>/streaming/preview/<id> --out desk.png --wait-for "[data-svc=chrome]"
-node C:/Users/aideo/.claude/nuts-runs/streaming-20261218-0225/tools/shot.mjs --url http://localhost:<port>/streaming/preview/<id>?state=loading --out phone.png --width 390 --height 844 --wait-for "[data-svc=chrome]"
+pnpm exec playwright screenshot --channel msedge --viewport-size "1280,800" --wait-for-selector "[data-svc=chrome]" http://localhost:<port>/streaming/preview/<id> desk.png
+pnpm exec playwright screenshot --channel msedge --viewport-size "390,844" --wait-for-selector "[data-svc=chrome]" "http://localhost:<port>/streaming/preview/<id>?state=loading" phone.png
 ```
 
-The page area scrolls inside the chrome, so use `--scroll-to "#<section id>"` to reach a section (the kit's ids: `chrome-bars`, `chrome-controls`, `chrome-overlays`, `states-skeleton`, `states-panels`).
+These capture the top of the gallery. The page area scrolls inside the chrome, not the document, so `--full-page` does not reach further down. For a section lower on the page, open the gallery in a browser at the size you want and scroll to it, or write a short Playwright script that calls `scrollIntoView()` on `#<section id>` before it captures (the kit's ids: `chrome-bars`, `chrome-controls`, `chrome-overlays`, `content-legibility`, `content-hero`, `content-preview`, `states-skeleton`, `states-panels`).
 
 A section is a file in `kit/gallery/sections/` exporting `section: GallerySection` (`{ id, title, order, render(ctx) }`, where `ctx` is `{ service, theme, state, phone }`).
 
@@ -330,7 +348,8 @@ Set these on `:root[data-service='<id>']`:
 
 | Variable | Default | What it sets |
 |---|---|---|
-| `--svc-gutter` | `var(--page-gutter)` | Side padding the rows and the banner copy align to. |
+| `--svc-gutter` | `var(--page-gutter)` | The tab's one gutter: the top bar, the banner copy, the rows, the grid pages and the title pages all start and end on it. See One gutter above. |
+| `--svc-grid-poster`, `--svc-grid-landscape` | unset: `168` and `200` (`112` and `156` on phones) | The least width of a column on See all, Search and My List, in px at 100 % scale (`184`, `184px`) or in the kit's 15 px rems (`12rem`); the UI scale applies on top. Columns stretch to fill the line from there. Set it inside a media query to change it per width; the grid reads it again when the look or the phone breakpoint changes. |
 | `--svc-card-radius` | `var(--radius-md)` | Corner of card art, tiles and preview art. |
 | `--svc-card-lift` | `-0.375rem` | Lift distance. |
 | `--svc-card-scale` | `1.07` | Scale of `scale` and `expand`. |
@@ -342,6 +361,12 @@ Set these on `:root[data-service='<id>']`:
 | `--svc-hero-card` | `min(84cqw, 76rem)` (88cqw on phones) | Carousel card width. |
 | `--svc-hero-gap` | `1rem` | Gap between carousel cards. |
 | `--svc-drift-ms` | `28s` | One sweep of the drift. |
+| `--svc-copy-shade` | `0.78` | Strength of the banner copy's own shade, 0 to 1. `0` switches it off. See The banner copy shade below. |
+| `--svc-copy-shade-reach` | across: `clamp(5rem, 14cqw, 11rem)` (`clamp(5rem, 80cqw, 20rem)` on phones); up and down: `clamp(2.5rem, 7cqw, 6rem)` | How far past the copy's box the shade fades out. Setting it sets every direction. |
+| `--svc-copy-shade-color` | `var(--color-bg)` | The shade's colour. |
+| `--svc-art-foot-shade` | `0.8` | Strength of the shade behind words over a card's art (`card-art-title`, `card-time-left`). |
+| `--svc-art-foot-shade-color` | `var(--color-bg)` | Its colour. |
+| `--svc-art-title-font`, `--svc-art-title-size`, `--svc-art-title-weight`, `--svc-art-title-lines` | `var(--font-display)`, `0.9375rem` (`0.8125rem` on phones), `700`, `2` | The title over a card's art. |
 | `--svc-track-pad` | `1.25rem` | Room above and below a row for lifted or scaled cards. Raise it with a large `--svc-card-scale`. |
 | `--svc-row-space` | `clamp(1.75rem, 1.25rem + 1vw, 2.5rem)` | Room after each row (its `margin-block-end`), so the next heading never sits on the caption lines. Set it to space rows more or less tightly; `gap` on `[data-svc='row']` stays the room between a row's heading and its cards. |
 | `--svc-pages-width` | `min(40%, 12rem)` (`min(26%, 5.5rem)` on phones) | The most room the page marks take at the end of the heading line; the marks shrink to fit it. |
@@ -363,13 +388,13 @@ Banner:
 | `hero-layer` | `data-state` (`active`, `leaving`, `idle`) | One slide's art layer. |
 | `hero-art` | `data-kind` (`backdrop`, `extra`, `poster`, `tint`), `data-loaded` | The art: provider backdrop, the caller's resolved backdrop, the poster as a field, or the title's tint. |
 | `hero-image` | `data-kind` (`backdrop`, `poster-field`) | The picture. A poster field is drawn quarter-size and blurred. |
-| `hero-poster` | | The upright poster beside a poster field (billboard only). |
+| `hero-poster` | | The upright poster beside a poster field (billboard only). It starts below an overlay top bar (`--svc-top-bar-offset`), so the bar never covers it. |
 | `hero-trailer` | `data-shown` | The muted trailer frame over the art. |
 | `hero-scrim` | | The gradient that keeps the copy readable. |
 | `hero-slides` | | Billboard and spotlight: the copy layers, one grid cell. |
 | `hero-slide` | `data-state` | One slide's copy (or, in the carousel, its card). |
 | `hero-track`, `hero-card` | | Carousel track and card; the track reads `--svc-hero-index`. |
-| `hero-copy`, `hero-kicker`, `hero-title`, `hero-meta`, `hero-rating`, `hero-plot`, `hero-actions` | | The copy. |
+| `hero-copy`, `hero-kicker`, `hero-title`, `hero-meta`, `hero-rating`, `hero-plot`, `hero-actions` | | The copy. `hero-copy` is `position: relative` and `isolation: isolate`; its `::after` is the copy shade, and `::before` is left for the look. |
 | `hero-controls`, `hero-control` | `data-control` (`pause`, `previous`, `next`) | The control pill and its buttons. |
 | `hero-ticks`, `hero-tick`, `hero-tick-bar`, `hero-tick-fill` | `data-current` on the tick | The slide ticks; the fill grows with the dwell (a transform set by a timer). |
 
@@ -395,6 +420,9 @@ Rows and cards:
 | `card-fallback-field` | `data-state="loaded"` | The poster blurred into the box's background, shown once the poster has loaded. |
 | `card-fallback-poster` | | The whole poster standing at the inline end; its `<img>` has `data-state` (`loading`, `loaded`). |
 | `card-fallback-title` | | The title set in the room beside the poster (`aria-hidden`: the card's name already says it). |
+| `card-art-foot` | | Words over the foot of the art, with the shade behind them. While both parts below are hidden it has no height and draws nothing. `aria-hidden`: the card's name already says both. |
+| `card-art-title` | | The title over a wide card's backdrop. A poster card draws none, and neither does a wide card drawn from its poster, which has `card-fallback-title`. Hidden by the kit; show it with `display: block`. Its text sits in `card-art-title-text`, which clamps to `--svc-art-title-lines`. |
+| `card-time-left` | | A continue card's time left (`38 min left`) over the art, at the inline end above the progress bar, for any art. Hidden by the kit; show it with `display: block`. |
 | `card-sheen` | | An empty layer over the art for a look's shine or tint on hover. |
 | `card-badges`, `card-badge`, `card-lock` | | Badges and the lock, top start. |
 | `card-marks`, `card-mark` | `data-mark` (`watched`, `my-list`) | Marks, top end. |
@@ -409,12 +437,40 @@ Preview panel, brand tiles, grid and skeletons:
 |---|---|---|
 | `preview-layer` | `data-placement` (`below`, `above`) | The layer under `<body>` an open panel sits in. |
 | `preview` | `data-pinned`, `data-skeleton` | The panel. It grows from the card using `--svc-preview-origin-x`, `--svc-preview-origin-y` and `--svc-preview-from`. |
-| `preview-art`, `preview-body`, `preview-actions`, `preview-title`, `preview-meta`, `preview-rating`, `preview-plot` | | Its parts. |
+| `preview-art`, `preview-body`, `preview-actions`, `preview-title`, `preview-meta`, `preview-rating`, `preview-plot` | | Its parts. For a title with only a poster, `preview-art` holds the wide card's whole-poster treatment (`card-art` with `data-art-src="poster"`, `card-fallback` and its parts) rather than a crop: one image request, and the initials tile when the poster fails. Restyling the `card-fallback-*` hooks restyles both. |
 | `action` | `data-variant` (`primary`, `secondary`), `data-icon-only` | Every action button in `hero-actions` and `preview-actions`. Select buttons by this hook, never by the `@/ui` Button's utility classes. The variant is the caller's `data-variant` when it gives one, else the Button's own `variant`, else the place: the first action is primary, the rest secondary. A button that already has another `data-svc` keeps it and only gains the variant. An action that shows only an icon (the round My List button, the preview's More info) also carries `data-icon-only="true"`: keep it square or round with a fixed size and no text padding, as `[data-svc='action'][data-icon-only]`, so a look that styles banner buttons as text buttons does not draw it as an empty box. The pages build the banner and preview actions as Play or Episodes (primary), More info and My List (both secondary). Brand tiles have no action buttons. |
 | `brand` | `data-facet`, `data-current`, `data-skeleton` | A brand slot. |
 | `brand-tile`, `brand-art`, `brand-name`, `brand-count` | `data-facet` on the tile | The tile and its parts. |
 | `grid`, `grid-error`, `grid-skeleton` | `data-art`, `data-caption` on the grid | The title grid, a page that failed, the grid loading. |
 | `skeleton-block`, `skeleton-line` | `data-shape` (`art`, `wide`, `fill`, `button`, `brand`, `numeral`), `data-width` (`title`, `meta`, `heading`, `kicker`, `hero-title`, `plot`, `plot-short`) | Placeholder shapes, the app's shimmer on them. |
+
+### The banner copy shade
+
+Banner copy sits over artwork the look does not choose, and a provider's backdrop is often bright exactly where the copy goes. The kit gives the copy block its own shade (`hero-copy::after`): a pool of the look's page colour, full strength inside the copy's box and easing to nothing over a reach beyond it. It follows the box wherever the look puts it (at the start edge, centred, in a carousel card, on a phone or a desktop), it sits behind the text, and it changes no layout. The fall-off is a smooth curve in each direction, intersected, so the corners fade round and no edge shows. On phones the copy spans the screen, so the sideways fade falls outside it and the shade crosses the banner whole.
+
+At the default strength, `0.78`, the reference look's banner copy holds 4.5:1 over a plain white picture on every line with no other scrim (5:1 on its muted lines, measured in the gallery). Over a dark picture it is all but invisible. A look's own `hero-scrim` then only has to blend the banner into the page; it no longer has to darken the picture behind the copy.
+
+- Strengthen it when your copy colours need more: 4.5:1 over white needs `0.79` for muted text as dim as `#b3b3b3` on a near-black page, and more for a saturated accent kicker. Work it out from your tokens, or measure it in the gallery's "Words over pictures" section, which draws the banner over a white picture and a dark one.
+- Soften it, or set `--svc-copy-shade: 0` to switch it off, only when your look guarantees contrast another way.
+- Change `--svc-copy-shade-reach` for a tighter or wider pool, and `--svc-copy-shade-color` to shade in another colour.
+
+The loading banner has no shade.
+
+### Words over a card's art
+
+A look without captions (`caption: 'none'`) shows a card's name nowhere on screen, and a provider's backdrop rarely carries the title. Each card can draw two things over the foot of its art, both hidden by the kit and shown with one rule:
+
+```css
+:root[data-service='<id>'] [data-svc='card-art-title'],
+:root[data-service='<id>'] [data-svc='card-time-left'] {
+  display: block;
+}
+```
+
+- `card-art-title`: the title over a wide card's backdrop, one or two lines (`--svc-art-title-lines`), in display type.
+- `card-time-left`: a continue card's time left, at the inline end, for any art.
+
+They sit in `card-art-foot`, whose shade rises from the art's lower edge in the look's page colour and is as tall as what shows: 4.5:1 over a white picture at the default `--svc-art-foot-shade` of `0.8` (7.2:1 or better on every line in the reference look, Netflix and Hulu, measured). The words stay above the progress bar (the foot pads more when the card has one) and the foot never rises past the top `2rem` of the art, so it stays clear of the badges and marks. Both are `aria-hidden`; the card's accessible name already holds the title and the time left.
 
 ### Wide cards from posters
 
@@ -425,7 +481,7 @@ Restyle it from CSS with the hooks above, or set these on `:root[data-service='<
 | Variable | Default | What it sets |
 |---|---|---|
 | `--svc-fallback-field-opacity` | `0.9` | How strongly the blurred picture shows over the tint. `0` leaves the tint alone. |
-| `--svc-fallback-scrim` | a shade from the start edge and the foot | The layer over the field that keeps the title readable. A background value, gradients welcome. |
+| `--svc-fallback-scrim` | a shade from the start edge and the foot | The layer over the field that keeps the title readable. A background value, gradients welcome. It is one value for both reading directions: the kit mirrors only its own default for right to left, so a side gradient you set here stays on the same physical side in Arabic. Keep it symmetric, or set it again under `[dir='rtl']`. |
 | `--svc-fallback-inset` | `0px` | Room around the standing poster. `0` sets it flush with the card's edges. |
 | `--svc-fallback-poster-radius` | `0` | The standing poster's corners. |
 | `--svc-fallback-poster-shadow` | `0 0 1.25rem 0.25rem rgb(0 0 0 / 0.45)` | The shadow that lifts the poster off the field. |
@@ -504,7 +560,7 @@ Keep the callbacks stable with `useCallback`. `ContinueRow` takes the same props
 - `art?`, `hrefFor?`, `onOpen?(view, index)` (remember the index there), `previewActions?`, `myList?`, `prefetch?`.
 - `initialIndex?` (the remembered cursor), `resetKey?` (a new sort or filter), `queryKey?` (drops the open pages for a new query), `className?`, `testId?`.
 
-The grid is its own scroller, so give it a parent with a height.
+The grid is its own scroller, so give it a parent with a height. It pads nothing of its own: the page around it pads by the gutter, so its first column starts under the page's heading. Its columns are at least the art's grid width (`--svc-grid-poster` or `--svc-grid-landscape`, else 168 px posters and 200 px wide cards, 112 and 156 on phones) and stretch to fill the line, so wide cards come five or six to a line at 1280 px and two on a phone; every card fills its cell from the start edge. `TitleGridSkeleton` draws the same columns, gap, top room and row height, so no card moves when the first page arrives.
 
 Skeletons, at the size of the real part:
 
@@ -555,7 +611,7 @@ The gallery's "Entrance animation" section plays the entrance on demand in a sta
 
 ### Loading states
 
-- The frame's own skeleton (`frame/FrameSkeleton.tsx`) shows while a look loads for the first time. It uses fixed greys on black, because the look's CSS is what is still on its way. Its first row takes the look's `continueCard` shape, its second the look's `card` shape, at the kit's row card widths. A look loaded before on this device left its shapes behind, so a reload draws them before the look's chunk is back. A look never seen draws posters.
+- The frame's own skeleton (`frame/FrameSkeleton.tsx`) shows while a look loads for the first time. It uses fixed greys on black, because the look's CSS is what is still on its way. Its first row takes the look's `continueCard` shape, its second the look's `card` shape, at the kit's row card widths, with the kit's row rhythm: the heading line, the heading gap, the caption room when the look has captions, and `--svc-row-space` after each row. Its banner is the kit's height and runs under the bar. A look loaded before on this device left its shapes, caption mode, `--svc-gutter` and `--svc-hero-height` behind, so a reload draws them, on the look's lines, before the look's chunk is back. A look never seen draws captioned posters on the app's page gutter.
 - `PageSkeleton` and the content skeletons draw in the look's `--color-skeleton`, with a shine where motion is allowed. Restyle them under `[data-svc='skeleton-block']` and its `data-shape`.
 - A block with `data-shape='fill'` (the banner's art) is absolutely positioned to fill its frame. The states stylesheet leaves it out of its own `position: relative`, so it fills whichever stylesheet loads last. A look that positions skeleton blocks should leave `fill` out the same way: `[data-svc='skeleton-block']:not([data-shape='fill'])`.
 - Every button in an empty or error panel carries `data-svc='action'` with `data-variant='primary'` (an empty panel's `action`, an error panel's `retry`) or `'secondary'`. They replaced the old `panel-action` and `panel-action-secondary` names. Select the buttons as `[data-svc='panel-actions'] [data-svc='action']`.

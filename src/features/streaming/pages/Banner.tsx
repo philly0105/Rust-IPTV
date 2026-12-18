@@ -19,7 +19,7 @@ import { SERVICE_NAMES } from '@/api/types';
 import { MyListButton } from '@/features/mylist/components/MyListButton';
 import { resumeKey, useSettings, useSourceMap, useTmdbMovie, useTmdbTv } from '@/features/vod/hooks/queries';
 import { usePlayTitle } from '@/features/vod/hooks/usePlayTitle';
-import { Button } from '@/ui';
+import { Button, buttonClass } from '@/ui';
 
 import { useServiceTitles } from '../hooks/queries';
 import { HeroBanner, HeroSkeleton, viewMyListTarget, type HeroLabels, type HeroSlideView, type TitleView } from '../kit/content';
@@ -28,6 +28,8 @@ import { categoryIdOf, useTabMarks, useTitleViews } from './shared';
 
 /** Slides in the banner. */
 export const BANNER_SLIDES = 6;
+/** The size of the banner's text actions, Play and More info alike. */
+const BANNER_ACTION_SIZE = 'lg';
 
 export interface BannerProps {
   service: ServiceId;
@@ -159,8 +161,10 @@ const SlideActions = memo(function SlideActions({ service, view }: { service: Se
   const href = serviceTitlePath(service, view.ref) ?? '';
   return (
     <>
-      <PlayAction view={view} href={href} size="lg" />
-      <Link to={href} className="inline-flex h-11 items-center gap-2 rounded-md bg-surface-2 px-4 text-sm font-semibold text-fg hover:bg-surface-3" data-svc-page="more-info" data-svc="action" data-variant="secondary">
+      <PlayAction view={view} href={href} size={BANNER_ACTION_SIZE} />
+      {/* A link, since it goes to a page, drawn as the Button beside it: the same size, type and
+          secondary fill, so a look that styles the action hook styles all three alike. */}
+      <Link to={href} className={buttonClass('secondary', BANNER_ACTION_SIZE)} data-svc-page="more-info" data-svc="action" data-variant="secondary">
         <Info aria-hidden size={18} />
         {t('moreInfo')}
       </Link>

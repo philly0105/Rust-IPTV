@@ -12,7 +12,7 @@
  * back where it was through `initialIndex`.
  */
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 
 import { useMyListToggle } from '@/features/mylist/hooks/useMyListToggle';
@@ -20,8 +20,9 @@ import { PageGate, PageGateProvider, usePageOpen } from '@/features/vod/hooks/pa
 import { usePrefetchIntent, type PrefetchTarget } from '@/features/vod/hooks/prefetch';
 import type { MyListTarget } from '@/features/vod/hooks/useMyListKey';
 import { useShortcut } from '@/shell/shortcuts';
-import { VirtualGrid } from '@/ui';
+import { useScaledPx, VirtualGrid } from '@/ui';
 
+import { useServiceTheme } from '../loader/context';
 import { CardSkeleton, TitleCard as KitTitleCard } from './Card';
 import { PHONE_QUERY, useMedia } from './hooks';
 import { PreviewPanel as KitPreviewPanel, usePreviewHost, type PreviewHost } from './Preview';
@@ -78,6 +79,52 @@ const GRID_DEFAULTS = { TitleCard: KitTitleCard, PreviewPanel: KitPreviewPanel }
 
 /** Caption heights at 100 % (two text lines and their gap), by caption mode. */
 const CAPTION_HEIGHT: Record<CardCaption, number> = { always: 52, hover: 52, none: 8 };
+
+/** Gap between grid cells and room above the first row, in px at 100 % scale. */
+export const GRID_GAP = CARD_GAP + 4;
+export const GRID_TOP = 12;
+
+/**
+ * A grid column's minimum width in px at 100 % scale, desktop then phone. Posters keep the rows'
+ * card width. Wide cards are narrower than a row's: a row shows a few large ones and scrolls, but a
+ * page of them at the row width held three per line at 1280 px and one on a phone, where the
+ * services show five or six on a desktop and two on a phone.
+ */
+export const GRID_MIN_WIDTHS: Record<CardArt, { wide: number; phone: number }> = {
+  poster: CARD_WIDTHS.poster,
+  landscape: { wide: 200, phone: 156 },
+};
+
+/** The token a look sets to change a grid's minimum column width for one card art. */
+export function gridMinToken(art: CardArt): string {
+  return `--svc-grid-${art}`;
+}
+
+/**
+ * A look's grid column width from its token, in px at 100 % scale: a number of px (`184`,
+ * `184px`) or of the kit's 15 px rems (`12rem`). Anything else, or nothing, is null.
+ */
+export function parseGridMin(value: string): number | null {
+  const m = /^\s*(\d+(?:\.\d+)?)\s*(px|rem)?\s*$/.exec(value);
+  if (!m) return null;
+  const n = Number(m[1]) * (m[2] === 'rem' ? 15 : 1);
+  return n >= 48 && n <= 960 ? n : null;
+}
+
+/**
+ * The minimum column width for `art`: the look's `--svc-grid-<art>` on :root[data-service] when it
+ * sets one (read again when the look, the art or the phone breakpoint changes, so a look may set it
+ * per width in a media query), else the kit's.
+ */
+export function useGridMinWidth(art: CardArt, phone: boolean): number {
+  const lookId = useServiceTheme().id;
+  const fallback = phone ? GRID_MIN_WIDTHS[art].phone : GRID_MIN_WIDTHS[art].wide;
+  const [own, setOwn] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    setOwn(parseGridMin(getComputedStyle(document.documentElement).getPropertyValue(gridMinToken(art))));
+  }, [art, phone, lookId]);
+  return own ?? fallback;
+}
 
 export function TitleGrid({
   total,
@@ -141,9 +188,9 @@ export function TitleGrid({
     host.cardHandlers(view.key).onKeyDown(e);
   };
 
-  // A phone takes the rows' phone card width, so a 390 px window holds three posters, not one.
+  // A phone takes the phone column width, so a 390 px window holds two or three cards, not one.
   const phone = useMedia(PHONE_QUERY);
-  const width = phone ? CARD_WIDTHS[art].phone : CARD_WIDTHS[art].wide;
+  const width = useGridMinWidth(art, phone);
   return (
     <div
       data-svc="grid"
@@ -162,8 +209,8 @@ export function TitleGrid({
           minColumnWidth={width}
           aspect={art === 'landscape' ? 'wide' : 'poster'}
           captionHeight={CAPTION_HEIGHT[caption]}
-          gap={CARD_GAP + 4}
-          paddingStart={12}
+          gap={GRID_GAP}
+          paddingStart={GRID_TOP}
           label={labels.grid}
           initialActiveIndex={initialIndex}
           resetKey={resetKey}
@@ -286,14 +333,37 @@ const GridCard = memo(function GridCard({
 
 const noop = () => undefined;
 
-/** The grid while its first page loads: rows of placeholder cards in the grid's columns. */
+/**
+ * The grid while its first page loads: rows of placeholder cards in the columns the grid will have
+ * (the same minimum width, gap and top room, scaled the same way), so no card moves when it arrives.
+ */
 export function TitleGridSkeleton({ art, count = 18 }: { art?: CardArt; count?: number }) {
   const look = useContentLook(GRID_DEFAULTS);
   const a = art ?? look.layout.card;
+  const phone = useMedia(PHONE_QUERY);
+  const cell = useScaledPx(useGridMinWidth(a, phone), true);
+  const gap = useScaledPx(GRID_GAP, true);
+  const top = useScaledPx(GRID_TOP, true);
+  // The grid's row height: the art at the cell's width plus the caption room (text: UI scale only).
+  const caption = useScaledPx(CAPTION_HEIGHT[look.layout.caption]);
+  const style = {
+    '--svc-grid-cell': `${cell}px`,
+    '--svc-grid-gap': `${gap}px`,
+    '--svc-grid-top': `${top}px`,
+    '--svc-grid-aspect': a === 'landscape' ? 16 / 9 : 2 / 3,
+    '--svc-grid-caption': `${caption}px`,
+  } as CSSProperties;
   const cells: ReactNode[] = [];
-  for (let i = 0; i < count; i++) cells.push(<CardSkeleton key={i} art={a} caption={look.layout.caption} />);
+  for (let i = 0; i < count; i++)
+    cells.push(
+      <div key={i} data-svc="grid-skeleton-cell">
+        <div data-svc="grid-skeleton-slot">
+          <CardSkeleton art={a} caption={look.layout.caption} />
+        </div>
+      </div>,
+    );
   return (
-    <div data-svc="grid-skeleton" data-art={a} aria-hidden>
+    <div data-svc="grid-skeleton" data-art={a} aria-hidden style={style}>
       {cells}
     </div>
   );

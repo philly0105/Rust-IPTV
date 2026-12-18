@@ -7,8 +7,24 @@
  * finished. THEMING.md in this folder's parent lists every hook.
  */
 
+/*
+ * One gutter for the whole tab. The look sets --svc-gutter on :root[data-service='<id>'] (the kit's
+ * default is the app's page gutter); the top bar, Home's banner and rows, See all, Search, My List
+ * and the title pages all start and end on it, at every width. Nothing in the tab is capped and
+ * centred, because the banner and rows run to the window's edges.
+ *
+ * The end side adds the page scroller's scrollbar (--svc-scrollbar, measured by ServiceChrome; 0 on
+ * overlay scrollbars), so the bar's last control ends on the same line as a row's See all inside the
+ * scroller. Parts outside a scroller end at --svc-gutter-end (the gutter plus that room), parts
+ * inside one at --svc-gutter. The bar keeps the room on its contents, not its padding, so a look
+ * that sets the bar's padding to its gutter does not undo it.
+ */
+:where(:root) {
+  --svc-gutter: var(--page-gutter, 1rem);
+}
 :where([data-svc='chrome']) {
   --svc-top-bar-offset: 0px;
+  --svc-gutter-end: calc(var(--svc-gutter) + var(--svc-scrollbar, 0px));
   position: relative;
   display: flex;
   flex: 1 1 auto;
@@ -37,11 +53,21 @@
 }
 
 :where([data-svc='page']) {
+  /* The app's own pages drawn in the tab (the movie and series pages) pad by the app's page
+     gutter; inside the tab that gutter is the look's. --svc-gutter was resolved on :root, so this
+     is no loop. */
+  --page-gutter: var(--svc-gutter);
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
   overflow-x: clip;
   overflow-y: auto;
+}
+
+/* The app's movie and series pages cap their columns at 120rem. Inside a tab nothing is capped, so
+   their hero, rows and See all run to the tab's gutter like Home's. Outside a tab they are unchanged. */
+:where([data-svc='page'] [data-svc-page='title'] [class~='max-w-[120rem]']) {
+  max-width: none;
 }
 
 /* Top bar */
@@ -51,7 +77,7 @@
   position: relative;
   container: svc-top-bar / inline-size;
   height: calc(64rem / 15);
-  padding-inline: var(--page-gutter);
+  padding-inline: var(--svc-gutter);
   padding-top: env(safe-area-inset-top, 0px);
   box-sizing: content-box;
   color: var(--color-fg);
@@ -88,8 +114,9 @@
   align-items: center;
   column-gap: var(--svc-bar-gap);
   height: 100%;
-  max-width: 120rem;
-  margin-inline: auto;
+  /* The bar pads by the gutter on both sides; its contents keep the page scroller's scrollbar room
+     at the end too, so Exit ends on the line of a row's See all. */
+  margin-inline-end: var(--svc-scrollbar, 0px);
 }
 :where([data-svc='top-bar'][data-nav-align='center'] [data-svc='top-bar-inner']) {
   grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(0, 1fr);

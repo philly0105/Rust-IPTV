@@ -20,7 +20,7 @@ import { Link } from 'react-router';
 import { Poster, useScaledPx } from '@/ui';
 
 import { actionNodes, markActionElements } from './actions';
-import { ratingText } from './Card';
+import { WidePosterArt, cardArtSource, ratingText } from './Card';
 import './content.css';
 import type { CardLabels, PreviewPanelProps, TitleView } from './types';
 
@@ -28,13 +28,20 @@ import type { CardLabels, PreviewPanelProps, TitleView } from './types';
 export const PREVIEW_CLOSE_GRACE_MS = 120;
 /** Distance kept between the panel and the window's edges, in CSS px at 100 %. */
 const EDGE_PX = 12;
+/** The art's width hint when the panel is pinned in place rather than placed over a card. */
+const PREVIEW_ART_WIDTH = 416;
 
 /** The kit's preview panel: art, title, meta line, badges, a plot excerpt and the caller's actions. */
 export function PreviewPanel({ view, labels, actions, id, label, pinned, href, style, rootProps }: PreviewPanelProps) {
   const actionsRef = useRef<HTMLDivElement>(null);
   // After every commit: an action component that drops data-* props still gets the hook.
   useLayoutEffect(() => markActionElements(actionsRef.current));
-  const art = (
+  // A title with only a poster gets the wide card's whole-poster treatment rather than a crop of
+  // the poster's middle band: one image request, and the initials tile when it fails.
+  const panelWidth = typeof style?.width === 'number' ? style.width : PREVIEW_ART_WIDTH;
+  const art = cardArtSource(view, 'landscape') === 'poster' ? (
+    <WidePosterArt view={view} width={panelWidth} eager />
+  ) : (
     <Poster
       src={view.backdropUrl ?? view.posterUrl}
       fallbackSrc={view.posterUrl}

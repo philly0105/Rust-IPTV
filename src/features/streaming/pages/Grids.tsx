@@ -45,14 +45,21 @@ function isKind(value: string | null): value is ServiceKind {
 
 const previewActions = (view: TitleView) => <PreviewActions view={view} />;
 
-/** The frame of a grid page: its own scroller holder, the heading block and the grid below. */
+/**
+ * The frame of a grid page: its own scroller holder, the heading block and the grid below.
+ *
+ * One gutter, the look's, as on Home: the heading starts on the wordmark's line and the grid's
+ * first column under the heading's first letter (the grid adds no padding of its own). The grid's
+ * scroller keeps its scrollbar's room inside that gutter, so the heading's end (the sort control)
+ * pads by the gutter plus that room and ends on the line of the last column and of the bar's Exit.
+ */
 function GridFrame({ testId, head, children }: { testId: string; head: ReactNode; children: ReactNode }) {
   return (
     <div data-own-scroll-memory="" data-svc-page={testId} data-testid={testId} className="absolute inset-0 flex flex-col overflow-hidden" style={{ paddingTop: 'var(--svc-top-bar-offset)' }}>
-      <div data-svc-page="grid-head" className="flex shrink-0 flex-wrap items-end gap-x-6 gap-y-3 px-(--page-gutter) pt-6 pb-2">
+      <div data-svc-page="grid-head" className="flex shrink-0 flex-wrap items-end gap-x-6 gap-y-3 ps-(--svc-gutter) pe-(--svc-gutter-end) pt-6 pb-2">
         {head}
       </div>
-      <div data-svc-page="grid-body" className="flex min-h-0 flex-1 flex-col px-(--page-gutter)">
+      <div data-svc-page="grid-body" className="flex min-h-0 flex-1 flex-col px-(--svc-gutter)">
         {children}
       </div>
     </div>

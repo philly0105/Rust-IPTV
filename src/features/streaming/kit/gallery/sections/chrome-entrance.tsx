@@ -19,9 +19,18 @@ import type { GalleryContext, GallerySection } from '../types';
 
 type Stage = 'idle' | 'arming' | 'playing' | 'ended';
 
-interface Outcome {
+export interface Outcome {
   by: 'look' | 'limit';
   ms: number;
+}
+
+/**
+ * How a play ended, from one stopwatch: the limit's timer firing, or an onDone that lands past
+ * the limit, is a cut-off; anything else the look ended itself. Pure, for tests.
+ */
+export function entranceOutcome(elapsedMs: number, limitFired: boolean): Outcome {
+  const ms = Math.round(elapsedMs);
+  return { by: limitFired || ms > IDENT_MAX_MS ? 'limit' : 'look', ms };
 }
 
 function windowRatio(): string {
@@ -49,10 +58,10 @@ function EntrancePlayer({ theme, phone }: Pick<GalleryContext, 'theme' | 'phone'
     let timer = 0;
     const raf = window.requestAnimationFrame((now) => {
       started.current = now;
-      timer = window.setTimeout(() => {
-        setOutcome({ by: 'limit', ms: IDENT_MAX_MS });
-        setStage('ended');
-      }, IDENT_MAX_MS);
+      // One clock for the limit and the stopwatch: the limit falls due IDENT_MAX_MS after the
+      // first frame's timestamp, not after this callback, which can run later than that.
+      const due = Math.max(0, IDENT_MAX_MS - (performance.now() - now));
+      timer = window.setTimeout(() => finishRef.current(true), due);
     });
     return () => {
       window.cancelAnimationFrame(raf);
@@ -65,10 +74,16 @@ function EntrancePlayer({ theme, phone }: Pick<GalleryContext, 'theme' | 'phone'
     setTake((n) => n + 1);
     setStage('arming');
   };
-  const done = () => {
-    if (stage !== 'playing') return;
-    setOutcome({ by: 'look', ms: Math.round(performance.now() - started.current) });
+  // Whoever ends the play, the outcome comes from the stopwatch: an onDone that lands past the
+  // limit was cut off, whatever the timer's order.
+  const finish = (limit: boolean) => {
+    setOutcome(entranceOutcome(performance.now() - started.current, limit));
     setStage('ended');
+  };
+  const finishRef = useRef(finish);
+  finishRef.current = finish;
+  const done = () => {
+    if (stage === 'playing') finish(false);
   };
 
   const note = !Ident
@@ -112,7 +127,7 @@ function EntrancePlayer({ theme, phone }: Pick<GalleryContext, 'theme' | 'phone'
                 : outcome?.by === 'look'
                   ? `Ended by the look after ${outcome.ms} ms, within the ${IDENT_MAX_MS} ms limit.`
                   : outcome?.by === 'limit'
-                    ? `Cut off at the ${IDENT_MAX_MS} ms limit: the look should end it sooner by calling onDone.`
+                    ? `Cut off at the ${IDENT_MAX_MS} ms limit (stopped after ${outcome.ms} ms): the look should end it sooner by calling onDone.`
                     : `Shown once per session when the tab opens, ${IDENT_MAX_MS} ms at most.`}
           </p>
         </div>

@@ -140,7 +140,7 @@ export function ServiceLanding({ kind }: { kind?: ServiceKind }) {
 
   const showBanner = !(rows.data && rows.data.length === 0) && !(rows.isError && !rows.data);
   return (
-    <div ref={scrollRef} data-own-scroll-memory="" data-svc-page="landing" data-kind={kind ?? 'all'} className="absolute inset-0 overflow-x-hidden overflow-y-auto">
+    <div ref={scrollRef} data-own-scroll-memory="" data-svc-page="landing" data-kind={kind ?? 'all'} className="absolute inset-0 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable]">
       <h1 className="sr-only">{heading}</h1>
       <TabMarksProvider>
         {showBanner && <Banner service={service} kind={kind} lang={tab.lang} compact={!!kind} onSlides={setSlides} />}

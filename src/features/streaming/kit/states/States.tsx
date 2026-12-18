@@ -82,7 +82,7 @@ export interface EmptyPanelProps {
   description?: ReactNode;
   /** The way forward (another language, the Home tab, leaving the takeover). */
   action?: PanelAction;
-  /** A second, quieter way out. */
+  /** A second way out, drawn like the error panel's second action so one look's "Exit" is one control. */
   secondaryAction?: PanelAction;
   /** A Lucide icon at size 24 or 28, drawn in the look's accent mark. */
   icon?: ReactNode;
@@ -110,7 +110,7 @@ export function EmptyPanel({ title, description, action, secondaryAction, icon, 
             </Button>
           )}
           {secondaryAction && (
-            <Button variant="ghost" onClick={secondaryAction.onClick} data-svc="action" data-variant="secondary">
+            <Button variant="secondary" onClick={secondaryAction.onClick} data-svc="action" data-variant="secondary">
               {secondaryAction.label}
             </Button>
           )}

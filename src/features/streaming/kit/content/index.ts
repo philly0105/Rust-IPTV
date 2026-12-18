@@ -31,7 +31,7 @@ export { HeroBanner, HeroCopy, HeroLayout, HeroSkeleton, TRAILER_DELAY_MS, TRAIL
 export type { HeroBannerProps, HeroLabels, HeroSkeletonProps } from './Hero';
 export { ContinueRow, NumberedRow, RowHeader, RowSkeleton, TitleRow } from './Row';
 export type { ContinueRowProps, RowSkeletonProps, TitleRowLabels, TitleRowProps } from './Row';
-export { CardArtwork, CardCaption as TitleCardCaption, CardMarks, CardSkeleton, TitleCard, cardArtSource, cardLabel } from './Card';
+export { CardArtFoot, CardArtwork, CardCaption as TitleCardCaption, CardMarks, CardSkeleton, TitleCard, WidePosterArt, cardArtSource, cardLabel } from './Card';
 export type { CardArtSource } from './Card';
 export { actionNodes, actionVariant, markActionElements } from './actions';
 export type { ActionVariant } from './actions';

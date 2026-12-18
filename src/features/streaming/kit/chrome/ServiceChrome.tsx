@@ -10,6 +10,20 @@ import { ChromeScrollContext, SCROLLED_AFTER_PX, type ChromeScroll } from './scr
 import { TopBar as KitTopBar, flag } from './TopBar';
 import type { BottomBarProps, ChromeProps, TopBarPage, TopBarProps } from './types';
 
+/**
+ * The room a page scroller keeps for its scrollbar inside `host`, which carries the app's scrollbar
+ * styles: measured on a box with the same `scrollbar-gutter: stable` the scrollers use, so it is 0
+ * exactly where they reserve nothing (overlay scrollbars on phones and macOS).
+ */
+export function scrollbarWidth(host: HTMLElement): number {
+  const probe = host.ownerDocument.createElement('div');
+  probe.style.cssText = 'position:absolute;top:0;width:100px;height:50px;overflow-y:auto;scrollbar-gutter:stable;visibility:hidden;pointer-events:none';
+  host.appendChild(probe);
+  const width = Math.max(0, probe.offsetWidth - probe.clientWidth);
+  probe.remove();
+  return width;
+}
+
 /** True when `el` scrolls up and down (a row that pages sideways does not). */
 function scrollsVertically(el: Element): boolean {
   return el.scrollHeight - el.clientHeight > 1;
@@ -80,6 +94,15 @@ export function ServiceChrome({ service, nav, search, exit, labels, phone, child
     const ro = new ResizeObserver(write);
     ro.observe(bar);
     return () => ro.disconnect();
+  }, [phone]);
+
+  // The width a page scroller's scrollbar takes (--svc-scrollbar), so parts outside the scroller
+  // (the top bar, a grid's heading) end on the same line as the parts inside it.
+  useLayoutEffect(() => {
+    const area = pageRef.current;
+    const root = rootRef.current;
+    if (!area || !root) return;
+    root.style.setProperty('--svc-scrollbar', `${scrollbarWidth(area)}px`);
   }, [phone]);
 
   const topBarProps: TopBarProps = { service, nav, search, exit, labels, phone, page, scrolled, overlay, navAlign };

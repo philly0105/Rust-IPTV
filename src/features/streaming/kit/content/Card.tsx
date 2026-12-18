@@ -93,7 +93,7 @@ export function CardArtwork({ view, art, width, eager }: { view: TitleView; art:
  * Every layer is absolutely placed in a 16:9 box, so nothing moves when it arrives. Before that the
  * box shows the title's tint; when every attempt fails it is the kit's usual initials tile.
  */
-function WidePosterArt({ view, width, eager }: { view: TitleView; width: number; eager?: boolean }) {
+export function WidePosterArt({ view, width, eager }: { view: TitleView; width: number; eager?: boolean }) {
   const posterWidth = width > 0 ? fallbackPosterWidth(width) : undefined;
   const image = useImageChain([view.posterUrl], view.ref.sourceId, posterWidth);
   const url = image.url;
@@ -185,6 +185,28 @@ export function CardMarks({ view, labels }: { view: TitleView; labels: CardLabel
   );
 }
 
+/**
+ * Words over the foot of the art, for looks that draw no caption: the title of a wide card whose
+ * picture is a backdrop (a provider's backdrop rarely carries the title, and the poster fallback
+ * already sets its own), and a continue card's time left. The kit's CSS hides both, so a look
+ * shows either with one rule; the foot's shade sizes to what shows and is nothing when both are
+ * hidden. Hidden from assistive tech: the card's name already says both.
+ */
+export function CardArtFoot({ view, art, timeLeft }: { view: TitleView; art: CardArt; timeLeft?: string }) {
+  const title = art === 'landscape' && cardArtSource(view, art) === 'backdrop';
+  if (!title && !timeLeft) return null;
+  return (
+    <span data-svc="card-art-foot" aria-hidden>
+      {title && (
+        <span data-svc="card-art-title" dir="auto">
+          <span data-svc="card-art-title-text">{view.title}</span>
+        </span>
+      )}
+      {timeLeft && <span data-svc="card-time-left">{timeLeft}</span>}
+    </span>
+  );
+}
+
 /** The caption: the title, then the year and rating (or the time left of a continue card). */
 export function CardCaption({ view, labels, timeLeft }: { view: TitleView; labels: CardLabels; timeLeft?: string }) {
   const meta: ReactNode[] = [];
@@ -217,6 +239,7 @@ export function TitleCard({ view, art, caption, hover, labels, href, interactive
     <>
       <span data-svc="card-frame">
         <CardArtwork view={view} art={art} width={width} />
+        <CardArtFoot view={view} art={art} timeLeft={timeLeft} />
         <CardMarks view={view} labels={labels} />
         <span data-svc="card-sheen" aria-hidden />
       </span>

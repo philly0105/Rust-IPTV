@@ -60,7 +60,7 @@
 :where([data-svc='hero']) {
   position: relative;
   isolation: isolate;
-  overflow: hidden;
+  overflow: clip;
   container-type: inline-size;
   color: var(--color-fg);
   background: var(--color-bg);
@@ -71,6 +71,9 @@
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  /* The carousel's neighbours and anything a look moves past the side stay out of the section's
+     scroll size, so no script can scroll the banner sideways. */
+  overflow-x: clip;
 }
 :where([data-svc='hero']:is([data-variant='billboard'], [data-variant='spotlight'])) :where([data-svc='hero-frame']) {
   min-height: var(--svc-hero-height);
@@ -142,27 +145,20 @@
   opacity: 1;
 }
 
-/* The scrims: the page colour rising from the foot, and a light one from the start edge that
-   settles the art under the copy. The copy's own shade (below) is what keeps it readable, so this
-   one stays light and leaves the picture clear. */
+/* The scrim: the page colour rising from the foot, so the banner melts into the rows. The light on
+   the copy comes from the shade below (hero-shade), so the scrim adds no start-edge darkening of
+   its own and the picture stays clear. */
 :where([data-svc='hero-scrim']) {
   position: absolute;
   inset: 0;
   z-index: 2;
   pointer-events: none;
-  background:
-    linear-gradient(to top, var(--color-bg) 0%, color-mix(in srgb, var(--color-bg) 70%, transparent) 22%, transparent 58%),
-    linear-gradient(to right, color-mix(in srgb, var(--color-bg) 62%, transparent) 0%, color-mix(in srgb, var(--color-bg) 22%, transparent) 30%, transparent 52%);
-}
-:where([dir='rtl'] [data-svc='hero-scrim']) {
-  background:
-    linear-gradient(to top, var(--color-bg) 0%, color-mix(in srgb, var(--color-bg) 70%, transparent) 22%, transparent 58%),
-    linear-gradient(to left, color-mix(in srgb, var(--color-bg) 62%, transparent) 0%, color-mix(in srgb, var(--color-bg) 22%, transparent) 30%, transparent 52%);
+  background: linear-gradient(to top, var(--color-bg) 0%, color-mix(in srgb, var(--color-bg) 60%, transparent) 14%, transparent 40%);
 }
 :where([data-svc='hero'][data-variant='spotlight']) :where([data-svc='hero-scrim']) {
   background:
-    linear-gradient(to top, var(--color-bg) 0%, color-mix(in srgb, var(--color-bg) 75%, transparent) 30%, transparent 70%),
-    radial-gradient(120% 90% at 50% 40%, transparent 40%, color-mix(in srgb, var(--color-bg) 70%, transparent) 100%);
+    linear-gradient(to top, var(--color-bg) 0%, color-mix(in srgb, var(--color-bg) 60%, transparent) 14%, transparent 40%),
+    radial-gradient(130% 100% at 50% 35%, transparent 55%, color-mix(in srgb, var(--color-bg) 35%, transparent) 100%);
 }
 
 :where([data-svc='hero-slides']) {
@@ -193,58 +189,76 @@
   pointer-events: auto;
 }
 /*
- * The copy shade: a pool of the look's page colour that belongs to the copy block. It is full
- * strength inside the copy's box, wherever a look puts that box, and eases to nothing over the
- * reach beyond it, so the copy holds 4.5:1 over a white picture while the rest of the picture
- * stays clear. Two eased ramps are intersected, so the corners fade round instead of square. It
- * is drawn behind the text, placed absolutely, and never changes layout. Knobs:
- *   --svc-copy-shade        its strength, 0 to 1 (0 switches it off)
- *   --svc-copy-shade-reach  how far past the copy's box it fades out
- *   --svc-copy-shade-color  its colour; the look's page colour by default
+ * The copy shade: light falling off the picture from the banner's own edges, so the copy holds
+ * 4.5:1 over a white picture while the rest stays clear. It is the page colour over the whole
+ * banner (or carousel card), seen through one plain gradient that the banner sizes from where the
+ * copy actually is (Hero.tsx, shadeShape):
+ *   - pool: ellipses around the start corner of the foot (or the foot under centred copy). Full
+ *     strength over the copy, deepening towards the corner, then a smootherstep fade, so a short
+ *     title shades less than a long one and no edge, corner or straight run shows.
+ *   - band: when the copy spans the banner (phones), the same light rising flat from the foot to
+ *     the copy's top, then a long fade, so the picture above stays untouched.
+ * The element is the banner's own size and every gradient reaches nothing inside it, so nothing
+ * overflows and no edge lands on a pixel. Knobs:
+ *   --svc-copy-shade               its strength over the copy, 0 to 1 (0 switches it off)
+ *   --svc-copy-shade-reach         how far past the copy it fades out, sideways and upwards
+ *   --svc-copy-shade-reach-inline  the sideways fade alone (wins over the reach)
+ *   --svc-copy-shade-reach-block   the upward fade alone (wins over the reach)
+ *   --svc-copy-shade-color         its colour; the look's page colour by default
  */
-:where([data-svc='hero']:not([data-skeleton])) :where([data-svc='hero-copy'])::after {
-  /* Across, the fade is long, so the sides never draw an edge; up and down it is shorter, so the
-     top of the picture stays clear. The reach knob sets both. */
-  --svc-shade-ri: var(--svc-copy-shade-reach, clamp(5rem, 14cqw, 11rem));
-  --svc-shade-rb: var(--svc-copy-shade-reach, clamp(2.5rem, 7cqw, 6rem));
-  /* Smootherstep falloffs: no edge the eye can find, so it reads as light, not as a panel. */
-  --svc-shade-across:
-    transparent 0, rgb(0 0 0 / 0.03) calc(var(--svc-shade-ri) * 0.12),
-    rgb(0 0 0 / 0.1) calc(var(--svc-shade-ri) * 0.24), rgb(0 0 0 / 0.22) calc(var(--svc-shade-ri) * 0.36),
-    rgb(0 0 0 / 0.38) calc(var(--svc-shade-ri) * 0.48), rgb(0 0 0 / 0.56) calc(var(--svc-shade-ri) * 0.6),
-    rgb(0 0 0 / 0.73) calc(var(--svc-shade-ri) * 0.72), rgb(0 0 0 / 0.87) calc(var(--svc-shade-ri) * 0.84),
-    rgb(0 0 0 / 0.97) calc(var(--svc-shade-ri) * 0.95), #000 var(--svc-shade-ri),
-    #000 calc(100% - var(--svc-shade-ri)), rgb(0 0 0 / 0.97) calc(100% - var(--svc-shade-ri) * 0.95),
-    rgb(0 0 0 / 0.87) calc(100% - var(--svc-shade-ri) * 0.84),
-    rgb(0 0 0 / 0.73) calc(100% - var(--svc-shade-ri) * 0.72),
-    rgb(0 0 0 / 0.56) calc(100% - var(--svc-shade-ri) * 0.6),
-    rgb(0 0 0 / 0.38) calc(100% - var(--svc-shade-ri) * 0.48),
-    rgb(0 0 0 / 0.22) calc(100% - var(--svc-shade-ri) * 0.36),
-    rgb(0 0 0 / 0.1) calc(100% - var(--svc-shade-ri) * 0.24),
-    rgb(0 0 0 / 0.03) calc(100% - var(--svc-shade-ri) * 0.12), transparent 100%;
-  --svc-shade-down:
-    transparent 0, rgb(0 0 0 / 0.03) calc(var(--svc-shade-rb) * 0.12),
-    rgb(0 0 0 / 0.1) calc(var(--svc-shade-rb) * 0.24), rgb(0 0 0 / 0.22) calc(var(--svc-shade-rb) * 0.36),
-    rgb(0 0 0 / 0.38) calc(var(--svc-shade-rb) * 0.48), rgb(0 0 0 / 0.56) calc(var(--svc-shade-rb) * 0.6),
-    rgb(0 0 0 / 0.73) calc(var(--svc-shade-rb) * 0.72), rgb(0 0 0 / 0.87) calc(var(--svc-shade-rb) * 0.84),
-    rgb(0 0 0 / 0.97) calc(var(--svc-shade-rb) * 0.95), #000 var(--svc-shade-rb),
-    #000 calc(100% - var(--svc-shade-rb)), rgb(0 0 0 / 0.97) calc(100% - var(--svc-shade-rb) * 0.95),
-    rgb(0 0 0 / 0.87) calc(100% - var(--svc-shade-rb) * 0.84),
-    rgb(0 0 0 / 0.73) calc(100% - var(--svc-shade-rb) * 0.72),
-    rgb(0 0 0 / 0.56) calc(100% - var(--svc-shade-rb) * 0.6),
-    rgb(0 0 0 / 0.38) calc(100% - var(--svc-shade-rb) * 0.48),
-    rgb(0 0 0 / 0.22) calc(100% - var(--svc-shade-rb) * 0.36),
-    rgb(0 0 0 / 0.1) calc(100% - var(--svc-shade-rb) * 0.24),
-    rgb(0 0 0 / 0.03) calc(100% - var(--svc-shade-rb) * 0.12), transparent 100%;
-  content: '';
+:where([data-svc='hero-shade']) {
+  --svc-shade-fx: var(--svc-copy-shade-reach-inline, var(--svc-copy-shade-reach, clamp(12rem, 28cqw, 40rem)));
+  --svc-shade-fy: var(--svc-copy-shade-reach-block, var(--svc-copy-shade-reach, clamp(8rem, 15cqw, 17rem)));
+  --svc-shade-r: var(--svc-shade-rise, 65%);
+  /* Full strength over the copy, deepening to the page colour at the foot, so there is no flat
+     plateau whose rim the eye can find. 0 still switches the whole shade off. */
+  --svc-shade-k: var(--svc-copy-shade, 0.78);
+  --svc-shade-foot: min(1, calc(var(--svc-shade-k) * 1.28));
   position: absolute;
-  z-index: -1;
-  inset: calc(-1 * var(--svc-shade-rb)) calc(-1 * var(--svc-shade-ri));
+  inset: 0;
+  z-index: 2;
   pointer-events: none;
   background: var(--svc-copy-shade-color, var(--color-bg));
-  opacity: var(--svc-copy-shade, 0.78);
-  mask-image: linear-gradient(to right, var(--svc-shade-across)), linear-gradient(to bottom, var(--svc-shade-down));
-  mask-composite: intersect;
+  /* Smootherstep, sampled every tenth of the fade. */
+  mask-image:
+    linear-gradient(
+      to top,
+      rgb(0 0 0 / var(--svc-shade-foot)) 0,
+      rgb(0 0 0 / var(--svc-shade-k)) var(--svc-shade-r),
+      rgb(0 0 0 / calc(var(--svc-shade-k) * 0.991)) calc(var(--svc-shade-r) + var(--svc-shade-fy) * 0.1),
+      rgb(0 0 0 / calc(var(--svc-shade-k) * 0.942)) calc(var(--svc-shade-r) + var(--svc-shade-fy) * 0.2),
+      rgb(0 0 0 / calc(var(--svc-shade-k) * 0.837)) calc(var(--svc-shade-r) + var(--svc-shade-fy) * 0.3),
+      rgb(0 0 0 / calc(var(--svc-shade-k) * 0.683)) calc(var(--svc-shade-r) + var(--svc-shade-fy) * 0.4),
+      rgb(0 0 0 / calc(var(--svc-shade-k) * 0.5)) calc(var(--svc-shade-r) + var(--svc-shade-fy) * 0.5),
+      rgb(0 0 0 / calc(var(--svc-shade-k) * 0.317)) calc(var(--svc-shade-r) + var(--svc-shade-fy) * 0.6),
+      rgb(0 0 0 / calc(var(--svc-shade-k) * 0.163)) calc(var(--svc-shade-r) + var(--svc-shade-fy) * 0.7),
+      rgb(0 0 0 / calc(var(--svc-shade-k) * 0.058)) calc(var(--svc-shade-r) + var(--svc-shade-fy) * 0.8),
+      rgb(0 0 0 / calc(var(--svc-shade-k) * 0.009)) calc(var(--svc-shade-r) + var(--svc-shade-fy) * 0.9),
+      transparent calc(var(--svc-shade-r) + var(--svc-shade-fy))
+    );
+}
+:where([data-svc='hero-shade'][data-shape='pool']) {
+  /* --svc-shade-x is measured from the inline start. */
+  --svc-shade-at: var(--svc-shade-x, 0px) 100%;
+  mask-image:
+    radial-gradient(
+      var(--svc-shade-rx) var(--svc-shade-ry) at var(--svc-shade-at),
+      rgb(0 0 0 / var(--svc-shade-foot)) 0,
+      rgb(0 0 0 / var(--svc-shade-k)) var(--svc-shade-core),
+      rgb(0 0 0 / calc(var(--svc-shade-k) * 0.991)) calc(var(--svc-shade-core) + (100% - var(--svc-shade-core)) * 0.1),
+      rgb(0 0 0 / calc(var(--svc-shade-k) * 0.942)) calc(var(--svc-shade-core) + (100% - var(--svc-shade-core)) * 0.2),
+      rgb(0 0 0 / calc(var(--svc-shade-k) * 0.837)) calc(var(--svc-shade-core) + (100% - var(--svc-shade-core)) * 0.3),
+      rgb(0 0 0 / calc(var(--svc-shade-k) * 0.683)) calc(var(--svc-shade-core) + (100% - var(--svc-shade-core)) * 0.4),
+      rgb(0 0 0 / calc(var(--svc-shade-k) * 0.5)) calc(var(--svc-shade-core) + (100% - var(--svc-shade-core)) * 0.5),
+      rgb(0 0 0 / calc(var(--svc-shade-k) * 0.317)) calc(var(--svc-shade-core) + (100% - var(--svc-shade-core)) * 0.6),
+      rgb(0 0 0 / calc(var(--svc-shade-k) * 0.163)) calc(var(--svc-shade-core) + (100% - var(--svc-shade-core)) * 0.7),
+      rgb(0 0 0 / calc(var(--svc-shade-k) * 0.058)) calc(var(--svc-shade-core) + (100% - var(--svc-shade-core)) * 0.8),
+      rgb(0 0 0 / calc(var(--svc-shade-k) * 0.009)) calc(var(--svc-shade-core) + (100% - var(--svc-shade-core)) * 0.9),
+      transparent 100%
+    );
+}
+:where([dir='rtl'] [data-svc='hero-shade'][data-shape='pool']) {
+  --svc-shade-at: right var(--svc-shade-x, 0px) bottom 0;
 }
 :where([data-svc='hero-kicker']) {
   margin: 0;
@@ -446,22 +460,47 @@
   outline-offset: 1px;
 }
 
+/*
+ * Phones: the picture stays a picture. The copy sits at the foot under a tall clear room
+ * (--svc-hero-art-room), tightened so it never climbs into that room: the meta keeps one line, the
+ * plot two. The shade then rises from the foot to the copy's top and fades out over a long ramp,
+ * and the room above stays untouched. A look that changes the room should keep at least a third
+ * of the banner clear above the fade.
+ */
 @media (max-width: 639px) {
+  :where([data-svc='hero']) {
+    --svc-hero-art-room: max(calc(var(--svc-top-bar-offset, 0px) + 16rem), 100cqw);
+    --svc-hero-card-art-room: 74cqw;
+    --svc-hero-card: 88cqw;
+    --svc-hero-gap: 0.625rem;
+  }
   :where([data-svc='hero-slides']) > :where([data-svc='hero-slide']) {
-    padding: 8rem var(--svc-gutter) 3.75rem;
+    padding: var(--svc-hero-art-room) var(--svc-gutter) 3.75rem;
+  }
+  :where([data-svc='hero-shade']) {
+    --svc-shade-fy: var(--svc-copy-shade-reach-block, var(--svc-copy-shade-reach, 10rem));
+  }
+  :where([data-svc='hero-meta']) {
+    flex-wrap: nowrap;
+    overflow: hidden;
+    white-space: nowrap;
   }
   :where([data-svc='hero-plot']) {
     -webkit-line-clamp: 2;
     font-size: 0.9375rem;
   }
-  /* The copy spans the phone, so the shade's sideways fade falls past the screen's edges: the
-     shade crosses the banner whole rather than stopping a gutter short of the edge. */
-  :where([data-svc='hero']:not([data-skeleton])) :where([data-svc='hero-copy'])::after {
-    --svc-shade-ri: var(--svc-copy-shade-reach, clamp(5rem, 80cqw, 20rem));
+  :where([data-svc='hero-actions']) {
+    gap: 0.625rem;
+  }
+  /* Only the foot blends into the page: the copy spans the phone, so a start-edge scrim would
+     darken the clear room for nothing. */
+  :where([data-svc='hero-scrim']),
+  :where([dir='rtl'] [data-svc='hero-scrim']) {
+    background: linear-gradient(to top, var(--color-bg) 0%, color-mix(in srgb, var(--color-bg) 55%, transparent) 14%, transparent 34%);
   }
   :where([data-svc='hero-poster']) {
     top: calc(var(--svc-top-bar-offset, 0px) + 1.25rem);
-    height: 40%;
+    height: calc(var(--svc-hero-art-room) - var(--svc-top-bar-offset, 0px) - 2.5rem);
   }
   :where([data-svc='hero-control'][data-control='previous'], [data-svc='hero-control'][data-control='next']) {
     display: none;
@@ -472,12 +511,12 @@
     margin-inline: auto;
     width: max-content;
   }
-  :where([data-svc='hero']) {
-    --svc-hero-card: 88cqw;
-    --svc-hero-gap: 0.625rem;
-  }
+  /* A carousel card grows to its copy under its own clear room, instead of a fixed height the copy
+     fills. */
   :where([data-svc='hero-card']) {
-    height: 26rem;
+    height: auto;
+    min-height: 0;
+    padding-top: var(--svc-hero-card-art-room);
   }
 }
 
@@ -873,6 +912,23 @@
 }
 
 /*
+ * A look that always shows the caption already names the title under the card, so the art does
+ * not set it again: the poster stands centred on its field, and the field takes an even, quiet
+ * dim instead of the shade that was there for the words.
+ */
+:where([data-svc='card'][data-caption='always']) :where([data-svc='card-fallback-title']) {
+  display: none;
+}
+:where([data-svc='card'][data-caption='always']) :where([data-svc='card-fallback-poster']) {
+  inset-inline: 0;
+  width: calc(37.5% - var(--svc-fallback-inset-used) * 4 / 3);
+  margin-inline: auto;
+}
+:where([data-svc='card'][data-caption='always']) :where([data-svc='card-fallback'])::after {
+  background: rgb(0 0 0 / 0.28);
+}
+
+/*
  * Words over the foot of the art, for looks without captions: a wide card's title over its
  * backdrop (card-art-title) and a continue card's time left (card-time-left). Both are hidden
  * here, so no look changes until it shows one with `display: block`. The foot's shade rises from
@@ -949,6 +1005,22 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   color: var(--color-on-glass-muted);
+}
+/*
+ * On a wide card drawn from a poster, the title stands beside the poster, so the foot (shade and
+ * time left) keeps to the poster's own column and never dims the title.
+ */
+:where([data-svc='card-frame']:has(> [data-svc='card-art'][data-art='landscape'][data-art-src='poster']:not([data-failed]))) > :where([data-svc='card-art-foot']) {
+  inset-inline: auto var(--svc-fallback-inset, 0px);
+  bottom: var(--svc-fallback-inset, 0px);
+  width: calc(37.5% - var(--svc-fallback-inset, 0px) * 4 / 3);
+  border-end-start-radius: var(--svc-fallback-poster-radius, 0);
+  border-end-end-radius: var(--svc-fallback-poster-radius, 0);
+}
+:where([data-svc='card-frame']:has(> [data-svc='card-art'][data-art='landscape'][data-art-src='poster']:not([data-failed]))) :where([data-svc='card-time-left']) {
+  padding-inline: 0.375rem;
+  white-space: normal;
+  text-align: end;
 }
 @media (max-width: 639px) {
   :where([data-svc='card-art-foot']) {

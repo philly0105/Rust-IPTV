@@ -313,25 +313,12 @@
 
 /* ------------------------------------------------------------------ banner */
 
-/* The foot shade blends the banner into the rows; the side shade only settles the art behind the
-   copy, since the copy carries its own shade (--svc-copy-shade). */
-:root[data-service='prime-video'] [data-svc='hero-scrim'] {
-  background:
-    linear-gradient(to top, #00050d 0%, rgb(0 5 13 / 0.75) 14%, rgb(0 5 13 / 0.2) 38%, rgb(0 5 13 / 0) 55%),
-    linear-gradient(to right, rgb(0 5 13 / 0.72) 0%, rgb(0 5 13 / 0.36) 30%, rgb(0 5 13 / 0) 54%);
-}
+/* The foot shade blends the banner into the rows. The kit's copy shade lights the art from the
+   start edge as far as the copy reaches (--svc-copy-shade), so the look adds no side shade. */
+:root[data-service='prime-video'] [data-svc='hero-scrim'],
 :root[data-service='prime-video'][dir='rtl'] [data-svc='hero-scrim'],
 :root[data-service='prime-video'] [dir='rtl'] [data-svc='hero-scrim'] {
-  background:
-    linear-gradient(to top, #00050d 0%, rgb(0 5 13 / 0.75) 14%, rgb(0 5 13 / 0.2) 38%, rgb(0 5 13 / 0) 55%),
-    linear-gradient(to left, rgb(0 5 13 / 0.72) 0%, rgb(0 5 13 / 0.36) 30%, rgb(0 5 13 / 0) 54%);
-}
-/* With the side shade light, the copy's shade is what shows over a bright picture: a longer reach
-   up and down softens its top edge so it reads as falling light, not as a panel. */
-@media (min-width: 640px) {
-  :root[data-service='prime-video'] {
-    --svc-copy-shade-reach: clamp(5rem, 10cqw, 10rem);
-  }
+  background: linear-gradient(to top, #00050d 0%, rgb(0 5 13 / 0.75) 12%, rgb(0 5 13 / 0.2) 30%, rgb(0 5 13 / 0) 44%);
 }
 :root[data-service='prime-video'] [data-svc='hero-image'][data-kind='backdrop'] {
   object-position: 70% 20%;

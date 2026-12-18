@@ -289,20 +289,20 @@
 /* ----------------------------------------------------------------- banner */
 
 /*
- * The service's light vignette from the start edge, and the page colour rising from the foot.
- * The kit's copy shade keeps the words readable, so this only sets the mood and leaves the
- * picture visible.
+ * A whisper of the service's vignette from the start edge, and the page colour rising from the
+ * foot. The kit's copy shade lights the picture from the start corner as far as the copy reaches,
+ * so this only sets the mood and leaves the picture visible.
  */
 :root[data-service='netflix'] [data-svc='hero-scrim'] {
   background:
     linear-gradient(to top, #141414 0%, rgb(20 20 20 / 0.72) 10%, rgb(20 20 20 / 0) 30%),
-    linear-gradient(77deg, rgb(0 0 0 / 0.6) 0%, rgb(0 0 0 / 0) 85%);
+    linear-gradient(77deg, rgb(0 0 0 / 0.22) 0%, rgb(0 0 0 / 0) 60%);
 }
 :root[data-service='netflix'][dir='rtl'] [data-svc='hero-scrim'],
 :root[data-service='netflix'] [dir='rtl'] [data-svc='hero-scrim'] {
   background:
     linear-gradient(to top, #141414 0%, rgb(20 20 20 / 0.72) 10%, rgb(20 20 20 / 0) 30%),
-    linear-gradient(283deg, rgb(0 0 0 / 0.6) 0%, rgb(0 0 0 / 0) 85%);
+    linear-gradient(283deg, rgb(0 0 0 / 0.22) 0%, rgb(0 0 0 / 0) 60%);
 }
 :root[data-service='netflix'] [data-svc='hero-slides'] > [data-svc='hero-slide'] {
   padding-bottom: clamp(5rem, 13cqw, 10rem);
@@ -473,7 +473,7 @@
   :root[data-service='netflix'] [data-svc='hero-scrim'],
   :root[data-service='netflix'][dir='rtl'] [data-svc='hero-scrim'],
   :root[data-service='netflix'] [dir='rtl'] [data-svc='hero-scrim'] {
-    background: linear-gradient(to top, #141414 0%, rgb(20 20 20 / 0.72) 12%, rgb(20 20 20 / 0) 40%);
+    background: linear-gradient(to top, #141414 0%, rgb(20 20 20 / 0.72) 10%, rgb(20 20 20 / 0) 30%);
   }
   :root[data-service='netflix'] [data-svc='hero'][data-variant='billboard'] [data-svc='hero-controls'] {
     bottom: 0.75rem;

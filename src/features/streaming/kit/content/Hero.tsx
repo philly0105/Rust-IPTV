@@ -20,6 +20,9 @@
  *   the slide changes, the banner leaves the view or the window hides, and after
  *   `TRAILER_MAX_MS` at most, when the rotation goes on.
  * - Reduced motion: no rotation, no drift, no trailer, no animated change.
+ * - The copy shade (`hero-shade`, one per banner and per carousel card): the banner measures where
+ *   the active copy is and sizes the shade's gradient to it, so the light falls off from the
+ *   banner's own edges as far as the copy reaches (shadeShape, placeShades).
  */
 
 import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
@@ -63,6 +66,123 @@ export function swipeStep(dx: number, dy: number, rtl: boolean): -1 | 0 | 1 {
 
 function wrap(index: number, step: number, count: number): number {
   return count <= 0 ? 0 : (((index + step) % count) + count) % count;
+}
+
+/**
+ * Copy that starts or ends within this share of the banner's width from an edge is treated as
+ * touching that edge, so the shade's light comes from the edge itself rather than from the gutter.
+ */
+export const SHADE_EDGE_SHARE = 0.2;
+
+/**
+ * The banner's shade, in px inside the box that holds it (the banner, or a carousel card).
+ * - `band`: the copy spans the box, so the light falls from the foot alone, flat across: full
+ *   strength up to `rise`, then a fade.
+ * - `pool`: light falling off in ellipses around a point on the foot (the start corner, or under
+ *   centred copy). The full-strength core is the smallest ellipse of the fades' proportions that
+ *   holds the copy, so a short title shades less than a long one, and its contours are curves with
+ *   no straight run or corner to point at.
+ */
+export type ShadeShape =
+  | { kind: 'band'; rise: number }
+  | { kind: 'pool'; rise: number; centerX: number; radiusX: number; radiusY: number; core: number };
+
+/**
+ * The shade for copy at `copy` (its box, in px from the holder's top inline-start corner) inside a
+ * holder of `width` x `height`, with the sideways and upward fades `fadeX` and `fadeY` in px. Copy
+ * within SHADE_EDGE_SHARE of a side edge is lit from that edge. Everything is measured from the
+ * inline start, and the stylesheet mirrors it in right to left.
+ */
+export function shadeShape({ width, height, copy, fadeX, fadeY }: { width: number; height: number; copy: { left: number; top: number; width: number; height: number }; fadeX: number; fadeY: number }): ShadeShape {
+  const near = width * SHADE_EDGE_SHARE;
+  const right = copy.left + copy.width;
+  const rise = Math.max(0, Math.round(height - copy.top));
+  const fromStart = copy.left <= near;
+  const fromEnd = width - right <= near;
+  if (fromStart && fromEnd) return { kind: 'band', rise };
+  const centerX = fromStart ? 0 : fromEnd ? width : copy.left + copy.width / 2;
+  const reach = fromStart ? right : fromEnd ? width - copy.left : copy.width / 2;
+  // The core passes through the copy's far top corner; past it each axis fades over its own length.
+  const fx = Math.max(1, fadeX);
+  const fy = Math.max(1, fadeY);
+  const q = Math.max(0.01, Math.hypot(reach / fx, rise / fy));
+  return { kind: 'pool', rise, centerX: Math.round(centerX), radiusX: Math.round(fx * (q + 1)), radiusY: Math.round(fy * (q + 1)), core: +((q / (q + 1)) * 100).toFixed(2) };
+}
+
+/** The sideways and upward fade lengths the look asks for, resolved to px inside the shade. */
+function fadeLengths(shade: HTMLElement): { fadeX: number; fadeY: number } {
+  const probe = shade.ownerDocument.createElement('span');
+  probe.style.cssText = 'position:absolute;visibility:hidden;inline-size:var(--svc-shade-fx);block-size:var(--svc-shade-fy)';
+  shade.appendChild(probe);
+  const out = { fadeX: probe.offsetWidth, fadeY: probe.offsetHeight };
+  probe.remove();
+  return out;
+}
+
+/**
+ * The offset of `el` inside `host`, by layout boxes, so transforms and the copy's entrance
+ * animation don't move it. When the offset chain skips the host (a look that unpositions it), the
+ * boxes on screen stand in.
+ */
+function offsetWithin(el: HTMLElement, host: HTMLElement): { left: number; top: number } {
+  let left = 0;
+  let top = 0;
+  let at: Element | null = el;
+  while (at instanceof HTMLElement && at !== host) {
+    left += at.offsetLeft;
+    top += at.offsetTop;
+    at = at.offsetParent;
+  }
+  if (at === host) return { left, top };
+  const a = el.getBoundingClientRect();
+  const b = host.getBoundingClientRect();
+  return { left: a.left - b.left, top: a.top - b.top };
+}
+
+const SHADE_COPY = ":scope > [data-svc='hero-copy'], :scope > [data-svc='hero-slides'] > [data-svc='hero-slide'][data-state='active'] [data-svc='hero-copy']";
+
+/** Writes each shade's extent from the copy it sits behind: the card's own copy, or the active slide's. */
+export function placeShades(root: ParentNode): void {
+  for (const shade of root.querySelectorAll<HTMLElement>("[data-svc='hero-shade']")) {
+    const host = shade.parentElement;
+    const copy = host?.querySelector<HTMLElement>(SHADE_COPY);
+    if (!host || !copy) continue;
+    const at = offsetWithin(copy, host);
+    // Measured from the inline start, so the shade stays right when the reading direction flips.
+    const width = host.clientWidth;
+    const left = isRtl(host) ? width - at.left - copy.offsetWidth : at.left;
+    const shape = shadeShape({ width, height: host.clientHeight, copy: { left, top: at.top, width: copy.offsetWidth, height: copy.offsetHeight }, ...fadeLengths(shade) });
+    shade.dataset['shape'] = shape.kind;
+    shade.style.setProperty('--svc-shade-rise', `${shape.rise}px`);
+    if (shape.kind === 'pool') {
+      shade.style.setProperty('--svc-shade-x', `${shape.centerX}px`);
+      shade.style.setProperty('--svc-shade-rx', `${shape.radiusX}px`);
+      shade.style.setProperty('--svc-shade-ry', `${shape.radiusY}px`);
+      shade.style.setProperty('--svc-shade-core', `${shape.core}%`);
+    }
+    shade.dataset['placed'] = '';
+  }
+}
+
+/** Keeps the shades placed as the slide turns, the banner resizes or the copy's fonts arrive. */
+function useShadePlacement(section: RefObject<HTMLElement | null>, activeKey: string | undefined, slides: readonly HeroSlideView[], variant: HeroVariant) {
+  useLayoutEffect(() => {
+    const el = section.current;
+    if (!el) return;
+    placeShades(el);
+    if (typeof ResizeObserver === 'undefined') return;
+    let frame = 0;
+    const ro = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => placeShades(el));
+    });
+    ro.observe(el);
+    for (const copy of el.querySelectorAll("[data-svc='hero-copy']")) ro.observe(copy);
+    return () => {
+      cancelAnimationFrame(frame);
+      ro.disconnect();
+    };
+  }, [section, activeKey, slides, variant]);
 }
 
 /** The art a slide asks for, in the order the banner tries it. */
@@ -297,6 +417,7 @@ export function HeroLayout({ variant, slides, active, controls, onOpen, onSelect
               <div data-svc="hero-card">
                 {s.art}
                 <div data-svc="hero-scrim" aria-hidden />
+                <div data-svc="hero-shade" aria-hidden />
                 {s.state === 'active' ? (
                   s.copy
                 ) : (
@@ -322,6 +443,7 @@ export function HeroLayout({ variant, slides, active, controls, onOpen, onSelect
         ))}
       </div>
       <div data-svc="hero-scrim" aria-hidden />
+      <div data-svc="hero-shade" aria-hidden />
       <div data-svc="hero-slides">
         {slides.map((s) => (
           <div key={s.view.key} data-svc="hero-slide" data-state={s.state} {...(s.state === 'active' ? {} : { 'aria-hidden': true, inert: true })}>
@@ -442,6 +564,8 @@ export function HeroBanner({ slides, labels, motion = true, trailers = false, hr
   // A swipe on touch: from press to lift, no drag that follows the finger.
   const swipeFrom = useRef<{ id: number; x: number; y: number } | null>(null);
   const swipedAt = useRef(Number.NEGATIVE_INFINITY);
+
+  useShadePlacement(sectionRef, activeSlide?.key, slides, layoutVariant);
 
   if (!activeSlide) return null;
 

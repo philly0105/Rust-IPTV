@@ -252,10 +252,10 @@
 /* ----------------------------------------------------------- the banner */
 
 /*
- * A light shade from the start edge, the brand's violet light pooling low behind the copy, and solid
- * black at the foot. The foot layer is on top so the glow dies out before the edge and the banner
- * dissolves into the page with no seam. The kit's copy shade keeps the words readable, so the side
- * shade stays light and the picture shows across most of the banner.
+ * The brand's violet light pooling low behind the copy, and solid black at the foot. The foot layer
+ * is on top so the glow dies out before the edge and the banner dissolves into the page with no
+ * seam. The kit's copy shade lights the art from the start corner as far as the words reach, so
+ * the look adds no side shade and the picture shows across most of the banner.
  */
 :root[data-service='hbo-max'] [data-svc='hero'] {
   --hbo-hero-foot: linear-gradient(to top, #000000 0%, #000000 5%, rgb(0 0 0 / 0.8) 12%, rgb(0 0 0 / 0.38) 24%, rgb(0 0 0 / 0) 42%);
@@ -264,14 +264,12 @@
 :root[data-service='hbo-max'] [data-svc='hero-scrim'] {
   background:
     var(--hbo-hero-foot),
-    radial-gradient(64% 46% at 14% 76%, var(--hbo-hero-glow), rgb(0 0 0 / 0) 72%),
-    linear-gradient(to right, rgb(0 0 0 / 0.5) 0%, rgb(0 0 0 / 0.16) 30%, rgb(0 0 0 / 0) 50%);
+    radial-gradient(64% 46% at 14% 76%, var(--hbo-hero-glow), rgb(0 0 0 / 0) 72%);
 }
 :root[dir='rtl'][data-service='hbo-max'] [data-svc='hero-scrim'] {
   background:
     var(--hbo-hero-foot),
-    radial-gradient(64% 46% at 86% 76%, var(--hbo-hero-glow), rgb(0 0 0 / 0) 72%),
-    linear-gradient(to left, rgb(0 0 0 / 0.5) 0%, rgb(0 0 0 / 0.16) 30%, rgb(0 0 0 / 0) 50%);
+    radial-gradient(64% 46% at 86% 76%, var(--hbo-hero-glow), rgb(0 0 0 / 0) 72%);
 }
 /* Room before the first row, so its heading starts on the page's black and not on the banner's foot. */
 :root[data-service='hbo-max'] [data-svc='hero'] {

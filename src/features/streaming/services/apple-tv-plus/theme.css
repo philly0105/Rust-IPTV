@@ -340,26 +340,23 @@
 /* ----------------------------------------------------------------- banner */
 
 /*
- * The scrim only lets the picture sink into the black room below and at the start edge. The kit's
- * copy shade darkens what sits behind the words, so the rest of the art stays as bright as it is.
+ * The scrim only lets the picture sink into the black room below. The kit's copy shade lights the
+ * picture from the start edge and the foot as far as the words reach, so a side shade here would
+ * only double it.
  */
-:root[data-service='apple-tv-plus'] [data-svc='hero-scrim'] {
-  background:
-    linear-gradient(to top, #000 0%, rgb(0 0 0 / 0.6) 14%, rgb(0 0 0 / 0.2) 32%, rgb(0 0 0 / 0) 48%),
-    linear-gradient(to right, rgb(0 0 0 / 0.5) 0%, rgb(0 0 0 / 0.2) 26%, rgb(0 0 0 / 0) 46%);
-}
+:root[data-service='apple-tv-plus'] [data-svc='hero-scrim'],
 :root[data-service='apple-tv-plus'][dir='rtl'] [data-svc='hero-scrim'],
 :root[data-service='apple-tv-plus'] [dir='rtl'] [data-svc='hero-scrim'] {
-  background:
-    linear-gradient(to top, #000 0%, rgb(0 0 0 / 0.6) 14%, rgb(0 0 0 / 0.2) 32%, rgb(0 0 0 / 0) 48%),
-    linear-gradient(to left, rgb(0 0 0 / 0.5) 0%, rgb(0 0 0 / 0.2) 26%, rgb(0 0 0 / 0) 46%);
-}
-/* Phones: the copy spans the width, so a sideways shade would only dim the art; the foot is enough. */
-:root[data-service='apple-tv-plus'] [data-svc='chrome'][data-phone] [data-svc='hero-scrim'] {
-  background: linear-gradient(to top, #000 0%, rgb(0 0 0 / 0.6) 12%, rgb(0 0 0 / 0) 36%);
+  background: linear-gradient(to top, #000 0%, rgb(0 0 0 / 0.6) 10%, rgb(0 0 0 / 0.2) 22%, rgb(0 0 0 / 0) 34%);
 }
 :root[data-service='apple-tv-plus'] [data-svc='hero-slides'] > [data-svc='hero-slide'] {
   padding-bottom: 5.5rem;
+}
+/* The large two-line title makes the phone copy tall, so the clear room above it grows to match. */
+@media (max-width: 639px) {
+  :root[data-service='apple-tv-plus'] [data-svc='hero'] {
+    --svc-hero-art-room: max(calc(var(--svc-top-bar-offset, 0px) + 16rem), 108cqw);
+  }
 }
 :root[data-service='apple-tv-plus'] [data-svc='hero-copy'] {
   gap: 0.875rem;

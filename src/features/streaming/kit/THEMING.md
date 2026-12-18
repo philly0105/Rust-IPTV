@@ -295,6 +295,8 @@ pnpm exec playwright screenshot --channel msedge --viewport-size "390,844" --wai
 
 These capture the top of the gallery. The page area scrolls inside the chrome, not the document, so `--full-page` does not reach further down. For a section lower on the page, open the gallery in a browser at the size you want and scroll to it, or write a short Playwright script that calls `scrollIntoView()` on `#<section id>` before it captures (the kit's ids: `chrome-bars`, `chrome-controls`, `chrome-overlays`, `content-legibility`, `content-hero`, `content-preview`, `states-skeleton`, `states-panels`).
 
+The `content-legibility` section draws the banner over a white picture, a mid grey one and a dark one, then the white picture again in the two banner layouts the look does not use. Over white the copy must hold 4.5:1; over mid grey no edge, corner or band of the shade may show; over dark the shade should cost nothing. Open it at 390 px wide as well: below 640 px the banners take the phone layout. Each banner sits in `[data-gallery-shade="white" | "grey" | "dark" | "white-<layout>"]` for scripts that measure it.
+
 A section is a file in `kit/gallery/sections/` exporting `section: GallerySection` (`{ id, title, order, render(ctx) }`, where `ctx` is `{ service, theme, state, phone }`).
 
 ## Checklist
@@ -321,8 +323,8 @@ The banner, title rows, cards, preview panel, brand tiles and title grid live in
 
 | Field | Value | Effect on the content parts |
 |---|---|---|
-| `layout.hero` | `billboard` | Full-bleed art, copy at the start edge over a scrim from the start and the foot, controls in a pill at the end. |
-| | `spotlight` | Full-bleed art, copy centred with larger type, a vignette scrim, controls centred. No upright poster. |
+| `layout.hero` | `billboard` | Full-bleed art, copy at the start edge, lit by the copy shade from the start corner and blended into the page at the foot, controls in a pill at the end. |
+| | `spotlight` | Full-bleed art, copy centred with larger type, the copy shade centred under it and a light vignette, controls centred. No upright poster. |
 | | `carousel` | Large rounded cards on a track, the neighbours peeking in at 42 % opacity; the track moves one card per turn. Controls sit under the track. |
 | `layout.card` | `poster` / `landscape` | The art of ordinary rows and the grid: 2:3 at 168 px (112 on phones) or 16:9 at 296 px (216). A landscape card for a title with no backdrop draws the whole poster on a field (see Wide cards from posters below), never a crop of it. |
 | `layout.continueCard` | `landscape` / `poster` | The art of the continue row. Its progress runs along the art's foot edge. |
@@ -361,9 +363,12 @@ Set these on `:root[data-service='<id>']`:
 | `--svc-hero-card` | `min(84cqw, 76rem)` (88cqw on phones) | Carousel card width. |
 | `--svc-hero-gap` | `1rem` | Gap between carousel cards. |
 | `--svc-drift-ms` | `28s` | One sweep of the drift. |
-| `--svc-copy-shade` | `0.78` | Strength of the banner copy's own shade, 0 to 1. `0` switches it off. See The banner copy shade below. |
-| `--svc-copy-shade-reach` | across: `clamp(5rem, 14cqw, 11rem)` (`clamp(5rem, 80cqw, 20rem)` on phones); up and down: `clamp(2.5rem, 7cqw, 6rem)` | How far past the copy's box the shade fades out. Setting it sets every direction. |
+| `--svc-copy-shade` | `0.78` | Strength of the banner's copy shade over the copy, 0 to 1. `0` switches the whole shade off. See The banner copy shade below. |
+| `--svc-copy-shade-reach` | sideways `clamp(12rem, 28cqw, 40rem)`; upwards `clamp(8rem, 15cqw, 17rem)` (`10rem` on phones) | How far past the copy the shade fades out to nothing. Setting it sets both directions. |
+| `--svc-copy-shade-reach-inline`, `--svc-copy-shade-reach-block` | unset | The sideways or the upward fade alone; each wins over `--svc-copy-shade-reach`. |
 | `--svc-copy-shade-color` | `var(--color-bg)` | The shade's colour. |
+| `--svc-hero-art-room` | `max(calc(var(--svc-top-bar-offset) + 16rem), 100cqw)` | Phones only: the clear room for the picture above the billboard and spotlight copy (the slide's top padding). |
+| `--svc-hero-card-art-room` | `74cqw` | Phones only: the same room inside a carousel card, which grows to its copy under it. |
 | `--svc-art-foot-shade` | `0.8` | Strength of the shade behind words over a card's art (`card-art-title`, `card-time-left`). |
 | `--svc-art-foot-shade-color` | `var(--color-bg)` | Its colour. |
 | `--svc-art-title-font`, `--svc-art-title-size`, `--svc-art-title-weight`, `--svc-art-title-lines` | `var(--font-display)`, `0.9375rem` (`0.8125rem` on phones), `700`, `2` | The title over a card's art. |
@@ -390,11 +395,12 @@ Banner:
 | `hero-image` | `data-kind` (`backdrop`, `poster-field`) | The picture. A poster field is drawn quarter-size and blurred. |
 | `hero-poster` | | The upright poster beside a poster field (billboard only). It starts below an overlay top bar (`--svc-top-bar-offset`), so the bar never covers it. |
 | `hero-trailer` | `data-shown` | The muted trailer frame over the art. |
-| `hero-scrim` | | The gradient that keeps the copy readable. |
+| `hero-scrim` | | The look's own blend: by default the page colour rising from the foot (and a light vignette in the spotlight). It is not what keeps the copy readable; keep it to a blend. |
+| `hero-shade` | `data-shape` (`pool`, `band`) | The copy shade, one per banner and one per carousel card, over the scrim and under the copy (`aria-hidden`). The banner writes its size on it (`--svc-shade-rise`, and for a pool `--svc-shade-x`, `--svc-shade-rx`, `--svc-shade-ry`, `--svc-shade-core`). Tune it with the knobs, not with rules on the hook. A look that replaces `HeroLayout` draws `<div data-svc="hero-shade" aria-hidden />` beside each `hero-scrim`. |
 | `hero-slides` | | Billboard and spotlight: the copy layers, one grid cell. |
 | `hero-slide` | `data-state` | One slide's copy (or, in the carousel, its card). |
 | `hero-track`, `hero-card` | | Carousel track and card; the track reads `--svc-hero-index`. |
-| `hero-copy`, `hero-kicker`, `hero-title`, `hero-meta`, `hero-rating`, `hero-plot`, `hero-actions` | | The copy. `hero-copy` is `position: relative` and `isolation: isolate`; its `::after` is the copy shade, and `::before` is left for the look. |
+| `hero-copy`, `hero-kicker`, `hero-title`, `hero-meta`, `hero-rating`, `hero-plot`, `hero-actions` | | The copy. `hero-copy` is `position: relative` and `isolation: isolate`; both its `::before` and `::after` are left for the look. On phones the meta keeps one line and the plot two. |
 | `hero-controls`, `hero-control` | `data-control` (`pause`, `previous`, `next`) | The control pill and its buttons. |
 | `hero-ticks`, `hero-tick`, `hero-tick-bar`, `hero-tick-fill` | `data-current` on the tick | The slide ticks; the fill grows with the dwell (a transform set by a timer). |
 
@@ -419,10 +425,10 @@ Rows and cards:
 | `card-fallback` | | A landscape card with only a poster: a 16:9 box (class `svc-poster`) on the title's tint. |
 | `card-fallback-field` | `data-state="loaded"` | The poster blurred into the box's background, shown once the poster has loaded. |
 | `card-fallback-poster` | | The whole poster standing at the inline end; its `<img>` has `data-state` (`loading`, `loaded`). |
-| `card-fallback-title` | | The title set in the room beside the poster (`aria-hidden`: the card's name already says it). |
+| `card-fallback-title` | | The title set in the room beside the poster (`aria-hidden`: the card's name already says it). Not shown on a card whose caption is always on (`data-caption="always"`): the caption names it, and the poster stands centred on its field instead. |
 | `card-art-foot` | | Words over the foot of the art, with the shade behind them. While both parts below are hidden it has no height and draws nothing. `aria-hidden`: the card's name already says both. |
 | `card-art-title` | | The title over a wide card's backdrop. A poster card draws none, and neither does a wide card drawn from its poster, which has `card-fallback-title`. Hidden by the kit; show it with `display: block`. Its text sits in `card-art-title-text`, which clamps to `--svc-art-title-lines`. |
-| `card-time-left` | | A continue card's time left (`38 min left`) over the art, at the inline end above the progress bar, for any art. Hidden by the kit; show it with `display: block`. |
+| `card-time-left` | | A continue card's time left (`38 min left`) over the art, at the inline end above the progress bar, for any art. On a wide card drawn from a poster it and its shade keep to the poster's column, clear of `card-fallback-title`. Hidden by the kit; show it with `display: block`. |
 | `card-sheen` | | An empty layer over the art for a look's shine or tint on hover. |
 | `card-badges`, `card-badge`, `card-lock` | | Badges and the lock, top start. |
 | `card-marks`, `card-mark` | `data-mark` (`watched`, `my-list`) | Marks, top end. |
@@ -446,15 +452,24 @@ Preview panel, brand tiles, grid and skeletons:
 
 ### The banner copy shade
 
-Banner copy sits over artwork the look does not choose, and a provider's backdrop is often bright exactly where the copy goes. The kit gives the copy block its own shade (`hero-copy::after`): a pool of the look's page colour, full strength inside the copy's box and easing to nothing over a reach beyond it. It follows the box wherever the look puts it (at the start edge, centred, in a carousel card, on a phone or a desktop), it sits behind the text, and it changes no layout. The fall-off is a smooth curve in each direction, intersected, so the corners fade round and no edge shows. On phones the copy spans the screen, so the sideways fade falls outside it and the shade crosses the banner whole.
+Banner copy sits over artwork the look does not choose, and a provider's backdrop is often bright exactly where the copy goes. The kit lights the picture for it the way the services do: from the banner's own edges, never with a box behind the text. One layer, `hero-shade`, is the page colour over the whole banner (or carousel card), seen through one plain gradient that the banner sizes from where the copy actually is:
 
-At the default strength, `0.78`, the reference look's banner copy holds 4.5:1 over a plain white picture on every line with no other scrim (5:1 on its muted lines, measured in the gallery). Over a dark picture it is all but invisible. A look's own `hero-scrim` then only has to blend the banner into the page; it no longer has to darken the picture behind the copy.
+- `pool`, when the copy sits at a side or in the middle: ellipses around a point on the foot, the start corner for copy at the start edge (the end corner in right to left) or the foot under centred copy. The full-strength core is the smallest ellipse of the fades' proportions that holds the copy, and inside it the shade deepens towards the corner. Past the core it eases to nothing over `--svc-copy-shade-reach-inline` sideways and `--svc-copy-shade-reach-block` upwards, on a smootherstep curve. The contours are curves, so there is no edge, corner or straight run to point at, and a short title lights less of the picture than a long one.
+- `band`, when the copy spans the banner (phones): the same light rising flat from the foot, at full strength up to the copy's top, then a long fade (`10rem` by default), so the picture above it stays untouched.
 
-- Strengthen it when your copy colours need more: 4.5:1 over white needs `0.79` for muted text as dim as `#b3b3b3` on a near-black page, and more for a saturated accent kicker. Work it out from your tokens, or measure it in the gallery's "Words over pictures" section, which draws the banner over a white picture and a dark one.
-- Soften it, or set `--svc-copy-shade: 0` to switch it off, only when your look guarantees contrast another way.
-- Change `--svc-copy-shade-reach` for a tighter or wider pool, and `--svc-copy-shade-color` to shade in another colour.
+The banner measures the copy by its layout box (its entrance animation does not move the shade) when the slide turns, the banner resizes or the fonts arrive. The layer is the banner's own size and every gradient reaches nothing inside it, so it never overflows and has no edge that can land on a fractional pixel. The banner section and its frame clip anything that passes their sides, so no script can scroll the banner either way. The loading banner has no shade.
 
-The loading banner has no shade.
+The knobs:
+
+- `--svc-copy-shade`: the strength over the copy, `0.78` by default. At that strength the reference look's banner copy holds 4.5:1 over a plain white picture on every line with no other scrim. Every stop of the gradient scales with it, so `0` switches the whole shade off. Raise it when your copy colours need more: 4.5:1 over white needs `0.79` for muted text as dim as `#b3b3b3` on a near-black page, and more for a saturated accent kicker (Prime Video and Viaplay set `0.82`). Work it out from your tokens, or measure it in the gallery.
+- `--svc-copy-shade-reach`: how far past the copy the light fades out, both ways. Longer reads softer and shades more of the picture; shorter keeps more picture clear and draws a tighter pool. `--svc-copy-shade-reach-inline` and `--svc-copy-shade-reach-block` set one direction each.
+- `--svc-copy-shade-color`: the colour, the page colour by default.
+
+Since the shade carries the copy, a look's own `hero-scrim` should only blend the banner into the page at the foot. A start-edge scrim doubles the shade and darkens the picture for nothing, and a scrim over the whole phone banner undoes the clear room.
+
+#### Phones
+
+A phone's banner is a picture first. The copy sits at the foot under a clear room for the art, `--svc-hero-art-room` (`--svc-hero-card-art-room` inside a carousel card, which grows to its copy instead of a fixed height), and the kit tightens it so it never climbs into that room: the meta keeps one line and the plot two. The shade is a band from the foot that ends above the copy with its long fade. With the defaults, at 390 x 844 every look keeps at least 35 % of a white picture untouched with every line of the copy at 4.5:1 or better. A look with taller copy (a large two-line title, stacked actions) raises its room rather than shortening the fade.
 
 ### Words over a card's art
 
@@ -470,11 +485,15 @@ A look without captions (`caption: 'none'`) shows a card's name nowhere on scree
 - `card-art-title`: the title over a wide card's backdrop, one or two lines (`--svc-art-title-lines`), in display type.
 - `card-time-left`: a continue card's time left, at the inline end, for any art.
 
+On a wide card drawn from a poster the title already stands beside the poster, so the foot (the time left and its shade) keeps to the poster's column and never dims that title.
+
 They sit in `card-art-foot`, whose shade rises from the art's lower edge in the look's page colour and is as tall as what shows: 4.5:1 over a white picture at the default `--svc-art-foot-shade` of `0.8` (7.2:1 or better on every line in the reference look, Netflix and Hulu, measured). The words stay above the progress bar (the foot pads more when the card has one) and the foot never rises past the top `2rem` of the art, so it stays clear of the badges and marks. Both are `aria-hidden`; the card's accessible name already holds the title and the time left.
 
 ### Wide cards from posters
 
 Most titles in a real library have no backdrop (no movie has one, and about half the series lack one), so a landscape card, and every look's Continue watching row, usually has only a 2:3 poster. The kit no longer crops the poster's middle band. It draws the whole poster standing at the inline end, a soft field behind it made from the same picture (one image request: the field takes the poster's URL from the cache once it has loaded, blurred with `QUARTER_BLUR`), and the title in display type in the room beside it. Every layer is placed absolutely in a 16:9 box, so nothing moves when the picture arrives; before it does the box shows the title's tint, and when the poster fails it is the kit's initials tile. A title with a backdrop draws as it always did.
+
+In a look whose caption is always on, the caption under the card already names the title, so the art does not set it a second time: `card-fallback-title` is hidden, the poster stands centred on its field, and the field takes an even, quiet dim in place of the shade that was there for the words.
 
 Restyle it from CSS with the hooks above, or set these on `:root[data-service='<id>']` (or any ancestor):
 

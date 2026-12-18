@@ -280,21 +280,19 @@
 /*
  * The copy keeps its contrast from the kit's copy shade, set a little above the default so the
  * yellow kicker clears 4.5:1 over a white picture with room to spare. The scrim then only blends
- * the banner into the floor: a soft dusk at the start edge, so more of the picture shows.
+ * the banner into the floor, and more of the picture shows.
  */
 :root[data-service='viaplay'] {
   --svc-copy-shade: 0.82;
 }
 :root[data-service='viaplay'] [data-svc='hero-scrim'] {
   background:
-    linear-gradient(to top, var(--color-bg) 0%, rgb(27 27 36 / 0.78) 20%, rgb(27 27 36 / 0) 56%),
-    linear-gradient(to right, rgb(27 27 36 / 0.55) 0%, rgb(27 27 36 / 0.22) 30%, rgb(27 27 36 / 0) 52%);
+    linear-gradient(to top, var(--color-bg) 0%, rgb(27 27 36 / 0.78) 14%, rgb(27 27 36 / 0.22) 30%, rgb(27 27 36 / 0) 44%);
 }
 :root[data-service='viaplay'][dir='rtl'] [data-svc='hero-scrim'],
 :root[data-service='viaplay'] [dir='rtl'] [data-svc='hero-scrim'] {
   background:
-    linear-gradient(to top, var(--color-bg) 0%, rgb(27 27 36 / 0.78) 20%, rgb(27 27 36 / 0) 56%),
-    linear-gradient(to left, rgb(27 27 36 / 0.55) 0%, rgb(27 27 36 / 0.22) 30%, rgb(27 27 36 / 0) 52%);
+    linear-gradient(to top, var(--color-bg) 0%, rgb(27 27 36 / 0.78) 14%, rgb(27 27 36 / 0.22) 30%, rgb(27 27 36 / 0) 44%);
 }
 :root[data-service='viaplay'] [data-svc='hero-slides'] > [data-svc='hero-slide'] {
   padding-bottom: 5.25rem;

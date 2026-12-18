@@ -338,19 +338,17 @@
 /* ------------------------------------------------------------- banner */
 
 /*
- * The banner's own shade only blends the picture into the black page at the foot and the start
- * edge. Legibility comes from the kit's copy shade, which darkens just the block behind the copy,
+ * The banner's own shade only blends the picture into the black page at the foot. Legibility comes
+ * from the kit's copy shade, light falling off from the start corner as far as the copy reaches,
  * so the rest of the picture stays bright on phones and desktops alike.
  */
 :root[data-service='peacock'] [data-svc='hero-scrim'] {
   background:
-    linear-gradient(to top, #000000 0%, rgb(0 0 0 / 0.6) 14%, rgb(0 0 0 / 0) 40%),
-    linear-gradient(to right, rgb(0 0 0 / 0.6) 0%, rgb(0 0 0 / 0.22) 30%, rgb(0 0 0 / 0) 52%);
+    linear-gradient(to top, #000000 0%, rgb(0 0 0 / 0.6) 14%, rgb(0 0 0 / 0) 40%);
 }
 :root[data-service='peacock'][dir='rtl'] [data-svc='hero-scrim'] {
   background:
-    linear-gradient(to top, #000000 0%, rgb(0 0 0 / 0.6) 14%, rgb(0 0 0 / 0) 40%),
-    linear-gradient(to left, rgb(0 0 0 / 0.6) 0%, rgb(0 0 0 / 0.22) 30%, rgb(0 0 0 / 0) 52%);
+    linear-gradient(to top, #000000 0%, rgb(0 0 0 / 0.6) 14%, rgb(0 0 0 / 0) 40%);
 }
 :root[data-service='peacock'] [data-svc='hero-copy'] {
   gap: 0.875rem;

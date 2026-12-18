@@ -1,8 +1,10 @@
 /**
  * Words over pictures, and the shared parts the looks could not fix alone: the banner's copy
- * shade (its rule, its knobs and the contrast its default buys over a white picture), the title
- * and time left over a wide card's art, the preview panel's whole-poster art, the panels' second
- * action, the poster banner under an overlay bar, and the gallery entrance player's clock.
+ * shade (its layer, its shape, its knobs, the phone layout and the contrast its default buys over
+ * a white picture), the title and time left over a wide card's art, a poster-only wide card in a
+ * look with captions, the preview panel's whole-poster art, the panels' second action, the poster
+ * banner under an overlay bar, the phone title page under one, and the gallery entrance player's
+ * clock.
  */
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -16,7 +18,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { ServiceId } from '@/api/types';
 
 import { IDENT_MAX_MS } from '../frame/IdentHost';
-import { ContinueRow, HeroBanner, PreviewPanel, TitleRow, cardLabel, type HeroLabels, type HeroSlideView, type TitleRowLabels, type TitleView } from '../kit/content';
+import { ContinueRow, HeroBanner, HeroSkeleton, PreviewPanel, TitleRow, cardLabel, type HeroLabels, type HeroSlideView, type TitleRowLabels, type TitleView } from '../kit/content';
+import { shadeShape, type ShadeShape } from '../kit/content/Hero';
 import { titleView } from '../kit/content/view';
 import { entranceOutcome } from '../kit/gallery/sections/chrome-entrance';
 import { serviceBrand } from '../kit/loader/brands';
@@ -140,45 +143,68 @@ function overWhite(color: readonly number[], alpha: number): number[] {
 
 describe('the banner copy shade', () => {
   const css = contentCss();
-  const body = ruleBody(css, "[data-svc='hero-copy'])::after");
+  const base = ruleBody(css, ":where([data-svc='hero-shade']) {");
+  const pool = ruleBody(css, ":where([data-svc='hero-shade'][data-shape='pool']) {");
+  const phone = css.slice(css.indexOf('--svc-hero-art-room: max('));
 
-  it('is a pseudo-element of the copy block, behind its text, off the layout and the pointer', () => {
-    expect(body).toMatch(/content:\s*''/);
-    expect(body).toMatch(/position:\s*absolute/);
-    expect(body).toMatch(/z-index:\s*-1/);
-    expect(body).toMatch(/pointer-events:\s*none/);
-    // The copy block is its containing block and keeps the shade in its own stacking context.
-    const copy = ruleBody(css, ":where([data-svc='hero-copy']) {");
-    expect(copy).toMatch(/position:\s*relative/);
-    expect(copy).toMatch(/isolation:\s*isolate/);
-  });
-
-  it('fades out beyond the copy in every direction with gradients only', () => {
-    expect(body).toMatch(/inset:\s*calc\(-1 \* var\(--svc-shade-rb\)\) calc\(-1 \* var\(--svc-shade-ri\)\)/);
-    expect(body).toMatch(/mask-image:\s*linear-gradient\(to right, var\(--svc-shade-across\)\), linear-gradient\(to bottom, var\(--svc-shade-down\)\)/);
-    expect(body).toMatch(/mask-composite:\s*intersect/);
-    // Transparent at both outer edges, full strength between the reaches.
-    for (const ramp of ['--svc-shade-across', '--svc-shade-down']) {
-      const value = body.slice(body.indexOf(`${ramp}:`)).split(';')[0]!;
-      expect(value.trim().split(/\s+/)[1]).toBe('transparent');
-      expect(value).toMatch(/transparent 100%$/);
-      expect(value).toContain('#000 calc(100% - var(');
-    }
+  it('is its own layer the size of the banner, under the copy, off the layout and the pointer', () => {
+    expect(base).toMatch(/position:\s*absolute/);
+    expect(base).toMatch(/inset:\s*0;/);
+    expect(base).toMatch(/z-index:\s*2/);
+    expect(base).toMatch(/pointer-events:\s*none/);
+    // The pool that followed the copy's box is gone: nothing hangs off the copy any more.
+    expect(css).not.toMatch(/hero-copy'\]\)::after/);
     expect(css).not.toMatch(/backdrop-filter/);
   });
 
-  it('takes its strength, reach and colour from knobs, the page colour by default', () => {
-    expect(body).toMatch(/opacity:\s*var\(--svc-copy-shade, 0\.78\)/);
-    expect(body).toMatch(/background:\s*var\(--svc-copy-shade-color, var\(--color-bg\)\)/);
-    expect(body).toMatch(/--svc-shade-ri:\s*var\(--svc-copy-shade-reach,/);
-    expect(body).toMatch(/--svc-shade-rb:\s*var\(--svc-copy-shade-reach,/);
-    // On phones the sideways fade falls past the screen's edges.
-    const phone = css.slice(css.indexOf('@media (max-width: 639px)'));
-    expect(ruleBody(phone, "[data-svc='hero-copy'])::after")).toMatch(/--svc-shade-ri:\s*var\(--svc-copy-shade-reach, clamp\(5rem, 80cqw, 20rem\)\)/);
+  it('is drawn with plain gradients only: a ramp from the foot, or ellipses around a point on the foot', () => {
+    expect(base).toMatch(/mask-image:\s*linear-gradient\(\s*to top,/);
+    expect(base).not.toMatch(/mask-composite/);
+    expect(pool).toMatch(/mask-image:\s*radial-gradient\(\s*var\(--svc-shade-rx\) var\(--svc-shade-ry\) at var\(--svc-shade-at\),/);
+    // Its centre is measured from the inline start and mirrored in right to left.
+    expect(pool).toMatch(/--svc-shade-at:\s*var\(--svc-shade-x, 0px\) 100%/);
+    expect(ruleBody(css, ":where([dir='rtl'] [data-svc='hero-shade'][data-shape='pool']) {")).toMatch(/--svc-shade-at:\s*right var\(--svc-shade-x, 0px\) bottom 0/);
+    // Both reach nothing before their end: the last stop is transparent.
+    for (const body of [base, pool]) expect(body).toMatch(/transparent (calc\([^;]*\)|100%)\s*\);/);
   });
 
-  it('is left off the loading banner', () => {
-    expect(css).toContain(":where([data-svc='hero']:not([data-skeleton])) :where([data-svc='hero-copy'])::after");
+  it('takes its strength, reach and colour from the knobs, the page colour by default', () => {
+    expect(base).toMatch(/--svc-shade-k:\s*var\(--svc-copy-shade, 0\.78\)/);
+    expect(base).toMatch(/background:\s*var\(--svc-copy-shade-color, var\(--color-bg\)\)/);
+    expect(base).toMatch(/--svc-shade-fx:\s*var\(--svc-copy-shade-reach-inline, var\(--svc-copy-shade-reach,/);
+    expect(base).toMatch(/--svc-shade-fy:\s*var\(--svc-copy-shade-reach-block, var\(--svc-copy-shade-reach,/);
+  });
+
+  it('switches off whole at --svc-copy-shade: 0, since every stop scales with the strength', () => {
+    expect(base).toMatch(/--svc-shade-foot:\s*min\(1, calc\(var\(--svc-shade-k\) \* 1\.28\)\)/);
+    for (const body of [base, pool]) {
+      const mask = body.slice(body.indexOf('mask-image:'));
+      const alphas = [...mask.matchAll(/rgb\(0 0 0 \/ (var\([^)]*\)|calc\(var\([^)]*\) \* [\d.]+\))\)/g)].map((m) => m[1]!);
+      expect(alphas.length).toBeGreaterThan(10);
+      for (const a of alphas) expect(a, a).toMatch(/^(var\(--svc-shade-k\)|var\(--svc-shade-foot\)|calc\(var\(--svc-shade-k\) \* 0\.\d+\))$/);
+      // No stop at full strength regardless of the knob.
+      expect(mask).not.toMatch(/#000/);
+    }
+  });
+
+  it('never makes the banner scrollable: the section and the frame clip what passes their sides', () => {
+    expect(ruleBody(css, ":where([data-svc='hero']) {")).toMatch(/overflow:\s*clip/);
+    expect(ruleBody(css, ":where([data-svc='hero-frame']) {")).toMatch(/overflow-x:\s*clip/);
+  });
+
+  it('lays a phone banner out as a picture with the copy at its foot', () => {
+    expect(phone).toMatch(/^--svc-hero-art-room: max\(calc\(var\(--svc-top-bar-offset, 0px\) \+ 16rem\), 100cqw\);/);
+    expect(phone).toMatch(/--svc-hero-card-art-room:/);
+    expect(ruleBody(phone, ":where([data-svc='hero-slides']) > :where([data-svc='hero-slide'])")).toMatch(/padding:\s*var\(--svc-hero-art-room\) var\(--svc-gutter\)/);
+    expect(ruleBody(phone, ":where([data-svc='hero-meta'])")).toMatch(/white-space:\s*nowrap/);
+    expect(ruleBody(phone, ":where([data-svc='hero-plot'])")).toMatch(/-webkit-line-clamp:\s*2/);
+    // A long fade above the copy, and a carousel card that grows to its copy under a clear room.
+    expect(ruleBody(phone, ":where([data-svc='hero-shade'])")).toMatch(/--svc-shade-fy:\s*var\(--svc-copy-shade-reach-block, var\(--svc-copy-shade-reach, 10rem\)\)/);
+    const card = ruleBody(phone, ":where([data-svc='hero-card'])");
+    expect(card).toMatch(/height:\s*auto/);
+    expect(card).toMatch(/padding-top:\s*var\(--svc-hero-card-art-room\)/);
+    // Only the foot blends on a phone: no start-edge scrim over the clear room.
+    expect(ruleBody(phone, ":where([data-svc='hero-scrim'])")).not.toMatch(/to (right|left)/);
   });
 
   it('holds the reference look’s banner copy at 4.5:1 over a white picture at its default strength', () => {
@@ -191,11 +217,69 @@ describe('the banner copy shade', () => {
     expect(ratio(token('fg-muted'), overWhite(token('bg'), 0.7))).toBeLessThan(4.5);
   });
 
+  it('draws one shade per banner and one per carousel card, hidden, and none in the loading banner', () => {
+    const slides: HeroSlideView[] = views(3).map((v) => ({ ...v, kicker: 'New', plot: 'A plot.' }));
+    const { unmount } = render(wrap(<HeroBanner slides={slides} labels={HERO_LABELS} />));
+    const shades = document.querySelectorAll<HTMLElement>('[data-svc="hero-shade"]');
+    expect(shades).toHaveLength(1);
+    expect(shades[0]!.parentElement!.getAttribute('data-svc')).toBe('hero-frame');
+    expect(shades[0]!.getAttribute('aria-hidden')).toBe('true');
+    // Placed as soon as it renders.
+    expect(shades[0]!.dataset['shape']).toMatch(/^(band|pool)$/);
+    unmount();
+    const carousel = render(wrap(<HeroBanner slides={slides} labels={HERO_LABELS} variant="carousel" />));
+    const cards = [...document.querySelectorAll('[data-svc="hero-card"]')];
+    expect(cards.map((c) => c.querySelectorAll(':scope > [data-svc="hero-shade"]').length)).toEqual([1, 1, 1]);
+    carousel.unmount();
+    render(wrap(<HeroSkeleton />));
+    expect(document.querySelector('[data-svc="hero-shade"]')).toBeNull();
+  });
+
   it('adds no element to the copy, so a look’s rules on the copy’s children are untouched', () => {
     const slides: HeroSlideView[] = views(1).map((v) => ({ ...v, kicker: 'New', plot: 'A plot.' }));
     render(wrap(<HeroBanner slides={slides} labels={HERO_LABELS} />));
     const copy = document.querySelector('[data-svc="hero-copy"]')!;
     expect([...copy.children].map((c) => c.getAttribute('data-svc'))).toEqual(['hero-kicker', 'hero-title', 'hero-meta', 'hero-plot']);
+  });
+});
+
+describe('the shade’s shape', () => {
+  const box = { width: 1280, height: 720, fadeX: 360, fadeY: 190 };
+  /** The core ellipse's equation at a point: 1 means the core passes through it. */
+  const at = (s: ShadeShape, x: number, y: number) => {
+    if (s.kind !== 'pool') throw new Error('not a pool');
+    const k = s.core / 100;
+    return ((x - s.centerX) / (s.radiusX * k)) ** 2 + (y / (s.radiusY * k)) ** 2;
+  };
+
+  it('rises flat from the foot when the copy spans the banner, as on a phone', () => {
+    expect(shadeShape({ ...box, width: 390, height: 640, copy: { left: 16, top: 360, width: 358, height: 220 } })).toEqual({ kind: 'band', rise: 280 });
+  });
+
+  it('pools around the start corner for copy at the start edge, its core just holding the copy', () => {
+    const s = shadeShape({ ...box, copy: { left: 51, top: 300, width: 560, height: 300 } });
+    expect(s).toMatchObject({ kind: 'pool', centerX: 0, rise: 420 });
+    expect(at(s, 611, 420)).toBeCloseTo(1, 1);
+    // Past the core each axis fades over its own length.
+    if (s.kind !== 'pool') throw new Error('not a pool');
+    expect(Math.abs(s.radiusX * (1 - s.core / 100) - 360)).toBeLessThan(3);
+    expect(Math.abs(s.radiusY * (1 - s.core / 100) - 190)).toBeLessThan(3);
+  });
+
+  it('pools around the end corner when the copy sits at the inline end', () => {
+    expect(shadeShape({ ...box, copy: { left: 669, top: 300, width: 560, height: 300 } })).toMatchObject({ kind: 'pool', centerX: 1280 });
+  });
+
+  it('centres under centred copy', () => {
+    expect(shadeShape({ ...box, copy: { left: 340, top: 360, width: 600, height: 260 } })).toMatchObject({ kind: 'pool', centerX: 640 });
+  });
+
+  it('shades less for a short title than for a long one', () => {
+    const short = shadeShape({ ...box, copy: { left: 51, top: 420, width: 300, height: 180 } });
+    const long = shadeShape({ ...box, copy: { left: 51, top: 260, width: 560, height: 340 } });
+    if (short.kind !== 'pool' || long.kind !== 'pool') throw new Error('not a pool');
+    expect(short.radiusX).toBeLessThan(long.radiusX);
+    expect(short.radiusY).toBeLessThan(long.radiusY);
   });
 });
 
@@ -326,5 +410,36 @@ describe('the gallery entrance player’s clock', () => {
     expect(entranceOutcome(IDENT_MAX_MS, false)).toEqual({ by: 'look', ms: IDENT_MAX_MS });
     expect(entranceOutcome(IDENT_MAX_MS + 37, false)).toEqual({ by: 'limit', ms: IDENT_MAX_MS + 37 });
     expect(entranceOutcome(IDENT_MAX_MS + 2, true)).toEqual({ by: 'limit', ms: IDENT_MAX_MS + 2 });
+  });
+});
+
+describe('poster-only wide cards and the phone title page', () => {
+  const css = contentCss();
+  const posterWide = "[data-svc='card-art'][data-art='landscape'][data-art-src='poster']:not([data-failed])";
+
+  it('keeps a continue card’s time left and its shade to the poster’s column, off the title beside it', () => {
+    const foot = ruleBody(css, posterWide, "> :where([data-svc='card-art-foot'])");
+    expect(foot).toMatch(/inset-inline:\s*auto var\(--svc-fallback-inset, 0px\)/);
+    expect(foot).toMatch(/width:\s*calc\(37\.5% - var\(--svc-fallback-inset, 0px\) \* 4 \/ 3\)/);
+    // The fallback title's own width ends where the poster starts, so the two never meet.
+    expect(ruleBody(css, ":where([data-svc='card-fallback-title']) {")).toMatch(/width:\s*calc\(100cqw - 37\.5cqw - 13cqw/);
+  });
+
+  it('names a poster-only wide card once in a look with captions: the caption carries it, the poster stands centred', () => {
+    expect(ruleBody(css, "[data-caption='always']", "[data-svc='card-fallback-title']")).toMatch(/display:\s*none/);
+    const poster = ruleBody(css, "[data-caption='always']", "[data-svc='card-fallback-poster']");
+    expect(poster).toMatch(/inset-inline:\s*0/);
+    expect(poster).toMatch(/margin-inline:\s*auto/);
+    // In the DOM the caption still names it and the art keeps its aria-hidden title for other looks.
+    const [v] = views(1);
+    render(wrap(<TitleRow id="cap" title="C" titles={[{ ...v!, title: 'Pewter Tollhouse', backdropUrl: undefined }]} labels={LABELS} eager />, theme({ card: 'landscape', caption: 'always' })));
+    expect(rowEl('cap').querySelector('[data-svc="card"]')!.getAttribute('data-caption')).toBe('always');
+    expect(rowEl('cap').querySelector('[data-svc="card-title"]')!.textContent).toBe('Pewter Tollhouse');
+  });
+
+  it('starts a phone title page below an overlay top bar', () => {
+    const chrome = readFileSync(join(KIT, 'chrome/chrome.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const phone = chrome.slice(chrome.indexOf('@media (max-width: 639px)'));
+    expect(ruleBody(phone, "[data-svc-page='title'] :has(> [data-testid='vod-detail-poster'])")).toMatch(/padding-top:\s*calc\(var\(--svc-top-bar-offset, 0px\) \+ 1\.5rem\)/);
   });
 });

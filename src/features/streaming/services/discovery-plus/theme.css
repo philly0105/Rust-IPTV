@@ -258,30 +258,18 @@
 /* ----------------------------------------------------------------- banner */
 
 /*
- * The scrim only blends the art into the page: a foot fade into the graphite, a light start-edge
- * shade and the blue glow in the corner. The kit's copy shade keeps the copy readable over any
- * picture, so the art stays visible beside and above it.
+ * The scrim only blends the art into the page: a foot fade into the graphite and the blue glow in
+ * the corner. The kit's copy shade lights the art from the start corner as far as the copy reaches,
+ * so the art stays visible beside and above it.
  */
 :root[data-service='discovery-plus'] [data-svc='hero-scrim'] {
   background:
     linear-gradient(to top, #1a1c21 0%, rgb(26 28 33 / 0.55) 14%, rgb(26 28 33 / 0) 40%),
-    linear-gradient(
-      to right,
-      rgb(26 28 33 / 0.5) 0,
-      rgb(26 28 33 / 0.2) calc(var(--svc-gutter) + 36rem),
-      rgb(26 28 33 / 0) calc(var(--svc-gutter) + 56rem)
-    ),
     radial-gradient(70% 60% at 0% 100%, rgb(25 104 199 / 0.28), rgb(25 104 199 / 0) 70%);
 }
 :root[dir='rtl'][data-service='discovery-plus'] [data-svc='hero-scrim'] {
   background:
     linear-gradient(to top, #1a1c21 0%, rgb(26 28 33 / 0.55) 14%, rgb(26 28 33 / 0) 40%),
-    linear-gradient(
-      to left,
-      rgb(26 28 33 / 0.5) 0,
-      rgb(26 28 33 / 0.2) calc(var(--svc-gutter) + 36rem),
-      rgb(26 28 33 / 0) calc(var(--svc-gutter) + 56rem)
-    ),
     radial-gradient(70% 60% at 100% 100%, rgb(25 104 199 / 0.28), rgb(25 104 199 / 0) 70%);
 }
 /* On a phone the copy spans the banner, so only the foot fade and the glow remain. */

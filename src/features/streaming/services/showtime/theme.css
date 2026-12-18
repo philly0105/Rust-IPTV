@@ -270,18 +270,16 @@
 
 /* ------------------------------------------------------------- banner */
 
-/* The foot blends the picture into the black page. The start edge only leans the frame toward the
-   copy: the kit's copy shade keeps the words readable, so this side stays light and the key art shows. */
+/* The foot blends the picture into the black page. The kit's copy shade lights the art from the
+   start corner as far as the copy reaches, so the look adds no side shade and the key art shows. */
 :root[data-service='showtime'] [data-svc='hero-scrim'] {
   background:
-    linear-gradient(to top, #000000 0%, rgb(0 0 0 / 0.72) 20%, rgb(0 0 0 / 0) 55%),
-    linear-gradient(to right, rgb(0 0 0 / 0.4) 0%, rgb(0 0 0 / 0.12) 30%, rgb(0 0 0 / 0) 50%);
+    linear-gradient(to top, #000000 0%, rgb(0 0 0 / 0.72) 14%, rgb(0 0 0 / 0.2) 30%, rgb(0 0 0 / 0) 44%);
 }
 :root[data-service='showtime'][dir='rtl'] [data-svc='hero-scrim'],
 :root[data-service='showtime'] [dir='rtl'] [data-svc='hero-scrim'] {
   background:
-    linear-gradient(to top, #000000 0%, rgb(0 0 0 / 0.72) 20%, rgb(0 0 0 / 0) 55%),
-    linear-gradient(to left, rgb(0 0 0 / 0.4) 0%, rgb(0 0 0 / 0.12) 30%, rgb(0 0 0 / 0) 50%);
+    linear-gradient(to top, #000000 0%, rgb(0 0 0 / 0.72) 14%, rgb(0 0 0 / 0.2) 30%, rgb(0 0 0 / 0) 44%);
 }
 
 /* The copy hangs off a red bar at its start edge: the frame the network puts around key art. */

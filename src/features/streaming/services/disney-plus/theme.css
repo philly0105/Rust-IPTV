@@ -338,20 +338,12 @@
   transform: none;
 }
 /*
- * Only a soft night fall from the start edge and the foot, to sit the card in the page. The kit's
- * copy shade keeps the words readable (6:1 or better over a white picture with no scrim at all),
- * so most of the art stays clear, as on the service's banner cards.
+ * Only a soft night fall at the foot, to sit the card in the page. The kit's copy shade lights the
+ * card from its start edge and foot as far as the words reach, so most of the art stays clear, as
+ * on the service's banner cards.
  */
 :root[data-service='disney-plus'] [data-svc='hero-scrim'] {
-  background:
-    linear-gradient(to top, rgb(4 7 20 / 0.55) 0%, rgb(4 7 20 / 0.2) 22%, rgb(4 7 20 / 0) 42%),
-    linear-gradient(to right, rgb(4 7 20 / 0.5) 0%, rgb(4 7 20 / 0.16) 30%, rgb(4 7 20 / 0) 48%);
-}
-:root[data-service='disney-plus'][dir='rtl'] [data-svc='hero-scrim'],
-:root[data-service='disney-plus'] [dir='rtl'] [data-svc='hero-scrim'] {
-  background:
-    linear-gradient(to top, rgb(4 7 20 / 0.55) 0%, rgb(4 7 20 / 0.2) 22%, rgb(4 7 20 / 0) 42%),
-    linear-gradient(to left, rgb(4 7 20 / 0.5) 0%, rgb(4 7 20 / 0.16) 30%, rgb(4 7 20 / 0) 48%);
+  background: linear-gradient(to top, rgb(4 7 20 / 0.55) 0%, rgb(4 7 20 / 0.2) 22%, rgb(4 7 20 / 0) 42%);
 }
 :root[data-service='disney-plus'] [data-svc='hero-card'] > [data-svc='hero-copy'] {
   gap: 0.625rem;
@@ -464,11 +456,14 @@
 
 @media (max-width: 639px) {
   :root[data-service='disney-plus'] [data-svc='hero'] {
+    /* The stacked actions make the copy tall, so the card keeps a taller clear room above it. */
+    --svc-hero-card-art-room: 100cqw;
     --svc-hero-card: 88cqw;
     --svc-hero-gap: calc(10rem / 15);
   }
+  /* The card grows to its copy under the kit's clear room for the art. */
   :root[data-service='disney-plus'] [data-svc='hero-card'] {
-    height: 24rem;
+    height: auto;
   }
   :root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action']:not([data-icon-only]) {
     block-size: calc(44rem / 15);

@@ -1,13 +1,15 @@
 /**
- * Gallery: words over pictures, at their worst case. The banner over a plain white picture and
- * over a dark one, so the copy shade can be judged (and measured) where it matters and where it
- * should cost nothing; wide cards and continue cards with the title and the time left shown over
- * their art, which the kit hides until a look opts in.
+ * Gallery: words over pictures, at their worst case. The banner over a plain white picture, a mid
+ * grey one and a dark one, so the copy shade can be judged (and measured) where it matters, where
+ * an edge would show most, and where it should cost nothing; the white picture again in the two
+ * layouts the look does not use; wide cards and continue cards with the title and the time left
+ * shown over their art, which the kit hides until a look opts in. Opened in a window narrower than
+ * 640 px, the banners take the phone layout: copy at the foot under a clear room.
  */
 
 import { useMemo } from 'react';
 
-import { ContinueRow, HeroBanner, TitleRow, type HeroSlideView, type TitleView } from '../../content';
+import { ContinueRow, HeroBanner, TitleRow, type HeroSlideView, type HeroVariant, type TitleView } from '../../content';
 import { ServiceThemeProvider } from '../../loader/context';
 import type { GalleryContext, GallerySection } from '../types';
 import { HERO_LABELS, ROW_LABELS, SectionLabel, galleryTitles, heroActions, previewActions, say, withTheme } from './content-data';
@@ -18,17 +20,30 @@ function flatPicture(fill: string, w: number, h: number): string {
 }
 
 const WHITE_WIDE = flatPicture('#ffffff', 1600, 900);
+const GREY_WIDE = flatPicture('#808080', 1600, 900);
 const DARK_WIDE = flatPicture('#101318', 1600, 900);
+
+const TONES = [
+  { key: 'white', url: WHITE_WIDE, kicker: 'Over a white picture' },
+  { key: 'grey', url: GREY_WIDE, kicker: 'Over a mid grey picture' },
+  { key: 'dark', url: DARK_WIDE, kicker: 'Over a dark picture' },
+] as const;
 
 /** Shows the words over the art inside this section only. Important, because the kit's rules sit outside any cascade layer and beat a utility. */
 const SHOW_FOOT = '[&_[data-svc=card-art-title]]:block! [&_[data-svc=card-time-left]]:block!';
 
 function Legibility({ ctx }: { ctx: GalleryContext }) {
   const slides = useMemo(() => {
-    const [a, b] = galleryTitles(2, 29);
-    const slide = (v: TitleView, url: string, kicker: string): HeroSlideView[] => [{ ...v, backdropUrl: url, kicker, plot: v.plot ?? 'A lighthouse keeper finds a second light on the far side of the bay, and nobody on the island will say who tends it.', actions: heroActions(v.title) }];
-    return { white: slide(a!, WHITE_WIDE, 'Over a white picture'), dark: slide(b!, DARK_WIDE, 'Over a dark picture') };
+    const titles = galleryTitles(3, 29);
+    return TONES.map((tone, i): { key: string; slides: HeroSlideView[] } => {
+      const v = titles[i]!;
+      return {
+        key: tone.key,
+        slides: [{ ...v, backdropUrl: tone.url, kicker: tone.kicker, plot: v.plot ?? 'A lighthouse keeper finds a second light on the far side of the bay, and nobody on the island will say who tends it.', actions: heroActions(v.title) }],
+      };
+    });
   }, []);
+  const otherLayouts = useMemo((): HeroVariant[] => (['billboard', 'spotlight', 'carousel'] as const).filter((v) => v !== ctx.theme.layout.hero), [ctx.theme]);
   const cards = useMemo(
     () =>
       galleryTitles(6, 31).map((v, i): TitleView => ({
@@ -45,18 +60,24 @@ function Legibility({ ctx }: { ctx: GalleryContext }) {
   const wide = withTheme(ctx.theme, { layout: { card: 'landscape', continueCard: 'landscape', caption: 'none' } });
   return (
     <div className="flex flex-col gap-8 py-2">
-      <SectionLabel>The banner&apos;s copy shade over a white picture: the copy holds 4.5:1 while the picture beyond its reach stays clear. A look tunes it with --svc-copy-shade, --svc-copy-shade-reach and --svc-copy-shade-color.</SectionLabel>
-      <ServiceThemeProvider theme={ctx.theme}>
-        <div data-gallery-shade="white">
-          <HeroBanner slides={slides.white} labels={HERO_LABELS} motion={false} onOpen={(s) => say(`Open ${s.title}`)()} />
-        </div>
-      </ServiceThemeProvider>
-      <SectionLabel>The same over a dark picture, where the shade should be all but invisible.</SectionLabel>
-      <ServiceThemeProvider theme={ctx.theme}>
-        <div data-gallery-shade="dark">
-          <HeroBanner slides={slides.dark} labels={HERO_LABELS} motion={false} onOpen={(s) => say(`Open ${s.title}`)()} />
-        </div>
-      </ServiceThemeProvider>
+      <SectionLabel>
+        The banner&apos;s copy shade: light falling off from the banner&apos;s start edge and foot as far as the copy reaches. Over white the copy holds 4.5:1 and the picture beyond the fade stays untouched; over mid grey no edge, corner or band should show; over dark it should cost nothing. A look tunes it with --svc-copy-shade, --svc-copy-shade-reach (or its -inline and -block halves) and --svc-copy-shade-color.
+      </SectionLabel>
+      {slides.map((tone) => (
+        <ServiceThemeProvider key={tone.key} theme={ctx.theme}>
+          <div data-gallery-shade={tone.key}>
+            <HeroBanner slides={tone.slides} labels={HERO_LABELS} motion={false} onOpen={(s) => say(`Open ${s.title}`)()} />
+          </div>
+        </ServiceThemeProvider>
+      ))}
+      <SectionLabel>The white picture in the layouts this look does not use, where the shade follows centred copy and a carousel card.</SectionLabel>
+      {otherLayouts.map((variant) => (
+        <ServiceThemeProvider key={variant} theme={ctx.theme}>
+          <div data-gallery-shade={`white-${variant}`}>
+            <HeroBanner slides={slides[0]!.slides} labels={HERO_LABELS} motion={false} variant={variant} onOpen={(s) => say(`Open ${s.title}`)()} />
+          </div>
+        </ServiceThemeProvider>
+      ))}
       <SectionLabel>Wide cards with no caption and the title shown over the art (card-art-title), white pictures in turn. Hidden by the kit; a look shows it with display: block.</SectionLabel>
       <div className={SHOW_FOOT} data-gallery-foot="">
         <ServiceThemeProvider theme={wide}>

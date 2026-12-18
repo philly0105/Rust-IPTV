@@ -243,33 +243,16 @@
 
 /*
  * The kit's copy shade keeps the words readable over any picture (7:1 over plain white on its
- * own), so this scrim only melts the art into the page below and leaves the marquee's soft
- * start-edge vignette. The rest of the picture stays clear.
+ * own), so this scrim only melts the art into the page below; the shade itself is the soft
+ * start-corner vignette. The rest of the picture stays clear.
  */
 :root[data-service='paramount-plus'] [data-svc='hero-scrim'] {
   --pp-scrim-foot: var(--color-bg) 0%, rgb(8 11 23 / 0.6) 14%, rgb(8 11 23 / 0) 38%;
-  --pp-scrim-side: rgb(8 11 23 / 0.55) 0%, rgb(8 11 23 / 0.25) 30%, rgb(8 11 23 / 0) 55%;
-  background:
-    linear-gradient(to top, var(--pp-scrim-foot)),
-    linear-gradient(to right, var(--pp-scrim-side));
+  background: linear-gradient(to top, var(--pp-scrim-foot));
 }
 :root[data-service='paramount-plus'][dir='rtl'] [data-svc='hero-scrim'],
 :root[data-service='paramount-plus'] [dir='rtl'] [data-svc='hero-scrim'] {
-  background:
-    linear-gradient(to top, var(--pp-scrim-foot)),
-    linear-gradient(to left, var(--pp-scrim-side));
-}
-/*
- * A narrow banner: the copy spans the width, so a side vignette would only dim the art. The foot
- * fade climbs a little higher instead, to meet the copy shade under the buttons without a pale
- * band between the two.
- */
-@container (max-width: 40rem) {
-  :root[data-service='paramount-plus'] [data-svc='hero-scrim'],
-  :root[data-service='paramount-plus'][dir='rtl'] [data-svc='hero-scrim'],
-  :root[data-service='paramount-plus'] [dir='rtl'] [data-svc='hero-scrim'] {
-    background: linear-gradient(to top, var(--color-bg) 0%, rgb(8 11 23 / 0.85) 20%, rgb(8 11 23 / 0.4) 34%, rgb(8 11 23 / 0) 52%);
-  }
+  background: linear-gradient(to top, var(--pp-scrim-foot));
 }
 :root[data-service='paramount-plus'] [data-svc='hero-slides'] > [data-svc='hero-slide'] {
   padding-bottom: 5.5rem;

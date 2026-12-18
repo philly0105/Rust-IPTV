@@ -300,27 +300,11 @@
 :root[data-service='hulu'] [data-svc='hero-trailer'] {
   mask-image: var(--hulu-hero-fade);
 }
-/* A shade from the start edge, the service's billboard gradient. The kit's copy shade keeps the
- * words readable, so this one only sets the mood and can leave most of the picture showing; its
- * stops follow the copy's width, and it fades out toward the foot for the same seamless edge. */
+/* The kit's copy shade is the service's billboard gradient: light falling off from the start edge
+ * as far as the copy reaches. The art itself fades into the page at the foot (--hulu-hero-fade),
+ * so the scrim adds nothing. */
 :root[data-service='hulu'] [data-svc='hero-scrim'] {
-  background: linear-gradient(
-    to right,
-    rgb(4 4 5 / 0.7) 0,
-    rgb(4 4 5 / 0.5) calc(var(--svc-gutter) + 18rem),
-    rgb(4 4 5 / 0.25) calc(var(--svc-gutter) + 34rem),
-    rgb(4 4 5 / 0) calc(var(--svc-gutter) + 52rem)
-  );
-  mask-image: linear-gradient(to top, rgb(0 0 0 / 0) 0%, #000 30%);
-}
-:root[data-service='hulu'][dir='rtl'] [data-svc='hero-scrim'] {
-  background: linear-gradient(
-    to left,
-    rgb(4 4 5 / 0.7) 0,
-    rgb(4 4 5 / 0.5) calc(var(--svc-gutter) + 18rem),
-    rgb(4 4 5 / 0.25) calc(var(--svc-gutter) + 34rem),
-    rgb(4 4 5 / 0) calc(var(--svc-gutter) + 52rem)
-  );
+  background: none;
 }
 :root[data-service='hulu'] [data-svc='hero-slides'] > [data-svc='hero-slide'] {
   padding-bottom: 5.5rem;
@@ -336,17 +320,8 @@
   :root[data-service='hulu'] [data-svc='hero-trailer'] {
     mask-image: linear-gradient(to top, rgb(0 0 0 / 0) 0, rgb(0 0 0 / 0.3) 5rem, #000 14rem);
   }
-  :root[data-service='hulu'] [data-svc='hero-scrim'] {
-    background: none;
-  }
-  /* A longer rise, so the shade's top melts into the picture instead of drawing a line across it. */
-  :root[data-service='hulu'] [data-svc='hero-copy'] {
-    --svc-copy-shade-reach: 6rem;
-  }
-  /* 24rem is the tallest the copy gets (a two-line title and a three-line plot) above the foot
-   * padding; the room above it is the picture's own. */
+  /* The kit keeps the room above the copy clear for the picture (--svc-hero-art-room). */
   :root[data-service='hulu'] [data-svc='hero-slides'] > [data-svc='hero-slide'] {
-    padding-top: 13rem;
     padding-bottom: 5rem;
   }
 }

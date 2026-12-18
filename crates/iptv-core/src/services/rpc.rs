@@ -8,10 +8,11 @@ use super::query::{
     self, QueryEnv, Scope, ServiceGroup, ServiceKind, ServiceRow, ServiceSort, ServiceSummary,
     ServiceTitle, TitlesQuery,
 };
-use crate::error::RpcError;
+use crate::error::{CoreResult, RpcError};
 use crate::model::{Page, PlaybackPosition, SortDir, WatchlistEntry};
 use crate::rpc::RpcRouter;
 use crate::state::AppState;
+use rusqlite::Connection;
 use serde::Deserialize;
 use std::sync::Arc;
 
@@ -81,9 +82,8 @@ pub struct ContinueArgs {
     pub limit: Option<i64>,
 }
 
-/// The settings and parental state of this call, after the index is fresh.
+/// The settings and parental state of this call.
 async fn prepare(state: &Arc<AppState>) -> Result<QueryEnv, RpcError> {
-    index::ensure_fresh(state).await?;
     let hide = crate::parental::hide_filter(state).await?;
     let settings = state.settings_snapshot();
     Ok(QueryEnv {
@@ -93,26 +93,60 @@ async fn prepare(state: &Arc<AppState>) -> Result<QueryEnv, RpcError> {
     })
 }
 
+/// Refreshes a stale index at most this many times before one answer; a
+/// catalog that keeps changing gets an answer from its latest consistent
+/// snapshot.
+const FRESH_TRIES: usize = 3;
+
+/// Runs `read` in one read transaction, so every statement of an answer
+/// sees the same snapshot of the index and the catalog, and only once that
+/// snapshot shows a fresh index. An import or a background refresh that
+/// commits meanwhile is not seen halfway: the next call reads it whole.
+pub async fn read_fresh<T, F>(state: &Arc<AppState>, read: F) -> Result<T, RpcError>
+where
+    T: Send + 'static,
+    F: Fn(&Connection, &QueryEnv) -> CoreResult<T> + Send + Sync + 'static,
+{
+    let env = Arc::new(prepare(state).await?);
+    let read = Arc::new(read);
+    for attempt in 0..=FRESH_TRIES {
+        let (env, read) = (env.clone(), read.clone());
+        let last = attempt == FRESH_TRIES;
+        let answer = state
+            .db_call(move |c| {
+                let tx = c.transaction()?;
+                if !last && !index::is_fresh(&tx)? {
+                    return Ok(None);
+                }
+                read(&tx, &env).map(Some)
+            })
+            .await?;
+        match answer {
+            Some(v) => return Ok(v),
+            None => {
+                index::refresh_now(state).await?;
+            }
+        }
+    }
+    unreachable!("the last attempt always answers")
+}
+
 /// `services.list`.
 pub async fn list(state: Arc<AppState>, _: ()) -> Result<Vec<ServiceSummary>, RpcError> {
-    let env = prepare(&state).await?;
-    Ok(state.db_call(move |c| query::list(c, &env)).await?)
+    read_fresh(&state, query::list).await
 }
 
 /// `services.groups`.
 pub async fn groups(state: Arc<AppState>, a: ServiceArgs) -> Result<Vec<ServiceGroup>, RpcError> {
-    let env = prepare(&state).await?;
-    Ok(state
-        .db_call(move |c| query::groups(c, a.service, &env))
-        .await?)
+    read_fresh(&state, move |c, env| query::groups(c, a.service, env)).await
 }
 
 /// `services.rows`.
 pub async fn rows(state: Arc<AppState>, a: RowsArgs) -> Result<Vec<ServiceRow>, RpcError> {
-    let env = prepare(&state).await?;
-    Ok(state
-        .db_call(move |c| query::rows(c, a.service, a.kind, a.lang, &env))
-        .await?)
+    read_fresh(&state, move |c, env| {
+        query::rows(c, a.service, a.kind, a.lang.clone(), env)
+    })
+    .await
 }
 
 /// `services.titles`.
@@ -134,11 +168,8 @@ pub async fn titles(state: Arc<AppState>, a: TitlesArgs) -> Result<Page<ServiceT
     };
     // Bad arguments answer before any index work.
     q.scope.validate()?;
-    let env = prepare(&state).await?;
     let service = a.service;
-    Ok(state
-        .db_call(move |c| query::titles(c, service, &q, &env))
-        .await?)
+    read_fresh(&state, move |c, env| query::titles(c, service, &q, env)).await
 }
 
 /// `services.continueWatching`.
@@ -146,10 +177,10 @@ pub async fn continue_watching(
     state: Arc<AppState>,
     a: ContinueArgs,
 ) -> Result<Vec<PlaybackPosition>, RpcError> {
-    let env = prepare(&state).await?;
-    Ok(state
-        .db_call(move |c| query::continue_watching(c, a.service, a.limit, &env))
-        .await?)
+    read_fresh(&state, move |c, env| {
+        query::continue_watching(c, a.service, a.limit, env)
+    })
+    .await
 }
 
 /// `services.myList`.
@@ -157,10 +188,7 @@ pub async fn my_list(
     state: Arc<AppState>,
     a: ServiceArgs,
 ) -> Result<Vec<WatchlistEntry>, RpcError> {
-    let env = prepare(&state).await?;
-    Ok(state
-        .db_call(move |c| query::my_list(c, a.service, &env))
-        .await?)
+    read_fresh(&state, move |c, env| query::my_list(c, a.service, env)).await
 }
 
 /// Registers the `services.*` commands.

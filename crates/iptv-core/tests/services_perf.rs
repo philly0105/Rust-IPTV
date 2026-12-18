@@ -1,8 +1,10 @@
 //! Streaming page budgets: one service holding 50,000 distinct titles
 //! across two sources and several groups, about a third of them in both
-//! sources, answers a page of `services.titles` (the first page, a deep
-//! page at offset 20,000 and a search) in under 100 ms, and
-//! `services.list` and `services.rows` in under 250 ms.
+//! sources, answers a page of `services.titles` in under 100 ms, and
+//! `services.list` and `services.rows` in under 250 ms: in every order and
+//! direction, at the first page, deep and on the last page, in each
+//! language scope, a facet, a search and a year range; and again with
+//! English-only on, and in parental hide mode with 300 item locks.
 //!
 //! As in `catalog_perf`, the budgets are not scaled in debug builds: the
 //! dev profile compiles SQLite at opt-level 1, and a de-duplication that
@@ -347,14 +349,14 @@ async fn a_50k_title_service_pages_within_budget() {
         .await;
     check("services.rows series multisub", took, SUMMARY_BUDGET);
 
-    // The de-duplicating scan reads the clustered rows in key order: no
-    // sort of the whole service for the GROUP BY.
+    // Writing the title rows reads the copies in key order: no sort of the
+    // whole service for the GROUP BY.
     let plan: Vec<String> = f
         .state
         .db_call(|c| {
             let mut stmt = c.prepare(
-                "EXPLAIN QUERY PLAN SELECT kind, fkey, ryear, min(rank), gid, item_id, count(*)
-                 FROM service_titles WHERE service = 0 AND kind = 0 GROUP BY kind, fkey, ryear",
+                "EXPLAIN QUERY PLAN SELECT service, kind, fkey, ryear, min(rank), gid, item_id, count(*)
+                 FROM service_copies WHERE service = 0 GROUP BY service, kind, fkey, ryear",
             )?;
             let rows = stmt.query_map([], |r| r.get::<_, String>(3))?;
             Ok(rows.collect::<Result<_, _>>()?)
@@ -366,5 +368,153 @@ async fn a_50k_title_service_pages_within_budget() {
         "the grouping sorts: {plan:?}"
     );
 
+    // Every order, direction and depth a grid can ask for, the language
+    // scopes, and the same again with English-only on and in parental hide
+    // mode with item locks.
+    let shapes = shapes();
+    for (name, cmd, args, want) in &shapes {
+        let (got, took) = f.timed(cmd, args.clone()).await;
+        let budget = budget(cmd);
+        check(name, took, budget);
+        check_total(name, &got, *want);
+    }
+
+    f.call("settings.update", &json!({"patch": {"englishOnly": true}}))
+        .await;
+    for (name, cmd, args, _) in &shapes {
+        let (_, took) = f.timed(cmd, args.clone()).await;
+        check(&format!("english-only {name}"), took, budget(cmd));
+    }
+    f.call("settings.update", &json!({"patch": {"englishOnly": false}}))
+        .await;
+
+    f.call("parental.setPin", &json!({"newPin": "2468"})).await;
+    let status = f.call("parental.status", &Value::Null).await;
+    assert_eq!(status["mode"], "hide", "hide mode is on with a PIN");
+    for n in 0..LOCKED_ITEMS {
+        // Spread over the shared titles, so the locks also displace copies.
+        f.call(
+            "parental.setLocked",
+            &json!({"target": {"sourceId": "a", "contentType": "movie", "kind": "item", "targetId": format!("a{}", n * 14), "name": "Locked"}, "locked": true}),
+        )
+        .await;
+    }
+    for (name, cmd, args, _) in &shapes {
+        let (_, took) = f.timed(cmd, args.clone()).await;
+        check(&format!("hide mode {name}"), took, budget(cmd));
+    }
+    let (list, took) = f.timed("services.list", json!(null)).await;
+    check("hide mode services.list", took, SUMMARY_BUDGET);
+    // A lock on a title with a copy in `b` only leaves `a`'s copy out.
+    assert_eq!(
+        list[0]["movies"].as_i64().unwrap() + list[0]["series"].as_i64().unwrap(),
+        TITLES as i64,
+        "every locked title is shared, so it keeps `b`'s copy"
+    );
+
     assert!(over.is_empty(), "over budget: {over:?}");
+}
+
+/// Item locks of the hide-mode pass: as many as the reviewers timed.
+const LOCKED_ITEMS: usize = 300;
+
+/// The budget of a command.
+fn budget(cmd: &str) -> Duration {
+    if cmd == "services.titles" {
+        PAGE_BUDGET
+    } else {
+        SUMMARY_BUDGET
+    }
+}
+
+/// The `total` a page must report, when the shape pins one.
+#[track_caller]
+fn check_total(name: &str, got: &Value, want: Option<i64>) {
+    if let Some(want) = want {
+        assert_eq!(got["total"].as_i64(), Some(want), "total of {name}");
+        assert!(
+            !got["items"].as_array().unwrap().is_empty(),
+            "{name} returned a page"
+        );
+    }
+}
+
+/// `(name, command, arguments, total)` of every timed shape.
+fn shapes() -> Vec<(String, &'static str, Value, Option<i64>)> {
+    let all = Some(TITLES as i64);
+    let rated = Some((0..TITLES).filter(|n| rating(*n).is_some()).count() as i64);
+    let mut v: Vec<(String, &'static str, Value, Option<i64>)> = Vec::new();
+    for (sort, total) in [
+        ("added", all),
+        ("rating", rated),
+        ("year", all),
+        ("name", all),
+    ] {
+        for dir in ["desc", "asc"] {
+            for offset in [0, 30_000, 49_960] {
+                // A rating sort holds fewer titles; its last page is earlier.
+                let offset = offset.min(total.unwrap() - 40);
+                v.push((
+                    format!("titles {sort} {dir} offset {offset}"),
+                    "services.titles",
+                    json!({"service": "netflix", "sort": sort, "dir": dir, "offset": offset}),
+                    total,
+                ));
+            }
+        }
+    }
+    for (name, args) in [
+        (
+            "lang en offset 30000",
+            json!({"lang": "en", "offset": 30_000}),
+        ),
+        (
+            "lang multisub offset 3000",
+            json!({"lang": "multisub", "offset": 3_000}),
+        ),
+        (
+            "series offset 9000",
+            json!({"kind": "series", "offset": 9_000}),
+        ),
+        (
+            "kids offset 5000",
+            json!({"facet": "kids", "offset": 5_000}),
+        ),
+        (
+            "uhd by name offset 5000",
+            json!({"facet": "uhd", "sort": "name", "offset": 5_000}),
+        ),
+        (
+            "backdrops offset 10000",
+            json!({"withBackdrop": true, "offset": 10_000}),
+        ),
+        (
+            "search by name",
+            json!({"search": "silver harbor", "sort": "name"}),
+        ),
+        (
+            "years 2000-2010 by year",
+            json!({"yearFrom": 2000, "yearTo": 2010, "sort": "year", "dir": "asc", "offset": 5_000}),
+        ),
+    ] {
+        let mut args = args;
+        args["service"] = json!("netflix");
+        v.push((format!("titles {name}"), "services.titles", args, None));
+    }
+    for (name, args) in [
+        ("rows", json!({"service": "netflix"})),
+        (
+            "rows movies en",
+            json!({"service": "netflix", "kind": "movie", "lang": "en"}),
+        ),
+        ("list", json!(null)),
+    ] {
+        let cmd = if name == "list" {
+            "services.list"
+        } else {
+            "services.rows"
+        };
+        v.push((name.to_string(), cmd, args, None));
+    }
+    v
 }

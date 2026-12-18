@@ -21,6 +21,10 @@ const BRACKET_PREFIX = /^\s*(?:\|[^|\s]{1,8}\||\[[^\]\s]{1,8}\]|\([A-Za-z]{2,3}\
 const DASH_PREFIX = /^\s*((?:[A-Z0-9]{1,3}[A-Z]\+?|[A-Z]\+)(?:[-_](?:[A-Z]{2,4}\+?|[A-Z]\+))?)\s*(?:\s-|\|)\s+/;
 /** What may follow a dash prefix without leaving a title behind: years, dashes and tags. */
 const YEAR_OR_TAGS = /^(?:\s|[-–]|(?:19|20)\d{2}|\[[^\]]*\]|\([^)]*\))*$/;
+/** A year-shaped number, bare or inside a tag. */
+const YEAR_NUMBER = /(?:19|20)\d{2}/g;
+/** Dash-prefix parts that name a picture quality: no title is called `4K`, so a token holding one is a prefix. */
+const QUALITY_PREFIX_PARTS = new Set(['4K', 'UHD', 'FHD', 'HD', 'SD']);
 /** `EN: Title` (code checked against COLON_PREFIX_CODES). */
 const COLON_PREFIX = /^\s*([A-Z0-9]{2,4})\s*:\s+/;
 /** `(2019)` or `[2019]` anywhere. */
@@ -42,16 +46,18 @@ function plausibleYear(s: string | undefined): number | undefined {
   return Number.isInteger(y) && y >= 1900 && y <= new Date().getFullYear() + 2 ? y : undefined;
 }
 
+/** A dash-prefix token that names a picture quality (`4K`, `4K-EN`): never a title, so always a prefix. */
+function isQualityToken(token: string): boolean {
+  return token.split(/[-_]/).some((part) => QUALITY_PREFIX_PARTS.has(part));
+}
+
 /**
- * A dash-prefix token that is a code wherever it stands: letters with an optional plus (`EN`,
- * `D+`), a colon code (`4K`), or a pair of those (`4K-D+`). Anything else (`14TH`) is a prefix
- * only when a title follows it: `EN| 14TH - 2026` is the series "14TH", `EN - 1917 (2019)` the film.
+ * True when what follows a dash prefix holds no title of its own: only dashes, tags and at most one
+ * year. Then the token is the title, whatever it looks like: `ZORB - 2021` is the film "ZORB", and so
+ * is `IT - 2017`. With two years the first is the title (`EN - 1917 (2019)` is the film "1917").
  */
-function isCodeToken(token: string): boolean {
-  return token.split(/[-_]/).every((part) => {
-    const letters = part.endsWith('+') ? part.slice(0, -1) : part;
-    return /^[A-Z]+$/.test(letters) || COLON_PREFIX_CODES.has(part);
-  });
+function onlyAYearFollows(rest: string): boolean {
+  return YEAR_OR_TAGS.test(rest) && (rest.match(YEAR_NUMBER) ?? []).length <= 1;
 }
 
 /**
@@ -69,7 +75,7 @@ export function baseTitle(title: string): { title: string; year?: number } {
     const bracket = BRACKET_PREFIX.exec(s);
     if (bracket && bracket[0].length < s.length) s = s.slice(bracket[0].length);
     const dash = DASH_PREFIX.exec(s);
-    if (dash && dash[0].length < s.length && (isCodeToken(dash[1] ?? '') || !YEAR_OR_TAGS.test(s.slice(dash[0].length)))) {
+    if (dash && dash[0].length < s.length && (isQualityToken(dash[1] ?? '') || !onlyAYearFollows(s.slice(dash[0].length)))) {
       s = s.slice(dash[0].length);
     }
     const colon = COLON_PREFIX.exec(s);

@@ -202,7 +202,7 @@ fn run(path: &std::path::Path) -> CoreResult<()> {
 fn unmerged(conn: &rusqlite::Connection, service: ServiceId) -> CoreResult<i64> {
     Ok(conn.query_row(
         "SELECT COALESCE(sum(n), 0) FROM (
-           SELECT count(DISTINCT ryear) AS n FROM service_titles WHERE service = ?1
+           SELECT count(DISTINCT ryear) AS n FROM service_copies WHERE service = ?1
            GROUP BY kind, fkey HAVING count(DISTINCT ryear) > 1)",
         [i64::from(service.index())],
         |r| r.get(0),
@@ -225,7 +225,7 @@ fn leftover_shapes(conn: &rusqlite::Connection) -> CoreResult<()> {
     let mut tails: HashMap<String, usize> = HashMap::new();
     let mut copies = 0usize;
     let mut stmt = conn.prepare(
-        "SELECT i.title FROM service_titles t
+        "SELECT i.title FROM service_copies t
          JOIN service_groups g ON g.gid = t.gid
          JOIN items i ON i.source_id = g.source_id AND i.content_type = g.content_type AND i.item_id = t.item_id",
     )?;

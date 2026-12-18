@@ -64,8 +64,20 @@ describe('baseTitle (core title_base)', () => {
     expect(tb('EN| 14TH - 2026 [MULTI-SUB]')).toEqual(['14TH', 2026]);
     expect(tb('EN| 14TH - Harbor Lights')).toEqual(['Harbor Lights', undefined]);
     expect(tb('EN - 1917 (2019)')).toEqual(['1917', 2019]);
-    expect(tb('NF - 2012 (2009)')).toEqual(['2012', 2009]);
+    expect(tb('NF - 2093 (2024)')).toEqual(['2093', 2024]);
     expect(tb('4K - 1917')).toEqual(['1917', undefined]);
+    expect(tb('4K-EN - 2093')).toEqual(['2093', undefined]);
+  });
+
+  it('keeps a short capital title before a dash year', () => {
+    for (const name of ['ZORB', 'QUAX', 'WELM']) {
+      expect(tb(`${name} - 2021`)).toEqual([name, 2021]);
+    }
+    expect(tb('ZORB - 2021 [MULTI-SUB]')).toEqual(['ZORB', 2021]);
+    expect(tb('ZORB (2021)')).toEqual(['ZORB', 2021]);
+    expect(tb('EN - 2021')).toEqual(['EN', 2021]);
+    expect(tb('EN - ZORB - 2021')).toEqual(['ZORB', 2021]);
+    expect(tb('|EN| ZORB - 2021')).toEqual(['ZORB', 2021]);
   });
 
   it('reads a dash year followed by tags', () => {

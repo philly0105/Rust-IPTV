@@ -1976,6 +1976,8 @@ pub async fn remove(state: &AppState, id: &str) -> CoreResult<()> {
     crate::recording::forget_source(state, id).await;
     // lists: the cascade dropped the source's list items; announce `lists.changed`.
     crate::lists::forget_source(state, id).await;
+    // streaming: its groups left out of service tabs go with it.
+    crate::services::forget_source(state, id).await;
     if let Some(locks) = state.ext::<LockMap>(LOCKS_KEY) {
         locks.remove(id);
     }

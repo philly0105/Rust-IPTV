@@ -793,6 +793,22 @@ pub async fn import_with(
 
     restore_recording_rules(state, &lock, rule_sets, &mut report.warnings).await?;
     restore_watchlist(state, &lock, watch, mode, &mut report.warnings).await?;
+    // streaming: the groups left out of service tabs name their sources, so
+    // they are restored like list items, once every source has its id.
+    if let Err(err) = crate::services::restore_excluded_groups(
+        state,
+        manifest.app_settings.get("streaming"),
+        &source_map,
+        mode == ImportMode::Replace,
+        &mut report.warnings,
+    )
+    .await
+    {
+        report.warnings.push(format!(
+            "Groups left out of Streaming tabs could not be restored: {}",
+            crate::sources::error_text(&err)
+        ));
+    }
     restore_custom_lists(
         state,
         &lock,
@@ -884,6 +900,15 @@ async fn restore_settings(
         let current = state.settings_snapshot();
         let mut patch = Map::new();
         for (key, value) in &manifest.app_settings {
+            let mut value = value.clone();
+            if key == "streaming" {
+                // Its left-out groups name sources by id: they are restored
+                // once the sources have theirs (`restore_excluded_groups`).
+                // Without the field the merge patch keeps the current list.
+                if let Some(streaming) = value.as_object_mut() {
+                    streaming.remove("excludedGroups");
+                }
+            }
             let mut one = Map::new();
             one.insert(key.clone(), value.clone());
             match crate::settings::apply_patch(&current, &Value::Object(one)) {

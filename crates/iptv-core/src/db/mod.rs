@@ -391,6 +391,14 @@ pub const MIGRATIONS: &[Migration] = &[
         sql: include_str!("migrations/0032_service_index.sql"),
         additive: true,
     },
+    // streaming: one row per title and the copies' key parts, so a page
+    // of any order and depth walks one row per title.
+    Migration {
+        version: 33,
+        name: "0033_service_keys",
+        sql: include_str!("migrations/0033_service_keys.sql"),
+        additive: true,
+    },
 ];
 
 /// Message shown when the database was written by a newer build.
@@ -1214,12 +1222,23 @@ mod tests {
             service_index.additive,
             "earlier builds never use the service index"
         );
-        assert_eq!(latest_version(), 32);
+        let service_keys = MIGRATIONS
+            .iter()
+            .find(|m| m.name == "0033_service_keys")
+            .unwrap();
+        assert!(
+            service_keys.additive,
+            "earlier builds never use the service keys"
+        );
+        assert_eq!(latest_version(), 33);
         for table in [
             "service_index_state",
             "service_groups",
             "service_titles",
             "service_index_meta",
+            "service_copies",
+            "service_keys",
+            "service_index_locks",
         ] {
             assert!(has_table(&conn, table).unwrap(), "{table} is created");
         }

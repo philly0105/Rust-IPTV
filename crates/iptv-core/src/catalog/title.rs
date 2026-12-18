@@ -37,6 +37,11 @@ static DASH_PREFIX: Lazy<Regex> = Lazy::new(|| {
 /// dashes and bracketed or parenthesized tags (`2026`, `- 2026 [MULTI-SUB]`).
 static YEAR_OR_TAGS: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"^(?:\s|[-–]|(?:19|20)\d{2}|\[[^\]]*\]|\([^)]*\))*$").unwrap());
+/// A year-shaped number, bare or inside a tag.
+static YEAR_NUMBER: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?:19|20)\d{2}").unwrap());
+/// Dash-prefix parts that name a picture quality. No title is called `4K`,
+/// so a token holding one (`4K`, `4K-EN`) is a prefix wherever it stands.
+const QUALITY_PREFIX_PARTS: &[&str] = &["4K", "UHD", "FHD", "HD", "SD"];
 /// `EN: Title` (code checked against [`COLON_PREFIX_CODES`]).
 static COLON_PREFIX: Lazy<Regex> = Lazy::new(|| Regex::new(r"^\s*([A-Z0-9]{2,4})\s*:\s+").unwrap());
 /// `(2019)` or `[2019]` anywhere.
@@ -78,17 +83,22 @@ fn plausible_year(s: &str) -> Option<i64> {
     (1900..=max_year()).contains(&y).then_some(y)
 }
 
-/// True for a dash-prefix token that is a code wherever it stands: letters
-/// with an optional plus (`EN`, `NF`, `D+`), a colon code (`4K`), or a
-/// pair of those (`4K-EN`, `4K-D+`). Anything else (`14TH`, `3D`) is a
-/// prefix only when a title follows it: `EN| 14TH - 2026` is the series
-/// "14TH" from 2026, while `EN - 1917 (2019)` is still the film "1917".
-fn is_code_token(token: &str) -> bool {
-    token.split(['-', '_']).all(|part| {
-        let letters = part.strip_suffix('+').unwrap_or(part);
-        (!letters.is_empty() && letters.bytes().all(|b| b.is_ascii_uppercase()))
-            || COLON_PREFIX_CODES.contains(&part)
-    })
+/// True for a dash-prefix token that names a picture quality (`4K`,
+/// `4K-EN`, `4K-D+`): never a title, so always a prefix.
+fn is_quality_token(token: &str) -> bool {
+    token
+        .split(['-', '_'])
+        .any(|part| QUALITY_PREFIX_PARTS.contains(&part))
+}
+
+/// True when `rest`, what follows a dash prefix, holds no title of its own:
+/// only dashes, tags and at most one year (`2021`, `- 2026 [MULTI-SUB]`,
+/// `(2019) (US)`). Then the token before it is the title, whatever it looks
+/// like: `ZORB - 2021` is the film "ZORB" from 2021, and so is `IT - 2017`
+/// even though `IT` is also a language code. With two years the first is
+/// the title (`EN - 1917 (2019)` is the film "1917").
+fn only_a_year_follows(rest: &str) -> bool {
+    YEAR_OR_TAGS.is_match(rest) && YEAR_NUMBER.find_iter(rest).count() <= 1
 }
 
 /// Strips language prefixes, quality tags and the year from a provider title.
@@ -110,7 +120,7 @@ pub fn title_base(title: &str) -> (String, Option<i64>) {
         if let Some(c) = DASH_PREFIX.captures(&s) {
             let end = c.get(0).map(|m| m.end()).unwrap_or(0);
             let token = c.get(1).map(|m| m.as_str()).unwrap_or_default();
-            if end < s.len() && (is_code_token(token) || !YEAR_OR_TAGS.is_match(&s[end..])) {
+            if end < s.len() && (is_quality_token(token) || !only_a_year_follows(&s[end..])) {
                 s = s[end..].to_string();
             }
         }
@@ -261,10 +271,34 @@ mod tests {
             tb("EN| 14TH - Harbor Lights"),
             ("Harbor Lights".into(), None)
         );
-        // Language and service codes stay prefixes before a number title.
+        // Language and service codes stay prefixes before a number title
+        // that carries its own year.
         assert_eq!(tb("EN - 1917 (2019)"), ("1917".into(), Some(2019)));
-        assert_eq!(tb("NF - 2012 (2009)"), ("2012".into(), Some(2009)));
+        assert_eq!(tb("NF - 2093 (2024)"), ("2093".into(), Some(2024)));
+        // A quality is never a title.
         assert_eq!(tb("4K - 1917"), ("1917".into(), None));
+        assert_eq!(tb("4K-EN - 2093"), ("2093".into(), None));
+    }
+
+    #[test]
+    fn a_short_capital_title_before_a_dash_year_is_the_title() {
+        // Three films in the "Title - Year" shape stay three titles, not
+        // one called "2021".
+        for (raw, name) in [
+            ("ZORB - 2021", "ZORB"),
+            ("QUAX - 2021", "QUAX"),
+            ("WELM - 2021", "WELM"),
+        ] {
+            assert_eq!(tb(raw), (name.into(), Some(2021)), "{raw:?}");
+        }
+        assert_eq!(tb("ZORB - 2021 [MULTI-SUB]"), ("ZORB".into(), Some(2021)));
+        assert_eq!(tb("ZORB (2021)"), ("ZORB".into(), Some(2021)));
+        // Whatever the token: a language code before a lone year is a title
+        // too, since nothing else would be left to name.
+        assert_eq!(tb("EN - 2021"), ("EN".into(), Some(2021)));
+        // A prefix still goes when a title follows it.
+        assert_eq!(tb("EN - ZORB - 2021"), ("ZORB".into(), Some(2021)));
+        assert_eq!(tb("|EN| ZORB - 2021"), ("ZORB".into(), Some(2021)));
     }
 
     #[test]

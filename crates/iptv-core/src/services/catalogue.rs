@@ -262,6 +262,11 @@ pub struct ServiceMatch {
     /// because the name names a service. Live groups need the service
     /// named: a "NAT GEO" channel group is a TV channel, not Disney+.
     pub brand_only: bool,
+    /// The name is one of the service owner's linear TV channels ("DISNEY
+    /// CHANNEL", "DISNEY JUNIOR", "DISNEY XD"). A live group so named holds
+    /// that channel, not the streaming service; a movie or series group of
+    /// the same name holds shows Disney+ carries, so it still feeds the tab.
+    pub linear_channel: bool,
 }
 
 /// The service a group name names, with its facets and language, or
@@ -280,11 +285,28 @@ pub fn match_group(name: &str) -> Option<ServiceMatch> {
         service = Some(ServiceId::DisneyPlus);
         brand_only = true;
     }
+    let service = service?;
+    // Every token that names Disney+ is a channel name ("DISNEY CHANNEL"),
+    // none the service itself ("DISNEY+", "DISNEY PLUS", a bare "DISNEY").
+    let linear_channel = service == ServiceId::DisneyPlus && !brand_only && {
+        let mut naming = (0..tokens.len())
+            .filter(|i| service_at(&tokens, *i, &ctx) == Some(ServiceId::DisneyPlus))
+            .peekable();
+        naming.peek().is_some()
+            && naming.all(|i| {
+                !tokens[i].plus
+                    && matches!(
+                        tokens.get(i + 1).map(|t| t.word),
+                        Some("CHANNEL" | "JUNIOR" | "XD")
+                    )
+            })
+    };
     Some(ServiceMatch {
-        service: service?,
+        service,
         facets,
         lang: group_language(name),
         brand_only,
+        linear_channel,
     })
 }
 
@@ -320,20 +342,76 @@ pub const LOCAL_REGION_CODES: [(&str, &str); 5] = [
     ("QC", "fr-CA"),
 ];
 
-/// The language [`LOCAL_REGION_CODES`] give a group name: a code that
-/// starts the name before a separator (`QC - `, `GE| `, `PT/BR `), or
-/// one in brackets anywhere (`[GE]`, `|SW|`, `(QC)`).
+/// Country and language words in a group's own language, or languages
+/// the catalog's tables have no word for, read as whole words anywhere in
+/// the name ("VIAPLAY ÍSLANDS KVIKMYNDIR", "DANSK NETFLIX", "TAMIL
+/// NETFLIX"). Kept local for the same reason as [`LOCAL_REGION_CODES`]:
+/// the catalog's tables decide English-only for every list in the app.
+/// English words that are also titles or genres ("ISLAND") are left out.
+pub const LOCAL_LANGUAGE_WORDS: [(&str, &str); 34] = [
+    ("ÍSLANDS", "is"),
+    ("ÍSLAND", "is"),
+    ("ÍSLENSKT", "is"),
+    ("ÍSLENSK", "is"),
+    ("ÍSLENSKA", "is"),
+    ("ICELAND", "is"),
+    ("ICELANDIC", "is"),
+    ("DANSK", "da"),
+    ("DANSKE", "da"),
+    ("NORSK", "no"),
+    ("NORSKE", "no"),
+    ("SVENSK", "sv"),
+    ("SVENSKA", "sv"),
+    ("SVENSKE", "sv"),
+    ("NEDERLANDS", "nl"),
+    ("VLAAMS", "nl"),
+    ("POLSKI", "pl"),
+    ("POLSKIE", "pl"),
+    ("EESTI", "et"),
+    ("ESTONIA", "et"),
+    ("LATVIJA", "lv"),
+    ("LATVIA", "lv"),
+    ("LIETUVA", "lt"),
+    ("LITHUANIA", "lt"),
+    ("TAMIL", "ta"),
+    ("TELUGU", "te"),
+    ("MALAYALAM", "ml"),
+    ("KANNADA", "kn"),
+    ("MARATHI", "mr"),
+    ("BENGALI", "bn"),
+    ("BANGLA", "bn"),
+    ("GUJARATI", "gu"),
+    ("FILIPINO", "fil"),
+    ("TAGALOG", "fil"),
+];
+
+/// The language the local tables give a group name: a
+/// [`LOCAL_REGION_CODES`] code that starts the name before a separator
+/// (`QC - `, `GE| `, `PT/BR `) or sits in brackets anywhere (`[GE]`,
+/// `|SW|`, `(QC)`), else a [`LOCAL_LANGUAGE_WORDS`] word anywhere.
 fn local_language(name: &str) -> Option<&'static str> {
     let upper = name.trim().to_ascii_uppercase();
-    LOCAL_REGION_CODES.iter().find_map(|(code, tag)| {
-        let prefix = upper
-            .strip_prefix(code)
-            .is_some_and(|rest| rest.starts_with([' ', '-', '|', ':']));
-        let bracketed = [('[', ']'), ('|', '|'), ('(', ')')]
-            .iter()
-            .any(|(open, close)| upper.contains(&format!("{open}{code}{close}")));
-        (prefix || bracketed).then_some(*tag)
-    })
+    LOCAL_REGION_CODES
+        .iter()
+        .find_map(|(code, tag)| {
+            let prefix = upper
+                .strip_prefix(code)
+                .is_some_and(|rest| rest.starts_with([' ', '-', '|', ':']));
+            let bracketed = [('[', ']'), ('|', '|'), ('(', ')')]
+                .iter()
+                .any(|(open, close)| upper.contains(&format!("{open}{code}{close}")));
+            (prefix || bracketed).then_some(*tag)
+        })
+        .or_else(|| {
+            let folded = fold(name);
+            let found = tokenize(&folded).find_map(|t| {
+                LOCAL_LANGUAGE_WORDS
+                    .iter()
+                    .find(|(word, _)| *word == t.word)
+                    .map(|(_, tag)| *tag)
+            });
+            found
+        })
 }
 
 /// True when a group's language keeps it in the English scope: English,
@@ -551,12 +629,16 @@ fn is_generic_word(word: &str) -> bool {
 fn service_at(tokens: &[Token<'_>], i: usize, ctx: &Context) -> Option<ServiceId> {
     let t = tokens[i];
     let next = tokens.get(i + 1).map(|n| n.word);
+    let prev = i.checked_sub(1).map(|p| tokens[p].word);
     Some(match t.word {
         "NETFLIX" => ServiceId::Netflix,
         "DISNEY" | "DISNEYPLUS" => ServiceId::DisneyPlus,
-        "APPLE" | "APPLETV" => ServiceId::AppleTvPlus,
+        // "BIG APPLE" is New York.
+        "APPLE" if prev != Some("BIG") => ServiceId::AppleTvPlus,
+        "APPLETV" => ServiceId::AppleTvPlus,
         "AMAZON" | "AMAZONE" | "AMZ" | "AMAZONPRIME" | "PRIMEVIDEO" => ServiceId::PrimeVideo,
-        "PRIME" if !ctx.has_dazn => ServiceId::PrimeVideo,
+        // "PRIME TIME" is a time slot, as "PRIMETIME" is.
+        "PRIME" if !ctx.has_dazn && next != Some("TIME") => ServiceId::PrimeVideo,
         "HBO" | "HBOMAX" => ServiceId::HboMax,
         "MAX" if ctx.generic_but_max => ServiceId::HboMax,
         "HULU" => ServiceId::Hulu,
@@ -564,7 +646,10 @@ fn service_at(tokens: &[Token<'_>], i: usize, ctx: &Context) -> Option<ServiceId
         "PARAMOUNT"
             if t.plus
                 || next == Some("PLUS")
-                || !matches!(next, Some("PICTURES" | "PICTURE" | "NETWORK" | "CHANNEL")) =>
+                || !matches!(
+                    next,
+                    Some("PICTURES" | "PICTURE" | "NETWORK" | "CHANNEL" | "COMEDY")
+                ) =>
         {
             ServiceId::ParamountPlus
         }
@@ -1031,6 +1116,12 @@ mod tests {
             "PINEAPPLE EXPRESS",
             "US| PRIMETIME",
             "PRIMETIME DRAMA",
+            "US| PRIME TIME",
+            "PRIME TIME CINEMA",
+            "PARAMOUNT COMEDY",
+            "ES| PARAMOUNT COMEDY ᴴᴰ",
+            "BIG APPLE",
+            "US| BIG APPLE NEWS",
             "DISCOVERY",
             "US| DISCOVERY CHANNEL",
             "STAR",
@@ -1062,6 +1153,35 @@ mod tests {
         expect("DISNEY+ MARVEL", DisneyPlus, &[Marvel]);
         assert!(!match_group("DISNEY+ MARVEL").unwrap().brand_only);
         expect("NETFLIX STAR WARS", Netflix, &[StarWars]);
+    }
+
+    #[test]
+    fn disney_linear_channels_are_marked() {
+        for name in [
+            "DISNEY CHANNEL",
+            "DISNEY JUNIOR",
+            "DISNEY XD",
+            "US| DISNEY CHANNEL ᴿᴬᵂ",
+            "UK| DISNEY JUNIOR ᴴᴰ",
+        ] {
+            let m = match_group(name).unwrap_or_else(|| panic!("{name:?} matched nothing"));
+            assert_eq!(m.service, DisneyPlus, "{name:?}");
+            assert!(m.linear_channel, "{name:?} is a linear channel");
+        }
+        // The service itself, or a service group that also names a channel.
+        for name in [
+            "DISNEY+",
+            "DE| 24/7 DISNEY+ ᴿᴬᵂ",
+            "[EN] DISNEY",
+            "DISNEY PLUS",
+            "DISNEY+ JUNIOR",
+            "DISNEY+ & DISNEY CHANNEL",
+            "MARVEL MOVIES",
+            "NETFLIX",
+        ] {
+            let m = match_group(name).unwrap_or_else(|| panic!("{name:?} matched nothing"));
+            assert!(!m.linear_channel, "{name:?} is the service");
+        }
     }
 
     #[test]
@@ -1170,6 +1290,26 @@ mod tests {
             ("PT/BR - SHOWTIME", Some("pt-BR")),
             ("BR - NETFLIX", Some("pt-BR")),
             ("|BR| NETFLIX", Some("pt-BR")),
+            // Words the catalog's tables have no entry for, anywhere in the
+            // name: the measured Icelandic Viaplay shapes first.
+            ("VIAPLAY ÍSLANDS KVIKMYNDIR", Some("is")),
+            ("ÍSLANDS VIAPLAY RÖÐ", Some("is")),
+            ("VIAPLAY ÍSLANDS KRAKKAR", Some("is")),
+            ("íslands viaplay", Some("is")),
+            ("VIAPLAY ÍSLENSKT", Some("is")),
+            ("ICELAND VIAPLAY", Some("is")),
+            ("DANSK NETFLIX", Some("da")),
+            ("NORSK NETFLIX", Some("no")),
+            ("NETFLIX SVENSKA FILMER", Some("sv")),
+            ("NETFLIX NEDERLANDS", Some("nl")),
+            ("VIAPLAY POLSKI", Some("pl")),
+            ("NETFLIX EESTI", Some("et")),
+            ("TAMIL NETFLIX", Some("ta")),
+            ("NETFLIX TELUGU", Some("te")),
+            ("PRIME MALAYALAM", Some("ml")),
+            ("PRIME KANNADA", Some("kn")),
+            ("NETFLIX BENGALI", Some("bn")),
+            ("NETFLIX FILIPINO", Some("fil")),
         ];
         for (name, lang) in cases {
             assert_eq!(group_language(name), *lang, "language of {name:?}");
@@ -1186,11 +1326,26 @@ mod tests {
             "NETFLIX SWEDEN SW",
             "NETFLIX BRAVO",
             "NETFLIX QCX",
+            // Whole words only, and English look-alikes say nothing.
+            "NETFLIX DANSKER",
+            "NETFLIX TAMILS",
+            "NETFLIX ISLAND",
+            "NETFLIX ISLANDS",
         ] {
             assert_eq!(local_language(name), None, "{name:?}");
         }
-        // The catalog's reading wins over the local table.
+        // The catalog's reading wins over the local tables.
         assert_eq!(group_language("[FR] GE NETFLIX"), Some("fr"));
+        assert_eq!(group_language("[FR] DANSK NETFLIX"), Some("fr"));
+        // Each language word reads as a language the English scope leaves out.
+        for (word, tag) in LOCAL_LANGUAGE_WORDS {
+            assert_eq!(
+                group_language(&format!("NETFLIX {word}")),
+                Some(tag),
+                "{word}"
+            );
+            assert!(!in_english_scope(Some(tag)), "{word}");
+        }
     }
 
     #[test]

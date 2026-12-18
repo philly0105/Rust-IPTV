@@ -12,7 +12,7 @@
 //! only the rows of the returned page are read from `items`.
 
 use super::catalogue::{in_english_scope, FacetSet, ServiceFacet, ServiceId};
-use super::index::{kind_code, title_name};
+use super::index::{kind_code, shown_name};
 use crate::catalog::vodfilter::YEAR_RANGE;
 use crate::catalog::NamedRow;
 use crate::error::{CoreError, CoreResult};
@@ -45,6 +45,11 @@ pub const YEAR_ROW_MIN: i64 = 10;
 pub const YEAR_ROWS: usize = 3;
 /// Search words past this many are ignored.
 const MAX_SEARCH_WORDS: usize = 16;
+/// A scope whose groups hold less than one in this many of the copies its
+/// services and kinds have is read from those groups' copies alone; a
+/// wider one walks the title rows. Grouping copies costs several times a
+/// step of the walk, so the walk wins well before half.
+const NARROW_SHARE: i64 = 4;
 
 // ---------------------------------------------------------------------------
 // Wire types
@@ -357,23 +362,8 @@ fn load_groups(
 }
 
 // ---------------------------------------------------------------------------
-// The WHERE clause of a scope
+// The conditions of a scope
 // ---------------------------------------------------------------------------
-
-/// Conditions on `service_titles` rows and the values they bind. Column
-/// names carry a `§` where a table alias goes, so the same scope can test
-/// both the row a query reads and the rows a subquery compares it with.
-struct TitleWhere {
-    sql: String,
-    args: Vec<SqlValue>,
-}
-
-impl TitleWhere {
-    /// The conditions on table alias `alias` (`"t."`, `"b."`, or `""`).
-    fn on(&self, alias: &str) -> String {
-        self.sql.replace('§', alias)
-    }
-}
 
 /// The language filter a scope resolves to.
 enum LangScope {
@@ -433,18 +423,79 @@ fn search_words(search: Option<&str>) -> Option<Vec<String>> {
     (!words.is_empty()).then_some(words)
 }
 
-/// The `service_titles` conditions of a scope over the groups of one
-/// service (or of several, for `services.list`), or `None` when no group
-/// is in scope and the answer is empty.
-fn title_where(
+/// A scope resolved against the groups of the services it covers, as SQL
+/// conditions on `service_keys` or `service_copies` rows (both carry the
+/// columns tested). `§` stands where a table alias goes, and every value is
+/// a numbered parameter (`?1`, `?2`), so one statement can test the same
+/// conditions on several aliases and bind them once.
+struct Filter {
+    /// Conditions on the title key: its service, kind and year and the
+    /// search words, the same for every copy of a title.
+    key_sql: String,
+    /// Conditions on one copy: its group (hidden, left out, locked,
+    /// language, facet), its English-only verdict and an item lock. Empty
+    /// when the scope keeps every copy, so each title shows its preferred
+    /// copy.
+    copy_sql: String,
+    /// The values of the numbered parameters, in order.
+    args: Vec<SqlValue>,
+    /// The groups the scope keeps, when they hold a small share of the
+    /// copies ([`NARROW_SHARE`]): the scope's titles are then cheapest to
+    /// read from those groups' copies alone ([`narrow_titles`]).
+    narrow: Option<Vec<i64>>,
+}
+
+impl Filter {
+    fn key(&self, alias: &str) -> String {
+        self.key_sql.replace('§', alias)
+    }
+    fn copy(&self, alias: &str) -> String {
+        if self.copy_sql.is_empty() {
+            "1".to_string()
+        } else {
+            self.copy_sql.replace('§', alias)
+        }
+    }
+    /// The copy conditions on the preferred copy of the title of the copy
+    /// at `alias`, read from the copy's own `best_*` columns.
+    fn copy_of_best(&self, alias: &str) -> String {
+        if self.copy_sql.is_empty() {
+            return "1".to_string();
+        }
+        self.copy_sql
+            .replace("§item_id", &format!("{alias}best_item_id"))
+            .replace("§gid", &format!("{alias}best_gid"))
+            .replace("§non_english", &format!("{alias}best_non_english"))
+            .replace("§locked", &format!("{alias}best_locked"))
+    }
+    /// Both, on one alias.
+    fn on(&self, alias: &str) -> String {
+        format!("{} AND {}", self.key(alias), self.copy(alias))
+    }
+    /// True when the scope can leave a title's preferred copy out while
+    /// keeping another: then that title shows another copy.
+    fn displaces(&self) -> bool {
+        !self.copy_sql.is_empty()
+    }
+    /// A new numbered parameter for `value`.
+    fn param(&mut self, value: SqlValue) -> String {
+        self.args.push(value);
+        format!("?{}", self.args.len())
+    }
+}
+
+/// The scope's conditions over the groups of `services` (one, or all for
+/// `services.list`), or `None` when no group is in scope and the answer is
+/// empty.
+#[allow(clippy::too_many_arguments)]
+fn scope_filter(
     services: &[ServiceId],
     kinds: &[ServiceKind],
     groups: &[Group],
     scope: &Scope,
     env: &QueryEnv,
     search: Option<&[String]>,
-    item_locks: &BTreeMap<(String, ContentType), Vec<String>>,
-) -> Option<TitleWhere> {
+) -> Option<Filter> {
     let lang = lang_scope(scope, env);
     let kind_types: Vec<ContentType> = kinds.iter().map(|k| k.content_type()).collect();
     let candidates: Vec<&Group> = groups
@@ -465,21 +516,36 @@ fn title_where(
     if allowed.is_empty() {
         return None;
     }
-    let mut sql = String::new();
-    let mut args = Vec::new();
+    let mut f = Filter {
+        key_sql: String::new(),
+        copy_sql: String::new(),
+        args: Vec::new(),
+        narrow: None,
+    };
     let codes: Vec<i64> = services.iter().map(|s| i64::from(s.index())).collect();
     if codes.len() == 1 {
-        let _ = write!(sql, "§service = {}", codes[0]);
+        let _ = write!(f.key_sql, "§service = {}", codes[0]);
     } else {
-        let _ = write!(sql, "§service IN ({})", int_list(codes));
+        let _ = write!(f.key_sql, "§service IN ({})", int_list(codes));
     }
     let kind_codes: Vec<i64> = kind_types.iter().filter_map(|ct| kind_code(*ct)).collect();
     if kind_codes.len() == 1 {
-        let _ = write!(sql, " AND §kind = {}", kind_codes[0]);
+        let _ = write!(f.key_sql, " AND §kind = {}", kind_codes[0]);
     } else {
-        let _ = write!(sql, " AND §kind IN ({})", int_list(kind_codes));
+        let _ = write!(f.key_sql, " AND §kind IN ({})", int_list(kind_codes));
     }
-    // Every row of these services and kinds belongs to a candidate group,
+    if scope.year_from.is_some() || scope.year_to.is_some() {
+        let from = scope.year_from.unwrap_or(1);
+        let to = scope.year_to.unwrap_or(9999);
+        let _ = write!(f.key_sql, " AND §ryear BETWEEN {} AND {}", from.max(1), to);
+    }
+    for w in search.unwrap_or_default() {
+        let p = f.param(SqlValue::Text(w.clone()));
+        let _ = write!(f.key_sql, " AND instr(§fkey, {p}) > 0");
+    }
+
+    let mut copy: Vec<String> = Vec::new();
+    // Every copy of these services and kinds belongs to a candidate group,
     // so the shorter of "allowed" and "left out" says the same.
     let blocked: Vec<i64> = candidates
         .iter()
@@ -487,48 +553,25 @@ fn title_where(
         .map(|g| g.gid)
         .collect();
     if !blocked.is_empty() {
+        let gids: Vec<i64> = allowed.iter().map(|g| g.gid).collect();
         if blocked.len() <= allowed.len() {
-            let _ = write!(sql, " AND §gid NOT IN ({})", int_list(blocked));
+            copy.push(format!("§gid NOT IN ({})", int_list(blocked)));
         } else {
-            let _ = write!(
-                sql,
-                " AND §gid IN ({})",
-                int_list(allowed.iter().map(|g| g.gid))
-            );
+            copy.push(format!("§gid IN ({})", int_list(gids.iter().copied())));
+        }
+        let items = |gs: &[&Group]| gs.iter().map(|g| g.item_count.max(0)).sum::<i64>();
+        if items(&allowed) * NARROW_SHARE < items(&candidates) {
+            f.narrow = Some(gids);
         }
     }
     if matches!(lang, LangScope::English) {
-        sql.push_str(" AND §non_english = 0");
-    }
-    if scope.year_from.is_some() || scope.year_to.is_some() {
-        let from = scope.year_from.unwrap_or(1);
-        let to = scope.year_to.unwrap_or(9999);
-        let _ = write!(sql, " AND §ryear BETWEEN {} AND {}", from.max(1), to);
-    }
-    for w in search.unwrap_or_default() {
-        sql.push_str(" AND instr(§fkey, ?) > 0");
-        args.push(SqlValue::Text(w.clone()));
+        copy.push("§non_english = 0".to_string());
     }
     if env.hide.is_some() {
-        for ((source, ct), ids) in item_locks {
-            let gids: Vec<i64> = allowed
-                .iter()
-                .filter(|g| &g.source_id == source && g.content_type == *ct)
-                .map(|g| g.gid)
-                .collect();
-            if gids.is_empty() {
-                continue;
-            }
-            let _ = write!(
-                sql,
-                " AND NOT (§gid IN ({}) AND §item_id IN ({}))",
-                int_list(gids),
-                vec!["?"; ids.len()].join(",")
-            );
-            args.extend(ids.iter().map(|id| SqlValue::Text(id.clone())));
-        }
+        copy.push("§locked = 0".to_string());
     }
-    Some(TitleWhere { sql, args })
+    f.copy_sql = copy.join(" AND ");
+    Some(f)
 }
 
 fn scope_kinds(kind: Option<ServiceKind>) -> Vec<ServiceKind> {
@@ -538,13 +581,42 @@ fn scope_kinds(kind: Option<ServiceKind>) -> Vec<ServiceKind> {
     }
 }
 
-/// The de-duplicating subquery: one row per title key with the shown
-/// copy's columns (SQLite takes bare columns from the `min()` row).
-fn grouped(w: &TitleWhere) -> String {
+/// Columns of [`displaced`] and [`narrow_titles`]: one row per title with
+/// the copy it shows (the first kept copy in key order) and the copies the
+/// scope keeps.
+const TITLE_COLUMNS: &str =
+    "c.gid AS gid, c.item_id AS item_id, c.added AS added, c.rating AS rating,
+     c.backdrop AS backdrop, c.added IS NOT NULL AS has_added, c.ryear <> 0 AS has_year,
+     count(*) AS copies, min(c.rank) AS r";
+
+/// The titles of a scope whose preferred copy the scope leaves out while it
+/// keeps another copy, with the copy each shows instead. Read from the
+/// index of the copies that are not preferred, which also holds what the
+/// scope tests of the preferred copy: one index scan in key order, no
+/// title read and no sort. Columns: `service, kind, fkey, ryear`, then
+/// [`TITLE_COLUMNS`].
+fn displaced(f: &Filter) -> String {
     format!(
-        "SELECT kind, fkey, ryear, min(rank) AS r, gid, item_id, added, rating, backdrop, count(*) AS copies
-         FROM service_titles WHERE {} GROUP BY kind, fkey, ryear",
-        w.on("")
+        "SELECT c.service AS service, c.kind AS kind, c.fkey AS fkey, c.ryear AS ryear, {TITLE_COLUMNS}
+         FROM service_copies c INDEXED BY idx_service_copies_other
+         WHERE c.best = 0 AND {} AND NOT ({})
+         GROUP BY c.service, c.kind, c.fkey, c.ryear",
+        f.on("c."),
+        f.copy_of_best("c."),
+    )
+}
+
+/// Every title of a narrow scope ([`Filter::narrow`]) read from the copies
+/// of its groups alone, through the group index that holds every column a
+/// page shows: no title row is read. Columns as [`displaced`].
+fn narrow_titles(f: &Filter, gids: &[i64]) -> String {
+    format!(
+        "SELECT c.service AS service, c.kind AS kind, c.fkey AS fkey, c.ryear AS ryear, {TITLE_COLUMNS}
+         FROM service_copies c INDEXED BY idx_service_copies_gid
+         WHERE c.gid IN ({}) AND {}
+         GROUP BY c.service, c.kind, c.fkey, c.ryear",
+        int_list(gids.iter().copied()),
+        f.on("c."),
     )
 }
 
@@ -563,43 +635,41 @@ pub fn titles(
     let offset = q.offset.max(0);
     let limit = q.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
     let groups = load_groups(conn, Some(service), env)?;
-    let locks = match env.hide {
-        Some(_) => item_locks(conn)?,
-        None => BTreeMap::new(),
-    };
     let words = search_words(q.search.as_deref());
-    let Some(w) = title_where(
+    let Some(f) = scope_filter(
         &[service],
         &scope_kinds(q.scope.kind),
         &groups,
         &q.scope,
         env,
         words.as_deref(),
-        &locks,
     ) else {
         return Ok(Page::empty(offset, limit));
     };
-    let picked = page_rows(conn, &w, q, offset, limit)?;
-    let total = if picked.is_empty() || offset > 0 || picked.len() as i64 == limit {
-        count_titles_in(conn, &w, q)?
-    } else {
+    let (picked, counted) = page_rows(conn, &f, q, offset, limit, service)?;
+    let total = match counted {
+        Some(total) => total,
         // A short first page holds the whole scope.
-        picked.len() as i64
+        None if offset == 0 && !picked.is_empty() && (picked.len() as i64) < limit => {
+            picked.len() as i64
+        }
+        None => count_titles_in(conn, &f, q)?,
     };
     let by_gid: HashMap<i64, &Group> = groups.iter().map(|g| (g.gid, g)).collect();
     let mut items = Vec::with_capacity(picked.len());
     for p in picked {
+        // The index and the catalog are read in one snapshot that the
+        // freshness check passed, so both lookups find their row; a miss
+        // is skipped rather than failing the page.
         let Some(g) = by_gid.get(&p.gid) else {
             continue;
         };
         let r = ItemRef::new(g.source_id.clone(), g.content_type, p.item_id);
-        // A row the index still lists but the catalog lost between the
-        // freshness check and this read is skipped, not an error.
         let Some(named) = crate::catalog::get_named(conn, &r)? else {
             continue;
         };
         items.push(ServiceTitle {
-            item: to_item(named, p.ryear),
+            item: to_item(named, p.ryear, &p.fkey),
             facets: g.facets.to_vec(),
             copies: p.copies,
         });
@@ -625,40 +695,82 @@ fn shown_copy_filters(q: &TitlesQuery, alias: &str) -> String {
     sql
 }
 
-/// Distinct titles of a scope, with the shown-copy filters applied.
-fn count_titles_in(conn: &Connection, w: &TitleWhere, q: &TitlesQuery) -> CoreResult<i64> {
-    let shown = shown_copy_filters(q, "");
-    let sql = if shown.is_empty() {
-        // Without them only the keys matter: no shown copy to pick, the
-        // cheapest grouping.
-        format!(
-            "SELECT count(*) FROM (SELECT 1 FROM service_titles WHERE {} GROUP BY kind, fkey, ryear)",
-            w.on("")
-        )
-    } else {
-        format!("SELECT count(*) FROM ({}) WHERE 1{shown}", grouped(w))
-    };
-    Ok(conn
-        .prepare_cached(&sql)?
-        .query_row(params_from_iter(w.args.iter()), |r| r.get(0))?)
+/// Distinct titles of a scope, with the shown-copy filters applied: those
+/// whose preferred copy is in scope, plus the displaced ones.
+fn count_titles_in(conn: &Connection, f: &Filter, q: &TitlesQuery) -> CoreResult<i64> {
+    if let Some(gids) = &f.narrow {
+        return Ok(conn
+            .prepare_cached(&format!(
+                "SELECT count(*) FROM ({}) WHERE 1{}",
+                narrow_titles(f, gids),
+                shown_copy_filters(q, ""),
+            ))?
+            .query_row(params_from_iter(f.args.iter()), |r| r.get(0))?);
+    }
+    if f.copy_sql.contains("§gid") {
+        // A scope that leaves groups out can displace many titles; one
+        // scan of the copies in key order counts the scope without sorting
+        // them, at a cost that does not grow with how many are displaced.
+        return Ok(conn
+            .prepare_cached(&format!(
+                "SELECT count(*) FROM (SELECT rating, backdrop, min(rank)
+                   FROM service_copies c WHERE {} GROUP BY c.service, c.kind, c.fkey, c.ryear) WHERE 1{}",
+                f.on("c."),
+                shown_copy_filters(q, ""),
+            ))?
+            .query_row(params_from_iter(f.args.iter()), |r| r.get(0))?);
+    }
+    let mut total: i64 = conn
+        .prepare_cached(&format!(
+            "SELECT count(*) FROM service_keys k WHERE {}{}",
+            f.on("k."),
+            shown_copy_filters(q, "k."),
+        ))?
+        .query_row(params_from_iter(f.args.iter()), |r| r.get(0))?;
+    if f.displaces() {
+        total += conn
+            .prepare_cached(&format!(
+                "SELECT count(*) FROM ({}) WHERE 1{}",
+                displaced(f),
+                shown_copy_filters(q, ""),
+            ))?
+            .query_row(params_from_iter(f.args.iter()), |r| r.get::<_, i64>(0))?;
+    }
+    Ok(total)
 }
 
-/// The index a descending sort walks in order, with its ORDER BY. Each
-/// leads with the service and ends with the title key, so the walk needs
-/// no sort and stops once the page is full.
-fn walk_order(sort: ServiceSort) -> Option<(&'static str, &'static str)> {
-    match sort {
-        ServiceSort::Added => Some((
-            "idx_service_titles_added",
-            "t.added DESC, t.fkey, t.ryear, t.kind",
-        )),
-        ServiceSort::Rating => Some((
-            "idx_service_titles_rating",
-            "t.rating DESC, t.fkey, t.ryear, t.kind",
-        )),
+/// The `service_keys` index a page walks for an order and direction, and
+/// the ORDER BY it is in. Ties break on the title key ascending in both
+/// directions; titles without a date or a year come last in both.
+fn walk_order(sort: ServiceSort, dir: SortDir) -> (&'static str, &'static str) {
+    match (sort, dir) {
+        (ServiceSort::Added, SortDir::Desc) => (
+            "idx_service_keys_added_desc",
+            "added DESC, fkey, ryear, kind",
+        ),
+        (ServiceSort::Added, SortDir::Asc) => (
+            "idx_service_keys_added_asc",
+            "has_added DESC, added, fkey, ryear, kind",
+        ),
+        (ServiceSort::Rating, SortDir::Desc) => (
+            "idx_service_keys_rating_desc",
+            "rating DESC, fkey, ryear, kind",
+        ),
+        (ServiceSort::Rating, SortDir::Asc) => {
+            ("idx_service_keys_rating_asc", "rating, fkey, ryear, kind")
+        }
         // Titles without a year have ryear 0, last in a descending walk.
-        ServiceSort::Year => Some(("idx_service_titles_year", "t.ryear DESC, t.fkey, t.kind")),
-        ServiceSort::Name => None,
+        (ServiceSort::Year, SortDir::Desc) => {
+            ("idx_service_keys_year_desc", "ryear DESC, fkey, kind")
+        }
+        (ServiceSort::Year, SortDir::Asc) => (
+            "idx_service_keys_year_asc",
+            "has_year DESC, ryear, fkey, kind",
+        ),
+        (ServiceSort::Name, SortDir::Asc) => ("idx_service_keys_name_asc", "fkey, ryear, kind"),
+        (ServiceSort::Name, SortDir::Desc) => {
+            ("idx_service_keys_name_desc", "fkey DESC, ryear, kind")
+        }
     }
 }
 
@@ -666,106 +778,148 @@ fn walk_order(sort: ServiceSort) -> Option<(&'static str, &'static str)> {
 struct Picked {
     gid: i64,
     item_id: String,
+    /// The title key's name part; it carries the origin tag of a title
+    /// that tagged copies keep apart.
+    fkey: String,
     /// The title key's year after resolution; 0 when it has none.
     ryear: i64,
     copies: i64,
 }
 
-/// The shown copies of one page.
+/// The shown copies of one page, and the scope's title count when the page
+/// query found it on the way.
 ///
-/// Default (descending) date, rating and year sorts walk that column's
-/// index and keep a row only when no better copy of its title is in scope,
-/// so a page reads about `offset + limit` titles' rows instead of grouping
-/// and sorting the whole service. Name order and ascending sorts group
-/// the scope (in key order) and sort it.
+/// Titles whose preferred copy is in scope come from a walk of the
+/// `service_keys` index of the order, one row per title, which stops once
+/// the page is full. When the scope can leave a preferred copy out, the
+/// titles it displaces ([`displaced`]) are merged into that walk in the
+/// same order. A narrow scope reads its groups' copies instead
+/// ([`narrow_titles`]) and counts them in the same statement.
 fn page_rows(
     conn: &Connection,
-    w: &TitleWhere,
+    f: &Filter,
     q: &TitlesQuery,
     offset: i64,
     limit: i64,
-) -> CoreResult<Vec<Picked>> {
+    service: ServiceId,
+) -> CoreResult<(Vec<Picked>, Option<i64>)> {
     let default_dir = if q.sort == ServiceSort::Name {
         SortDir::Asc
     } else {
         SortDir::Desc
     };
-    let dir = q.dir.unwrap_or(default_dir);
-    let mut args: Vec<&SqlValue> = Vec::new();
-    let sql = match walk_order(q.sort).filter(|_| dir == SortDir::Desc) {
-        Some((index, order)) => {
-            args.extend(w.args.iter());
-            args.extend(w.args.iter());
-            format!(
-                "SELECT t.gid, t.item_id, t.kind, t.fkey, t.ryear FROM service_titles t INDEXED BY {index}
-                 WHERE {}{}
-                   AND NOT EXISTS (SELECT 1 FROM service_titles b
-                     WHERE b.service = t.service AND b.kind = t.kind AND b.fkey = t.fkey AND b.ryear = t.ryear
-                       AND (b.rank, b.gid, b.item_id) < (t.rank, t.gid, t.item_id) AND {})
-                 ORDER BY {order} LIMIT {limit} OFFSET {offset}",
-                w.on("t."),
-                shown_copy_filters(q, "t."),
-                w.on("b."),
-            )
-        }
-        None => {
-            args.extend(w.args.iter());
-            let dir = match dir {
-                SortDir::Asc => "ASC",
-                SortDir::Desc => "DESC",
-            };
-            let order = match q.sort {
-                ServiceSort::Added => format!("added {dir} NULLS LAST, "),
-                ServiceSort::Rating => format!("rating {dir}, "),
-                ServiceSort::Year => format!("(ryear = 0), ryear {dir}, "),
-                ServiceSort::Name => format!("fkey {dir}, "),
-            };
-            format!(
-                "SELECT gid, item_id, kind, fkey, ryear FROM ({}) WHERE 1{}
-                 ORDER BY {order}fkey, ryear, kind LIMIT {limit} OFFSET {offset}",
-                grouped(w),
-                shown_copy_filters(q, ""),
-            )
-        }
-    };
-    let rows: Vec<(i64, String, i64, String, i64)> = {
+    let (index, order) = walk_order(q.sort, q.dir.unwrap_or(default_dir));
+    if let Some(gids) = &f.narrow {
+        let sql = format!(
+            "SELECT kind, fkey, ryear, gid, item_id, copies, count(*) OVER ()
+             FROM ({}) WHERE 1{}
+             ORDER BY {order} LIMIT {limit} OFFSET {offset}",
+            narrow_titles(f, gids),
+            shown_copy_filters(q, ""),
+        );
+        let mut total = None;
+        let mut out = Vec::new();
         let mut stmt = conn.prepare_cached(&sql)?;
-        let rows = stmt.query_map(params_from_iter(args), |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+        let mut rows = stmt.query(params_from_iter(f.args.iter()))?;
+        while let Some(r) = rows.next()? {
+            total = Some(r.get(6)?);
+            out.push(Picked {
+                gid: r.get(3)?,
+                item_id: r.get(4)?,
+                fkey: r.get(1)?,
+                ryear: r.get(2)?,
+                copies: r.get(5)?,
+            });
+        }
+        return Ok((out, total));
+    }
+    let walk = format!(
+        "SELECT k.kind AS kind, k.fkey AS fkey, k.ryear AS ryear, k.gid AS gid, k.item_id AS item_id,
+                k.added AS added, k.rating AS rating, k.has_added AS has_added, k.has_year AS has_year,
+                k.copies AS copies
+         FROM service_keys k INDEXED BY {index}
+         WHERE {}{}",
+        f.on("k."),
+        shown_copy_filters(q, "k."),
+    );
+    let sql = if f.displaces() {
+        // Only the first `offset + limit` displaced titles can reach the
+        // page, so their arm keeps that many (a bounded sort, not a sort of
+        // every displaced title).
+        format!(
+            "{walk}
+             UNION ALL
+             SELECT * FROM (
+               SELECT kind, fkey, ryear, gid, item_id, added, rating, has_added, has_year, copies
+               FROM ({}) WHERE 1{}
+               ORDER BY {order} LIMIT {})
+             ORDER BY {order} LIMIT {limit} OFFSET {offset}",
+            displaced(f),
+            shown_copy_filters(q, ""),
+            offset + limit,
+        )
+    } else {
+        format!("{walk} ORDER BY {order} LIMIT {limit} OFFSET {offset}")
+    };
+    let rows: Vec<(i64, String, i64, i64, String, i64)> = {
+        let mut stmt = conn.prepare_cached(&sql)?;
+        let rows = stmt.query_map(params_from_iter(f.args.iter()), |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(9)?,
+            ))
         })?;
         rows.collect::<Result<_, _>>()?
     };
-    // Copies of each title on the page: a short range of the clustered key.
+    // A title's copies in scope: all of them when the scope keeps every
+    // copy, else a short range of the clustered copies.
+    let n = f.args.len();
     let mut count = conn.prepare_cached(&format!(
-        "SELECT count(*) FROM service_titles WHERE {} AND kind = ? AND fkey = ? AND ryear = ?",
-        w.on("")
+        "SELECT count(*) FROM service_copies c
+         WHERE c.service = ?{} AND c.kind = ?{} AND c.fkey = ?{} AND c.ryear = ?{} AND {}",
+        n + 1,
+        n + 2,
+        n + 3,
+        n + 4,
+        f.copy("c."),
     ))?;
     let mut out = Vec::with_capacity(rows.len());
-    for (gid, item_id, kind, fkey, ryear) in rows {
-        let mut a: Vec<SqlValue> = w.args.clone();
-        a.extend([
-            SqlValue::Integer(kind),
-            SqlValue::Text(fkey),
-            SqlValue::Integer(ryear),
-        ]);
-        let copies: i64 = count.query_row(params_from_iter(a.iter()), |r| r.get(0))?;
+    for (kind, fkey, ryear, gid, item_id, all) in rows {
+        let copies = if f.displaces() && all > 1 {
+            let mut a: Vec<SqlValue> = f.args.clone();
+            a.extend([
+                SqlValue::Integer(i64::from(service.index())),
+                SqlValue::Integer(kind),
+                SqlValue::Text(fkey.clone()),
+                SqlValue::Integer(ryear),
+            ]);
+            count.query_row(params_from_iter(a.iter()), |r| r.get(0))?
+        } else {
+            all
+        };
         out.push(Picked {
             gid,
             item_id,
+            fkey,
             ryear,
             copies,
         });
     }
-    Ok(out)
+    Ok((out, None))
 }
 
 /// The item as `catalog.movies` / `catalog.series` return it, except
-/// `titleBase` and `year`: the name the tab shows ([`title_name`] of the raw
-/// title, so cards and TMDB lookups get the clean name) and the title key's
-/// resolved year (`ryear`, 0 for none).
-fn to_item(named: NamedRow, ryear: i64) -> TitleItem {
-    let name = title_name(&named.row.title);
-    let display = Some(name.display).filter(|d| !d.trim().is_empty());
+/// `titleBase` and `year`: the name the tab shows ([`shown_name`] of the raw
+/// title, so cards and TMDB lookups get the clean name, with the origin tag
+/// when tagged copies are kept apart) and the title key's resolved year
+/// (`ryear`, 0 for none).
+fn to_item(named: NamedRow, ryear: i64, fkey: &str) -> TitleItem {
+    let name = shown_name(&named.row.title, fkey);
+    let display = Some(name).filter(|d| !d.trim().is_empty());
     let year = (ryear != 0).then_some(ryear);
     if named.row.content_type == ContentType::Series {
         let mut s = named.into_series();
@@ -803,6 +957,35 @@ const ROW_FACETS: [ServiceFacet; 15] = [
     ServiceFacet::NatGeo,
 ];
 
+/// Titles in scope per key year: (movies, series, rated).
+type YearCounts = BTreeMap<i64, (i64, i64, i64)>;
+
+/// Adds the rows of a `ryear, movies, series, rated` query to `counts`.
+fn add_year_counts(
+    conn: &Connection,
+    sql: &str,
+    args: &[SqlValue],
+    counts: &mut YearCounts,
+) -> CoreResult<()> {
+    let mut stmt = conn.prepare_cached(sql)?;
+    let rows = stmt.query_map(params_from_iter(args.iter()), |r| {
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, Option<i64>>(1)?.unwrap_or(0),
+            r.get::<_, Option<i64>>(2)?.unwrap_or(0),
+            r.get::<_, Option<i64>>(3)?.unwrap_or(0),
+        ))
+    })?;
+    for row in rows {
+        let (year, movies, series, rated) = row?;
+        let e = counts.entry(year).or_default();
+        e.0 += movies;
+        e.1 += series;
+        e.2 += rated;
+    }
+    Ok(())
+}
+
 /// The rows a tab shows under a scope, in display order.
 pub fn rows(
     conn: &Connection,
@@ -817,62 +1000,44 @@ pub fn rows(
         ..Scope::default()
     };
     let groups = load_groups(conn, Some(service), env)?;
-    let locks = match env.hide {
-        Some(_) => item_locks(conn)?,
-        None => BTreeMap::new(),
-    };
-    let Some(w) = title_where(
-        &[service],
-        &scope_kinds(kind),
-        &groups,
-        &scope,
-        env,
-        None,
-        &locks,
-    ) else {
+    let Some(f) = scope_filter(&[service], &scope_kinds(kind), &groups, &scope, env, None) else {
         return Ok(Vec::new());
     };
-    // Facets present among the groups in scope, each as a 0/1 column of
-    // the grouped titles: a title is in a facet row when any of its copies
-    // in scope is in a group with that facet.
-    let in_scope: Vec<&Group> = groups
-        .iter()
-        .filter(|g| g.feeds_tab() && g.is_title_group())
-        .collect();
-    let facets: Vec<(ServiceFacet, Vec<i64>)> = ROW_FACETS
-        .iter()
-        .filter_map(|f| {
-            let gids: Vec<i64> = in_scope
-                .iter()
-                .filter(|g| has_facet(g.facets, *f))
-                .map(|g| g.gid)
-                .collect();
-            (!gids.is_empty()).then_some((*f, gids))
-        })
-        .collect();
-    let mut cols = String::new();
-    let mut sums = String::new();
-    for (i, (_, gids)) in facets.iter().enumerate() {
-        let _ = write!(
-            cols,
-            ", sum(gid IN ({})) AS f{i}",
-            int_list(gids.iter().copied())
-        );
-        let _ = write!(sums, ", sum(f{i} > 0)");
+    // Titles per key year, kind and rating: one walk of the year index
+    // (already in year order, so the grouping needs no sort), plus the
+    // displaced titles.
+    let mut per_year = YearCounts::new();
+    let per_year_sql = |from: String| {
+        format!(
+            "SELECT ryear, sum(kind = 0), sum(kind = 1), sum(rating IS NOT NULL) FROM ({from}) GROUP BY ryear"
+        )
+    };
+    if let Some(gids) = &f.narrow {
+        add_year_counts(
+            conn,
+            &per_year_sql(narrow_titles(&f, gids)),
+            &f.args,
+            &mut per_year,
+        )?;
+    } else {
+        add_year_counts(
+            conn,
+            &format!(
+                "SELECT ryear, sum(kind = 0), sum(kind = 1), sum(rating IS NOT NULL)
+                 FROM service_keys k INDEXED BY idx_service_keys_year_desc WHERE {} GROUP BY ryear",
+                f.on("k.")
+            ),
+            &f.args,
+            &mut per_year,
+        )?;
     }
-    let sql = format!(
-        "SELECT count(*), sum(kind = 0), sum(kind = 1), sum(rating IS NOT NULL){sums}
-         FROM (SELECT kind, min(rank), rating{cols} FROM service_titles WHERE {} GROUP BY kind, fkey, ryear)",
-        w.on("")
-    );
-    let counts: Vec<i64> =
-        conn.prepare_cached(&sql)?
-            .query_row(params_from_iter(w.args.iter()), |r| {
-                (0..4 + facets.len())
-                    .map(|i| r.get::<_, Option<i64>>(i).map(Option::unwrap_or_default))
-                    .collect()
-            })?;
-    let (total, movies, series, rated) = (counts[0], counts[1], counts[2], counts[3]);
+    if f.displaces() && f.narrow.is_none() {
+        add_year_counts(conn, &per_year_sql(displaced(&f)), &f.args, &mut per_year)?;
+    }
+    let (movies, series, rated) = per_year
+        .values()
+        .fold((0, 0, 0), |a, v| (a.0 + v.0, a.1 + v.1, a.2 + v.2));
+    let total = movies + series;
     let mut out = Vec::new();
     if total == 0 {
         return Ok(out);
@@ -921,35 +1086,55 @@ pub fn rows(
             movies,
         ));
     }
-    let mut facet_rows: Vec<(ServiceFacet, i64)> = facets
+    // A title is in a facet row when any of its copies in scope is in a
+    // group with that facet: the distinct keys of those groups' copies.
+    let in_scope: Vec<&Group> = groups
         .iter()
-        .enumerate()
-        .map(|(i, (f, _))| (*f, counts[4 + i]))
-        .filter(|(f, n)| *n >= if f.is_brand() { 1 } else { FACET_ROW_MIN })
+        .filter(|g| g.feeds_tab() && g.is_title_group())
         .collect();
+    let mut facet_rows: Vec<(ServiceFacet, i64)> = Vec::new();
+    for facet in ROW_FACETS {
+        let gids: Vec<i64> = in_scope
+            .iter()
+            .filter(|g| has_facet(g.facets, facet))
+            .map(|g| g.gid)
+            .collect();
+        if gids.is_empty() {
+            continue;
+        }
+        let n: i64 = conn
+            .prepare_cached(&format!(
+                "SELECT count(*) FROM (SELECT DISTINCT c.kind, c.fkey, c.ryear
+                   FROM service_copies c INDEXED BY idx_service_copies_gid
+                   WHERE c.gid IN ({}) AND {})",
+                int_list(gids),
+                f.on("c.")
+            ))?
+            .query_row(params_from_iter(f.args.iter()), |r| r.get(0))?;
+        if n >= if facet.is_brand() { 1 } else { FACET_ROW_MIN } {
+            facet_rows.push((facet, n));
+        }
+    }
     // Count descending; equal counts keep the facet order (stable sort).
     facet_rows.sort_by_key(|r| std::cmp::Reverse(r.1));
-    for (f, n) in facet_rows {
+    for (facet, n) in facet_rows {
         out.push(row(
-            format!("facet-{}", f.as_str()),
+            format!("facet-{}", facet.as_str()),
             kind,
-            Some(f),
+            Some(facet),
             None,
             ServiceSort::Added,
             n,
         ));
     }
-    let years_sql = format!(
-        "SELECT ryear, count(*) FROM (SELECT ryear FROM service_titles WHERE {} AND ryear <> 0 GROUP BY kind, fkey, ryear)
-         GROUP BY ryear HAVING count(*) >= {YEAR_ROW_MIN} ORDER BY ryear DESC LIMIT {YEAR_ROWS}",
-        w.on("")
-    );
-    let mut stmt = conn.prepare_cached(&years_sql)?;
-    let years = stmt.query_map(params_from_iter(w.args.iter()), |r| {
-        Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
-    })?;
-    for y in years {
-        let (year, n) = y?;
+    let mut years: Vec<(i64, i64)> = per_year
+        .iter()
+        .filter(|(y, _)| **y != 0)
+        .map(|(y, c)| (*y, c.0 + c.1))
+        .filter(|(_, n)| *n >= YEAR_ROW_MIN)
+        .collect();
+    years.sort_by_key(|(y, _)| std::cmp::Reverse(*y));
+    for (year, n) in years.into_iter().take(YEAR_ROWS) {
         let year = i32::try_from(year).unwrap_or_default();
         out.push(row(
             format!("year-{year}"),
@@ -976,27 +1161,39 @@ pub fn list(conn: &Connection, env: &QueryEnv) -> CoreResult<Vec<ServiceSummary>
         None => BTreeMap::new(),
     };
     let mut counts: HashMap<(i64, i64), i64> = HashMap::new();
-    if let Some(w) = title_where(
+    if let Some(f) = scope_filter(
         &ServiceId::ALL,
         &[ServiceKind::Movie, ServiceKind::Series],
         &groups,
         &Scope::default(),
         env,
         None,
-        &locks,
     ) {
-        let sql = format!(
-            "SELECT service, kind, count(*) FROM (SELECT service, kind FROM service_titles WHERE {} GROUP BY service, kind, fkey, ryear)
-             GROUP BY service, kind",
-            w.on("")
-        );
-        let mut stmt = conn.prepare_cached(&sql)?;
-        let rows = stmt.query_map(params_from_iter(w.args.iter()), |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-        })?;
-        for row in rows {
-            let (s, k, n): (i64, i64, i64) = row?;
-            counts.insert((s, k), n);
+        let mut sqls = vec![match &f.narrow {
+            Some(gids) => format!(
+                "SELECT service, kind, count(*) FROM ({}) GROUP BY service, kind",
+                narrow_titles(&f, gids)
+            ),
+            None => format!(
+                "SELECT service, kind, count(*) FROM service_keys k WHERE {} GROUP BY service, kind",
+                f.on("k.")
+            ),
+        }];
+        if f.displaces() && f.narrow.is_none() {
+            sqls.push(format!(
+                "SELECT service, kind, count(*) FROM ({}) GROUP BY service, kind",
+                displaced(&f)
+            ));
+        }
+        for sql in sqls {
+            let mut stmt = conn.prepare_cached(&sql)?;
+            let rows = stmt.query_map(params_from_iter(f.args.iter()), |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })?;
+            for row in rows {
+                let (s, k, n): (i64, i64, i64) = row?;
+                *counts.entry((s, k)).or_default() += n;
+            }
         }
     }
     let mut out = Vec::new();
@@ -1082,26 +1279,33 @@ pub fn groups(
 // ---------------------------------------------------------------------------
 
 /// The movie and series groups feeding the tab of `service`, by
-/// `(source, type, category)`.
+/// `(source, type, category)`, with their index ids.
 fn member_groups(
     conn: &Connection,
     service: ServiceId,
     env: &QueryEnv,
-) -> CoreResult<HashSet<(String, ContentType, String)>> {
+) -> CoreResult<HashMap<(String, ContentType, String), i64>> {
     Ok(load_groups(conn, Some(service), env)?
         .into_iter()
         .filter(|g| g.feeds_tab() && g.is_title_group())
-        .map(|g| (g.source_id, g.content_type, g.category_id))
+        .map(|g| ((g.source_id, g.content_type, g.category_id), g.gid))
         .collect())
 }
 
-/// The raw catalog title of item `r` when it is a title of a group in
-/// `members`; `None` when it is not.
+/// What a member item is called: its raw catalog title and its copy's
+/// title key (empty when the index has no row for it).
+struct MemberTitle {
+    raw: String,
+    fkey: String,
+}
+
+/// The raw catalog title and title key of item `r` when it is a title of a
+/// group in `members`; `None` when it is not.
 fn member_title(
     conn: &Connection,
     r: &ItemRef,
-    members: &HashSet<(String, ContentType, String)>,
-) -> CoreResult<Option<String>> {
+    members: &HashMap<(String, ContentType, String), i64>,
+) -> CoreResult<Option<MemberTitle>> {
     if kind_code(r.content_type).is_none() {
         return Ok(None);
     }
@@ -1114,17 +1318,26 @@ fn member_title(
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
-    Ok(row
-        .filter(|(c, _)| members.contains(&(r.source_id.clone(), r.content_type, c.clone())))
-        .map(|(_, title)| title))
+    let Some((category, raw)) = row else {
+        return Ok(None);
+    };
+    let Some(gid) = members.get(&(r.source_id.clone(), r.content_type, category)) else {
+        return Ok(None);
+    };
+    let fkey: String = conn
+        .prepare_cached("SELECT fkey FROM service_copies WHERE gid = ?1 AND item_id = ?2")?
+        .query_row(params![gid, r.item_id], |row| row.get(0))
+        .optional()?
+        .unwrap_or_default();
+    Ok(Some(MemberTitle { raw, fkey }))
 }
 
 /// Gives a stored snapshot the name `services.titles` shows for the same
-/// item: [`title_name`] of the item's raw catalog title. The snapshot keeps
-/// the title it was saved with when that name would be empty. Snapshots carry
-/// no year, so there is no year to resolve.
-fn rename_snapshot(snapshot: &mut ItemSnapshot, raw_title: &str) {
-    let display = title_name(raw_title).display;
+/// item: [`shown_name`] of the item's raw catalog title and title key. The
+/// snapshot keeps the title it was saved with when that name would be
+/// empty. Snapshots carry no year, so there is no year to resolve.
+fn rename_snapshot(snapshot: &mut ItemSnapshot, raw_title: &str, fkey: &str) {
+    let display = shown_name(raw_title, fkey);
     if !display.trim().is_empty() {
         snapshot.title = display;
     }
@@ -1159,9 +1372,9 @@ pub fn continue_watching(
         if out.len() == limit {
             break;
         }
-        if let Some(raw) = member_title(conn, &p.item_ref, &members)? {
+        if let Some(m) = member_title(conn, &p.item_ref, &members)? {
             if let Some(snapshot) = p.snapshot.as_mut() {
-                rename_snapshot(snapshot, &raw);
+                rename_snapshot(snapshot, &m.raw, &m.fkey);
             }
             out.push(p);
         }
@@ -1185,8 +1398,8 @@ pub fn my_list(
     }
     let mut out = Vec::new();
     for mut e in crate::watchlist::list_filtered(conn, None, None, env.hide)? {
-        if let Some(raw) = member_title(conn, &e.item_ref, &members)? {
-            rename_snapshot(&mut e.snapshot, &raw);
+        if let Some(m) = member_title(conn, &e.item_ref, &members)? {
+            rename_snapshot(&mut e.snapshot, &m.raw, &m.fkey);
             out.push(e);
         }
     }
@@ -1235,10 +1448,15 @@ mod tests {
     #[test]
     fn a_snapshot_takes_the_clean_name_unless_it_is_empty() {
         let mut s = snapshot("saved");
-        rename_snapshot(&mut s, "4K-D+ - Harbor Lights (2026) (US)");
+        rename_snapshot(&mut s, "4K-D+ - Harbor Lights (2026) (US)", "harbor lights");
         assert_eq!(s.title, "Harbor Lights");
+        // A title that tagged copies keep apart shows its tag.
         let mut s = snapshot("saved");
-        rename_snapshot(&mut s, "   ");
+        let split = format!("harbor lights{}US", super::super::index::TAG_SEPARATOR);
+        rename_snapshot(&mut s, "4K-D+ - Harbor Lights (2026) (US)", &split);
+        assert_eq!(s.title, "Harbor Lights (US)");
+        let mut s = snapshot("saved");
+        rename_snapshot(&mut s, "   ", "");
         assert_eq!(s.title, "saved");
     }
 }

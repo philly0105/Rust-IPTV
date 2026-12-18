@@ -9,6 +9,11 @@
 //! catalog pins the provider title and group shapes a real library showed
 //! (service prefixes with a plus, origin tags, tags after a dash year,
 //! region-coded foreign groups, `MAX` live groups), with invented titles.
+//! Small catalogs after it pin the review findings: short capital titles
+//! before a dash year, groups named in their own language, origin tags that
+//! keep national versions apart, title years before provider years, linear
+//! channels, left-out groups that follow their source, item locks set after
+//! indexing, and one snapshot per answer while imports commit.
 
 use iptv_core::catalog::language::is_non_english;
 use iptv_core::error::{RpcError, RpcErrorCode};
@@ -1055,7 +1060,7 @@ async fn a_removed_source_leaves_nothing_behind() {
             Ok(c.query_row(
                 "SELECT (SELECT count(*) FROM service_groups WHERE source_id = 's2'),
                         (SELECT count(*) FROM service_index_state WHERE source_id = 's2'),
-                        (SELECT count(*) FROM service_titles WHERE gid NOT IN (SELECT gid FROM service_groups))",
+                        (SELECT count(*) FROM service_copies WHERE gid NOT IN (SELECT gid FROM service_groups))",
                 [],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )?)
@@ -1086,7 +1091,7 @@ async fn a_removed_source_leaves_nothing_behind() {
         .state
         .db_call(|c| {
             Ok(c.query_row(
-                "SELECT (SELECT count(*) FROM service_groups) + (SELECT count(*) FROM service_titles) + (SELECT count(*) FROM service_index_state)",
+                "SELECT (SELECT count(*) FROM service_groups) + (SELECT count(*) FROM service_copies) + (SELECT count(*) FROM service_keys) + (SELECT count(*) FROM service_titles) + (SELECT count(*) FROM service_index_state)",
                 [],
                 |r| r.get(0),
             )?)
@@ -1680,4 +1685,501 @@ async fn max_beside_a_country_name_is_an_hbo_max_live_group() {
     // Denmark, the Netherlands' round-the-clock list and the USA; the
     // MONO MAX and SKY MAX channels stay out.
     assert_eq!(ids, ["l_den", "l_nl", "l_usa"]);
+}
+
+// ---------------------------------------------------------------------------
+// Review findings: title names, keys, languages, look-alikes, left-out
+// groups, item locks and one snapshot per answer (invented titles)
+// ---------------------------------------------------------------------------
+
+/// `(source, type, category id, name, position)`.
+type Cat = (&'static str, &'static str, &'static str, &'static str, i64);
+/// `(source, type, category id, item id, raw title, provider year)`.
+type Row = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    Option<i64>,
+);
+
+/// A catalog of two sources, `s1` before `s2`, from the rows given.
+async fn catalog_app(categories: &'static [Cat], rows: &'static [Row]) -> App {
+    let dir = tempfile::tempdir().unwrap();
+    let (sink, _events) = BroadcastSink::channel(256);
+    let state = AppState::new(dir.path().to_path_buf(), Arc::new(sink), false)
+        .await
+        .unwrap();
+    state
+        .db_call(move |c| {
+            for (id, pos) in [("s1", 0), ("s2", 1)] {
+                c.execute(
+                    "INSERT INTO sources(id, kind, name, position, created_at, config_json)
+                     VALUES (?1, 'xtream', ?1, ?2, CURRENT_TIMESTAMP, '{}')",
+                    params![id, pos],
+                )?;
+            }
+            for (src, ct, id, name, pos) in categories {
+                c.execute(
+                    "INSERT INTO categories(source_id, content_type, category_id, name, position)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![src, ct, id, name, pos],
+                )?;
+            }
+            for (pos, (src, ct, cat, id, title, year)) in rows.iter().enumerate() {
+                let name = categories
+                    .iter()
+                    .find(|c| c.0 == *src && c.1 == *ct && c.2 == *cat)
+                    .map(|c| c.3);
+                c.execute(
+                    "INSERT INTO items(source_id, content_type, item_id, category_id, title, year, position, non_english)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    params![src, ct, id, cat, title, year, pos as i64, is_non_english(title, name)],
+                )?;
+            }
+            for src in ["s1", "s2"] {
+                for ct in [ContentType::Movie, ContentType::Series, ContentType::Live] {
+                    iptv_core::catalog::recount_categories(c, src, ct)?;
+                }
+            }
+            Ok(())
+        })
+        .await
+        .unwrap();
+    App {
+        state,
+        router: build_router(),
+        _dir: dir,
+    }
+}
+
+/// Every title of a service in name order, as `shown` gives them.
+async fn by_name(a: &App, service: &str) -> Vec<Shown> {
+    shown(
+        &a.call(
+            "services.titles",
+            json!({"service": service, "lang": "all", "sort": "name", "limit": 200}),
+        )
+        .await,
+    )
+}
+
+const SHORT_TITLE_CATS: &[Cat] = &[("s1", "movie", "nf", "NETFLIX MOVIES", 0)];
+const SHORT_TITLE_ROWS: &[Row] = &[
+    ("s1", "movie", "nf", "z1", "ZORB - 2021", None),
+    ("s1", "movie", "nf", "q1", "QUAX - 2021", None),
+    ("s1", "movie", "nf", "w1", "WELM - 2021", None),
+    ("s1", "movie", "nf", "w2", "WELM (2021)", None),
+    ("s1", "movie", "nf", "n1", "NF - 2093 (2024)", None),
+];
+
+#[tokio::test]
+async fn short_capital_titles_before_a_dash_year_stay_apart() {
+    let a = catalog_app(SHORT_TITLE_CATS, SHORT_TITLE_ROWS).await;
+    // Three films, not one card called "2021"; the two shapes of WELM meet.
+    assert_eq!(
+        by_name(&a, "netflix").await,
+        [
+            s("s1/n1", "2093", Some(2024), 1),
+            s("s1/q1", "QUAX", Some(2021), 1),
+            s("s1/w1", "WELM", Some(2021), 2),
+            s("s1/z1", "ZORB", Some(2021), 1),
+        ]
+    );
+}
+
+const WORD_LANGUAGE_CATS: &[Cat] = &[
+    ("s1", "movie", "vp_is", "VIAPLAY ÍSLANDS KVIKMYNDIR", 0),
+    ("s1", "movie", "vp_kids", "VIAPLAY ÍSLANDS KRAKKAR", 1),
+    ("s1", "movie", "vp", "VIAPLAY MOVIES", 2),
+    ("s1", "series", "vp_rod", "ÍSLANDS VIAPLAY RÖÐ", 0),
+    ("s1", "movie", "nf_da", "DANSK NETFLIX", 3),
+    ("s1", "movie", "nf_ta", "TAMIL NETFLIX", 4),
+    ("s1", "movie", "nf", "NETFLIX MOVIES", 5),
+];
+const WORD_LANGUAGE_ROWS: &[Row] = &[
+    (
+        "s1",
+        "movie",
+        "vp_is",
+        "i1",
+        "Sólvík og Hrafnar",
+        Some(2022),
+    ),
+    ("s1", "movie", "vp_kids", "i2", "Litli Hrafn", Some(2023)),
+    ("s1", "movie", "vp", "e1", "Quillon Bay", Some(2021)),
+    ("s1", "series", "vp_rod", "i3", "Fjörður", Some(2020)),
+    ("s1", "movie", "nf_da", "d1", "Havnen", Some(2019)),
+    ("s1", "movie", "nf_ta", "t1", "Kadal Kaatru", Some(2018)),
+    ("s1", "movie", "nf", "e2", "Marlow House", Some(2017)),
+];
+
+#[tokio::test]
+async fn groups_named_in_their_own_language_leave_the_english_scope() {
+    let a = catalog_app(WORD_LANGUAGE_CATS, WORD_LANGUAGE_ROWS).await;
+    let langs = |groups: Value| -> Vec<(String, Option<String>)> {
+        groups
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|g| {
+                (
+                    g["categoryId"].as_str().unwrap().to_string(),
+                    g["lang"].as_str().map(str::to_string),
+                )
+            })
+            .collect()
+    };
+    let lang = |id: &str, l: Option<&str>| (id.to_string(), l.map(str::to_string));
+    assert_eq!(
+        langs(
+            a.call("services.groups", json!({"service": "viaplay"}))
+                .await
+        ),
+        [
+            lang("vp_rod", Some("is")),
+            lang("vp_is", Some("is")),
+            lang("vp_kids", Some("is")),
+            lang("vp", None),
+        ]
+    );
+    assert_eq!(
+        langs(
+            a.call("services.groups", json!({"service": "netflix"}))
+                .await
+        ),
+        [
+            lang("nf_da", Some("da")),
+            lang("nf_ta", Some("ta")),
+            lang("nf", None)
+        ]
+    );
+    // English-only: the Icelandic, Danish and Tamil groups are out as a
+    // whole, in the titles, the tab list and the rows.
+    a.settings(json!({"englishOnly": true})).await;
+    assert_eq!(
+        a.all(json!({"service": "viaplay"})).await,
+        ["s1/e1"],
+        "only the untagged Viaplay group"
+    );
+    assert_eq!(a.all(json!({"service": "netflix"})).await, ["s1/e2"]);
+    let vp = a.summary("viaplay").await.unwrap();
+    assert_eq!(
+        (vp["movies"].clone(), vp["series"].clone()),
+        (json!(1), json!(0))
+    );
+    assert_eq!(
+        a.row_ids(json!({"service": "viaplay"})).await,
+        [("new".to_string(), 1)]
+    );
+    // The group's own language takes it back.
+    let mut is = a.all(json!({"service": "viaplay", "lang": "is"})).await;
+    is.sort();
+    assert_eq!(is, ["s1/i1", "s1/i2", "s1/i3"]);
+}
+
+const ORIGIN_CATS: &[Cat] = &[
+    ("s1", "movie", "nf", "NETFLIX MOVIES", 0),
+    ("s2", "movie", "nf2", "NETFLIX MOVIES", 0),
+];
+const ORIGIN_ROWS: &[Row] = &[
+    // National versions told apart only by their tags, one without a year.
+    ("s1", "movie", "nf", "qus", "Quillon Bay (US)", None),
+    ("s2", "movie", "nf2", "quk", "Quillon Bay (2019) (UK)", None),
+    ("s1", "movie", "nf", "mus", "Marlow House (US)", None),
+    ("s1", "movie", "nf", "muk", "Marlow House (UK)", None),
+    // An untagged copy of the US version's year joins that version.
+    ("s2", "movie", "nf2", "mus2", "Marlow House (2008)", None),
+    (
+        "s1",
+        "movie",
+        "nf",
+        "mus3",
+        "Marlow House (2008) (US)",
+        None,
+    ),
+    // One tag among the copies: tagged and plain copies are one title.
+    (
+        "s1",
+        "movie",
+        "nf",
+        "pus",
+        "NF - Pine Hollow (2020) (US)",
+        None,
+    ),
+    ("s2", "movie", "nf2", "p2", "Pine Hollow", None),
+    // Tags that are not countries are part of the title.
+    ("s1", "movie", "nf", "r1", "Rocky Shore (1976)", None),
+    ("s2", "movie", "nf2", "r2", "Rocky Shore (II)", None),
+    ("s1", "movie", "nf", "h1", "Harbor Lights (2010)", None),
+    ("s2", "movie", "nf2", "h2", "Harbor Lights (TV)", None),
+];
+
+#[tokio::test]
+async fn different_origin_tags_keep_national_versions_apart() {
+    let a = catalog_app(ORIGIN_CATS, ORIGIN_ROWS).await;
+    assert_eq!(
+        by_name(&a, "netflix").await,
+        [
+            s("s1/h1", "Harbor Lights", Some(2010), 1),
+            s("s2/h2", "Harbor Lights (TV)", None, 1),
+            // Each version shows its tag. The yearless US copy takes the
+            // one year its own version's copies carry, never the UK one's.
+            s("s1/muk", "Marlow House (UK)", None, 1),
+            s("s1/mus", "Marlow House (US)", Some(2008), 3),
+            s("s1/pus", "Pine Hollow", Some(2020), 2),
+            s("s2/quk", "Quillon Bay (UK)", Some(2019), 1),
+            s("s1/qus", "Quillon Bay (US)", None, 1),
+            s("s1/r1", "Rocky Shore", Some(1976), 1),
+            s("s2/r2", "Rocky Shore (II)", None, 1),
+        ]
+    );
+    // My List names a kept-apart version with its tag, as the tab does.
+    a.call(
+        "watchlist.toggle",
+        json!({"ref": rf("s1", "movie", "qus"), "snapshot": {"title": "Quillon Bay (US)", "contentType": "movie"}}),
+    )
+    .await;
+    let list = a
+        .call("services.myList", json!({"service": "netflix"}))
+        .await;
+    assert_eq!(list[0]["snapshot"]["title"], "Quillon Bay (US)");
+}
+
+const YEAR_CATS: &[Cat] = &[
+    ("s1", "movie", "nf", "NETFLIX MOVIES", 0),
+    ("s2", "movie", "nf2", "NETFLIX MOVIES", 0),
+];
+const YEAR_ROWS: &[Row] = &[
+    // The title's year keys the copy; the provider's differs.
+    ("s1", "movie", "nf", "q1", "Quillon Bay (2019)", Some(2020)),
+    ("s2", "movie", "nf2", "q2", "Quillon Bay", Some(2020)),
+    // No title year: provider years a year apart are one title...
+    ("s1", "movie", "nf", "m1", "Marlow House", Some(2018)),
+    ("s2", "movie", "nf2", "m2", "Marlow House", Some(2019)),
+    // ...decades apart, a remake.
+    ("s1", "movie", "nf", "g1", "Glass Orchard", Some(1990)),
+    ("s2", "movie", "nf2", "g2", "Glass Orchard", Some(2017)),
+    // Two title years: the provider year picks the one it is near.
+    ("s1", "movie", "nf", "t1", "Tide Ledger (2005)", None),
+    ("s1", "movie", "nf", "t2", "Tide Ledger (2019)", None),
+    ("s2", "movie", "nf2", "t3", "Tide Ledger", Some(2018)),
+];
+
+#[tokio::test]
+async fn the_title_year_keys_a_copy_and_provider_years_break_ties() {
+    let a = catalog_app(YEAR_CATS, YEAR_ROWS).await;
+    assert_eq!(
+        by_name(&a, "netflix").await,
+        [
+            s("s1/g1", "Glass Orchard", Some(1990), 1),
+            s("s2/g2", "Glass Orchard", Some(2017), 1),
+            s("s1/m1", "Marlow House", Some(2018), 2),
+            s("s1/q1", "Quillon Bay", Some(2019), 2),
+            s("s1/t1", "Tide Ledger", Some(2005), 1),
+            s("s1/t2", "Tide Ledger", Some(2019), 2),
+        ]
+    );
+}
+
+const LOOK_ALIKE_CATS: &[Cat] = &[
+    ("s1", "live", "l_dc", "US| DISNEY CHANNEL ᴿᴬᵂ", 0),
+    ("s1", "live", "l_dj", "UK| DISNEY JUNIOR ᴴᴰ", 1),
+    ("s1", "live", "l_dp", "DE| 24/7 DISNEY+ ᴿᴬᵂ", 2),
+    ("s1", "live", "l_pt", "US| PRIME TIME", 3),
+    ("s1", "live", "l_pc", "PARAMOUNT COMEDY", 4),
+    ("s1", "live", "l_ba", "US| BIG APPLE NEWS", 5),
+    ("s1", "movie", "m_pt", "PRIME TIME CINEMA", 0),
+    ("s1", "movie", "m_dis", "DISNEY+ MOVIES", 1),
+    ("s1", "series", "s_dj", "DISNEY JUNIOR SERIES", 0),
+];
+const LOOK_ALIKE_ROWS: &[Row] = &[
+    ("s1", "live", "l_dc", "c1", "Channel One", None),
+    ("s1", "live", "l_dj", "c2", "Channel Two", None),
+    ("s1", "live", "l_dp", "c3", "Channel Three", None),
+    ("s1", "live", "l_pt", "c4", "Channel Four", None),
+    ("s1", "live", "l_pc", "c5", "Channel Five", None),
+    ("s1", "live", "l_ba", "c6", "Channel Six", None),
+    ("s1", "movie", "m_pt", "p1", "Night Reel", Some(2020)),
+    ("s1", "movie", "m_dis", "d1", "Mouse Garden", Some(2021)),
+    ("s1", "series", "s_dj", "j1", "Little Lantern", Some(2022)),
+];
+
+#[tokio::test]
+async fn linear_channels_and_time_slots_feed_no_tab() {
+    let a = catalog_app(LOOK_ALIKE_CATS, LOOK_ALIKE_ROWS).await;
+    let ids = |v: Value| -> Vec<String> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|g| g["categoryId"].as_str().unwrap().to_string())
+            .collect()
+    };
+    // Disney's linear channels are not Disney+ live groups; a series group
+    // named after one still holds shows the service carries.
+    assert_eq!(
+        ids(a
+            .call("services.groups", json!({"service": "disney-plus"}))
+            .await),
+        ["s_dj", "m_dis", "l_dp"]
+    );
+    let list = a.list().await;
+    let tabs: Vec<&str> = list.iter().map(|s| s["id"].as_str().unwrap()).collect();
+    assert_eq!(
+        tabs,
+        ["disney-plus"],
+        "no Prime Video, Paramount+ or Apple TV+ tab"
+    );
+    assert_eq!(list[0]["liveChannels"], 1);
+}
+
+#[tokio::test]
+async fn left_out_groups_follow_their_source_and_go_with_it() {
+    let a = app().await;
+    a.settings(json!({"streaming": {"excludedGroups": ["s1|movie|c_kids", "s2|movie|d_nf", "s2|movie|d_multi"]}}))
+        .await;
+    let excluded = |v: Value| v["streaming"]["excludedGroups"].clone();
+    // A removed source takes its left-out groups with it.
+    a.call("sources.remove", json!({"id": "s2"})).await;
+    assert_eq!(
+        excluded(a.call("settings.get", Value::Null).await),
+        json!(["s1|movie|c_kids"])
+    );
+    // A restore rewrites the backup's keys for the ids its sources got:
+    // here the backup's "old" source was matched to s1; a key of a source
+    // the restore did not carry keeps its id. Merge keeps this machine's
+    // choices beside them.
+    let backup = json!({"excludedGroups": [
+        "old|movie|c_anime", "gone|movie|g1", "s1|series|c_nfs", "old|movie|c_kids"
+    ]});
+    let map: std::collections::HashMap<String, String> =
+        [("old".to_string(), "s1".to_string())].into();
+    let mut warnings = Vec::new();
+    iptv_core::services::restore_excluded_groups(
+        &a.state,
+        Some(&backup),
+        &map,
+        false,
+        &mut warnings,
+    )
+    .await
+    .unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(
+        excluded(a.call("settings.get", Value::Null).await),
+        json!([
+            "s1|movie|c_kids",
+            "s1|movie|c_anime",
+            "gone|movie|g1",
+            "s1|series|c_nfs"
+        ])
+    );
+    // Replace takes the backup's list alone.
+    iptv_core::services::restore_excluded_groups(
+        &a.state,
+        Some(&json!({"excludedGroups": ["old|movie|c_xxx"]})),
+        &map,
+        true,
+        &mut warnings,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        excluded(a.call("settings.get", Value::Null).await),
+        json!(["s1|movie|c_xxx"])
+    );
+    // The left-out group's titles leave the tab.
+    let all = a.all(netflix_movies()).await;
+    assert!(!all.contains(&"s1/ad1".to_string()), "{all:?}");
+}
+
+#[tokio::test]
+async fn an_item_lock_set_or_lifted_after_indexing_moves_the_shown_copy() {
+    let a = app().await;
+    let a01 = || {
+        with(
+            netflix_movies(),
+            json!({"lang": "all", "search": "title a01"}),
+        )
+    };
+    let shown_a01 = |page: Value| shown(&page)[0].clone();
+    assert_eq!(
+        shown_a01(a.call("services.titles", a01()).await),
+        s("s1/a01", "Title A01", Some(2020), 3)
+    );
+    a.call("parental.setPin", json!({"newPin": "2468"})).await;
+    let lock = |locked: bool| json!({"target": {"sourceId": "s1", "contentType": "movie", "kind": "item", "targetId": "a01", "name": "Lock"}, "locked": locked, "pin": "2468"});
+    a.call("parental.setLocked", lock(true)).await;
+    // The preferred copy is locked: the next one in preference shows, in
+    // the titles, a sorted walk, the count and the rows.
+    assert_eq!(
+        shown_a01(a.call("services.titles", a01()).await),
+        s("s1/k1", "Title A01", Some(2020), 2)
+    );
+    let all = a.all(with(netflix_movies(), json!({"sort": "name"}))).await;
+    assert!(all.contains(&"s1/k1".to_string()), "{all:?}");
+    assert!(!all.contains(&"s1/a01".to_string()), "{all:?}");
+    a.call("parental.setLocked", lock(false)).await;
+    assert_eq!(
+        shown_a01(a.call("services.titles", a01()).await),
+        s("s1/a01", "Title A01", Some(2020), 3)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn every_answer_reads_one_snapshot_while_imports_commit() {
+    let a = Arc::new(app().await);
+    a.list().await;
+    let writer = {
+        let a = a.clone();
+        tokio::spawn(async move {
+            for round in 0..20 {
+                // An import commits more titles, and its background refresh
+                // rebuilds pairs one by one, as after a real import.
+                a.state
+                    .db_call(move |c| {
+                        for n in 0..5 {
+                            c.execute(
+                                "INSERT INTO items(source_id, content_type, item_id, category_id, title, year, position)
+                                 VALUES ('s1', 'movie', ?1, 'c_nf', ?2, 2024, 1000)",
+                                params![format!("w{round}_{n}"), format!("Wave {round} {n}")],
+                            )?;
+                        }
+                        Ok(())
+                    })
+                    .await
+                    .unwrap();
+                iptv_core::services::spawn_reindex(&a.state);
+                tokio::task::yield_now().await;
+            }
+        })
+    };
+    let mut pages = 0;
+    while !writer.is_finished() || pages < 20 {
+        for offset in [0, 5, 10] {
+            let page = a
+                .call(
+                    "services.titles",
+                    with(
+                        netflix_movies(),
+                        json!({"lang": "all", "offset": offset, "limit": 5}),
+                    ),
+                )
+                .await;
+            let total = page["total"].as_i64().unwrap();
+            let items = page["items"].as_array().unwrap().len() as i64;
+            // No hole: a page holds every title its total says it should.
+            assert_eq!(items, (total - offset).clamp(0, 5), "{page}");
+            let ids = refs(&page);
+            let unique: HashSet<&String> = ids.iter().collect();
+            assert_eq!(unique.len(), ids.len(), "{ids:?}");
+            pages += 1;
+        }
+    }
+    writer.await.unwrap();
+    assert_eq!(
+        a.summary("netflix").await.unwrap()["movies"],
+        NETFLIX_MOVIES + 100
+    );
 }

@@ -185,12 +185,7 @@
   background-color: var(--color-bg);
   box-shadow: none;
 }
-/* The bar spans the window on the same 4 % gutter as the billboard and rows, at every width. */
-:root[data-service='netflix'] [data-svc='top-bar'] {
-  padding-inline: var(--svc-gutter);
-}
 :root[data-service='netflix'] [data-svc='top-bar-inner'] {
-  max-width: none;
   column-gap: clamp(1.25rem, 2.6vw, 2.75rem);
 }
 
@@ -293,17 +288,21 @@
 
 /* ----------------------------------------------------------------- banner */
 
-/* A vignette from the start edge behind the copy, and the page colour rising from the foot. */
+/*
+ * The service's light vignette from the start edge, and the page colour rising from the foot.
+ * The kit's copy shade keeps the words readable, so this only sets the mood and leaves the
+ * picture visible.
+ */
 :root[data-service='netflix'] [data-svc='hero-scrim'] {
   background:
     linear-gradient(to top, #141414 0%, rgb(20 20 20 / 0.72) 10%, rgb(20 20 20 / 0) 30%),
-    linear-gradient(77deg, rgb(0 0 0 / 0.78) 0%, rgb(0 0 0 / 0.56) 38%, rgb(0 0 0 / 0.18) 62%, rgb(0 0 0 / 0) 85%);
+    linear-gradient(77deg, rgb(0 0 0 / 0.6) 0%, rgb(0 0 0 / 0) 85%);
 }
 :root[data-service='netflix'][dir='rtl'] [data-svc='hero-scrim'],
 :root[data-service='netflix'] [dir='rtl'] [data-svc='hero-scrim'] {
   background:
     linear-gradient(to top, #141414 0%, rgb(20 20 20 / 0.72) 10%, rgb(20 20 20 / 0) 30%),
-    linear-gradient(283deg, rgb(0 0 0 / 0.78) 0%, rgb(0 0 0 / 0.56) 38%, rgb(0 0 0 / 0.18) 62%, rgb(0 0 0 / 0) 85%);
+    linear-gradient(283deg, rgb(0 0 0 / 0.6) 0%, rgb(0 0 0 / 0) 85%);
 }
 :root[data-service='netflix'] [data-svc='hero-slides'] > [data-svc='hero-slide'] {
   padding-bottom: clamp(5rem, 13cqw, 10rem);
@@ -353,7 +352,8 @@
   gap: 0.625rem;
   margin-top: 0.375rem;
 }
-:root[data-service='netflix'] [data-svc='hero-actions'] [data-svc='action'] {
+/* A title page's actions are the banner's, so Play reads the same in both places. */
+:root[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'] {
   height: calc(44rem / 15);
   padding-inline: 1.4rem 1.75rem;
   border: 0;
@@ -364,28 +364,28 @@
   box-shadow: none;
 }
 /* Play is a white fill with black type; the rest are a translucent grey with white type. */
-:root[data-service='netflix'] [data-svc='hero-actions'] [data-svc='action'][data-variant='primary'] {
+:root[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='primary'] {
   background: #ffffff;
   color: #000000;
 }
-:root[data-service='netflix'] [data-svc='hero-actions'] [data-svc='action'][data-variant='primary']:hover {
+:root[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='primary']:hover {
   background: rgb(255 255 255 / 0.75);
 }
-:root[data-service='netflix'] [data-svc='hero-actions'] [data-svc='action'][data-variant='primary']:active {
+:root[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='primary']:active {
   background: rgb(255 255 255 / 0.6);
 }
-:root[data-service='netflix'] [data-svc='hero-actions'] [data-svc='action'][data-variant='secondary'] {
+:root[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='secondary'] {
   background: rgb(109 109 110 / 0.7);
   color: #ffffff;
 }
-:root[data-service='netflix'] [data-svc='hero-actions'] [data-svc='action'][data-variant='secondary']:hover {
+:root[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='secondary']:hover {
   background: rgb(109 109 110 / 0.45);
 }
-:root[data-service='netflix'] [data-svc='hero-actions'] [data-svc='action'][data-variant='secondary']:active {
+:root[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='secondary']:active {
   background: rgb(109 109 110 / 0.3);
 }
 /* An icon-only action (My List) is the service's round outlined control, the same as in the preview. */
-:root[data-service='netflix'] [data-svc='hero-actions'] [data-svc='action'][data-icon-only] {
+:root[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-icon-only] {
   flex: none;
   width: calc(44rem / 15);
   min-width: 0;
@@ -396,19 +396,19 @@
   background: rgb(42 42 42 / 0.6);
   color: #ffffff;
 }
-:root[data-service='netflix'] [data-svc='hero-actions'] [data-svc='action'][data-icon-only]:hover {
+:root[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-icon-only]:hover {
   border-color: #ffffff;
   background: rgb(255 255 255 / 0.12);
 }
-:root[data-service='netflix'] [data-svc='hero-actions'] [data-svc='action'][data-icon-only]:active {
+:root[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-icon-only]:active {
   background: rgb(255 255 255 / 0.2);
 }
-:root[data-service='netflix'] [data-svc='hero-actions'] [data-svc='action'][data-icon-only] svg {
+:root[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-icon-only] svg {
   flex: none;
   width: 1.25rem;
   height: 1.25rem;
 }
-:root[data-service='netflix'] [data-svc='hero-actions'] [data-svc='action']:focus-visible {
+:root[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action']:focus-visible {
   outline: 2px solid #ffffff;
   outline-offset: 3px;
 }
@@ -469,19 +469,11 @@
     min-width: max-content;
     padding-inline: 0.875rem;
   }
-  /* The copy centres over the middle of the art, so the shade rises from the foot through it. */
+  /* The copy is centred, so a side vignette would only darken one edge; the foot blends into the rows. */
   :root[data-service='netflix'] [data-svc='hero-scrim'],
   :root[data-service='netflix'][dir='rtl'] [data-svc='hero-scrim'],
   :root[data-service='netflix'] [dir='rtl'] [data-svc='hero-scrim'] {
-    background: linear-gradient(
-      to top,
-      #141414 0%,
-      rgb(20 20 20 / 0.9) 22%,
-      rgb(20 20 20 / 0.72) 50%,
-      rgb(20 20 20 / 0.62) 66%,
-      rgb(20 20 20 / 0.2) 84%,
-      rgb(20 20 20 / 0) 96%
-    );
+    background: linear-gradient(to top, #141414 0%, rgb(20 20 20 / 0.72) 12%, rgb(20 20 20 / 0) 40%);
   }
   :root[data-service='netflix'] [data-svc='hero'][data-variant='billboard'] [data-svc='hero-controls'] {
     bottom: 0.75rem;
@@ -566,15 +558,20 @@
 /*
  * Page marks: short grey dashes at the end of the heading line, the page in view lighter. As on
  * the service they come up only while the row is hovered, so phones (no hover) never show them.
+ * A narrow window has too many pages for dashes the eye can count, so they wait for 640 px, and
+ * they may shrink to nothing rather than run past the row's end.
  */
-@media (hover: hover) {
+@media (hover: hover) and (min-width: 640px) {
   :root[data-service='netflix'] [data-svc='row'] {
     --svc-pages-width: min(22%, 9rem);
     --svc-pages-room: calc(var(--svc-pages-width) + 0.75rem);
   }
   :root[data-service='netflix'] [data-svc='row-pages'] {
     display: flex;
+    justify-content: flex-end;
+    width: var(--svc-pages-width);
     gap: 0.125rem;
+    overflow: clip;
     opacity: 0;
   }
   :root[data-service='netflix'] [data-svc='row']:hover > [data-svc='row-pages'],
@@ -583,6 +580,7 @@
   }
   :root[data-service='netflix'] [data-svc='row-pages'] > [data-svc='row-page'] {
     flex-basis: 0.75rem;
+    min-width: 0;
     height: 0.125rem;
     border-radius: 0;
     background: #4d4d4d;
@@ -644,6 +642,36 @@
   line-height: 1;
   letter-spacing: -0.02em;
   text-shadow: 0 1px 3px rgb(0 0 0 / 0.7);
+}
+
+/*
+ * Cards have no caption, so a wide card with a backdrop carries its name over the art's foot, set
+ * like the poster-only box above: heavy white display type, tight, low on the picture. Continue
+ * watching adds the time left at the end of that line.
+ */
+:root[data-service='netflix'] {
+  --svc-art-title-size: calc(19rem / 15);
+  --svc-art-title-weight: 900;
+}
+:root[data-service='netflix'] [data-svc='card-art-title'],
+:root[data-service='netflix'] [data-svc='card-time-left'] {
+  display: block;
+}
+:root[data-service='netflix'] [data-svc='card-art-title'] {
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 0.7);
+}
+:root[data-service='netflix'] [data-svc='card-time-left'] {
+  font-size: calc(12rem / 15);
+  font-weight: 700;
+  color: #e5e5e5;
+}
+@media (max-width: 639px) {
+  :root[data-service='netflix'] {
+    --svc-art-title-size: calc(15rem / 15);
+  }
 }
 
 /* Badges are small red tags with white type; marks stay on dark glass. */
@@ -907,7 +935,7 @@
   html:not([data-reduced-motion='true'])[data-service='netflix'] [data-svc='hero-slides'] > [data-svc='hero-slide'][data-state='active'] [data-svc='hero-copy'] {
     animation: nf-copy-in 900ms cubic-bezier(0.2, 0.7, 0.2, 1) 420ms both;
   }
-  html:not([data-reduced-motion='true'])[data-service='netflix'] [data-svc='hero-actions'] [data-svc='action'] {
+  html:not([data-reduced-motion='true'])[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'] {
     transition:
       background-color 200ms ease,
       border-color 200ms ease;

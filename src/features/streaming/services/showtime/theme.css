@@ -270,16 +270,18 @@
 
 /* ------------------------------------------------------------- banner */
 
+/* The foot blends the picture into the black page. The start edge only leans the frame toward the
+   copy: the kit's copy shade keeps the words readable, so this side stays light and the key art shows. */
 :root[data-service='showtime'] [data-svc='hero-scrim'] {
   background:
     linear-gradient(to top, #000000 0%, rgb(0 0 0 / 0.72) 20%, rgb(0 0 0 / 0) 55%),
-    linear-gradient(to right, rgb(0 0 0 / 0.9) 0%, rgb(0 0 0 / 0.45) 40%, rgb(0 0 0 / 0) 70%);
+    linear-gradient(to right, rgb(0 0 0 / 0.4) 0%, rgb(0 0 0 / 0.12) 30%, rgb(0 0 0 / 0) 50%);
 }
 :root[data-service='showtime'][dir='rtl'] [data-svc='hero-scrim'],
 :root[data-service='showtime'] [dir='rtl'] [data-svc='hero-scrim'] {
   background:
     linear-gradient(to top, #000000 0%, rgb(0 0 0 / 0.72) 20%, rgb(0 0 0 / 0) 55%),
-    linear-gradient(to left, rgb(0 0 0 / 0.9) 0%, rgb(0 0 0 / 0.45) 40%, rgb(0 0 0 / 0) 70%);
+    linear-gradient(to left, rgb(0 0 0 / 0.4) 0%, rgb(0 0 0 / 0.12) 30%, rgb(0 0 0 / 0) 50%);
 }
 
 /* The copy hangs off a red bar at its start edge: the frame the network puts around key art. */
@@ -345,26 +347,33 @@
   margin-top: 0.375rem;
 }
 
-/* Buttons the look draws in its own places: capitals, square corners, a white outline for the second. */
-:root[data-service='showtime'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action'] {
+/* Buttons the look draws in its own places: capitals, square corners, a white outline for the second.
+   A title page's action row and its round buttons take the banner's treatment, so Play reads the
+   same in both places. */
+:root[data-service='showtime']
+  :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons'], [data-svc='preview-actions'], [data-svc='panel-actions'])
+  [data-svc='action'] {
   border-radius: var(--radius-xs);
   font-weight: 800;
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
-:root[data-service='showtime'] [data-svc='hero-actions'] [data-svc='action'] {
+:root[data-service='showtime'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'] {
   height: calc(46rem / 15);
   padding-inline: 1.625rem;
   font-size: calc(13rem / 15);
 }
 /* On a phone the three banner buttons share one line: less padding and tracking make the room. */
-:root[data-service='showtime'] [data-svc='chrome'][data-phone] [data-svc='hero-actions'] [data-svc='action']:not([data-icon-only]) {
-  padding-inline: 0.875rem;
+:root[data-service='showtime']
+  [data-svc='chrome'][data-phone]
+  :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons'])
+  [data-svc='action']:not([data-icon-only]) {
+  padding-inline: 0.75rem;
   letter-spacing: 0.08em;
 }
-/* The banner's icon-only My List button stays a square the height of its neighbours. Text padding
-   on it would squeeze its bookmark to nothing. */
-:root[data-service='showtime'] [data-svc='hero-actions'] [data-svc='action'][data-icon-only] {
+/* An icon-only button stays a square the height of its neighbours. Text padding on it would
+   squeeze its icon to nothing. */
+:root[data-service='showtime'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-icon-only] {
   width: calc(46rem / 15);
   padding-inline: 0;
   letter-spacing: 0;
@@ -373,12 +382,18 @@
   padding-inline: 0;
   letter-spacing: 0;
 }
-:root[data-service='showtime'] [data-svc='hero-actions'] [data-svc='action'][data-variant='secondary'] {
+/* The empty and error panels' second action is the same button as the banner's, so it takes the
+   same white outline. */
+:root[data-service='showtime']
+  :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons'], [data-svc='panel-actions'])
+  [data-svc='action'][data-variant='secondary'] {
   border: 2px solid rgb(255 255 255 / 0.85);
   background: rgb(0 0 0 / 0.35);
   color: #ffffff;
 }
-:root[data-service='showtime'] [data-svc='hero-actions'] [data-svc='action'][data-variant='secondary']:hover {
+:root[data-service='showtime']
+  :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons'], [data-svc='panel-actions'])
+  [data-svc='action'][data-variant='secondary']:hover {
   border-color: #ffffff;
   background: #ffffff;
   color: #000000;
@@ -511,9 +526,21 @@
     opacity: 1;
   }
 }
-/* Room for the red bar of a grown card, so it never runs over the caption's first line. */
+/* Room for the red bar of a grown card, so it never runs over the caption's first line. The caption
+   stacks above the frame: a grown frame is its own layer, and its shadow would otherwise dim the
+   hovered card's caption below its neighbours'. */
 :root[data-service='showtime'] [data-svc='card-caption'] {
+  position: relative;
+  z-index: 1;
   padding-top: 0.875rem;
+}
+/* The lift shadow stays close under the art, so it does not reach the next card's caption either. */
+@media (hover: hover) {
+  :root[data-service='showtime'] [data-svc='card'][data-hover='scale']:hover [data-svc='card-frame'] {
+    box-shadow:
+      0 6px 14px rgb(0 0 0 / 0.6),
+      0 18px 32px -12px rgb(0 0 0 / 0.75);
+  }
 }
 :root[data-service='showtime'] [data-svc='card-title'] {
   font-size: calc(12rem / 15);
@@ -708,7 +735,9 @@
   html:not([data-reduced-motion='true'])[data-service='showtime'] [data-svc='card-title'] {
     transition: color var(--svc-hover-ms) var(--svc-ease);
   }
-  html:not([data-reduced-motion='true'])[data-service='showtime'] [data-svc='hero-actions'] [data-svc='action'] {
+  html:not([data-reduced-motion='true'])[data-service='showtime']
+    :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons'], [data-svc='panel-actions'])
+    [data-svc='action'] {
     transition:
       background-color 140ms ease,
       border-color 140ms ease,

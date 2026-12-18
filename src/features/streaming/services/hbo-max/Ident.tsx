@@ -1,7 +1,7 @@
 /*
  * The HBO Max entrance: on black, a violet-blue light rises from below while the wordmark comes up
  * in graphite, a band of white light sweeps across the heavy capitals and leaves the whole mark lit,
- * then everything dims away. About 1.1 s, drawn from the look's own wordmark and colours; the
+ * then everything dims away. One second, drawn from the look's own wordmark and colours; the
  * keyframes live in theme.css under the reduced-motion guard.
  */
 
@@ -12,7 +12,7 @@ import { useReducedMotion } from '@/shell/theme';
 import type { IdentProps } from '../../kit/theme';
 
 /** The whole sequence; the keyframes in theme.css are timed to it. */
-const IDENT_MS = 1100;
+const IDENT_MS = 1000;
 
 export function HboMaxIdent({ brand, onDone }: IdentProps) {
   const reduced = useReducedMotion();

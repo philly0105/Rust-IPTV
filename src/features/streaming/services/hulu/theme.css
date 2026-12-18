@@ -300,15 +300,15 @@
 :root[data-service='hulu'] [data-svc='hero-trailer'] {
   mask-image: var(--hulu-hero-fade);
 }
-/* A hard shade from the start edge carries the copy. Its stops are measured from the copy's own
- * width, not the banner's, so the copy's far end stays shaded at every window size; the shade
- * itself fades out toward the foot for the same seamless edge. */
+/* A shade from the start edge, the service's billboard gradient. The kit's copy shade keeps the
+ * words readable, so this one only sets the mood and can leave most of the picture showing; its
+ * stops follow the copy's width, and it fades out toward the foot for the same seamless edge. */
 :root[data-service='hulu'] [data-svc='hero-scrim'] {
   background: linear-gradient(
     to right,
-    rgb(4 4 5 / 0.94) 0,
-    rgb(4 4 5 / 0.82) calc(var(--svc-gutter) + 18rem),
-    rgb(4 4 5 / 0.7) calc(var(--svc-gutter) + 34rem),
+    rgb(4 4 5 / 0.7) 0,
+    rgb(4 4 5 / 0.5) calc(var(--svc-gutter) + 18rem),
+    rgb(4 4 5 / 0.25) calc(var(--svc-gutter) + 34rem),
     rgb(4 4 5 / 0) calc(var(--svc-gutter) + 52rem)
   );
   mask-image: linear-gradient(to top, rgb(0 0 0 / 0) 0%, #000 30%);
@@ -316,9 +316,9 @@
 :root[data-service='hulu'][dir='rtl'] [data-svc='hero-scrim'] {
   background: linear-gradient(
     to left,
-    rgb(4 4 5 / 0.94) 0,
-    rgb(4 4 5 / 0.82) calc(var(--svc-gutter) + 18rem),
-    rgb(4 4 5 / 0.7) calc(var(--svc-gutter) + 34rem),
+    rgb(4 4 5 / 0.7) 0,
+    rgb(4 4 5 / 0.5) calc(var(--svc-gutter) + 18rem),
+    rgb(4 4 5 / 0.25) calc(var(--svc-gutter) + 34rem),
     rgb(4 4 5 / 0) calc(var(--svc-gutter) + 52rem)
   );
 }
@@ -326,19 +326,22 @@
   padding-bottom: 5.5rem;
 }
 /*
- * Narrow banners: the copy spans the whole width and rises most of the way up, so a side shade
- * cannot reach it. Like the service's phone app, the art stands clear at the top and the copy sits
- * on a tall dark foot: the art stays at a third of its strength up to where the copy starts, which
- * keeps every line at 4.5:1 even over the palest picture.
+ * Narrow banners: the copy spans the whole width, so a side shade cannot reach it and the kit's
+ * copy shade carries it alone. The art fades out over the foot only, where the actions sit, and
+ * otherwise stays in view behind the words.
  */
 @container (max-width: 40rem) {
   :root[data-service='hulu'] [data-svc='hero-art'][data-kind='tint'],
   :root[data-service='hulu'] [data-svc='hero-image'],
   :root[data-service='hulu'] [data-svc='hero-trailer'] {
-    mask-image: linear-gradient(to top, rgb(0 0 0 / 0) 0, rgb(0 0 0 / 0.2) 10rem, rgb(0 0 0 / 0.3) 24rem, #000 30rem);
+    mask-image: linear-gradient(to top, rgb(0 0 0 / 0) 0, rgb(0 0 0 / 0.3) 5rem, #000 14rem);
   }
   :root[data-service='hulu'] [data-svc='hero-scrim'] {
     background: none;
+  }
+  /* A longer rise, so the shade's top melts into the picture instead of drawing a line across it. */
+  :root[data-service='hulu'] [data-svc='hero-copy'] {
+    --svc-copy-shade-reach: 6rem;
   }
   /* 24rem is the tallest the copy gets (a two-line title and a three-line plot) above the foot
    * padding; the room above it is the picture's own. */
@@ -382,12 +385,13 @@
   line-height: 1.5;
   color: #dfe5e9;
 }
-/* Banner buttons: one family of one height and one label size, squared 4px corners and capital
- * labels; the first one stays green and an icon-only one is a square of the same height. */
+/* Banner and title-page buttons: one family of one height and one label size, squared 4px corners
+ * and capital labels; Play, Resume and Episodes stay green and an icon-only one is a square of the
+ * same height. */
 :root[data-service='hulu'] [data-svc='hero-actions'] {
   gap: 0.625rem;
 }
-:root[data-service='hulu'] [data-svc='hero-actions'] [data-svc='action'] {
+:root[data-service='hulu'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'] {
   box-sizing: border-box;
   block-size: calc(46rem / 15);
   min-block-size: calc(46rem / 15);
@@ -400,7 +404,7 @@
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
-:root[data-service='hulu'] [data-svc='hero-actions'] [data-svc='action'][data-icon-only] {
+:root[data-service='hulu'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-icon-only] {
   inline-size: calc(46rem / 15);
   padding-inline: 0;
   justify-content: center;
@@ -667,12 +671,6 @@
   text-transform: uppercase;
   color: #ffffff;
 }
-/* Its buttons share the banner buttons' squared corners and capital labels. */
-:root[data-service='hulu'] [data-svc-page='title'] [data-testid='vod-hero-actions'] :is(button, a) {
-  font-weight: 800;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
 /* A section's own actions beside its heading (Download season and the like) match the row's See
  * all link. */
 :root[data-service='hulu'] [data-svc-page='title'] h2 + div :is(button, a) {
@@ -680,10 +678,6 @@
   font-weight: 800;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-}
-/* The text buttons only: the round icon buttons beside them keep their circles. */
-:root[data-service='hulu'] [data-svc-page='title'] [data-testid='vod-hero-actions'] > :is(button, a, div:not([data-testid]) > :is(button, a)) {
-  border-radius: var(--radius-sm);
 }
 :root[data-service='hulu'] [data-svc='skeleton-block'][data-shape='card'] {
   border-radius: var(--svc-card-radius);
@@ -778,16 +772,14 @@
       background-color 120ms cubic-bezier(0.4, 0, 0.2, 1),
       transform 180ms cubic-bezier(0.4, 0, 0.2, 1);
   }
-  html:not([data-reduced-motion='true'])[data-service='hulu'] [data-svc='hero-actions'] [data-svc='action'],
-  html:not([data-reduced-motion='true'])[data-service='hulu'] [data-svc='panel-actions'] [data-svc='action'] {
+  html:not([data-reduced-motion='true'])[data-service='hulu'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons'], [data-svc='panel-actions']) [data-svc='action'] {
     transition:
       background-color 120ms cubic-bezier(0.4, 0, 0.2, 1),
       color 120ms cubic-bezier(0.4, 0, 0.2, 1),
       transform 120ms cubic-bezier(0.4, 0, 0.2, 1);
   }
   /* Buttons dip a hair when pressed: flat feedback, no spring. */
-  html:not([data-reduced-motion='true'])[data-service='hulu'] [data-svc='hero-actions'] [data-svc='action']:active,
-  html:not([data-reduced-motion='true'])[data-service='hulu'] [data-svc='panel-actions'] [data-svc='action']:active {
+  html:not([data-reduced-motion='true'])[data-service='hulu'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons'], [data-svc='panel-actions']) [data-svc='action']:active {
     transform: scale(0.97);
   }
   /* The banner copy comes up short and quick after the cross-dissolve starts. */

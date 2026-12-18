@@ -1,7 +1,8 @@
 /**
  * Crunchyroll's entrance: a slanted orange band cuts across the screen from the start edge, the
  * wordmark is struck out of it in black, and the band carries on off the far edge to uncover the
- * tab. About 1.1 s. An original composition in the look's own colour and wordmark; it borrows
+ * tab. Just under a second, so the band's own end lands well before the host's 1200 ms limit
+ * even on a slow first frame. An original composition in the look's own colour and wordmark; it borrows
  * nothing from the service's animated logo.
  *
  * The host renders it only when motion is allowed and ends it after 1200 ms at the latest; the

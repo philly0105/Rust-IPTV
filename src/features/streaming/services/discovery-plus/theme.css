@@ -258,45 +258,38 @@
 /* ----------------------------------------------------------------- banner */
 
 /*
- * The billboard darkens hard behind its copy, as the service's own does. The start-edge shade is
- * measured from the copy column (the gutter plus the copy's 36rem), not from the banner's width, so
- * it stays at 0.74 or more to the end of the longest line at any width: white and the plot grey
- * then keep 4.5:1 even over a white sky or snow.
+ * The scrim only blends the art into the page: a foot fade into the graphite, a light start-edge
+ * shade and the blue glow in the corner. The kit's copy shade keeps the copy readable over any
+ * picture, so the art stays visible beside and above it.
  */
 :root[data-service='discovery-plus'] [data-svc='hero-scrim'] {
   background:
-    linear-gradient(to top, #1a1c21 0%, rgb(26 28 33 / 0.75) 20%, rgb(26 28 33 / 0) 55%),
+    linear-gradient(to top, #1a1c21 0%, rgb(26 28 33 / 0.55) 14%, rgb(26 28 33 / 0) 40%),
     linear-gradient(
       to right,
-      rgb(26 28 33 / 0.94) 0,
-      rgb(26 28 33 / 0.84) calc(var(--svc-gutter) + 22rem),
-      rgb(26 28 33 / 0.74) calc(var(--svc-gutter) + 36rem),
-      rgb(26 28 33 / 0) calc(var(--svc-gutter) + 60rem)
+      rgb(26 28 33 / 0.5) 0,
+      rgb(26 28 33 / 0.2) calc(var(--svc-gutter) + 36rem),
+      rgb(26 28 33 / 0) calc(var(--svc-gutter) + 56rem)
     ),
     radial-gradient(70% 60% at 0% 100%, rgb(25 104 199 / 0.28), rgb(25 104 199 / 0) 70%);
 }
 :root[dir='rtl'][data-service='discovery-plus'] [data-svc='hero-scrim'] {
   background:
-    linear-gradient(to top, #1a1c21 0%, rgb(26 28 33 / 0.75) 20%, rgb(26 28 33 / 0) 55%),
+    linear-gradient(to top, #1a1c21 0%, rgb(26 28 33 / 0.55) 14%, rgb(26 28 33 / 0) 40%),
     linear-gradient(
       to left,
-      rgb(26 28 33 / 0.94) 0,
-      rgb(26 28 33 / 0.84) calc(var(--svc-gutter) + 22rem),
-      rgb(26 28 33 / 0.74) calc(var(--svc-gutter) + 36rem),
-      rgb(26 28 33 / 0) calc(var(--svc-gutter) + 60rem)
+      rgb(26 28 33 / 0.5) 0,
+      rgb(26 28 33 / 0.2) calc(var(--svc-gutter) + 36rem),
+      rgb(26 28 33 / 0) calc(var(--svc-gutter) + 56rem)
     ),
     radial-gradient(70% 60% at 100% 100%, rgb(25 104 199 / 0.28), rgb(25 104 199 / 0) 70%);
 }
-/*
- * On a phone the copy runs the full width and fills the lower two thirds of the banner, so the foot
- * shade carries it instead: 0.8 or more up to 21rem from the foot (the top of a two-line title),
- * then a quick fade that leaves the top of the art clear.
- */
+/* On a phone the copy spans the banner, so only the foot fade and the glow remain. */
 @media (max-width: 639px) {
   :root[data-service='discovery-plus'] [data-svc='hero-scrim'],
   :root[dir='rtl'][data-service='discovery-plus'] [data-svc='hero-scrim'] {
     background:
-      linear-gradient(to top, #1a1c21 0, rgb(26 28 33 / 0.92) 9rem, rgb(26 28 33 / 0.8) 21rem, rgb(26 28 33 / 0) 30rem),
+      linear-gradient(to top, #1a1c21 0, rgb(26 28 33 / 0.55) 5rem, rgb(26 28 33 / 0) 12rem),
       radial-gradient(90% 50% at 50% 100%, rgb(25 104 199 / 0.26), rgb(25 104 199 / 0) 70%);
   }
 }
@@ -341,9 +334,10 @@
 /*
  * The banner's buttons as one matched set, the way the service draws them: one height, one corner,
  * a filled blue primary and quiet translucent slate secondaries with no edge. The pages build them
- * from three different components, so the look evens them out here.
+ * from three different components, so the look evens them out here. A title page's actions get the
+ * same set, so Play or Resume there matches the banner's Play.
  */
-:root[data-service='discovery-plus'] [data-svc='hero-actions'] [data-svc='action'] {
+:root[data-service='discovery-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'] {
   height: 3rem;
   min-height: 3rem;
   padding-inline: 1.375rem;
@@ -352,22 +346,22 @@
   font-size: 0.9375rem;
   font-weight: 700;
 }
-:root[data-service='discovery-plus'] [data-svc='hero-actions'] [data-svc='action'][data-variant='primary'] {
+:root[data-service='discovery-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='primary'] {
   box-shadow: 0 6px 16px rgb(0 0 0 / 0.3);
 }
-:root[data-service='discovery-plus'] [data-svc='hero-actions'] [data-svc='action'][data-variant='secondary'] {
+:root[data-service='discovery-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='secondary'] {
   background: rgb(56 62 71 / 0.8);
   color: #ffffff;
 }
-:root[data-service='discovery-plus'] [data-svc='hero-actions'] [data-svc='action'][data-variant='secondary']:hover {
+:root[data-service='discovery-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='secondary']:hover {
   background: rgb(76 84 96 / 0.9);
 }
 /* A saved title: the selected slate, so My List reads as on without turning into a second primary. */
-:root[data-service='discovery-plus'] [data-svc='hero-actions'] [data-svc='action'][data-variant='secondary'][aria-pressed='true'] {
+:root[data-service='discovery-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='secondary'][aria-pressed='true'] {
   background: #2c3a52;
   box-shadow: inset 0 0 0 1px rgb(110 176 255 / 0.45);
 }
-:root[data-service='discovery-plus'] [data-svc='hero-actions'] [data-svc='action'][data-icon-only] {
+:root[data-service='discovery-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-icon-only] {
   width: 3rem;
   min-width: 3rem;
   padding: 0;
@@ -707,16 +701,16 @@
 
   /* Entrance: the glow swells, the wordmark rises into it, the plus turns into place, then all fades. */
   html:not([data-reduced-motion='true'])[data-service='discovery-plus'] [data-dp-ident] {
-    animation: dp-ident-layer 1100ms linear both;
+    animation: dp-ident-layer 950ms linear both;
   }
   html:not([data-reduced-motion='true'])[data-service='discovery-plus'] [data-dp-ident-glow] {
-    animation: dp-ident-glow 1000ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+    animation: dp-ident-glow 860ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
   }
   html:not([data-reduced-motion='true'])[data-service='discovery-plus'] [data-dp-ident-mark] {
-    animation: dp-ident-mark 620ms cubic-bezier(0.2, 0.8, 0.2, 1) 120ms both;
+    animation: dp-ident-mark 540ms cubic-bezier(0.2, 0.8, 0.2, 1) 100ms both;
   }
   html:not([data-reduced-motion='true'])[data-service='discovery-plus'] [data-dp-ident] [data-dp-plus] {
-    animation: dp-ident-plus 520ms cubic-bezier(0.34, 1.56, 0.64, 1) 300ms both;
+    animation: dp-ident-plus 450ms cubic-bezier(0.34, 1.56, 0.64, 1) 260ms both;
   }
 }
 

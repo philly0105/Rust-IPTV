@@ -131,15 +131,10 @@
 
 :root[data-service='viaplay'] [data-svc='top-bar'] {
   height: calc(72rem / 15);
-  padding-inline: var(--svc-gutter);
   box-shadow: none;
 }
 :root[data-service='viaplay'] [data-svc='top-bar'][data-phone] {
   height: calc(58rem / 15);
-}
-/* The banner and rows run edge to edge on wide screens, so the bar's wordmark and exit stay on the same gutter. */
-:root[data-service='viaplay'] [data-svc='top-bar-inner'] {
-  max-width: none;
 }
 /* Over the banner the bar is only a soft dusk from the top edge, in the floor's own blue. */
 :root[data-service='viaplay'] [data-svc='top-bar'][data-variant='overlay']::before {
@@ -282,16 +277,24 @@
 
 /* ---------------------------------------------------------------- banner */
 
+/*
+ * The copy keeps its contrast from the kit's copy shade, set a little above the default so the
+ * yellow kicker clears 4.5:1 over a white picture with room to spare. The scrim then only blends
+ * the banner into the floor: a soft dusk at the start edge, so more of the picture shows.
+ */
+:root[data-service='viaplay'] {
+  --svc-copy-shade: 0.82;
+}
 :root[data-service='viaplay'] [data-svc='hero-scrim'] {
   background:
     linear-gradient(to top, var(--color-bg) 0%, rgb(27 27 36 / 0.78) 20%, rgb(27 27 36 / 0) 56%),
-    linear-gradient(to right, rgb(27 27 36 / 0.9) 0%, rgb(27 27 36 / 0.5) 38%, rgb(27 27 36 / 0) 66%);
+    linear-gradient(to right, rgb(27 27 36 / 0.55) 0%, rgb(27 27 36 / 0.22) 30%, rgb(27 27 36 / 0) 52%);
 }
 :root[data-service='viaplay'][dir='rtl'] [data-svc='hero-scrim'],
 :root[data-service='viaplay'] [dir='rtl'] [data-svc='hero-scrim'] {
   background:
     linear-gradient(to top, var(--color-bg) 0%, rgb(27 27 36 / 0.78) 20%, rgb(27 27 36 / 0) 56%),
-    linear-gradient(to left, rgb(27 27 36 / 0.9) 0%, rgb(27 27 36 / 0.5) 38%, rgb(27 27 36 / 0) 66%);
+    linear-gradient(to left, rgb(27 27 36 / 0.55) 0%, rgb(27 27 36 / 0.22) 30%, rgb(27 27 36 / 0) 52%);
 }
 :root[data-service='viaplay'] [data-svc='hero-slides'] > [data-svc='hero-slide'] {
   padding-bottom: 5.25rem;
@@ -343,7 +346,8 @@
 :root[data-service='viaplay'] [data-svc='action'][data-variant='secondary']:hover {
   background-color: rgb(255 255 255 / 0.23);
 }
-:root[data-service='viaplay'] [data-svc='hero-actions'] [data-svc='action']:not([data-icon-only]) {
+/* A title page's Play, Resume, Trailer and My List are the same pills as the banner's. */
+:root[data-service='viaplay'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action']:not([data-icon-only]) {
   min-height: calc(46rem / 15);
   padding-inline: 1.5rem;
   font-size: calc(15.5rem / 15);
@@ -354,7 +358,7 @@
   padding: 0;
   aspect-ratio: 1;
 }
-:root[data-service='viaplay'] [data-svc='hero-actions'] [data-svc='action'][data-icon-only] {
+:root[data-service='viaplay'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-icon-only] {
   inline-size: calc(46rem / 15);
   block-size: calc(46rem / 15);
   min-height: 0;
@@ -552,6 +556,23 @@
     linear-gradient(to left, rgb(27 27 36 / 0.86) 0%, rgb(27 27 36 / 0.62) 48%, rgb(27 27 36 / 0.3) 72%, rgb(27 27 36 / 0.18) 100%),
     linear-gradient(to top, rgb(27 27 36 / 0.5), rgb(27 27 36 / 0) 60%);
 }
+/*
+ * With no captions, a wide Continue tile names itself over its art and says how long is left,
+ * above the gradient progress bar, in the look's heavy display weight.
+ */
+:root[data-service='viaplay'] {
+  --svc-art-title-weight: 800;
+}
+:root[data-service='viaplay'] [data-svc='card-art-title'],
+:root[data-service='viaplay'] [data-svc='card-time-left'] {
+  display: block;
+}
+:root[data-service='viaplay'] [data-svc='card-art-title'] {
+  letter-spacing: -0.015em;
+}
+:root[data-service='viaplay'] [data-svc='card-time-left'] {
+  font-weight: 600;
+}
 :root[data-service='viaplay'] [data-svc='card-fallback-title'] {
   letter-spacing: -0.02em;
   line-height: 1.05;
@@ -714,22 +735,22 @@
 
   /* Entrance: the glow blooms, the wordmark rises, the gradient sweeps through it, all fades. */
   html:not([data-reduced-motion='true'])[data-service='viaplay'] [data-vp-ident] {
-    animation: vp-ident-out 240ms var(--vp-ease) 900ms both;
+    animation: vp-ident-out 200ms var(--vp-ease) 760ms both;
   }
   html:not([data-reduced-motion='true'])[data-service='viaplay'] [data-vp-ident-glow] {
-    animation: vp-glow 1100ms var(--vp-ease) both;
+    animation: vp-glow 960ms var(--vp-ease) both;
   }
   html:not([data-reduced-motion='true'])[data-service='viaplay'] [data-vp-ident-mark] {
-    animation: vp-mark-in 520ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    animation: vp-mark-in 480ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
   }
   html:not([data-reduced-motion='true'])[data-service='viaplay'] [data-vp-ident-sweep] {
-    animation: vp-sweep 640ms cubic-bezier(0.55, 0, 0.25, 1) 220ms both;
+    animation: vp-sweep 560ms cubic-bezier(0.55, 0, 0.25, 1) 200ms both;
   }
   html:not([data-reduced-motion='true'])[data-service='viaplay'] [data-vp-ident-dot] {
-    animation: vp-dot 420ms cubic-bezier(0.3, 1.5, 0.5, 1) 120ms both;
+    animation: vp-dot 400ms cubic-bezier(0.3, 1.5, 0.5, 1) 110ms both;
   }
   html:not([data-reduced-motion='true'])[data-service='viaplay'] [data-vp-ident-line] {
-    animation: vp-line 560ms var(--vp-ease) 300ms both;
+    animation: vp-line 500ms var(--vp-ease) 260ms both;
   }
 }
 

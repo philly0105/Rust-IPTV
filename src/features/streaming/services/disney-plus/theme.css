@@ -337,16 +337,21 @@
   opacity: 0.5;
   transform: none;
 }
+/*
+ * Only a soft night fall from the start edge and the foot, to sit the card in the page. The kit's
+ * copy shade keeps the words readable (6:1 or better over a white picture with no scrim at all),
+ * so most of the art stays clear, as on the service's banner cards.
+ */
 :root[data-service='disney-plus'] [data-svc='hero-scrim'] {
   background:
-    linear-gradient(to top, rgb(4 7 20 / 0.92) 0%, rgb(4 7 20 / 0.55) 30%, rgb(4 7 20 / 0) 62%),
-    linear-gradient(to right, rgb(4 7 20 / 0.85) 0%, rgb(4 7 20 / 0.35) 38%, rgb(4 7 20 / 0) 62%);
+    linear-gradient(to top, rgb(4 7 20 / 0.55) 0%, rgb(4 7 20 / 0.2) 22%, rgb(4 7 20 / 0) 42%),
+    linear-gradient(to right, rgb(4 7 20 / 0.5) 0%, rgb(4 7 20 / 0.16) 30%, rgb(4 7 20 / 0) 48%);
 }
 :root[data-service='disney-plus'][dir='rtl'] [data-svc='hero-scrim'],
 :root[data-service='disney-plus'] [dir='rtl'] [data-svc='hero-scrim'] {
   background:
-    linear-gradient(to top, rgb(4 7 20 / 0.92) 0%, rgb(4 7 20 / 0.55) 30%, rgb(4 7 20 / 0) 62%),
-    linear-gradient(to left, rgb(4 7 20 / 0.85) 0%, rgb(4 7 20 / 0.35) 38%, rgb(4 7 20 / 0) 62%);
+    linear-gradient(to top, rgb(4 7 20 / 0.55) 0%, rgb(4 7 20 / 0.2) 22%, rgb(4 7 20 / 0) 42%),
+    linear-gradient(to left, rgb(4 7 20 / 0.5) 0%, rgb(4 7 20 / 0.16) 30%, rgb(4 7 20 / 0) 48%);
 }
 :root[data-service='disney-plus'] [data-svc='hero-card'] > [data-svc='hero-copy'] {
   gap: 0.625rem;
@@ -375,51 +380,59 @@
   color: var(--color-on-glass-muted);
 }
 
-/* Banner buttons: Play in soft white with navy text; the others a dark veil with a white edge. */
+/*
+ * Banner and title-page buttons: Play, Resume and Episodes in soft white with navy text; the others a
+ * dark veil with a white edge, as the service draws both its banner and its detail page.
+ */
 :root[data-service='disney-plus'] [data-svc='hero-actions'] {
   gap: 0.875rem;
 }
-:root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action'] {
+:root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action'] {
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   font-weight: 800;
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
-:root[data-service='disney-plus'] [data-svc='hero-actions'] [data-svc='action']:not([data-icon-only]) {
+:root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action']:not([data-icon-only]) {
   block-size: calc(50rem / 15);
   padding-inline: 1.5rem;
   font-size: calc(14rem / 15);
 }
-:root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action'][data-variant='primary'] {
+:root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action'][data-variant='primary'] {
   border-color: var(--color-accent-solid);
   background-color: var(--color-accent-solid);
   color: var(--color-accent-solid-fg);
 }
-:root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action'][data-variant='primary']:hover {
+:root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action'][data-variant='primary']:hover {
   border-color: #dcdcdc;
   background-color: #dcdcdc;
 }
-:root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action'][data-variant='secondary'] {
+:root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action'][data-variant='secondary'] {
   border-color: #f9f9f9;
   background-color: rgb(0 0 0 / 0.32);
   color: #f9f9f9;
 }
-:root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action'][data-variant='secondary']:hover {
+:root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action'][data-variant='secondary']:hover {
   border-color: #c6c6c6;
   background-color: #c6c6c6;
   color: #040714;
 }
-/* Icon actions (My List, the preview's More info) are round outlined discs of a fixed size, the icon centred. */
-:root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action'][data-icon-only] {
+/* Icon actions (My List, Favorite, Watched, the preview's More info) are round outlined discs of a fixed size, the icon centred. */
+:root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action'][data-icon-only] {
   flex: none;
   justify-content: center;
   padding: 0;
   border-radius: 999px;
 }
-:root[data-service='disney-plus'] [data-svc='hero-actions'] [data-svc='action'][data-icon-only] {
+:root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-icon-only] {
   inline-size: calc(50rem / 15);
   block-size: calc(50rem / 15);
+}
+/* A control that cannot act yet keeps its shape and dims, and does not answer the pointer. */
+:root[data-service='disney-plus'] [data-svc='action']:is(:disabled, [aria-disabled='true']) {
+  opacity: 0.5;
+  pointer-events: none;
 }
 :root[data-service='disney-plus'] [data-svc='action'][data-icon-only] svg {
   flex: none;
@@ -457,12 +470,12 @@
   :root[data-service='disney-plus'] [data-svc='hero-card'] {
     height: 24rem;
   }
-  :root[data-service='disney-plus'] [data-svc='hero-actions'] [data-svc='action']:not([data-icon-only]) {
+  :root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action']:not([data-icon-only]) {
     block-size: calc(44rem / 15);
     padding-inline: 1.125rem;
     font-size: calc(13rem / 15);
   }
-  :root[data-service='disney-plus'] [data-svc='hero-actions'] [data-svc='action'][data-icon-only] {
+  :root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-icon-only] {
     inline-size: calc(44rem / 15);
     block-size: calc(44rem / 15);
   }
@@ -617,6 +630,24 @@
 :root[data-service='disney-plus'] [data-svc='card-fallback-title'] {
   letter-spacing: 0;
   text-shadow: 0 1px 3px rgb(4 7 20 / 0.7);
+}
+
+/*
+ * Cards carry no caption, and a provider's backdrop seldom has the title in it, so a wide card
+ * names itself over the foot of its art in heavy soft white, and a Continue watching card says
+ * how long is left, as the service's resume tiles do. The kit's foot shade keeps both readable.
+ */
+:root[data-service='disney-plus'] {
+  --svc-art-title-weight: 800;
+  --svc-art-foot-shade-color: #040714;
+}
+:root[data-service='disney-plus'] [data-svc='card-art-title'],
+:root[data-service='disney-plus'] [data-svc='card-time-left'] {
+  display: block;
+}
+:root[data-service='disney-plus'] [data-svc='card-time-left'] {
+  font-weight: 700;
+  letter-spacing: 0.02em;
 }
 
 /* Numbered row, should a page use it: soft white numerals on night, outlined in mist. */
@@ -809,7 +840,7 @@
   html:not([data-reduced-motion='true'])[data-service='disney-plus'] [data-svc='brand-tile']:focus-visible [data-svc='brand-art'] {
     transform: scale(1.05);
   }
-  html:not([data-reduced-motion='true'])[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action'] {
+  html:not([data-reduced-motion='true'])[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action'] {
     transition:
       background-color 200ms ease,
       border-color 200ms ease,

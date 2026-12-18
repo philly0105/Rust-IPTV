@@ -242,39 +242,33 @@
 /* ---------------------------------------------------------------- banner */
 
 /*
- * The start-edge shade reaches at least past the copy column (gutter plus its 34rem), so in a
- * mid-width window the end of a long title still has navy under it.
+ * The kit's copy shade keeps the words readable over any picture (7:1 over plain white on its
+ * own), so this scrim only melts the art into the page below and leaves the marquee's soft
+ * start-edge vignette. The rest of the picture stays clear.
  */
 :root[data-service='paramount-plus'] [data-svc='hero-scrim'] {
-  --pp-scrim-side: rgb(8 11 23 / 0.9) 0%, rgb(8 11 23 / 0.62) max(38%, calc(var(--svc-gutter) + 22rem)),
-    rgb(8 11 23 / 0) max(64%, calc(var(--svc-gutter) + 44rem));
+  --pp-scrim-foot: var(--color-bg) 0%, rgb(8 11 23 / 0.6) 14%, rgb(8 11 23 / 0) 38%;
+  --pp-scrim-side: rgb(8 11 23 / 0.55) 0%, rgb(8 11 23 / 0.25) 30%, rgb(8 11 23 / 0) 55%;
   background:
-    linear-gradient(to top, var(--color-bg) 0%, rgb(8 11 23 / 0.75) 20%, rgb(8 11 23 / 0) 55%),
+    linear-gradient(to top, var(--pp-scrim-foot)),
     linear-gradient(to right, var(--pp-scrim-side));
 }
 :root[data-service='paramount-plus'][dir='rtl'] [data-svc='hero-scrim'],
 :root[data-service='paramount-plus'] [dir='rtl'] [data-svc='hero-scrim'] {
   background:
-    linear-gradient(to top, var(--color-bg) 0%, rgb(8 11 23 / 0.75) 20%, rgb(8 11 23 / 0) 55%),
+    linear-gradient(to top, var(--pp-scrim-foot)),
     linear-gradient(to left, var(--pp-scrim-side));
 }
 /*
- * A narrow banner: the copy spans the whole width and climbs most of the way up, so the shade
- * rises from the foot instead, deep enough behind the kicker for white type on pale art. The art
- * keeps its top third under the bar.
+ * A narrow banner: the copy spans the width, so a side vignette would only dim the art. The foot
+ * fade climbs a little higher instead, to meet the copy shade under the buttons without a pale
+ * band between the two.
  */
 @container (max-width: 40rem) {
   :root[data-service='paramount-plus'] [data-svc='hero-scrim'],
   :root[data-service='paramount-plus'][dir='rtl'] [data-svc='hero-scrim'],
   :root[data-service='paramount-plus'] [dir='rtl'] [data-svc='hero-scrim'] {
-    background: linear-gradient(
-      to top,
-      var(--color-bg) 0%,
-      rgb(8 11 23 / 0.9) 30%,
-      rgb(8 11 23 / 0.78) 62%,
-      rgb(8 11 23 / 0.5) 76%,
-      rgb(8 11 23 / 0) 94%
-    );
+    background: linear-gradient(to top, var(--color-bg) 0%, rgb(8 11 23 / 0.85) 20%, rgb(8 11 23 / 0.4) 34%, rgb(8 11 23 / 0) 52%);
   }
 }
 :root[data-service='paramount-plus'] [data-svc='hero-slides'] > [data-svc='hero-slide'] {
@@ -323,19 +317,20 @@
 /*
  * Calls to action in tracked capitals on a squared plate: the brand blue for the first, a
  * translucent white plate with a white edge for the rest, both the same height whether the page
- * built them as buttons or links. The empty and error panels use the same type.
+ * built them as buttons or links. A movie or series page draws its Play, My List and round
+ * buttons the same way as the marquee, and the empty and error panels use the same type.
  */
-:root[data-service='paramount-plus'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action']:not([data-icon-only]) {
+:root[data-service='paramount-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action']:not([data-icon-only]) {
   border-radius: var(--radius-sm);
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
-:root[data-service='paramount-plus'] [data-svc='hero-actions'] [data-svc='action'] {
+:root[data-service='paramount-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'] {
   box-sizing: border-box;
   height: 3rem;
 }
-:root[data-service='paramount-plus'] [data-svc='hero-actions'] [data-svc='action']:not([data-icon-only]) {
+:root[data-service='paramount-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action']:not([data-icon-only]) {
   min-width: 9.5rem;
   padding-inline: 1.375rem;
   justify-content: center;
@@ -344,17 +339,34 @@
 :root[data-service='paramount-plus'] [data-svc='preview-actions'] [data-svc='action']:not([data-icon-only]) {
   font-size: 0.75rem;
 }
-:root[data-service='paramount-plus'] [data-svc='hero-actions'] [data-svc='action'][data-variant='secondary'] {
+/*
+ * A narrow banner: the two plates share the line and the round My List keeps its place at the
+ * end, as on the service's phone marquee, instead of wrapping onto a line of its own.
+ */
+@container (max-width: 40rem) {
+  :root[data-service='paramount-plus'] [data-svc='hero-actions'] {
+    flex-wrap: nowrap;
+  }
+  :root[data-service='paramount-plus'] [data-svc='hero-actions'] [data-svc='action']:not([data-icon-only]) {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-inline: 0.75rem;
+  }
+  :root[data-service='paramount-plus'] [data-svc='hero-actions'] [data-svc='action'][data-icon-only] {
+    flex: none;
+  }
+}
+:root[data-service='paramount-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='secondary'] {
   border: 1px solid rgb(255 255 255 / 0.4);
   background: rgb(255 255 255 / 0.12);
   color: #ffffff;
 }
-:root[data-service='paramount-plus'] [data-svc='hero-actions'] [data-svc='action'][data-variant='secondary']:hover {
+:root[data-service='paramount-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='secondary']:hover {
   border-color: #ffffff;
   background: rgb(255 255 255 / 0.22);
 }
-/* My List in the marquee: a round icon button beside the plates, as on the service. */
-:root[data-service='paramount-plus'] [data-svc='hero-actions'] [data-svc='action'][data-icon-only] {
+/* My List in the marquee, and the round buttons on a title page: icon buttons beside the plates, as on the service. */
+:root[data-service='paramount-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-icon-only] {
   width: 3rem;
   min-width: 0;
   padding: 0;
@@ -518,6 +530,32 @@
 :root[data-service='paramount-plus'] [data-svc='card-title'] {
   font-weight: 700;
 }
+/*
+ * Rows carry no captions, so a wide Continue watching frame names its title over the art and
+ * says how long is left, as the service's resume tiles do.
+ */
+:root[data-service='paramount-plus'] [data-svc='card-art-title'],
+:root[data-service='paramount-plus'] [data-svc='card-time-left'] {
+  display: block;
+}
+:root[data-service='paramount-plus'] [data-svc='card-art-title-text'] {
+  font-weight: 800;
+  letter-spacing: -0.015em;
+}
+:root[data-service='paramount-plus'] [data-svc='card-time-left'] {
+  font-weight: 600;
+}
+/*
+ * A frame drawn from a poster already names its title beside the poster on its own shade, so the
+ * time left's shade stays over the poster and leaves that name at full strength.
+ */
+:root[data-service='paramount-plus'] [data-svc='card-frame']:has([data-art-src='poster']) > [data-svc='card-art-foot']::before {
+  mask-image: linear-gradient(to right, transparent 55%, #000 65%);
+}
+:root[data-service='paramount-plus'] [dir='rtl'] [data-svc='card-frame']:has([data-art-src='poster']) > [data-svc='card-art-foot']::before,
+:root[data-service='paramount-plus'][dir='rtl'] [data-svc='card-frame']:has([data-art-src='poster']) > [data-svc='card-art-foot']::before {
+  mask-image: linear-gradient(to left, transparent 55%, #000 65%);
+}
 
 /*
  * A wide card for a title with only a poster (most of Continue watching): the poster stands on
@@ -666,13 +704,13 @@
       background-color var(--duration-fast) ease,
       border-color var(--duration-fast) ease;
   }
-  html:not([data-reduced-motion='true'])[data-service='paramount-plus'] [data-svc='hero-actions'] [data-svc='action'] {
+  html:not([data-reduced-motion='true'])[data-service='paramount-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'] {
     transition:
       background-color var(--duration-fast) ease,
       border-color var(--duration-fast) ease,
       transform var(--duration-fast) ease;
   }
-  html:not([data-reduced-motion='true'])[data-service='paramount-plus'] [data-svc='hero-actions'] [data-svc='action']:active {
+  html:not([data-reduced-motion='true'])[data-service='paramount-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action']:active {
     transform: scale(0.97);
   }
   /* The marquee: the copy slides in a beat after the art, from the same side. */

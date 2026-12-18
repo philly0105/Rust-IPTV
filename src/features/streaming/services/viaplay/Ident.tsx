@@ -1,7 +1,7 @@
 /*
  * Viaplay's entrance: on the blue-violet floor a magenta glow blooms, the white wordmark rises into
  * it, the i's dot pops in, and the brand gradient sweeps through the letters from the start edge
- * while a thin gradient rule draws out beneath. Then the whole layer fades. About 1140 ms, built
+ * while a thin gradient rule draws out beneath. Then the whole layer fades. About 960 ms, built
  * from this look's own wordmark outlines and colours; it borrows nothing from the service's
  * animated logo or its play symbol.
  *
@@ -16,8 +16,11 @@ import { useReducedMotion } from '@/shell/theme';
 import type { IdentProps } from '../../kit/theme';
 import { VIAPLAY_GRADIENT_END, VIAPLAY_GRADIENT_START, WORDMARK_DOT, WORDMARK_LETTERS, WORDMARK_VIEWBOX } from './brand';
 
-/** When the fade-out has finished (its 240 ms start at 900 ms). */
-export const VIAPLAY_IDENT_MS = 1140;
+/**
+ * When the fade-out has finished (200 ms from 760 ms). It ends well clear of the host's 1200 ms
+ * limit, so a late timer on a busy machine still lets the look end the entrance itself.
+ */
+export const VIAPLAY_IDENT_MS = 960;
 
 /** The wordmark's width in its own units, from the viewBox. */
 const WIDTH = 324.6;

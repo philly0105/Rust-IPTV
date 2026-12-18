@@ -147,6 +147,9 @@
   --svc-hero-height: clamp(26rem, 42vw, min(42rem, 80vh));
   --svc-drift-ms: 40s;
   --svc-track-pad: 1.5rem;
+  /* The banner copy's own shade, a little past the kit's default: the blue kicker needs 0.78 to
+     hold 4.5:1 over a white picture, and this leaves a margin. */
+  --svc-copy-shade: 0.82;
   --pv-blue: #1a98ff;
   --pv-midnight: #00050d;
   --pv-on-white: #0f171e;
@@ -175,8 +178,6 @@
 
 :root[data-service='prime-video'] [data-svc='top-bar'] {
   height: calc(72rem / 15);
-  /* The look's wider gutter, so the wordmark lines up with the banner copy and the rows. */
-  padding-inline: var(--svc-gutter);
   box-shadow: none;
 }
 :root[data-service='prime-video'] [data-svc='top-bar'][data-phone] {
@@ -312,17 +313,25 @@
 
 /* ------------------------------------------------------------------ banner */
 
-/* The side shade holds past the copy's 34rem measure before it lets the art through. */
+/* The foot shade blends the banner into the rows; the side shade only settles the art behind the
+   copy, since the copy carries its own shade (--svc-copy-shade). */
 :root[data-service='prime-video'] [data-svc='hero-scrim'] {
   background:
     linear-gradient(to top, #00050d 0%, rgb(0 5 13 / 0.75) 14%, rgb(0 5 13 / 0.2) 38%, rgb(0 5 13 / 0) 55%),
-    linear-gradient(to right, rgb(0 5 13 / 0.94) 0%, rgb(0 5 13 / 0.74) 28%, rgb(0 5 13 / 0.42) 46%, rgb(0 5 13 / 0) 68%);
+    linear-gradient(to right, rgb(0 5 13 / 0.72) 0%, rgb(0 5 13 / 0.36) 30%, rgb(0 5 13 / 0) 54%);
 }
 :root[data-service='prime-video'][dir='rtl'] [data-svc='hero-scrim'],
 :root[data-service='prime-video'] [dir='rtl'] [data-svc='hero-scrim'] {
   background:
     linear-gradient(to top, #00050d 0%, rgb(0 5 13 / 0.75) 14%, rgb(0 5 13 / 0.2) 38%, rgb(0 5 13 / 0) 55%),
-    linear-gradient(to left, rgb(0 5 13 / 0.94) 0%, rgb(0 5 13 / 0.74) 28%, rgb(0 5 13 / 0.42) 46%, rgb(0 5 13 / 0) 68%);
+    linear-gradient(to left, rgb(0 5 13 / 0.72) 0%, rgb(0 5 13 / 0.36) 30%, rgb(0 5 13 / 0) 54%);
+}
+/* With the side shade light, the copy's shade is what shows over a bright picture: a longer reach
+   up and down softens its top edge so it reads as falling light, not as a panel. */
+@media (min-width: 640px) {
+  :root[data-service='prime-video'] {
+    --svc-copy-shade-reach: clamp(5rem, 10cqw, 10rem);
+  }
 }
 :root[data-service='prime-video'] [data-svc='hero-image'][data-kind='backdrop'] {
   object-position: 70% 20%;
@@ -377,43 +386,44 @@
 }
 
 /*
- * Actions on art: a big white primary, a slate-glass secondary that keeps its words, and round
- * glass buttons for the actions that show only an icon. The glass is a dark slate rather than a
- * white wash, so white type and icons on it stay legible over pale artwork as well as dark.
+ * Actions on art and on title pages: a big white primary, a slate-glass secondary that keeps its
+ * words, and round glass buttons for the actions that show only an icon. The glass is a dark slate
+ * rather than a white wash, so white type and icons on it stay legible over pale artwork as well
+ * as dark. Play, Resume and Episodes look the same on a title page as on the banner.
  */
-:root[data-service='prime-video'] [data-svc='hero-actions'] [data-svc='action'] {
+:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'] {
   height: 3.5rem;
   border: 0;
   border-radius: 8px;
   font-weight: 700;
 }
-:root[data-service='prime-video'] [data-svc='hero-actions'] [data-svc='action'][data-variant='primary'] {
+:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='primary'] {
   padding-inline: 1.25rem 1.625rem;
   background: #ffffff;
   color: var(--pv-on-white);
   font-size: 1.1875rem;
   box-shadow: 0 6px 20px rgb(0 0 0 / 0.35);
 }
-:root[data-service='prime-video'] [data-svc='hero-actions'] [data-svc='action'][data-variant='primary']:hover {
+:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='primary']:hover {
   background: #e6ecf2;
 }
-:root[data-service='prime-video'] [data-svc='hero-actions'] [data-svc='action'][data-variant='secondary'] {
+:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='secondary'] {
   background: var(--pv-glass);
   color: #ffffff;
 }
-:root[data-service='prime-video'] [data-svc='hero-actions'] [data-svc='action'][data-variant='secondary']:hover {
+:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='secondary']:hover {
   background: var(--pv-glass-hover);
 }
-:root[data-service='prime-video'] [data-svc='hero-actions'] [data-svc='action'][data-variant='secondary']:not([data-icon-only]) {
+:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='secondary']:not([data-icon-only]) {
   gap: 0.5rem;
   padding-inline: 1.125rem 1.375rem;
   font-size: 1.0625rem;
 }
-:root[data-service='prime-video'] [data-svc='hero-actions'] [data-svc='action'][data-variant='secondary']:not([data-icon-only]) svg {
+:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='secondary']:not([data-icon-only]) svg {
   width: 1.375rem;
   height: 1.375rem;
 }
-:root[data-service='prime-video'] [data-svc='hero-actions'] [data-svc='action'][data-icon-only] {
+:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-icon-only] {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -422,11 +432,11 @@
   gap: 0;
   border-radius: 999px;
 }
-:root[data-service='prime-video'] [data-svc='hero-actions'] [data-svc='action'][data-icon-only] svg {
+:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-icon-only] svg {
   width: 1.5rem;
   height: 1.5rem;
 }
-:root[data-service='prime-video'] [data-svc='hero-actions'] [data-svc='action']:focus-visible {
+:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action']:focus-visible {
   outline: 3px solid #ffffff;
   outline-offset: 3px;
   box-shadow: 0 0 0 8px var(--color-glow);
@@ -475,6 +485,11 @@
 }
 
 @media (max-width: 639px) {
+  /* On a phone the copy fills the width and most of a short banner, so the banner grows to leave
+     a band of clear picture between the top bar and the copy, as the service's phone banner does. */
+  :root[data-service='prime-video'] {
+    --svc-hero-height: clamp(30rem, 128vw, 36rem);
+  }
   :root[data-service='prime-video'] [data-svc='hero-slides'] > [data-svc='hero-slide'] {
     padding-bottom: 3.75rem;
   }
@@ -484,27 +499,20 @@
   :root[data-service='prime-video'] [data-svc='hero-plot'] {
     font-size: 0.9375rem;
   }
-  /* On a phone the copy runs the full width, past where the side shade ends, so the foot shade
-     rises to cover all of it, as the service's phone banner does. */
-  :root[data-service='prime-video'] [data-svc='hero-scrim'],
-  :root[data-service='prime-video'][dir='rtl'] [data-svc='hero-scrim'],
-  :root[data-service='prime-video'] [dir='rtl'] [data-svc='hero-scrim'] {
-    background: linear-gradient(to top, #00050d 0%, rgb(0 5 13 / 0.9) 30%, rgb(0 5 13 / 0.82) 68%, rgb(0 5 13 / 0.45) 84%, rgb(0 5 13 / 0) 100%);
-  }
   :root[data-service='prime-video'] [data-svc='hero-actions'] {
     gap: 0.625rem;
   }
-  :root[data-service='prime-video'] [data-svc='hero-actions'] [data-svc='action'] {
+  :root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'] {
     height: 3rem;
   }
-  :root[data-service='prime-video'] [data-svc='hero-actions'] [data-svc='action'][data-variant='primary'] {
+  :root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='primary'] {
     font-size: 1.0625rem;
   }
-  :root[data-service='prime-video'] [data-svc='hero-actions'] [data-svc='action'][data-variant='secondary']:not([data-icon-only]) {
+  :root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='secondary']:not([data-icon-only]) {
     padding-inline: 0.875rem 1.125rem;
     font-size: 1rem;
   }
-  :root[data-service='prime-video'] [data-svc='hero-actions'] [data-svc='action'][data-icon-only] {
+  :root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-icon-only] {
     width: 3rem;
   }
   :root[data-service='prime-video'] [data-svc='hero-controls'] {
@@ -621,6 +629,18 @@
   opacity: 0.2;
 }
 :root[data-service='prime-video'] [data-svc='card-title'] {
+  font-weight: 600;
+}
+/* Cards carry no caption, so a wide Continue watching card names its title over the art and says
+   how much is left, as the service's resume tiles do. */
+:root[data-service='prime-video'] [data-svc='card-art-title'],
+:root[data-service='prime-video'] [data-svc='card-time-left'] {
+  display: block;
+}
+:root[data-service='prime-video'] [data-svc='card-art-title'] {
+  --svc-art-title-weight: 800;
+}
+:root[data-service='prime-video'] [data-svc='card-time-left'] {
   font-weight: 600;
 }
 
@@ -895,16 +915,16 @@
   }
 
   /* Buttons on art: a quick swell under the pointer and a press that sinks. */
-  html:not([data-reduced-motion='true'])[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action'] {
+  html:not([data-reduced-motion='true'])[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action'] {
     transition:
       background-color 180ms var(--svc-ease),
       transform 220ms var(--svc-ease),
       box-shadow 220ms var(--svc-ease);
   }
-  html:not([data-reduced-motion='true'])[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='preview-actions']) [data-svc='action']:hover {
+  html:not([data-reduced-motion='true'])[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons'], [data-svc='preview-actions']) [data-svc='action']:hover {
     transform: scale(1.05);
   }
-  html:not([data-reduced-motion='true'])[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action']:active {
+  html:not([data-reduced-motion='true'])[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action']:active {
     transform: scale(0.96);
   }
   html:not([data-reduced-motion='true'])[data-service='prime-video'] [data-svc='preview-actions'] [data-svc='action'][data-variant='primary']::before {

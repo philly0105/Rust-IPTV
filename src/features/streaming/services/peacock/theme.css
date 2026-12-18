@@ -334,39 +334,23 @@
   outline: 2px solid var(--color-focus);
   outline-offset: 3px;
 }
-/* The banner's text buttons share one height, whichever element the page built them from; the round My List matches it. */
-:root[data-service='peacock'] [data-svc='hero-actions'] [data-svc='action']:not([data-icon-only]) {
-  min-height: 3rem;
-}
 
 /* ------------------------------------------------------------- banner */
 
+/*
+ * The banner's own shade only blends the picture into the black page at the foot and the start
+ * edge. Legibility comes from the kit's copy shade, which darkens just the block behind the copy,
+ * so the rest of the picture stays bright on phones and desktops alike.
+ */
 :root[data-service='peacock'] [data-svc='hero-scrim'] {
   background:
-    linear-gradient(to top, #000000 0%, rgb(0 0 0 / 0.72) 18%, rgb(0 0 0 / 0) 52%),
-    linear-gradient(to right, rgb(0 0 0 / 0.92) 0%, rgb(0 0 0 / 0.55) 36%, rgb(0 0 0 / 0) 64%);
+    linear-gradient(to top, #000000 0%, rgb(0 0 0 / 0.6) 14%, rgb(0 0 0 / 0) 40%),
+    linear-gradient(to right, rgb(0 0 0 / 0.6) 0%, rgb(0 0 0 / 0.22) 30%, rgb(0 0 0 / 0) 52%);
 }
 :root[data-service='peacock'][dir='rtl'] [data-svc='hero-scrim'] {
   background:
-    linear-gradient(to top, #000000 0%, rgb(0 0 0 / 0.72) 18%, rgb(0 0 0 / 0) 52%),
-    linear-gradient(to left, rgb(0 0 0 / 0.92) 0%, rgb(0 0 0 / 0.55) 36%, rgb(0 0 0 / 0) 64%);
-}
-/*
- * On a narrow banner the copy runs nearly edge to edge and fills the lower two thirds, past where
- * the wide shades end. Here the foot shade rises over the whole copy block and the side shade
- * never quite lets go, so the title, the plot and the gold kicker hold 4.5:1 even on white art.
- */
-@container (max-width: 60rem) {
-  :root[data-service='peacock'] [data-svc='hero'][data-variant='billboard'] [data-svc='hero-scrim'] {
-    background:
-      linear-gradient(to top, #000000 0%, rgb(0 0 0 / 0.9) 30%, rgb(0 0 0 / 0.78) 60%, rgb(0 0 0 / 0.68) 72%, rgb(0 0 0 / 0) 96%),
-      linear-gradient(to right, rgb(0 0 0 / 0.6) 0%, rgb(0 0 0 / 0.35) 60%, rgb(0 0 0 / 0.18) 100%);
-  }
-  :root[data-service='peacock'][dir='rtl'] [data-svc='hero'][data-variant='billboard'] [data-svc='hero-scrim'] {
-    background:
-      linear-gradient(to top, #000000 0%, rgb(0 0 0 / 0.9) 30%, rgb(0 0 0 / 0.78) 60%, rgb(0 0 0 / 0.68) 72%, rgb(0 0 0 / 0) 96%),
-      linear-gradient(to left, rgb(0 0 0 / 0.6) 0%, rgb(0 0 0 / 0.35) 60%, rgb(0 0 0 / 0.18) 100%);
-  }
+    linear-gradient(to top, #000000 0%, rgb(0 0 0 / 0.6) 14%, rgb(0 0 0 / 0) 40%),
+    linear-gradient(to left, rgb(0 0 0 / 0.6) 0%, rgb(0 0 0 / 0.22) 30%, rgb(0 0 0 / 0) 52%);
 }
 :root[data-service='peacock'] [data-svc='hero-copy'] {
   gap: 0.875rem;
@@ -522,6 +506,21 @@
   background: linear-gradient(90deg, #ffe000, #fccc12 60%, #ffa800);
 }
 :root[data-service='peacock'] [data-svc='card-title'] {
+  font-weight: 700;
+}
+/*
+ * Cards carry no caption, so the wide Continue watching tiles name their title over the art and
+ * say how long is left, as the service's own continue tiles do. Poster cards carry their own title.
+ */
+:root[data-service='peacock'] [data-svc='card-art-title'],
+:root[data-service='peacock'] [data-svc='card-time-left'] {
+  display: block;
+}
+:root[data-service='peacock'] [data-svc='card-art-title'] {
+  --svc-art-title-weight: 800;
+  letter-spacing: -0.015em;
+}
+:root[data-service='peacock'] [data-svc='card-time-left'] {
   font-weight: 700;
 }
 :root[data-service='peacock'] [data-svc='card-fallback-title'] {

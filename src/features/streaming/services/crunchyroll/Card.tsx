@@ -11,7 +11,7 @@
 import { Play, Star } from 'lucide-react';
 import { Link } from 'react-router';
 
-import { CardArtwork, CardMarks, TitleCardCaption, type TitleCardProps } from '../../kit/content';
+import { CardArtFoot, CardArtwork, CardMarks, TitleCardCaption, type TitleCardProps } from '../../kit/content';
 
 function rating(value: number, labels: TitleCardProps['labels']): string {
   return labels.rating ? labels.rating(value) : value.toFixed(1);
@@ -59,6 +59,7 @@ export function CrunchyrollCard({ view, art, caption, hover, labels, href, inter
     <>
       <span data-svc="card-frame">
         <CardArtwork view={view} art={art} width={width} />
+        <CardArtFoot view={view} art={art} timeLeft={timeLeft} />
         <CardMarks view={view} labels={labels} />
         <span data-svc="card-sheen" aria-hidden />
       </span>

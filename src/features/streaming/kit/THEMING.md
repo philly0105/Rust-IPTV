@@ -58,8 +58,10 @@ export const theme: ServiceTheme = {
 | `heroChange` | `'fade'`, `'slide'` | How the banner changes slide. |
 | `heroDwellMs` | number, default 8000 | How long a banner slide stays. |
 | `heroDrift` | boolean | Slow zoom and drift on banner art. |
+| `pageMs` | number, default 450 | Length of a row's page slide when an arrow is pressed. Up to 2000. |
+| `pageEase` | `[x1, y1, x2, y2]`, default `[0.4, 0, 0.2, 1]` | Curve of that slide, as `cubic-bezier()` control points. x1 and x2 stay within 0 to 1; anything else falls back to the default. |
 
-Reduced motion (the OS setting, or the app's own) turns every one of these off; the kit handles that for its parts.
+Reduced motion (the OS setting, or the app's own) turns every one of these off; the kit handles that for its parts. A page slide then jumps straight to the next page.
 
 ### `Ident` (entrance animation)
 
@@ -303,7 +305,7 @@ The banner, title rows, cards, preview panel, brand tiles and title grid live in
 | `layout.hero` | `billboard` | Full-bleed art, copy at the start edge over a scrim from the start and the foot, controls in a pill at the end. |
 | | `spotlight` | Full-bleed art, copy centred with larger type, a vignette scrim, controls centred. No upright poster. |
 | | `carousel` | Large rounded cards on a track, the neighbours peeking in at 42 % opacity; the track moves one card per turn. Controls sit under the track. |
-| `layout.card` | `poster` / `landscape` | The art of ordinary rows and the grid: 2:3 at 168 px (112 on phones) or 16:9 at 296 px (216). A landscape card falls back to the poster when a title has no backdrop. |
+| `layout.card` | `poster` / `landscape` | The art of ordinary rows and the grid: 2:3 at 168 px (112 on phones) or 16:9 at 296 px (216). A landscape card for a title with no backdrop draws the whole poster on a field (see Wide cards from posters below), never a crop of it. |
 | `layout.continueCard` | `landscape` / `poster` | The art of the continue row. Its progress runs along the art's foot edge. |
 | `layout.topRow` | `numbered` / `plain` | Pages use it to pick `NumberedRow` (ten posters beside large numerals) or an ordinary `TitleRow` for the top rated row. |
 | `layout.caption` | `always` | Title and year or rating under every card. |
@@ -317,6 +319,7 @@ The banner, title rows, cards, preview panel, brand tiles and title grid live in
 | `motion.heroChange` | `fade` / `slide` | The banner crossfades, or the next slide slides in from the inline end while the old one moves a third of the way out. The carousel always slides its track. |
 | `motion.heroDwellMs` | ms, default 8000 | Time per slide. |
 | `motion.heroDrift` | boolean | A slow push-in on the active art (one sweep is `--svc-drift-ms`), paused while the banner is off screen or the window is hidden. |
+| `motion.pageMs`, `motion.pageEase` | ms and curve, default 450 and `[0.4, 0, 0.2, 1]` | The arrows slide the track one page (the visible cards less one, rounded to whole cards) along this curve. A second press during a slide goes on from where the track is toward the page after; a wheel, touch, pointer press or key on the track ends the slide there and takes over. Snap scrolling is off during the slide and back on at its end, on a card start. |
 
 Reduced motion (the OS setting, which the app mirrors as `html[data-reduced-motion='true']`) and the Banner motion setting both stop rotation and drift. Reduced motion also turns off trailers, the slide animation, hover transforms and the panel's growing animation. The shadows, rings and the panel itself stay.
 
@@ -339,6 +342,8 @@ Set these on `:root[data-service='<id>']`:
 | `--svc-hero-gap` | `1rem` | Gap between carousel cards. |
 | `--svc-drift-ms` | `28s` | One sweep of the drift. |
 | `--svc-track-pad` | `1.25rem` | Room above and below a row for lifted or scaled cards. Raise it with a large `--svc-card-scale`. |
+| `--svc-pages-width` | `min(40%, 12rem)` (`min(26%, 5.5rem)` on phones) | The most room the page marks take at the end of the heading line; the marks shrink to fit it. |
+| `--svc-pages-room` | `0px` | Room the heading keeps clear for the page marks. Set it to `calc(var(--svc-pages-width) + 0.75rem)` when you show them. |
 
 The card width and gap are set by the row from JS (`--svc-card-width`, `--svc-card-gap`, scaled with the UI scale); paging and lazy mounting use the same numbers, so change the card's look, not its width. A different `gap` on `row-track` is fine.
 
@@ -370,18 +375,24 @@ Rows and cards:
 
 | Hook | State attributes | What it is |
 |---|---|---|
-| `row` | `data-row` (the row id), `data-variant` (`plain`, `numbered`, `continue`, `brands`), `data-art`, `data-skeleton` | A row. |
+| `row` | `data-row` (the row id), `data-variant` (`plain`, `numbered`, `continue`, `brands`), `data-art`, `data-skeleton`, `data-look="reference"` while the reference look stands in | A row. |
 | `row-header`, `row-title`, `row-count`, `row-see-all` | | The heading line. |
 | `row-body` | `data-at-start`, `data-at-end`, `data-loading` | Holds the track and paging arrows; the edge fades follow the two edge flags. |
 | `row-track` | `data-variant` | The scroller (`data-svc-nav` marks it for the arrow keys between rows). |
 | `row-item` | `data-placeholder` | One slot; a placeholder holds the place of a card not mounted yet. |
-| `row-page` | `data-dir` (`previous`, `next`) | Paging arrows, shown only for a fine pointer that hovers. |
+| `row-page` with `data-dir` | `data-dir` (`previous`, `next`) | Paging arrows, shown only for a fine pointer that hovers. The page marks below share the hook name, so select the arrows as `[data-svc='row-page'][data-dir]`. |
+| `row-pages` | `data-count` | The page marks, in the header area, drawn when the track holds more than one page. Decorative (`aria-hidden`, no tab stop). Hidden by the kit (`display: none`); show them with `display: flex`, and set `--svc-pages-room` so the heading leaves them room. |
+| `row-page` inside `row-pages` | `data-current="true"` on the page in view | One mark per page. It updates at most once a frame while scrolling, on resize, and when a page slide ends. |
 | `row-empty` | | Where the caller's empty state sits. |
 | `rank`, `rank-numeral` | `data-digits` on the numeral | A numbered slot and its numeral (`--font-numeric`, else `--font-display`). |
 | `card` | `data-art`, `data-hover`, `data-caption`, `data-current`, `data-open`, `data-watched`, `data-locked`, `data-rank` | The card. `data-current` marks the row's Tab stop (or the grid's cursor); `data-open` marks an open preview. |
 | `card-link` | | The focusable root (a link, a button, or a plain element inside the grid). |
 | `card-frame` | | Everything over the art; hover transforms apply to it. |
-| `card-art` | `data-art` | The picture (an `@/ui` Poster with the class `svc-poster`). |
+| `card-art` | `data-art`, `data-art-src` (`backdrop`, `poster`; absent with no art), `data-failed` | The picture (an `@/ui` Poster with the class `svc-poster`, or the wide poster fallback below). `data-failed` marks a fallback whose poster did not load; it then shows the initials tile. |
+| `card-fallback` | | A landscape card with only a poster: a 16:9 box (class `svc-poster`) on the title's tint. |
+| `card-fallback-field` | `data-state="loaded"` | The poster blurred into the box's background, shown once the poster has loaded. |
+| `card-fallback-poster` | | The whole poster standing at the inline end; its `<img>` has `data-state` (`loading`, `loaded`). |
+| `card-fallback-title` | | The title set in the room beside the poster (`aria-hidden`: the card's name already says it). |
 | `card-sheen` | | An empty layer over the art for a look's shine or tint on hover. |
 | `card-badges`, `card-badge`, `card-lock` | | Badges and the lock, top start. |
 | `card-marks`, `card-mark` | `data-mark` (`watched`, `my-list`) | Marks, top end. |
@@ -397,10 +408,32 @@ Preview panel, brand tiles, grid and skeletons:
 | `preview-layer` | `data-placement` (`below`, `above`) | The layer under `<body>` an open panel sits in. |
 | `preview` | `data-pinned`, `data-skeleton` | The panel. It grows from the card using `--svc-preview-origin-x`, `--svc-preview-origin-y` and `--svc-preview-from`. |
 | `preview-art`, `preview-body`, `preview-actions`, `preview-title`, `preview-meta`, `preview-rating`, `preview-plot` | | Its parts. |
+| `action` | `data-variant` (`primary`, `secondary`) | Every action button in `hero-actions` and `preview-actions`. Select buttons by this hook, never by the `@/ui` Button's utility classes. The variant is the caller's `data-variant` when it gives one, else the Button's own `variant`, else the place: the first action is primary, the rest secondary. A button that already has another `data-svc` keeps it and only gains the variant. Brand tiles have no action buttons. |
 | `brand` | `data-facet`, `data-current`, `data-skeleton` | A brand slot. |
 | `brand-tile`, `brand-art`, `brand-name`, `brand-count` | `data-facet` on the tile | The tile and its parts. |
 | `grid`, `grid-error`, `grid-skeleton` | `data-art`, `data-caption` on the grid | The title grid, a page that failed, the grid loading. |
-| `skeleton-block`, `skeleton-line` | `data-shape` (`art`, `wide`, `fill`, `button`, `brand`), `data-width` (`title`, `meta`, `heading`, `kicker`, `hero-title`, `plot`, `plot-short`) | Placeholder shapes, the app's shimmer on them. |
+| `skeleton-block`, `skeleton-line` | `data-shape` (`art`, `wide`, `fill`, `button`, `brand`, `numeral`), `data-width` (`title`, `meta`, `heading`, `kicker`, `hero-title`, `plot`, `plot-short`) | Placeholder shapes, the app's shimmer on them. |
+
+### Wide cards from posters
+
+Most titles in a real library have no backdrop (no movie has one, and about half the series lack one), so a landscape card, and every look's Continue watching row, usually has only a 2:3 poster. The kit no longer crops the poster's middle band. It draws the whole poster standing at the inline end, a soft field behind it made from the same picture (one image request: the field takes the poster's URL from the cache once it has loaded, blurred with `QUARTER_BLUR`), and the title in display type in the room beside it. Every layer is placed absolutely in a 16:9 box, so nothing moves when the picture arrives; before it does the box shows the title's tint, and when the poster fails it is the kit's initials tile. A title with a backdrop draws as it always did.
+
+Restyle it from CSS with the hooks above, or set these on `:root[data-service='<id>']` (or any ancestor):
+
+| Variable | Default | What it sets |
+|---|---|---|
+| `--svc-fallback-field-opacity` | `0.9` | How strongly the blurred picture shows over the tint. `0` leaves the tint alone. |
+| `--svc-fallback-scrim` | a shade from the start edge and the foot | The layer over the field that keeps the title readable. A background value, gradients welcome. |
+| `--svc-fallback-inset` | `0px` | Room around the standing poster. `0` sets it flush with the card's edges. |
+| `--svc-fallback-poster-radius` | `0` | The standing poster's corners. |
+| `--svc-fallback-poster-shadow` | `0 0 1.25rem 0.25rem rgb(0 0 0 / 0.45)` | The shadow that lifts the poster off the field. |
+| `--svc-fallback-title-font` | `var(--font-display)` | The title's face. |
+| `--svc-fallback-title-size` | `clamp(0.8125rem, 7.2cqw, 1.5rem)` | The title's size, in units of the card's width. |
+| `--svc-fallback-title-weight` | `700` | The title's weight. |
+| `--svc-fallback-title-color` | `var(--color-on-glass)` | The title's colour. Keep 4.5:1 against the scrimmed field. |
+| `--svc-fallback-title-lines` | `3` | Lines before the title is cut. |
+
+A look that drew its own wide card for poster-only titles (an override of `TitleCard`) can drop that override and restyle these parts instead.
 
 ### Override points
 
@@ -473,7 +506,7 @@ The grid is its own scroller, so give it a parent with a height.
 Skeletons, at the size of the real part:
 
 - `HeroSkeleton({ variant? })`
-- `RowSkeleton({ art?, variant?, header? })`
+- `RowSkeleton({ art?, variant?, header? })`. The numbered variant draws a numeral shape (`skeleton-block` with `data-shape="numeral"`) beside each poster placeholder, so the row keeps its height in every look.
 - `CardSkeleton({ art, caption, width? })`
 - `PreviewPanelSkeleton()`
 - `BrandTilesSkeleton({ count? })`
@@ -488,3 +521,38 @@ Keyboard on a page built from these parts:
 - On the banner's ticks: arrows, Home and End.
 
 <!-- B3-content: content section ends. -->
+
+## The entrance and the loading states
+
+### When the entrance plays
+
+The frame's host (`frame/IdentHost.tsx`) plays a look's `Ident` once per service per session, with the Streaming setting on and motion allowed. It never plays for the reference look, so a look that failed to load opens straight onto its page.
+
+It starts only when the look is on screen:
+
+1. The look's module and stylesheet have loaded.
+2. The frame has painted with them, and two frames in a row came on time. On a busy machine this waits out the stall while the page underneath renders.
+3. The fonts the page asked for have loaded.
+
+The host stops waiting after 1500 ms while the window shows. It keeps waiting while the window is hidden, so the entrance never plays to no one. While it waits, a cover in the look's `--color-bg` holds the window, so neither the page nor a half-styled frame shows before the animation.
+
+The 1200 ms limit and the "played this session" mark both count from the animation's first frame, not from the moment the look arrived. A look that took 2.5 s to load still plays in full.
+
+A key or pointer press ends the entrance at once, under the cover too, and does nothing else. Escape ends the entrance without leaving the tab, and a digit or an arrow ends it without switching tabs. The next press acts as usual. A press under the cover marks nothing, so the next visit plays the entrance.
+
+For your `Ident`:
+
+- The host mounts it when it starts, inside a full-window layer (`[data-streaming-ident='<id>']`, `data-stage='playing'`). Position your parts against that layer, `position: absolute; inset: 0`.
+- Start your own timer in an effect, or end on `animationend`, and call `onDone` before 1200 ms.
+- Keep every keyframe under the reduced-motion guard.
+
+### The gallery's player
+
+The gallery's "Entrance animation" section plays the entrance on demand in a stage shaped like the window. It goes through the same layer, the same wait and the same limit as the frame. After each play it says whether the look ended the animation itself, and after how many milliseconds, or whether the limit cut it off. A look should never reach the limit. The stage is smaller than the window, so parts sized in `vw` or `vh` draw larger there than they will in the tab. When the look has no entrance, or motion is reduced, the section says so in place of the player.
+
+### Loading states
+
+- The frame's own skeleton (`frame/FrameSkeleton.tsx`) shows while a look loads for the first time. It uses fixed greys on black, because the look's CSS is what is still on its way. Its first row takes the look's `continueCard` shape, its second the look's `card` shape, at the kit's row card widths. A look loaded before on this device left its shapes behind, so a reload draws them before the look's chunk is back. A look never seen draws posters.
+- `PageSkeleton` and the content skeletons draw in the look's `--color-skeleton`, with a shine where motion is allowed. Restyle them under `[data-svc='skeleton-block']` and its `data-shape`.
+- A block with `data-shape='fill'` (the banner's art) is absolutely positioned to fill its frame. The states stylesheet leaves it out of its own `position: relative`, so it fills whichever stylesheet loads last. A look that positions skeleton blocks should leave `fill` out the same way: `[data-svc='skeleton-block']:not([data-shape='fill'])`.
+- Every button in an empty or error panel carries `data-svc='action'` with `data-variant='primary'` (an empty panel's `action`, an error panel's `retry`) or `'secondary'`. These hooks replace the `panel-action` and `panel-action-secondary` names in the States table above. Select the buttons as `[data-svc='panel-actions'] [data-svc='action']`.

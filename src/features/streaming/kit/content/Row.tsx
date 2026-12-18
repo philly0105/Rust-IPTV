@@ -15,11 +15,14 @@ import { MyListKey, type MyListTarget } from '@/features/vod/hooks/useMyListKey'
 import { useScaledPx } from '@/ui';
 import { Link } from 'react-router';
 
+import { actionNodes } from './actions';
 import { CardSkeleton, TitleCard as KitTitleCard, cardLabel } from './Card';
 import { PHONE_QUERY, useInView, useMedia } from './hooks';
 import { PreviewPanel as KitPreviewPanel, usePreviewHost, type PreviewHost } from './Preview';
+import { isReferenceTheme } from '../loader/load';
+import { useServiceTheme } from '../loader/context';
 import { useContentLook } from './theme';
-import { Track } from './Track';
+import { RowPages, Track, usePagesStore, type PagesStore } from './Track';
 import './content.css';
 import type { CardArt, CardCaption, CardHover, CardLabels, ContentComponents, RowHeaderProps, RowLink, TitleCardRootProps, TitleView } from './types';
 
@@ -130,8 +133,10 @@ export function ContinueRow(props: ContinueRowProps) {
 function RowBase(props: TitleRowProps & { variant: RowVariant; timeLeft?(view: TitleView): string | undefined }) {
   const { id, title, count, seeAll, titles, loading, empty, variant, eager, level } = props;
   const look = useContentLook(ROW_DEFAULTS);
+  const reference = isReferenceTheme(useServiceTheme());
   const { RowHeader: Header } = look.components;
   const headingId = `${useId()}-title`;
+  const pages = usePagesStore();
   const sectionRef = useRef<HTMLElement>(null);
   const near = useInView(sectionRef, { margin: '600px 0px', sticky: true });
   const phone = useMedia(PHONE_QUERY);
@@ -153,14 +158,15 @@ function RowBase(props: TitleRowProps & { variant: RowVariant; timeLeft?(view: T
   const style = { '--svc-card-width': `${width}px`, '--svc-card-gap': `${gap}px`, '--svc-numeral-width': `${numeral}px` } as CSSProperties;
 
   return (
-    <section ref={sectionRef} data-svc="row" data-row={id} data-variant={variant} data-art={art} aria-labelledby={headingId} style={style}>
+    <section ref={sectionRef} data-svc="row" data-row={id} data-variant={variant} data-art={art} data-look={reference ? 'reference' : undefined} aria-labelledby={headingId} style={style}>
       <Header id={headingId} title={title} count={count} seeAll={seeAll} level={level} />
+      {!waiting && n > 0 && <RowPages store={pages} />}
       {waiting || (!near && !eager) ? (
         <RowSkeletonTrack count={skeletonCount(variant)} art={art} caption={caption} variant={variant} />
       ) : n === 0 ? (
         <div data-svc="row-empty">{empty}</div>
       ) : (
-        <RowTrack {...props} list={list!} art={art} caption={caption} hover={look.motion.cardHover} hoverDelayMs={look.motion.hoverDelayMs} reducedMotion={look.reducedMotion} width={width} step={width + numeral + gap} headingId={headingId} components={look.components} />
+        <RowTrack {...props} list={list!} art={art} caption={caption} hover={look.motion.cardHover} hoverDelayMs={look.motion.hoverDelayMs} reducedMotion={look.reducedMotion} width={width} step={width + numeral + gap} headingId={headingId} components={look.components} pages={pages} />
       )}
     </section>
   );
@@ -183,9 +189,10 @@ interface RowTrackProps extends TitleRowProps {
   step: number;
   headingId: string;
   components: Pick<ContentComponents, 'TitleCard' | 'PreviewPanel'>;
+  pages: PagesStore;
 }
 
-function RowTrack({ list, labels, variant, art, caption, hover, hoverDelayMs, width, step, headingId, components, hrefFor, onOpen, previewActions, cardAction, myList, prefetch, timeLeft }: RowTrackProps) {
+function RowTrack({ list, labels, variant, art, caption, hover, hoverDelayMs, width, step, headingId, components, pages, hrefFor, onOpen, previewActions, cardAction, myList, prefetch, timeLeft }: RowTrackProps) {
   const host = usePreviewHost({ enabled: hover === 'expand', delayMs: hoverDelayMs });
   const [focused, setFocused] = useState(false);
   const { TitleCard, PreviewPanel } = components;
@@ -216,6 +223,7 @@ function RowTrack({ list, labels, variant, art, caption, hover, hoverDelayMs, wi
         variant={variant}
         onFocusChange={setFocused}
         onEnter={open}
+        onPages={pages.set}
         renderItem={(index, state) => {
           const view = list[index]!;
           if (!state.mounted) return <span data-svc="card-placeholder" />;
@@ -255,7 +263,7 @@ function RowTrack({ list, labels, variant, art, caption, hover, hoverDelayMs, wi
       {host.panel((key, panel) => {
         const view = list.find((v) => v.key === key);
         if (!view) return null;
-        return <PreviewPanel view={view} labels={labels} actions={previewActions?.(view)} label={view.title} href={hrefFor?.(view)} {...panel} />;
+        return <PreviewPanel view={view} labels={labels} actions={actionNodes(previewActions?.(view))} label={view.title} href={hrefFor?.(view)} {...panel} />;
       })}
     </>
   );
@@ -349,8 +357,10 @@ function RowSkeletonTrack({ count, art, caption, variant }: { count: number; art
     cells.push(
       <li key={i} data-svc="row-item">
         {variant === 'numbered' ? (
-          <div data-svc="rank">
-            <span data-svc="rank-numeral" data-skeleton="" />
+          <div data-svc="rank" data-skeleton="">
+            <span data-svc="rank-numeral" data-skeleton="">
+              <span data-svc="skeleton-block" className="motion-safe:animate-shimmer" data-shape="numeral" />
+            </span>
             <CardSkeleton art={art} caption={caption} />
           </div>
         ) : (

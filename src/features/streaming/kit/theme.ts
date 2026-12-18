@@ -57,6 +57,10 @@ export interface ServiceMotion {
   heroDwellMs?: number;
   /** Slow zoom and drift on banner art. */
   heroDrift: boolean;
+  /** Length of a row's page slide in ms; default 450. */
+  pageMs?: number;
+  /** Curve of a row's page slide as cubic-bezier control points; default [0.4, 0, 0.2, 1]. */
+  pageEase?: readonly [number, number, number, number];
 }
 /** Chrome overrides (B2-kit defines the props in kit/chrome/types.ts). */
 export interface ChromeComponents {

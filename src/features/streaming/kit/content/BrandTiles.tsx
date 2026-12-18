@@ -13,7 +13,7 @@ import { Poster, useScaledPx } from '@/ui';
 import { PHONE_QUERY, useMedia } from './hooks';
 import { RowHeader as KitRowHeader } from './Row';
 import { useContentLook } from './theme';
-import { Track } from './Track';
+import { RowPages, Track, usePagesStore } from './Track';
 import './content.css';
 import type { BrandTileProps, BrandTileRootProps, BrandTileView, ContentComponents, RowLink } from './types';
 
@@ -68,6 +68,7 @@ export function BrandTiles({ title, tiles, labels, hrefFor, onOpen, seeAll, leve
   const look = useContentLook(BRAND_DEFAULTS);
   const { BrandTile: Tile, RowHeader } = look.components;
   const headingId = `${useId()}-title`;
+  const pages = usePagesStore();
   const phone = useMedia(PHONE_QUERY);
   const width = useScaledPx(phone ? BRAND_TILE_WIDTH.phone : BRAND_TILE_WIDTH.wide, true);
   const gap = useScaledPx(TILE_GAP, true);
@@ -83,6 +84,7 @@ export function BrandTiles({ title, tiles, labels, hrefFor, onOpen, seeAll, leve
   return (
     <section data-svc="row" data-row="brands" data-variant="brands" aria-labelledby={headingId} style={style}>
       <RowHeader id={headingId} title={title} seeAll={seeAll} level={level} />
+      <RowPages store={pages} />
       <Track
         count={tiles.length}
         step={width + gap}
@@ -90,6 +92,7 @@ export function BrandTiles({ title, tiles, labels, hrefFor, onOpen, seeAll, leve
         labelledBy={headingId}
         variant="brands"
         onEnter={open}
+        onPages={pages.set}
         renderItem={(index, state) => {
           const view = tiles[index]!;
           const rootProps: BrandTileRootProps = {

@@ -31,6 +31,9 @@ export const REFERENCE_MOTION: ServiceMotion = {
   heroChange: 'fade',
   heroDwellMs: 8000,
   heroDrift: true,
+  // A row's page slide: the kit's own length and curve, written out as the example to change.
+  pageMs: 450,
+  pageEase: [0.4, 0, 0.2, 1],
 };
 
 /** The reference look dressed in `brand`: no overrides and no entrance animation. */

@@ -6,14 +6,25 @@
  * Measurements (the scroll position against the track's width) are read in the scroll handler and
  * in a ResizeObserver callback, after layout, never in a commit. A reading that changes nothing
  * keeps the state, so scrolling renders only when an edge is reached or more cards are due.
+ *
+ * The arrows page with a scripted slide of the look's `pageMs` and `pageEase` (slide.ts). A second
+ * press during a slide sets a new end and goes on from where the track is, never queueing; a wheel,
+ * touch, pointer press or key on the track ends the slide where it is and takes over. Reduced
+ * motion, a hidden window or a track off screen jump straight to the end. While a slide runs the
+ * scroll handler stands aside; the edges and the page marks are read once it ends.
  */
 
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 
+import { useReducedMotion } from '@/shell/theme';
+
+import { useServiceTheme } from '../loader/context';
 import { isRtl } from './hooks';
 import { focusAcrossTracks, trackStep } from './rowNav';
+import { cubicBezier, maxScroll, pageStride, pageTarget, readScroll, slideScroll, trackPages, writeScroll, type SlideHandle, type TrackPages } from './slide';
+import { pageEaseOf, pageMsOf } from './theme';
 import './content.css';
 
 /** Cards mounted past the last one on screen, so a page step finds them drawn. */
@@ -53,10 +64,30 @@ export interface TrackProps {
   onFocusChange?(focused: boolean): void;
   /** Enter on an item that is not a link (the container decides what opening means). */
   onEnter?(index: number): void;
+  /** The page marks changed: how many pages the track holds and which is in view. At most once a frame. */
+  onPages?(pages: TrackPages): void;
 }
 
-export function Track({ count, step, renderItem, labels, labelledBy, variant, onFocusChange, onEnter }: TrackProps) {
+/** Input on the track that ends a running slide: the person has taken over. */
+const TAKEOVER_EVENTS = ['wheel', 'touchstart', 'pointerdown'] as const;
+
+/** The app's own reduced-motion flag on <html> (the OS setting comes through `useReducedMotion`). */
+function appReducedMotion(): boolean {
+  return typeof document !== 'undefined' && document.documentElement.dataset['reducedMotion'] === 'true';
+}
+
+export function Track({ count, step, renderItem, labels, labelledBy, variant, onFocusChange, onEnter, onPages }: TrackProps) {
   const ref = useRef<HTMLUListElement>(null);
+  const motion = useServiceTheme().motion;
+  const pageMs = pageMsOf(motion.pageMs);
+  const [x1, y1, x2, y2] = pageEaseOf(motion.pageEase);
+  const ease = useMemo(() => cubicBezier(x1, y1, x2, y2), [x1, y1, x2, y2]);
+  const osReduced = useReducedMotion();
+  const slideRef = useRef<SlideHandle | null>(null);
+  const onScreen = useRef(true);
+  const pagesFrame = useRef(0);
+  const onPagesRef = useRef(onPages);
+  onPagesRef.current = onPages;
   const [current, setCurrent] = useState(0);
   const [edges, setEdges] = useState<TrackEdges>({ start: true, end: false });
   const [mounted, setMounted] = useState(() => mountedFor(typeof window === 'undefined' ? 1280 : window.innerWidth, step, count));
@@ -66,14 +97,26 @@ export function Track({ count, step, renderItem, labels, labelledBy, variant, on
     if (current >= count && count > 0) setCurrent(count - 1);
   }, [count, current]);
 
+  /** Reads the page marks in the next frame, once however many scroll events come before it. */
+  const reportPages = useCallback(() => {
+    if (!onPagesRef.current || pagesFrame.current) return;
+    pagesFrame.current = requestAnimationFrame(() => {
+      pagesFrame.current = 0;
+      const el = ref.current;
+      if (!el || slideRef.current) return;
+      onPagesRef.current?.(trackPages(readScroll(el), maxScroll(el), pageStride(el.clientWidth, step)));
+    });
+  }, [step]);
+
   const measure = useCallback(() => {
     const el = ref.current;
-    if (!el) return;
+    if (!el || slideRef.current) return;
     const next = trackEdges(el.scrollLeft, el.clientWidth, el.scrollWidth);
     setEdges((prev) => (prev.start === next.start && prev.end === next.end ? prev : next));
     const due = mountedFor(Math.abs(el.scrollLeft) + el.clientWidth, step, count);
     setMounted((prev) => (due > prev ? due : prev));
-  }, [step, count]);
+    reportPages();
+  }, [step, count, reportPages]);
 
   // Observed from a layout effect so the first callback lands in the frame this commit paints.
   useLayoutEffect(() => {
@@ -88,17 +131,78 @@ export function Track({ count, step, renderItem, labels, labelledBy, variant, on
     };
   }, [measure]);
 
+  // A wheel, touch or press on the track ends a slide where it is; scrolling off screen finishes it.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const takeOver = () => slideRef.current?.cancel();
+    for (const type of TAKEOVER_EVENTS) el.addEventListener(type, takeOver, { passive: true });
+    const io =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver((entries) => {
+            const on = entries.some((e) => e.isIntersecting);
+            onScreen.current = on;
+            if (!on) slideRef.current?.finish();
+          })
+        : null;
+    io?.observe(el);
+    return () => {
+      for (const type of TAKEOVER_EVENTS) el.removeEventListener(type, takeOver);
+      io?.disconnect();
+    };
+  }, []);
+
+  useEffect(
+    () => () => {
+      // Unmounting: stop without reading anything back.
+      const running = slideRef.current;
+      slideRef.current = null;
+      running?.cancel();
+      cancelAnimationFrame(pagesFrame.current);
+      pagesFrame.current = 0;
+    },
+    [],
+  );
+
   const page = (dir: 1 | -1) => {
     const el = ref.current;
     if (!el) return;
     const rtl = isRtl(el);
-    const reduced = document.documentElement.dataset['reducedMotion'] === 'true';
-    el.scrollBy({ left: dir * (rtl ? -1 : 1) * Math.max(step, el.clientWidth - step), behavior: reduced ? 'auto' : 'smooth' });
+    const running = slideRef.current;
+    const from = readScroll(el);
+    // A press during a slide moves the end on from where that slide was heading.
+    const to = pageTarget(running ? running.to : from, dir, el.clientWidth, step, maxScroll(el));
+    slideRef.current = null;
+    running?.cancel();
+    // The cards the slide will show are drawn before it starts.
+    const due = mountedFor(to + el.clientWidth, step, count);
+    setMounted((prev) => (due > prev ? due : prev));
+    const jump = osReduced || appReducedMotion() || pageMs <= 0 || !onScreen.current || document.visibilityState === 'hidden';
+    if (jump || Math.abs(to - from) < 1) {
+      writeScroll(el, to, rtl);
+      measure();
+      return;
+    }
+    const handle = slideScroll(el, {
+      from,
+      to,
+      ms: pageMs,
+      ease,
+      rtl,
+      onEnd: () => {
+        // A slide replaced by the next press hands over without reading anything.
+        if (slideRef.current !== handle) return;
+        slideRef.current = null;
+        measure();
+      },
+    });
+    slideRef.current = handle;
   };
 
   const items = () => Array.from(ref.current?.querySelectorAll<HTMLElement>('[data-grid-index]') ?? []);
 
   const onKeyDown = (e: KeyboardEvent<HTMLUListElement>) => {
+    slideRef.current?.cancel();
     if (e.altKey || e.ctrlKey || e.metaKey) return;
     const from = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-grid-index]') : null;
     if (!from || !ref.current) return;
@@ -160,6 +264,56 @@ export function Track({ count, step, renderItem, labels, labelledBy, variant, on
       <button type="button" tabIndex={-1} data-svc="row-page" data-dir="next" aria-label={labels.next} onClick={() => page(1)} hidden={edges.end}>
         <ChevronRight aria-hidden size={24} />
       </button>
+    </div>
+  );
+}
+
+/** A tiny store for a row's page marks, so a new page re-renders the marks and nothing else. */
+export interface PagesStore {
+  get(): TrackPages;
+  set(pages: TrackPages): void;
+  subscribe(listener: () => void): () => void;
+}
+
+const ONE_PAGE: TrackPages = { count: 1, current: 0 };
+
+export function createPagesStore(): PagesStore {
+  let value = ONE_PAGE;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => value,
+    set: (next) => {
+      if (next.count === value.count && next.current === value.current) return;
+      value = next;
+      for (const l of listeners) l();
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
+
+/** One store per row for its life. */
+export function usePagesStore(): PagesStore {
+  return useState(createPagesStore)[0];
+}
+
+/**
+ * The row's page marks: one per page, the page in view `data-current="true"`. Decorative (the
+ * arrows and the keyboard are the controls), hidden by the kit's base CSS until a look shows them,
+ * and drawn only when the track holds more than one page.
+ */
+export function RowPages({ store }: { store: PagesStore }) {
+  const pages = useSyncExternalStore(store.subscribe, store.get, store.get);
+  if (pages.count < 2) return null;
+  const marks: ReactNode[] = [];
+  for (let i = 0; i < pages.count; i++) marks.push(<span key={i} data-svc="row-page" data-current={i === pages.current ? 'true' : undefined} />);
+  return (
+    <div data-svc="row-pages" data-count={pages.count} aria-hidden>
+      {marks}
     </div>
   );
 }

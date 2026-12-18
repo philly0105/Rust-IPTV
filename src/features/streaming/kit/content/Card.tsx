@@ -10,10 +10,10 @@
  */
 
 import { Lock } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useCallback, useRef, type ReactNode } from 'react';
 import { Link } from 'react-router';
 
-import { Poster } from '@/ui';
+import { Poster, QUARTER_BLUR, gateImage, tintVars, useImageChain } from '@/ui';
 
 import './content.css';
 import type { CardArt, CardLabels, TitleCardProps, TitleView } from './types';
@@ -42,11 +42,30 @@ export function cardLabel(view: TitleView, labels: CardLabels, extra: { rank?: n
   return parts.filter(Boolean).join(', ');
 }
 
-/** The art of a card: the poster upright, or the backdrop wide with the poster as its fallback. */
+/** Where a card's picture comes from: the art its shape asks for, the poster standing in, or none. */
+export type CardArtSource = 'backdrop' | 'poster';
+
+/** Which picture a card of `art` shows for `view`, or undefined when the title has none. */
+export function cardArtSource(view: TitleView, art: CardArt): CardArtSource | undefined {
+  if (art === 'landscape') return view.backdropUrl ? 'backdrop' : view.posterUrl ? 'poster' : undefined;
+  return view.posterUrl ? 'poster' : view.backdropUrl ? 'backdrop' : undefined;
+}
+
+/** A poster's width beside a 16:9 frame `width` px wide: two thirds of the frame's height. */
+export function fallbackPosterWidth(width: number): number {
+  return Math.round(((width * 9) / 16) * (2 / 3));
+}
+
+/**
+ * The art of a card: the poster upright, or the backdrop wide. A wide card with only a poster gets
+ * the poster-in-a-box fallback instead of a crop through the poster's middle (`WidePosterArt`).
+ */
 export function CardArtwork({ view, art, width, eager }: { view: TitleView; art: CardArt; width: number; eager?: boolean }) {
   const wide = art === 'landscape';
+  const source = cardArtSource(view, art);
+  if (wide && source === 'poster') return <WidePosterArt view={view} width={width} eager={eager} />;
   return (
-    <div data-svc="card-art" data-art={art}>
+    <div data-svc="card-art" data-art={art} data-art-src={source}>
       <Poster
         src={wide ? (view.backdropUrl ?? view.posterUrl) : (view.posterUrl ?? view.backdropUrl)}
         fallbackSrc={wide ? view.posterUrl : view.backdropUrl}
@@ -60,6 +79,65 @@ export function CardArtwork({ view, art, width, eager }: { view: TitleView; art:
         tint="dark"
         className="svc-poster"
       />
+    </div>
+  );
+}
+
+/**
+ * A wide card for a title that has only a poster: the whole poster standing at the inline end, a
+ * soft field behind it made from the same picture, and the title set in the room beside it.
+ *
+ * One image request: the poster's <img> goes through the image gate like any card's, and once it
+ * has loaded the field takes the same URL from the browser's cache as a background, blurred the
+ * cheap way (QUARTER_BLUR). Both are written on the DOM, so a picture arriving re-renders nothing.
+ * Every layer is absolutely placed in a 16:9 box, so nothing moves when it arrives. Before that the
+ * box shows the title's tint; when every attempt fails it is the kit's usual initials tile.
+ */
+function WidePosterArt({ view, width, eager }: { view: TitleView; width: number; eager?: boolean }) {
+  const posterWidth = width > 0 ? fallbackPosterWidth(width) : undefined;
+  const image = useImageChain([view.posterUrl], view.ref.sourceId, posterWidth);
+  const url = image.url;
+  const fieldRef = useRef<HTMLSpanElement>(null);
+  const imgRef = useCallback(
+    (el: HTMLImageElement | null) => {
+      if (!el || !url) return;
+      const show = () => {
+        if (el.dataset['state'] === 'loaded') return;
+        el.dataset['state'] = 'loaded';
+        const field = fieldRef.current;
+        if (!field) return;
+        // JSON quoting is a valid CSS string, whatever the URL holds.
+        field.style.backgroundImage = `url(${JSON.stringify(el.currentSrc || el.src)})`;
+        field.dataset['state'] = 'loaded';
+      };
+      el.addEventListener('load', show);
+      const cancel = gateImage(el, url, eager);
+      if (el.complete && el.naturalWidth > 0) show();
+      return () => {
+        el.removeEventListener('load', show);
+        cancel();
+      };
+    },
+    [url, eager],
+  );
+  if (image.failed) {
+    return (
+      <div data-svc="card-art" data-art="landscape" data-art-src="poster" data-failed="">
+        <Poster src={null} alt="" label={view.title} aspect="wide" rounded="md" tint="dark" className="svc-poster" />
+      </div>
+    );
+  }
+  return (
+    <div data-svc="card-art" data-art="landscape" data-art-src="poster">
+      <span data-svc="card-fallback" className="svc-poster" style={tintVars(view.title)}>
+        <span key={`field:${url}`} ref={fieldRef} data-svc="card-fallback-field" className={QUARTER_BLUR} aria-hidden />
+        <span data-svc="card-fallback-poster">
+          <img key={url} ref={imgRef} alt="" decoding="async" draggable={false} referrerPolicy="no-referrer" loading={eager ? 'eager' : 'lazy'} data-state="loading" onError={image.onError} />
+        </span>
+        <span data-svc="card-fallback-title" dir="auto" aria-hidden>
+          {view.title}
+        </span>
+      </span>
     </div>
   );
 }

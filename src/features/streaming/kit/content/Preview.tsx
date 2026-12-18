@@ -13,12 +13,13 @@
  * would no longer match the card.
  */
 
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router';
 
 import { Poster, useScaledPx } from '@/ui';
 
+import { actionNodes, markActionElements } from './actions';
 import { ratingText } from './Card';
 import './content.css';
 import type { CardLabels, PreviewPanelProps, TitleView } from './types';
@@ -30,6 +31,9 @@ const EDGE_PX = 12;
 
 /** The kit's preview panel: art, title, meta line, badges, a plot excerpt and the caller's actions. */
 export function PreviewPanel({ view, labels, actions, id, label, pinned, href, style, rootProps }: PreviewPanelProps) {
+  const actionsRef = useRef<HTMLDivElement>(null);
+  // After every commit: an action component that drops data-* props still gets the hook.
+  useLayoutEffect(() => markActionElements(actionsRef.current));
   const art = (
     <Poster
       src={view.backdropUrl ?? view.posterUrl}
@@ -69,7 +73,11 @@ export function PreviewPanel({ view, labels, actions, id, label, pinned, href, s
         )}
       </div>
       <div data-svc="preview-body">
-        {actions && <div data-svc="preview-actions">{actions}</div>}
+        {actions && (
+          <div ref={actionsRef} data-svc="preview-actions">
+            {actionNodes(actions)}
+          </div>
+        )}
         <h3 data-svc="preview-title" dir="auto">
           {view.title}
         </h3>

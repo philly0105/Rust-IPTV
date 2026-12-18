@@ -23,11 +23,12 @@
  */
 
 import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { useNavigate } from 'react-router';
 
 import { QUARTER_BLUR, tintOf, useImageChain, whenIdle } from '@/ui';
 
+import { actionNodes, markActionElements } from './actions';
 import { ratingText } from './Card';
 import { useDocumentVisible, useInputRest, useInView, useWindowFocused, isRtl } from './hooks';
 import { focusFirstTrack } from './rowNav';
@@ -216,6 +217,9 @@ const HeroArt = memo(function HeroArt({ view, active, trailer, trailerLabel, onK
 /** The copy of a slide: kicker, title, meta line, badges, plot and the caller's actions. */
 export function HeroCopy({ slide, labels }: { slide: HeroSlideRender; labels: { rating?: CardLabels['rating'] } }) {
   const v = slide.view;
+  const actionsRef = useRef<HTMLDivElement>(null);
+  // After every commit: an action component that drops data-* props still gets the hook.
+  useLayoutEffect(() => markActionElements(actionsRef.current));
   const meta: ReactNode[] = [];
   if (v.meta) meta.push(<span key="meta">{v.meta}</span>);
   else if (v.year !== undefined) meta.push(<span key="year">{v.year}</span>);
@@ -248,13 +252,14 @@ export function HeroCopy({ slide, labels }: { slide: HeroSlideRender; labels: { 
       )}
       {v.actions && (
         <div
+          ref={actionsRef}
           data-svc="hero-actions"
           onKeyDown={(e) => {
             if (e.key !== 'ArrowDown' || e.altKey || e.ctrlKey || e.metaKey) return;
             if (focusFirstTrack()) e.preventDefault();
           }}
         >
-          {v.actions}
+          {actionNodes(v.actions)}
         </div>
       )}
     </div>
@@ -337,6 +342,9 @@ export function HeroBanner({ slides, labels, motion = true, trailers = false, hr
   const tabsRef = useRef<HTMLDivElement>(null);
   const dialRef = useRef<HTMLSpanElement>(null);
   const count = slides.length;
+  // The slides as the layout draws them: each action marked with the hook (actions.ts). Kept
+  // with the slides' identity, so the art of a slide never re-renders for it.
+  const drawn = useMemo(() => slides.map((s) => (s.actions ? { ...s, actions: actionNodes(s.actions) } : s)), [slides]);
 
   const [state, setState] = useState<{ key: string | undefined; leaving: string | null; direction: 1 | -1 }>({ key: slides[0]?.key, leaving: null, direction: 1 });
   const found = slides.findIndex((s) => s.key === state.key);
@@ -429,7 +437,7 @@ export function HeroBanner({ slides, labels, motion = true, trailers = false, hr
     if (s) onOpen?.(s, i);
   };
   const leavingIndex = state.leaving ? slides.findIndex((s) => s.key === state.leaving) : -1;
-  const renders: HeroSlideRender[] = slides.map((view, i) => {
+  const renders: HeroSlideRender[] = drawn.map((view, i) => {
     // A carousel shows its neighbours, so their art is due as soon as they peek in.
     const peeking = layoutVariant === 'carousel' && (i === wrap(index, 1, count) || i === wrap(index, -1, count));
     const art = seen.has(view.key) || i === index || peeking ? <HeroArt view={view} index={i} active={i === index} trailer={i === index && trailerOn} trailerLabel={labels.trailer(view.title)} onKind={onKind} /> : null;

@@ -15,6 +15,28 @@ import type { ContentComponents } from './types';
 export const DEFAULT_HOVER_DELAY_MS = 450;
 /** Time a banner slide stays, when the look gives none. */
 export const DEFAULT_HERO_DWELL_MS = 8000;
+/** Length of a row's page slide, when the look gives none. */
+export const DEFAULT_PAGE_MS = 450;
+/** Curve of a row's page slide, when the look gives none: the standard ease in and out. */
+export const DEFAULT_PAGE_EASE: readonly [number, number, number, number] = [0.4, 0, 0.2, 1];
+/** The longest page slide the kit plays; a longer one would feel like the row is stuck. */
+const MAX_PAGE_MS = 2000;
+
+/** A look's page slide length, or the default when it is missing or not a usable number. */
+export function pageMsOf(value: number | undefined): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.min(value, MAX_PAGE_MS) : DEFAULT_PAGE_MS;
+}
+
+/**
+ * A look's page curve, or the default when it is not four finite numbers with both x values in
+ * 0 to 1 (outside that range a cubic bezier is no longer a function of time).
+ */
+export function pageEaseOf(value: readonly number[] | undefined): readonly [number, number, number, number] {
+  if (!value || value.length !== 4 || !value.every((n) => typeof n === 'number' && Number.isFinite(n))) return DEFAULT_PAGE_EASE;
+  const [x1, y1, x2, y2] = value as readonly [number, number, number, number];
+  if (x1 < 0 || x1 > 1 || x2 < 0 || x2 > 1) return DEFAULT_PAGE_EASE;
+  return [x1, y1, x2, y2];
+}
 
 export interface ContentLook {
   layout: ServiceLayout;
@@ -53,8 +75,10 @@ export function useContentLook<K extends keyof ContentComponents>(
       heroChange: m.heroChange,
       heroDwellMs: m.heroDwellMs ?? DEFAULT_HERO_DWELL_MS,
       heroDrift: m.heroDrift,
+      pageMs: pageMsOf(m.pageMs),
+      pageEase: pageEaseOf(m.pageEase),
     }),
-    [m.cardHover, m.hoverDelayMs, m.heroChange, m.heroDwellMs, m.heroDrift],
+    [m.cardHover, m.hoverDelayMs, m.heroChange, m.heroDwellMs, m.heroDrift, m.pageMs, m.pageEase],
   );
   return { layout: theme.layout, motion, reducedMotion, components };
 }

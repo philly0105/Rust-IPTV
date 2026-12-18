@@ -16,6 +16,7 @@
  *   --svc-hero-card       the carousel card's width
  *   --svc-drift-ms        one sweep of the banner's slow drift
  *   --svc-track-pad       room above and below a row for lifted or scaled cards
+ *   --svc-fallback-*      the wide card drawn from a poster (listed at its rules)
  *
  * Motion lives only in the blocks at the end, under prefers-reduced-motion: no-preference and the
  * app's own reduced-motion flag; everything above them is still.
@@ -530,11 +531,11 @@
   padding: 1rem var(--svc-gutter);
   color: var(--color-fg-muted);
 }
-:where([data-svc='row-page']) {
+:where([data-svc='row-page'][data-dir]) {
   display: none;
 }
 @media (hover: hover) and (pointer: fine) {
-  :where([data-svc='row-page']:not([hidden])) {
+  :where([data-svc='row-page'][data-dir]:not([hidden])) {
     position: absolute;
     z-index: 3;
     top: 0;
@@ -564,15 +565,61 @@
   :where([dir='rtl'] [data-svc='row-page'][data-dir='next']) {
     background: linear-gradient(to right, color-mix(in srgb, var(--color-bg) 85%, transparent), transparent);
   }
-  :where([data-svc='row-body']):hover > :where([data-svc='row-page']) {
+  :where([data-svc='row-body']):hover > :where([data-svc='row-page'][data-dir]) {
     opacity: 1;
   }
-  :where([data-svc='row-page']):hover svg {
+  :where([data-svc='row-page'][data-dir]):hover svg {
     transform: scale(1.2);
   }
 }
-:where([dir='rtl'] [data-svc='row-page']) svg {
+:where([dir='rtl'] [data-svc='row-page'][data-dir]) svg {
   rotate: 180deg;
+}
+
+/*
+ * Page marks: one bar per page of the track, the page in view lit. Hidden here, so no look changes
+ * until it opts in with `display: flex` on row-pages; the rest of the layout is ready for it. They
+ * sit at the inline end of the heading line, and the heading keeps room for them while they show.
+ */
+:where([data-svc='row-pages']) {
+  display: none;
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  inset-inline-end: var(--svc-gutter);
+  height: 1.75rem;
+  max-width: var(--svc-pages-width);
+  align-items: center;
+  gap: 0.1875rem;
+  pointer-events: none;
+}
+:where([data-svc='row-pages']) > :where([data-svc='row-page']) {
+  flex: 0 1 0.875rem;
+  min-width: 0.25rem;
+  height: 0.1875rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-fg) 26%, transparent);
+}
+:where([data-svc='row-pages']) > :where([data-svc='row-page'][data-current]) {
+  background: var(--color-fg);
+}
+/* The reference look shows them; a look that does the same gets the heading's room with it. */
+:where([data-svc='row'][data-look='reference']) > :where([data-svc='row-pages']) {
+  display: flex;
+}
+:where([data-svc='row']:has(> [data-svc='row-pages'])) > :where([data-svc='row-header']) {
+  padding-inline-end: calc(var(--svc-gutter) + var(--svc-pages-room, 0px));
+}
+:where([data-svc='row']) {
+  --svc-pages-width: min(40%, 12rem);
+}
+:where([data-svc='row'][data-look='reference']) {
+  --svc-pages-room: calc(var(--svc-pages-width) + 0.75rem);
+}
+@media (max-width: 639px) {
+  :where([data-svc='row']) {
+    --svc-pages-width: min(26%, 5.5rem);
+  }
 }
 
 /* The numbered row: a large outlined numeral with its poster overlapping it. */
@@ -600,8 +647,22 @@
   letter-spacing: -0.12em;
 }
 :where([data-svc='rank-numeral'][data-skeleton]) {
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
   align-self: stretch;
+  padding-inline-end: calc(var(--svc-numeral-width) * 0.3);
   -webkit-text-stroke: 0;
+}
+:where([data-svc='skeleton-block'][data-shape='numeral']) {
+  width: 52%;
+  height: 76%;
+  border-radius: calc(var(--svc-card-width) * 0.14);
+}
+:where([data-svc='rank']) > :where([data-svc='card-skeleton']) {
+  position: relative;
+  flex: 0 0 var(--svc-card-width);
+  min-width: 0;
 }
 :where([data-svc='rank']) > :where([data-svc='card']) {
   position: relative;
@@ -641,6 +702,103 @@
 :where([data-svc='card-art'] .svc-poster, [data-svc='preview-art'] .svc-poster, [data-svc='brand-art'] .svc-poster) {
   border-radius: var(--svc-card-radius);
 }
+/*
+ * A wide card with only a poster: the whole poster standing at the inline end, the same picture
+ * blurred into a field behind it, and the title in the room beside it. Knobs (on the look's root or
+ * any ancestor):
+ *   --svc-fallback-field-opacity  how strongly the blurred picture shows (0 leaves the title's tint)
+ *   --svc-fallback-scrim          the shade over the field that keeps the title readable
+ *   --svc-fallback-inset          room around the standing poster (0: flush with the card's edges)
+ *   --svc-fallback-poster-radius  the standing poster's corners
+ *   --svc-fallback-poster-shadow  the shadow that lifts the poster off the field
+ *   --svc-fallback-title-font, --svc-fallback-title-size, --svc-fallback-title-weight,
+ *   --svc-fallback-title-color, --svc-fallback-title-lines   the title's type
+ */
+:where([data-svc='card-fallback']) {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  isolation: isolate;
+  container-type: inline-size;
+  border-radius: var(--svc-card-radius);
+  background-color: var(--color-surface-2);
+  background-image: var(--tint-dark);
+  --svc-fallback-inset-used: var(--svc-fallback-inset, 0px);
+}
+:where([data-svc='card-fallback-field']) {
+  z-index: 0;
+  background-position: center;
+  background-size: cover;
+  opacity: 0;
+}
+:where([data-svc='card-fallback-field'][data-state='loaded']) {
+  opacity: var(--svc-fallback-field-opacity, 0.9);
+}
+:where([data-svc='card-fallback'])::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: var(
+    --svc-fallback-scrim,
+    linear-gradient(to right, rgb(0 0 0 / 0.72) 0%, rgb(0 0 0 / 0.5) 45%, rgb(0 0 0 / 0.2) 70%, rgb(0 0 0 / 0.1) 100%),
+    linear-gradient(to top, rgb(0 0 0 / 0.35), transparent 55%)
+  );
+}
+:where([dir='rtl'] [data-svc='card-fallback'])::after {
+  background: var(
+    --svc-fallback-scrim,
+    linear-gradient(to left, rgb(0 0 0 / 0.72) 0%, rgb(0 0 0 / 0.5) 45%, rgb(0 0 0 / 0.2) 70%, rgb(0 0 0 / 0.1) 100%),
+    linear-gradient(to top, rgb(0 0 0 / 0.35), transparent 55%)
+  );
+}
+:where([data-svc='card-fallback-poster']) {
+  position: absolute;
+  z-index: 2;
+  top: var(--svc-fallback-inset-used);
+  bottom: var(--svc-fallback-inset-used);
+  inset-inline-end: var(--svc-fallback-inset-used);
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: var(--svc-fallback-poster-radius, 0);
+  background: rgb(255 255 255 / 0.06);
+  box-shadow: var(--svc-fallback-poster-shadow, 0 0 1.25rem 0.25rem rgb(0 0 0 / 0.45));
+}
+:where([data-svc='card-fallback-poster']) > :where(img) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+}
+:where([data-svc='card-fallback-poster']) > :where(img[data-state='loaded']) {
+  opacity: 1;
+}
+:where([data-svc='card-fallback-title']) {
+  position: absolute;
+  z-index: 3;
+  inset-inline-start: 6.5cqw;
+  bottom: 11cqw;
+  /* The room the poster leaves: its width is two thirds of the card's height, 37.5 % of its width. */
+  width: calc(100cqw - 37.5cqw - 13cqw - var(--svc-fallback-inset-used));
+  font-family: var(--svc-fallback-title-font, var(--font-display));
+  font-size: var(--svc-fallback-title-size, clamp(0.8125rem, 7.2cqw, 1.5rem));
+  font-weight: var(--svc-fallback-title-weight, 700);
+  line-height: 1.08;
+  letter-spacing: -0.01em;
+  color: var(--svc-fallback-title-color, var(--color-on-glass));
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.5);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--svc-fallback-title-lines, 3);
+  overflow: hidden;
+}
+
 :where([data-svc='card-sheen']) {
   position: absolute;
   inset: 0;
@@ -1123,11 +1281,17 @@
       transform-origin: var(--svc-preview-origin-x, 50%) var(--svc-preview-origin-y, top);
       animation: svc-preview-in 300ms var(--svc-ease) both;
     }
-    & :where([data-svc='row-page']) {
+    & :where([data-svc='row-page'][data-dir]) {
       transition: opacity var(--duration-base, 180ms) var(--svc-ease);
     }
-    & :where([data-svc='row-page']) svg {
+    & :where([data-svc='row-page'][data-dir]) svg {
       transition: transform var(--duration-base, 180ms) var(--svc-ease);
+    }
+    & :where([data-svc='row-pages']) > :where([data-svc='row-page']) {
+      transition: background-color var(--duration-slow, 280ms) var(--svc-ease);
+    }
+    & :where([data-svc='card-fallback-poster'] img, [data-svc='card-fallback-field']) {
+      transition: opacity var(--duration-base, 180ms) ease-out;
     }
     & :where([data-svc='brand-art']) {
       transition:

@@ -1,0 +1,670 @@
+/**
+ * The pages inside a Streaming tab, on a mocked transport: Home's row order and the numbered top
+ * row, rows that load as they near the view, the language menu (its choices, and that a choice
+ * reaches every query), the groups sheet writing the left-out groups, the empty, gone and failed
+ * states, Search (debounce, prompt, no result), See all (count, sparse paging, sort in the URL),
+ * one h1 and the header on every page, the Live row, locked titles in Ask mode, and title links
+ * that stay in the tab.
+ */
+
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { I18nextProvider } from 'react-i18next';
+import { createMemoryRouter, Outlet, RouterProvider, useLocation, type RouteObject } from 'react-router';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { ItemRef, ParentalStatus, ServiceId, ServiceRow, ServiceTitle, ServiceTitlesArgs, Settings, Source } from '@/api/types';
+import { DEFAULT_SETTINGS } from '@/api/types';
+
+import { makeGroups, makeRows, makeServiceTitle, makeStreamingSettings, makeSummary, makeTitles } from './fixtures';
+
+configure({ asyncUtilTimeout: 8000 });
+vi.setConfig({ testTimeout: 30_000 });
+
+const rpcMock = vi.hoisted(() => {
+  const handlers: Record<string, (args: unknown) => unknown> = {};
+  const calls: { cmd: string; args: unknown }[] = [];
+  const call = async (cmd: string, args?: unknown) => {
+    calls.push({ cmd, args });
+    const h = handlers[cmd];
+    if (!h) throw new Error(`unmocked rpc ${cmd}`);
+    return h(args);
+  };
+  return { handlers, calls, call };
+});
+
+const player = vi.hoisted(() => ({ played: [] as unknown[] }));
+
+vi.mock('@/api/transport', async (orig) => ({
+  ...(await orig<typeof import('@/api/transport')>()),
+  rpc: (cmd: string, args?: unknown) => rpcMock.call(cmd, args),
+  rpcRaw: (cmd: string, args?: unknown) => rpcMock.call(cmd, args),
+  isDesktop: false,
+}));
+vi.mock('@/api/events', () => ({
+  onAppEvent: () => () => undefined,
+  onAnyAppEvent: () => () => undefined,
+  onConnectionState: () => () => undefined,
+}));
+vi.mock('@/features/player', async () => {
+  const harness = await import('@/features/vod/test/harness');
+  return {
+    ...harness.playerModule,
+    playItem: async (args: unknown) => {
+      player.played.push(args);
+    },
+  };
+});
+
+await import('@/i18n');
+const { default: i18n } = await import('i18next');
+const { useShellStore } = await import('@/shell/store');
+const { ServiceThemeProvider, serviceBrand } = await import('../kit');
+const { referenceTheme } = await import('../services/_default');
+const pages = await import('../pages');
+const { TitleLinksContext, DEFAULT_TITLE_LINKS } = await import('@/features/vod/lib/titleLinks');
+const { serviceTitleLinks } = await import('../pages/ServiceTitlePage');
+const { OtherSourcesList } = await import('@/features/vod/components/detail/OtherSourcesDialog');
+const { langToRemember } = await import('../pages/shared');
+const { orderSections } = await import('../pages/rows');
+const { forgetSpots } = await import('@/features/vod/hooks/useScrollMemory');
+
+// ---------------------------------------------------------------------------
+// Harness
+// ---------------------------------------------------------------------------
+
+const SOURCE: Source = {
+  id: 'src-fixture',
+  kind: 'xtream',
+  name: 'Fixture TV',
+  position: 0,
+  autoRefresh: false,
+  createdAt: '2026-01-01T00:00:00Z',
+  channelCount: 10,
+  radioCount: 0,
+  movieCount: 400,
+  seriesCount: 200,
+  epg: { urls: [] } as unknown as Source['epg'],
+};
+
+const SRC1: Source = { ...SOURCE, id: 'src1', name: 'Fixture One' };
+
+let settings: Settings;
+let parental: ParentalStatus;
+let rows: ServiceRow[];
+let total: number;
+let titlesFor: (args: ServiceTitlesArgs) => ServiceTitle[];
+
+function settingsWith(patch: Partial<Settings> = {}): Settings {
+  return { ...DEFAULT_SETTINGS, streaming: makeStreamingSettings(), ...patch };
+}
+
+function mockBackend() {
+  const h = rpcMock.handlers;
+  h['settings.get'] = () => settings;
+  h['settings.update'] = (args) => {
+    const { patch } = args as { patch: Partial<Settings> };
+    settings = { ...settings, ...patch };
+    return settings;
+  };
+  h['sources.list'] = () => [SOURCE, SRC1];
+  h['sources.get'] = (args) => ((args as { sourceId: string }).sourceId === 'src1' ? SRC1 : SOURCE);
+  h['services.list'] = () => [makeSummary('netflix'), makeSummary('disney-plus')];
+  h['services.groups'] = (args) => makeGroups((args as { service: ServiceId }).service);
+  h['services.rows'] = () => rows;
+  h['services.titles'] = (args) => {
+    const a = args as ServiceTitlesArgs;
+    const offset = a.offset ?? 0;
+    const limit = a.limit ?? 40;
+    const all = titlesFor(a);
+    const n = Math.min(total, all.length === 0 ? 0 : total);
+    const items: ServiceTitle[] = [];
+    for (let i = offset; i < Math.min(n, offset + limit); i++) items.push(all[i % all.length]!);
+    return { items, total: n, offset, limit };
+  };
+  h['services.continueWatching'] = () => [
+    {
+      ref: { sourceId: 'src-fixture', contentType: 'movie', itemId: 'movie-1' },
+      positionSeconds: 600,
+      durationSeconds: 3600,
+      updatedAt: '2026-12-01T00:00:00Z',
+      watched: false,
+      snapshot: { title: 'Cobalt Foundry', contentType: 'movie' },
+    },
+  ];
+  h['services.myList'] = () => [
+    { ref: { sourceId: 'src-fixture', contentType: 'series', itemId: 'series-2' }, snapshot: { title: 'Saffron Almanac', contentType: 'series' }, addedAt: '2026-12-01T00:00:00Z', watched: false },
+  ];
+  h['watchlist.list'] = () => [];
+  h['watchlist.contains'] = () => [];
+  h['positions.continueWatching'] = () => [];
+  h['positions.watchedContains'] = () => [];
+  h['parental.status'] = () => parental;
+  h['parental.locks'] = () =>
+    parental.mode === 'ask'
+      ? [{ sourceId: 'src-fixture', contentType: 'movie', kind: 'category', targetId: 'cat-movies', name: 'FIXTURE MOVIES', createdAt: '2026-01-01T00:00:00Z' }]
+      : [];
+  h['parental.adultCategories'] = () => [];
+  h['catalog.channels'] = (args) => {
+    const a = args as { sourceId: string; categoryId: string };
+    return {
+      items: [1, 2, 3].map((n) => ({
+        ref: { sourceId: a.sourceId, contentType: 'live', itemId: `ch-${n}` },
+        name: `Channel ${n}`,
+        categoryId: a.categoryId,
+        categoryName: 'LIVE',
+        isRadio: false,
+      })),
+      total: 3,
+      offset: 0,
+      limit: 30,
+    };
+  };
+  h['tmdb.movie'] = () => null;
+  h['tmdb.tv'] = () => null;
+}
+
+const titleCalls = () => rpcMock.calls.filter((c) => c.cmd === 'services.titles').map((c) => c.args as ServiceTitlesArgs);
+const callsOf = (cmd: string) => rpcMock.calls.filter((c) => c.cmd === cmd).map((c) => c.args);
+
+let location = '';
+function LocationProbe() {
+  const l = useLocation();
+  location = l.pathname + l.search;
+  return null;
+}
+
+/** The header's actions, drawn as the chrome draws them. */
+function HeaderActions() {
+  const actions = useShellStore((s) => s.header?.actions);
+  return <div data-testid="header-actions">{actions}</div>;
+}
+
+function Frame({ children }: { children?: ReactNode }) {
+  return (
+    <div className="relative" style={{ height: 800 }}>
+      <LocationProbe />
+      <HeaderActions />
+      {children ?? <Outlet />}
+    </div>
+  );
+}
+
+function mount(path: string, layout: Partial<ReturnType<typeof referenceTheme>['layout']> = {}, service: ServiceId = 'netflix') {
+  const base = referenceTheme(serviceBrand(service));
+  const theme = { ...base, layout: { ...base.layout, ...layout } };
+  const routes: RouteObject[] = [
+    {
+      path: '/streaming/:serviceId',
+      element: (
+        <ServiceThemeProvider theme={theme}>
+          <Frame />
+        </ServiceThemeProvider>
+      ),
+      children: [
+        { index: true, element: <pages.ServiceHomePage /> },
+        { path: 'series', element: <pages.ServiceBrowsePage kind="series" /> },
+        { path: 'movies', element: <pages.ServiceBrowsePage kind="movie" /> },
+        { path: 'my-list', element: <pages.ServiceMyListPage /> },
+        { path: 'search', element: <pages.ServiceSearchPage /> },
+        { path: 'browse/:rowId', element: <pages.ServiceGridPage /> },
+        { path: 'movie/:sourceId/:itemId', element: <div data-testid="title-page" /> },
+        { path: 'series/:sourceId/:itemId', element: <div data-testid="title-page" /> },
+      ],
+    },
+    { path: '*', element: <Frame>{<div data-testid="elsewhere" />}</Frame> },
+  ];
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  const router = createMemoryRouter(routes, { initialEntries: [path] });
+  render(
+    <QueryClientProvider client={client}>
+      <I18nextProvider i18n={i18n}>
+        <RouterProvider router={router} />
+      </I18nextProvider>
+    </QueryClientProvider>,
+  );
+  return router;
+}
+
+/** An IntersectionObserver the test drives: nothing is in view until `reveal()`. */
+function fakeIntersection() {
+  const observers = new Set<{ cb: IntersectionObserverCallback; els: Set<Element>; self: IntersectionObserver }>();
+  class FakeIO {
+    private entry: { cb: IntersectionObserverCallback; els: Set<Element>; self: IntersectionObserver };
+    constructor(cb: IntersectionObserverCallback) {
+      this.entry = { cb, els: new Set(), self: this as unknown as IntersectionObserver };
+      observers.add(this.entry);
+    }
+    observe(el: Element) {
+      this.entry.els.add(el);
+    }
+    unobserve(el: Element) {
+      this.entry.els.delete(el);
+    }
+    disconnect() {
+      observers.delete(this.entry);
+    }
+    takeRecords() {
+      return [];
+    }
+  }
+  const saved = globalThis.IntersectionObserver;
+  globalThis.IntersectionObserver = FakeIO as unknown as typeof IntersectionObserver;
+  return {
+    reveal() {
+      act(() => {
+        for (const o of [...observers]) {
+          const entries = [...o.els].map((target) => ({ target, isIntersecting: true, intersectionRatio: 1 }) as unknown as IntersectionObserverEntry);
+          if (entries.length) o.cb(entries, o.self);
+        }
+      });
+    },
+    restore() {
+      if (saved) globalThis.IntersectionObserver = saved;
+      else delete (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver;
+    },
+  };
+}
+
+beforeAll(async () => {
+  const { installDomStubs } = await import('@/features/vod/test/harness');
+  installDomStubs();
+  Element.prototype.scrollBy ??= function scrollBy() {};
+  await i18n.changeLanguage('en');
+  await i18n.loadNamespaces(['streaming', 'vod', 'common', 'mylist', 'parental', 'shell', 'settings']);
+  // The sheet loads on its first open; fetch it now so a loaded machine does not time the test out.
+  await import('../pages/GroupsSheet');
+});
+
+beforeEach(() => {
+  for (const k of Object.keys(rpcMock.handlers)) delete rpcMock.handlers[k];
+  rpcMock.calls.length = 0;
+  player.played.length = 0;
+  localStorage.clear();
+  sessionStorage.clear();
+  forgetSpots();
+  useShellStore.setState({ header: null, headerOwner: null });
+  settings = settingsWith({ englishOnly: true });
+  parental = { enabled: false, mode: 'hide', autoAdult: false, unlockMinutes: 15, unlocked: false, failedAttempts: 0 } as ParentalStatus;
+  rows = makeRows();
+  total = 24;
+  const pool = makeTitles(40, 3);
+  titlesFor = () => pool;
+  mockBackend();
+});
+
+afterEach(() => cleanup());
+
+const sectionOrder = () => [...document.querySelectorAll('[data-section]')].map((el) => el.getAttribute('data-section'));
+
+// ---------------------------------------------------------------------------
+// Home
+// ---------------------------------------------------------------------------
+
+describe('Home', () => {
+  it('shows Continue watching, My List, the core rows in order and the Live row', async () => {
+    mount('/streaming/netflix');
+    await waitFor(() => expect(sectionOrder()).toContain('year-2025'));
+    expect(sectionOrder()).toEqual(['continue', 'my-list', 'new', 'top', 'new-series', 'new-movies', 'facet-kids', 'facet-uhd', 'facet-marvel', 'year-2026', 'year-2025', 'live']);
+    expect(await screen.findByRole('heading', { name: 'Continue watching' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'New on Netflix' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Kids and family' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'From 2026' })).toBeTruthy();
+  });
+
+  it('draws the top rated row beside numerals when the look asks for it', async () => {
+    mount('/streaming/netflix', { topRow: 'numbered' });
+    await waitFor(() => expect(document.querySelector('[data-svc="row"][data-row="top"]')?.getAttribute('data-variant')).toBe('numbered'));
+    expect(document.querySelector('[data-svc="row"][data-row="new"]')?.getAttribute('data-variant')).toBe('plain');
+  });
+
+  it('keeps the top rated row plain under a plain look', async () => {
+    mount('/streaming/netflix', { topRow: 'plain' });
+    await waitFor(() => expect(document.querySelector('[data-svc="row"][data-row="top"]')?.getAttribute('data-variant')).toBe('plain'));
+  });
+
+  it("follows the look's row order, prefixes included", async () => {
+    mount('/streaming/netflix', { rowOrder: ['top', 'facet-', 'continue'] });
+    await waitFor(() => expect(sectionOrder()).toContain('live'));
+    expect(sectionOrder().slice(0, 5)).toEqual(['top', 'facet-kids', 'facet-uhd', 'facet-marvel', 'continue']);
+  });
+
+  it('gives Disney+ brand tiles in place of brand rows', async () => {
+    mount('/streaming/disney-plus', {}, 'disney-plus');
+    await waitFor(() => expect(sectionOrder()).toContain('brands'));
+    expect(sectionOrder()).not.toContain('facet-marvel');
+    const tiles = document.querySelector('[data-section="brands"]')!;
+    const marvel = within(tiles as HTMLElement).getByRole('link', { name: /Marvel/ });
+    expect(marvel.getAttribute('href')).toBe('/streaming/disney-plus/browse/facet-marvel');
+  });
+
+  it('loads a row only as it nears the view, holding its place meanwhile', async () => {
+    const io = fakeIntersection();
+    try {
+      mount('/streaming/netflix');
+      await waitFor(() => expect(titleCalls().some((a) => a.sort === 'rating' && !a.withBackdrop)).toBe(true));
+      // The first two rows load at once; the rest wait for the view.
+      const rowAsks = () => titleCalls().filter((a) => !a.withBackdrop && a.limit === 30);
+      expect(rowAsks().map((a) => (a.facet ? `facet-${a.facet}` : a.yearFrom ? `year-${a.yearFrom}` : `${a.sort}${a.kind ? `-${a.kind}` : ''}`))).toEqual(['added', 'rating']);
+      expect(document.querySelector('[data-svc="row"][data-row="facet-kids"]')).toBeTruthy();
+      io.reveal();
+      await waitFor(() => expect(rowAsks().some((a) => a.facet === 'kids')).toBe(true));
+      expect(rowAsks().some((a) => a.yearFrom === 2025)).toBe(true);
+    } finally {
+      io.restore();
+    }
+  });
+
+  it('plays a Live row channel through the player, and offers Live TV for its group', async () => {
+    mount('/streaming/netflix');
+    const live = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-section="live"]');
+      if (!el || !within(el).queryByText('Channel 2')) throw new Error('no live row yet');
+      return el;
+    });
+    expect(callsOf('catalog.channels')).toEqual([expect.objectContaining({ sourceId: 'src1', categoryId: 'netflix-l1' })]);
+    expect(within(live).getByRole('link', { name: 'Open in Live TV' }).getAttribute('href')).toBe('/s/src1/live/netflix-l1');
+    fireEvent.click(within(live).getByRole('button', { name: /Channel 2/ }));
+    await waitFor(() => expect(player.played).toHaveLength(1));
+    expect(player.played[0]).toMatchObject({ isLive: true, title: 'Channel 2', ref: { itemId: 'ch-2' } });
+  });
+
+  it('marks locked titles in Ask mode', async () => {
+    parental = { ...parental, enabled: true, mode: 'ask' };
+    mount('/streaming/netflix');
+    await waitFor(() => expect(document.querySelector('[data-svc="card"][data-locked]')).toBeTruthy());
+    const locked = document.querySelectorAll('[data-svc="card"][data-locked]');
+    // Movies sit in the locked group; series do not.
+    for (const card of locked) expect(card.querySelector('[data-svc="card-link"]')?.getAttribute('href')).toContain('/movie/');
+  });
+
+  it('says plainly when nothing is in the chosen language, with a one-press switch', async () => {
+    rows = [];
+    mount('/streaming/netflix');
+    expect(await screen.findByRole('heading', { name: 'Nothing in English on Netflix' })).toBeTruthy();
+    rows = makeRows();
+    fireEvent.click(screen.getByRole('button', { name: 'Show all languages' }));
+    await waitFor(() => expect(callsOf('services.rows')).toContainEqual({ service: 'netflix', lang: 'all' }));
+    expect(localStorage.getItem('tsrust.streaming.lang.netflix')).toBe('all');
+  });
+
+  it('says when the service has no titles any more, with the way out', async () => {
+    rows = [];
+    settings = settingsWith({ englishOnly: false });
+    sessionStorage.setItem('tsrust.streaming.entry', '/epg');
+    mount('/streaming/netflix');
+    expect(await screen.findByRole('heading', { name: 'No titles from Netflix any more' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Leave Netflix' }));
+    await waitFor(() => expect(location).toBe('/epg'));
+  });
+
+  it('shows a failure with Retry', async () => {
+    let fail = true;
+    rpcMock.handlers['services.rows'] = () => {
+      if (fail) throw new Error('down');
+      return rows;
+    };
+    mount('/streaming/netflix');
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(sectionOrder()).toContain('new'));
+  });
+
+  it('plays a movie from the banner through the player', async () => {
+    mount('/streaming/netflix');
+    const play = await screen.findAllByRole('button', { name: /^(Play|Resume) / });
+    fireEvent.click(play[0]!);
+    await waitFor(() => expect(player.played).toHaveLength(1));
+    expect(player.played[0]).toMatchObject({ isLive: false, sourceKind: 'xtream' });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Language and groups
+// ---------------------------------------------------------------------------
+
+describe('the language menu', () => {
+  it('offers English, All languages and the languages of the groups', async () => {
+    mount('/streaming/netflix');
+    const trigger = await screen.findByRole('button', { name: 'Language: English' });
+    fireEvent.click(trigger);
+    const items = await screen.findAllByRole('menuitem');
+    const names = items.map((i) => i.textContent?.replace('(shown now)', '').trim());
+    expect(names.slice(0, 2)).toEqual(['English', 'All languages']);
+    expect(names).toContain('French');
+    expect(names).toContain('Multi-sub');
+  });
+
+  it('feeds the choice to every query of the tab and says it differs from the setting', async () => {
+    mount('/streaming/netflix');
+    await waitFor(() => expect(sectionOrder()).toContain('new'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Language: English' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'French' }));
+    await waitFor(() => expect(callsOf('services.rows')).toContainEqual({ service: 'netflix', lang: 'fr' }));
+    await waitFor(() => expect(titleCalls().filter((a) => a.lang === 'fr').length).toBeGreaterThan(2));
+    expect(localStorage.getItem('tsrust.streaming.lang.netflix')).toBe('fr');
+    fireEvent.click(await screen.findByRole('button', { name: 'Language: French' }));
+    expect(await screen.findByText('English only is on in Settings. This tab shows a different choice.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('menuitem', { name: /Follows the English only setting/ }));
+    await waitFor(() => expect(localStorage.getItem('tsrust.streaming.lang.netflix')).toBeNull());
+  });
+
+  it('remembers no choice that equals the setting', () => {
+    expect(langToRemember('en', true)).toBeUndefined();
+    expect(langToRemember('all', true)).toBe('all');
+    expect(langToRemember('all', false)).toBeUndefined();
+    expect(langToRemember('en', false)).toBe('en');
+  });
+});
+
+describe('the groups sheet', () => {
+  it('lists the groups by kind and writes a left-out group to the settings', async () => {
+    mount('/streaming/netflix');
+    fireEvent.click(await screen.findByRole('button', { name: 'Groups in this tab' }));
+    const sheet = await screen.findByTestId('streaming-groups-sheet');
+    await within(sheet).findByText('NETFLIX SERIES');
+    expect(within(sheet).getAllByRole('heading', { level: 3 }).map((h) => h.textContent?.replace(/\d+$/, ''))).toEqual(['Series', 'Movies', 'Live']);
+    fireEvent.click(within(sheet).getByRole('switch', { name: 'Show NETFLIX SERIES in this tab' }));
+    await waitFor(() => expect(callsOf('settings.update')).toHaveLength(1));
+    expect(callsOf('settings.update')[0]).toEqual({ patch: { streaming: expect.objectContaining({ excludedGroups: ['src1|series|netflix-s1'] }) } });
+    // The hidden group has no switch and says where it is unhidden.
+    const hidden = within(sheet).getByText('NETFLIX DOCU-MOVIES').closest('[data-testid="streaming-group-row"]') as HTMLElement;
+    expect(within(hidden).queryByRole('switch')).toBeNull();
+    expect(within(hidden).getByRole('link', { name: 'Open Movies' }).getAttribute('href')).toBe('/s/src2/movies');
+  });
+
+  it('filters the list', async () => {
+    mount('/streaming/netflix');
+    fireEvent.click(await screen.findByRole('button', { name: 'Groups in this tab' }));
+    const sheet = await screen.findByTestId('streaming-groups-sheet');
+    await within(sheet).findByText('NETFLIX SERIES');
+    fireEvent.change(within(sheet).getByPlaceholderText('Filter groups'), { target: { value: 'kids' } });
+    await waitFor(() => expect(within(sheet).queryByText('NETFLIX SERIES')).toBeNull());
+    expect(within(sheet).getByText('NETFLIX KIDS SERIES')).toBeTruthy();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Search, See all, My List
+// ---------------------------------------------------------------------------
+
+describe('Search', () => {
+  it('asks for words without a query', async () => {
+    mount('/streaming/netflix/search');
+    expect(await screen.findByRole('heading', { name: 'Search Netflix', level: 2 })).toBeTruthy();
+    expect(titleCalls().filter((a) => a.search !== undefined)).toHaveLength(0);
+  });
+
+  it('searches once the words rest, and follows the URL', async () => {
+    const router = mount('/streaming/netflix/search?q=c');
+    await act(async () => {
+      await router.navigate('/streaming/netflix/search?q=co', { replace: true });
+      await router.navigate('/streaming/netflix/search?q=cob', { replace: true });
+    });
+    await waitFor(() => expect(titleCalls().some((a) => a.search === 'cob')).toBe(true));
+    expect(titleCalls().some((a) => a.search === 'co')).toBe(false);
+    expect(await screen.findByRole('heading', { name: 'Results for “cob”', level: 1 })).toBeTruthy();
+  });
+
+  it('says when nothing matches, and offers all languages', async () => {
+    total = 0;
+    mount('/streaming/netflix/search?q=zzz');
+    expect(await screen.findByRole('heading', { name: 'No titles match “zzz”' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Search all languages' }));
+    await waitFor(() => expect(titleCalls().some((a) => a.search === 'zzz' && a.lang === 'all')).toBe(true));
+  });
+
+  it('shows a failed search with Retry', async () => {
+    rpcMock.handlers['services.titles'] = () => {
+      throw new Error('down');
+    };
+    mount('/streaming/netflix/search?q=cob');
+    expect(await screen.findByRole('heading', { name: "Search didn't finish" })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+});
+
+describe('See all', () => {
+  it('counts the whole row and pages sparsely', async () => {
+    total = 20_000;
+    mount('/streaming/netflix/browse/top');
+    expect(await screen.findByText('20,000 titles')).toBeTruthy();
+    await screen.findByRole('listbox', { name: 'Top rated, 20,000 titles' });
+    const asked = titleCalls().map((a) => a.offset ?? 0);
+    expect(Math.max(...asked)).toBeLessThan(1000);
+    expect(titleCalls().every((a) => a.sort === 'rating')).toBe(true);
+  });
+
+  it('keeps the sort in the URL and asks with it', async () => {
+    mount('/streaming/netflix/browse/new?kind=movie');
+    const select = (await screen.findByTestId('streaming-sort')) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: 'name' } });
+    await waitFor(() => expect(location).toBe('/streaming/netflix/browse/new?kind=movie&sort=name'));
+    await waitFor(() => expect(titleCalls().some((a) => a.sort === 'name' && a.kind === 'movie')).toBe(true));
+  });
+
+  it('says so for a row the service does not have', async () => {
+    mount('/streaming/netflix/browse/facet-nonsense');
+    expect(await screen.findByRole('heading', { name: "This row isn't here", level: 2 })).toBeTruthy();
+  });
+});
+
+describe('My List', () => {
+  it("lists the service's saved titles", async () => {
+    mount('/streaming/netflix/my-list');
+    expect(await screen.findByRole('listbox', { name: 'My List on Netflix, 1 titles' })).toBeTruthy();
+    expect(await screen.findByText('Saffron Almanac')).toBeTruthy();
+  });
+
+  it('invites saving when empty', async () => {
+    rpcMock.handlers['services.myList'] = () => [];
+    mount('/streaming/netflix/my-list');
+    expect(await screen.findByRole('heading', { name: 'Nothing saved from Netflix yet' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Browse Netflix' }));
+    await waitFor(() => expect(location).toBe('/streaming/netflix'));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Every page: one h1 and the header
+// ---------------------------------------------------------------------------
+
+describe('every page', () => {
+  const cases: [string, string, string, boolean][] = [
+    ['/streaming/netflix', 'Netflix', 'Netflix', false],
+    ['/streaming/netflix/series', 'Series', 'Series · Netflix', false],
+    ['/streaming/netflix/movies', 'Movies', 'Movies · Netflix', false],
+    ['/streaming/netflix/my-list', 'My List', 'My List · Netflix', false],
+    ['/streaming/netflix/search?q=cob', 'Search', 'Search · Netflix', true],
+    ['/streaming/netflix/browse/new', 'New on Netflix', 'New on Netflix · Netflix', true],
+  ];
+  for (const [path, title, documentTitle, back] of cases) {
+    it(`${path}: one h1, the header and the tab's actions`, async () => {
+      mount(path);
+      await waitFor(() => expect(useShellStore.getState().header?.title).toBe(title));
+      const header = useShellStore.getState().header!;
+      expect(header.documentTitle).toBe(documentTitle);
+      expect(!!header.back).toBe(back);
+      await waitFor(() => expect(document.querySelectorAll('h1')).toHaveLength(1));
+      expect(within(screen.getByTestId('header-actions')).getByRole('button', { name: 'Groups in this tab' })).toBeTruthy();
+      expect(document.querySelector('[data-own-scroll-memory]')).toBeTruthy();
+    });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Title pages
+// ---------------------------------------------------------------------------
+
+describe('title links', () => {
+  const ref: ItemRef = { sourceId: 'src 1', contentType: 'movie', itemId: 'm/7' };
+
+  it('stay in the tab inside a service and keep app paths outside', () => {
+    const links = serviceTitleLinks('netflix');
+    expect(links.detailHref(ref)).toBe('/streaming/netflix/movie/src%201/m%2F7');
+    expect(links.detailHref({ ...ref, contentType: 'series' })).toBe('/streaming/netflix/series/src%201/m%2F7');
+    expect(links.sectionHref('movie', 'src1')).toBe('/streaming/netflix/movies');
+    expect(links.sectionHref('series', 'src1')).toBe('/streaming/netflix/series');
+    expect(DEFAULT_TITLE_LINKS.detailHref(ref)).toBe('/s/src%201/movie/m%2F7');
+    expect(DEFAULT_TITLE_LINKS.sectionHref('movie', 'src1')).toBe('/s/src1/movies');
+  });
+
+  it("reach the detail page's own links through the provider", () => {
+    const copy = makeServiceTitle({ item: { ref: { sourceId: 'src1', contentType: 'movie', itemId: 'other' } } }).item;
+    const current = makeServiceTitle().item;
+    const client = new QueryClient();
+    const router = createMemoryRouter(
+      [
+        {
+          path: '*',
+          element: (
+            <TitleLinksContext.Provider value={serviceTitleLinks('hulu')}>
+              <OtherSourcesList
+                current={current as never}
+                currentSourceName="Fixture TV"
+                others={[copy as never]}
+                sources={new Map([['src1', SRC1]])}
+                pin={undefined}
+                onPin={() => undefined}
+                onPlay={() => undefined}
+                onOpen={() => undefined}
+              />
+            </TitleLinksContext.Provider>
+          ),
+        },
+      ],
+      { initialEntries: ['/x'] },
+    );
+    render(
+      <QueryClientProvider client={client}>
+        <I18nextProvider i18n={i18n}>
+          <RouterProvider router={router} />
+        </I18nextProvider>
+      </QueryClientProvider>,
+    );
+    const open = screen.getAllByRole('link').map((a) => a.getAttribute('href'));
+    expect(open).toContain('/streaming/hulu/movie/src1/other');
+  });
+
+  it('open from a card inside the tab', async () => {
+    mount('/streaming/netflix/browse/new');
+    const grid = await screen.findByRole('listbox');
+    const option = await waitFor(() => {
+      const first = within(grid).getAllByRole('option')[0];
+      if (!first?.querySelector('[data-svc="card"]')) throw new Error('no card yet');
+      return first;
+    });
+    fireEvent.click(option);
+    await waitFor(() => expect(location).toMatch(/^\/streaming\/netflix\/(movie|series)\/src-fixture\//));
+  });
+});
+
+describe('row order helper', () => {
+  it('keeps unlisted sections in their order', () => {
+    const s = ['continue', 'my-list', 'new', 'top', 'facet-kids', 'year-2025', 'live'].map((id) => ({ id }));
+    expect(orderSections(s, undefined).map((x) => x.id)).toEqual(s.map((x) => x.id));
+    expect(orderSections(s, ['live', 'year-']).map((x) => x.id)).toEqual(['live', 'year-2025', 'continue', 'my-list', 'new', 'top', 'facet-kids']);
+  });
+});

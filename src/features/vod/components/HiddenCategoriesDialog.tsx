@@ -73,6 +73,8 @@ export function HiddenCategoriesDialog({ open, onClose, sourceId, contentType }:
       {
         onSuccess: () => {
           void invalidate('catalog.');
+          // Hidden groups never feed a Streaming tab.
+          void invalidate('services.');
           toast({ title: t('categoriesSaved'), variant: 'success' });
           onClose();
         },

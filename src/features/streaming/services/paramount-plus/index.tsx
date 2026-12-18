@@ -29,6 +29,9 @@ export const theme: ServiceTheme = {
     heroChange: 'slide',
     heroDwellMs: 7000,
     heroDrift: true,
+    // Row arrows slide on the marquee's own curve, a touch quicker than its 720 ms change.
+    pageMs: 600,
+    pageEase: [0.7, 0, 0.2, 1],
   },
   Ident: ParamountIdent,
 };

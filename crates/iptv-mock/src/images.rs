@@ -37,7 +37,8 @@ fn title_for(kind: &str, key: &str) -> String {
                     .chain(std::iter::once(&catalog::VOD_SERIES))
                     .find(|s| s.slug == key)
                     .map(|s| s.name.to_string())
-            }),
+            })
+            .or_else(|| crate::services::title_for_slug(key).map(str::to_string)),
     }
     .unwrap_or_else(|| key.replace(['-', '_', '.'], " "))
 }

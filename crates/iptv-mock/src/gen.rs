@@ -116,9 +116,9 @@ pub fn sample_m3u(base: &str) -> String {
 // XMLTV for catalog channels
 // ---------------------------------------------------------------------------
 
-const XMLTV_HEAD: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE tv SYSTEM \"xmltv.dtd\">\n<tv generator-info-name=\"iptv-mock\" source-info-name=\"Tsrust IPTV mock\">\n";
+pub(crate) const XMLTV_HEAD: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE tv SYSTEM \"xmltv.dtd\">\n<tv generator-info-name=\"iptv-mock\" source-info-name=\"Tsrust IPTV mock\">\n";
 
-fn push_channel(out: &mut String, id: &str, name: &str, icon: &str) {
+pub(crate) fn push_channel(out: &mut String, id: &str, name: &str, icon: &str) {
     let _ = write!(
         out,
         "  <channel id=\"{}\">\n    <display-name lang=\"en\">{}</display-name>\n    <icon src=\"{}\" />\n  </channel>\n",
@@ -128,7 +128,13 @@ fn push_channel(out: &mut String, id: &str, name: &str, icon: &str) {
     );
 }
 
-fn push_programme(out: &mut String, channel_id: &str, p: &Programme, cdata: bool, extra: bool) {
+pub(crate) fn push_programme(
+    out: &mut String,
+    channel_id: &str,
+    p: &Programme,
+    cdata: bool,
+    extra: bool,
+) {
     let _ = writeln!(
         out,
         "  <programme start=\"{}\" stop=\"{}\" channel=\"{}\">",

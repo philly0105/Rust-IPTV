@@ -149,7 +149,7 @@ function KnownServiceFrame({ service }: { service: ServiceId }) {
         </ServiceChrome>
       </ServiceThemeProvider>
     ) : (
-      <FrameSkeleton label={t('loading', { service: name })} phone={phone} cards={readCardShapes(service)} />
+      <FrameSkeleton label={t('loading', { service: name })} phone={phone} cards={readCardShapes(service)} exit={{ label: t('exit'), onClick: exit }} />
     );
 
   return (

@@ -122,10 +122,14 @@ const tabs = () => within(screen.getByRole('tablist')).getAllByRole('tab');
 const tabNames = () => tabs().map((t) => t.getAttribute('aria-label'));
 const press = (key: string, init: KeyboardEventInit = {}) => fireEvent.keyDown(document.activeElement ?? window, { key, ...init });
 
-/** The frame with its look loaded (the chrome's Exit is on screen). */
+/** The frame with its look loaded (the chrome's Exit is on screen, not the loading skeleton's). */
 async function frameReady() {
   await screen.findByRole('tablist');
-  return screen.findByRole('button', { name: 'Exit' });
+  return waitFor(() => {
+    const exit = screen.getAllByRole('button', { name: 'Exit' }).find((b) => b.getAttribute('data-svc') === 'exit');
+    if (!exit) throw new Error('the chrome is not on screen yet');
+    return exit;
+  });
 }
 
 beforeAll(() => {
@@ -510,6 +514,25 @@ describe('a look that loads late', () => {
       await waitFor(() => expect(identPlayed('netflix')).toBe(true));
       // Its shapes stay behind for the next cold start.
       expect(readCardShapes('netflix')).toEqual({ card: 'landscape', continueCard: 'landscape', caption: 'always' });
+    } finally {
+      restore();
+    }
+  });
+
+  it('offers a working Exit while the look is still on its way, outside the loading message', async () => {
+    const restore = setLookLoadersForTest({ netflix: () => new Promise(() => {}) });
+    try {
+      mockApp();
+      rememberStreamingEntry('/plain');
+      const router = mount('/streaming/netflix');
+      const skeleton = await screen.findByRole('status', { name: /Netflix/ });
+      expect(useShellStore.getState().takeover).toBe('netflix');
+      const exit = screen.getByRole('button', { name: 'Exit' });
+      expect(exit.hasAttribute('data-skeleton-exit')).toBe(true);
+      expect(skeleton.contains(exit)).toBe(false);
+      expect(exit.closest('[aria-hidden]')).toBeNull();
+      fireEvent.click(exit);
+      await waitFor(() => expect(router.state.location.pathname).toBe('/plain'));
     } finally {
       restore();
     }

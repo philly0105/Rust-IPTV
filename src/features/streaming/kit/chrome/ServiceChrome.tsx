@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 
 import { useShellStore } from '@/shell/store';
 import { SHELL_BOTTOM_INSET } from '@/shell/TabBar';
+import { useMediaQuery } from '@/shell/useMediaQuery';
 import { useOptionalServiceTheme } from '../loader/context';
 import { BottomBar as KitBottomBar } from './BottomBar';
 import { ChromeScrollContext, SCROLLED_AFTER_PX, type ChromeScroll } from './scroll';
@@ -23,6 +24,20 @@ export function scrollbarWidth(host: HTMLElement): number {
   probe.remove();
   return width;
 }
+
+/**
+ * A window too short for the tab strip, the top bar and the phone bottom bar to stay on screen
+ * together: a phone held sideways, or a desktop window at 300 to 400 % zoom. There the bars slide
+ * away while the page scrolls down and come back when it scrolls up, reaches the top, or focus moves
+ * into them, so the page gets the whole height while it is read.
+ */
+export const SHORT_QUERY = '(max-height: 520px)';
+
+/** The phone bottom bar's height in a short window: a touch target's height and the safe area. */
+const SHORT_BOTTOM_INSET = 'calc(44rem / 15 + env(safe-area-inset-bottom, 0px))';
+
+/** Scroll distance, in CSS pixels, that counts as a direction rather than a jitter of the finger. */
+const BARS_SCROLL_SLACK = 6;
 
 /** True when `el` scrolls up and down (a row that pages sideways does not). */
 function scrollsVertically(el: Element): boolean {
@@ -54,6 +69,11 @@ export function ServiceChrome({ service, nav, search, exit, labels, phone, child
   }, [header, backLabel]);
 
   const [scrolled, setScrolled] = useState(false);
+  const short = useMediaQuery(SHORT_QUERY);
+  const [away, setAway] = useState(false);
+  const shortRef = useRef(short);
+  shortRef.current = short;
+  const lastTop = useRef(new WeakMap<Element, number>());
   const lastScroller = useRef<Element | null>(null);
   const pageRef = useRef<HTMLDivElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -72,16 +92,47 @@ export function ServiceChrome({ service, nav, search, exit, labels, phone, child
       if (!(el instanceof Element) || !scrollsVertically(el)) return;
       lastScroller.current = el;
       setScrolled(el.scrollTop > SCROLLED_AFTER_PX);
+      const before = lastTop.current.get(el) ?? 0;
+      const delta = el.scrollTop - before;
+      if (Math.abs(delta) < BARS_SCROLL_SLACK && el.scrollTop > SCROLLED_AFTER_PX) return;
+      lastTop.current.set(el, el.scrollTop);
+      if (!shortRef.current) return;
+      // The page area grows when the bars leave, which pulls a scroller at its end back up a little.
+      // That is not the reader scrolling up, so it does not call the bars back.
+      if (delta < 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 1) return;
+      // Away while reading down past the first screenful's top; back on any scroll up or at the top.
+      setAway(delta > 0 && el.scrollTop > SCROLLED_AFTER_PX);
     };
     area.addEventListener('scroll', onScroll, { capture: true, passive: true });
     return () => area.removeEventListener('scroll', onScroll, { capture: true });
   }, []);
 
   // A new page arrives with a new header: read the scroller again rather than keep the old page's state.
+  // The bars come back with it, so the new page opens with its place shown.
   useEffect(() => {
     const el = lastScroller.current;
     setScrolled(!!el && el.isConnected && el.scrollTop > SCROLLED_AFTER_PX);
+    setAway(false);
   }, [header]);
+
+  // A window that grows tall again keeps its bars.
+  useEffect(() => {
+    if (!short) setAway(false);
+  }, [short]);
+
+  // Keyboard focus moving into a bar that slid away (the tab strip, the top bar, the bottom bar)
+  // brings the bars back, so the focused control is on screen.
+  useEffect(() => {
+    const root = rootRef.current;
+    const area = pageRef.current;
+    if (!root || !area || !away) return;
+    const scope = root.closest('[data-streaming-frame]') ?? root;
+    const onFocus = (e: Event) => {
+      if (e.target instanceof Node && !area.contains(e.target)) setAway(false);
+    };
+    scope.addEventListener('focusin', onFocus);
+    return () => scope.removeEventListener('focusin', onFocus);
+  }, [away]);
 
   // Pages under an overlay bar pad their first content by its height (--svc-top-bar-offset).
   useLayoutEffect(() => {
@@ -107,7 +158,10 @@ export function ServiceChrome({ service, nav, search, exit, labels, phone, child
 
   const topBarProps: TopBarProps = { service, nav, search, exit, labels, phone, page, scrolled, overlay, navAlign };
   const bottomBarProps: BottomBarProps = { service, nav, search, labels: { navigation: labels.navigation, search: labels.search } };
-  const style = { '--svc-bottom-bar-height': phone ? SHELL_BOTTOM_INSET : '0px' } as CSSProperties;
+  // In a short window the phone bottom bar keeps its icons and loses its words' line (the words stay
+  // as the links' names), so the page keeps more of the height even while the bars are on show.
+  const bottomInset = !phone ? '0px' : short ? SHORT_BOTTOM_INSET : SHELL_BOTTOM_INSET;
+  const style = { '--svc-bottom-bar-height': bottomInset } as CSSProperties;
 
   return (
     <div
@@ -117,6 +171,8 @@ export function ServiceChrome({ service, nav, search, exit, labels, phone, child
       data-top-bar={overlay ? 'overlay' : 'solid'}
       data-scrolled={flag(scrolled)}
       data-phone={flag(phone)}
+      data-short={flag(short)}
+      data-bars-away={flag(short && away)}
       style={style}
     >
       <div ref={barRef} data-svc="top-bar-slot">

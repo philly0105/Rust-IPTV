@@ -118,7 +118,11 @@
 :where([data-svc='top-bar-inner']) {
   position: relative;
   display: grid;
-  grid-template-columns: auto minmax(0, max-content) minmax(0, 1fr);
+  /* The end group never gets less than its smallest width (search folded, labels hidden, the page
+     title cut short), so it cannot overflow toward the links; the links get what is left, and
+     when that is too little the bar folds them (fold.ts). */
+  grid-template-columns: max-content minmax(0, max-content) minmax(min-content, 1fr);
+  grid-template-rows: 100%;
   align-items: center;
   column-gap: var(--svc-bar-gap);
   height: 100%;
@@ -127,7 +131,23 @@
   margin-inline-end: var(--svc-scrollbar, 0px);
 }
 :where([data-svc='top-bar'][data-nav-align='center'] [data-svc='top-bar-inner']) {
-  grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(0, 1fr);
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(min-content, 1fr);
+}
+/* Fixed places: the folded links share the links' column, and the end group is always the last. */
+:where([data-svc='top-bar-lead']) {
+  grid-area: 1 / 1;
+}
+:where([data-svc='nav'], [data-svc='nav-fold']) {
+  grid-area: 1 / 2;
+}
+:where([data-svc='top-bar-end']) {
+  grid-area: 1 / -2 / auto / -1;
+}
+/* Whichever navigation the fold puts away is gone, whatever display a look gives it. */
+[data-svc='nav'][hidden],
+[data-svc='nav-fold'][hidden],
+[data-svc='nav-fold-list'][hidden] {
+  display: none;
 }
 :where([data-svc='top-bar'][data-phone] [data-svc='top-bar-inner']) {
   grid-template-columns: auto minmax(0, 1fr);
@@ -236,6 +256,10 @@
   gap: 0.5rem;
   min-width: 0;
 }
+/* The end's controls keep their size; only the page's title gives way. */
+:where([data-svc='top-bar-end'] > :not([data-svc='page-context'])) {
+  flex-shrink: 0;
+}
 
 :where([data-svc='page-context']) {
   display: flex;
@@ -283,6 +307,8 @@
 }
 :where([data-svc='page-title']) {
   min-width: 0;
+  /* A long title is cut short rather than widening the bar's end group. */
+  contain: inline-size;
   margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -299,7 +325,8 @@
   align-items: center;
   flex: 0 1 auto;
   width: clamp(10rem, 20vw, 18rem);
-  min-width: 0;
+  /* Never narrower than its icon, which is also what a press on it hits. */
+  min-width: calc(36rem / 15);
   margin: 0;
 }
 :where([data-svc='search'][data-compact]) {
@@ -373,11 +400,154 @@
   background: var(--color-active);
 }
 
+/* The section links folded into one button, and the list it opens. */
+:where([data-svc='nav-fold']) {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+:where([data-svc='nav-fold-button']) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+  height: calc(36rem / 15);
+  padding-inline: 0.625rem 0.5rem;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-fg);
+  font: inherit;
+  font-size: calc(14.5rem / 15);
+  font-weight: 600;
+  white-space: nowrap;
+}
+:where([data-svc='nav-fold-button']:hover) {
+  background: var(--color-hover);
+}
+:where([data-svc='nav-fold-button'][data-open]) {
+  background: var(--color-active);
+}
+:where([data-svc='nav-fold-label']) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:where([data-svc='nav-fold-icon']) {
+  flex: none;
+  color: var(--color-fg-muted);
+}
+:where([data-svc='nav-fold-button'][data-open] [data-svc='nav-fold-icon']) {
+  transform: rotate(180deg);
+}
+:where([data-svc='nav-fold-list']) {
+  position: absolute;
+  inset-inline-start: 0;
+  top: calc(100% + 0.5rem);
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: calc(200rem / 15);
+  margin: 0;
+  padding: 0.375rem;
+  list-style: none;
+  border: 1px solid var(--color-edge);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-2);
+  box-shadow: var(--elevation-2);
+}
+:where([data-svc='nav-fold-link']) {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: calc(40rem / 15);
+  padding-inline: 0.875rem;
+  border-radius: var(--radius-md);
+  color: var(--color-fg-muted);
+  font-size: calc(14.5rem / 15);
+  font-weight: 500;
+  white-space: nowrap;
+  text-decoration: none;
+}
+:where([data-svc='nav-fold-link']:hover) {
+  background: var(--color-hover);
+  color: var(--color-fg);
+}
+:where([data-svc='nav-fold-link'][data-current]) {
+  color: var(--color-fg);
+  font-weight: 600;
+}
+/* The current section's mark, the same accent as the underline of the unfolded links. */
+:where([data-svc='nav-fold-link'][data-current])::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: 0.25rem;
+  inset-block: 0.75rem;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--color-accent-mark);
+}
+
+/*
+ * A bar folded by measurement (fold.ts): from the first step the search field shows only its icon
+ * until it takes focus or holds words; from the second, the page's controls that are named by
+ * aria-label drop their visible words. A control named only by its words keeps them.
+ */
+:where([data-svc='top-bar'][data-fold] [data-svc='search']:not([data-compact]):not([data-filled]):not(:focus-within)) {
+  width: calc(36rem / 15);
+}
+:where([data-svc='top-bar'][data-fold] [data-svc='search']:not([data-compact]):not([data-filled]):not(:focus-within) [data-svc='search-input']) {
+  padding-inline: 0;
+  color: transparent;
+  cursor: pointer;
+}
+:where([data-svc='top-bar'][data-fold] [data-svc='search']:not([data-compact]):not([data-filled]):not(:focus-within) [data-svc='search-input'])::placeholder {
+  color: transparent;
+  opacity: 0;
+}
+:where([data-svc='top-bar'][data-fold] [data-svc='search']:not([data-compact]):not([data-filled]):not(:focus-within) [data-svc='search-icon']) {
+  inset-inline-start: calc(10rem / 15);
+}
+:where([data-svc='top-bar']:is([data-fold='labels'], [data-fold='nav']) [data-svc='top-bar-actions'] :is(button, a)[aria-label] span:not(:has(svg)):not([aria-hidden]):not(.sr-only)) {
+  display: none;
+}
+/* The last step: Back keeps its arrow (its word stays its name), the bar's copy of the page title
+   goes, since the page heads itself, and an open search field narrows. */
+:where([data-svc='top-bar'][data-fold='nav'] [data-svc='back-label']) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+:where([data-svc='top-bar'][data-fold='nav'] [data-svc='back']) {
+  padding-inline: 0;
+  width: calc(36rem / 15);
+  justify-content: center;
+}
+:where([data-svc='top-bar'][data-fold='nav'] [data-svc='page-title']) {
+  display: none;
+}
+:where([data-svc='top-bar'][data-fold='nav'] [data-svc='search']:not([data-compact]):is([data-filled], :focus-within)) {
+  width: clamp(6rem, 16vw, 10rem);
+}
+
 @media (pointer: coarse) {
-  :where([data-svc='exit'], [data-svc='nav-link'], [data-svc='search-input']) {
+  :where(
+      [data-svc='exit'],
+      [data-svc='brand-link'],
+      [data-svc='nav-link'],
+      [data-svc='search-input'],
+      [data-svc='back'],
+      [data-svc='nav-fold-button'],
+      [data-svc='nav-fold-link'],
+      [data-svc='top-bar-actions'] :is(button, a)
+    ) {
     min-height: calc(44rem / 15);
   }
-  :where([data-svc='exit']) {
+  :where([data-svc='exit'], [data-svc='back'], [data-svc='top-bar-actions'] :is(button, a)) {
     min-width: calc(44rem / 15);
   }
 }
@@ -397,10 +567,48 @@
   }
   :where([data-svc='search']:not([data-compact]):not([data-filled]):not(:focus-within) [data-svc='search-input'])::placeholder {
     color: transparent;
+    /* Looks colour the placeholder with more weight than this rule; none sets its opacity. */
+    opacity: 0;
   }
   :where([data-svc='search']:not([data-compact]):not([data-filled]):not(:focus-within) [data-svc='search-icon']) {
     inset-inline-start: calc(10rem / 15);
   }
+}
+
+/*
+ * A short window (ServiceChrome's SHORT_QUERY): while the page scrolls down, the tab strip and the
+ * top bar slide up out of the frame and the phone bottom bar slides down, and the page area takes
+ * their room. The heights come from ServiceChrome (--svc-top-bar-height) and the tab strip
+ * (--svc-tabs-height). Focus moving into a bar brings them back, so nothing here hides them from
+ * the keyboard.
+ */
+:where([data-streaming-frame]:has([data-svc='chrome'][data-bars-away])) {
+  overflow: clip;
+}
+:where([data-streaming-frame]:has([data-svc='chrome'][data-bars-away]) > [data-streaming-tabs]) {
+  margin-block-start: calc(-1 * var(--svc-tabs-height, 0px));
+}
+:where([data-svc='chrome'][data-bars-away]) {
+  padding-bottom: 0;
+}
+:where([data-svc='chrome'][data-bars-away] > [data-svc='top-bar-slot']) {
+  margin-block-end: calc(-1 * var(--svc-top-bar-height, 0px));
+  transform: translateY(-100%);
+}
+:where([data-svc='chrome'][data-bars-away] > [data-svc='bottom-bar-slot']) {
+  transform: translateY(100%);
+}
+
+/*
+ * The player inside a tab: its seek bar's fill and thumb take the brand colour, the token the
+ * Continue cards' progress uses. The player draws them with the accent text tone, which a look
+ * lightens so small text stays readable; a fill wants the brand itself. Re-pointing the token on
+ * the seek bar alone leaves the player's text and its other marks as they are, and outside a tab
+ * (no data-service on the document) nothing changes. The player keeps the `group/seek` class on
+ * the slider; a test holds it to that.
+ */
+:where(:root[data-service] .group\/seek[role='slider']) {
+  --color-accent: var(--color-accent-solid);
 }
 
 /* Phone bottom bar: the app tab bar's place and height. */
@@ -464,6 +672,15 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A short window: icons only. The words stay in the accessibility tree as the links' names. */
+:where([data-svc='chrome'][data-short] [data-svc='bottom-bar-label']) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
 
 @media (prefers-reduced-motion: no-preference) {
   html:not([data-reduced-motion='true']) :where([data-svc='top-bar']) {
@@ -483,6 +700,35 @@
     transition:
       opacity var(--duration-base) ease,
       transform var(--duration-base) cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  html:not([data-reduced-motion='true']) :where([data-svc='top-bar-slot'], [data-svc='bottom-bar-slot']) {
+    transition:
+      transform var(--duration-base) cubic-bezier(0.2, 0.8, 0.2, 1),
+      margin var(--duration-base) cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  html:not([data-reduced-motion='true']) :where([data-streaming-frame] > [data-streaming-tabs]) {
+    transition: margin var(--duration-base) cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  html:not([data-reduced-motion='true']) :where([data-svc='chrome']) {
+    transition: padding var(--duration-base) cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  html:not([data-reduced-motion='true']) :where([data-svc='nav-fold-list']) {
+    transition:
+      opacity var(--duration-fast) ease,
+      transform var(--duration-fast) cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  /* The list fades and drops in as it opens (it comes out of display: none). */
+  @starting-style {
+    html:not([data-reduced-motion='true']) :where([data-svc='nav-fold-list']) {
+      opacity: 0;
+      transform: translateY(-0.25rem);
+    }
+  }
+  html:not([data-reduced-motion='true']) :where([data-svc='nav-fold-icon']) {
+    transition: transform var(--duration-base) cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  html:not([data-reduced-motion='true']) :where([data-svc='nav-fold-button']) {
+    transition: background-color var(--duration-fast) ease;
   }
   html:not([data-reduced-motion='true']) :where([data-svc='search']) {
     transition: width var(--duration-base) cubic-bezier(0.2, 0.8, 0.2, 1);

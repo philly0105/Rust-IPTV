@@ -70,6 +70,7 @@ function fadeMask(edges: Edges, dir: 'ltr' | 'rtl'): CSSProperties | undefined {
 
 export function TabStrip({ services, active, onSelect, label, phone = false, panelId }: TabStripProps) {
   const scroller = useRef<HTMLDivElement>(null);
+  const strip = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState<Edges>({ start: false, end: false });
   const [dir, setDir] = useState<'ltr' | 'rtl'>('ltr');
   const preloaded = useRef(new Set<ServiceId>());
@@ -96,6 +97,20 @@ export function TabStrip({ services, active, onSelect, label, phone = false, pan
     resize.observe(el);
     return () => resize.disconnect();
   }, [measure, services.length]);
+
+  // The strip's height, for the chrome to slide it away with the top bar in a short window
+  // (--svc-tabs-height on the frame; see chrome.css).
+  useLayoutEffect(() => {
+    const el = strip.current;
+    const frame = el?.closest<HTMLElement>('[data-streaming-frame]');
+    if (!el || !frame) return;
+    const write = () => frame.style.setProperty('--svc-tabs-height', `${el.offsetHeight}px`);
+    write();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(write);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   // The open tab comes into view: on entering, after a digit or the palette picked one off screen,
   // and as the arrows walk along. Only the strip scrolls, never the page around it.
@@ -137,6 +152,7 @@ export function TabStrip({ services, active, onSelect, label, phone = false, pan
 
   return (
     <div
+      ref={strip}
       data-streaming-tabs=""
       className="relative flex shrink-0 items-center gap-2 border-b border-[#1f1f1f] bg-[#000000] ps-[max(env(safe-area-inset-left,0px),var(--page-gutter))] pt-[env(safe-area-inset-top,0px)] text-[#a3a3a3] [--color-focus:#ffffff] [--color-glow:transparent]"
     >
@@ -150,7 +166,7 @@ export function TabStrip({ services, active, onSelect, label, phone = false, pan
         onScroll={measure}
         data-overflow-start={edges.start || undefined}
         data-overflow-end={edges.end || undefined}
-        className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overscroll-x-contain py-1.5 pe-(--page-gutter) [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overscroll-x-contain py-1.5 pe-(--page-gutter) [@media(max-height:520px)]:py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         style={fadeMask(edges, dir)}
       >
         {services.map((id) => {
@@ -174,7 +190,8 @@ export function TabStrip({ services, active, onSelect, label, phone = false, pan
               onPointerEnter={() => preload(id)}
               onFocus={() => preload(id)}
               className={cn(
-                'inline-flex h-[calc(34rem/15)] shrink-0 items-center rounded-full px-3.5 text-[calc(14rem/15)] leading-none outline-offset-2 select-none pointer-coarse:h-[calc(44rem/15)]',
+                // A short window (a phone held sideways, a zoomed desktop) gets a slimmer strip; a finger keeps its 44 px.
+                'inline-flex h-[calc(34rem/15)] shrink-0 items-center rounded-full px-3.5 text-[calc(14rem/15)] leading-none outline-offset-2 select-none justify-center pointer-coarse:h-[calc(44rem/15)] pointer-coarse:min-w-[calc(44rem/15)] [@media(max-height:520px)_and_(pointer:fine)]:h-[calc(28rem/15)]',
                 'focus-visible:outline-2 focus-visible:outline-focus',
                 'motion-safe:transition-[background-color,color] motion-safe:duration-(--duration-fast)',
                 !selected && 'hover:bg-[#1c1c1c] hover:text-[#ffffff] active:bg-[#262626]',

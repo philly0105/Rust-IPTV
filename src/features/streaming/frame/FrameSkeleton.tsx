@@ -14,6 +14,7 @@
  * look arrives the rows land where the skeleton drew them.
  */
 
+import { X } from 'lucide-react';
 import type { CSSProperties } from 'react';
 
 import type { ServiceId } from '@/api/types';
@@ -157,9 +158,14 @@ export interface FrameSkeletonProps {
   phone: boolean;
   /** The look's card shapes; posters when left out or null. */
   cards?: SkeletonCards | null;
+  /**
+   * Leaves the takeover. The window is already the service's while its look loads (the rail is
+   * gone), so a slow or stalled look must still show a way out, in the place the bar's Exit takes.
+   */
+  exit?: { label: string; onClick(): void };
 }
 
-export function FrameSkeleton({ label, phone, cards }: FrameSkeletonProps) {
+export function FrameSkeleton({ label, phone, cards, exit }: FrameSkeletonProps) {
   const rows: CardShape[] = [cards?.continueCard ?? 'poster', cards?.card ?? 'poster'];
   const caption: Caption = cards?.caption ?? 'always';
   // The look's own gutter when this device has seen it, else the kit's default (the app's page gutter).
@@ -168,27 +174,46 @@ export function FrameSkeleton({ label, phone, cards }: FrameSkeletonProps) {
     '--skeleton-hero': cards?.hero ?? SKELETON_ROW.hero,
   } as CSSProperties;
   return (
-    <div role="status" aria-label={label} aria-busy="true" data-streaming-skeleton="" className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-[#000000]" style={style}>
-      <div aria-hidden data-skeleton-bar="" className="absolute inset-x-0 top-0 z-1 flex h-[calc(60rem/15)] items-center gap-6 px-(--skeleton-gutter)">
-        <Block className="h-5 w-24 bg-[#262626]" />
-        {!phone && (
-          <>
-            <Block className="h-3.5 w-14 bg-[#262626]" />
-            <Block className="h-3.5 w-14 bg-[#262626]" />
-            <Block className="h-3.5 w-14 bg-[#262626]" />
-          </>
-        )}
-        <div className="flex-1" />
-        <Block className="h-8 w-8 rounded-full bg-[#262626]" />
-      </div>
-      <div aria-hidden className="flex min-h-0 flex-1 flex-col">
-        <Block className="w-full shrink-0 rounded-none bg-[#0d0d0d]" style={{ height: 'var(--skeleton-hero)' }} />
-        <div className="px-(--skeleton-gutter)">
-          {rows.map((shape, row) => (
-            <CardRow key={row} shape={shape} caption={caption} phone={phone} />
-          ))}
+    <div data-streaming-skeleton="" className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-[#000000]" style={style}>
+      <div role="status" aria-label={label} aria-busy="true" className="flex min-h-0 flex-1 flex-col">
+        <div aria-hidden data-skeleton-bar="" className="absolute inset-x-0 top-0 z-1 flex h-[calc(60rem/15)] items-center gap-6 px-(--skeleton-gutter)">
+          <Block className="h-5 w-24 bg-[#262626]" />
+          {!phone && (
+            <>
+              <Block className="h-3.5 w-14 bg-[#262626]" />
+              <Block className="h-3.5 w-14 bg-[#262626]" />
+              <Block className="h-3.5 w-14 bg-[#262626]" />
+            </>
+          )}
+          <div className="flex-1" />
+          {/* The real Exit stands here when there is one. */}
+          {!exit && <Block className="h-8 w-8 rounded-full bg-[#262626]" />}
+        </div>
+        <div aria-hidden className="flex min-h-0 flex-1 flex-col">
+          <Block className="w-full shrink-0 rounded-none bg-[#0d0d0d]" style={{ height: 'var(--skeleton-hero)' }} />
+          <div className="px-(--skeleton-gutter)">
+            {rows.map((shape, row) => (
+              <CardRow key={row} shape={shape} caption={caption} phone={phone} />
+            ))}
+          </div>
         </div>
       </div>
+      {exit && (
+        // Outside the busy status, so it is announced as a control and not as part of the loading
+        // message. Fixed greys on black like the rest of the skeleton; the ring is the focus token.
+        <div className="absolute inset-x-0 top-0 z-2 flex h-[calc(60rem/15)] items-center justify-end px-(--skeleton-gutter) pointer-events-none">
+          <button
+            type="button"
+            data-skeleton-exit=""
+            onClick={exit.onClick}
+            aria-label={exit.label}
+            title={exit.label}
+            className="pointer-events-auto inline-flex size-[calc(36rem/15)] items-center justify-center rounded-full text-[#f5f5f5] outline-offset-2 hover:bg-[#262626] focus-visible:outline-2 focus-visible:outline-focus active:bg-[#333333] pointer-coarse:size-[calc(44rem/15)]"
+          >
+            <X aria-hidden size={20} />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

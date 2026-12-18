@@ -1,9 +1,11 @@
 /*
  * The Hulu look. Layout and motion follow the service's web app: a top bar laid over a tall
- * billboard that turns solid black once the page scrolls, section links at the start, poster cards
- * with the title always underneath (real titles are mostly posters, so the service's wide tiles
- * are kept for Keep Watching, where a backdrop is the norm), a plain top row, and a quick 1.04
- * scale under the pointer with a one-second cross-dissolve between banner slides and no drift.
+ * billboard that turns solid black once the page scrolls, section links at the start, the
+ * service's wide tiles with the title always underneath (a title that has only a poster gets the
+ * kit's wide fallback, the whole poster standing at the end of the tile), a plain top row, and a
+ * quick 1.04 scale under the pointer with a one-second cross-dissolve between banner slides and
+ * no drift. Rows page with a short flat slide on the look's standard curve and show no page marks,
+ * as the service's own rows do.
  */
 
 import './theme.css';
@@ -19,7 +21,7 @@ export const theme: ServiceTheme = {
     topBar: 'overlay',
     navAlign: 'start',
     hero: 'billboard',
-    card: 'poster',
+    card: 'landscape',
     continueCard: 'landscape',
     topRow: 'plain',
     caption: 'always',
@@ -31,6 +33,8 @@ export const theme: ServiceTheme = {
     heroChange: 'fade',
     heroDwellMs: 10000,
     heroDrift: false,
+    pageMs: 520,
+    pageEase: [0.4, 0, 0.2, 1],
   },
   Ident: HuluIdent,
 };

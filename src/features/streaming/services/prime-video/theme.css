@@ -210,8 +210,15 @@
 :root[data-service='prime-video'] [data-svc='brand-link']:focus-visible {
   outline: 2px solid var(--color-focus);
   outline-offset: 4px;
+  box-shadow: 0 0 0 9px var(--pv-midnight), 0 0 0 13px var(--color-glow);
 }
 
+/* The nav scrolls sideways and clips what reaches past its box; a focused link's ring, band and
+   halo reach 11px, so the scroller gets 12px of room, given back with a negative margin. */
+:root[data-service='prime-video'] [data-svc='nav'] {
+  padding: calc(12rem / 15);
+  margin: calc(-12rem / 15);
+}
 :root[data-service='prime-video'] [data-svc='nav-list'] {
   gap: 0.25rem;
 }
@@ -239,7 +246,16 @@
 :root[data-service='prime-video'] [data-svc='nav-link']:focus-visible {
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
-  box-shadow: 0 0 0 6px var(--color-glow);
+  box-shadow: 0 0 0 7px var(--pv-midnight), 0 0 0 11px var(--color-glow);
+}
+/*
+ * In the bar the blue ring runs between midnight on both sides, as it does on the banner actions:
+ * the shadow fills the gap inside the ring and shows 3 px past it, and the glow starts beyond. Over
+ * the banner the see-through bar let the glow under the ring turn pale, down to 2.1:1 against it;
+ * midnight holds 6.8:1.
+ */
+:root[data-service='prime-video'] :is([data-svc='top-bar'], [data-svc='bottom-bar']) button:focus-visible {
+  box-shadow: 0 0 0 7px var(--pv-midnight), 0 0 0 11px var(--color-glow);
 }
 
 :root[data-service='prime-video'] [data-svc='search-input'] {
@@ -254,7 +270,7 @@
   border-color: #ffffff;
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
-  box-shadow: 0 0 0 7px var(--color-glow);
+  box-shadow: 0 0 0 7px var(--pv-midnight), 0 0 0 11px var(--color-glow);
 }
 :root[data-service='prime-video'] [data-svc='search-icon'] {
   color: #e3e8ee;
@@ -522,8 +538,10 @@
 
 /* -------------------------------------------------------------------- rows */
 
+/* Room above the cards for a focused card's ring and its midnight line: the card grows 6 % and
+   rings 6 px out, which reached into the heading at a tighter gap. */
 :root[data-service='prime-video'] [data-svc='row'] {
-  gap: 0.625rem;
+  gap: 0.875rem;
 }
 :root[data-service='prime-video'] [data-svc='row-header'] {
   align-items: center;
@@ -608,7 +626,8 @@
 :root[data-service='prime-video'] [data-svc='grid'] [role='listbox']:focus-visible [data-svc='card'][data-current] [data-svc='card-frame'] {
   outline: 3px solid var(--color-focus);
   outline-offset: 3px;
-  box-shadow: 0 0 0 8px var(--color-glow);
+  /* Midnight on both sides of the ring, so it holds where it crosses a pale Top 10 numeral. */
+  box-shadow: 0 0 0 9px var(--pv-midnight), 0 0 0 12px var(--color-glow);
 }
 :root[data-service='prime-video'] [data-svc='card-badge'],
 :root[data-service='prime-video'] [data-svc='card-mark'],
@@ -746,7 +765,7 @@
 :root[data-service='prime-video'] [data-svc='preview-actions'] [data-svc='action']:focus-visible {
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
-  box-shadow: 0 0 0 6px var(--color-glow);
+  box-shadow: 0 0 0 7px var(--pv-midnight), 0 0 0 11px var(--color-glow);
 }
 :root[data-service='prime-video'] [data-svc='preview-title'] {
   font-size: 1.25rem;

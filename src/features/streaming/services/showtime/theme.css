@@ -519,6 +519,12 @@
 :root[data-service='showtime'] [data-svc='card'][data-open] [data-svc='card-frame']::after {
   transform: scaleX(1);
 }
+/* Under keyboard focus the ring takes the strip below the card, so the bar moves up onto the foot
+   of the art; below the card it lay on the ring's bottom edge and the two merged into one line. */
+:root[data-service='showtime'] [data-svc='card']:has(> [data-svc='card-link']:focus-visible) [data-svc='card-frame']::after {
+  bottom: 0;
+  border-radius: 0 0 var(--svc-card-radius) var(--svc-card-radius);
+}
 @media (hover: hover) {
   :root[data-service='showtime'] [data-svc='card']:hover [data-svc='card-frame']::after {
     transform: scaleX(1);
@@ -527,15 +533,21 @@
     color: var(--color-fg);
   }
 }
-/* One focus mark: the white outline on the art. The app's halo around the whole link would draw a
+/* One focus mark: the red outline on the art. The app's halo around the whole link would draw a
    second box around the empty space beneath the poster. */
 :root[data-service='showtime'] [data-svc='card-link']:focus-visible {
   outline: none;
   box-shadow: none;
 }
-:root[data-service='showtime'] [data-svc='card-link']:focus-visible [data-svc='card-frame'] {
+:root[data-service='showtime'] [data-svc='card-link']:focus-visible [data-svc='card-frame'],
+:root[data-service='showtime'] [data-svc='grid'] [role='listbox']:focus-visible [data-svc='card'][data-current] [data-svc='card-frame'] {
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
+}
+/* In a See all or search grid the current card keeps its size: grown 5 %, the first column's ring
+   reached past the grid's scrolling edge and lost its start side. */
+:root[data-service='showtime'] [data-svc='grid'] [data-svc='card'][data-current] {
+  --svc-card-scale: 1;
 }
 :root[data-service='showtime'] [data-svc='card-sheen'] {
   background: linear-gradient(to top, rgb(0 0 0 / 0.55), rgb(0 0 0 / 0) 45%);
@@ -627,6 +639,13 @@
   font-weight: 800;
   letter-spacing: 0.1em;
   text-transform: uppercase;
+}
+/* Tracked capitals run wide: beside the paging arrows and See all on a phone, "More in" and a
+   group name would end in an ellipsis on one line, so the heading wraps instead. */
+:root[data-service='showtime'] [data-svc-page='title'] h2 > span {
+  overflow: visible;
+  white-space: normal;
+  text-wrap: balance;
 }
 :root[data-service='showtime'] [data-svc-page='title'] h2 + div :is(a, button) {
   font-size: calc(11.5rem / 15);

@@ -491,8 +491,11 @@
 
 /* ------------------------------------------------------------------- rows */
 
+/* Room between a row's heading and its cards for the focus rings on both sides of that line: See
+   all's ring below the heading (the cards paint over it), and a focused card's, which grows 4.5 %
+   and rings 6 px out, above the art. */
 :root[data-service='apple-tv-plus'] [data-svc='row'] {
-  gap: 0.25rem;
+  gap: 0.875rem;
 }
 :root[data-service='apple-tv-plus'] [data-svc='row-header'] {
   align-items: center;

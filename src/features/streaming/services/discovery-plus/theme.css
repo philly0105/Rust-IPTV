@@ -200,9 +200,20 @@
   border-radius: 3px;
   background: #2789ff;
 }
+/*
+ * The ring stands 3px off the link, past the current-section bar that hangs a pixel below it, and
+ * touches only the floor colour: a band of it fills the gap and runs 2px beyond the ring, and the
+ * blue halo starts outside that. On the link's own edge the ring's foot lay on the bar at 1.5:1.
+ */
 :root[data-service='discovery-plus'] [data-svc='nav-link']:focus-visible {
   outline: 2px solid var(--color-focus);
-  outline-offset: 0;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 7px var(--color-bg), 0 0 0 10px var(--color-glow);
+}
+/* The nav scrolls sideways and clips what reaches past its box; the ring and its band reach 10px. */
+:root[data-service='discovery-plus'] [data-svc='nav'] {
+  padding: calc(11rem / 15);
+  margin: calc(-11rem / 15);
 }
 
 /* Search: a soft pill that turns blue-edged when it takes the cursor. */

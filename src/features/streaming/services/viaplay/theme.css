@@ -163,6 +163,12 @@
   font-size: calc(25rem / 15);
 }
 
+/* The nav scrolls sideways and clips what reaches past its box; a focused link's ring, band and
+   halo reach 11px, so the scroller gets 12px of room, given back with a negative margin. */
+:root[data-service='viaplay'] [data-svc='nav'] {
+  padding: calc(12rem / 15);
+  margin: calc(-12rem / 15);
+}
 :root[data-service='viaplay'] [data-svc='nav-list'] {
   gap: clamp(0.25rem, 1.2vw, 1rem);
 }
@@ -220,7 +226,16 @@
   border-color: var(--color-focus);
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
-  box-shadow: 0 0 0 6px var(--color-glow);
+  box-shadow: 0 0 0 7px var(--color-bg), 0 0 0 11px var(--color-glow);
+}
+/*
+ * The rose ring touches only the floor colour, on both sides: a floor band fills the gap inside it
+ * and runs 3px past it, and the magenta halo starts beyond that. Laid under the ring, the halo
+ * read 2.6:1 against it; the floor holds 5.8:1, over the banner as well.
+ */
+:root[data-service='viaplay'] :is([data-svc='top-bar'], [data-svc='bottom-bar']) :is(a, button):focus-visible,
+:root[data-service='viaplay'] [data-svc='row-see-all']:focus-visible {
+  box-shadow: 0 0 0 7px var(--color-bg), 0 0 0 11px var(--color-glow);
 }
 :root[data-service='viaplay'] [data-svc='search-icon'] {
   inset-inline-start: 0.9375rem;
@@ -375,14 +390,14 @@
   flex-shrink: 0;
 }
 /*
- * The ring stands 2 px off the pill, and that gap is filled with the floor colour so the ring never
- * touches the magenta fill of a primary pill or bright art behind a secondary one; the halo sits
- * outside the ring.
+ * The ring stands 2 px off the pill, and the floor colour fills that gap and 3px beyond the ring,
+ * so the ring never touches the magenta fill of a primary pill, bright art behind a secondary one or
+ * its own halo, which starts outside that band.
  */
 :root[data-service='viaplay'] [data-svc='action']:focus-visible {
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
-  box-shadow: 0 0 0 2px var(--color-bg), 0 0 0 7px var(--color-glow);
+  box-shadow: 0 0 0 7px var(--color-bg), 0 0 0 12px var(--color-glow);
 }
 
 :root[data-service='viaplay'] [data-svc='hero-controls'] {
@@ -481,12 +496,15 @@
     color: #1b1b24;
     transform: scale(1.08);
   }
+  /* The mark belongs to the round button, not the full-height strip it sits in. */
   :root[data-service='viaplay'] [data-svc='row-page'][data-dir]:focus-visible {
     outline: none;
+    box-shadow: none;
   }
   :root[data-service='viaplay'] [data-svc='row-page'][data-dir]:focus-visible svg {
     outline: 2px solid var(--color-focus);
     outline-offset: 2px;
+    box-shadow: 0 0 0 7px var(--color-bg), 0 4px 14px rgb(8 8 14 / 0.5);
   }
 }
 
@@ -518,7 +536,7 @@
 }
 :root[data-service='viaplay'] [data-svc='card-link']:focus-visible [data-svc='card-frame'] {
   outline-offset: 3px;
-  box-shadow: 0 0 0 6px var(--color-glow), var(--elevation-3);
+  box-shadow: 0 0 0 8px var(--color-bg), 0 0 0 12px var(--color-glow), var(--elevation-3);
 }
 :root[data-service='viaplay'] [data-svc='card-link']:focus-visible [data-svc='card-sheen'] {
   opacity: 1;

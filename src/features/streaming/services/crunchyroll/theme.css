@@ -222,7 +222,13 @@
   color: var(--color-fg-muted);
   font-size: calc(14rem / 15);
   font-weight: 700;
-  outline-offset: -3px;
+  /* The ring sits inside the tall link and clear of the 3px current-page bar along its foot, so its
+     bottom edge never lands on the orange. */
+  outline-offset: -7px;
+}
+/* With the ring inside the link, the app's halo round the link's box would frame it a second time. */
+:root[data-service='crunchyroll'] [data-svc='nav-link']:focus-visible {
+  box-shadow: none;
 }
 :root[data-service='crunchyroll'] [data-svc='nav-link']:hover {
   color: var(--color-fg);

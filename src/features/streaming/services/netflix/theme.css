@@ -202,6 +202,13 @@
   font-size: calc(22rem / 15);
 }
 
+/* The nav scrolls sideways, so it clips whatever reaches past its box. The link ring stands 6px
+   out (4px offset plus 2px), so the scroller gets 8px of room on every side, given back with a
+   negative margin so the links stay where they were. */
+:root[data-service='netflix'] [data-svc='nav'] {
+  padding: calc(8rem / 15);
+  margin: calc(-8rem / 15);
+}
 :root[data-service='netflix'] [data-svc='nav-list'] {
   gap: clamp(0.875rem, 1.4vw, 1.375rem);
   padding: 0;

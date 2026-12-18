@@ -383,6 +383,14 @@ pub const MIGRATIONS: &[Migration] = &[
         sql: include_str!("migrations/0031_removed_recording_parts.sql"),
         additive: true,
     },
+    // streaming: the service index behind the Streaming page (derived
+    // data, rebuilt from the catalog; earlier builds never touch it).
+    Migration {
+        version: 32,
+        name: "0032_service_index",
+        sql: include_str!("migrations/0032_service_index.sql"),
+        additive: true,
+    },
 ];
 
 /// Message shown when the database was written by a newer build.
@@ -1198,6 +1206,23 @@ mod tests {
         assert_additions_recorded_apart(&conn);
         assert_eq!(schema_version(&conn).unwrap(), latest_version());
         assert!(has_table(&conn, "removed_recording_parts").unwrap());
+        let service_index = MIGRATIONS
+            .iter()
+            .find(|m| m.name == "0032_service_index")
+            .unwrap();
+        assert!(
+            service_index.additive,
+            "earlier builds never use the service index"
+        );
+        assert_eq!(latest_version(), 32);
+        for table in [
+            "service_index_state",
+            "service_groups",
+            "service_titles",
+            "service_index_meta",
+        ] {
+            assert!(has_table(&conn, table).unwrap(), "{table} is created");
+        }
     }
 
     /// Builds from before `schema_additions` recorded additive migrations in

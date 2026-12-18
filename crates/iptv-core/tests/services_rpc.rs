@@ -1,0 +1,1226 @@
+//! `services.*` through the full router, on a two-source catalog written
+//! with direct SQL: membership (hidden and left-out groups, look-alikes),
+//! language scopes and the English-only setting, parental hide mode,
+//! de-duplication inside one source and across sources with the year rule
+//! both ways, every sort paged without overlap or gap, `withBackdrop`,
+//! search, year bounds, the rows a tab shows, the summary list, the groups
+//! sheet, continue watching and My List membership, an index left stale
+//! by catalog writes it did not see, and a removed source.
+
+use iptv_core::catalog::language::is_non_english;
+use iptv_core::error::{RpcError, RpcErrorCode};
+use iptv_core::model::ContentType;
+use iptv_core::rpc::{build_router, RpcRouter};
+use iptv_core::{AppState, BroadcastSink};
+use rusqlite::params;
+use serde_json::{json, Value};
+use std::collections::HashSet;
+use std::sync::Arc;
+
+struct App {
+    state: Arc<AppState>,
+    router: RpcRouter,
+    _dir: tempfile::TempDir,
+}
+
+/// `(source, type, category id, name, position, hidden)`.
+const CATEGORIES: &[(&str, &str, &str, &str, i64, bool)] = &[
+    ("s1", "movie", "c_nf", "NETFLIX MOVIES", 0, false),
+    ("s1", "movie", "c_nf4k", "NETFLIX MOVIES ⁴ᴷ ³⁸⁴⁰ᴾ", 1, false),
+    ("s1", "movie", "c_fr", "[FR] NETFLIX", 2, false),
+    ("s1", "movie", "c_kids", "NETFLIX KIDS", 3, false),
+    ("s1", "movie", "c_hidden", "NETFLIX DOCU-MOVIES", 4, true),
+    ("s1", "movie", "c_excl", "NETFLIX STAND-UP COMEDY", 5, false),
+    ("s1", "movie", "c_xxx", "NETFLIX XXX", 6, false),
+    ("s1", "movie", "c_anime", "NETFLIX ANIME", 7, false),
+    ("s1", "movie", "c_pp", "PARAMOUNT PICTURES", 8, false),
+    ("s1", "movie", "c_dis", "DISNEY+ MOVIES", 9, false),
+    ("s1", "movie", "c_marvel", "MARVEL MOVIES", 10, false),
+    ("s1", "series", "c_nfs", "NETFLIX SERIES", 0, false),
+    ("s1", "series", "c_hulu", "SRS - HULU [EN]", 1, false),
+    ("s1", "live", "c_live", "US| NETFLIX ON AIR ᴿᴬᵂ", 0, false),
+    ("s1", "live", "c_roku", "US| ROKU ᴿᴬᵂ", 1, false),
+    ("s2", "movie", "d_nf", "NETFLIX MOVIES", 0, false),
+    (
+        "s2",
+        "movie",
+        "d_multi",
+        "VOD - NETFLIX [MULTISUB]",
+        1,
+        false,
+    ),
+];
+
+/// One catalog row.
+struct It {
+    src: &'static str,
+    ct: &'static str,
+    cat: &'static str,
+    id: String,
+    title: String,
+    year: Option<i64>,
+    rating: Option<f64>,
+    added: Option<String>,
+    backdrop: bool,
+}
+
+fn it(src: &'static str, ct: &'static str, cat: &'static str, id: &str, title: &str) -> It {
+    It {
+        src,
+        ct,
+        cat,
+        id: id.into(),
+        title: title.into(),
+        year: None,
+        rating: None,
+        added: None,
+        backdrop: false,
+    }
+}
+
+impl It {
+    fn year(mut self, y: i64) -> Self {
+        self.year = Some(y);
+        self
+    }
+    fn rating(mut self, r: f64) -> Self {
+        self.rating = Some(r);
+        self
+    }
+    fn added(mut self, a: &str) -> Self {
+        self.added = Some(a.into());
+        self
+    }
+    fn backdrop(mut self) -> Self {
+        self.backdrop = true;
+        self
+    }
+}
+
+/// Invented titles. Netflix movies of `s1`: "Title A01".."Title A12"
+/// (2020 for 1-10, 2021 for 11-12; rated but A12; backdrops on 1-3).
+fn items() -> Vec<It> {
+    let mut v = Vec::new();
+    for n in 1..=12 {
+        let mut i = it(
+            "s1",
+            "movie",
+            "c_nf",
+            &format!("a{n:02}"),
+            &format!("Title A{n:02}"),
+        )
+        .year(if n <= 10 { 2020 } else { 2021 })
+        .added(&format!("2025-01-{n:02}T00:00:00Z"));
+        if n <= 11 {
+            i = i.rating(5.0 + n as f64 * 0.3);
+        }
+        if n <= 3 {
+            i = i.backdrop();
+        }
+        v.push(i);
+    }
+    v.push(
+        it("s1", "movie", "c_nf", "lw", "Lone Wolf")
+            .year(2019)
+            .rating(7.0)
+            .added("2024-12-01T00:00:00Z"),
+    );
+    v.push(
+        it("s1", "movie", "c_nf", "tp", "Twin Peak")
+            .year(2001)
+            .rating(6.0)
+            .added("2024-11-01T00:00:00Z"),
+    );
+    // The 4K twin of A01 inside the same source, and a 4K-only title.
+    v.push(
+        it("s1", "movie", "c_nf4k", "k1", "Title A01")
+            .year(2020)
+            .rating(8.8)
+            .added("2025-02-01T00:00:00Z")
+            .backdrop(),
+    );
+    v.push(
+        it("s1", "movie", "c_nf4k", "k2", "Solo Ultra")
+            .year(2022)
+            .rating(7.7)
+            .added("2025-02-02T00:00:00Z"),
+    );
+    v.push(it("s1", "movie", "c_fr", "f1", "FR - Le Film").year(2020));
+    v.push(it("s1", "movie", "c_fr", "f2", "FR - La Nuit").year(2020));
+    for n in 1..=6 {
+        v.push(
+            it(
+                "s1",
+                "movie",
+                "c_kids",
+                &format!("kid{n}"),
+                &format!("Kid Show {n}"),
+            )
+            .year(2018)
+            .added(&format!("2023-01-0{n}T00:00:00Z")),
+        );
+    }
+    v.push(it("s1", "movie", "c_hidden", "h1", "Hidden Doc").year(2020));
+    v.push(it("s1", "movie", "c_excl", "x1", "Stand Joke").year(2020));
+    v.push(it("s1", "movie", "c_xxx", "ad1", "Adult Thing").year(2020));
+    v.push(it("s1", "movie", "c_anime", "an1", "Anime Locked").year(2020));
+    v.push(it("s1", "movie", "c_pp", "p1", "Studio Film").year(2020));
+    v.push(it("s1", "movie", "c_dis", "d1", "Mouse One").year(2010));
+    v.push(it("s1", "movie", "c_dis", "d2", "Mouse Two").year(2011));
+    v.push(it("s1", "movie", "c_marvel", "mv1", "Hero Team").year(2012));
+    v.push(
+        it("s1", "series", "c_nfs", "ss1", "Series S1")
+            .year(2019)
+            .rating(8.0)
+            .added("2025-04-01T00:00:00Z"),
+    );
+    v.push(
+        it("s1", "series", "c_nfs", "ss2", "Series S2")
+            .year(2020)
+            .rating(8.1)
+            .added("2025-04-02T00:00:00Z"),
+    );
+    for n in 1..=3 {
+        v.push(
+            it(
+                "s1",
+                "series",
+                "c_hulu",
+                &format!("hs{n}"),
+                &format!("Hulu Show {n}"),
+            )
+            .year(2015),
+        );
+    }
+    for n in 1..=3 {
+        v.push(it(
+            "s1",
+            "live",
+            "c_live",
+            &format!("ch{n}"),
+            &format!("Channel {n}"),
+        ));
+    }
+    for n in 1..=2 {
+        v.push(it(
+            "s1",
+            "live",
+            "c_roku",
+            &format!("rk{n}"),
+            &format!("Roku {n}"),
+        ));
+    }
+    // Source two: copies and twins of source one's titles.
+    v.push(
+        it("s2", "movie", "d_nf", "b3", "Title A03")
+            .year(2020)
+            .rating(7.0)
+            .added("2025-03-01T00:00:00Z"),
+    );
+    v.push(it("s2", "movie", "d_nf", "blw", "Lone Wolf"));
+    v.push(it("s2", "movie", "d_nf", "btp1", "Twin Peak").year(2005));
+    v.push(it("s2", "movie", "d_nf", "btp2", "Twin Peak"));
+    v.push(it("s2", "movie", "d_multi", "u1", "Title A01").year(2020));
+    v.push(it("s2", "movie", "d_multi", "u2", "Title A02").year(2020));
+    v.push(it("s2", "movie", "d_multi", "u3", "Multi Only").year(2023));
+    v
+}
+
+/// Distinct Netflix movies with every group feeding the tab and every
+/// language: A01-A12, Lone Wolf, three Twin Peaks, Solo Ultra, two French,
+/// six kids, Stand Joke, Adult Thing, Anime Locked, Multi Only.
+const NETFLIX_MOVIES: i64 = 29;
+
+async fn app() -> App {
+    let dir = tempfile::tempdir().unwrap();
+    let (sink, _events) = BroadcastSink::channel(256);
+    let state = AppState::new(dir.path().to_path_buf(), Arc::new(sink), false)
+        .await
+        .unwrap();
+    state
+        .db_call(|c| {
+            for (id, pos) in [("s1", 0), ("s2", 1)] {
+                c.execute(
+                    "INSERT INTO sources(id, kind, name, position, created_at, config_json)
+                     VALUES (?1, 'xtream', ?1, ?2, CURRENT_TIMESTAMP, '{}')",
+                    params![id, pos],
+                )?;
+            }
+            for (src, ct, id, name, pos, hidden) in CATEGORIES {
+                c.execute(
+                    "INSERT INTO categories(source_id, content_type, category_id, name, position, hidden)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![src, ct, id, name, pos, hidden],
+                )?;
+            }
+            insert_items(c, &items())?;
+            for (src, ct) in [
+                ("s1", ContentType::Movie),
+                ("s1", ContentType::Series),
+                ("s1", ContentType::Live),
+                ("s2", ContentType::Movie),
+            ] {
+                iptv_core::catalog::recount_categories(c, src, ct)?;
+            }
+            Ok(())
+        })
+        .await
+        .unwrap();
+    App {
+        state,
+        router: build_router(),
+        _dir: dir,
+    }
+}
+
+/// Inserts rows the way the catalog writer leaves them: with the stored
+/// English-only verdict of title and category name.
+fn insert_items(c: &rusqlite::Connection, rows: &[It]) -> iptv_core::CoreResult<()> {
+    let mut ins = c.prepare(
+        "INSERT INTO items(source_id, content_type, item_id, category_id, title, year, rating, added, backdrop_url, position, non_english)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+    )?;
+    for (pos, i) in rows.iter().enumerate() {
+        let cat = CATEGORIES
+            .iter()
+            .find(|c| c.0 == i.src && c.1 == i.ct && c.2 == i.cat)
+            .map(|c| c.3)
+            .expect("category of the row");
+        ins.execute(params![
+            i.src,
+            i.ct,
+            i.id,
+            i.cat,
+            i.title,
+            i.year,
+            i.rating,
+            i.added,
+            i.backdrop.then_some("http://127.0.0.1:9/backdrop.jpg"),
+            pos as i64,
+            is_non_english(&i.title, Some(cat)),
+        ])?;
+    }
+    Ok(())
+}
+
+impl App {
+    async fn call(&self, cmd: &str, args: Value) -> Value {
+        self.router
+            .dispatch(self.state.clone(), cmd, args.clone())
+            .await
+            .unwrap_or_else(|e| panic!("{cmd} {args} failed: {} {:?}", e.message, e.code))
+    }
+
+    async fn err(&self, cmd: &str, args: Value) -> RpcError {
+        match self
+            .router
+            .dispatch(self.state.clone(), cmd, args.clone())
+            .await
+        {
+            Ok(v) => panic!("{cmd} {args} should fail, got {v}"),
+            Err(e) => e,
+        }
+    }
+
+    async fn settings(&self, patch: Value) {
+        self.call("settings.update", json!({ "patch": patch }))
+            .await;
+    }
+
+    async fn sql(&self, sql: &'static str) {
+        self.state
+            .db_call(move |c| {
+                c.execute_batch(sql)?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
+
+    /// `services.titles`: the shown copies as `source/item`, and `total`.
+    async fn titles(&self, args: Value) -> (Vec<String>, i64) {
+        let page = self.call("services.titles", args).await;
+        (refs(&page), page["total"].as_i64().unwrap())
+    }
+
+    /// Every title of a scope, in one page.
+    async fn all(&self, mut args: Value) -> Vec<String> {
+        args["limit"] = json!(200);
+        let (ids, total) = self.titles(args).await;
+        assert_eq!(ids.len() as i64, total, "one page holds the scope");
+        ids
+    }
+
+    async fn list(&self) -> Vec<Value> {
+        self.call("services.list", Value::Null)
+            .await
+            .as_array()
+            .unwrap()
+            .clone()
+    }
+
+    async fn summary(&self, id: &str) -> Option<Value> {
+        self.list().await.into_iter().find(|s| s["id"] == id)
+    }
+
+    async fn row_ids(&self, args: Value) -> Vec<(String, i64)> {
+        self.call("services.rows", args)
+            .await
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| {
+                (
+                    r["id"].as_str().unwrap().to_string(),
+                    r["count"].as_i64().unwrap(),
+                )
+            })
+            .collect()
+    }
+}
+
+fn refs(page: &Value) -> Vec<String> {
+    page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| {
+            let r = &t["item"]["ref"];
+            format!(
+                "{}/{}",
+                r["sourceId"].as_str().unwrap(),
+                r["itemId"].as_str().unwrap()
+            )
+        })
+        .collect()
+}
+
+fn rf(source: &str, ct: &str, id: &str) -> Value {
+    json!({"sourceId": source, "contentType": ct, "itemId": id})
+}
+
+fn netflix_movies() -> Value {
+    json!({"service": "netflix", "kind": "movie"})
+}
+
+fn with(mut base: Value, extra: Value) -> Value {
+    for (k, v) in extra.as_object().unwrap() {
+        base[k] = v.clone();
+    }
+    base
+}
+
+#[tokio::test]
+async fn list_orders_services_by_titles_and_counts_them() {
+    let a = app().await;
+    let list = a.list().await;
+    let ids: Vec<&str> = list.iter().map(|s| s["id"].as_str().unwrap()).collect();
+    // Disney+ and Hulu both have three titles: service order breaks the tie.
+    // PARAMOUNT PICTURES is a studio, US| ROKU another service: no tab.
+    assert_eq!(ids, ["netflix", "disney-plus", "hulu"]);
+    let nf = &list[0];
+    assert_eq!(nf["movies"], NETFLIX_MOVIES);
+    assert_eq!(nf["series"], 2);
+    assert_eq!(nf["liveChannels"], 3);
+    // Seven movie groups of s1 (the hidden one not counted), two of s2,
+    // one series group, one live group.
+    assert_eq!(nf["groups"], 11);
+    assert_eq!(list[1]["movies"], 3);
+    assert_eq!(list[1]["series"], 0);
+    assert_eq!(list[2]["series"], 3);
+    assert_eq!(list[2]["movies"], 0);
+}
+
+#[tokio::test]
+async fn groups_lists_every_matched_group_with_flags_in_order() {
+    let a = app().await;
+    a.settings(json!({"streaming": {"excludedGroups": ["s1|movie|c_excl"]}}))
+        .await;
+    let groups = a
+        .call("services.groups", json!({"service": "netflix"}))
+        .await;
+    let groups = groups.as_array().unwrap();
+    let ids: Vec<&str> = groups
+        .iter()
+        .map(|g| g["categoryId"].as_str().unwrap())
+        .collect();
+    // Series, then movies by source order and position, then live.
+    assert_eq!(
+        ids,
+        [
+            "c_nfs", "c_nf", "c_nf4k", "c_fr", "c_kids", "c_hidden", "c_excl", "c_xxx", "c_anime",
+            "d_nf", "d_multi", "c_live"
+        ]
+    );
+    let get = |id: &str| groups.iter().find(|g| g["categoryId"] == id).unwrap();
+    assert_eq!(get("c_hidden")["hidden"], true);
+    assert_eq!(get("c_hidden")["excluded"], false);
+    assert_eq!(get("c_excl")["excluded"], true);
+    assert_eq!(get("c_excl")["hidden"], false);
+    assert_eq!(get("c_excl")["facets"], json!(["stand-up"]));
+    assert_eq!(get("c_nf4k")["facets"], json!(["uhd"]));
+    assert_eq!(get("c_nf4k")["name"], "NETFLIX MOVIES ⁴ᴷ ³⁸⁴⁰ᴾ");
+    assert_eq!(get("c_fr")["lang"], "fr");
+    assert_eq!(get("d_multi")["lang"], "multisub");
+    assert!(get("c_nf").get("lang").is_none(), "no language: no key");
+    assert_eq!(get("c_nf")["itemCount"], 14);
+    assert_eq!(get("c_live")["contentType"], "live");
+    assert_eq!(get("c_live")["itemCount"], 3);
+    assert_eq!(get("d_nf")["sourceId"], "s2");
+
+    let disney = a
+        .call("services.groups", json!({"service": "disney-plus"}))
+        .await;
+    let ids: Vec<&str> = disney
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| g["categoryId"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["c_dis", "c_marvel"]);
+    assert_eq!(disney[1]["facets"], json!(["marvel"]));
+    for service in ["paramount-plus", "peacock", "viaplay"] {
+        let g = a
+            .call("services.groups", json!({ "service": service }))
+            .await;
+        assert_eq!(g, json!([]), "{service}");
+    }
+}
+
+#[tokio::test]
+async fn english_only_and_language_scopes() {
+    let a = app().await;
+    // English-only off (the default): every language.
+    let (ids, total) = a.titles(netflix_movies()).await;
+    assert_eq!(total, NETFLIX_MOVIES);
+    assert!(ids.contains(&"s1/f1".to_string()));
+    // On: the French titles leave, multi-subtitle ones stay.
+    a.settings(json!({"englishOnly": true})).await;
+    let all = a.all(netflix_movies()).await;
+    assert_eq!(all.len() as i64, NETFLIX_MOVIES - 2);
+    assert!(!all.iter().any(|i| i == "s1/f1" || i == "s1/f2"));
+    assert!(all.contains(&"s2/u3".to_string()));
+    assert_eq!(
+        a.summary("netflix").await.unwrap()["movies"],
+        NETFLIX_MOVIES - 2
+    );
+    // 'all' overrides the setting.
+    let (_, total) = a
+        .titles(with(netflix_movies(), json!({"lang": "all"})))
+        .await;
+    assert_eq!(total, NETFLIX_MOVIES);
+    a.settings(json!({"englishOnly": false})).await;
+    // 'en' applies the English-only rule whatever the setting.
+    let (_, total) = a
+        .titles(with(netflix_movies(), json!({"lang": "en"})))
+        .await;
+    assert_eq!(total, NETFLIX_MOVIES - 2);
+    // A group language: only its groups, and the shown copy is theirs.
+    let fr = a.all(with(netflix_movies(), json!({"lang": "fr"}))).await;
+    assert_eq!(fr.len(), 2);
+    assert!(fr.iter().all(|i| i == "s1/f1" || i == "s1/f2"));
+    let multi = a
+        .all(with(
+            netflix_movies(),
+            json!({"lang": "multisub", "sort": "name"}),
+        ))
+        .await;
+    assert_eq!(multi, ["s2/u3", "s2/u1", "s2/u2"]);
+    let (ids, total) = a
+        .titles(with(netflix_movies(), json!({"lang": "de"})))
+        .await;
+    assert!(ids.is_empty());
+    assert_eq!(total, 0);
+    // Rows follow the same scope.
+    let rows = a.row_ids(json!({"service": "netflix", "lang": "fr"})).await;
+    assert_eq!(rows, [("new".to_string(), 2)]);
+}
+
+#[tokio::test]
+async fn left_out_and_hidden_groups_never_feed_a_tab() {
+    let a = app().await;
+    let all = a.all(netflix_movies()).await;
+    assert!(!all.contains(&"s1/h1".to_string()), "hidden group");
+    assert!(all.contains(&"s1/x1".to_string()));
+    a.settings(json!({"streaming": {"excludedGroups": [" s1|movie|c_excl ", "s1|movie|c_excl"]}}))
+        .await;
+    let all = a.all(netflix_movies()).await;
+    assert!(!all.contains(&"s1/x1".to_string()), "left-out group");
+    let nf = a.summary("netflix").await.unwrap();
+    assert_eq!(nf["movies"], NETFLIX_MOVIES - 1);
+    assert_eq!(nf["groups"], 10);
+    // Hiding a group in Movies takes it out of the tab too.
+    a.call(
+        "catalog.setCategoryHidden",
+        json!({"sourceId": "s1", "contentType": "movie", "categoryId": "c_kids", "hidden": true}),
+    )
+    .await;
+    let all = a.all(netflix_movies()).await;
+    assert!(!all.iter().any(|i| i.starts_with("s1/kid")));
+    let rows = a.row_ids(json!({"service": "netflix"})).await;
+    assert!(!rows.iter().any(|r| r.0 == "facet-kids"), "{rows:?}");
+    // Leaving every group out drops the tab.
+    a.settings(json!({"streaming": {"excludedGroups": ["s1|movie|c_dis", "s1|movie|c_marvel"]}}))
+        .await;
+    assert!(a.summary("disney-plus").await.is_none());
+    let (ids, total) = a.titles(json!({"service": "disney-plus"})).await;
+    assert!(ids.is_empty());
+    assert_eq!(total, 0);
+    assert_eq!(a.row_ids(json!({"service": "disney-plus"})).await, []);
+}
+
+#[tokio::test]
+async fn parental_hide_mode_leaves_out_locks_and_adult_groups() {
+    let a = app().await;
+    a.call("parental.setPin", json!({"newPin": "2468"})).await;
+    let status = a.call("parental.status", Value::Null).await;
+    assert_eq!(status["mode"], "hide");
+    assert_eq!(status["autoAdult"], true);
+    for (ct, kind, target) in [("movie", "category", "c_anime"), ("movie", "item", "a05")] {
+        a.call(
+            "parental.setLocked",
+            json!({"target": {"sourceId": "s1", "contentType": ct, "kind": kind, "targetId": target, "name": "Lock"}, "locked": true}),
+        )
+        .await;
+    }
+    let all = a.all(netflix_movies()).await;
+    for gone in ["s1/an1", "s1/ad1", "s1/a05"] {
+        assert!(!all.contains(&gone.to_string()), "{gone} is hidden");
+    }
+    assert_eq!(all.len() as i64, NETFLIX_MOVIES - 3);
+    let nf = a.summary("netflix").await.unwrap();
+    assert_eq!(nf["movies"], NETFLIX_MOVIES - 3);
+    assert_eq!(nf["groups"], 9);
+    let groups = a
+        .call("services.groups", json!({"service": "netflix"}))
+        .await;
+    let ids: Vec<&str> = groups
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| g["categoryId"].as_str().unwrap())
+        .collect();
+    assert!(
+        !ids.contains(&"c_anime") && !ids.contains(&"c_xxx"),
+        "{ids:?}"
+    );
+    // The same lock on a twin in another source hides only that source's row.
+    let (ids, _) = a
+        .titles(with(netflix_movies(), json!({"search": "title a05"})))
+        .await;
+    assert!(ids.is_empty());
+    // Without auto-adult only the explicit locks stay out.
+    a.call(
+        "parental.configure",
+        json!({"pin": "2468", "autoAdult": false}),
+    )
+    .await;
+    let all = a.all(netflix_movies()).await;
+    assert!(all.contains(&"s1/ad1".to_string()));
+    assert_eq!(all.len() as i64, NETFLIX_MOVIES - 2);
+    // Ask mode filters nothing.
+    a.call("parental.configure", json!({"pin": "2468", "mode": "ask"}))
+        .await;
+    assert_eq!(a.all(netflix_movies()).await.len() as i64, NETFLIX_MOVIES);
+}
+
+#[tokio::test]
+async fn duplicates_collapse_inside_one_source_and_across_sources() {
+    let a = app().await;
+    let page = a
+        .call(
+            "services.titles",
+            with(netflix_movies(), json!({"search": "title a01"})),
+        )
+        .await;
+    // Plain copy of s1 shown over its 4K twin and the s2 multi-subtitle copy.
+    assert_eq!(refs(&page), ["s1/a01"]);
+    assert_eq!(page["total"], 1);
+    assert_eq!(page["items"][0]["copies"], 3);
+    assert_eq!(page["items"][0]["facets"], json!([]));
+    // The 4K scope shows the 4K copies, each its own scope's only copy.
+    let page = a
+        .call(
+            "services.titles",
+            with(netflix_movies(), json!({"facet": "uhd", "sort": "name"})),
+        )
+        .await;
+    assert_eq!(refs(&page), ["s1/k2", "s1/k1"]);
+    assert_eq!(page["items"][1]["copies"], 1);
+    assert_eq!(page["items"][1]["facets"], json!(["uhd"]));
+    // Equal copies in two sources: source order decides, and follows a reorder.
+    let (ids, _) = a
+        .titles(with(netflix_movies(), json!({"search": "title a03"})))
+        .await;
+    assert_eq!(ids, ["s1/a03"]);
+    a.call("sources.reorder", json!({"ids": ["s2", "s1"]}))
+        .await;
+    let page = a
+        .call(
+            "services.titles",
+            with(netflix_movies(), json!({"search": "title a03"})),
+        )
+        .await;
+    assert_eq!(refs(&page), ["s2/b3"]);
+    assert_eq!(page["items"][0]["copies"], 2);
+    // The item is exactly what catalog.movies returns for it.
+    let cat = a
+        .call(
+            "catalog.movies",
+            json!({"sourceId": "s2", "categoryId": "d_nf", "query": {"limit": 10}}),
+        )
+        .await;
+    let same = cat["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["ref"]["itemId"] == "b3")
+        .unwrap();
+    assert_eq!(&page["items"][0]["item"], same);
+}
+
+#[tokio::test]
+async fn a_copy_without_a_year_joins_only_a_title_with_one_year() {
+    let a = app().await;
+    // Lone Wolf: 2019 in s1 and no year in s2 -> one title.
+    let page = a
+        .call(
+            "services.titles",
+            with(netflix_movies(), json!({"search": "lone wolf"})),
+        )
+        .await;
+    assert_eq!(refs(&page), ["s1/lw"]);
+    assert_eq!(page["items"][0]["copies"], 2);
+    assert_eq!(page["items"][0]["item"]["year"], 2019);
+    // Twin Peak: 2001 and 2005 -> the copy without a year stays its own.
+    let all = a
+        .all(with(
+            netflix_movies(),
+            json!({"search": "twin peak", "sort": "year"}),
+        ))
+        .await;
+    assert_eq!(all, ["s2/btp1", "s1/tp", "s2/btp2"]);
+    // The resolved year counts in year bounds: Lone Wolf's no-year copy is in 2019.
+    let page = a
+        .call(
+            "services.titles",
+            with(
+                netflix_movies(),
+                json!({"yearFrom": 2019, "yearTo": 2019, "lang": "multisub"}),
+            ),
+        )
+        .await;
+    assert_eq!(page["total"], 0);
+    let (ids, total) = a
+        .titles(with(
+            netflix_movies(),
+            json!({"yearFrom": 2019, "yearTo": 2019}),
+        ))
+        .await;
+    assert_eq!((ids, total), (vec!["s1/lw".to_string()], 1));
+}
+
+/// Every title of a sort, paged with a page size that does not divide the
+/// total, equals one big page: no overlap, no gap.
+#[tokio::test]
+async fn every_sort_pages_without_overlap_or_gap() {
+    let a = app().await;
+    for sort in ["added", "rating", "year", "name"] {
+        for dir in [None, Some("asc"), Some("desc")] {
+            let mut args = with(json!({"service": "netflix"}), json!({ "sort": sort }));
+            if let Some(d) = dir {
+                args["dir"] = json!(d);
+            }
+            let full = a.all(args.clone()).await;
+            let mut paged = Vec::new();
+            let mut offset = 0;
+            loop {
+                let (ids, total) = a
+                    .titles(with(args.clone(), json!({"offset": offset, "limit": 4})))
+                    .await;
+                assert_eq!(total as usize, full.len(), "{sort} {dir:?} total");
+                if ids.is_empty() {
+                    break;
+                }
+                offset += ids.len();
+                paged.extend(ids);
+            }
+            assert_eq!(paged, full, "{sort} {dir:?}");
+            let unique: HashSet<&String> = paged.iter().collect();
+            assert_eq!(unique.len(), paged.len(), "{sort} {dir:?} repeats a title");
+        }
+    }
+    // Rating leaves unrated titles out; the others keep everything.
+    let rated = a.all(json!({"service": "netflix", "sort": "rating"})).await;
+    assert_eq!(rated.len(), 16);
+    let by_rating = a
+        .call(
+            "services.titles",
+            json!({"service": "netflix", "sort": "rating", "limit": 3}),
+        )
+        .await;
+    // A11 is 8.3; Series S1 and A10 tie at 8.0 and the title key decides.
+    assert_eq!(refs(&by_rating), ["s1/a11", "s1/ss2", "s1/ss1"]);
+    let newest = a
+        .call(
+            "services.titles",
+            json!({"service": "netflix", "kind": "movie", "limit": 3}),
+        )
+        .await;
+    assert_eq!(refs(&newest), ["s1/k2", "s1/a12", "s1/a11"]);
+    let oldest = a
+        .call("services.titles", json!({"service": "netflix", "kind": "movie", "sort": "year", "dir": "asc", "limit": 2}))
+        .await;
+    assert_eq!(refs(&oldest), ["s1/tp", "s2/btp1"]);
+    let names = a
+        .call(
+            "services.titles",
+            json!({"service": "netflix", "sort": "name", "limit": 3}),
+        )
+        .await;
+    // Names sort on the folded base title: "FR - La Nuit" sorts as "la nuit".
+    assert_eq!(refs(&names), ["s1/ad1", "s1/an1", "s1/kid1"]);
+    // Titles with no year come last in a year sort, both ways.
+    let year_desc = a
+        .all(json!({"service": "netflix", "kind": "movie", "sort": "year"}))
+        .await;
+    assert_eq!(year_desc.last().unwrap(), "s2/btp2");
+    // Out-of-range paging clamps.
+    let page = a
+        .call(
+            "services.titles",
+            json!({"service": "netflix", "offset": -5, "limit": 999}),
+        )
+        .await;
+    assert_eq!(page["offset"], 0);
+    assert_eq!(page["limit"], 200);
+    let page = a
+        .call(
+            "services.titles",
+            json!({"service": "netflix", "offset": 500}),
+        )
+        .await;
+    assert_eq!(page["items"], json!([]));
+    assert_eq!(page["total"], NETFLIX_MOVIES + 2);
+    assert_eq!(page["limit"], 40);
+}
+
+#[tokio::test]
+async fn backdrop_search_and_year_filters() {
+    let a = app().await;
+    let with_backdrop = a
+        .all(with(
+            netflix_movies(),
+            json!({"withBackdrop": true, "sort": "name"}),
+        ))
+        .await;
+    // A01's shown copy is the plain one, which has a backdrop too.
+    assert_eq!(with_backdrop, ["s1/a01", "s1/a02", "s1/a03"]);
+    let words = a
+        .all(with(
+            netflix_movies(),
+            json!({"search": "  A1 TITLE ", "sort": "name"}),
+        ))
+        .await;
+    assert_eq!(words, ["s1/a10", "s1/a11", "s1/a12"]);
+    let accents = a
+        .all(with(netflix_movies(), json!({"search": "TÍTLE a02"})))
+        .await;
+    assert_eq!(accents, ["s1/a02"]);
+    // Shorter than two characters: ignored.
+    let (_, total) = a
+        .titles(with(netflix_movies(), json!({"search": " a "})))
+        .await;
+    assert_eq!(total, NETFLIX_MOVIES);
+    let (ids, total) = a
+        .titles(with(netflix_movies(), json!({"search": "zzzz"})))
+        .await;
+    assert!(ids.is_empty());
+    assert_eq!(total, 0);
+    let recent = a
+        .all(with(
+            netflix_movies(),
+            json!({"yearFrom": 2021, "sort": "year"}),
+        ))
+        .await;
+    assert_eq!(recent, ["s2/u3", "s1/k2", "s1/a11", "s1/a12"]);
+    let (_, total) = a
+        .titles(with(netflix_movies(), json!({"yearTo": 2001})))
+        .await;
+    assert_eq!(total, 1, "no-year titles drop out of a bounded scope");
+}
+
+#[tokio::test]
+async fn rows_follow_thresholds_and_display_order() {
+    let a = app().await;
+    let rows = a.row_ids(json!({"service": "netflix"})).await;
+    assert_eq!(
+        rows,
+        [
+            ("new".to_string(), NETFLIX_MOVIES + 2),
+            ("top".to_string(), 16),
+            ("new-series".to_string(), 2),
+            ("new-movies".to_string(), NETFLIX_MOVIES),
+            ("facet-kids".to_string(), 6),
+            ("year-2020".to_string(), 16),
+        ]
+    );
+    let full = a.call("services.rows", json!({"service": "netflix"})).await;
+    assert_eq!(
+        full[0],
+        json!({"id": "new", "sort": "added", "count": NETFLIX_MOVIES + 2})
+    );
+    assert_eq!(full[1]["sort"], "rating");
+    assert_eq!(full[2]["kind"], "series");
+    assert_eq!(full[4]["facet"], "kids");
+    assert_eq!(full[5]["year"], 2020);
+    // A row's count is the total of its titles query.
+    let (_, kids) = a
+        .titles(json!({"service": "netflix", "facet": "kids"}))
+        .await;
+    assert_eq!(kids, 6);
+    let (_, y2020) = a
+        .titles(json!({"service": "netflix", "yearFrom": 2020, "yearTo": 2020}))
+        .await;
+    assert_eq!(y2020, 16);
+    // With a kind: no per-kind rows, counts of that kind only.
+    let movies = a
+        .row_ids(json!({"service": "netflix", "kind": "movie"}))
+        .await;
+    assert_eq!(
+        movies,
+        [
+            ("new".to_string(), NETFLIX_MOVIES),
+            ("top".to_string(), 14),
+            ("facet-kids".to_string(), 6),
+            ("year-2020".to_string(), 15),
+        ]
+    );
+    // A brand facet gets a row from one title; fewer than ten rated: no top.
+    let disney = a.row_ids(json!({"service": "disney-plus"})).await;
+    assert_eq!(
+        disney,
+        [("new".to_string(), 3), ("facet-marvel".to_string(), 1)]
+    );
+    assert_eq!(a.row_ids(json!({"service": "peacock"})).await, []);
+}
+
+#[tokio::test]
+async fn continue_watching_and_my_list_keep_members_in_order() {
+    let a = app().await;
+    for (src, ct, id) in [
+        ("s1", "movie", "a02"),
+        ("s1", "series", "hs1"),
+        ("s1", "movie", "h1"),
+        ("s1", "movie", "x1"),
+    ] {
+        a.call(
+            "positions.set",
+            json!({"ref": rf(src, ct, id), "positionSeconds": 120, "durationSeconds": 3600}),
+        )
+        .await;
+    }
+    let cw = |v: Value| -> Vec<String> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["ref"]["itemId"].as_str().unwrap().to_string())
+            .collect()
+    };
+    // Newest first, the hidden group's movie left out.
+    let nf = a
+        .call("services.continueWatching", json!({"service": "netflix"}))
+        .await;
+    assert_eq!(cw(nf), ["x1", "a02"]);
+    let one = a
+        .call(
+            "services.continueWatching",
+            json!({"service": "netflix", "limit": 1}),
+        )
+        .await;
+    assert_eq!(cw(one), ["x1"]);
+    let hulu = a
+        .call("services.continueWatching", json!({"service": "hulu"}))
+        .await;
+    assert_eq!(cw(hulu), ["hs1"]);
+    a.settings(json!({"streaming": {"excludedGroups": ["s1|movie|c_excl"]}}))
+        .await;
+    let nf = a
+        .call("services.continueWatching", json!({"service": "netflix"}))
+        .await;
+    assert_eq!(cw(nf), ["a02"]);
+    // Language scope is not applied: a French title still counts.
+    a.settings(json!({"englishOnly": true})).await;
+    a.call(
+        "positions.set",
+        json!({"ref": rf("s1", "movie", "f1"), "positionSeconds": 300}),
+    )
+    .await;
+    let nf = a
+        .call("services.continueWatching", json!({"service": "netflix"}))
+        .await;
+    assert_eq!(cw(nf), ["f1", "a02"]);
+
+    for (src, ct, id) in [
+        ("s1", "movie", "a03"),
+        ("s1", "series", "hs2"),
+        ("s1", "movie", "p1"),
+    ] {
+        a.call(
+            "watchlist.toggle",
+            json!({"ref": rf(src, ct, id), "snapshot": {"title": id, "contentType": ct}}),
+        )
+        .await;
+    }
+    assert_eq!(
+        cw(a.call("services.myList", json!({"service": "netflix"}))
+            .await),
+        ["a03"]
+    );
+    assert_eq!(
+        cw(a.call("services.myList", json!({"service": "hulu"})).await),
+        ["hs2"]
+    );
+    assert_eq!(
+        a.call("services.myList", json!({"service": "paramount-plus"}))
+            .await,
+        json!([])
+    );
+}
+
+#[tokio::test]
+async fn a_stale_index_is_repaired_before_the_answer() {
+    let a = app().await;
+    assert_eq!(
+        a.summary("netflix").await.unwrap()["movies"],
+        NETFLIX_MOVIES
+    );
+    // Catalog writes the index never saw, as an older build leaves them:
+    // a new row (its trigger moves the catalog stamp), a renamed group and
+    // a removed group's rows.
+    a.sql(
+        "INSERT INTO items(source_id, content_type, item_id, category_id, title, year, position)
+           VALUES ('s1', 'movie', 'new1', 'c_nf', 'Fresh Arrival', 2024, 99);
+         UPDATE categories SET name = 'PEACOCK MOVIES' WHERE source_id = 's1' AND category_id = 'c_dis';
+         DELETE FROM items WHERE source_id = 's1' AND category_id = 'c_kids';",
+    )
+    .await;
+    let list = a.list().await;
+    let get = |id: &str| list.iter().find(|s| s["id"] == id).cloned();
+    assert_eq!(get("netflix").unwrap()["movies"], NETFLIX_MOVIES + 1 - 6);
+    assert_eq!(get("peacock").unwrap()["movies"], 2);
+    assert_eq!(get("disney-plus").unwrap()["movies"], 1);
+    let (ids, _) = a
+        .titles(with(netflix_movies(), json!({"search": "fresh"})))
+        .await;
+    assert_eq!(ids, ["s1/new1"]);
+    // An index written by another version of the rules is rebuilt too.
+    a.sql("UPDATE service_index_state SET version = version + 100;")
+        .await;
+    assert_eq!(a.summary("peacock").await.unwrap()["movies"], 2);
+    let versions: i64 = a
+        .state
+        .db_call(|c| {
+            Ok(c.query_row(
+                "SELECT count(*) FROM service_index_state WHERE version <> ?1",
+                [iptv_core::services::index::INDEX_VERSION],
+                |r| r.get(0),
+            )?)
+        })
+        .await
+        .unwrap();
+    assert_eq!(versions, 0);
+}
+
+#[tokio::test]
+async fn a_removed_source_leaves_nothing_behind() {
+    let a = app().await;
+    assert_eq!(
+        a.summary("netflix").await.unwrap()["movies"],
+        NETFLIX_MOVIES
+    );
+    // As an older build removes it: the cascade alone.
+    a.sql("DELETE FROM sources WHERE id = 's2';").await;
+    let left: (i64, i64, i64) = a
+        .state
+        .db_call(|c| {
+            Ok(c.query_row(
+                "SELECT (SELECT count(*) FROM service_groups WHERE source_id = 's2'),
+                        (SELECT count(*) FROM service_index_state WHERE source_id = 's2'),
+                        (SELECT count(*) FROM service_titles WHERE gid NOT IN (SELECT gid FROM service_groups))",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )?)
+        })
+        .await
+        .unwrap();
+    assert_eq!(left, (0, 0, 0));
+    // A01 lost a copy; Twin Peak 2005, the no-year Twin Peak and Multi Only went.
+    let page = a
+        .call(
+            "services.titles",
+            with(netflix_movies(), json!({"search": "title a01"})),
+        )
+        .await;
+    assert_eq!(page["items"][0]["copies"], 2);
+    assert_eq!(
+        a.summary("netflix").await.unwrap()["movies"],
+        NETFLIX_MOVIES - 3
+    );
+    let (ids, _) = a
+        .titles(with(netflix_movies(), json!({"lang": "multisub"})))
+        .await;
+    assert!(ids.is_empty());
+    // Removing the last source empties every list.
+    a.call("sources.remove", json!({"id": "s1"})).await;
+    assert_eq!(a.list().await, Vec::<Value>::new());
+    let rows: i64 = a
+        .state
+        .db_call(|c| {
+            Ok(c.query_row(
+                "SELECT (SELECT count(*) FROM service_groups) + (SELECT count(*) FROM service_titles) + (SELECT count(*) FROM service_index_state)",
+                [],
+                |r| r.get(0),
+            )?)
+        })
+        .await
+        .unwrap();
+    assert_eq!(rows, 0);
+}
+
+#[tokio::test]
+async fn bad_arguments_are_invalid_with_a_reason() {
+    let a = app().await;
+    for (cmd, args) in [
+        ("services.titles", json!({"service": "max"})),
+        (
+            "services.titles",
+            json!({"service": "netflix", "facet": "horror"}),
+        ),
+        (
+            "services.titles",
+            json!({"service": "netflix", "kind": "live"}),
+        ),
+        (
+            "services.titles",
+            json!({"service": "netflix", "sort": "popular"}),
+        ),
+        (
+            "services.titles",
+            json!({"service": "netflix", "yearFrom": 1800}),
+        ),
+        (
+            "services.titles",
+            json!({"service": "netflix", "yearTo": 2200}),
+        ),
+        (
+            "services.titles",
+            json!({"service": "netflix", "yearFrom": 2020, "yearTo": 2010}),
+        ),
+        ("services.titles", json!({})),
+        (
+            "services.rows",
+            json!({"service": "netflix", "kind": "radio"}),
+        ),
+        ("services.groups", json!({"service": "Netflix"})),
+        ("services.myList", Value::Null),
+        ("services.continueWatching", json!({"service": "hbo"})),
+    ] {
+        let e = a.err(cmd, args.clone()).await;
+        assert_eq!(e.code, RpcErrorCode::Invalid, "{cmd} {args}");
+        assert!(!e.message.is_empty());
+    }
+    let e = a
+        .err(
+            "services.titles",
+            json!({"service": "netflix", "yearFrom": 2020, "yearTo": 2010}),
+        )
+        .await;
+    assert!(e.message.contains("yearFrom"), "{}", e.message);
+}
+
+#[tokio::test]
+async fn streaming_settings_normalize_validate_and_survive_a_backup() {
+    let a = app().await;
+    let defaults = a.call("settings.get", Value::Null).await["streaming"].clone();
+    assert_eq!(
+        defaults,
+        json!({"enabled": true, "hidden": [], "order": [], "ident": true,
+               "heroMotion": true, "trailerBanners": false, "excludedGroups": []})
+    );
+    // Unknown ids and repeats leave `hidden` and `order`; group keys are
+    // trimmed, and empty or repeated ones dropped.
+    a.settings(json!({"streaming": {
+        "enabled": false,
+        "hidden": ["hulu", "max", " netflix ", "hulu"],
+        "order": ["viaplay", "Netflix", "netflix", "viaplay"],
+        "ident": false,
+        "heroMotion": false,
+        "trailerBanners": true,
+        "excludedGroups": [" s1|movie|c_kids ", "", "s1|movie|c_kids", "s2|movie|d_nf"]
+    }}))
+    .await;
+    let want = json!({"enabled": false, "hidden": ["hulu", "netflix"], "order": ["viaplay", "netflix"],
+        "ident": false, "heroMotion": false, "trailerBanners": true,
+        "excludedGroups": ["s1|movie|c_kids", "s2|movie|d_nf"]});
+    assert_eq!(a.call("settings.get", Value::Null).await["streaming"], want);
+    // A patch merges into the object field by field.
+    a.settings(json!({"streaming": {"ident": true}})).await;
+    let mut merged = want.clone();
+    merged["ident"] = json!(true);
+    assert_eq!(
+        a.call("settings.get", Value::Null).await["streaming"],
+        merged
+    );
+
+    // Limits.
+    let many: Vec<String> = (0..5001).map(|i| format!("s1|movie|g{i}")).collect();
+    let e = a
+        .err(
+            "settings.update",
+            json!({"patch": {"streaming": {"excludedGroups": many}}}),
+        )
+        .await;
+    assert_eq!(e.code, RpcErrorCode::Invalid);
+    assert!(e.message.contains("excludedGroups"), "{}", e.message);
+    let long = format!("s1|movie|{}", "x".repeat(700));
+    let e = a
+        .err(
+            "settings.update",
+            json!({"patch": {"streaming": {"excludedGroups": [long]}}}),
+        )
+        .await;
+    assert_eq!(e.code, RpcErrorCode::Invalid);
+    let e = a
+        .err(
+            "settings.update",
+            json!({"patch": {"streaming": {"hidden": "netflix"}}}),
+        )
+        .await;
+    assert_eq!(e.code, RpcErrorCode::Invalid);
+    assert_eq!(
+        a.call("settings.get", Value::Null).await["streaming"],
+        merged
+    );
+
+    // Exported, reset, imported: back as it was.
+    let out = a.call("backup.export", json!({})).await;
+    let backup = out["json"].as_str().unwrap().to_string();
+    let manifest: Value = serde_json::from_str(&backup).unwrap();
+    assert_eq!(manifest["settings"]["streaming"], merged);
+    a.call("settings.reset", Value::Null).await;
+    assert_eq!(
+        a.call("settings.get", Value::Null).await["streaming"],
+        defaults
+    );
+    let rep = a
+        .call("backup.import", json!({"json": backup, "mode": "merge"}))
+        .await;
+    // The fixture's sources carry no connection details, so they are
+    // skipped with a warning; settings restore regardless.
+    assert_eq!(rep["imported"], 0, "{rep}");
+    assert_eq!(
+        a.call("settings.get", Value::Null).await["streaming"],
+        merged
+    );
+}

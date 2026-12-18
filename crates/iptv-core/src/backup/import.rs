@@ -806,6 +806,8 @@ pub async fn import_with(
         crate::parental::announce(state).await?;
     }
     crate::sources::emit_changed(state, None, crate::sources::ChangeReason::Catalog);
+    // streaming: service tabs follow the restored catalogs.
+    crate::services::spawn_reindex(state);
     tracing::info!(
         imported = report.imported,
         skipped = report.skipped,
@@ -1502,6 +1504,7 @@ async fn load_deferred(
             crate::sources::progress(&state, &d.id, "done", total, Some(total), None);
         }
         crate::sources::emit_changed(&state, Some(&d.id), crate::sources::ChangeReason::Catalog);
+        crate::services::spawn_reindex(&state);
     }
     tracing::info!(failed, "backup import: background catalog loads finished");
 }

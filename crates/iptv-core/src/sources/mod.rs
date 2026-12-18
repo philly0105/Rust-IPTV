@@ -1494,6 +1494,8 @@ async fn run_import_inner(
             // first search on the new catalog does not.
             if !summary.unchanged || restored {
                 crate::epg::search::spawn_warm_catalog(&state, id);
+                // streaming: service tabs follow the new catalog.
+                crate::services::spawn_reindex(&state);
             }
             spawn_guide_refresh(&state, &source);
             // account:

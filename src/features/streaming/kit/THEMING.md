@@ -294,6 +294,197 @@ A section is a file in `kit/gallery/sections/` exporting `section: GallerySectio
 
 ## Content parts
 
-The banner, rows, cards, preview panel, brand tiles and grid: their hooks, variants and override props are described here by the content builder.
+The banner, title rows, cards, preview panel, brand tiles and title grid live in `kit/content/`. Their structure is in `kit/content/content.css`, every selector wrapped in `:where()`, so any rule of yours under `:root[data-service='<id>']` wins. With your tokens and no rule of your own they already look finished; the CSS you add is for character.
+
+### What `layout` and `motion` change
+
+| Field | Value | Effect on the content parts |
+|---|---|---|
+| `layout.hero` | `billboard` | Full-bleed art, copy at the start edge over a scrim from the start and the foot, controls in a pill at the end. |
+| | `spotlight` | Full-bleed art, copy centred with larger type, a vignette scrim, controls centred. No upright poster. |
+| | `carousel` | Large rounded cards on a track, the neighbours peeking in at 42 % opacity; the track moves one card per turn. Controls sit under the track. |
+| `layout.card` | `poster` / `landscape` | The art of ordinary rows and the grid: 2:3 at 168 px (112 on phones) or 16:9 at 296 px (216). A landscape card falls back to the poster when a title has no backdrop. |
+| `layout.continueCard` | `landscape` / `poster` | The art of the continue row. Its progress runs along the art's foot edge. |
+| `layout.topRow` | `numbered` / `plain` | Pages use it to pick `NumberedRow` (ten posters beside large numerals) or an ordinary `TitleRow` for the top rated row. |
+| `layout.caption` | `always` | Title and year or rating under every card. |
+| | `hover` | The caption keeps its space but shows only on hover and focus (no layout shift). |
+| | `none` | No caption; the title stays in the card's accessible name. Numbered cards never draw one. |
+| `motion.cardHover` | `lift` | The card rises by `--svc-card-lift` with `--elevation-3`. |
+| | `scale` | The card grows by `--svc-card-scale` in place, above its neighbours. |
+| | `glow` | A 2 px ring in `--color-accent-mark` and a halo in `--color-glow`, with a 2 % scale. |
+| | `expand` | Scales like `scale`, and after `hoverDelayMs` of rest opens the preview panel over the card. |
+| `motion.hoverDelayMs` | ms, default 450 | The rest before `expand` opens its panel. |
+| `motion.heroChange` | `fade` / `slide` | The banner crossfades, or the next slide slides in from the inline end while the old one moves a third of the way out. The carousel always slides its track. |
+| `motion.heroDwellMs` | ms, default 8000 | Time per slide. |
+| `motion.heroDrift` | boolean | A slow push-in on the active art (one sweep is `--svc-drift-ms`), paused while the banner is off screen or the window is hidden. |
+
+Reduced motion (the OS setting, which the app mirrors as `html[data-reduced-motion='true']`) and the Banner motion setting both stop rotation and drift. Reduced motion also turns off trailers, the slide animation, hover transforms and the panel's growing animation. The shadows, rings and the panel itself stay.
+
+### Knobs
+
+Set these on `:root[data-service='<id>']`:
+
+| Variable | Default | What it sets |
+|---|---|---|
+| `--svc-gutter` | `var(--page-gutter)` | Side padding the rows and the banner copy align to. |
+| `--svc-card-radius` | `var(--radius-md)` | Corner of card art, tiles and preview art. |
+| `--svc-card-lift` | `-0.375rem` | Lift distance. |
+| `--svc-card-scale` | `1.07` | Scale of `scale` and `expand`. |
+| `--svc-hover-ms` | `260ms` | Card hover duration. |
+| `--svc-ease` | `cubic-bezier(0.22, 1, 0.36, 1)` | Easing of hovers, panels and the copy's entrance. |
+| `--svc-ease-in-out` | `cubic-bezier(0.65, 0, 0.35, 1)` | Easing of banner changes and the carousel track. |
+| `--svc-hero-change-ms` | `900ms` | Crossfade or slide length. |
+| `--svc-hero-height` | `clamp(24rem, 52vw, min(44rem, 82vh))` | Billboard and spotlight height. |
+| `--svc-hero-card` | `min(84cqw, 76rem)` (88cqw on phones) | Carousel card width. |
+| `--svc-hero-gap` | `1rem` | Gap between carousel cards. |
+| `--svc-drift-ms` | `28s` | One sweep of the drift. |
+| `--svc-track-pad` | `1.25rem` | Room above and below a row for lifted or scaled cards. Raise it with a large `--svc-card-scale`. |
+
+The card width and gap are set by the row from JS (`--svc-card-width`, `--svc-card-gap`, scaled with the UI scale); paging and lazy mounting use the same numbers, so change the card's look, not its width. A different `gap` on `row-track` is fine.
+
+### Hooks
+
+Every element carries `data-svc`. State attributes are listed with each.
+
+Banner:
+
+| Hook | State attributes | What it is |
+|---|---|---|
+| `hero` | `data-variant` (`billboard`, `spotlight`, `carousel`), `data-change` (`fade`, `slide`, `none`), `data-direction` (`next`, `previous`), `data-drift`, `data-running`, `data-trailer`, `data-art` (the active slide's art kind) | The region. `--color-focus` is the text colour here. |
+| `hero-frame` | | Holds the layout; the slide group with the live position. |
+| `hero-stage` | | Billboard and spotlight: the art layers; a press opens the active slide. |
+| `hero-layer` | `data-state` (`active`, `leaving`, `idle`) | One slide's art layer. |
+| `hero-art` | `data-kind` (`backdrop`, `extra`, `poster`, `tint`), `data-loaded` | The art: provider backdrop, the caller's resolved backdrop, the poster as a field, or the title's tint. |
+| `hero-image` | `data-kind` (`backdrop`, `poster-field`) | The picture. A poster field is drawn quarter-size and blurred. |
+| `hero-poster` | | The upright poster beside a poster field (billboard only). |
+| `hero-trailer` | `data-shown` | The muted trailer frame over the art. |
+| `hero-scrim` | | The gradient that keeps the copy readable. |
+| `hero-slides` | | Billboard and spotlight: the copy layers, one grid cell. |
+| `hero-slide` | `data-state` | One slide's copy (or, in the carousel, its card). |
+| `hero-track`, `hero-card` | | Carousel track and card; the track reads `--svc-hero-index`. |
+| `hero-copy`, `hero-kicker`, `hero-title`, `hero-meta`, `hero-rating`, `hero-plot`, `hero-actions` | | The copy. |
+| `hero-controls`, `hero-control` | `data-control` (`pause`, `previous`, `next`) | The control pill and its buttons. |
+| `hero-ticks`, `hero-tick`, `hero-tick-bar`, `hero-tick-fill` | `data-current` on the tick | The slide ticks; the fill grows with the dwell (a transform set by a timer). |
+
+Rows and cards:
+
+| Hook | State attributes | What it is |
+|---|---|---|
+| `row` | `data-row` (the row id), `data-variant` (`plain`, `numbered`, `continue`, `brands`), `data-art`, `data-skeleton` | A row. |
+| `row-header`, `row-title`, `row-count`, `row-see-all` | | The heading line. |
+| `row-body` | `data-at-start`, `data-at-end`, `data-loading` | Holds the track and paging arrows; the edge fades follow the two edge flags. |
+| `row-track` | `data-variant` | The scroller (`data-svc-nav` marks it for the arrow keys between rows). |
+| `row-item` | `data-placeholder` | One slot; a placeholder holds the place of a card not mounted yet. |
+| `row-page` | `data-dir` (`previous`, `next`) | Paging arrows, shown only for a fine pointer that hovers. |
+| `row-empty` | | Where the caller's empty state sits. |
+| `rank`, `rank-numeral` | `data-digits` on the numeral | A numbered slot and its numeral (`--font-numeric`, else `--font-display`). |
+| `card` | `data-art`, `data-hover`, `data-caption`, `data-current`, `data-open`, `data-watched`, `data-locked`, `data-rank` | The card. `data-current` marks the row's Tab stop (or the grid's cursor); `data-open` marks an open preview. |
+| `card-link` | | The focusable root (a link, a button, or a plain element inside the grid). |
+| `card-frame` | | Everything over the art; hover transforms apply to it. |
+| `card-art` | `data-art` | The picture (an `@/ui` Poster with the class `svc-poster`). |
+| `card-sheen` | | An empty layer over the art for a look's shine or tint on hover. |
+| `card-badges`, `card-badge`, `card-lock` | | Badges and the lock, top start. |
+| `card-marks`, `card-mark` | `data-mark` (`watched`, `my-list`) | Marks, top end. |
+| `card-progress`, `card-progress-fill` | | Progress; the fill is scaled on X. |
+| `card-caption`, `card-title`, `card-meta`, `card-rating` | | The caption. |
+| `card-action` | | The caller's control beside the card (My List). |
+| `card-placeholder`, `card-skeleton` | | A card not mounted yet; a loading card. |
+
+Preview panel, brand tiles, grid and skeletons:
+
+| Hook | State attributes | What it is |
+|---|---|---|
+| `preview-layer` | `data-placement` (`below`, `above`) | The layer under `<body>` an open panel sits in. |
+| `preview` | `data-pinned`, `data-skeleton` | The panel. It grows from the card using `--svc-preview-origin-x`, `--svc-preview-origin-y` and `--svc-preview-from`. |
+| `preview-art`, `preview-body`, `preview-actions`, `preview-title`, `preview-meta`, `preview-rating`, `preview-plot` | | Its parts. |
+| `brand` | `data-facet`, `data-current`, `data-skeleton` | A brand slot. |
+| `brand-tile`, `brand-art`, `brand-name`, `brand-count` | `data-facet` on the tile | The tile and its parts. |
+| `grid`, `grid-error`, `grid-skeleton` | `data-art`, `data-caption` on the grid | The title grid, a page that failed, the grid loading. |
+| `skeleton-block`, `skeleton-line` | `data-shape` (`art`, `wide`, `fill`, `button`, `brand`), `data-width` (`title`, `meta`, `heading`, `kicker`, `hero-title`, `plot`, `plot-short`) | Placeholder shapes, the app's shimmer on them. |
+
+### Override points
+
+A look may replace five content components through `theme.components`. The kit's containers keep the behaviour and hand the replacement exactly these props. Types are in `kit/content/types.ts`.
+
+`HeroLayout: ComponentType<HeroLayoutProps>` draws the banner's slides.
+
+- `variant`, `active` (index), `direction` (`1` or `-1`), `change` (`'fade' | 'slide' | 'none'`), `drift` (boolean).
+- `slides`: one `HeroSlideRender` per slide: `view` (the `HeroSlideView`: title, art URLs, kicker, meta, badges, plot, `actions`), `index`, `state` (`'active' | 'leaving' | 'idle'`), `art` (the art layer with fallbacks and the trailer, or null until due), `copy` (the kit's copy block, which you may use or replace) and `titleId` (put it on your title element).
+- `controls`: the control pill. Place it anywhere.
+- `onOpen(index)`, `onSelect(index)`: open a slide; move to it.
+- Keep a non-active slide hidden from assistive tech (`aria-hidden`) and out of the Tab order.
+
+`RowHeader: ComponentType<RowHeaderProps>` draws a row's heading: `id` (put it on the heading element; the row is labelled by it), `title`, `count?`, `seeAll?: { label, href?, onClick? }`, `level?` (2 or 3).
+
+`TitleCard: ComponentType<TitleCardProps>` draws one card.
+
+- `view` (`TitleView`), `art`, `caption`, `hover`, `labels` (the words for marks and the rating), `href?`, `interactive?`, `width` (the image width hint in CSS px), `rank?`, `timeLeft?`, `action?`, `current`, `open`, `rootProps`.
+- Spread `rootProps` onto the focusable element (a link to `href`, else a button). It carries the ref, `tabIndex`, `aria-label`, `data-grid-index` and the handlers for hover intent, prefetch and the preview's keyboard path.
+- Keep `action` outside that element: a button inside a link is invalid.
+- With `interactive: false` (the grid, whose cell is the control), render a plain element and put `rootProps['aria-label']` in visually hidden text rather than an attribute.
+
+`PreviewPanel: ComponentType<PreviewPanelProps>` draws the expanded card: `view`, `labels`, `actions?`, `id` (the card points at it with `aria-controls`), `label` (the dialog's name), `pinned?`, `href?`, `style?` (fixed position and the grow origin) and `rootProps?` (ref, pointer handlers, Escape). Spread `style` and `rootProps` onto the root.
+
+`BrandTile: ComponentType<BrandTileProps>` draws one brand tile: `view` (`facet`, `name`, `count?`, `artUrl?`, `artSourceId?`), `href?`, `current`, `rootProps`. Spread `rootProps` onto the link or button.
+
+### Using the parts from a page
+
+Import from `@/features/streaming/kit/content`. Every part reads the look from `useServiceTheme()`, so render them inside `ServiceThemeProvider` (the frame does). Every word arrives as ready text; build it with the page's `t()`.
+
+View models:
+
+- `titleView(entry: ServiceTitle, extras?)` gives a `TitleView`. `extras` takes `progress`, `watched`, `onMyList`, `locked`, `badges` and `meta`.
+- `continueView(position: PlaybackPosition, extras?)` builds a continue card from its snapshot. Use `positionFraction` and `secondsLeft` for its progress and time left.
+- `viewMyListTarget(view)` gives the `{ itemRef, snapshot }` My List takes.
+
+`HeroBanner`:
+
+- `slides: HeroSlideView[]`: titles plus `extraBackdropUrl?` (a TMDB backdrop you resolved), `trailerKey?`, `kicker?` and `actions?` (your Play, More info and My List buttons).
+- `labels: HeroLabels`: `region`, `roleDescription`, `slide`, `slidePosition(i, n)`, `previous`, `next`, `pause`, `play`, `ticks`, `trailer(title)` and an optional `rating`.
+- `motion?` (`settings.streaming.heroMotion`, default true) and `trailers?` (`settings.streaming.trailerBanners` and TMDB on; default false).
+- `hrefFor?(slide)`, `onOpen?(slide, index)`, `variant?`, `dwellMs?`.
+
+The trailer plays only from `www.youtube-nocookie.com`, after 2.5 s on the slide, and for 30 s at most.
+
+`TitleRow`, and `NumberedRow` (the first ten) take `TitleRowProps`:
+
+- `id`, `title`, `count?`, `seeAll?`.
+- `titles` (undefined while loading), `loading?`, `empty?` (a node; without it an empty row renders nothing).
+- `labels: TitleRowLabels`: `previous`, `next`, plus the card words `watched`, `onMyList`, `locked`, `progress(f)`, `rating(v)` and `ratingLabel(v)`.
+- `hrefFor?`, `onOpen?(view, index)`, `previewActions?(view)`, `cardAction?(view)`.
+- `myList?(view)`: enables the S key while the row holds focus.
+- `prefetch?(view)`: a `PrefetchTarget` to warm the title page.
+- `art?`, `eager?` (mount at once, for a row at the top of the page), `level?`.
+
+Keep the callbacks stable with `useCallback`. `ContinueRow` takes the same props without `art`, plus `timeLeft?(view)`.
+
+`BrandTiles`: `title`, `tiles: BrandTileView[]`, `labels: { previous, next }`, `hrefFor?`, `onOpen?`, `seeAll?`, `level?`. It renders nothing without tiles.
+
+`TitleGrid`:
+
+- `total` and `pageSize`.
+- `usePage(pageIndex, fetchNow)`: a hook returning `{ titles, error? }` for one page. Wrap `useServiceTitlesPage(args, pageIndex, pageSize, fetchNow)` and map its items with `titleView`. Keep its identity stable.
+- `labels`: the card words, plus `grid` (the listbox's name), `pageError?` and `myListShortcut?`.
+- `art?`, `hrefFor?`, `onOpen?(view, index)` (remember the index there), `previewActions?`, `myList?`, `prefetch?`.
+- `initialIndex?` (the remembered cursor), `resetKey?` (a new sort or filter), `queryKey?` (drops the open pages for a new query), `className?`, `testId?`.
+
+The grid is its own scroller, so give it a parent with a height.
+
+Skeletons, at the size of the real part:
+
+- `HeroSkeleton({ variant? })`
+- `RowSkeleton({ art?, variant?, header? })`
+- `CardSkeleton({ art, caption, width? })`
+- `PreviewPanelSkeleton()`
+- `BrandTilesSkeleton({ count? })`
+- `TitleGridSkeleton({ art?, count? })`
+
+Keyboard on a page built from these parts:
+
+- In a row: arrows, Home and End move along it.
+- Up and down move between rows (brand tiles included) to the card nearest on screen. Up from the first row goes to the banner's actions, and down from there comes back.
+- Enter opens a card. S toggles My List when you passed `myList`.
+- Space opens an expanding card's preview; Escape closes it.
+- On the banner's ticks: arrows, Home and End.
 
 <!-- B3-content: content section ends. -->

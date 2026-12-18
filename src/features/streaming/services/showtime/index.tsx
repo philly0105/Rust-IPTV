@@ -25,7 +25,9 @@ export const theme: ServiceTheme = {
     card: 'poster',
     continueCard: 'landscape',
     topRow: 'plain',
-    caption: 'hover',
+    // Always shown: a hover-only caption keeps its room empty on every row and never appears on a
+    // touch screen, and the Continue row needs its time left.
+    caption: 'always',
     // Series lead: the service sold itself on its original drama, with films behind.
     rowOrder: ['new-series', 'top', 'new-movies', 'new', 'facet-', 'year-'],
   },
@@ -34,6 +36,10 @@ export const theme: ServiceTheme = {
     heroChange: 'slide',
     heroDwellMs: 7000,
     heroDrift: true,
+    // A row pages with the banner's reel curve: a quick start, a long settle onto the next poster.
+    // No page marks: the service's rows never showed them.
+    pageMs: 560,
+    pageEase: [0.77, 0, 0.18, 1],
   },
   Ident: ShowtimeIdent,
 };

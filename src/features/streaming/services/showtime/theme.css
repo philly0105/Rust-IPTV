@@ -217,8 +217,11 @@
   background: #0c0c0c;
   font-size: calc(13rem / 15);
 }
+/* Focus takes the focus token like every other control; the red underline is decoration on top. */
 :root[data-service='showtime'] [data-svc='search-input']:focus-visible {
-  border-color: var(--color-fg);
+  border-color: var(--color-focus);
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
   box-shadow: inset 0 -2px 0 var(--color-accent-solid);
 }
 :root[data-service='showtime'] [data-svc='exit'] {
@@ -244,9 +247,9 @@
 }
 :root[data-service='showtime'] [data-svc='bottom-bar-item'] {
   position: relative;
-  font-size: calc(9.5rem / 15);
+  font-size: calc(10.5rem / 15);
   font-weight: 700;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
 }
 :root[data-service='showtime'] [data-svc='bottom-bar-item']::before {
@@ -283,7 +286,7 @@
 :root[data-service='showtime'] [data-svc='hero-copy'] {
   position: relative;
   gap: 0.875rem;
-  max-width: 40rem;
+  max-width: 46rem;
   padding-inline-start: clamp(1rem, 1.8vw, 1.5rem);
 }
 :root[data-service='showtime'] [data-svc='hero-copy']::before {
@@ -315,12 +318,15 @@
   color: var(--color-fg);
 }
 :root[data-service='showtime'] [data-svc='hero-title'] {
-  font-size: clamp(2.125rem, 5cqw, 4.25rem);
+  /* Heavy capitals run wide: the size tops out where three words still fit the column, and a third
+     line is allowed so a long title reads whole instead of ending in an ellipsis. */
+  font-size: clamp(2.125rem, 4.4cqw, 3.625rem);
   font-weight: 900;
   line-height: 0.98;
   letter-spacing: 0.015em;
   text-transform: uppercase;
   text-wrap: balance;
+  -webkit-line-clamp: 3;
 }
 :root[data-service='showtime'] [data-svc='hero-meta'] {
   font-size: calc(12.5rem / 15);
@@ -340,24 +346,39 @@
 }
 
 /* Buttons the look draws in its own places: capitals, square corners, a white outline for the second. */
-:root[data-service='showtime'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) > button,
-:root[data-service='showtime'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) > a {
+:root[data-service='showtime'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action'] {
   border-radius: var(--radius-xs);
   font-weight: 800;
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
-:root[data-service='showtime'] [data-svc='hero-actions'] > :is(button, a) {
+:root[data-service='showtime'] [data-svc='hero-actions'] [data-svc='action'] {
   height: calc(46rem / 15);
   padding-inline: 1.625rem;
   font-size: calc(13rem / 15);
 }
-:root[data-service='showtime'] [data-svc='hero-actions'] > :is(button, a)[class*='bg-surface-2'] {
+/* On a phone the three banner buttons share one line: less padding and tracking make the room. */
+:root[data-service='showtime'] [data-svc='chrome'][data-phone] [data-svc='hero-actions'] [data-svc='action']:not([data-icon-only]) {
+  padding-inline: 0.875rem;
+  letter-spacing: 0.08em;
+}
+/* The banner's icon-only My List button stays a square the height of its neighbours. Text padding
+   on it would squeeze its bookmark to nothing. */
+:root[data-service='showtime'] [data-svc='hero-actions'] [data-svc='action'][data-icon-only] {
+  width: calc(46rem / 15);
+  padding-inline: 0;
+  letter-spacing: 0;
+}
+:root[data-service='showtime'] [data-svc='preview-actions'] [data-svc='action'][data-icon-only] {
+  padding-inline: 0;
+  letter-spacing: 0;
+}
+:root[data-service='showtime'] [data-svc='hero-actions'] [data-svc='action'][data-variant='secondary'] {
   border: 2px solid rgb(255 255 255 / 0.85);
   background: rgb(0 0 0 / 0.35);
   color: #ffffff;
 }
-:root[data-service='showtime'] [data-svc='hero-actions'] > :is(button, a)[class*='bg-surface-2']:hover {
+:root[data-service='showtime'] [data-svc='hero-actions'] [data-svc='action'][data-variant='secondary']:hover {
   border-color: #ffffff;
   background: #ffffff;
   color: #000000;
@@ -385,6 +406,11 @@
   border-radius: var(--radius-lg);
   outline: 0;
   box-shadow: var(--elevation-3), 0 0 0 1px rgb(255 255 255 / 0.12);
+}
+/* Room between the banner's control pill and the first row's heading. When the banner has no
+   slides the page sets its own top padding inline, which wins over this. */
+:root[data-service='showtime'] [data-svc-page='banner'] + [data-svc-page='rows'] {
+  padding-block-start: clamp(1.5rem, 2.5vw, 2.75rem);
 }
 
 /* --------------------------------------------------------------- rows */
@@ -415,7 +441,7 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  :root[data-service='showtime'] [data-svc='row-page']:not([hidden]) {
+  :root[data-service='showtime'] [data-svc='row-page'][data-dir]:not([hidden]) {
     width: max(var(--svc-gutter), 3.25rem);
   }
   :root[data-service='showtime'] [data-svc='row-page'][data-dir='previous'] {
@@ -432,7 +458,7 @@
   :root[data-service='showtime'][dir='rtl'] [data-svc='row-page'][data-dir='next'] {
     background: linear-gradient(to right, rgb(0 0 0 / 0.92), rgb(0 0 0 / 0));
   }
-  :root[data-service='showtime'] [data-svc='row-page']:hover {
+  :root[data-service='showtime'] [data-svc='row-page'][data-dir]:hover {
     color: var(--color-accent-mark);
   }
 }
@@ -444,7 +470,7 @@
   content: '';
   position: absolute;
   inset-inline: 0;
-  bottom: -0.4375rem;
+  bottom: -0.3125rem;
   height: 3px;
   background: var(--color-accent-solid);
   transform: scaleX(0);
@@ -467,6 +493,12 @@
     color: var(--color-fg);
   }
 }
+/* One focus mark: the white outline on the art. The app's halo around the whole link would draw a
+   second box around the empty space beneath the poster. */
+:root[data-service='showtime'] [data-svc='card-link']:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
 :root[data-service='showtime'] [data-svc='card-link']:focus-visible [data-svc='card-frame'] {
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
@@ -479,8 +511,9 @@
     opacity: 1;
   }
 }
+/* Room for the red bar of a grown card, so it never runs over the caption's first line. */
 :root[data-service='showtime'] [data-svc='card-caption'] {
-  padding-top: 0.75rem;
+  padding-top: 0.875rem;
 }
 :root[data-service='showtime'] [data-svc='card-title'] {
   font-size: calc(12rem / 15);
@@ -507,7 +540,29 @@
   border-radius: 0;
 }
 
+/* A wide card with only a poster: the title in the look's heavy capitals, hung off the same red
+   bar as the banner copy, beside the poster standing at the inline end. */
+:root[data-service='showtime'] {
+  --svc-fallback-title-weight: 900;
+  --svc-fallback-title-size: clamp(0.75rem, 6.2cqw, 1.3rem);
+  --svc-fallback-poster-radius: 2px;
+}
+:root[data-service='showtime'] [data-svc='card-fallback-title'] {
+  padding-inline-start: 0.5rem;
+  border-inline-start: 3px solid var(--color-accent-solid);
+  line-height: 1.02;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
 /* ------------------------------------------------ preview, tiles, grid */
+
+/* See all and search pages head in the same heavy capitals as the rows. */
+:root[data-service='showtime'] [data-svc-page='grid-head'] h1 {
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
 
 :root[data-service='showtime'] [data-svc='preview'] {
   border-radius: var(--radius-lg);
@@ -653,7 +708,7 @@
   html:not([data-reduced-motion='true'])[data-service='showtime'] [data-svc='card-title'] {
     transition: color var(--svc-hover-ms) var(--svc-ease);
   }
-  html:not([data-reduced-motion='true'])[data-service='showtime'] [data-svc='hero-actions'] > :is(button, a) {
+  html:not([data-reduced-motion='true'])[data-service='showtime'] [data-svc='hero-actions'] [data-svc='action'] {
     transition:
       background-color 140ms ease,
       border-color 140ms ease,
@@ -663,7 +718,7 @@
   html:not([data-reduced-motion='true'])[data-service='showtime'] [data-svc='row-see-all'] {
     transition: color 140ms ease;
   }
-  html:not([data-reduced-motion='true'])[data-service='showtime'] [data-svc='row-page'] {
+  html:not([data-reduced-motion='true'])[data-service='showtime'] [data-svc='row-page'][data-dir] {
     transition:
       opacity 170ms ease,
       color 140ms ease;

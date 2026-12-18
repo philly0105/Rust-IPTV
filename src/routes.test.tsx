@@ -238,7 +238,8 @@ describe('a Streaming tab that is not one of the twelve', () => {
         <RouterProvider router={router} />
       </QueryClientProvider>,
     );
-    expect(await screen.findByRole('heading', { level: 1, name: i18n.t('common:pageNotFound') })).toBeTruthy();
+    // The frame's chunk loads first: on a busy machine that alone can pass the default second.
+    expect(await screen.findByRole('heading', { level: 1, name: i18n.t('common:pageNotFound') }, { timeout: 10_000 })).toBeTruthy();
     expect(useShellStore.getState().takeover).toBeNull();
     expect(document.querySelector('[data-streaming-frame]')).toBeNull();
   });

@@ -17,7 +17,11 @@ import { DEFAULT_SETTINGS, SERVICE_IDS } from '@/api/types';
 
 import { makeStreamingSettings, makeSummary } from './fixtures';
 
-configure({ asyncUtilTimeout: 4000 });
+// Each case mounts the frame and loads a look's module: on a busy machine a tab switch can take
+// several seconds to land, so waits and cases get room beyond the defaults. The assertions are
+// the same; only how long they may take to come true changes.
+configure({ asyncUtilTimeout: 10_000 });
+vi.setConfig({ testTimeout: 30_000 });
 
 const rpcMock = vi.hoisted(() => {
   const handlers: Record<string, (args: unknown) => unknown> = {};

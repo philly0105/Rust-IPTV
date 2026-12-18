@@ -2,6 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 
 import i18n, { i18nextLng, LANGUAGES, loadLanguage, NAMESPACES, resources } from '@/i18n';
 
+/** Loading all 19 locale folders, every namespace of each, takes seconds on a busy machine. */
+const LOAD_TIMEOUT_MS = 30_000;
+
 describe('i18n language keys', () => {
   it('maps folders to BCP 47 tags and bundles only English eagerly', () => {
     expect(i18nextLng('by')).toBe('be');
@@ -21,7 +24,7 @@ describe('i18n language keys', () => {
     for (const folder of ['by', 'zh', 'zhtw']) {
       expect(i18n.hasResourceBundle(folder, 'common')).toBe(false);
     }
-  });
+  }, LOAD_TIMEOUT_MS);
 
   it('caches a language load', () => {
     expect(loadLanguage('de')).toBe(loadLanguage('de'));

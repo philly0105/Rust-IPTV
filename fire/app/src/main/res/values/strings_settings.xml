@@ -10,6 +10,8 @@
     <string name="settings_sources_lead">The playlists and accounts your channels, movies and series come from.</string>
     <string name="settings_playback">Playback</string>
     <string name="settings_playback_lead">What Select and the player do, and where the app opens.</string>
+    <string name="settings_streaming">Streaming</string>
+    <string name="settings_streaming_lead">The Streaming tab and its service pages</string>
     <string name="settings_filters">Filters</string>
     <string name="settings_filters_lead">Which categories and channels the lists show.</string>
     <string name="settings_parental">Parental controls</string>
@@ -198,4 +200,19 @@
     <string name="settings_hint_change">Change</string>
     <string name="settings_hint_choose">Choose</string>
     <string name="settings_hint_sections">Sections</string>
+    <string name="settings_streaming_look">Service looks</string>
+    <string name="settings_streaming_look_desc">How much of each service\'s colors, type and motion its page takes on.</string>
+    <string name="settings_streaming_look_full">Full</string>
+    <string name="settings_streaming_look_colors">Colors only</string>
+    <string name="settings_streaming_look_off">Off: the app\'s theme</string>
+    <string name="settings_choose_streaming_look">Service looks</string>
+    <string name="settings_streaming_entrance">Opening animation</string>
+    <string name="settings_streaming_entrance_desc">A one-second animation the first time a service opens. Any key skips it.</string>
+    <string name="settings_streaming_services">Services</string>
+    <string name="settings_streaming_services_desc">A hidden service leaves the Streaming tab. Its titles stay in Movies, Series and Search.</string>
+    <string name="settings_streaming_shown">Shown</string>
+    <string name="settings_streaming_hidden">Hidden</string>
+    <string name="settings_fonts">Fonts</string>
+    <string name="settings_fonts_desc">The Streaming pages use open-licensed faces. Select to read their licenses.</string>
+    <string name="settings_fonts_title">Font licenses</string>
 </resources>

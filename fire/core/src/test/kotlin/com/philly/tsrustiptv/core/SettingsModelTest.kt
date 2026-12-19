@@ -61,9 +61,11 @@ class SettingsModelTest {
 
     @Test fun sections() {
         val list = set.sections()
-        assertEquals("appearance,sources,playback,filters,parental,data,about", list.joinToString(",") { it.id })
+        assertEquals("appearance,sources,playback,streaming,filters,parental,data,about", list.joinToString(",") { it.id })
         assertEquals("Appearance", list[0].label)
-        assertEquals(5, set.sectionIndex("data"))
+        assertEquals("Streaming", list[3].label)
+        assertEquals("streaming", list[3].icon)
+        assertEquals(6, set.sectionIndex("data"))
         assertEquals(0, set.sectionIndex("nope"))
         assertEquals(0, set.rows("nope").size)
         // Sources shows how many there are, and nothing while there are none.
@@ -73,8 +75,10 @@ class SettingsModelTest {
     }
 
     @Test fun choices() {
-        assertEquals(4, set.choices("startScreen").size)
-        assertEquals("lastChannel", set.choices("startScreen")[3].id)
+        assertEquals(5, set.choices("startScreen").size)
+        assertEquals("streaming", set.choices("startScreen")[3].id)
+        assertEquals("lastChannel", set.choices("startScreen")[4].id)
+        assertEquals("Streaming", set.choiceLabel("startScreen", "streaming"))
         assertEquals(7, set.choices("accent").size)
         assertEquals("teal", set.choices("accent")[1].swatch)
         assertEquals("Teal", set.choices("accent")[1].label)
@@ -114,6 +118,71 @@ class SettingsModelTest {
         assertTrue(store.bool("rememberLastChannel"))
         store.setSetting("rememberLastChannel", false)
         assertFalse(set.rows("playback").row("rememberLastChannel").on)
+    }
+
+    @Test fun streaming() {
+        var rows = set.rows("streaming")
+        val services = ServiceId.entries.map { "streamingService:${it.id}" }
+        assertEquals((listOf("streamingLook", "streamingEntrance", "streamingServices") + services).joinToString(","), rows.ids())
+        assertEquals("choice", rows.row("streamingLook").kind)
+        assertEquals("Full", rows.row("streamingLook").value)
+        assertEquals("toggle", rows.row("streamingEntrance").kind)
+        assertTrue(rows.row("streamingEntrance").on)
+        assertEquals("On", rows.row("streamingEntrance").value)
+        assertEquals("info", rows.row("streamingServices").kind)
+        // Twelve service rows, titled with the service's own name, every one shown by default.
+        for ((i, service) in ServiceId.entries.withIndex()) {
+            val row = rows[3 + i]
+            assertEquals("toggle", row.kind)
+            assertEquals(service.brand, row.title)
+            assertEquals("", row.desc)
+            assertTrue(row.on)
+            assertEquals("Shown", row.value)
+        }
+        assertEquals(emptySet<String>(), SettingsModel.hiddenServices(store))
+
+        assertEquals(listOf("full", "colors", "off"), set.choices("streamingLook").map { it.id })
+        assertEquals(listOf("Full", "Colors only", "Off: the app's theme"), set.choices("streamingLook").map { it.label })
+        assertEquals("Service looks", set.choiceTitle("streamingLook"))
+        store.setSetting("streamingLook", "colors")
+        assertEquals("Colors only", set.rows("streaming").row("streamingLook").value)
+        // A value this build does not know shows as the first choice, which is what the screens draw.
+        store.setSetting("streamingLook", "sepia")
+        assertEquals("Full", set.rows("streaming").row("streamingLook").value)
+        store.setSetting("streamingEntrance", false)
+        assertFalse(set.rows("streaming").row("streamingEntrance").on)
+
+        // Hiding flips the row and the saved list; the list keeps ServiceId order.
+        SettingsModel.setServiceHidden(store, "peacock", true)
+        SettingsModel.setServiceHidden(store, "netflix", true)
+        SettingsModel.setServiceHidden(store, "netflix", true)
+        assertEquals(setOf("netflix", "peacock"), SettingsModel.hiddenServices(store))
+        assertEquals("[\"netflix\",\"peacock\"]", store.setting(SettingsModel.HIDDEN_SERVICES).toString())
+        rows = set.rows("streaming")
+        assertFalse(rows.row("streamingService:netflix").on)
+        assertEquals("Hidden", rows.row("streamingService:netflix").value)
+        assertTrue(rows.row("streamingService:hulu").on)
+        // The index reads the same setting the same way.
+        assertEquals(ReadRules.readHiddenServices(store), SettingsModel.hiddenServices(store))
+
+        SettingsModel.setServiceHidden(store, "netflix", false)
+        assertEquals(setOf("peacock"), SettingsModel.hiddenServices(store))
+        assertTrue(set.rows("streaming").row("streamingService:netflix").on)
+
+        // An id from a newer build is kept; a broken value reads as nothing hidden and is repaired by the next write.
+        store.setSetting(SettingsModel.HIDDEN_SERVICES, kotlinx.serialization.json.JsonArray(listOf(JsonPrimitive("someday"), JsonPrimitive(3), JsonPrimitive("hulu"))))
+        assertEquals(setOf("someday", "hulu"), SettingsModel.hiddenServices(store))
+        SettingsModel.setServiceHidden(store, "crunchyroll", true)
+        assertEquals("[\"hulu\",\"crunchyroll\",\"someday\"]", store.setting(SettingsModel.HIDDEN_SERVICES).toString())
+        store.setSetting(SettingsModel.HIDDEN_SERVICES, "netflix")
+        assertEquals(emptySet<String>(), SettingsModel.hiddenServices(store))
+        assertTrue(set.rows("streaming").row("streamingService:netflix").on)
+        SettingsModel.setServiceHidden(store, "viaplay", true)
+        assertEquals(setOf("viaplay"), SettingsModel.hiddenServices(store))
+
+        // Streaming as the start screen.
+        store.setSetting("startScreen", "streaming")
+        assertEquals("Streaming", set.rows("playback").row("startScreen").value)
     }
 
     @Test fun appearance() {
@@ -293,7 +362,11 @@ class SettingsModelTest {
 
     @Test fun about() {
         val rows = set.rows("about", SettingsContext(version = "1.0.0"))
-        assertEquals("app,privacy,remote", rows.ids())
+        assertEquals("app,privacy,remote,fonts", rows.ids())
+        assertEquals("action", rows.row("fonts").kind)
+        assertEquals("Fonts", rows.row("fonts").title)
+        assertEquals("info", rows.row("fonts").icon)
+        assertTrue(rows.row("fonts").desc.contains("open-licensed"))
         assertEquals("Tsrust IPTV", rows.row("app").title)
         assertEquals("Version 1.0.0", rows.row("app").value)
         assertTrue(rows.row("privacy").desc.contains("No telemetry"))
@@ -361,6 +434,7 @@ class SettingsModelTest {
             { store.setSetting("parentalMode", "ask") },
             { par.checkPin("1357") },
             { store.deleteSource("s1") },
+            { SettingsModel.setServiceHidden(store, "hulu", true) },
         )
         for (state in states) {
             state()
@@ -375,10 +449,10 @@ class SettingsModelTest {
                 }
             }
         }
-        for (key in listOf("startScreen", "timeFormat", "qualityFilter", "groupLanguage", "parentalMode")) {
+        for (key in listOf("startScreen", "timeFormat", "qualityFilter", "groupLanguage", "parentalMode", "streamingLook")) {
             assertFalse("choice title $key", set.choiceTitle(key).startsWith("set."))
         }
-        for (key in listOf("startScreen", "timeFormat", "qualityFilter", "groupLanguage", "parentalMode", "accent", "theme")) {
+        for (key in listOf("startScreen", "timeFormat", "qualityFilter", "groupLanguage", "parentalMode", "accent", "theme", "streamingLook")) {
             for (c in set.choices(key)) assertFalse("choice ${c.id}", (c.label + c.desc).contains("set.") || c.label.contains("nav."))
         }
         for (type in listOf("m3u", "xtream", "stalker", "demo")) {

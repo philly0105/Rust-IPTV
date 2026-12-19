@@ -5,6 +5,7 @@ package com.philly.tsrustiptv.tv.ui.settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -39,6 +41,9 @@ import com.philly.tsrustiptv.tv.ui.isLeftKey
 import com.philly.tsrustiptv.tv.ui.isMenuKey
 import com.philly.tsrustiptv.tv.ui.isRepeat
 import com.philly.tsrustiptv.tv.ui.onKeys
+import com.philly.tsrustiptv.tv.ui.streaming.Wordmark
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookSpec
+import com.philly.tsrustiptv.tv.ui.streaming.look.Looks
 import com.philly.tsrustiptv.tv.ui.widgets.DialogScrim
 import com.philly.tsrustiptv.tv.ui.widgets.FocusBox
 import com.philly.tsrustiptv.tv.ui.widgets.Spinner
@@ -56,6 +61,7 @@ private fun iconOf(name: String): Int? = when (name) {
     "palette" -> R.drawable.ic_settings_palette
     "filter" -> R.drawable.ic_settings_filter
     "sources" -> R.drawable.ic_sources
+    "streaming" -> R.drawable.ic_streaming
     else -> null
 }
 
@@ -120,6 +126,13 @@ fun OptionRow(
                 .padding(horizontal = 16.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            // A service row of Settings > Streaming leads with the service's own tile in miniature.
+            if (row.id.startsWith(SettingsModel.SERVICE_ROW)) {
+                Looks.get(row.id.substringAfter(':'))?.let {
+                    ServiceChip(it, shown = row.on)
+                    Spacer(Modifier.width(12.dp))
+                }
+            }
             iconOf(row.icon)?.let {
                 val tint = when {
                     row.danger -> colors.danger
@@ -176,6 +189,27 @@ fun OptionRow(
                 }
             }
         }
+    }
+}
+
+/**
+ * A service's wall tile in miniature: its wordmark on its brand colour, so the twelve rows of
+ * Settings > Streaming read at a glance. A hidden service's chip fades back with its switch.
+ */
+@Composable
+private fun ServiceChip(look: LookSpec, shown: Boolean) {
+    val ink = Color(look.palette.brandInk)
+    BoxWithConstraints(
+        Modifier
+            .size(56.dp, 32.dp)
+            .alpha(if (shown) 1f else 0.4f)
+            .clip(RoundedCornerShape(6.dp))
+            .background(Color(look.palette.brand))
+            .padding(horizontal = 7.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        val spec = look.wordmark
+        Wordmark(spec, height = minOf(12.dp, maxWidth * (spec.viewBoxH / spec.viewBoxW)), ink = ink, mark = ink)
     }
 }
 

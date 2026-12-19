@@ -1,5 +1,5 @@
 // Settings (a port of the Roku SettingsScreen.brs), under the tab bar: sections on the left
-// (Appearance, Sources, Playback, Filters, Parental controls, Data, About), that section's options
+// (Appearance, Sources, Playback, Streaming, Filters, Parental controls, Data, About), that section's options
 // on the right. Moving through the sections shows each one's options; Select or Right goes into
 // them, Left or Back comes out. Up from the top of either list reaches the tab bar, and Back on the
 // section list falls through to the shell, which moves focus to the tabs.
@@ -380,7 +380,10 @@ fun SettingsScreen() {
     }
 
     fun flip(row: SettingsRow) {
-        if (row.id == "autoLockAdult") {
+        if (row.id.startsWith(SettingsModel.SERVICE_ROW)) {
+            // A service row is on while the service is shown: flipping it hides or shows it.
+            SettingsModel.setServiceHidden(app.store, row.id.substringAfter(':'), hidden = row.on)
+        } else if (row.id == "autoLockAdult") {
             flows.authorize(set.t("set.pinAuthTitle"), set.t("set.pinAuth")) {
                 app.store.setSetting(row.id, !row.on)
                 nav.toast(set.t("set.saved"), ToastKind.Success)
@@ -460,6 +463,7 @@ fun SettingsScreen() {
                 }
             }
             "refresh" -> RefreshAll.start(nav, context, set, quiet = false)
+            "fonts" -> nav.dialog { dismiss -> FontLicenceDialog(dismiss) }
             "clearCache" -> if (busy.isEmpty()) confirm("clearCache") { clearCache() }
             "reset" -> if (busy.isEmpty()) confirm("reset") {
                 flows.authorize(set.t("set.pinResetTitle"), set.t("set.pinReset")) { reset() }

@@ -74,7 +74,7 @@ class Store(private val dir: File, async: Boolean = true) {
 
         /**
          * Defaults for every setting (the Roku channel's `st_defaultSettings`):
-         *   startScreen: home | live | guide | movies | series | library | lastChannel
+         *   startScreen: home | live | guide | movies | series | streaming | library | lastChannel
          *   timeFormat: 12h | 24h              accent: an accent id (ui/Theme.kt)
          *   theme: a theme id (ui/Theme.kt): midnight | oled | graphite | cinema | nord | evergreen | daylight
          *   upNext: Up next card on episodes   qualityFilter: all | hd | fhd | uhd
@@ -83,6 +83,9 @@ class Store(private val dir: File, async: Boolean = true) {
          *   parentalEnabled, parentalMode (hide | ask), parentalPin (a salted hash), autoLockAdult
          *   rememberLastChannel, liveLast { s, g, c }, guideSource
          *   vodSort: added | az | year, vodHideWatched, vodSource, recentSearches (the last 8)
+         *   streamingHidden: the ServiceId.id strings left off the Streaming wall
+         *   streamingLook: full | colors | off (how much of a service's look its page takes on)
+         *   streamingEntrance: the one-second opening animation of a service page
          */
         val defaultSettings: Map<String, JsonElement> = mapOf(
             "startScreen" to JsonPrimitive("home"),
@@ -105,6 +108,9 @@ class Store(private val dir: File, async: Boolean = true) {
             "vodHideWatched" to JsonPrimitive(false),
             "vodSource" to JsonPrimitive(""),
             "recentSearches" to JsonArray(emptyList()),
+            "streamingHidden" to JsonArray(emptyList()),
+            "streamingLook" to JsonPrimitive("full"),
+            "streamingEntrance" to JsonPrimitive(true),
         )
     }
 

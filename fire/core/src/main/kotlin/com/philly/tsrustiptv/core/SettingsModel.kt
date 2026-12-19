@@ -15,6 +15,8 @@
 // size of the saved files, and the cache row shows the size of the cache.
 package com.philly.tsrustiptv.core
 
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import java.io.File
 
 /** The string table of the settings area: the text of a key, or the key itself when missing. */
@@ -124,7 +126,37 @@ class SettingsModel(
         /** Rows a page of the options list holds (Rewind and Fast forward jump this far). */
         const val PAGE = 6
 
-        private val railIds = listOf("home", "live", "guide", "movies", "series", "search", "library", "sources", "settings")
+        private val railIds = listOf("home", "live", "guide", "movies", "series", "streaming", "search", "library", "sources", "settings")
+
+        /** The Store setting that lists the services left off the Streaming wall. */
+        const val HIDDEN_SERVICES = "streamingHidden"
+
+        /** The prefix of a service's row in Settings > Streaming; the service id follows it. */
+        const val SERVICE_ROW = "streamingService:"
+
+        /**
+         * The hidden service ids (`streamingHidden`, a JSON array of ServiceId.id strings). Anything
+         * but an array, and any entry that is not a string, reads as nothing hidden, the same way the
+         * index reads it.
+         */
+        fun hiddenServices(store: Store): Set<String> {
+            val value = store.setting(HIDDEN_SERVICES) as? JsonArray ?: return emptySet()
+            return value.mapNotNullTo(LinkedHashSet()) { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
+        }
+
+        /**
+         * Hides a service from the wall or brings it back. The list is written in ServiceId order so
+         * the saved file does not depend on the order things were hidden in; an id this build does
+         * not know is kept, so a newer build's choice survives a trip through an older one.
+         */
+        fun setServiceHidden(store: Store, serviceId: String, hidden: Boolean) {
+            val now = hiddenServices(store)
+            if ((serviceId in now) == hidden) return
+            val next = if (hidden) now + serviceId else now - serviceId
+            val known = ServiceId.IDS.filter { it in next }
+            val unknown = next.filter { it !in ServiceId.IDS }.sorted()
+            store.setSetting(HIDDEN_SERVICES, JsonArray((known + unknown).map { JsonPrimitive(it) }))
+        }
     }
 
     fun t(key: String): String = words.t(key)
@@ -146,6 +178,8 @@ class SettingsModel(
         SettingsSection("appearance", t("set.appearance"), t("set.appearanceLead"), "palette"),
         SettingsSection("sources", t("set.sources"), t("set.sourcesLead"), "sources", badge = store.sources().size.let { if (it > 0) "$it" else "" }),
         SettingsSection("playback", t("set.playback"), t("set.playbackLead"), "play"),
+        // After Playback, where the start screen is chosen; Sources keeps its place second.
+        SettingsSection("streaming", t("set.streaming"), t("set.streamingLead"), "streaming"),
         SettingsSection("filters", t("set.filters"), t("set.filtersLead"), "filter"),
         SettingsSection("parental", t("set.parental"), t("set.parentalLead"), "lock"),
         SettingsSection("data", t("set.data"), t("set.dataLead"), "refresh"),
@@ -163,7 +197,13 @@ class SettingsModel(
             SettingsChoice("home", t("nav.home")),
             SettingsChoice("live", t("nav.live")),
             SettingsChoice("guide", t("nav.guide")),
+            SettingsChoice("streaming", t("nav.streaming")),
             SettingsChoice("lastChannel", t("set.lastChannel")),
+        )
+        "streamingLook" -> listOf(
+            SettingsChoice("full", t("set.streamingLookFull")),
+            SettingsChoice("colors", t("set.streamingLookColors")),
+            SettingsChoice("off", t("set.streamingLookOff")),
         )
         "timeFormat" -> listOf(SettingsChoice("12h", t("set.clock12")), SettingsChoice("24h", t("set.clock24")))
         "groupLanguage" -> listOf(SettingsChoice("english", t("set.langEnglish")), SettingsChoice("all", t("set.langAll")))
@@ -211,6 +251,7 @@ class SettingsModel(
         "appearance" -> appearanceRows()
         "sources" -> sourceRows()
         "playback" -> playbackRows()
+        "streaming" -> streamingRows()
         "filters" -> filterRows()
         "parental" -> parentalRows()
         "data" -> dataRows(ctx)
@@ -232,6 +273,29 @@ class SettingsModel(
         toggle("rememberLastChannel", t("set.rememberLast"), t("set.rememberLastDesc")),
         choice("startScreen", t("set.startScreen"), t("set.startScreenDesc")),
     )
+
+    /**
+     * The look level, the entrance, then one row per service in ServiceId order, so a hidden
+     * service can be found and brought back even though the wall no longer shows it.
+     */
+    private fun streamingRows(): List<SettingsRow> {
+        val hidden = hiddenServices(store)
+        val rows = arrayListOf(
+            choice("streamingLook", t("set.streamingLook"), t("set.streamingLookDesc")),
+            toggle("streamingEntrance", t("set.streamingEntrance"), t("set.streamingEntranceDesc")),
+            SettingsRow("streamingServices", INFO, t("set.streamingServices"), t("set.streamingServicesDesc")),
+        )
+        for (service in ServiceId.entries) {
+            val shown = service.id !in hidden
+            rows.add(
+                SettingsRow(
+                    SERVICE_ROW + service.id, TOGGLE, service.brand, "",
+                    value = t(if (shown) "set.streamingShown" else "set.streamingHidden"), on = shown,
+                ),
+            )
+        }
+        return rows
+    }
 
     private fun appearanceRows(): List<SettingsRow> = listOf(
         SettingsRow("theme", PICKER, t("set.theme"), t("set.themeDesc"), value = choiceLabel("theme", themeId())),
@@ -373,6 +437,7 @@ class SettingsModel(
         SettingsRow("app", INFO, t("app.name"), t("set.aboutApp"), value = if (ctx.version.isNotEmpty()) f("set.version", "version" to ctx.version) else ""),
         SettingsRow("privacy", INFO, t("set.privacy"), t("set.privacyText"), icon = "info"),
         SettingsRow("remote", INFO, t("set.remote"), t("set.remoteText")),
+        SettingsRow("fonts", ACTION, t("set.fonts"), t("set.fontsDesc"), icon = "info"),
     )
 
     // ---- text helpers ----------------------------------------------------------------------------

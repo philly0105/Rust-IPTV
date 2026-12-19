@@ -1,29 +1,42 @@
-// Stub by FND, filled by WALL: a plain but usable wall, so the service screens can be reached before WALL lands.
+// The Streaming tab: a wall of service tiles, one per service the sources carry, most titles first
+// (the order and the choice of tiles come from the index's wall(); this screen neither sorts nor
+// filters). Select opens the service's own page; Menu offers Open and "Hide this service".
+//
+// Three states: tiles (with a quiet line under them while the index can still add titles), a
+// loading state while there are no tiles yet and more can come, and an empty state when nothing
+// can. The wall draws in the app's theme; only the tiles carry brand colours.
 package com.philly.tsrustiptv.tv.ui.streaming
 
 import android.util.Log
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Text
+import com.philly.tsrustiptv.core.ServiceId
+import com.philly.tsrustiptv.core.SettingsModel
 import com.philly.tsrustiptv.core.Wall
 import com.philly.tsrustiptv.core.WallTile
 import com.philly.tsrustiptv.tv.App
@@ -31,74 +44,162 @@ import com.philly.tsrustiptv.tv.R
 import com.philly.tsrustiptv.tv.ui.Hint
 import com.philly.tsrustiptv.tv.ui.LocalNav
 import com.philly.tsrustiptv.tv.ui.LocalScreenActive
+import com.philly.tsrustiptv.tv.ui.Navigator
 import com.philly.tsrustiptv.tv.ui.Route
 import com.philly.tsrustiptv.tv.ui.ScreenHints
+import com.philly.tsrustiptv.tv.ui.ToastKind
 import com.philly.tsrustiptv.tv.ui.Tsr
 import com.philly.tsrustiptv.tv.ui.TsrLook
 import com.philly.tsrustiptv.tv.ui.TsrScope
 import com.philly.tsrustiptv.tv.ui.streaming.look.Looks
 import com.philly.tsrustiptv.tv.ui.widgets.EmptyState
+import com.philly.tsrustiptv.tv.ui.widgets.MenuItem
 import com.philly.tsrustiptv.tv.ui.widgets.Spinner
-import com.philly.tsrustiptv.tv.ui.widgets.TsrShape
 import com.philly.tsrustiptv.tv.ui.widgets.defaultFocus
-import com.philly.tsrustiptv.tv.ui.widgets.focusLift
-import com.philly.tsrustiptv.tv.ui.widgets.focusRing
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+
+/** Tiles on a line of the wall, and the gap between tiles and lines. */
+private const val PER_LINE = 4
+private val TILE_GAP = 16.dp
+
+/** How long the wall stays blank before it shows its loading state: a fast answer never flashes it. */
+private const val SPINNER_DELAY_MS = 300L
+
+/** After the first load, a reload waits this long: store writes come in bursts. */
+private const val RELOAD_SETTLE_MS = 300L
 
 @Composable
 fun StreamingWallScreen() {
     val app = App.get()
     val nav = LocalNav.current
+    val context = LocalContext.current
     val active = LocalScreenActive.current
     val status by app.streaming.status.collectAsState()
     val unlocked by app.parental.unlocked.collectAsState()
     val change by app.store.changes.collectAsState()
     var wall by remember { mutableStateOf<Wall?>(null) }
+    var waited by remember { mutableStateOf(false) }
+
+    // Where focus is on the wall, so a reload that takes the focused tile away (hidden from its
+    // menu, or hidden by a PIN relock) leaves focus at the same place instead of nowhere.
+    var focusedId by remember { mutableStateOf<String?>(null) }
+    var focusedIndex by remember { mutableIntStateOf(0) }
+    var refocus by remember { mutableStateOf(false) }
+    // The tile that took the place of one that left: the wall's default focus from then on, so the
+    // shell's own focus repair after the menu closes lands there too.
+    var preferId by remember { mutableStateOf<String?>(null) }
+    val requesters = remember { HashMap<String, FocusRequester>() }
+
+    LaunchedEffect(Unit) {
+        delay(SPINNER_DELAY_MS)
+        waited = true
+    }
 
     LaunchedEffect(active, status.generation, unlocked, change.stamp) {
         if (!active) return@LaunchedEffect
-        wall = try {
+        if (wall != null) delay(RELOAD_SETTLE_MS)
+        val next = try {
             withContext(Dispatchers.IO) { app.streaming.wall() }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            // Never the message: it could name a path. A failed read keeps the tiles on screen.
             Log.w("StreamingWall", "wall failed: ${e.javaClass.simpleName}")
-            Wall(emptyList(), pending = false)
+            wall ?: Wall(emptyList(), pending = false)
+        }
+        val gone = focusedId != null && next.tiles.none { it.service.id == focusedId }
+        wall = next
+        if (gone) refocus = true
+    }
+
+    val current = wall
+    val tiles = current?.tiles.orEmpty()
+
+    // The focused tile left the wall: focus moves to the tile now in its place (or the last one).
+    LaunchedEffect(refocus, tiles) {
+        if (!refocus) return@LaunchedEffect
+        refocus = false
+        focusedId = null
+        if (tiles.isEmpty()) return@LaunchedEffect
+        val target = tiles[focusedIndex.coerceIn(0, tiles.lastIndex)].service.id
+        preferId = target
+        withFrameNanos { }
+        try {
+            requesters[target]?.requestFocus()
+        } catch (e: IllegalStateException) {
+            // Not placed (a dialog covers the wall): the shell gives the screen focus back later.
         }
     }
 
-    ScreenHints(
-        Hint(stringResource(R.string.hint_ok), stringResource(R.string.hint_open)),
-        Hint(stringResource(R.string.hint_options), stringResource(R.string.hint_options_label)),
-    )
+    if (tiles.isNotEmpty()) {
+        ScreenHints(
+            Hint(stringResource(R.string.hint_ok), stringResource(R.string.hint_open)),
+            Hint(stringResource(R.string.hint_options), stringResource(R.string.hint_options_label)),
+        )
+    } else {
+        ScreenHints()
+    }
 
-    val colors = Tsr.colors
-    val body = Modifier.fillMaxSize().padding(start = Tsr.layout.contentX, top = Tsr.layout.contentTop)
-    val current = wall
+    val body = Modifier
+        .fillMaxSize()
+        .padding(start = Tsr.layout.contentX, top = Tsr.layout.contentTop, end = Tsr.layout.screenW - Tsr.layout.contentRight)
+        .height(Tsr.layout.contentBottom - Tsr.layout.contentTop)
     when {
-        current == null || (current.tiles.isEmpty() && current.pending) ->
-            Box(body, contentAlignment = Alignment.Center) { Spinner(text = stringResource(R.string.streaming_wall_loading)) }
-        current.tiles.isEmpty() ->
+        current == null || (tiles.isEmpty() && current.pending) ->
+            // Blank for the first moment, then the loading state: no spinner flashes past.
+            if (waited) {
+                Box(body, contentAlignment = Alignment.Center) { Spinner(size = 32.dp, text = stringResource(R.string.streaming_wall_loading)) }
+            }
+        tiles.isEmpty() ->
             Box(body, contentAlignment = Alignment.Center) {
-                EmptyState(stringResource(R.string.streaming_wall_empty_title), message = stringResource(R.string.streaming_wall_empty_text))
+                EmptyState(
+                    stringResource(R.string.streaming_wall_empty_title),
+                    message = stringResource(R.string.streaming_wall_empty_text),
+                    icon = R.drawable.ic_streaming,
+                    // Sources and the hidden services both live in Settings.
+                    actionLabel = stringResource(R.string.nav_settings),
+                    onAction = { nav.go("settings") },
+                )
             }
         else -> {
-            val focusId = StreamingMemory.lastService?.id?.takeIf { id -> current.tiles.any { it.service.id == id } }
-                ?: current.tiles.first().service.id
-            // A ring in the app accent can vanish on a brand colour, so tiles ring in the text colour over a page-colour band.
+            val focusId = listOf(preferId, StreamingMemory.lastService?.id)
+                .firstOrNull { id -> id != null && tiles.any { it.service.id == id } }
+                ?: tiles.first().service.id
+            val colors = Tsr.colors
+            // A ring in the app accent can vanish on a brand colour (amber on Hulu green), so the
+            // tiles ring in the text colour over a band in the page colour.
             TsrScope(colors.copy(accent = colors.fg), TsrLook(ringBand = colors.bg)) {
-                Column(body.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    current.tiles.chunked(4).forEach { line ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            line.forEach { tile ->
-                                StubTile(tile, isDefault = tile.service.id == focusId) {
-                                    StreamingMemory.lastService = tile.service
-                                    nav.push(Route.Service(tile.service.id))
+                Column(body.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(TILE_GAP)) {
+                    tiles.chunked(PER_LINE).forEachIndexed { line, lineTiles ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(TILE_GAP)) {
+                            lineTiles.forEachIndexed { col, tile ->
+                                val index = line * PER_LINE + col
+                                key(tile.service.id) {
+                                    WallTileItem(
+                                        tile,
+                                        isDefault = tile.service.id == focusId,
+                                        requesters = requesters,
+                                        onFocus = {
+                                            focusedId = tile.service.id
+                                            focusedIndex = index
+                                        },
+                                        onOpen = { open(nav, tile.service) },
+                                        onMenu = {
+                                            focusedIndex = index
+                                            tileMenu(nav, context, tile.service)
+                                        },
+                                    )
                                 }
                             }
                         }
+                    }
+                    if (current.pending) {
+                        // Tiles are here, and a sync or a pass can still add titles: say so quietly.
+                        Spacer(Modifier.height(2.dp))
+                        Spinner(size = 14.dp, text = stringResource(R.string.streaming_more_coming))
                     }
                 }
             }
@@ -107,32 +208,55 @@ fun StreamingWallScreen() {
 }
 
 @Composable
-private fun StubTile(tile: WallTile, isDefault: Boolean, onClick: () -> Unit) {
-    val context = LocalContext.current
-    val look = Looks.get(tile.service.id)
-    var focused by remember { mutableStateOf(false) }
-    val brand = look?.let { Color(it.palette.brand) } ?: Tsr.colors.surface2
-    val ink = look?.let { Color(it.palette.brandInk) } ?: Tsr.colors.fg
-    Box(
-        Modifier
-            .size(196.dp, 110.dp)
-            .focusLift(focused)
+private fun WallTileItem(
+    tile: WallTile,
+    isDefault: Boolean,
+    requesters: HashMap<String, FocusRequester>,
+    onFocus: () -> Unit,
+    onOpen: () -> Unit,
+    onMenu: () -> Unit,
+) {
+    val id = tile.service.id
+    val requester = remember { FocusRequester() }
+    DisposableEffect(id) {
+        requesters[id] = requester
+        onDispose { requesters.remove(id, requester) }
+    }
+    // Every service has a look (the registry holds all twelve); a missing one would be a build
+    // error caught by LooksTest, so the tile is simply left out rather than drawn without colours.
+    val look = Looks.get(id) ?: return
+    ServiceTile(
+        look,
+        titles = tile.movies + tile.series,
+        loading = tile.pending,
+        onClick = onOpen,
+        onMenu = onMenu,
+        modifier = Modifier
             .defaultFocus(isDefault)
-            .focusRing(onClick = onClick, onFocus = { focused = it })
-            .background(brand, TsrShape),
-    ) {
-        if (look != null) {
-            // 26 dp tall, or less for a long mark (Paramount+), so it keeps 14 dp clear of each edge.
-            val fit = 168.dp * (look.wordmark.viewBoxH / look.wordmark.viewBoxW)
-            Wordmark(look.wordmark, height = minOf(26.dp, fit), ink = ink, mark = ink, modifier = Modifier.align(Alignment.Center))
-        } else {
-            Text(tile.service.brand, style = Tsr.type.title, color = ink, modifier = Modifier.align(Alignment.Center))
+            .focusRequester(requester)
+            .onFocusChanged { if (it.isFocused) onFocus() },
+    )
+}
+
+private fun open(nav: Navigator, service: ServiceId) {
+    StreamingMemory.lastService = service
+    nav.push(Route.Service(service.id))
+}
+
+/** Menu on a tile: Open, or hide the service (Settings > Streaming brings it back). */
+private fun tileMenu(nav: Navigator, context: android.content.Context, service: ServiceId) {
+    val items = listOf(
+        MenuItem("open", context.getString(R.string.streaming_menu_open)),
+        MenuItem("hide", context.getString(R.string.streaming_menu_hide)),
+    )
+    nav.menu(service.brand, items) { id ->
+        when (id) {
+            "open" -> open(nav, service)
+            "hide" -> {
+                if (StreamingMemory.lastService == service) StreamingMemory.lastService = null
+                SettingsModel.setServiceHidden(App.get().store, service.id, true)
+                nav.toast(context.getString(R.string.streaming_hidden_toast, service.brand), ToastKind.Success)
+            }
         }
-        Text(
-            if (tile.pending) stringResource(R.string.streaming_tile_loading) else StreamingText.titleCount(context, tile.movies + tile.series),
-            style = Tsr.type.caption,
-            color = ink,
-            modifier = Modifier.align(Alignment.BottomStart).padding(10.dp),
-        )
     }
 }

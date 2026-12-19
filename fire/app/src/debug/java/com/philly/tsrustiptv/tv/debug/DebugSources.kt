@@ -1,5 +1,3 @@
-// Stub: slice B4 fills the demo half (providers and adding the "sdemo" source in onLaunch, contract B section 9) and removes this line; the sample half below stays as it is.
-//
 // What a debug build adds to the app: the Streaming sample (B 9.1) answering the Streaming screens
 // while it is on, the tsrdemo:// art, and the debug demo source. The release twin in src/release
 // has the same members, all empty, and names none of these classes.
@@ -28,7 +26,7 @@ import java.io.File
 
 object DebugSources {
     /** Extra provider types: debug {"streaming-demo" to StreamingDemoProvider}; release emptyMap(). */
-    val providers: Map<String, Provider> = emptyMap()
+    val providers: Map<String, Provider> = mapOf(StreamingDemoProvider.TYPE to StreamingDemoProvider)
 
     /** Whether the screens read the sample; set from the launch extra "streamingSample". */
     @Volatile private var sampleOn = SAMPLE_DEFAULT
@@ -43,9 +41,24 @@ object DebugSources {
      * "streamingSampleState" (string; see StreamingSample.state).
      */
     fun onLaunch(extras: Bundle?, filesDir: File, store: Store) {
+        addDemo(extras, filesDir, store)
         if (extras == null) return
         if (extras.containsKey(EXTRA_SAMPLE)) sampleOn = extras.getBoolean(EXTRA_SAMPLE, SAMPLE_DEFAULT)
         extras.getString(EXTRA_SAMPLE_STATE)?.let { sample.state = it }
+    }
+
+    /**
+     * The demo half of [onLaunch]. Saved with lastSync 0, so the Shell's start-up refresh syncs it.
+     * The marker file is a one-time request: it goes once the source exists, so a demo source the
+     * user deleted in Sources stays deleted on the next launch.
+     */
+    private fun addDemo(extras: Bundle?, filesDir: File, store: Store) {
+        val marker = File(filesDir, DEMO_MARKER)
+        val asked = extras?.getBoolean(EXTRA_DEMO, false) == true || marker.exists()
+        if (!asked) return
+        val have = store.source(StreamingDemoProvider.SOURCE_ID) != null
+        // saveSource refuses past the source limit; the marker then stays for a later try.
+        if (have || store.saveSource(StreamingDemoProvider.source)) marker.delete()
     }
 
     /** Coil components: the tsrdemo:// fetcher. */
@@ -59,6 +72,8 @@ object DebugSources {
     /** The sample's featured details while the sample is on, else [real]. */
     fun featured(real: FeaturedQueries): FeaturedQueries = SampleFeatured(real)
 
+    private const val EXTRA_DEMO = "streamingDemo"
+    private const val DEMO_MARKER = "streaming-demo"
     private const val EXTRA_SAMPLE = "streamingSample"
     private const val EXTRA_SAMPLE_STATE = "streamingSampleState"
 

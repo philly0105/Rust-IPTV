@@ -27,7 +27,9 @@ import coil3.fetch.Fetcher
 import coil3.fetch.ImageFetchResult
 import coil3.pathSegments
 import coil3.request.Options
+import coil3.size.pxOrElse
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
@@ -73,11 +75,25 @@ object DemoTitles {
     }
 }
 
-/** Draws tsrdemo:// posters and backdrops. Registered by the debug DebugSources.images. */
-class DemoPosterFetcher(private val backdrop: Boolean, private val serviceId: String, private val n: Int) : Fetcher {
+/**
+ * Draws tsrdemo:// posters and backdrops. Registered by the debug DebugSources.images.
+ *
+ * Drawn at the size the request asks for, never larger than the full picture: the image loader
+ * does not resample a bitmap a fetcher hands over, so a full-size drawing for every 110 dp card
+ * and every 6x9 colour field cost drawing time, memory and an upload to the GPU of four to fifty
+ * times the pixels the screen shows.
+ */
+class DemoPosterFetcher(
+    private val backdrop: Boolean,
+    private val serviceId: String,
+    private val n: Int,
+    private val options: Options,
+) : Fetcher {
     override suspend fun fetch(): FetchResult {
-        val bitmap = if (backdrop) DemoArt.backdrop(serviceId, n) else DemoArt.poster(serviceId, n)
-        return ImageFetchResult(image = bitmap.asImage(), isSampled = false, dataSource = DataSource.MEMORY)
+        val (w, h) = if (backdrop) DemoArt.BACKDROP_W to DemoArt.BACKDROP_H else DemoArt.POSTER_W to DemoArt.POSTER_H
+        val scale = scaleFor(options.size.width.pxOrElse { -1 }, options.size.height.pxOrElse { -1 }, w, h)
+        val bitmap = if (backdrop) DemoArt.backdrop(serviceId, n, scale) else DemoArt.poster(serviceId, n, scale)
+        return ImageFetchResult(image = bitmap.asImage(), isSampled = scale < 1f, dataSource = DataSource.MEMORY)
     }
 
     class Factory : Fetcher.Factory<Uri> {
@@ -87,17 +103,30 @@ class DemoPosterFetcher(private val backdrop: Boolean, private val serviceId: St
             val segments = data.pathSegments
             if (kind != "poster" && kind != "backdrop" || segments.size != 2) return null
             val n = segments[1].toIntOrNull() ?: return null
-            return DemoPosterFetcher(kind == "backdrop", segments[0], n)
+            return DemoPosterFetcher(kind == "backdrop", segments[0], n, options)
+        }
+    }
+
+    companion object {
+        /**
+         * The scale that covers a `tw` x `th` box with a `w` x `h` picture (cards crop to fill), at
+         * most 1. A side the request leaves open (-1) does not count; with both open it is 1.
+         */
+        fun scaleFor(tw: Int, th: Int, w: Int, h: Int): Float {
+            val sx = if (tw > 0) tw.toFloat() / w else 0f
+            val sy = if (th > 0) th.toFloat() / h else 0f
+            val s = max(sx, sy)
+            return if (s <= 0f) 1f else min(1f, s)
         }
     }
 }
 
 /** The drawing itself: a service hue, one of seven compositions, and for posters the lettering. */
-private object DemoArt {
-    private const val POSTER_W = 360
-    private const val POSTER_H = 540
-    private const val BACKDROP_W = 960
-    private const val BACKDROP_H = 540
+internal object DemoArt {
+    const val POSTER_W = 360
+    const val POSTER_H = 540
+    const val BACKDROP_W = 960
+    const val BACKDROP_H = 540
 
     /** A starting hue per service, near its own colour, so a service's rails read as one family. */
     private fun baseHue(serviceId: String): Float = when (serviceId) {
@@ -129,17 +158,23 @@ private object DemoArt {
     private fun hsv(h: Float, s: Float, v: Float, a: Int = 255): Int =
         Color.HSVToColor(a, floatArrayOf(((h % 360f) + 360f) % 360f, s.coerceIn(0f, 1f), v.coerceIn(0f, 1f)))
 
-    fun poster(serviceId: String, n: Int): Bitmap {
-        val bmp = Bitmap.createBitmap(POSTER_W, POSTER_H, Bitmap.Config.ARGB_8888)
+    /** A canvas of the picture's full size in units, drawing into a bitmap `scale` times as large. */
+    private fun canvas(w: Int, h: Int, scale: Float): Pair<Bitmap, Canvas> {
+        val bmp = Bitmap.createBitmap(max(1, ceil(w * scale).toInt()), max(1, ceil(h * scale).toInt()), Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
+        c.scale(bmp.width.toFloat() / w, bmp.height.toFloat() / h)
+        return bmp to c
+    }
+
+    fun poster(serviceId: String, n: Int, scale: Float = 1f): Bitmap {
+        val (bmp, c) = canvas(POSTER_W, POSTER_H, scale)
         paintScene(c, POSTER_W.toFloat(), POSTER_H.toFloat(), serviceId, n)
         letter(c, POSTER_W.toFloat(), POSTER_H.toFloat(), DemoTitles.name(serviceId, n), serviceId, n)
         return bmp
     }
 
-    fun backdrop(serviceId: String, n: Int): Bitmap {
-        val bmp = Bitmap.createBitmap(BACKDROP_W, BACKDROP_H, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
+    fun backdrop(serviceId: String, n: Int, scale: Float = 1f): Bitmap {
+        val (bmp, c) = canvas(BACKDROP_W, BACKDROP_H, scale)
         val w = BACKDROP_W.toFloat()
         val h = BACKDROP_H.toFloat()
         paintScene(c, w, h, serviceId, n)

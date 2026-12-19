@@ -78,6 +78,9 @@ private val NOTE_H = 34.dp
 /** The fade over rails running on under the footer: its top. */
 private val FADE_Y = 468.dp
 
+/** Steps the opening reveal takes in a frame while the page is in sight (one under an entrance). */
+private const val REVEAL_STEP = 3
+
 @Composable
 fun ServiceScreen(route: Route.Service) {
     val service = ServiceId.parse(route.serviceId)
@@ -116,14 +119,22 @@ private fun ServicePage(service: ServiceId, look: ActiveLook?, entrancePlaying: 
     val state = rememberServiceScreenState(service)
     val actions = rememberStreamingActions(service) { reloadTick++ }
     val numberAllowed = look?.level == LookLevel.FULL
+    // Everything a read depends on besides the index's answers: a kept read is shown only under the same.
+    val stamp = listOf(status.generation, unlocked, change.stamp, numberAllowed)
+    // A service opened again shows its last read at once, while the first load of this visit runs.
+    var restored by remember(service) {
+        state.numberAllowed = numberAllowed
+        mutableStateOf(state.restore(stamp))
+    }
 
     LaunchedEffect(active, status.generation, unlocked, change.stamp, reloadTick) {
         if (!active) return@LaunchedEffect
-        // Writes come in bursts: wait for the last one.
-        if (state.loaded) delay(300)
+        // Writes come in bursts: wait for the last one. A restored read is refreshed at once.
+        if (state.loaded && !restored) delay(300)
+        restored = false
         state.numberAllowed = numberAllowed
         try {
-            state.load(app.streaming)
+            state.load(app.streaming, stamp)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -164,9 +175,38 @@ private fun ServicePage(service: ServiceId, look: ActiveLook?, entrancePlaying: 
         if (list.isNotEmpty()) focusRow(if (rowId in list) rowId else list[state.focusedRow.coerceIn(0, list.size - 1)])
     }
 
+    // The rails come in a step a frame, top rail first, instead of all in the frame the load lands
+    // in: composing every card of every rail at once held the main thread for seconds on a first
+    // open and froze the entrance over it. A step is a rail's empty row or one card. Under the
+    // entrance, which covers the page, one step a frame keeps every frame of it light; with the page
+    // in sight, REVEAL_STEP. Focus or a key on a rail shows it whole at once (ServiceRailState.showAll).
+    val revealSlowly by rememberUpdatedState(entrancePlaying)
+    LaunchedEffect(state.rails) {
+        while (true) {
+            if (state.rails.all { it.complete }) break
+            withFrameNanos { }
+            var budget = if (revealSlowly) 1 else REVEAL_STEP
+            for (rail in state.rails) {
+                if (budget == 0) break
+                if (rail.complete) continue
+                if (rail.shown < 0) {
+                    // An empty row is a frame's work on its own: its list lays out for the first time.
+                    rail.shown = 0
+                    break
+                }
+                val add = minOf(budget, rail.itemCount - rail.shown)
+                rail.shown += add
+                budget -= add
+            }
+        }
+    }
+
     // ---- footer ----
 
-    if (active) {
+    // While the entrance plays any key only ends it, so hints for what keys do would not be true.
+    if (active && entrancePlaying) {
+        ScreenHints()
+    } else if (active) {
         ScreenHints(
             *when (state.phase) {
                 ServicePhase.READY, ServicePhase.FEW -> listOf(

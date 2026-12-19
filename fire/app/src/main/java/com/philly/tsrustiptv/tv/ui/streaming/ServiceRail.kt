@@ -16,9 +16,11 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -77,6 +79,23 @@ class ServiceRailState(val rowId: String) {
     var visible = 1
         internal set
 
+    /**
+     * Cards the rail composes so far. A page that opens composes its rails one step a frame
+     * (ServiceScreen's reveal) instead of all of them in one frame that stalls the screen: at -1
+     * the rail is not composed at all, at 0 it is an empty row of its full size, then its cards
+     * come in. Nothing moves meanwhile, because the page places every rail by its own offset. Any
+     * focus or key on the rail shows it whole at once.
+     */
+    var shown by mutableIntStateOf(Int.MAX_VALUE)
+
+    /** True once every card and the See all tile are composed. */
+    val complete: Boolean get() = shown >= itemCount
+
+    /** Composes the whole rail from the next frame on. */
+    fun showAll() {
+        if (shown != Int.MAX_VALUE) shown = Int.MAX_VALUE
+    }
+
     private val requesters = HashMap<String, FocusRequester>()
 
     fun requester(key: String): FocusRequester = requesters.getOrPut(key) { FocusRequester() }
@@ -117,6 +136,7 @@ class ServiceRailState(val rowId: String) {
     suspend fun focusAt(index: Int, visible: Int) {
         val count = itemCount
         if (count == 0) return
+        showAll()
         val i = index.coerceIn(0, count - 1)
         if (list.layoutInfo.visibleItemsInfo.none { it.index == i }) {
             list.scrollToItem(Home.railOffset(i, list.firstVisibleItemIndex, visible.coerceAtLeast(1), count))
@@ -158,11 +178,20 @@ fun ServiceRail(
     val visible = Home.visibleCount(viewWidth.value.toInt(), itemW.value.toInt(), (itemW + m.Gap).value.toInt())
     state.visible = visible
     val cards = state.cards
+    // Read through derived states, so a reveal step recomposes only what it reveals: the rail
+    // once, its title line once, and each card once, never the cards already there.
+    val composed by remember(state) { derivedStateOf { state.shown >= 0 } }
+    val headed by remember(state) { derivedStateOf { state.shown > 0 } }
+    if (!composed) return
     Column(
         modifier
             .width(rowWidth)
-            .onFocusChanged { state.hasFocus = it.hasFocus }
+            .onFocusChanged {
+                state.hasFocus = it.hasFocus
+                if (it.hasFocus) state.showAll()
+            }
             .onKeys { key ->
+                state.showAll()
                 val index = state.focusIndex
                 when {
                     // Both ends stop the D-pad: nothing wraps, and nothing beside the rail takes focus.
@@ -185,7 +214,9 @@ fun ServiceRail(
             }
             .focusGroup(),
     ) {
-        Row(Modifier.width(viewWidth).height(m.Header)) {
+        // Not shown yet: the title line keeps its room and waits for the first card.
+        if (!headed) Spacer(Modifier.width(viewWidth).height(m.Header))
+        else Row(Modifier.width(viewWidth).height(m.Header)) {
             val heading = (look?.title() ?: Tsr.type.title)
             Text(
                 if (look?.caps == true) title.uppercase() else title,
@@ -220,31 +251,51 @@ fun ServiceRail(
             contentPadding = PaddingValues(start = m.Bleed, end = (rowWidth - viewWidth).coerceAtLeast(0.dp) + m.Bleed),
         ) {
             itemsIndexed(cards, key = { _, card -> card.key }) { index, card ->
-                val place = Modifier.focusRequester(state.requester(card.key)).defaultFocus(defaultFocus && index == 0)
-                val onFocus = { f: Boolean -> if (f) state.focusIndex = index }
-                val rank = if (numbered) index + 1 else null
                 val facet = card.facet
-                when {
-                    facet != null -> BrandTile(facet, onClick = { onSelect(card) }, onFocus = onFocus, modifier = place)
-                    kind == CardKind.WIDE -> ServiceWideCard(card, { onSelect(card) }, { onMenu(card) }, onFocus, place, rank)
-                    else -> ServicePosterCard(card, { onSelect(card) }, { onMenu(card) }, onFocus, place, rank)
+                Revealed(state, index, if (facet != null || kind == CardKind.WIDE) m.WideW else m.PosterW, kind, numbered && facet == null) {
+                    val place = Modifier.focusRequester(state.requester(card.key)).defaultFocus(defaultFocus && index == 0)
+                    val onFocus = { f: Boolean -> if (f) state.focusIndex = index }
+                    val rank = if (numbered) index + 1 else null
+                    when {
+                        facet != null -> BrandTile(facet, onClick = { onSelect(card) }, onFocus = onFocus, modifier = place)
+                        kind == CardKind.WIDE -> ServiceWideCard(card, { onSelect(card) }, { onMenu(card) }, onFocus, place, rank)
+                        else -> ServicePosterCard(card, { onSelect(card) }, { onMenu(card) }, onFocus, place, rank)
+                    }
                 }
             }
             if (state.more) {
                 item(key = SEE_ALL_KEY) {
                     val index = cards.size
-                    Row {
-                        // A numbered rail keeps its rhythm: the tile sits where the next rank would be.
-                        if (numbered) Spacer(Modifier.width(m.RankW))
-                        SeeAllTile(
-                            kind,
-                            onClick = onSeeAll,
-                            onFocus = { if (it) state.focusIndex = index },
-                            modifier = Modifier.focusRequester(state.requester(SEE_ALL_KEY)),
-                        )
+                    Revealed(state, index, m.width(kind), kind, numbered) {
+                        Row {
+                            // A numbered rail keeps its rhythm: the tile sits where the next rank would be.
+                            if (numbered) Spacer(Modifier.width(m.RankW))
+                            SeeAllTile(
+                                kind,
+                                onClick = onSeeAll,
+                                onFocus = { if (it) state.focusIndex = index },
+                                modifier = Modifier.focusRequester(state.requester(SEE_ALL_KEY)),
+                            )
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * Item `index` of a rail: `content` once the rail's reveal has reached it, until then an empty box
+ * of the item's exact size (`width` plus the rank's room when `ranked`, the card and its caption
+ * line), so nothing moves when the card arrives.
+ */
+@Composable
+private fun Revealed(state: ServiceRailState, index: Int, width: Dp, kind: CardKind, ranked: Boolean, content: @Composable () -> Unit) {
+    val shown by remember(state, index) { derivedStateOf { index < state.shown } }
+    if (shown) {
+        content()
+    } else {
+        val m = ServiceCardMetrics
+        Spacer(Modifier.width(width + if (ranked) m.RankW else 0.dp).height(m.height(kind) + m.Caption))
     }
 }

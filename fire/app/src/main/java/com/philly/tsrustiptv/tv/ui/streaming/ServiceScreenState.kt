@@ -15,6 +15,8 @@ import com.philly.tsrustiptv.core.StreamingQueries
 import com.philly.tsrustiptv.core.StreamingTitle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.Collections
+import java.util.EnumMap
 
 /** Below this many titles the service screen uses the few-titles layout. */
 internal const val FEW_TITLES = 24
@@ -74,11 +76,41 @@ class ServiceScreenState(val service: ServiceId) {
         val titles: Int = 0,
     )
 
-    /** Reads everything from part B's queries; no provider request. Keeps focus by card key. */
-    suspend fun load(index: StreamingQueries) {
+    /** A service's last read and the stamp it was read under. */
+    private class Kept(val stamp: Any, val read: Read)
+
+    private companion object {
+        /**
+         * The last read of each service while the app process lives: twelve at most, each a few
+         * hundred titles of rail cards. Gone with the process, like the entrances.
+         */
+        val kept: MutableMap<ServiceId, Kept> = Collections.synchronizedMap(EnumMap(ServiceId::class.java))
+    }
+
+    /**
+     * Reads everything from part B's queries; no provider request. Keeps focus by card key.
+     * `stamp` names everything the read depends on outside the index's own answers (the index's
+     * generation, the parental session, the store's last write, the look level); the read is kept
+     * under it for the next time the service opens.
+     */
+    suspend fun load(index: StreamingQueries, stamp: Any) {
         val numbers = numberAllowed
         val read = withContext(Dispatchers.IO) { read(index, numbers) }
+        if (read.phase != ServicePhase.LOADING) kept.put(service, Kept(stamp, read))
         apply(read)
+    }
+
+    /**
+     * Shows at once what the service showed when it was last open, when nothing it depends on has
+     * changed since (same `stamp`). Without it a service opened a second time showed only its
+     * wordmark until its first load came back. A lock, an unlock or any other write gives a new
+     * stamp, so a kept read never shows a title the rules hide now. True when it showed one.
+     */
+    fun restore(stamp: Any): Boolean {
+        val keep = kept.get(service) ?: return false
+        if (keep.stamp != stamp) return false
+        apply(keep.read)
+        return true
     }
 
     private suspend fun read(index: StreamingQueries, numbers: Boolean): Read {
@@ -134,7 +166,8 @@ class ServiceScreenState(val service: ServiceId) {
         val featuredHadFocus = featured.hasFocus
         var lost = false
         val next = read.rows.map { row ->
-            val state = byId.getOrPut(row.id) { ServiceRailState(row.id) }
+            // A new rail starts not composed; the screen's reveal brings it in a step a frame.
+            val state = byId.getOrPut(row.id) { ServiceRailState(row.id).also { it.shown = -1 } }
             val kept = state.setCards(row.cards, row.more)
             state.numbered = row.numbered
             state.count = row.count
@@ -143,6 +176,8 @@ class ServiceScreenState(val service: ServiceId) {
         }
         if (focusedRail != null && next.none { it === focusedRail }) lost = true
         if (featuredHadFocus && read.featured == null) lost = true
+        // Without a featured title the first rail takes default focus: it cannot wait for the reveal.
+        if (read.featured == null) next.firstOrNull()?.showAll()
         featured.show(read.featured)
         rails = next
         partial = read.partial && read.phase != ServicePhase.EMPTY

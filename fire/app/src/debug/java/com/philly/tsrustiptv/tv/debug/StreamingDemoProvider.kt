@@ -12,7 +12,9 @@
 // the desktop's exported detection cases, decorations included, so the real matcher, the title
 // rules and the merge step all see the shapes a provider sends: superscript quality marks, a
 // language-tagged category the English setting hides, kids, docu and anime categories, Disney+
-// brand categories, and look-alikes that must match no service.
+// brand categories, and look-alikes that must match no service. One category is invented instead
+// (see the end of the list): a service category whose name the parental rules lock, so the locked
+// card and the PIN dialog can be seen on the real index.
 package com.philly.tsrustiptv.tv.debug
 
 import com.philly.tsrustiptv.core.Account
@@ -91,8 +93,9 @@ object StreamingDemoProvider : Provider {
      * few-titles layout (Showtime, on purpose).
      */
     private val cats: List<Cat> = listOf(
-        // Netflix: the fixture's own names, a Dolby Vision copy of part of the main list, and a
-        // German-tagged category that the English language setting keeps out.
+        // Netflix: the fixture's own names. The main list spells some titles with the "EN - " and
+        // "(year)" decorations the title rules strip, a Dolby Vision category copies part of it,
+        // and the "[GE]" category is one the English language setting keeps out.
         movie("NETFLIX MOVIES", "netflix", 36, tagged = true),
         movie("NETFLIX MOVIES$UHD_DV", "netflix", 3, repeats = 7),
         movie("NETFLIX KIDS", "netflix", 8, flavor = Flavor.KIDS),
@@ -156,6 +159,11 @@ object StreamingDemoProvider : Provider {
         movie("VIAPLAY KIDS", "viaplay", 6, flavor = Flavor.KIDS),
         movie("VIAPLAY ÍSLANDS KVIKMYNDIR", "viaplay", 6),
         series("VIAPLAY SERIES", "viaplay", 14),
+        // Peacock, once more: a movie category the parental rules lock by its name ("18+" is one of
+        // the adult tokens), so with a PIN set its cards are locked or gone. No fixture holds such a
+        // name, so this one is invented (ruling 23); its titles are as ordinary as the rest. It comes
+        // last so every other category keeps its index, ids and title numbers.
+        movie("PEACOCK MOVIES (18+)", "peacock", 6),
     )
 
     /** The provider names of every category, movies then series, for tests. */

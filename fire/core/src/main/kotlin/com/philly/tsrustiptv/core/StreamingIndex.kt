@@ -258,7 +258,11 @@ class StreamingIndex(
         }
     }
 
-    /** The idle gate (4.6): no sync running and, in the app, no key pressed for 3 s. */
+    /**
+     * The idle gate (4.6): no sync running and, in the app, 3 s ([IDLE_MS]) since a stream was last
+     * loaded, the player was last open or the app was last away (what `App.idleMs` measures).
+     * Keys pressed while browsing do not close it.
+     */
     private fun gateOpen(): Boolean {
         if (syncProgress.value?.active == true) return false
         val idle = idleFor ?: return true

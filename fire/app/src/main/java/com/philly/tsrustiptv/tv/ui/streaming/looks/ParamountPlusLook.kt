@@ -63,8 +63,8 @@ val ParamountPlusLook: LookSpec = LookSpec(
         displayWeight = 800,
         titleWeight = 800,
         trackingEm = -0.02f,
-        // Only the buttons are in capitals on the desktop.
-        capitals = LookCaps(buttons = true),
+        // Only the buttons are in capitals on the desktop, spaced 0.08em.
+        capitals = LookCaps(buttons = true, buttonTrackingEm = 0.08f),
     ),
     shape = LookShape(
         // Desktop 6 px cards and 4 px squared plates for the calls to action, at 0.66.

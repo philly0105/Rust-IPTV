@@ -53,6 +53,9 @@ private val MARK_SIDE: Dp = 20.dp
 
 /**
  * The wordmark on the brand colour, the title count, a Loading mark while the index still fills it.
+ * `loading` says a pass can still add to the tile. A tile that already holds titles keeps its
+ * count and shows only the breathing dot beside it, since a relay pass can stay pending for a long
+ * time over hundreds of titles; "Loading" is for a tile with none yet.
  * Select calls `onClick`; Menu, or holding Select, calls `onMenu`. Focus grows the tile with a
  * halo and rings it in whatever accent the caller's TsrScope sets.
  */
@@ -97,7 +100,7 @@ fun ServiceTile(
             val fit = maxWidth * (spec.viewBoxH / spec.viewBoxW)
             Wordmark(spec, height = minOf(tall, fit), ink = ink, mark = ink)
         }
-        val count = if (loading) stringResource(R.string.streaming_tile_loading) else StreamingText.titleCount(context, titles)
+        val count = if (loading && titles == 0) stringResource(R.string.streaming_tile_loading) else StreamingText.titleCount(context, titles)
         Row(
             Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -119,8 +122,8 @@ private fun contrast(a: Color, b: Color): Float {
 }
 
 /**
- * A small dot that breathes beside "Loading", so a tile still filling reads as busy rather than
- * stuck. The text itself stays at full ink, so it keeps its contrast.
+ * A small dot that breathes beside "Loading" or the count, so a tile still filling reads as busy
+ * rather than stuck or finished. The text itself stays at full ink, so it keeps its contrast.
  */
 @Composable
 private fun Breath(ink: Color) {

@@ -139,16 +139,27 @@ fun ActiveLook?.cased(part: TextPart, text: String): String =
     if (this != null && capitals.of(part)) text.uppercase() else text
 
 /**
+ * The letter spacing, in em, the look gives `part` when set in capitals: buttons take their own
+ * value where the look sets one, every other tracked label the shared one. Titles and captions
+ * take none, so 0.
+ */
+fun LookCaps.trackingOf(part: TextPart): Float = when (part) {
+    TextPart.TITLE, TextPart.CAPTION -> 0f
+    TextPart.BUTTON -> buttonTrackingEm ?: trackingEm
+    else -> trackingEm
+}
+
+/**
  * `style` with the look's letter spacing when it sets `part` in tracked capitals, else as it is.
  * The kicker, headings, brand names and buttons are tracked, as the desktop tracks its capitalised
- * labels. Titles keep the face's own spacing, and a caption, a line of 110 dp, would lose a word
- * to it.
+ * labels, buttons by their own value where the desktop gives them one. Titles keep the face's own
+ * spacing, and a caption, a line of 110 dp, would lose a word to it.
  */
 fun ActiveLook?.tracked(part: TextPart, style: TextStyle): TextStyle {
     val caps = this?.capitals ?: return style
-    if (part == TextPart.TITLE || part == TextPart.CAPTION) return style
-    if (!caps.of(part) || caps.trackingEm == 0f) return style
-    return style.copy(letterSpacing = caps.trackingEm.em)
+    val em = caps.trackingOf(part)
+    if (!caps.of(part) || em == 0f) return style
+    return style.copy(letterSpacing = em.em)
 }
 
 /**

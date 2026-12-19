@@ -59,8 +59,8 @@ val HuluLook: LookSpec = LookSpec(
         titleWeight = 800,
         trackingEm = -0.01f,
         // Kicker, buttons, rail titles and brand names in tracked capitals (the desktop's --hulu-caps);
-        // titles stay in sentence case.
-        capitals = LookCaps(kicker = true, buttons = true, headings = true, brands = true, trackingEm = 0.14f),
+        // titles stay in sentence case. Its buttons are spaced 0.1em, apart from the labels' 0.14.
+        capitals = LookCaps(kicker = true, buttons = true, headings = true, brands = true, trackingEm = 0.14f, buttonTrackingEm = 0.1f),
     ),
     shape = LookShape(
         // Desktop 6 px at 0.66.

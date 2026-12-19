@@ -64,8 +64,8 @@ val CrunchyrollLook: LookSpec = LookSpec(
         titleWeight = 700,
         trackingEm = 0.01f,
         // The desktop sets only its square buttons in capitals: the kicker, rail titles and titles
-        // are in mixed case (reference picture streaming-crunchyroll-desktop.png).
-        capitals = LookCaps(buttons = true),
+        // are in mixed case (reference picture streaming-crunchyroll-desktop.png). Buttons at 0.04em.
+        capitals = LookCaps(buttons = true, buttonTrackingEm = 0.04f),
     ),
     shape = LookShape(
         // The desktop's posters, buttons and panels are square.

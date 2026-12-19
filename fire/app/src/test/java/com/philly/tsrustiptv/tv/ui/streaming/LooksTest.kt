@@ -1,14 +1,21 @@
 package com.philly.tsrustiptv.tv.ui.streaming
 
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.em
 import com.philly.tsrustiptv.core.ServiceId
+import com.philly.tsrustiptv.tv.ui.streaming.look.ActiveLook
 import com.philly.tsrustiptv.tv.ui.streaming.look.DefaultLook
 import com.philly.tsrustiptv.tv.ui.streaming.look.FaceFile
 import com.philly.tsrustiptv.tv.ui.streaming.look.FaceSpec
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookCaps
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookLevel
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookSpec
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookType
 import com.philly.tsrustiptv.tv.ui.streaming.look.Looks
 import com.philly.tsrustiptv.tv.ui.streaming.look.MarkTone
+import com.philly.tsrustiptv.tv.ui.streaming.look.TextPart
+import com.philly.tsrustiptv.tv.ui.streaming.look.buttonSpacing
+import com.philly.tsrustiptv.tv.ui.streaming.look.trackingOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -66,23 +73,69 @@ class LooksTest {
         val none = LookCaps.NONE
         val expected = mapOf(
             "netflix" to LookCaps(kicker = true, trackingEm = 0.28f),
-            "disney-plus" to LookCaps(kicker = true, buttons = true, brands = true, trackingEm = 0.12f),
+            "disney-plus" to LookCaps(kicker = true, buttons = true, brands = true, trackingEm = 0.12f, buttonTrackingEm = 0.12f),
             "apple-tv-plus" to none,
             "prime-video" to none,
             "hbo-max" to none,
-            "hulu" to LookCaps(kicker = true, buttons = true, headings = true, brands = true, trackingEm = 0.14f),
-            "paramount-plus" to LookCaps(buttons = true),
+            "hulu" to LookCaps(kicker = true, buttons = true, headings = true, brands = true, trackingEm = 0.14f, buttonTrackingEm = 0.1f),
+            "paramount-plus" to LookCaps(buttons = true, buttonTrackingEm = 0.08f),
             "peacock" to none,
             "showtime" to LookCaps(
                 kicker = true, buttons = true, headings = true, brands = true, titles = true, captions = true, trackingEm = 0.1f,
+                buttonTrackingEm = 0.12f,
             ),
             "discovery-plus" to none,
-            "crunchyroll" to LookCaps(buttons = true),
+            "crunchyroll" to LookCaps(buttons = true, buttonTrackingEm = 0.04f),
             "viaplay" to LookCaps(kicker = true, trackingEm = 0.12f),
         )
         assertEquals(ServiceId.IDS.toSet(), expected.keys)
         for (look in Looks.all) assertEquals(look.id, expected.getValue(look.id), look.type.capitals)
         assertEquals(none, DefaultLook.type.capitals)
+    }
+
+    /**
+     * The letter spacing each look's capitalised buttons are drawn with, in em, from the desktop's
+     * `[data-svc='action']` rules in theme.css; 0 where the buttons are not in capitals. Hulu and
+     * Showtime space their buttons apart from their other labels (0.1 beside 0.14, 0.12 beside 0.1).
+     */
+    @Test fun buttonsTakeTheDesktopsLetterSpacing() {
+        val expected = mapOf(
+            "netflix" to 0f,
+            "disney-plus" to 0.12f,
+            "apple-tv-plus" to 0f,
+            "prime-video" to 0f,
+            "hbo-max" to 0f,
+            "hulu" to 0.1f,
+            "paramount-plus" to 0.08f,
+            "peacock" to 0f,
+            "showtime" to 0.12f,
+            "discovery-plus" to 0f,
+            "crunchyroll" to 0.04f,
+            "viaplay" to 0f,
+        )
+        assertEquals(ServiceId.IDS.toSet(), expected.keys)
+        for (look in Looks.all) {
+            val drawn = ActiveLook(look, LookLevel.FULL).buttonSpacing()
+            val em = expected.getValue(look.id)
+            if (em == 0f) {
+                assertEquals(look.id, TextUnit.Unspecified, drawn)
+            } else {
+                assertEquals(look.id, em.em, drawn)
+            }
+            // The other labels keep the shared value.
+            val caps = look.type.capitals
+            assertEquals(look.id, caps.trackingEm, caps.trackingOf(TextPart.HEADING))
+            assertEquals(look.id, 0f, caps.trackingOf(TextPart.TITLE))
+            assertEquals(look.id, 0f, caps.trackingOf(TextPart.CAPTION))
+        }
+        assertEquals(TextUnit.Unspecified, (null as ActiveLook?).buttonSpacing())
+    }
+
+    /** A look that gives its buttons no value of their own spaces them like its other labels. */
+    @Test fun buttonSpacingFallsBackToTheShared() {
+        assertEquals(0.12f, LookCaps(buttons = true, trackingEm = 0.12f).trackingOf(TextPart.BUTTON))
+        assertEquals(0.08f, LookCaps(buttons = true, trackingEm = 0.12f, buttonTrackingEm = 0.08f).trackingOf(TextPart.BUTTON))
+        assertEquals(0f, LookCaps(buttons = true, trackingEm = 0.12f, buttonTrackingEm = 0f).trackingOf(TextPart.BUTTON))
     }
 
     /** Hulu, the case that asked for it: labels in capitals, titles as written. */

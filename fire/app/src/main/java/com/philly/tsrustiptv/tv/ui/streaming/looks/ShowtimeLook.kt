@@ -61,8 +61,9 @@ val ShowtimeLook: LookSpec = LookSpec(
         displayWeight = 800,
         titleWeight = 800,
         trackingEm = 0.03f,
-        // Capitals everywhere, captions under the cards too; the labels tracked as the desktop's rail titles.
-        capitals = LookCaps(kicker = true, buttons = true, headings = true, brands = true, titles = true, captions = true, trackingEm = 0.1f),
+        // Capitals everywhere, captions under the cards too; the labels tracked as the desktop's rail
+        // titles, and its buttons a little wider, at 0.12em.
+        capitals = LookCaps(kicker = true, buttons = true, headings = true, brands = true, titles = true, captions = true, trackingEm = 0.1f, buttonTrackingEm = 0.12f),
     ),
     shape = LookShape(
         // Desktop 3 px posters and 2 px buttons, at 0.66, held at the 2 dp floor.

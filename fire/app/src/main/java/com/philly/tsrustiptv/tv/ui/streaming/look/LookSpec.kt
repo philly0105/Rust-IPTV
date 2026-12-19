@@ -98,8 +98,16 @@ data class LookCaps(
     val titles: Boolean = false,
     /** The line under a card, and the name a poster card shows until its poster loads. */
     val captions: Boolean = false,
-    /** Letter spacing of the capitalised kicker, headings and brand names, in em. */
+    /**
+     * Letter spacing of every capitalised label, in em: the kicker, headings, brand names, and the
+     * buttons unless [buttonTrackingEm] sets their own. Titles and captions take none.
+     */
     val trackingEm: Float = 0f,
+    /**
+     * Letter spacing of capitalised buttons, in em, where the desktop spaces them apart from its
+     * other labels (Hulu 0.1 beside 0.14); null takes [trackingEm].
+     */
+    val buttonTrackingEm: Float? = null,
 ) {
     companion object {
         val NONE = LookCaps()

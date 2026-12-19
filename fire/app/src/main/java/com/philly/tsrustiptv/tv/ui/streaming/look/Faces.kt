@@ -3,11 +3,12 @@ package com.philly.tsrustiptv.tv.ui.streaming.look
 import com.philly.tsrustiptv.tv.R
 
 /**
- * The display faces bundled for the service looks: static, Latin-subset
- * TrueType files in res/font, built by the run's tools/build_fonts.py from
- * the Google Fonts repository. Each weight is a real instance, never a
- * synthesised bold, so a look must ask for a weight listed here. Licences
- * are in assets/licenses/fonts.
+ * The display faces bundled for the service looks: TrueType files in
+ * res/font, one per weight. Each was cut from its family's open-licensed
+ * release as a static instance at that weight (never a synthesised bold, so
+ * a look must ask for a weight listed here) and subset to Latin to keep the
+ * APK small. The licence texts in assets/licenses/fonts name each family's
+ * upstream and its authors.
  */
 object Faces {
     val HankenGrotesk: FaceSpec = FaceSpec(

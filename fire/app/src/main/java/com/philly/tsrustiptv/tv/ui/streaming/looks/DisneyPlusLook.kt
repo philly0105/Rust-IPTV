@@ -66,8 +66,9 @@ val DisneyPlusLook: LookSpec = LookSpec(
         titleSp = 19f,
         displayWeight = 800,
         titleWeight = 800,
-        // Tracked capitals on the kicker, the buttons and the brand names; rail titles and titles stay as written.
-        capitals = LookCaps(kicker = true, buttons = true, brands = true, trackingEm = 0.12f),
+        // Tracked capitals on the kicker, the buttons and the brand names, all 0.12em on the desktop;
+        // rail titles and titles stay as written.
+        capitals = LookCaps(kicker = true, buttons = true, brands = true, trackingEm = 0.12f, buttonTrackingEm = 0.12f),
     ),
     shape = LookShape(
         cardRadiusDp = 7f,

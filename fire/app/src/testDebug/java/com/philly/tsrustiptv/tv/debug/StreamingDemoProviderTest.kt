@@ -8,6 +8,7 @@ import com.philly.tsrustiptv.core.Group
 import com.philly.tsrustiptv.core.Kind
 import com.philly.tsrustiptv.core.Movie
 import com.philly.tsrustiptv.core.Outcome
+import com.philly.tsrustiptv.core.Parental
 import com.philly.tsrustiptv.core.ProviderEnv
 import com.philly.tsrustiptv.core.Series
 import com.philly.tsrustiptv.core.ServiceDetect
@@ -19,6 +20,7 @@ import com.philly.tsrustiptv.core.Source
 import com.philly.tsrustiptv.core.Store
 import com.philly.tsrustiptv.core.StreamRequest
 import com.philly.tsrustiptv.core.TitleRules
+import com.philly.tsrustiptv.core.ref
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -151,6 +153,67 @@ class StreamingDemoProviderTest {
             for (item in list) assertFalse("'${item.name}' in ${g.name}", ServiceLanguage.isNonEnglish(item.name, input))
         }
         assertEquals(setOf("[GE] NETFLIX", "VIAPLAY ÍSLANDS KVIKMYNDIR"), hidden.toSet())
+    }
+
+    // ---- parental -------------------------------------------------------------------------------
+
+    /** The one category the name rule locks (ruling 23: an invented name, ordinary titles). */
+    private val lockedName = "PEACOCK MOVIES (18+)"
+
+    @Test fun oneCategoryOfOneServiceIsLockedByItsNameAndNothingElse() {
+        val s = synced()
+        val byName = ArrayList<String>()
+        for (kind in listOf(Kind.MOVIE, Kind.SERIES)) for (g in s.groups(kind)) {
+            if (Parental.isAdultGroup(g.name) || Parental.isAdultGroup(g.raw ?: g.name)) byName.add("$kind ${g.name}")
+        }
+        assertEquals("only one category has a name the rules lock", listOf("${Kind.MOVIE} $lockedName"), byName)
+
+        val (g, list) = s.items(Kind.MOVIE).single { it.first.name == lockedName }
+        val m = s.match(Kind.MOVIE, g) ?: error("$lockedName matches no service")
+        assertEquals("peacock", m.service.id)
+        assertTrue("the English setting shows it", ServiceLanguage.inEnglishScope(m.lang))
+        assertEquals(6, list.size)
+        // Its titles are its own: a title also listed in a shown category would stay unlocked there.
+        val posters = list.map { (it as Movie).poster }.toSet()
+        val elsewhere = s.items(Kind.MOVIE).filter { it.first.name != lockedName }.flatMap { (_, l) -> l.map { (it as Movie).poster } }
+        assertEquals(emptySet<String>(), posters intersect elsewhere.toSet())
+        // Nothing explicit: the titles are ordinary invented names, nothing the rules would flag.
+        for (item in list) assertFalse(item.name, Parental.isAdultGroup(item.name))
+    }
+
+    @Test fun thePinLocksOrHidesThatCategoryOnly() {
+        val s = synced()
+        val store = Store(tmp.newFolder(), async = false)
+        val parental = Parental(store)
+        val all = listOf(Kind.MOVIE, Kind.SERIES).flatMap { k -> s.items(k).map { (g, l) -> Triple(k, g, l) } }
+        fun locked() = all.flatMap { (k, g, l) -> l.filter { parental.isLocked(ref(source.id, k, it.id), g.name) }.map { g.name } }.toSet()
+
+        assertEquals("controls off: nothing locked", emptySet<String>(), locked())
+        parental.setPin("2580")
+        store.setSetting("parentalMode", "ask")
+        assertEquals(setOf(lockedName), locked())
+        val (_, g, list) = all.single { it.second.name == lockedName }
+        assertTrue(list.all { parental.needsPin(ref(source.id, Kind.MOVIE, it.id), g.name) })
+
+        store.setSetting("parentalMode", "hide")
+        for ((k, grp, l) in all) {
+            val shown = parental.filterItems(l, source.id, k, grp.name)
+            assertEquals(grp.name, if (grp.name == lockedName) 0 else l.size, shown.size)
+        }
+    }
+
+    @Test fun everyOtherCategoryIsAsItWas() {
+        val s = synced()
+        val movies = s.items(Kind.MOVIE).filter { it.first.name != lockedName }
+        val series = s.items(Kind.SERIES)
+        // The catalog before the locked category came: 27 movie and 23 series categories holding
+        // 277 and 293 listed copies.
+        assertEquals(27, movies.size)
+        assertEquals(23, series.size)
+        assertEquals(277, movies.sumOf { it.second.size })
+        assertEquals(293, series.sumOf { it.second.size })
+        // It is the last movie category, so every other group keeps its index and its ids.
+        assertEquals(lockedName, s.groups(Kind.MOVIE).last().name)
     }
 
     // ---- art -----------------------------------------------------------------------------------

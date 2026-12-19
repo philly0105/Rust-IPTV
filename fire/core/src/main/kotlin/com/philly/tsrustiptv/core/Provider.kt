@@ -81,6 +81,10 @@ class ProviderRegistry(private val providers: Map<String, Provider>) {
 
     fun get(type: String): Provider = providers[type] ?: unsupported
 
+    /** This registry plus [extra] (the debug build's demo types); an extra type replaces one of the same name. */
+    fun with(extra: Map<String, Provider>): ProviderRegistry =
+        if (extra.isEmpty()) this else ProviderRegistry(providers + extra)
+
     companion object {
         /** Every source type of the app: demo, xtream, stalker and m3u. */
         fun default(): ProviderRegistry = ProviderRegistry(

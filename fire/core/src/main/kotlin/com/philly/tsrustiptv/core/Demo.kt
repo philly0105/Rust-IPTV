@@ -12,7 +12,8 @@ package com.philly.tsrustiptv.core
 object DemoProvider : Provider {
     override val streamUrlIsLocal: Boolean get() = true
 
-    private val onDemand = listOf(
+    /** The three public on-demand test streams; the debug Streaming demo source plays these too. */
+    val onDemandStreams: List<String> = listOf(
         "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
         "https://demo.unified-streaming.com/k8s/features/stable/video/tears-of-steel/tears-of-steel.ism/.m3u8",
         "https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_16x9/bipbop_16x9_variant.m3u8",
@@ -20,7 +21,7 @@ object DemoProvider : Provider {
 
     /** A stream for a sample title, the same one each time; no artwork. */
     private fun gtv(name: String): String =
-        if (name.endsWith(".jpg")) "" else onDemand[name.sumOf { it.code } % onDemand.size]
+        if (name.endsWith(".jpg")) "" else onDemandStreams[name.sumOf { it.code } % onDemandStreams.size]
 
     /** The live groups and their channels. */
     fun live(): List<Pair<Group, List<Channel>>> {

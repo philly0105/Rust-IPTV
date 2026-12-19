@@ -21,6 +21,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
@@ -71,6 +72,11 @@ class Catalog(
 
     /** The sync in flight (or the last one's end), for progress bars. */
     val syncProgress: StateFlow<SyncProgress?> = progress
+
+    private val clearedFlow = MutableStateFlow(0)
+
+    /** Goes up each time clearAll has wiped the cache. */
+    val cleared: StateFlow<Int> = clearedFlow
 
     // ---- sync ------------------------------------------------------------------------------------
 
@@ -524,6 +530,8 @@ class Catalog(
             withContext(io) { cache.clearAll() }
             noGroups.clear()
         }
+        // After the wipe, so the Streaming index drops its summary only once the files are gone.
+        clearedFlow.update { it + 1 }
     }
 
     // ---- internals -------------------------------------------------------------------------------

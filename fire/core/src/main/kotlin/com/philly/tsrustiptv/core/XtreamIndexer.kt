@@ -82,6 +82,13 @@ class XtreamIndexer(
     /** True while there is something left to index. */
     val active: Boolean get() = current != null
 
+    // Stub: slice B1 fills willFill (contract B section 3) and removes this line.
+    /**
+     * True while a background pass may still fill this source's categories. Any thread: it reads the
+     * Store, meta.json, `stopped` and `wholeFailed`, never the indexer's `language` or `current`.
+     */
+    fun willFill(sourceId: String): Boolean = false
+
     /**
      * Picks what to index next: the first on-demand source with a whole list (series, then
      * movies) not sorted in yet, or whose series aren't indexed in the current Categories

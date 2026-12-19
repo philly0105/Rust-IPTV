@@ -216,12 +216,18 @@
   color: var(--color-fg);
   font-weight: 700;
 }
+/*
+ * The current link's rule is the screen red, the tone kept for marks: the fill red reads only 3.4:1
+ * even on black. A black band sits under the rule, because the bar stays clear over the banner and
+ * the rule would otherwise stand on the art (2.9:1 on the first slide, less on a lighter one). On
+ * the band it keeps 5.6:1 whatever the picture holds; on the solid black bar the band disappears.
+ */
 :root[data-service='showtime'] [data-svc='nav-link']::after {
   inset-inline: 0.25rem;
   bottom: -0.0625rem;
   height: 3px;
   border-radius: 0;
-  background: var(--color-accent-solid);
+  background: var(--color-accent-mark);
   transform: scaleX(0);
   opacity: 1;
 }
@@ -230,6 +236,24 @@
 }
 :root[data-service='showtime'] [data-svc='nav-link'][data-current]::after {
   transform: scaleX(1);
+}
+:root[data-service='showtime'] [data-svc='nav-link']::before {
+  content: '';
+  position: absolute;
+  inset-inline: calc(0.25rem - 3px);
+  bottom: calc(-0.0625rem - 1px);
+  height: 7px;
+  background: #000000;
+  box-shadow: 0 0 5px 1px rgb(0 0 0 / 0.75);
+  pointer-events: none;
+  transform: scaleX(0);
+}
+:root[data-service='showtime'] [data-svc='nav-link'][data-current]::before {
+  transform: scaleX(1);
+}
+/* The band ends 1px under the rule, inside the focus ring's 2px offset; the soft edge would cloud the ring. */
+:root[data-service='showtime'] [data-svc='nav-link']:focus-visible::before {
+  box-shadow: none;
 }
 
 :root[data-service='showtime'] [data-svc='search-input'] {
@@ -789,7 +813,8 @@
   html:not([data-reduced-motion='true'])[data-service='showtime'] [data-svc='top-bar']::after {
     transition: transform 420ms var(--svc-ease-in-out);
   }
-  html:not([data-reduced-motion='true'])[data-service='showtime'] [data-svc='nav-link']::after {
+  html:not([data-reduced-motion='true'])[data-service='showtime'] [data-svc='nav-link']::after,
+  html:not([data-reduced-motion='true'])[data-service='showtime'] [data-svc='nav-link']::before {
     transition: transform 240ms var(--svc-ease);
   }
   html:not([data-reduced-motion='true'])[data-service='showtime'] [data-svc='bottom-bar-item']::before {

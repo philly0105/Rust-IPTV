@@ -198,6 +198,33 @@
   opacity: 1;
   transform: scaleX(1);
 }
+/*
+ * A navy band under the current link's bar. While the bar is clear over the banner, the brand
+ * blue sat on whatever the art held there and fell to 2.5:1 on a green-lit picture. On the band
+ * it keeps 3.9:1 whatever the art is, the same as on the solid bar, where the band disappears
+ * into the navy. The soft edge lets the band read as a shadow rather than a chip.
+ */
+:root[data-service='paramount-plus'] [data-svc='nav-link']::before {
+  content: '';
+  position: absolute;
+  inset-inline: calc(0.75rem - 3px);
+  bottom: -1px;
+  height: 7px;
+  border-radius: 4px;
+  background: var(--color-bg);
+  box-shadow: 0 0 5px 1px rgb(8 11 23 / 0.75);
+  pointer-events: none;
+  opacity: 0;
+  transform: scaleX(0);
+}
+:root[data-service='paramount-plus'] [data-svc='nav-link'][data-current]::before {
+  opacity: 1;
+  transform: scaleX(1);
+}
+/* The band ends 1px under the bar, inside the focus ring's 2px offset; the soft edge would cloud the ring. */
+:root[data-service='paramount-plus'] [data-svc='nav-link']:focus-visible::before {
+  box-shadow: none;
+}
 
 :root[data-service='paramount-plus'] [data-svc='search-input'] {
   height: calc(38rem / 15);
@@ -665,7 +692,8 @@
 /* ---------------------------------------------------------------- motion */
 
 @media (prefers-reduced-motion: no-preference) {
-  html:not([data-reduced-motion='true'])[data-service='paramount-plus'] [data-svc='nav-link']::after {
+  html:not([data-reduced-motion='true'])[data-service='paramount-plus'] [data-svc='nav-link']::after,
+  html:not([data-reduced-motion='true'])[data-service='paramount-plus'] [data-svc='nav-link']::before {
     transition:
       opacity var(--duration-base) var(--svc-ease),
       transform 320ms cubic-bezier(0.3, 1.4, 0.5, 1);

@@ -195,6 +195,63 @@ class StreamingFilesTest {
         assertNull(StreamingFiles.loadCurrent(cache))
     }
 
+    @Test fun aGenerationMarkedDamagedLoadsAsNone() {
+        val cache = Cache(Fixtures.tempDir("cache"))
+        val root = StreamingFiles.root(cache).apply { mkdirs() }
+        val summary = IndexSummary(STREAMING_INDEX_VERSION, 1_700_000_000, listOf("sa"), emptyList(), listOf(MergedPart("sa", 7)))
+        for (n in listOf(2, 3)) {
+            StreamingFiles.generation(cache, n).mkdirs()
+            StreamingFiles.summaryFile(StreamingFiles.generation(cache, n)).writeText(Model.json.encodeToString(IndexSummary.serializer(), summary))
+        }
+        File(root, StreamingFiles.CURRENT).writeText("g3")
+        assertEquals(3 to summary, StreamingFiles.loadCurrent(cache))
+
+        // Marking the previous generation leaves the current one answering.
+        StreamingFiles.markDamaged(cache, 2)
+        assertTrue(StreamingFiles.isDamaged(cache, 2))
+        assertEquals(3 to summary, StreamingFiles.loadCurrent(cache))
+
+        StreamingFiles.markDamaged(cache, 3)
+        assertTrue(StreamingFiles.isDamaged(cache, 3))
+        assertNull("a damaged generation counts as none", StreamingFiles.loadCurrent(cache))
+        assertEquals("the pointer itself stays", 3, StreamingFiles.readCurrent(cache))
+        // Twice is the same as once.
+        StreamingFiles.markDamaged(cache, 3)
+        assertNull(StreamingFiles.loadCurrent(cache))
+
+        // A generation that is gone (Clear cache, or deleted after a swap) is not recreated by the mark.
+        StreamingFiles.markDamaged(cache, 9)
+        assertFalse(StreamingFiles.generation(cache, 9).exists())
+        root.deleteRecursively()
+        StreamingFiles.markDamaged(cache, 3)
+        assertFalse(root.exists())
+    }
+
+    @Test fun theSummaryAndTheStampCarryWhatAMergeIsDecidedBy() {
+        val summary = IndexSummary(STREAMING_INDEX_VERSION, 5, listOf("sa", "sb"), emptyList(), listOf(MergedPart("sa", -3), MergedPart("sb", Long.MAX_VALUE)))
+        val text = Model.json.encodeToString(IndexSummary.serializer(), summary)
+        assertTrue(text.contains("""{"s":"sa","h":-3}"""))
+        assertEquals(summary, Model.json.decodeFromString(IndexSummary.serializer(), text))
+        val stamp = PartStamp(STREAMING_INDEX_VERSION, 1, 2, 3, 4, emptyList(), hash = 99, lengths = mapOf("netflix" to 1234L))
+        val stampText = Model.json.encodeToString(PartStamp.serializer(), stamp)
+        assertTrue(stampText.contains(""""lengths":{"netflix":1234}"""))
+        assertEquals(stamp, Model.json.decodeFromString(PartStamp.serializer(), stampText))
+        // The format changed in review round 1 (parts, lengths, hash): generations of the first format are rebuilt.
+        assertTrue(STREAMING_INDEX_VERSION >= 2)
+    }
+
+    @Test fun aSyncedWriteLeavesTheWholeFile() {
+        val dir = Fixtures.tempDir("svc")
+        val file = File(dir, "current.tmp")
+        StreamingFiles.writeSynced(file, "g12".toByteArray(Charsets.UTF_8))
+        assertEquals("g12", file.readText())
+        StreamingFiles.writeSynced(file, ByteArray(0))
+        assertEquals(0L, file.length())
+        // A folder sync never throws, wherever it runs and whether or not the folder exists.
+        StreamingFiles.syncDir(dir)
+        StreamingFiles.syncDir(File(dir, "gone"))
+    }
+
     @Test fun pathsSitWhereTheContractPutsThem() {
         val cache = Cache(Fixtures.tempDir("cache"))
         assertEquals(File(cache.root, "~services"), StreamingFiles.root(cache))

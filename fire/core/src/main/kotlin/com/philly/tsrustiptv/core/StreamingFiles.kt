@@ -10,7 +10,12 @@
 //   ~services/g{n}/s-{service}/titles.jsonl        TitleRow lines
 //   ~services/g{n}/s-{service}/order-{order}.bin   Int byte offsets into titles.jsonl
 //   ~services/g{n}/refs.bin, keys.bin     13-byte records sorted by hash, then service
+//   ~services/g{n}/damaged                present when a reader found the generation's files damaged
 //   ~services/g{n}.tmp/                   a generation being built
+//
+// Every file is synced to disk before anything that vouches for it is written: a part's files
+// before its stamp, a generation's files before current.txt names it. A power cut can then lose
+// only work that nothing points at yet.
 //
 // "~services" can never be a source folder: safeName writes "~" only before two hex digits.
 package com.philly.tsrustiptv.core
@@ -19,11 +24,12 @@ import kotlinx.serialization.Serializable
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.RandomAccessFile
 
 /** Goes up whenever a file format below changes; a generation or part of another version is rebuilt. */
-const val STREAMING_INDEX_VERSION = 1
+const val STREAMING_INDEX_VERSION = 2
 
 /** svc-part/stamp.json: what one source's part was built from. */
 @Serializable
@@ -32,8 +38,12 @@ data class PartStamp(
     val rules: Int,             // ServiceDetect.VERSION * 1000 + TitleRules.VERSION
     val syncedAt: Long,         // meta.syncedAt read before and after the build
     val fp: Long,               // fingerprint of the cache the part was built from
-    val builtAt: Long,          // nowSec()
+    val builtAt: Long,          // nowSec(), information only: no decision reads it
     val groups: List<PartGroup>,
+    /** A hash of the part's bytes taken while they were written: its .jsonl files, then its groups. */
+    val hash: Long = 0,
+    /** Service id -> bytes of its {serviceId}.jsonl. A file of any other length is not this part's. */
+    val lengths: Map<String, Long> = emptyMap(),
 )
 
 /** One matched category of the source. Copies point at it by position in PartStamp.groups. */
@@ -73,9 +83,17 @@ data class PartCopy(
 @Serializable
 data class IndexSummary(
     val v: Int,                         // STREAMING_INDEX_VERSION
-    val builtAt: Long,
+    val builtAt: Long,                  // information only: whether a merge is due reads `parts`
     val sources: List<String>,          // source ids merged, store order at build time
     val services: List<ServiceDigest>,  // only services with at least one matched group
+    val parts: List<MergedPart> = emptyList(),  // in merge order, one per entry of `sources`
+)
+
+/** One part a generation was merged from: its source and its stamp's hash. */
+@Serializable
+data class MergedPart(
+    val s: String,                      // source id
+    val h: Long,                        // PartStamp.hash
 )
 
 @Serializable
@@ -219,6 +237,7 @@ object StreamingFiles {
     const val TITLES = "titles.jsonl"
     const val REFS = "refs.bin"
     const val KEYS = "keys.bin"
+    const val DAMAGED = "damaged"
 
     /** Bytes per refs.bin and keys.bin record: hash (Long), service ordinal (Byte), title offset (Int). */
     const val RECORD_BYTES = 13
@@ -288,12 +307,50 @@ object StreamingFiles {
         }
     }
 
-    /** The generation on disk and its summary, or null when there is no usable one (contract B 4.6). */
+    /**
+     * The generation on disk and its summary, or null when there is no usable one (contract B 4.6):
+     * none named, a summary that is missing, unreadable or of another version, or a generation a
+     * reader marked damaged. The builder merges again whenever this is null.
+     */
     fun loadCurrent(cache: Cache): Pair<Int, IndexSummary>? {
         val n = readCurrent(cache) ?: return null
+        if (isDamaged(cache, n)) return null
         val summary = readSummary(cache, n) ?: return null
         return n to summary
     }
+
+    /**
+     * Marks generation `n` unusable: a query found a file that does not read back as the summary
+     * says. loadCurrent then answers null for it, so the next build merges a new generation. A
+     * generation that is already gone (Clear cache, or an old one deleted after a swap) needs no
+     * mark, and the folder is never recreated. When the mark cannot be written (a full disk),
+     * current.txt is removed instead while it still names `n`, which loadCurrent also reads as no
+     * generation. Never throws: the caller is a query on its way to answering "nothing loaded".
+     */
+    fun markDamaged(cache: Cache, n: Int) {
+        try {
+            cache.underReadLock {
+                val gen = generation(cache, n)
+                if (!gen.isDirectory) return@underReadLock
+                try {
+                    writeSynced(File(gen, DAMAGED), ByteArray(0))
+                } catch (e: IOException) {
+                    val pointer = File(root(cache), CURRENT)
+                    val names = try {
+                        pointer.isFile && pointer.readText().trim() == "g$n"
+                    } catch (e2: IOException) {
+                        false
+                    }
+                    if (names) pointer.delete()
+                }
+            }
+        } catch (e: Exception) {
+            // Nothing more can be done from here; the runtime has already dropped the generation.
+        }
+    }
+
+    /** Whether generation `n` carries the damaged mark. */
+    fun isDamaged(cache: Cache, n: Int): Boolean = cache.underReadLock { File(generation(cache, n), DAMAGED).exists() }
 
     /** A part's stamp, or null when missing, unreadable or of another format version. */
     fun readStamp(part: File): PartStamp? = readJson(File(part, STAMP))?.let {
@@ -373,6 +430,39 @@ object StreamingFiles {
     } catch (e: IOException) {
         null
     }
+
+    /** Writes a whole small file and syncs it to disk before returning. */
+    internal fun writeSynced(file: File, bytes: ByteArray) {
+        FileOutputStream(file).use { out ->
+            out.write(bytes)
+            out.flush()
+            out.fd.sync()
+        }
+    }
+
+    /**
+     * Syncs a folder's entries (the names a rename just changed), where the platform allows it.
+     * Linux JVMs do; Windows refuses to open a folder, and Android before API 26 has neither
+     * File.toPath nor a way to open one. Best effort: the files inside are already synced, so a
+     * lost rename leaves the previous state, which the next build repairs.
+     */
+    internal fun syncDir(dir: File) {
+        if (!dirSyncWorks) return
+        try {
+            java.nio.channels.FileChannel.open(dir.toPath(), java.nio.file.StandardOpenOption.READ).use { it.force(true) }
+        } catch (e: IOException) {
+            // This folder could not be opened (Windows never can); the next one is tried again.
+        } catch (e: LinkageError) {
+            dirSyncWorks = false
+        } catch (e: UnsupportedOperationException) {
+            dirSyncWorks = false
+        } catch (e: SecurityException) {
+            dirSyncWorks = false
+        }
+    }
+
+    @Volatile
+    private var dirSyncWorks = true
 }
 
 /**

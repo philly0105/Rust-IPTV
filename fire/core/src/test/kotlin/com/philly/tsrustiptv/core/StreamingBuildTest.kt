@@ -638,20 +638,209 @@ class StreamingBuildTest {
     }
 
     @Test fun anInterruptedMergeIsMadeUpAfterARestart() = runBlocking {
+        // No pause between the builds: the part and the summary may share a second, and nothing
+        // compares their times.
+        interruptedMergeThenRestart { summary, _ -> summary }
+    }
+
+    @Test fun anInterruptedMergeIsMadeUpWhenThePartAndTheSummaryShareASecond() = runBlocking {
+        interruptedMergeThenRestart { summary, stamp -> summary.copy(builtAt = stamp.builtAt) }
+    }
+
+    @Test fun anInterruptedMergeIsMadeUpWhenTheClockWentBack() = runBlocking {
+        // A Fire TV that boots with a stale clock: the summary on disk was written "later" than the
+        // part rebuilt now.
+        interruptedMergeThenRestart { summary, stamp -> summary.copy(builtAt = stamp.builtAt + 600) }
+    }
+
+    /**
+     * Builds, rebuilds sb's part and dies in the merge (an OutOfMemoryError from the gate stands in
+     * for the kill), lets `summaryTime` rewrite the times of the summary on disk, then starts a fresh
+     * builder, as after a restart: it must make the merge up without rebuilding the part.
+     */
+    private suspend fun interruptedMergeThenRestart(summaryTime: (IndexSummary, PartStamp) -> IndexSummary) {
         val app = TestApp()
         StreamingFixtures.small(app)
         StreamingFixtures.builder(app).build()
-        // The part must be newer than the summary by a whole second (builtAt is in seconds).
-        Thread.sleep(1100)
+        val first = current(app)
         app.cache.writeLazyItems("sb", Kind.MOVIE, 2, listOf(Movie("14", "Ostrel Vane", added = 1_700_003_000)))
         var calls = 0
         val report = StreamingFixtures.builder(app) { if (++calls == 6) throw OutOfMemoryError("test") }.build()
         assertTrue(report.outOfMemory)
-        // A fresh builder, as after the app was killed: the newer part says a merge is owed.
+        assertEquals(1, report.partsBuilt)
+        assertEquals("the merge did not finish", first.n, current(app).n)
+
+        val stamp = StreamingFiles.readStamp(StreamingFiles.partDir(app.cache, "sb"))!!
+        val summary = summaryTime(first.summary, stamp)
+        StreamingFiles.summaryFile(first.dir).writeText(Model.json.encodeToString(IndexSummary.serializer(), summary))
+
         val again = StreamingFixtures.builder(app).build()
         assertEquals(0, again.partsBuilt)
-        assertTrue(again.merged)
-        assertTrue(verify(app).rows(ServiceId.PRIME_VIDEO).any { it.n == "Ostrel Vane" })
+        assertTrue("the owed merge after a restart", again.merged)
+        val gen = verify(app)
+        assertTrue(gen.rows(ServiceId.PRIME_VIDEO).any { it.n == "Ostrel Vane" })
+        // And then it is settled: one more build owes nothing.
+        assertFalse(StreamingFixtures.builder(app).build().merged)
+        assertEquals(gen.n, current(app).n)
+        assertNoRequests(app)
+    }
+
+    // ---- what a re-sync, a damaged part and the rating byte do (review round 1) -----------------
+
+    @Test fun aReSyncThatChangesNothingMergesNothing() {
+        val app = TestApp()
+        val groups = listOf(
+            FixtureGroup("NETFLIX MOVIES", listOf(FixtureTitle("1", "Velmor Tide", rating = "7.5", added = 3), FixtureTitle("2", "Harrow Fen", added = 4)), id = "a"),
+            FixtureGroup("DISNEY+ MOVIES", listOf(FixtureTitle("4", "Corrin Vale", added = 6)), id = "c"),
+        )
+        StreamingFixtures.writeSource(app, "rs", groups)
+        build(app)
+        val before = verify(app)
+
+        // The same catalog again, as a 12-hour re-sync writes it: new files, a new syncedAt.
+        StreamingFixtures.writeSource(app, "rs", groups)
+        app.cache.updateMeta("rs") { it.copy(syncedAt = it.syncedAt + 60) }
+        val report = build(app)
+        assertEquals("the part is rebuilt (its fingerprint holds syncedAt)", 1, report.partsBuilt)
+        assertFalse("but it hashes as it did, so nothing is merged", report.merged)
+        assertEquals(before.n, current(app).n)
+        verify(app)
+
+        // One title's rating changes: that is a change.
+        StreamingFixtures.writeSource(app, "rs", listOf(groups[0].copy(items = listOf(groups[0].items!![0].copy(rating = "7.6"), groups[0].items!![1])), groups[1]))
+        app.cache.updateMeta("rs") { it.copy(syncedAt = it.syncedAt + 60) }
+        val changed = build(app)
+        assertTrue(changed.merged)
+        assertEquals(before.n + 1, verify(app).n)
+        assertNoRequests(app)
+    }
+
+    @Test fun anXtreamReSyncThatChangesNothingMergesNothing() = runBlocking {
+        val app = TestApp()
+        val lazy = StreamingFixtures.lazyXtream(app)
+        StreamingFixtures.builder(app).build()
+        val before = verify(app)
+        val groupsBefore = listOf(Kind.MOVIE, Kind.SERIES).associateWith { app.cache.groups(lazy.sourceId, it) }
+
+        // The provider answers exactly as before. The sync's own requests are the test's, not the index's.
+        assertTrue(app.catalog.sync(lazy.sourceId, force = true).isOk)
+        assertEquals(groupsBefore, listOf(Kind.MOVIE, Kind.SERIES).associateWith { app.cache.groups(lazy.sourceId, it) })
+        app.http.calls.clear()
+        val report = StreamingFixtures.builder(app).build()
+        assertFalse("an unchanged re-sync merges nothing (B 4.5)", report.merged)
+        assertEquals(before.n, current(app).n)
+        verify(app)
+        assertNoRequests(app)
+    }
+
+    @Test fun aRatingOfZeroSortsBelowPointOne() {
+        val app = TestApp()
+        val t = 1_700_000_000L
+        StreamingFixtures.writeSource(
+            app, "zr",
+            movies = listOf(
+                FixtureGroup("NETFLIX MOVIES", listOf(
+                    // "0.04" rounds to a rating of 0.0, which is a rating (TitleRules.rating is not null).
+                    FixtureTitle("1", "Arate Plomb", rating = "0.04", added = t),
+                    FixtureTitle("2", "Brate Plomb", rating = "0.1", added = t),
+                    FixtureTitle("3", "Crate Plomb", rating = "10", added = t),
+                    FixtureTitle("4", "Drate Plomb", rating = "Infinity", added = t),
+                    FixtureTitle("5", "Erate Plomb", rating = "9.96", added = t),
+                    FixtureTitle("6", "Frate Plomb", rating = "0", added = t),
+                    FixtureTitle("7", "Grate Plomb", added = t),
+                )),
+            ),
+        )
+        assertEquals(0.0, TitleRules.rating("0.04")!!, 0.0)
+        build(app)
+        val gen = verify(app)
+        // 10, Infinity (10) and 9.96 (10.0) tie and fall to the key; 0.1 before 0.0; "0" is no
+        // rating (TitleRules.rating wants more than 0), so it and the unrated title stay out.
+        assertEquals(
+            listOf("Crate Plomb", "Drate Plomb", "Erate Plomb", "Brate Plomb", "Arate Plomb"),
+            gen.order(ServiceId.NETFLIX, "top"),
+        )
+        assertNoRequests(app)
+    }
+
+    @Test fun aPartFileEmptiedBehindAnIntactStampIsRebuilt() {
+        val app = TestApp()
+        StreamingFixtures.small(app)
+        build(app)
+        val first = verify(app)
+        val before = first.rows(ServiceId.NETFLIX).size
+        // A power cut left the file empty while stamp.json still reads.
+        StreamingFiles.partFile(StreamingFiles.partDir(app.cache, "sa"), ServiceId.NETFLIX.id).writeBytes(ByteArray(0))
+        // Another source changes, so a merge runs and reads every part.
+        app.cache.writeLazyItems("sb", Kind.MOVIE, 2, listOf(Movie("14", "Ostrel Vane", added = 1_700_003_000)))
+        val report = build(app)
+        assertEquals("the damaged part and the changed one", 2, report.partsBuilt)
+        assertTrue(report.merged)
+        val gen = verify(app)
+        assertEquals("no Netflix title lost", before, gen.rows(ServiceId.NETFLIX).size)
+        assertNoRequests(app)
+    }
+
+    @Test fun aPartFileCutShortOrMissingIsRebuiltAndTheGenerationStays() {
+        val app = TestApp()
+        StreamingFixtures.small(app)
+        build(app)
+        val first = verify(app)
+        val part = StreamingFiles.partDir(app.cache, "sa")
+        val netflix = StreamingFiles.partFile(part, ServiceId.NETFLIX.id)
+
+        // Shortened by its last line's end: the stamp's length no longer matches.
+        netflix.writeBytes(netflix.readBytes().let { it.copyOf(it.size - 3) })
+        val shortened = build(app)
+        assertEquals(1, shortened.partsBuilt)
+        // The part comes back with the bytes the generation was merged from, so it stays.
+        assertFalse(shortened.merged)
+        assertEquals(first.n, verify(app).n)
+
+        // The same with a file gone.
+        assertTrue(StreamingFiles.partFile(part, ServiceId.VIAPLAY.id).delete())
+        assertEquals(1, build(app).partsBuilt)
+        val stamp = StreamingFiles.readStamp(part)!!
+        for ((service, length) in stamp.lengths) assertEquals(service, length, StreamingFiles.partFile(part, service).length())
+        assertEquals(first.n, verify(app).n)
+        assertNoRequests(app)
+    }
+
+    @Test fun aStampHoldsItsFilesLengthsAndAHashOfTheirBytes() {
+        val app = TestApp()
+        StreamingFixtures.small(app)
+        build(app)
+        val gen = verify(app)
+        for (source in listOf("sa", "sb")) {
+            val part = StreamingFiles.partDir(app.cache, source)
+            val stamp = StreamingFiles.readStamp(part)!!
+            val services = stamp.groups.filter { it.c > 0 }.map { it.s }.toSet()
+            assertEquals(services, stamp.lengths.keys)
+            for ((service, length) in stamp.lengths) assertEquals(length, StreamingFiles.partFile(part, service).length())
+        }
+        // The generation names every part it was merged from, with its hash, in store order.
+        assertEquals(
+            listOf("sa", "sb").map { MergedPart(it, StreamingFiles.readStamp(StreamingFiles.partDir(app.cache, it))!!.hash) },
+            gen.summary.parts,
+        )
+        assertTrue(gen.summary.parts.map { it.h }.toSet().size == 2)
+        assertNoRequests(app)
+    }
+
+    @Test fun aGenerationMarkedDamagedIsMergedAgain() {
+        val app = TestApp()
+        StreamingFixtures.small(app)
+        build(app)
+        val first = verify(app)
+        StreamingFiles.markDamaged(app.cache, first.n)
+        assertNull(StreamingFiles.loadCurrent(app.cache))
+        val report = build(app)
+        assertEquals("the parts are sound", 0, report.partsBuilt)
+        assertTrue(report.merged)
+        val gen = verify(app)
+        assertEquals(first.n + 1, gen.n)
+        assertFalse(StreamingFiles.isDamaged(app.cache, gen.n))
+        assertFalse(build(app).merged)
         assertNoRequests(app)
     }
 

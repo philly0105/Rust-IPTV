@@ -5,7 +5,15 @@
 // Memory stays bounded whatever the library's size (4.7): one decoded group file, one service's
 // copies from one source, and during the merge one block of equal title keys across sources plus
 // about 18 bytes per title of the service being merged and 16 bytes per ref and key record. No
-// title list of a whole source is ever held. The heap test builds 200,000 titles in 48 MB.
+// title list of a whole source is ever held. The heap test builds 200,000 titles in 48 MB, from four
+// sources and from one.
+//
+// What is on disk is what was written (4.4): every file is synced before anything vouches for it.
+// A part's .jsonl files are synced before its stamp, which records their lengths and a hash of
+// their bytes; a part whose files no longer have those lengths is rebuilt. A generation's files are
+// synced before it is renamed into place, and current.txt before it names it. Whether a merge is
+// due is read from the disk alone: the parts' hashes against the ones the generation was merged
+// from, never a clock.
 package com.philly.tsrustiptv.core
 
 import kotlinx.coroutines.Dispatchers
@@ -22,14 +30,14 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStreamReader
 import java.io.OutputStream
-import java.io.Writer
 import java.util.PriorityQueue
 import kotlin.math.roundToInt
 
 /**
  * Builds the Streaming index from the cache on disk. One build at a time: StreamingIndex.refresh()
- * holds the mutex that guarantees it. The builder keeps no index data between builds, only whether
- * it owes a merge that did not finish.
+ * holds the mutex that guarantees it. The builder keeps nothing between builds: a merge that did not
+ * finish (cancelled, out of memory, a storage error, the app killed) leaves parts on disk that differ
+ * from the generation's, so the next build, in this process or after a restart, merges again.
  */
 class StreamingBuilder(
     private val store: Store,
@@ -38,10 +46,6 @@ class StreamingBuilder(
     /** Suspends while the idle gate is closed (4.6); called between groups. Tests pass {}. */
     private val gate: suspend () -> Unit = {},
 ) {
-    /** A part changed but the merge that should follow did not finish (cancelled, out of memory, a storage error). */
-    @Volatile
-    private var mergeOwed = false
-
     /**
      * Steps 1 and 2 below: builds the parts that changed and, when step 2 is due, merges and swaps
      * in a new generation (renames, writes current.txt, deletes old generations). Does not load the
@@ -61,7 +65,6 @@ class StreamingBuilder(
             run.go()
         } catch (e: OutOfMemoryError) {
             run.cleanUp()
-            mergeOwed = true
             BuildReport(run.built, run.deleted, merged = false, titles = 0, outOfMemory = true)
         } catch (e: Abandoned) {
             run.cleanUp()
@@ -71,7 +74,6 @@ class StreamingBuilder(
             if (run.clearedMoved()) {
                 BuildReport(run.built, run.deleted, merged = false, titles = 0, outOfMemory = false)
             } else {
-                mergeOwed = true
                 throw e
             }
         } catch (e: Throwable) {
@@ -125,14 +127,15 @@ class StreamingBuilder(
             }
             checkCleared()
             val onDisk = StreamingFiles.loadCurrent(cache)
-            val summary = onDisk?.second
-            val due = built > 0 || deleted > 0 || mergeOwed || summary == null ||
-                summary.sources != parts.map { it.sourceId } ||
-                parts.any { it.stamp.builtAt > summary.builtAt }
-            if (!due) return BuildReport(0, 0, merged = false, titles = 0, outOfMemory = false)
-            mergeOwed = true
+            // Due when the parts on disk (in store order, each with its hash) are not the ones the
+            // generation was merged from, or when no usable generation is on disk. A part rebuilt
+            // with the bytes it had (a re-sync that changed nothing) keeps its hash and merges
+            // nothing; a merge the app was killed in is made up whatever the clock says.
+            val merged = parts.map { MergedPart(it.sourceId, it.stamp.hash) }
+            if (onDisk != null && onDisk.second.parts == merged) {
+                return BuildReport(built, deleted, merged = false, titles = 0, outOfMemory = false)
+            }
             val titles = merge(parts, onDisk?.first ?: 0)
-            mergeOwed = false
             return BuildReport(built, deleted, merged = true, titles = titles, outOfMemory = false)
         }
 
@@ -155,7 +158,10 @@ class StreamingBuilder(
             // from the new catalog, and keep the old part when even that one is overtaken.
             for (attempt in 0..1) {
                 val plan = plan(sourceId, meta!!)
-                val old = StreamingFiles.readStamp(dir)
+                // A part whose files are not the ones its stamp describes (emptied or cut short by a
+                // power cut) is never trusted, nor kept as a fallback: merging it would drop titles
+                // under a hash that says they are there.
+                val old = StreamingFiles.readStamp(dir)?.takeIf { intact(dir, it) }
                 if (old != null && old.fp == plan.fp && old.rules == StreamingFiles.RULES) {
                     return SourcePart(sourceId, dir, old)
                 }
@@ -166,17 +172,35 @@ class StreamingBuilder(
                     meta = now ?: return old?.let { SourcePart(sourceId, dir, it) }
                     continue
                 }
-                cache.underReadLock { writeText(File(tmp, StreamingFiles.STAMP), Model.json.encodeToString(PartStamp.serializer(), stamp)) }
+                // The part's files were synced as they closed; the stamp vouches for them, so it
+                // goes to disk after them and before the rename makes it the part.
+                cache.underReadLock {
+                    StreamingFiles.writeSynced(File(tmp, StreamingFiles.STAMP), Model.json.encodeToString(PartStamp.serializer(), stamp).toByteArray(Charsets.UTF_8))
+                    StreamingFiles.syncDir(tmp)
+                }
                 checkCleared()
                 cache.underReadLock {
                     if (dir.exists() && !dir.deleteRecursively()) throw IOException("an old part could not be removed")
                     if (!tmp.renameTo(dir)) throw IOException("a part could not be moved into place")
+                    StreamingFiles.syncDir(cache.dir(sourceId))
                 }
                 temporary.remove(tmp)
                 built++
                 return SourcePart(sourceId, dir, stamp)
             }
-            return StreamingFiles.readStamp(dir)?.let { SourcePart(sourceId, dir, it) }
+            return StreamingFiles.readStamp(dir)?.takeIf { intact(dir, it) }?.let { SourcePart(sourceId, dir, it) }
+        }
+
+        /**
+         * Whether every file of a part has the length its stamp gives. A service with groups but no
+         * copies has no file, so a file with bytes in its place counts as damage too.
+         */
+        private fun intact(dir: File, stamp: PartStamp): Boolean = cache.underReadLock {
+            stamp.groups.mapTo(HashSet()) { it.s }.all { service ->
+                val file = StreamingFiles.partFile(dir, service)
+                val length = if (file.isFile) file.length() else 0L
+                length == (stamp.lengths[service] ?: 0L)
+            }
         }
 
         /** The source's matched groups in build order (service, then kind, then index) and their fingerprint. */
@@ -238,13 +262,15 @@ class StreamingBuilder(
         private suspend fun writePart(sourceId: String, plan: Plan, tmp: File): PartStamp {
             val groups = ArrayList<PartGroup>(plan.groups.size)
             val copies = ArrayList<PartCopy>()
+            val hash = Fnv64()
+            val lengths = LinkedHashMap<String, Long>()
             var service: ServiceId? = null
             for (p in plan.groups) {
                 currentCoroutineContext().ensureActive()
                 gate()
                 currentCoroutineContext().ensureActive()
                 if (p.match.service != service) {
-                    service?.let { writeCopies(tmp, it, copies) }
+                    service?.let { writeCopies(tmp, it, copies, hash, lengths) }
                     service = p.match.service
                 }
                 val g = p.group
@@ -269,8 +295,12 @@ class StreamingBuilder(
                 }
                 groups += PartGroup(p.kind, g.id, g.index, g.name, g.raw, p.match.service.id, p.match.facets.bits, p.match.lang, state, written)
             }
-            service?.let { writeCopies(tmp, it, copies) }
-            return PartStamp(STREAMING_INDEX_VERSION, StreamingFiles.RULES, plan.meta.syncedAt, plan.fp, nowSec(), groups)
+            service?.let { writeCopies(tmp, it, copies, hash, lengths) }
+            // The groups are part of what a merge reads (names, indexes, facets, states), so the hash
+            // covers them too; the fingerprint, syncedAt and builtAt stay out, so a part rebuilt from
+            // an unchanged catalog hashes as it did.
+            for (g in groups) hash.text(Model.json.encodeToString(PartGroup.serializer(), g)).byte(0x0a)
+            return PartStamp(STREAMING_INDEX_VERSION, StreamingFiles.RULES, plan.meta.syncedAt, plan.fp, nowSec(), groups, hash.value, lengths)
         }
 
         /** One item as a part line, or null for a heading row or an item without an id. */
@@ -289,16 +319,23 @@ class StreamingBuilder(
             return PartCopy(kind, key.base, name.display, key.year, key.tag, key.pyear, group, o, item.id, poster, added, rating, ne)
         }
 
-        /** Sorts one service's copies by (k, f), writes them as {serviceId}.jsonl and empties the list. */
-        private fun writeCopies(tmp: File, service: ServiceId, copies: ArrayList<PartCopy>) {
+        /**
+         * Sorts one service's copies by (k, f), writes them as {serviceId}.jsonl (synced, its bytes
+         * fed to the part's hash and counted into `lengths`) and empties the list.
+         */
+        private fun writeCopies(tmp: File, service: ServiceId, copies: ArrayList<PartCopy>, hash: Fnv64, lengths: MutableMap<String, Long>) {
             if (copies.isEmpty()) return
             copies.sortWith(PART_ORDER)
-            lineWriter(StreamingFiles.partFile(tmp, service.id)).use { w ->
+            hash.field(service.id)
+            val out = LockedOutput(StreamingFiles.partFile(tmp, service.id), hash)
+            BufferedOutputStream(out, BUFFER).writer(Charsets.UTF_8).use { w ->
                 for (c in copies) {
                     w.write(Model.json.encodeToString(PartCopy.serializer(), c))
                     w.write("\n")
                 }
             }
+            lengths[service.id] = out.written
+            hash.field(out.written)
             copies.clear()
         }
 
@@ -334,25 +371,34 @@ class StreamingBuilder(
             }
             refs.write(StreamingFiles.refsFile(tmp))
             keys.write(StreamingFiles.keysFile(tmp))
-            val summary = IndexSummary(STREAMING_INDEX_VERSION, nowSec(), parts.map { it.sourceId }, digests)
-            cache.underReadLock { writeText(StreamingFiles.summaryFile(tmp), Model.json.encodeToString(IndexSummary.serializer(), summary)) }
+            val summary = IndexSummary(
+                STREAMING_INDEX_VERSION, nowSec(), parts.map { it.sourceId }, digests,
+                parts.map { MergedPart(it.sourceId, it.stamp.hash) },
+            )
+            cache.underReadLock {
+                // Every other file of the generation was synced as it closed.
+                StreamingFiles.writeSynced(StreamingFiles.summaryFile(tmp), Model.json.encodeToString(IndexSummary.serializer(), summary).toByteArray(Charsets.UTF_8))
+                StreamingFiles.syncDir(tmp)
+            }
 
             checkCleared()
             val gen = StreamingFiles.generation(cache, n)
             cache.underReadLock {
                 if (gen.exists()) gen.deleteRecursively()
                 if (!tmp.renameTo(gen)) throw IOException("a generation could not be moved into place")
+                StreamingFiles.syncDir(root)
             }
             temporary.remove(tmp)
             checkCleared()
             cache.underReadLock {
                 val next = File(root, StreamingFiles.CURRENT_TMP)
                 val pointer = File(root, StreamingFiles.CURRENT)
-                writeText(next, "g$n")
+                StreamingFiles.writeSynced(next, "g$n".toByteArray(Charsets.UTF_8))
                 // Android replaces the target on rename; the JVM on Windows needs it gone first.
                 if (!next.renameTo(pointer) && !(pointer.delete() && next.renameTo(pointer))) {
                     throw IOException("current.txt could not be replaced")
                 }
+                StreamingFiles.syncDir(root)
             }
             // Readers may still hold the previous generation; anything older goes.
             cache.underReadLock {
@@ -425,6 +471,7 @@ class StreamingBuilder(
                     cursors.forEach { it.close() }
                 }
                 val orders = writeOrders()
+                cache.underReadLock { StreamingFiles.syncDir(dir) }
                 val digestCombos = combos.map { Combo(it.g, it.ge, it.k, it.n, it.rated, it.dated) }
                 return ServiceDigest(service.id, groups, digestCombos, offsets.size, orders)
             }
@@ -506,7 +553,8 @@ class StreamingBuilder(
                 offsets.add(offset)
                 kinds.add(if (kind == Kind.MOVIE) MOVIE else SERIES)
                 added.add(preferred.a)
-                ratings.add(if (rating == null) 0 else (rating * 10).roundToInt().coerceIn(1, 100).toByte())
+                // 0 means no rating; a rating of r is round(r * 10) + 1 (1 to 101), so 0.0 stays below 0.1.
+                ratings.add(if (rating == null) 0 else ((rating * 10).roundToInt().coerceIn(0, 100) + 1).toByte())
                 facets.add(facetBits)
 
                 // One record per (ref, service): a ref listed in two groups of the service is one title.
@@ -548,11 +596,11 @@ class StreamingBuilder(
                 val orders = LinkedHashMap<String, Int>()
                 val n = offsets.size
                 fun date(i: Int): Long = ((DATE_MAX - added[i].coerceIn(0L, DATE_MAX)) shl RANK_BITS) or i.toLong()
-                fun rating(i: Int): Long = ((100 - ratings[i]).toLong() shl RANK_BITS) or i.toLong()
+                fun rating(i: Int): Long = ((101 - ratings[i]).toLong() shl RANK_BITS) or i.toLong()
                 fun title(i: Int) = RailTitle(
                     if (kinds[i] == MOVIE) Kind.MOVIE else Kind.SERIES,
                     added[i],
-                    if (ratings[i].toInt() == 0) null else ratings[i] / 10.0,
+                    if (ratings[i].toInt() == 0) null else (ratings[i] - 1) / 10.0,
                     FacetSet(facets[i]),
                 )
 
@@ -584,22 +632,44 @@ class StreamingBuilder(
 
         // ---- files -------------------------------------------------------------------------------
 
-        private fun lineWriter(file: File): Writer = BufferedOutputStream(LockedOutput(file), BUFFER).writer(Charsets.UTF_8)
-
         /**
          * A file written through the cache's read lock one buffer at a time, so Clear cache never
-         * lands in the middle of a write and never waits for a whole file (4.1).
+         * lands in the middle of a write and never waits for a whole file (4.1). Closing syncs it to
+         * disk first: nothing that names the file is written before its bytes are there. `hash`, when
+         * given, is fed every byte in the order written; `written` counts them.
          */
-        private inner class LockedOutput(file: File) : OutputStream() {
+        private inner class LockedOutput(file: File, private val hash: Fnv64? = null) : OutputStream() {
             private val out: FileOutputStream = cache.underReadLock { FileOutputStream(file) }
+            private var closed = false
+            var written = 0L
+                private set
 
-            override fun write(b: Int) = cache.underReadLock { out.write(b) }
+            override fun write(b: Int): Unit = cache.underReadLock {
+                out.write(b)
+                hash?.byte(b)
+                written++
+            }
 
-            override fun write(b: ByteArray, off: Int, len: Int) = cache.underReadLock { out.write(b, off, len) }
+            override fun write(b: ByteArray, off: Int, len: Int): Unit = cache.underReadLock {
+                out.write(b, off, len)
+                if (hash != null) for (i in off until off + len) hash.byte(b[i].toInt())
+                written += len
+            }
 
             override fun flush() = cache.underReadLock { out.flush() }
 
-            override fun close() = cache.underReadLock { out.close() }
+            override fun close() {
+                if (closed) return
+                closed = true
+                cache.underReadLock {
+                    try {
+                        out.flush()
+                        out.fd.sync()
+                    } finally {
+                        out.close()
+                    }
+                }
+            }
         }
 
         /** refs.bin or keys.bin records, kept as two parallel arrays and sorted once at the end. */
@@ -744,10 +814,6 @@ class StreamingBuilder(
 
         fun existingGenerations(root: File): List<Int> =
             root.list()?.mapNotNull { generationNumber(it.removeSuffix(".tmp")) } ?: emptyList()
-
-        fun writeText(file: File, text: String) {
-            FileOutputStream(file).use { it.write(text.toByteArray(Charsets.UTF_8)) }
-        }
 
         /** Heapsort of two parallel arrays by (a, b), signed: no boxing and no recursion, whatever the size. */
         fun sortPairs(a: LongArray, b: LongArray, n: Int) {

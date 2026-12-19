@@ -1,0 +1,480 @@
+package com.philly.tsrustiptv.core
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+
+/**
+ * TitleRules against the desktop's own cases: the 222 shared title cases, the title.rs and
+ * index.rs unit-test literals and the fold table, all exported to roku/tests/fixtures/services
+ * (contract A 6). Then the cases ported by hand, with invented titles.
+ */
+class TitleRulesTest {
+    @Serializable
+    private data class BaseCase(
+        val test: String,
+        val raw: String,
+        val base: String? = null,
+        val year: Int? = null,
+        val check: List<String>,
+        val line: Int,
+    )
+
+    @Serializable
+    private data class NameCase(
+        val test: String,
+        val raw: String,
+        val key: String? = null,
+        val display: String? = null,
+        val year: Int? = null,
+        val tag: String? = null,
+        val check: List<String>,
+        val line: Int,
+    )
+
+    @Serializable
+    private data class KeyTagCase(val fkey: String, val tag: String? = null, val line: Int)
+
+    @Serializable
+    private data class ShownCase(val raw: String, val fkey: String, val shown: String, val line: Int)
+
+    @Serializable
+    private data class Rules(
+        val base: List<BaseCase>,
+        val names: List<NameCase>,
+        val keysDiffer: List<List<String>>,
+        val keyTag: List<KeyTagCase>,
+        val shownName: List<ShownCase>,
+        val foldTable: List<List<Int>>,
+    )
+
+    private val rules: Rules by lazy {
+        // The file also holds the merge cases TitleMergeTest reads; this test skips them.
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        json.decodeFromString(Rules.serializer(), Fixtures.text("services/title-rules-cases.json"))
+    }
+
+    /** Collects every miss so one run lists them all, then fails once. */
+    private class Misses {
+        val list = ArrayList<String>()
+        fun check(ok: Boolean, what: () -> String) {
+            if (!ok) list += what()
+        }
+        fun assertNone(of: String) {
+            if (list.isNotEmpty()) fail("${list.size} $of failed:\n" + list.joinToString("\n"))
+        }
+    }
+
+    private fun q(s: String?): String = if (s == null) "null" else "\"" + s.replace("\u0001", "\\u0001") + "\""
+
+    // ---- the desktop's cases ------------------------------------------------------------------------
+
+    @Test
+    fun sharedTitleCases() {
+        val cases = Fixtures.json("services/title-cases.json").jsonObject["cases"]!!.jsonArray
+        assertEquals("title-cases.json holds the desktop's 222 cases", 222, cases.size)
+        val misses = Misses()
+        cases.forEachIndexed { i, c ->
+            val a = c.jsonArray
+            val raw = a[0].jsonPrimitive.content
+            val want = TitleBase(a[1].jsonPrimitive.content, a[2].jsonPrimitive.intOrNull ?: 0)
+            val got = TitleRules.base(raw)
+            misses.check(got == want) { "case $i ${q(raw)}: got $got, want $want" }
+        }
+        misses.assertNone("of 222 shared title cases")
+    }
+
+    @Test
+    fun baseCases() {
+        assertEquals(47, rules.base.size)
+        val misses = Misses()
+        for (c in rules.base) {
+            val got = TitleRules.base(c.raw)
+            val at = "${c.test} (title.rs:${c.line}) ${q(c.raw)}"
+            if ("base" in c.check) misses.check(got.base == c.base) { "$at: base got ${q(got.base)}, want ${q(c.base)}" }
+            if ("year" in c.check) misses.check(got.year == (c.year ?: 0)) { "$at: year got ${got.year}, want ${c.year}" }
+        }
+        misses.assertNone("base cases")
+    }
+
+    @Test
+    fun nameCases() {
+        assertEquals(31, rules.names.size)
+        val misses = Misses()
+        for (c in rules.names) {
+            val got = TitleRules.name(c.raw)
+            val at = "${c.test} (index.rs:${c.line}) ${q(c.raw)}"
+            if ("key" in c.check) misses.check(got.key == c.key) { "$at: key got ${q(got.key)}, want ${q(c.key)}" }
+            if ("display" in c.check) misses.check(got.display == c.display) { "$at: display got ${q(got.display)}, want ${q(c.display)}" }
+            if ("year" in c.check) misses.check(got.year == (c.year ?: 0)) { "$at: year got ${got.year}, want ${c.year}" }
+            if ("tag" in c.check) misses.check(got.tag == c.tag) { "$at: tag got ${q(got.tag)}, want ${q(c.tag)}" }
+        }
+        misses.assertNone("name cases")
+    }
+
+    @Test
+    fun keysThatMustDiffer() {
+        assertEquals(1, rules.keysDiffer.size)
+        for ((a, b) in rules.keysDiffer) {
+            assertNotEquals("${q(a)} and ${q(b)} share a key", TitleRules.name(a).key, TitleRules.name(b).key)
+        }
+    }
+
+    @Test
+    fun keyTagCases() {
+        assertEquals(3, rules.keyTag.size)
+        for (c in rules.keyTag) {
+            assertEquals("keyTag(${q(c.fkey)}) (index.rs:${c.line})", c.tag, TitleRules.keyTag(c.fkey))
+        }
+    }
+
+    @Test
+    fun shownNameCases() {
+        assertEquals(2, rules.shownName.size)
+        for (c in rules.shownName) {
+            val got = TitleRules.shownName(TitleRules.name(c.raw).display, c.fkey)
+            assertEquals("shownName(${q(c.raw)}, ${q(c.fkey)}) (index.rs:${c.line})", c.shown, got)
+        }
+    }
+
+    @Test
+    fun foldTableIsTheDesktopsCopy() {
+        assertEquals("normalize.rs FOLD has 858 pairs", 858, rules.foldTable.size)
+        assertEquals("the Kotlin copy has 858 pairs", 858, TitleRules.foldPairs)
+        val misses = Misses()
+        for ((from, to) in rules.foldTable) {
+            val got = TitleRules.foldChar(from)
+            misses.check(got == to) { "foldChar(U+%04X): got U+%04X, want U+%04X".format(from, got, to) }
+        }
+        misses.assertNone("fold table entries")
+    }
+
+    // ---- ported by hand -------------------------------------------------------------------------------
+
+    @Test
+    fun unicodeSpacesCountAsSpaces() {
+        // Java's \s would miss NBSP; Rust's does not.
+        assertEquals(TitleBase("Quillon Bay", 2019), TitleRules.base("Quillon Bay - 2019"))
+        assertEquals(TitleBase("Quillon Bay", 2019), TitleRules.base("EN - Quillon Bay (2019)"))
+        assertEquals(TitleBase("Quillon Bay", 0), TitleRules.base("　Quillon Bay FHD "))
+        // U+001C..U+001F are not White_Space in Rust, although Kotlin's isWhitespace says they are.
+        assertEquals(TitleBase("\u001CQuillon Bay", 0), TitleRules.base("\u001CQuillon Bay"))
+        assertEquals(TitleBase("", 0), TitleRules.base("  "))
+        assertEquals(TitleBase("", 0), TitleRules.base("  "))
+    }
+
+    @Test
+    fun lineBreaksAreSpaces() {
+        // Words after the year keep it in the title, and the break collapses to a space.
+        assertEquals(TitleBase("Quillon Bay - 2019 Bonus", 0), TitleRules.base("Quillon Bay - 2019\nBonus"))
+        assertEquals(TitleBase("Quillon Bay", 2019), TitleRules.base("Quillon Bay\n- 2019"))
+    }
+
+    @Test
+    fun caseInsensitiveTagsFollowUnicodeCase() {
+        // Rust's (?i) folds the Kelvin sign onto k, so "(4K)" written with it is still a quality tag.
+        assertEquals(TitleBase("Quillon Bay", 0), TitleRules.base("Quillon Bay (4K)"))
+        assertEquals(TitleBase("Quillon Bay", 0), TitleRules.base("Quillon Bay hevc"))
+    }
+
+    @Test
+    fun nameReadsAYearTheTagHid() {
+        // First pass: the dash year with its tags is read at once, and the tag drops.
+        assertEquals(TitleName("velmora drift", "Velmora Drift", 2019, "US"), TitleRules.name("Velmora Drift - 2019 (US)"))
+        // Second pass: the trailing quality word hid the dash year until the tag went.
+        assertEquals(TitleName("velmora drift", "Velmora Drift", 2019, "GB"), TitleRules.name("Velmora Drift - 2019 (GB) HEVC"))
+        // No year left after the tag: the display is the tag-less text as it stands, not a second clean.
+        assertEquals(TitleName("velmora drift hd", "Velmora Drift HD", 0, "US"), TitleRules.name("Velmora Drift HD (US)"))
+    }
+
+    @Test
+    fun onlyKnownCountriesDrop() {
+        assertEquals(TitleName("velmora drift (ii)", "Velmora Drift (II)", 0, null), TitleRules.name("Velmora Drift (II)"))
+        assertEquals(TitleName("velmora drift", "Velmora Drift", 0, "JP"), TitleRules.name("Velmora Drift (JP)"))
+        // A lone tag is the whole title.
+        assertEquals(TitleName("(us)", "(US)", 0, null), TitleRules.name("(US)"))
+    }
+
+    @Test
+    fun keysKeepPunctuationAndFoldAccents() {
+        val a = TitleRules.name("Quillon: Bay").key
+        val b = TitleRules.name("Quillon Bay").key
+        assertNotEquals("punctuation keeps keys apart, unlike search", a, b)
+        assertEquals(TitleRules.name("Quillón Bay").key, TitleRules.name("QUILLON BAY").key)
+        assertEquals("quillon bay", TitleRules.name("Quillón Bay").key)
+    }
+
+    @Test
+    fun emptyKeysFallBackToTheRawTitle() {
+        assertEquals("", TitleRules.name("  ").key)
+        // A lone combining mark folds to nothing either way.
+        assertEquals("", TitleRules.name("́").key)
+    }
+
+    @Test
+    fun foldEdges() {
+        assertEquals("οδοσ", TitleRules.fold("ΟΔΟΣ"))
+        assertEquals("οδοσ", TitleRules.fold("Οδός"))
+        assertEquals("k", TitleRules.fold("K"))
+        assertEquals(0x004B, TitleRules.foldChar(0x212A))
+        // Kana with a voicing mark is left out of the table on purpose: it stays as it is.
+        assertEquals("が", TitleRules.fold("が"))
+        assertEquals(0x304C, TitleRules.foldChar(0x304C))
+        assertEquals(-1, TitleRules.foldChar(0x0300))
+        assertEquals(-1, TitleRules.foldChar(0x036F))
+        assertEquals(0x0370, TitleRules.foldChar(0x0370))
+        assertEquals("e", TitleRules.fold("è"))
+        // Letters without a decomposition stay.
+        assertEquals("ø æ ß ł", TitleRules.fold("Ø Æ ß Ł"))
+        // A letter outside the BMP survives the code point walk.
+        assertEquals(0x105D2, TitleRules.foldChar(0x105C9))
+        assertEquals(String(Character.toChars(0x105D2)), TitleRules.fold(String(Character.toChars(0x105C9))))
+        assertEquals("quillon bay", TitleRules.fold("QUILLON BAY"))
+    }
+
+    @Test
+    fun foldIgnoresTheDefaultLocale() {
+        val saved = java.util.Locale.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale.forLanguageTag("tr"))
+            assertEquals("quillin", TitleRules.fold("QUILLIN"))
+            assertEquals("quıllın", TitleRules.fold("QUıLLıN"))
+            assertEquals("velmora drift", TitleRules.name("VELMORA DRIFT (2019)").key)
+        } finally {
+            java.util.Locale.setDefault(saved)
+        }
+    }
+
+    @Test
+    fun keyTagAndShownName() {
+        assertEquals("US", TitleRules.keyTag("velmora drift\u0001US"))
+        assertNull(TitleRules.keyTag("\u0001src|movie|7"))
+        assertEquals("Velmora Drift (US)", TitleRules.shownName("Velmora Drift", "velmora drift\u0001US"))
+        assertEquals("Velmora Drift", TitleRules.shownName("Velmora Drift", "\u0001src|movie|7"))
+    }
+
+    @Test
+    fun providerYears() {
+        assertEquals(0, TitleRules.providerYear("1899"))
+        assertEquals(1900, TitleRules.providerYear("1900"))
+        assertEquals(2019, TitleRules.providerYear("2019"))
+        assertEquals(2019, TitleRules.providerYear(" 2019 "))
+        assertEquals(2100, TitleRules.providerYear("2100"))
+        assertEquals(0, TitleRules.providerYear("2101"))
+        assertEquals(0, TitleRules.providerYear(""))
+        assertEquals(0, TitleRules.providerYear(null))
+        assertEquals(0, TitleRules.providerYear("2019-05-01"))
+        assertEquals(0, TitleRules.providerYear("99999999999"))
+    }
+
+    @Test
+    fun ratings() {
+        assertNull(TitleRules.rating("0"))
+        assertEquals(7.4, TitleRules.rating("7.4")!!, 0.0)
+        assertEquals(7.5, TitleRules.rating("7.45")!!, 0.0)
+        assertEquals(10.0, TitleRules.rating("12")!!, 0.0)
+        assertEquals(0.1, TitleRules.rating("0.05")!!, 0.0)
+        assertNull(TitleRules.rating("-3"))
+        assertNull(TitleRules.rating(""))
+        assertNull(TitleRules.rating(null))
+        assertNull(TitleRules.rating("n/a"))
+        assertNull(TitleRules.rating("NaN"))
+        assertEquals(10.0, TitleRules.rating("Infinity")!!, 0.0)
+    }
+
+    @Test
+    fun originCountries() {
+        assertEquals(52, TitleRules.ORIGIN_COUNTRIES.size)
+        assertTrue("US" in TitleRules.ORIGIN_COUNTRIES)
+        assertTrue("TV" !in TitleRules.ORIGIN_COUNTRIES)
+    }
+
+    @Test
+    fun longNoiseStaysFast() {
+        // A runaway provider title must not stall the index build.
+        val noise = "Quillon Bay " + "-".repeat(5000) + " [" + "x".repeat(5000)
+        val started = System.nanoTime()
+        TitleRules.name(noise)
+        val ms = (System.nanoTime() - started) / 1_000_000
+        assertTrue("name() took $ms ms on a 10,000-character title", ms < 2000)
+    }
+
+    // ---- trying to break it ---------------------------------------------------------------------------
+
+    @Test
+    fun titlesWithNothingButNoise() {
+        assertEquals(TitleBase("", 0), TitleRules.base(""))
+        assertEquals(TitleName("", "", 0, null), TitleRules.name(""))
+        // Stripping everything gives the trimmed original back.
+        assertEquals(TitleBase("[4K] (HD)", 0), TitleRules.base(" [4K] (HD) "))
+        assertEquals("[4k] (hd)", TitleRules.name("[4K] (HD)").key)
+        assertEquals(TitleBase("HD", 0), TitleRules.base("HD"))
+        assertEquals(TitleBase("FHD", 0), TitleRules.base("FHD HEVC"))
+        // A lone year is a title, with no year of its own; in brackets it is a year with no title.
+        assertEquals(TitleBase("2019", 0), TitleRules.base("2019"))
+        assertEquals(TitleBase("(2019)", 2019), TitleRules.base("(2019)"))
+        assertEquals(TitleName("(2019)", "(2019)", 2019, null), TitleRules.name("(2019)"))
+        // A prefix with nothing after it is the whole title, less the edge marks.
+        assertEquals(TitleBase("EN", 0), TitleRules.base("EN -"))
+        assertEquals(TitleBase("EN", 0), TitleRules.base("|EN|"))
+    }
+
+    @Test
+    fun nestedBracketsAndMixedScripts() {
+        // A bracket closes at its first closer, as in Rust.
+        assertEquals(TitleBase("Quillon ] Bay", 0), TitleRules.base("Quillon [Drift [Cut]] Bay"))
+        assertEquals(TitleBase("Quillon Bay (Drift (Cut))", 0), TitleRules.base("Quillon Bay (Drift (Cut))"))
+        assertEquals(TitleName("οδοσ quillon", "Οδός Quillon", 2019, null), TitleRules.name("Οδός Quillon (2019)"))
+        assertEquals(TitleName("東京 drift", "東京 Drift", 2019, "JP"), TitleRules.name("東京 Drift - 2019 (JP)"))
+        assertEquals("ქალაქი velmora", TitleRules.name("ქალაქი Velmora").key)
+        // A character outside the BMP in the middle of the tag rules.
+        assertEquals(TitleBase("Quillon 🎬 Bay", 2019), TitleRules.base("Quillon 🎬 Bay - 2019 [4K]"))
+    }
+
+    @Test
+    fun hostileTitlesStayFast() {
+        val n = 100_000
+        val hostile = listOf(
+            "brackets that never close" to "[".repeat(n),
+            "dash years with open tags" to "Quillon" + " -2019[".repeat(n / 7),
+            "dash years with closed tags" to "Quillon - 2019" + " [x]".repeat(n / 4) + " z",
+            "quality words" to "Quillon" + " hd".repeat(n / 3),
+            "a long run of spaces" to "Quillon" + " ".repeat(n) + "x",
+            "separators before a word" to "Quillon" + ".".repeat(n) + "hd",
+            "dashes after a prefix" to "EN - " + "-".repeat(n),
+            "tags after a prefix" to "EN - 2019" + " [x]".repeat(n / 4),
+            "open parentheses" to "( ".repeat(n / 2),
+            "spaces before an origin tag" to "Quillon" + " ".repeat(n) + "(US)x",
+            "the first test's noise" to "Quillon Bay " + "-".repeat(n / 2) + " [" + "x".repeat(n / 2),
+        )
+        TitleRules.name("Warm Up - 2019 [4K]")
+        val slow = ArrayList<String>()
+        for ((what, title) in hostile) {
+            val started = System.nanoTime()
+            TitleRules.name(title)
+            val ms = (System.nanoTime() - started) / 1_000_000
+            // Linear work on this machine takes a few milliseconds; a Fire TV Stick is far slower.
+            if (ms >= 500) slow += "$what: $ms ms on ${title.length} characters"
+        }
+        if (slow.isNotEmpty()) fail(slow.joinToString("\n"))
+    }
+
+    @Test
+    fun theRepairedPatternsMatchTheRustShapes() {
+        // TitleRules writes title.rs's patterns for a backtracking engine (see its comment). Here
+        // the patterns as Rust spells them, which give the same answers but slowly on long titles,
+        // check that on generated titles built from the pieces the rules look at.
+        val pieces = listOf(
+            "Quillon", "Bay", "x", "IT", "EN", "D+", "4K", "4K-EN", "ZORB", "1917", "2019", "2005", "1850", "2099",
+            " ", " ", "  ", " ", "　", "\n", "-", "–", " - ", "|", ":", ".", "_", ",",
+            "[", "]", "(", ")", "[EN]", "|FR|", "(US)", "(GB)", "(II)", "(TV)", "(4K)", "[MULTI-SUB]",
+            "HD", "fhd", "HEVC", "x264", "h.264", "multi-sub", "MULTI SUB", "3D", "Kk", "Οδός", "東京",
+        )
+        val random = java.util.Random(20261219)
+        val misses = ArrayList<String>()
+        repeat(40_000) {
+            val title = buildString { repeat(1 + random.nextInt(12)) { append(pieces[random.nextInt(pieces.size)]) } }
+            val want = RustShapes.name(title)
+            val got = TitleRules.name(title)
+            if (got != want && misses.size < 20) misses += "${q(title)}: got $got, want $want"
+            val wantBase = RustShapes.base(title)
+            val gotBase = TitleRules.base(title)
+            if (gotBase != wantBase && misses.size < 20) misses += "base ${q(title)}: got $gotBase, want $wantBase"
+        }
+        if (misses.isNotEmpty()) fail(misses.joinToString("\n"))
+    }
+
+    /** title.rs and index.rs:127 as Rust spells them, with only the substitutions of contract A 4.3. */
+    private object RustShapes {
+        private const val M = "\\t\\n\\u000B\\f\\r \\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000"
+        private const val S = "[$M]"
+        private val COLON_CODES = setOf(
+            "AL", "AR", "AT", "AU", "BE", "BG", "BR", "CA", "CH", "CN", "CZ", "DE", "DK", "EN", "ES", "EX",
+            "FI", "FR", "GR", "HR", "HU", "IE", "IL", "IN", "IR", "IT", "JP", "KR", "KU", "LAT", "MX",
+            "NL", "NO", "PK", "PL", "PT", "RO", "RS", "RU", "SE", "SI", "SK", "SQ", "TR", "UA", "UK", "US",
+            "VOD", "VOSE", "4K",
+        )
+        private val BRACKET_PREFIX = Regex("^$S*(?:\\|[^|$M]{1,8}\\||\\[[^\\]$M]{1,8}\\]|\\([A-Za-z]{2,3}\\))$S*[-:|]?$S*")
+        private val DASH_PREFIX = Regex("^$S*((?:[A-Z0-9]{1,3}[A-Z]\\+?|[A-Z]\\+)(?:[-_](?:[A-Z]{2,4}\\+?|[A-Z]\\+))?)$S*(?:$S-|\\|)$S+")
+        private val YEAR_OR_TAGS = Regex("^(?:$S|[-–]|(?:19|20)[0-9]{2}|\\[[^\\]]*\\]|\\([^)]*\\))*\\z")
+        private val YEAR_NUMBER = Regex("(?:19|20)[0-9]{2}")
+        private val COLON_PREFIX = Regex("^$S*([A-Z0-9]{2,4})$S*:$S+")
+        private val PAREN_YEAR = Regex("[(\\[]$S*((?:19|20)[0-9]{2})$S*[)\\]]")
+        private val DASH_YEAR = Regex("$S[-–]$S*((?:19|20)[0-9]{2})((?:$S*(?:\\[[^\\]]*\\]|\\([^)]*\\)))*)$S*\\z")
+        private val BRACKET_TAG = Regex("\\[[^\\]]*\\]")
+        private val PAREN_TAG = Regex(
+            "\\($S*(?:4k|uhd|fhd|hd|sd|hdr|hdr10|dv|1080p|720p|2160p|480p|hevc|x26[45]|h\\.?26[45]|multi(?:[- ]?sub)?|vostfr|vost|vf|vo|" +
+                "dual(?: audio)?|sub(?:bed|s)?|dubbed|extended|remastered|imax|3d)$S*\\)",
+            RegexOption.IGNORE_CASE,
+        )
+        private val TRAILING_QUALITY = Regex(
+            "[$M._|-]+(?:4k|uhd|fhd|hd|sd|hdr|hdr10|1080p|720p|2160p|480p|hevc|x26[45]|h\\.?26[45]|multi(?:[- ]?sub)?|" +
+                "vostfr|vost|dual|imax|3d)$S*\\z",
+            RegexOption.IGNORE_CASE,
+        )
+        private val SPACES = Regex("$S+")
+        private val ORIGIN_TAG = Regex("$S*\\(([A-Z]{2})\\)$S*\\z")
+        private val ws = Regex(S)
+
+        private fun isWs(c: Char) = ws.matches(c.toString())
+        private fun year(t: String): Int = t.toInt().let { if (it in 1900..java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).get(java.util.Calendar.YEAR) + 2) it else 0 }
+        private fun quality(token: String) = token.split('-', '_').any { it in setOf("4K", "UHD", "FHD", "HD", "SD") }
+
+        fun base(title: String): TitleBase {
+            val original = title.trim(::isWs)
+            var s = original
+            var year = 0
+            for (attempt in 0 until 3) {
+                val before = s.length
+                BRACKET_PREFIX.find(s)?.let { if (it.range.last + 1 < s.length) s = s.substring(it.range.last + 1) }
+                DASH_PREFIX.find(s)?.let {
+                    val end = it.range.last + 1
+                    val rest = s.substring(end)
+                    val onlyYear = YEAR_OR_TAGS.containsMatchIn(rest) && YEAR_NUMBER.findAll(rest).count() <= 1
+                    if (end < s.length && (quality(it.groupValues[1]) || !onlyYear)) s = rest
+                }
+                COLON_PREFIX.find(s)?.let { if (it.groupValues[1] in COLON_CODES && it.range.last + 1 < s.length) s = s.substring(it.range.last + 1) }
+                if (s.length == before) break
+            }
+            PAREN_YEAR.find(s)?.let { m -> year(m.groupValues[1]).takeIf { it > 0 }?.let { year = it; s = s.replaceRange(m.range, " ") } }
+            if (year == 0) {
+                DASH_YEAR.find(s)?.let { m ->
+                    year(m.groupValues[1]).takeIf { it > 0 }?.let { year = it; s = s.substring(0, m.range.first) + " " + m.groupValues[2] }
+                }
+            }
+            s = BRACKET_TAG.replace(s, " ")
+            s = PAREN_TAG.replace(s, " ")
+            while (true) {
+                val next = TRAILING_QUALITY.replaceFirst(s, "")
+                if (next.length == s.length || next.trim(::isWs).isEmpty()) break
+                s = next
+            }
+            s = SPACES.replace(s, " ").trim { isWs(it) || it in "-–:|_.," }
+            return TitleBase(s.ifEmpty { original }, year)
+        }
+
+        fun name(raw: String): TitleName {
+            val b = base(raw)
+            var display = b.base
+            var year = b.year
+            var tag: String? = null
+            ORIGIN_TAG.find(display)?.let { m ->
+                val kept = display.substring(0, m.range.first).trimEnd(::isWs)
+                if (kept.isNotEmpty() && m.groupValues[1] in TitleRules.ORIGIN_COUNTRIES) {
+                    tag = m.groupValues[1]
+                    display = kept
+                    if (year == 0) base(kept).takeIf { it.year != 0 }?.let { display = it.base; year = it.year }
+                }
+            }
+            return TitleName(TitleRules.fold(display.trim(::isWs)).ifEmpty { TitleRules.fold(raw.trim(::isWs)) }, display, year, tag)
+        }
+    }
+}

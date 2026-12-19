@@ -134,8 +134,15 @@ data class Group(
     val index: Int = 0,
     /** The name carried a superscript 4K tag (kept apart so locks still use the cleaned name). */
     val is4k: Boolean? = null,
+    /**
+     * The category name as the provider sent it, kept only when cleanLabel changed it. Streaming
+     * reads service facets from it (Dolby Vision, 3840P), which the cleaned name has lost.
+     */
+    val raw: String? = null,
     /** Items are fetched the first time the group is opened (Xtream on-demand categories). */
     val lazy: Boolean? = null,
+    /** The whole-list pass listed no title for this on-demand group (no items file; opening it still fetches it). */
+    val wholeEmpty: Boolean? = null,
 )
 
 /** What a group lists and mixed lists hold: a Channel, a Movie or a Series. */

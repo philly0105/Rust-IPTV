@@ -960,9 +960,10 @@ object XtreamProvider : Provider {
                 return it
             }
         }
-        // The categories kept keep their items, so the whole-list index stays done.
-        val whole = env.cache.meta(source.id)?.wholeIndexed
-        if (!w.commit(counts) { it.copy(lazy = true, wholeIndexed = whole) }) return err(ErrorCode.STORAGE, "the catalog could not be saved")
+        // The categories kept keep their items, so the whole-list index stays done, and so does
+        // the relay source's matched-category pass: a re-sync does not ask for them again.
+        val old = env.cache.meta(source.id)
+        if (!w.commit(counts) { it.copy(lazy = true, wholeIndexed = old?.wholeIndexed, matchedIndexed = old?.matchedIndexed) }) return err(ErrorCode.STORAGE, "the catalog could not be saved")
         return Outcome.Ok(counts)
     }
 
@@ -990,8 +991,10 @@ object XtreamProvider : Provider {
 
     /**
      * A re-sync keeps the groups already fetched: each new group whose id the committed catalog
-     * has items for gets them (and their count) at its new index. The "Uncategorized" group that
-     * [spreadWhole] made for titles outside the panel's categories is kept too.
+     * has items for gets them (and their count) at its new index. A new group whose old one the
+     * whole-list pass found empty keeps that mark, so Streaming still tells it from one never
+     * fetched. The "Uncategorized" group that [spreadWhole] made for titles outside the panel's
+     * categories is kept too.
      */
     private fun keepLazy(cache: Cache, w: Cache.SyncWriter, kind: String, wanted: List<Group>): List<Group> {
         val old = cache.groups(w.sourceId, kind) ?: return wanted
@@ -1004,7 +1007,11 @@ object XtreamProvider : Provider {
         }
         for (i in groups.indices) {
             val j = byId[groups[i].id] ?: continue
-            val items = cache.items(w.sourceId, kind, j) ?: continue
+            val items = cache.items(w.sourceId, kind, j)
+            if (items == null) {
+                if (old[j].wholeEmpty == true) groups[i] = groups[i].copy(wholeEmpty = true)
+                continue
+            }
             w.putItems(kind, i, items)
             groups[i] = groups[i].copy(count = old[j].count)
         }
@@ -1097,9 +1104,11 @@ object XtreamProvider : Provider {
      * The background index's whole-list pass (XtreamIndexer): the kind's whole list in one
      * request, sorted into the committed catalog's categories that have no items yet. Each is
      * written with its search lines as if it had been opened; a category the list holds nothing
-     * for stays unfetched. The list is read a row at a time and each row is appended to its
-     * categories' spill files, so the heap holds one category at a time, never the list. An
-     * interrupt (the caller gave way) stops it between rows.
+     * for stays without a file (opening it still asks the provider) and is marked
+     * [Group.wholeEmpty] once every category is written, so Streaming can tell "empty" from
+     * "never fetched". An interrupted or failed pass marks nothing. The list is read a row at a
+     * time and each row is appended to its categories' spill files, so the heap holds one category
+     * at a time, never the list. An interrupt (the caller gave way) stops it between rows.
      */
     override fun indexWhole(source: Source, kind: String, env: ProviderEnv): Outcome<Int> {
         val cfg = config(source).orElse { return it }
@@ -1136,10 +1145,14 @@ object XtreamProvider : Provider {
             flush()
             file.delete()
             var written = 0
+            val empty = ArrayList<Int>()
             for (gi in slot.values.toSortedSet()) {
                 if (Thread.currentThread().isInterrupted) throw InterruptedException()
                 val f = File(spill, "$gi")
-                if (!f.isFile) continue
+                if (!f.isFile) {
+                    empty.add(gi)
+                    continue
+                }
                 // Duplicate ids keep the first, as in a category's own answer.
                 val byId = LinkedHashMap<String, CatalogItem>()
                 f.forEachLine { line -> item(kind, Model.json.parseToJsonElement(line), groups[gi].id)?.let { byId.putIfAbsent(it.id, it) } }
@@ -1147,6 +1160,9 @@ object XtreamProvider : Provider {
                 if (!env.cache.writeLazyItems(source.id, kind, gi, byId.values.toList())) return err(ErrorCode.STORAGE, "the category could not be saved")
                 written++
             }
+            // Only a missing groups file makes this fail; those categories then read as never
+            // fetched, which is what they looked like before the mark existed.
+            if (empty.isNotEmpty()) env.cache.markWholeEmpty(source.id, kind, empty)
             return Outcome.Ok(written)
         } finally {
             file.delete()

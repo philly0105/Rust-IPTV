@@ -6,6 +6,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 /** Port of roku/tests/cache.test.brs, plus the index the commit writes. */
 class CacheTest {
@@ -239,5 +242,149 @@ class CacheTest {
         assertTrue(Cache.isCatalogFile("episode-g-3.json") && Cache.isCatalogFile("recent.json") && !Cache.isCatalogFile("xt-meta.json"))
         assertTrue(isSeparatorName("##### SPORTS #####") && isSeparatorName("=== UK") && !isSeparatorName("BBC One"))
         assertEquals(IndexLine("live", "7", 2, "BBC\tOne"), parseIndexLine("live\t7\t2\tBBC\tOne"))
+    }
+
+    /**
+     * A cache the app wrote before Streaming (no `raw`, no `wholeEmpty`, no `matchedIndexed`)
+     * loads as it is: the update needs no migration and no re-sync to start.
+     */
+    @Test fun aCacheWrittenBeforeStreamingStillLoads() {
+        val dir = cache.dir("old").apply { mkdirs() }
+        File(dir, "meta.json").writeText(
+            """{"syncedAt":1765000000,"counts":{"live":-1,"movie":-1,"series":2},"lazy":true,"seriesIndexed":"english","wholeIndexed":["series","movie"]}""",
+        )
+        File(dir, "movie-groups.json").writeText(
+            """[{"id":"219","name":"NETFLIX MOVIES","count":-1,"kind":"movie","is4k":true,"lazy":true},""" +
+                """{"id":"137","name":"NETFLIX MOVIES","count":3,"kind":"movie","index":1,"lazy":true}]""",
+        )
+        val meta = cache.meta("old")!!
+        assertEquals(listOf(Kind.SERIES, Kind.MOVIE), meta.wholeIndexed)
+        assertEquals("english", meta.seriesIndexed)
+        assertNull(meta.matchedIndexed)
+        val groups = cache.groups("old", Kind.MOVIE)!!
+        assertEquals(listOf("219", "137"), groups.map { it.id })
+        assertEquals(true, groups[0].is4k)
+        assertEquals(1, groups[1].index)
+        assertTrue(groups.all { it.raw == null && it.wholeEmpty == null })
+
+        // Unset, the new fields are not written either, so an unchanged group's line stays as it was.
+        val text = Model.json.encodeToString(Group.serializer(), groups[1])
+        assertEquals("""{"id":"137","name":"NETFLIX MOVIES","count":3,"kind":"movie","index":1,"lazy":true}""", text)
+        assertFalse(Model.json.encodeToString(Meta.serializer(), meta).contains("matchedIndexed"))
+    }
+
+    @Test fun theProvidersCategoryNameIsKeptOnlyWhenCleaningChangedIt() {
+        val tagged = "NETFLIX MOVIES ⁴ᴷ ³⁸⁴⁰ᴾ ᴰᵒˡᵇʸ ⱽᶦˢᶦᵒⁿ"
+        val w = cache.beginSync("s1")
+        val groups = w.putGroups(
+            Kind.MOVIE,
+            listOf(
+                Group("219", tagged, -1, Kind.MOVIE, lazy = true),
+                Group("137", "NETFLIX MOVIES", -1, Kind.MOVIE, lazy = true),
+                // Already clean and carrying its provider name from before: that name stays.
+                Group("9", "VIAPLAY MOVIES", -1, Kind.MOVIE, raw = "VIAPLAY MOVIES ᴴᴰ", lazy = true),
+            ),
+        )
+        w.putGroups(Kind.LIVE, listOf(Group("1", "News ⁴ᴷ", 0, Kind.LIVE), Group("2", "Sports", 0, Kind.LIVE)))
+        assertTrue(w.commit(Counts()) { it.copy(lazy = true) })
+        assertEquals("NETFLIX MOVIES", groups[0].name)
+        assertEquals(tagged, groups[0].raw)
+        assertEquals(true, groups[0].is4k)
+        assertNull(groups[1].raw)
+        assertEquals("VIAPLAY MOVIES ᴴᴰ", groups[2].raw)
+        assertEquals(tagged, cache.groups("s1", Kind.MOVIE)!![0].raw)
+        assertNull(cache.groups("s1", Kind.MOVIE)!![1].raw)
+        val live = cache.groups("s1", Kind.LIVE)!!
+        assertEquals("one rule for every kind", "News ⁴ᴷ", live[0].raw)
+        assertNull(live[0].is4k)
+        assertNull(live[1].raw)
+
+        // Opening the category rewrites the groups file with its count: the name stays.
+        assertTrue(cache.writeLazyItems("s1", Kind.MOVIE, 0, listOf(Movie(id = "m1", name = "Harbor Lights"))))
+        assertEquals(1, cache.groups("s1", Kind.MOVIE)!![0].count)
+        assertEquals(tagged, cache.groups("s1", Kind.MOVIE)!![0].raw)
+
+        // A sync that carries the kind over copies the file as it is.
+        val w2 = cache.beginSync("s1")
+        w2.putGroups(Kind.LIVE, emptyList())
+        assertEquals(1, w2.keepKind(Kind.MOVIE))
+        assertTrue(w2.commit(Counts()) { it.copy(lazy = true) })
+        assertEquals(tagged, cache.groups("s1", Kind.MOVIE)!![0].raw)
+        assertEquals("VIAPLAY MOVIES ᴴᴰ", cache.groups("s1", Kind.MOVIE)!![2].raw)
+    }
+
+    @Test fun categoriesTheWholeListHadNothingForAreMarked() {
+        val w = cache.beginSync("s1")
+        w.putGroups(Kind.MOVIE, (0..3).map { Group("$it", "Group $it", -1, Kind.MOVIE, lazy = true) })
+        assertTrue(w.commit(Counts()) { it.copy(lazy = true) })
+        assertTrue(cache.writeLazyItems("s1", Kind.MOVIE, 1, listOf(Movie(id = "m1", name = "Quiet Field"))))
+
+        assertTrue(cache.markWholeEmpty("s1", Kind.MOVIE, listOf(0, 1, 3, 9, -1)))
+        val groups = cache.groups("s1", Kind.MOVIE)!!
+        assertEquals(true, groups[0].wholeEmpty)
+        assertNull("a category that has its file is not empty", groups[1].wholeEmpty)
+        assertNull("not named", groups[2].wholeEmpty)
+        assertEquals(true, groups[3].wholeEmpty)
+        assertEquals("the mark is no file: opening it still asks", null, cache.items("s1", Kind.MOVIE, 0))
+        assertEquals(listOf(-1, 1, -1, -1), groups.map { it.count })
+
+        assertTrue("marking again changes nothing", cache.markWholeEmpty("s1", Kind.MOVIE, listOf(0)))
+        // A complete commit writes `[]` for every catalog kind: an index past its end is skipped.
+        assertTrue(cache.markWholeEmpty("s1", Kind.SERIES, listOf(0)))
+        assertEquals(emptyList<Group>(), cache.groups("s1", Kind.SERIES))
+        assertFalse("no groups file", cache.markWholeEmpty("nope", Kind.MOVIE, listOf(0)))
+        assertTrue(File(cache.dir("s1"), "live-groups.json").delete())
+        assertFalse("no groups file", cache.markWholeEmpty("s1", Kind.LIVE, listOf(0)))
+        assertFalse("nothing recreated", File(cache.dir("s1"), "live-groups.json").exists())
+
+        // Opened later and found to hold titles after all: the mark goes.
+        assertTrue(cache.writeLazyItems("s1", Kind.MOVIE, 3, listOf(Movie(id = "m3", name = "Late Arrival"))))
+        assertNull(cache.groups("s1", Kind.MOVIE)!![3].wholeEmpty)
+        assertEquals(true, cache.groups("s1", Kind.MOVIE)!![0].wholeEmpty)
+        // An empty answer when opened by hand is a file, so it reads as fetched, not marked.
+        assertTrue(cache.writeLazyItems("s1", Kind.MOVIE, 0, emptyList()))
+        assertNull(cache.groups("s1", Kind.MOVIE)!![0].wholeEmpty)
+        assertTrue(cache.hasItems("s1", Kind.MOVIE, 0))
+    }
+
+    @Test fun theStreamingPartOfASourceSurvivesASync() {
+        val w = cache.beginSync("s1")
+        w.putGroups(Kind.LIVE, listOf(Group("g1", "News", 0, Kind.LIVE)))
+        assertTrue(w.commit(Counts()))
+        val part = File(cache.dir("s1"), "svc-part").apply { mkdirs() }
+        File(part, "netflix.jsonl").writeText("{}\n")
+        val w2 = cache.beginSync("s1")
+        w2.putGroups(Kind.LIVE, listOf(Group("g2", "Sports", 0, Kind.LIVE)))
+        assertTrue(w2.commit(Counts()))
+        assertEquals("Sports", cache.groups("s1", Kind.LIVE)!![0].name)
+        assertEquals("{}\n", File(part, "netflix.jsonl").readText())
+        cache.clearSource("s1")
+        assertFalse(part.exists())
+    }
+
+    @Test fun clearingASourceWaitsForAStreamingFileOperation() {
+        cache.writeText("s1", "x.txt", "1")
+        val inside = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val holder = thread {
+            cache.underReadLock {
+                inside.countDown()
+                release.await(10, TimeUnit.SECONDS)
+            }
+        }
+        assertTrue(inside.await(5, TimeUnit.SECONDS))
+        val cleared = CountDownLatch(1)
+        val clearer = thread {
+            cache.clearSource("s1")
+            cleared.countDown()
+        }
+        assertFalse("clearSource waits while the block runs", cleared.await(300, TimeUnit.MILLISECONDS))
+        // Nothing else reads here: with a writer queued, a new reader would wait behind it.
+        assertTrue(File(cache.dir("s1"), "x.txt").isFile)
+        release.countDown()
+        assertTrue(cleared.await(5, TimeUnit.SECONDS))
+        assertFalse(cache.dir("s1").exists())
+        holder.join()
+        clearer.join()
     }
 }

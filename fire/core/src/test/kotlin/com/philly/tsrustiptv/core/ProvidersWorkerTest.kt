@@ -17,6 +17,7 @@ import org.junit.Before
 import org.junit.Test
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Port of roku/tests/providers-worker.test.brs: the providers as the Catalog drives them (sync,
@@ -296,5 +297,377 @@ class ProvidersWorkerTest {
         assertEquals("tried again later", Kind.MOVIE, idx.current?.kind)
         assertEquals(0, idx.current!!.fails)
         assertTrue(idx.current!!.waitUntil > now)
+    }
+
+    /**
+     * A per-category panel for the relay plan: a list request with a category_id answers one
+     * invented title of that category, so each fetch fills exactly the category it asked for.
+     * Counts the requests, the most running at once and the requests an abort interrupted.
+     */
+    private class CategoryLists(http: FakeHttp) {
+        val asked: MutableList<Pair<String, String>> = java.util.Collections.synchronizedList(ArrayList())
+        val running = AtomicInteger()
+        val most = AtomicInteger()
+        val aborted = AtomicInteger()
+
+        /** Category ids that answer 404, which the provider does not retry. */
+        val missing: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+        /** A category id whose request hangs until it is aborted; `blocked` opens when it starts. */
+        @Volatile var block: String? = null
+        @Volatile var blocked: CountDownLatch? = null
+        private val ids = AtomicInteger()
+
+        init {
+            http.on("category_id=") { call ->
+                val action = ProviderFakes.queryParam(call.url, "action")
+                val cat = ProviderFakes.queryParam(call.url, "category_id")
+                asked.add(action to cat)
+                most.accumulateAndGet(running.incrementAndGet(), ::maxOf)
+                try {
+                    if (cat == block) {
+                        blocked?.countDown()
+                        try {
+                            Thread.sleep(30000)
+                        } catch (e: InterruptedException) {
+                            aborted.incrementAndGet()
+                            throw e
+                        }
+                    }
+                    if (cat in missing) return@on HttpResult(404, "", httpErrorFor(404))
+                    val n = ids.incrementAndGet()
+                    val row = if (action == "get_series") {
+                        """{"series_id":$n,"name":"Invented Show $n","category_id":"$cat"}"""
+                    } else {
+                        """{"stream_id":$n,"name":"Invented Film $n","category_id":"$cat","container_extension":"mp4"}"""
+                    }
+                    HttpResult(200, "[$row]", null)
+                } finally {
+                    running.decrementAndGet()
+                }
+            }
+        }
+
+        fun seriesCalls(): Int = asked.count { it.first == "get_series" }
+    }
+
+    /** The relay source "wx" with the account's real category lists, synced, its series pass done. */
+    private suspend fun relayWorker(seriesDone: Boolean = true): Pair<Worker, CategoryLists> {
+        val w = Worker()
+        w.panel.bodies["get_vod_categories"] = Fixtures.text("xtream/netflix/movie-categories.json")
+        w.panel.bodies["get_series_categories"] = Fixtures.text("xtream/netflix/series-categories.json")
+        val lists = CategoryLists(w.app.http)
+        w.app.relay = RelaySettings("http://10.0.0.5:8090", "k", "wx")
+        assertTrue(w.app.catalog.sync("wx", force = true).isOk)
+        assertTrue(w.app.catalog.relaySearches("wx"))
+        if (seriesDone) w.app.cache.updateMeta("wx") { it.copy(seriesIndexed = "english") }
+        return w to lists
+    }
+
+    private fun groupAt(w: Worker, entry: Pair<String, Int>): Group = w.app.cache.groups("wx", entry.first)!![entry.second]
+
+    private fun requestOf(w: Worker, entry: Pair<String, Int>): Pair<String, String> =
+        (if (entry.first == Kind.MOVIE) "get_vod_streams" else "get_series") to groupAt(w, entry).id
+
+    /**
+     * The relay source's service categories, with the account's real category lists: only the
+     * matched categories Streaming shows, movies in list order, then the service series the
+     * series pass's English rule left out. No look-alike, no category of another language.
+     */
+    @Test fun theRelayPlanAsksOnlyForMatchedShownCategories() = runBlocking {
+        val (w, _) = relayWorker()
+        val idx = w.indexer
+        idx.plan()
+        assertTrue("after the series pass", idx.current!!.matched)
+        assertEquals(Kind.MOVIE, idx.current!!.kind)
+        val order = idx.matchedOrder("wx")
+        assertTrue(order.size in 1..MATCHED_MAX)
+        assertEquals("each category once", order.size, order.toSet().size)
+        val movies = order.takeWhile { it.first == Kind.MOVIE }
+        assertEquals("movies first, then series", order.size - movies.size, order.count { it.first == Kind.SERIES })
+        assertEquals("in list order", movies.map { it.second }.sorted(), movies.map { it.second })
+
+        val movieNames = movies.map { groupAt(w, it).name }
+        val movieRaw = movies.map { groupAt(w, it).raw ?: groupAt(w, it).name }
+        for (name in listOf("NETFLIX MOVIES", "DISNEY+ MOVIES", "APPLE+ MOVIES", "VIAPLAY MOVIES", "DISCOVERY+ MOVIES")) {
+            assertTrue(name, name in movieNames)
+        }
+        assertTrue("the 4K category, found by its provider name", "NETFLIX MOVIES ⁴ᴷ ³⁸⁴⁰ᴾ ᴰᵒˡᵇʸ ⱽᶦˢᶦᵒⁿ" in movieRaw)
+        for (name in listOf("PARAMOUNT PICTURES", "DE - NETFLIX PRODUKTION", "FR - NETFLIX FILMS", "GR - HBO MAX", "JP - NETFLIX")) {
+            assertFalse(name, name in movieNames)
+        }
+        for (entry in order) {
+            val g = groupAt(w, entry)
+            val match = ServiceDetect.category(g.raw, g.name, g.is4k, entry.first)
+            assertNotNull("${g.name} feeds a service", match)
+            assertTrue("${g.name} is shown in English", StreamingGroups.shown(match!!.lang, "english"))
+        }
+        val series = order.drop(movies.size).map { groupAt(w, it).name }
+        assertTrue("the series pass hid it, Streaming shows it", "VIAPLAY SERIES" in series)
+        assertTrue("only what the series pass left out", series.none { isEnglishGroup(it) })
+        println("relay plan, english: ${movies.size} movie and ${series.size} series categories")
+
+        // Every language: the list is longer than the budget and is cut to it.
+        w.app.store.setSetting("groupLanguage", "all")
+        idx.plan()
+        val all = idx.matchedOrder("wx")
+        assertEquals(MATCHED_MAX, all.size)
+        assertTrue("every series category was in the series pass", all.all { it.first == Kind.MOVIE })
+        assertEquals(all.map { it.second }.sorted(), all.map { it.second })
+    }
+
+    /**
+     * The request budget: one request per matched category, one at a time, then the pass is
+     * recorded and not repeated, not even after a re-sync. A non-relay source never gets it.
+     */
+    @Test fun theRelayPlanFetchesEachCategoryOnceOneAtATime() = runBlocking(Dispatchers.Default) {
+        val (w, lists) = relayWorker(seriesDone = false)
+        val idx = w.indexer
+        // The relay source's plans in order: no whole lists, series, service categories, live.
+        idx.plan()
+        assertFalse(idx.current!!.whole)
+        assertFalse(idx.current!!.matched)
+        assertEquals(Kind.SERIES, idx.current!!.kind)
+        assertTrue(idx.willFill("wx"))
+        w.app.cache.updateMeta("wx") { it.copy(seriesIndexed = "english") }
+        idx.plan()
+        assertTrue(idx.current!!.matched)
+        assertEquals(5000L, idx.current!!.idleMs)
+        assertTrue(idx.willFill("wx"))
+        val order = idx.matchedOrder("wx")
+        // One category was opened by hand before: it is skipped, and it still counts in the budget.
+        val opened = order[1]
+        assertTrue(w.app.catalog.items("wx", opened.first, opened.second).isOk)
+        lists.asked.clear()
+        w.app.http.calls.clear()
+
+        var steps = 0
+        while (idx.current?.matched == true && steps < 200) {
+            idx.step()
+            steps++
+        }
+        assertEquals("then live", Kind.LIVE, idx.current?.kind)
+        assertEquals("english", w.app.cache.meta("wx")!!.matchedIndexed)
+        assertFalse(idx.willFill("wx"))
+        val expected = order.filter { it != opened }.map { requestOf(w, it) }
+        assertEquals("one request per category, in order", expected, lists.asked.toList())
+        assertEquals("nothing else was asked", expected.size, w.app.http.calls.size)
+        assertEquals("one at a time", 1, lists.most.get())
+        assertTrue(lists.seriesCalls() >= 1)
+        for (entry in order) assertTrue(w.app.cache.hasItems("wx", entry.first, entry.second))
+        assertTrue("a waiting search hears of it", idx.revision.value >= 2)
+
+        // A re-sync keeps the categories and the record: the pass is not repeated.
+        assertTrue(w.app.catalog.sync("wx", force = true).isOk)
+        assertEquals("english", w.app.cache.meta("wx")!!.matchedIndexed)
+        // A sync does not carry the series record over (as before Streaming): that pass runs again
+        // over the categories it has no file for, and the service categories do not follow it.
+        idx.plan()
+        assertEquals(Kind.SERIES, idx.current?.kind)
+        assertFalse(idx.current!!.matched)
+        w.app.cache.updateMeta("wx") { it.copy(seriesIndexed = "english") }
+        idx.plan()
+        assertEquals(Kind.LIVE, idx.current?.kind)
+        assertFalse(idx.current!!.matched)
+        for (entry in order) assertTrue(w.app.cache.hasItems("wx", entry.first, entry.second))
+
+        // Every language is another round, inside the same budget: only the new categories.
+        lists.asked.clear()
+        w.app.store.setSetting("groupLanguage", "all")
+        w.app.cache.updateMeta("wx") { it.copy(seriesIndexed = "all") }
+        idx.plan()
+        assertTrue(idx.current!!.matched)
+        assertTrue(idx.willFill("wx"))
+        steps = 0
+        while (idx.current?.matched == true && steps < 200) {
+            idx.step()
+            steps++
+        }
+        assertEquals("all", w.app.cache.meta("wx")!!.matchedIndexed)
+        assertTrue(lists.asked.size in 1..MATCHED_MAX)
+        assertTrue("the English round's categories are not asked again", lists.asked.none { it in expected })
+        assertEquals(1, lists.most.get())
+
+        // Without the relay the source gets its whole lists, never this plan.
+        w.app.relay = null
+        w.app.cache.updateMeta("wx") { it.copy(wholeIndexed = listOf(Kind.SERIES, Kind.MOVIE), matchedIndexed = null, liveIndexed = null) }
+        idx.plan()
+        assertEquals(Kind.LIVE, idx.current?.kind)
+        assertFalse(idx.current!!.matched)
+        assertFalse(idx.willFill("wx"))
+    }
+
+    /** A category that keeps failing is asked three times, then skipped; the pass is not recorded. */
+    @Test fun theRelayPlanSkipsACategoryAfterThreeFailures() = runBlocking {
+        val (w, lists) = relayWorker()
+        val idx = w.indexer
+        idx.plan()
+        val order = idx.matchedOrder("wx")
+        val bad = groupAt(w, order[0]).id
+        lists.missing.add(bad)
+        var steps = 0
+        while (idx.current?.matched == true && steps < 300) {
+            idx.step()
+            w.now += 31_000
+            steps++
+        }
+        assertEquals("three tries, no more", 3, lists.asked.count { it.second == bad })
+        assertEquals("the others once each", order.size - 1, lists.asked.count { it.second != bad })
+        assertNull("not recorded: a later round tries it again", w.app.cache.meta("wx")!!.matchedIndexed)
+        assertTrue(idx.willFill("wx"))
+        assertFalse("the source is skipped for now", idx.current?.sourceId == "wx" && idx.current!!.matched)
+
+        // A refused account stops it at once, and willFill says so.
+        w.app.http.on("category_id=") { HttpResult(401, "", httpErrorFor(401)) }
+        idx.plan()
+        assertTrue(idx.current!!.matched)
+        idx.step()
+        assertNull(idx.current)
+        assertFalse(idx.willFill("wx"))
+    }
+
+    /**
+     * A fetch of the relay plan gives way: to a browsing request at once, to playback when the
+     * indexer sees the app is no longer idle. The request is aborted, and the category is asked
+     * again after 5 s idle without counting as a failure.
+     */
+    @Test fun theRelayPlanGivesWay() = runBlocking(Dispatchers.Default) {
+        val (w, lists) = relayWorker()
+        var idle = Long.MAX_VALUE
+        var now = 1_000_000L
+        val idx = XtreamIndexer(w.app.catalog, w.app.store, w.app.cache, idleFor = { idle }, clock = { now }, tickMs = 5)
+        idx.plan()
+        val first = idx.matchedOrder("wx")[0]
+        val firstId = groupAt(w, first).id
+
+        // A browsing request arrives while the fetch runs.
+        lists.block = firstId
+        lists.blocked = CountDownLatch(1)
+        val step = launch { idx.step() }
+        assertTrue(lists.blocked!!.await(5, TimeUnit.SECONDS))
+        assertEquals("Jane Doe", withTimeout(5000) { w.app.catalog.movieInfo("wx", "301") }.getOrNull()!!.director)
+        withTimeout(5000) { step.join() }
+        assertEquals(1, lists.aborted.get())
+        assertFalse(w.app.cache.hasItems("wx", first.first, first.second))
+        assertEquals("the same category again", 0, idx.current!!.next)
+        assertEquals("not a failure", 0, idx.current!!.fails)
+        assertEquals(now + 5000, idx.current!!.waitUntil)
+
+        // A stream starts while the fetch runs.
+        now += 5001
+        lists.blocked = CountDownLatch(1)
+        val again = launch { idx.step() }
+        assertTrue(lists.blocked!!.await(5, TimeUnit.SECONDS))
+        idle = 0
+        withTimeout(5000) { again.join() }
+        assertEquals(2, lists.aborted.get())
+        assertFalse(w.app.cache.hasItems("wx", first.first, first.second))
+        assertEquals(0, idx.current!!.next)
+        assertEquals(0, idx.current!!.fails)
+
+        // Idle again: the same category comes in.
+        lists.block = null
+        idle = Long.MAX_VALUE
+        now += 5001
+        idx.step()
+        assertTrue(w.app.cache.hasItems("wx", first.first, first.second))
+        assertEquals(3, lists.asked.count { it.second == firstId })
+        assertEquals("one at a time throughout", 1, lists.most.get())
+        assertNull(w.app.cache.meta("wx")!!.matchedIndexed)
+    }
+
+    /**
+     * The relay plan through `run`, as the app drives it: nothing is asked before 5 s idle, and
+     * the pass ends with every category in.
+     */
+    @Test fun theRelayPlanWaitsForTheAppToBeIdle() = runBlocking(Dispatchers.Default) {
+        val (w, lists) = relayWorker()
+        w.app.cache.updateMeta("wx") { it.copy(liveIndexed = true) }
+        val idle = java.util.concurrent.atomic.AtomicLong(0)
+        val idx = XtreamIndexer(w.app.catalog, w.app.store, w.app.cache, idleFor = { idle.get() }, tickMs = 5)
+        val job = launch { idx.run() }
+        delay(300)
+        assertEquals("the app is busy: nothing asked", 0, lists.asked.size)
+        idle.set(4999)
+        delay(300)
+        assertEquals("under 5 s idle: nothing asked", 0, lists.asked.size)
+        idle.set(5000)
+        withTimeout(10_000) {
+            while (w.app.cache.meta("wx")?.matchedIndexed == null) delay(10)
+        }
+        job.cancelAndJoin()
+        assertEquals(1, lists.most.get())
+        assertFalse(idx.active)
+    }
+
+    /** A refused account stops the pass until the source syncs again; then it finishes. */
+    @Test fun aRefusedAccountWaitsForItsNextSync() = runBlocking(Dispatchers.Default) {
+        val (w, _) = relayWorker()
+        w.app.cache.updateMeta("wx") { it.copy(liveIndexed = true) }
+        w.app.http.on("category_id=") { HttpResult(401, "", httpErrorFor(401)) }
+        val idx = XtreamIndexer(w.app.catalog, w.app.store, w.app.cache, idleFor = { Long.MAX_VALUE }, tickMs = 5)
+        val job = launch { idx.run() }
+        withTimeout(5000) {
+            while (idx.willFill("wx")) delay(10)
+        }
+        assertFalse(idx.active)
+        val refused = w.app.http.calls.count { it.url.contains("category_id=") }
+        delay(200)
+        assertEquals("nothing more is asked", refused, w.app.http.calls.count { it.url.contains("category_id=") })
+
+        // New credentials: the sync ends and the pass picks up where it stopped.
+        val fresh = CategoryLists(w.app.http)
+        assertTrue(w.app.catalog.sync("wx", force = true).isOk)
+        w.app.cache.updateMeta("wx") { it.copy(seriesIndexed = "english", liveIndexed = true) }
+        withTimeout(10_000) {
+            while (w.app.cache.meta("wx")?.matchedIndexed == null) delay(10)
+        }
+        job.cancelAndJoin()
+        assertTrue(fresh.asked.isNotEmpty())
+        assertFalse(idx.willFill("wx"))
+    }
+
+    /**
+     * willFill, which Streaming reads to tell "still loading" from "no titles": true while a pass
+     * may still fill the source's categories, false once none will.
+     */
+    @Test fun willFillTellsWhetherAPassIsStillToCome() = runBlocking {
+        val w = Worker()
+        val idx = w.indexer
+        assertFalse("not saved", idx.willFill("nope"))
+        assertFalse("not on demand", idx.willFill("ws"))
+        assertFalse("no catalog yet", idx.willFill("wx"))
+        assertTrue(w.app.catalog.sync("wx", force = true).isOk)
+        assertTrue("the whole lists are to come", idx.willFill("wx"))
+
+        // Both whole lists fail three times while the series pass is not done: still true.
+        w.panel.fail["get_series"] = 404
+        w.panel.fail["get_vod_streams"] = 404
+        idx.plan()
+        var steps = 0
+        while (idx.current?.whole == true && steps < 20) {
+            idx.step()
+            w.now += 31_000
+            steps++
+        }
+        assertFalse("both whole lists gave up", idx.current?.whole == true)
+        assertNull(w.app.cache.meta("wx")!!.wholeIndexed)
+        assertTrue("the series pass still runs", idx.willFill("wx"))
+        w.app.cache.updateMeta("wx") { it.copy(seriesIndexed = "english") }
+        assertFalse("nothing left that fills categories (live does not count)", idx.willFill("wx"))
+
+        // The Categories setting changes: the series pass runs again.
+        w.app.store.setSetting("groupLanguage", "all")
+        assertTrue(idx.willFill("wx"))
+        w.app.store.setSetting("groupLanguage", "english")
+
+        // The relay source also waits for its service categories.
+        w.app.relay = RelaySettings("http://10.0.0.5:8090", "k", "wx")
+        assertTrue(idx.willFill("wx"))
+        w.app.cache.updateMeta("wx") { it.copy(matchedIndexed = "english") }
+        assertFalse(idx.willFill("wx"))
+        // Any thread may ask.
+        w.app.cache.updateMeta("wx") { it.copy(matchedIndexed = null) }
+        assertTrue(kotlinx.coroutines.withContext(Dispatchers.IO) { idx.willFill("wx") })
     }
 }

@@ -157,12 +157,14 @@ class Catalog(
 
     /**
      * The items of the group at `groupIndex` (a Group's `index`). A group of an on-demand source
-     * is fetched the first time. Apply `Parental.filterItems` before showing them.
+     * is fetched the first time. Apply `Parental.filterItems` before showing them. A background
+     * fetch passes `yields`: any other provider call, a Play press included, then cancels it
+     * (it answers CANCELLED) instead of waiting behind it.
      */
-    suspend fun items(sourceId: String, kind: String, groupIndex: Int): Outcome<List<CatalogItem>> {
+    suspend fun items(sourceId: String, kind: String, groupIndex: Int, yields: Boolean = false): Outcome<List<CatalogItem>> {
         val source = store.source(sourceId) ?: return unknownSource
         local { cache.items(source.id, kind, groupIndex)?.let { Outcome.Ok(it) } ?: notCached }.let { if (it.isOk) return it }
-        return provider {
+        return provider(yields = yields) {
             var items = cache.items(source.id, kind, groupIndex)
             if (items == null && !cache.hasCatalog(source.id)) {
                 val synced = syncNow(source, force = false)
@@ -204,11 +206,14 @@ class Catalog(
         return local { Outcome.Ok(cache.recent(source.id)) }
     }
 
-    /** Movie details, cached after the first answer. */
-    suspend fun movieInfo(sourceId: String, id: String): Outcome<MovieInfo> {
+    /**
+     * Movie details, cached after the first answer. `polite` (a featured title's details) waits its
+     * turn without cancelling a yielding background fetch.
+     */
+    suspend fun movieInfo(sourceId: String, id: String, polite: Boolean = false): Outcome<MovieInfo> {
         val source = store.source(sourceId) ?: return unknownSource
         local { cache.readMovieInfo(source.id, id)?.let { Outcome.Ok(it) } ?: notCached }.let { if (it.isOk) return it }
-        return provider { movieInfoNow(source, id) }
+        return provider(polite = polite) { movieInfoNow(source, id) }
     }
 
     private fun movieInfoNow(source: Source, id: String): Outcome<MovieInfo> {
@@ -220,15 +225,16 @@ class Catalog(
 
     /**
      * Series details with seasons and episodes, cached after the first answer (M3U series info is
-     * rebuilt from the source's own files each time, so a re-sync's new episodes show).
+     * rebuilt from the source's own files each time, so a re-sync's new episodes show). `polite` as
+     * in [movieInfo].
      */
-    suspend fun seriesInfo(sourceId: String, id: String): Outcome<SeriesInfo> {
+    suspend fun seriesInfo(sourceId: String, id: String, polite: Boolean = false): Outcome<SeriesInfo> {
         val source = store.source(sourceId) ?: return unknownSource
         val p = registry.get(source.type)
         if (!p.cachesSeriesInfo) return local { p.seriesInfo(source, id, env) }
         local { cache.readSeriesInfo(source.id, id)?.takeIf { !seriesInfoOutdated(source, it) }?.let { Outcome.Ok(it) } ?: notCached }
             .let { if (it.isOk) return it }
-        return provider {
+        return provider(polite = polite) {
             val cached = cache.readSeriesInfo(source.id, id)
             if (cached != null && !seriesInfoOutdated(source, cached)) return@provider Outcome.Ok(cached)
             val out = p.seriesInfo(source, id, env)
@@ -547,17 +553,18 @@ class Catalog(
      * Work that may reach a provider: one at a time for the whole app. A cancelled caller aborts
      * the request in flight and frees the queue; [clearAll] does the same without cancelling the
      * caller, which then gets CANCELLED, and so are the calls already queued when it ran. A call
-     * that `yields` is cancelled the same way by any other provider call waiting for its turn.
+     * that `yields` is cancelled the same way by any other provider call waiting for its turn,
+     * except a `polite` one: that waits behind it like any queued call and leaves it running.
      */
-    private suspend fun <T> provider(yields: Boolean = false, block: () -> Outcome<T>): Outcome<T> {
+    private suspend fun <T> provider(yields: Boolean = false, polite: Boolean = false, block: () -> Outcome<T>): Outcome<T> {
         val asked = generation.get()
-        if (!yields) {
+        if (!yields && !polite) {
             // Counted before looking, and a yielding call looks after it is in flight: one of the
             // two always sees the other.
             waiting.incrementAndGet()
             if (yielding) inFlight?.cancel()
         }
-        var counted = !yields
+        var counted = !yields && !polite
         try {
             return mutex.withLock {
                 if (counted) {

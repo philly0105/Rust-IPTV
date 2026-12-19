@@ -612,4 +612,102 @@ class XtreamTest {
             server.stop(0)
         }
     }
+
+    /**
+     * The whole-list pass marks the categories the list held nothing for, so Streaming can tell
+     * "empty" from "never fetched". An interrupted pass marks nothing, and the mark is no file:
+     * opening such a category still asks the panel.
+     */
+    @Test fun theWholeListMarksTheCategoriesItHadNothingFor() {
+        val app = TestApp()
+        val panel = FakePanel(app.http)
+        panel.bodies["get_vod_categories"] =
+            """[{"category_id":"1","category_name":"NETFLIX MOVIES"},{"category_id":"2","category_name":"Quiet Corner"},""" +
+            """{"category_id":"3","category_name":"Empty Shelf"},{"category_id":"4","category_name":"Opened Before"}]"""
+        panel.bodies["get_vod_streams"] =
+            """[{"stream_id":1,"name":"Harbor Lights","category_id":"1"},{"stream_id":2,"name":"Paper Moons","category_id":"2"}]"""
+        val s = source()
+        assertTrue(xt.sync(s, app.env) { _, _, _ -> }.isOk)
+        // Opened by hand and found empty: it has its file, so it is fetched, not marked.
+        assertTrue(app.cache.writeLazyItems(s.id, Kind.MOVIE, 3, emptyList()))
+
+        // Interrupted (the pass gave way): nothing written, nothing marked.
+        Thread.currentThread().interrupt()
+        val cut = try {
+            xt.indexWhole(s, Kind.MOVIE, app.env)
+        } catch (e: InterruptedException) {
+            null
+        } finally {
+            Thread.interrupted()
+        }
+        assertTrue(cut == null || cut is Outcome.Err)
+        assertTrue(app.cache.groups(s.id, Kind.MOVIE)!!.all { it.wholeEmpty == null })
+        assertFalse(app.cache.hasItems(s.id, Kind.MOVIE, 0))
+
+        // Failed: nothing marked either.
+        panel.fail["get_vod_streams"] = 404
+        assertTrue(xt.indexWhole(s, Kind.MOVIE, app.env) is Outcome.Err)
+        assertTrue(app.cache.groups(s.id, Kind.MOVIE)!!.all { it.wholeEmpty == null })
+        panel.fail.clear()
+
+        assertEquals(2, xt.indexWhole(s, Kind.MOVIE, app.env).getOrNull())
+        val groups = app.cache.groups(s.id, Kind.MOVIE)!!
+        assertEquals(listOf(null, null, true, null), groups.map { it.wholeEmpty })
+        assertEquals(listOf(1, 1, -1, 0), groups.map { it.count })
+        assertFalse("the mark is no file", app.cache.hasItems(s.id, Kind.MOVIE, 2))
+
+        // Opening the marked category still asks the panel; its answer clears the mark.
+        val asked = panel.callsTo("get_vod_streams")
+        panel.bodies["get_vod_streams"] = """[{"stream_id":3,"name":"Late Arrival","category_id":"3"}]"""
+        assertEquals(listOf("3"), xt.loadGroup(s, Kind.MOVIE, 2, app.env).getOrNull()!!.map { it.id })
+        assertEquals(asked + 1, panel.callsTo("get_vod_streams"))
+        assertNull(app.cache.groups(s.id, Kind.MOVIE)!![2].wholeEmpty)
+    }
+
+    /**
+     * A re-sync takes `raw` from the panel's new names, carries the empty mark to a category's new
+     * position, and keeps the record of the relay source's matched-category pass.
+     */
+    @Test fun aReSyncKeepsWhatStreamingNeeds() {
+        val app = TestApp()
+        val panel = FakePanel(app.http)
+        val tagged = "NETFLIX MOVIES ⁴ᴷ ³⁸⁴⁰ᴾ ᴰᵒˡᵇʸ ⱽᶦˢᶦᵒⁿ"
+        panel.bodies["get_vod_categories"] =
+            """[{"category_id":"1","category_name":"$tagged"},{"category_id":"2","category_name":"Empty Shelf"},""" +
+            """{"category_id":"3","category_name":"Quiet Corner"}]"""
+        panel.bodies["get_vod_streams"] = """[{"stream_id":1,"name":"Harbor Lights","category_id":"1"}]"""
+        val s = source()
+        assertTrue(xt.sync(s, app.env) { _, _, _ -> }.isOk)
+        var groups = app.cache.groups(s.id, Kind.MOVIE)!!
+        assertEquals("NETFLIX MOVIES", groups[0].name)
+        assertEquals(tagged, groups[0].raw)
+        assertEquals(true, groups[0].is4k)
+        assertNull(groups[1].raw)
+        assertTrue(app.cache.writeLazyItems(s.id, Kind.MOVIE, 2, listOf(Movie(id = "9", name = "Paper Moons", groupId = "3"))))
+        assertTrue(app.cache.markWholeEmpty(s.id, Kind.MOVIE, listOf(1)))
+        assertTrue(app.cache.updateMeta(s.id) { it.copy(wholeIndexed = listOf(Kind.SERIES, Kind.MOVIE), matchedIndexed = "english") })
+
+        // The panel reorders and renames its categories, and adds one.
+        panel.bodies["get_vod_categories"] =
+            """[{"category_id":"4","category_name":"New Arrivals"},{"category_id":"3","category_name":"Quiet Corner ᴴᴰ"},""" +
+            """{"category_id":"2","category_name":"Empty Shelf"},{"category_id":"1","category_name":"NETFLIX MOVIES"}]"""
+        assertTrue(xt.sync(s, app.env) { _, _, _ -> }.isOk)
+        groups = app.cache.groups(s.id, Kind.MOVIE)!!
+        assertEquals(listOf("4", "3", "2", "1"), groups.map { it.id })
+        assertEquals("raw from the new names", listOf(null, "Quiet Corner ᴴᴰ", null, null), groups.map { it.raw })
+        assertEquals("Quiet Corner", groups[1].name)
+        assertEquals("the mark moves with its category", listOf(null, null, true, null), groups.map { it.wholeEmpty })
+        assertEquals(listOf("9"), app.cache.items(s.id, Kind.MOVIE, 1)!!.map { it.id })
+        assertFalse("a new category is unknown, not empty", app.cache.hasItems(s.id, Kind.MOVIE, 0))
+        val meta = app.cache.meta(s.id)!!
+        assertEquals("english", meta.matchedIndexed)
+        assertEquals(listOf(Kind.SERIES, Kind.MOVIE), meta.wholeIndexed)
+        assertEquals(0, panel.callsTo("get_vod_streams"))
+
+        // A category that gained titles since (it has its file now) loses the mark at the next sync.
+        assertTrue(app.cache.writeLazyItems(s.id, Kind.MOVIE, 2, listOf(Movie(id = "8", name = "Harbor Lights", groupId = "2"))))
+        assertTrue(xt.sync(s, app.env) { _, _, _ -> }.isOk)
+        assertNull(app.cache.groups(s.id, Kind.MOVIE)!![2].wholeEmpty)
+        assertEquals(1, app.cache.groups(s.id, Kind.MOVIE)!![2].count)
+    }
 }

@@ -500,4 +500,116 @@ class CatalogTest {
             assertEquals("live=$live", listOf("cd"), stops())
         }
     }
+
+    /** A store, cache and catalog with the worker panel's source "wx" synced (category lists only). */
+    private suspend fun panelApp(): Pair<TestApp, FakePanel> {
+        val app = TestApp()
+        val panel = FakePanel(app.http, worker = true)
+        app.store.saveSource(Source(id = "wx", type = "xtream", name = "Panel", server = "http://panel.example:8080", username = "demo", password = "secret"))
+        assertTrue(app.catalog.sync("wx", force = true).isOk)
+        return app to panel
+    }
+
+    /**
+     * A background category fetch (`yields`) gives way to any other provider call: the request is
+     * aborted, it answers CANCELLED, and nothing is written. Alone, it runs to the end.
+     */
+    @Test fun aYieldingFetchGivesWayToAnyOtherProviderCall() = runBlocking(Dispatchers.Default) {
+        val (app, panel) = panelApp()
+        val films = app.cache.groups("wx", Kind.MOVIE)!![0]
+        val started = CountDownLatch(1)
+        val aborted = CountDownLatch(1)
+        app.http.on("action=get_vod_streams") {
+            started.countDown()
+            try {
+                Thread.sleep(30000)
+            } catch (e: InterruptedException) {
+                aborted.countDown()
+                throw e
+            }
+            HttpResult(200, "[]", null)
+        }
+        val fetch = async { app.catalog.items("wx", Kind.MOVIE, 0, yields = true) }
+        assertTrue(started.await(5, TimeUnit.SECONDS))
+        assertEquals("Jane Doe", withTimeout(5000) { app.catalog.movieInfo("wx", "301") }.getOrNull()!!.director)
+        assertEquals(ErrorCode.CANCELLED, code(withTimeout(5000) { fetch.await() }))
+        assertTrue("the request was aborted", aborted.await(5, TimeUnit.SECONDS))
+        assertFalse(app.cache.hasItems("wx", Kind.MOVIE, 0))
+
+        // With nothing else asking, the same fetch answers and is cached like a category opened by hand.
+        app.http.on("action=get_vod_streams") { HttpResult(200, """[{"stream_id":7,"name":"Invented Film","category_id":"${films.id}"}]""", null) }
+        assertEquals(listOf("7"), app.catalog.items("wx", Kind.MOVIE, 0, yields = true).getOrNull()!!.map { it.id })
+        assertTrue(app.cache.hasItems("wx", Kind.MOVIE, 0))
+        val calls = panel.calls.size
+        assertEquals("then read from the cache", listOf("7"), app.catalog.items("wx", Kind.MOVIE, 0, yields = true).getOrNull()!!.map { it.id })
+        assertEquals(calls, panel.calls.size)
+    }
+
+    /**
+     * A polite request (a featured title's details) waits behind the background whole-list pass
+     * instead of cancelling it: the pass answers Ok, then the details are asked, one after the other.
+     */
+    @Test fun aPoliteRequestWaitsBehindTheWholeListAndLetsItFinish() = runBlocking(Dispatchers.Default) {
+        val (app, panel) = panelApp()
+        val films = app.cache.groups("wx", Kind.MOVIE)!![0]
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        app.http.on("action=get_vod_streams") {
+            started.countDown()
+            release.await(10, TimeUnit.SECONDS)
+            HttpResult(200, """[{"stream_id":7,"name":"Invented Film","category_id":"${films.id}"}]""", null)
+        }
+        val whole = async { app.catalog.indexWhole("wx", Kind.MOVIE) }
+        assertTrue(started.await(5, TimeUnit.SECONDS))
+        val movie = async { app.catalog.movieInfo("wx", "301", polite = true) }
+        val series = async { app.catalog.seriesInfo("wx", "401", polite = true) }
+        delay(300)
+        assertFalse("the details wait their turn", movie.isCompleted || series.isCompleted)
+        assertFalse("the pass is not cancelled", whole.isCompleted)
+        assertEquals(0, panel.callsTo("get_vod_info") + panel.callsTo("get_series_info"))
+        release.countDown()
+        assertEquals("the pass finished", 1, withTimeout(5000) { whole.await() }.getOrNull())
+        assertTrue(app.cache.hasItems("wx", Kind.MOVIE, 0))
+        assertEquals("Jane Doe", withTimeout(5000) { movie.await() }.getOrNull()!!.director)
+        assertTrue(withTimeout(5000) { series.await() }.isOk)
+        val actions = panel.calls.map { ProviderFakes.queryParam(it.url, "action") }
+        assertTrue("one after the other", actions.indexOf("get_vod_streams") < actions.indexOf("get_vod_info"))
+
+        // Cached now: a polite call answers at once and asks nothing.
+        val calls = panel.calls.size
+        assertEquals("Jane Doe", app.catalog.movieInfo("wx", "301", polite = true).getOrNull()!!.director)
+        assertEquals(calls, panel.calls.size)
+    }
+
+    /** A polite request also leaves a yielding category fetch running. */
+    @Test fun aPoliteRequestLeavesAYieldingFetchRunning() = runBlocking(Dispatchers.Default) {
+        val (app, _) = panelApp()
+        val films = app.cache.groups("wx", Kind.MOVIE)!![0]
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        app.http.on("action=get_vod_streams") {
+            started.countDown()
+            release.await(10, TimeUnit.SECONDS)
+            HttpResult(200, """[{"stream_id":7,"name":"Invented Film","category_id":"${films.id}"}]""", null)
+        }
+        val fetch = async { app.catalog.items("wx", Kind.MOVIE, 0, yields = true) }
+        assertTrue(started.await(5, TimeUnit.SECONDS))
+        val details = async { app.catalog.movieInfo("wx", "301", polite = true) }
+        delay(300)
+        assertFalse(details.isCompleted || fetch.isCompleted)
+        release.countDown()
+        assertEquals(listOf("7"), withTimeout(5000) { fetch.await() }.getOrNull()!!.map { it.id })
+        assertTrue(withTimeout(5000) { details.await() }.isOk)
+    }
+
+    @Test fun clearedGoesUpEachTimeTheCacheIsWiped() = runBlocking {
+        val app = TestApp()
+        assertEquals(0, app.catalog.cleared.value)
+        app.cache.writeText("s", "x.txt", "1")
+        app.catalog.clearAll()
+        assertEquals(1, app.catalog.cleared.value)
+        assertEquals("", app.cache.readText("s", "x.txt"))
+        app.catalog.clearAll()
+        assertEquals(2, app.catalog.cleared.value)
+    }
 }

@@ -7,7 +7,10 @@
 // `Catalog.items` (so each fetch waits its turn in the provider queue): the series of the shown
 // categories the whole list left out, then the live channels. When every live group is in, the
 // source gets its real channel count. The relay's source skips the whole lists: the relay
-// searches it.
+// searches it. Streaming still needs that source's service categories on disk, so after its
+// series pass a matched plan fetches the movie categories that name a streaming service (and the
+// service series categories the series pass hid), one at a time after 5 s idle, at most
+// MATCHED_MAX per Categories language, once: every fetch gives way to any other provider call.
 //
 // The app (App.kt) runs one for its lifetime on an IO thread and passes `idleFor`: the time since
 // a stream last played, the player was last open or the app was last in the background. A fetch
@@ -42,8 +45,13 @@ class XtreamIndexer(
     /** How often `run` looks for work. */
     private val tickMs: Long = 1000,
 ) {
-    /** What is being indexed: one kind of one source, group by group in `order`. */
-    internal class Plan(val sourceId: String, val kind: String, val idleMs: Long, val whole: Boolean = false) {
+    /**
+     * What is being indexed: one kind of one source, group by group in `order`; a matched plan
+     * walks `matchedOrder` instead, across both kinds.
+     */
+    internal class Plan(val sourceId: String, val kind: String, val idleMs: Long, val whole: Boolean = false, val matched: Boolean = false) {
+        /** For a matched plan: (kind, group index) in fetch order. */
+        var matchedOrder: List<Pair<String, Int>>? = null
         var order: List<Int>? = null
         var next = 0
         var fails = 0
@@ -59,8 +67,14 @@ class XtreamIndexer(
 
     @Volatile private var replan = false
 
-    /** "sourceId|kind" of whole-list passes that failed three times; not tried again this run. */
-    private val wholeFailed = HashSet<String>()
+    /**
+     * "sourceId|kind" of whole-list passes that failed three times; not tried again this run.
+     * Thread-safe because [willFill] reads it from the Streaming index's thread.
+     */
+    private val wholeFailed: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** Sources whose plan stopped on AUTH or EXPIRED this run; any thread may read. */
+    private val stopped: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     private val revisionFlow = MutableStateFlow(0)
 
     /** Categories to fetch when idle, as (sourceId, kind, category id); any thread may add. */
@@ -82,17 +96,28 @@ class XtreamIndexer(
     /** True while there is something left to index. */
     val active: Boolean get() = current != null
 
-    // Stub: slice B1 fills willFill (contract B section 3) and removes this line.
     /**
      * True while a background pass may still fill this source's categories. Any thread: it reads the
      * Store, meta.json, `stopped` and `wholeFailed`, never the indexer's `language` or `current`.
+     * Streaming shows a source's unfetched categories as loading while this holds, and as "no
+     * titles" once it does not.
      */
-    fun willFill(sourceId: String): Boolean = false
+    fun willFill(sourceId: String): Boolean {
+        val source = store.source(sourceId) ?: return false
+        val meta = lazyMeta(source) ?: return false
+        if (sourceId in stopped) return false
+        val lang = store.str("groupLanguage")
+        val relay = catalog.relaySearches(sourceId)
+        if (!relay && WHOLE_KINDS.any { it !in meta.wholeIndexed.orEmpty() && "$sourceId|$it" !in wholeFailed }) return true
+        if (meta.seriesIndexed.orEmpty() != lang) return true
+        return relay && meta.matchedIndexed.orEmpty() != lang
+    }
 
     /**
      * Picks what to index next: the first on-demand source with a whole list (series, then
      * movies) not sorted in yet, or whose series aren't indexed in the current Categories
-     * language, or whose live channels aren't. Series come before live.
+     * language, or (the relay's source only) whose streaming service categories aren't, or whose
+     * live channels aren't. Series and service categories come before live.
      */
     fun plan(skip: String = "") {
         language = store.str("groupLanguage")
@@ -101,11 +126,15 @@ class XtreamIndexer(
         for (s in store.sources()) {
             if (s.id == skip) continue
             val meta = lazyMeta(s) ?: continue
-            val whole = if (catalog.relaySearches(s.id)) null else WHOLE_KINDS.firstOrNull { it !in meta.wholeIndexed.orEmpty() && "${s.id}|$it" !in wholeFailed }
+            val relay = catalog.relaySearches(s.id)
+            val whole = if (relay) null else WHOLE_KINDS.firstOrNull { it !in meta.wholeIndexed.orEmpty() && "${s.id}|$it" !in wholeFailed }
             val needSeries = meta.seriesIndexed.orEmpty() != language
+            // Other sources' whole-list passes already cover every category.
+            val needMatched = relay && meta.matchedIndexed.orEmpty() != language
             next = when {
                 whole != null -> Plan(s.id, whole, 3000, whole = true)
                 needSeries -> Plan(s.id, Kind.SERIES, 3000)
+                needMatched -> Plan(s.id, Kind.MOVIE, 5000, matched = true)
                 meta.liveIndexed != true -> Plan(s.id, Kind.LIVE, 20000)
                 else -> null
             }
@@ -134,11 +163,40 @@ class XtreamIndexer(
     }
 
     /**
+     * The relay source's categories that feed a streaming service, as (kind, group index) in fetch
+     * order: the movie groups Streaming shows under the Categories setting, then the series groups
+     * Streaming shows but the series pass left out (its English rule hides `VIAPLAY SERIES`). Cut
+     * to [MATCHED_MAX] before cached groups are skipped, so a round never asks for more.
+     */
+    internal fun matchedOrder(sourceId: String): List<Pair<String, Int>> {
+        val out = ArrayList<Pair<String, Int>>()
+        cache.groups(sourceId, Kind.MOVIE)?.let { groups ->
+            for (m in StreamingGroups.matched(groups, Kind.MOVIE)) {
+                if (StreamingGroups.shown(m.match.lang, language)) out.add(Kind.MOVIE to m.group.index)
+            }
+        }
+        cache.groups(sourceId, Kind.SERIES)?.let { groups ->
+            for (m in StreamingGroups.matched(groups, Kind.SERIES)) {
+                if (StreamingGroups.shown(m.match.lang, language) && !groupShown(m.group.name)) out.add(Kind.SERIES to m.group.index)
+            }
+        }
+        return out.take(MATCHED_MAX)
+    }
+
+    /**
      * Runs until cancelled: one group at a time while the catalog is idle, planning again when a
      * sync ends or the Categories setting changes.
      */
     suspend fun run(): Unit = coroutineScope {
-        launch { catalog.syncProgress.collect { if (it != null && !it.active) replan = true } }
+        launch {
+            catalog.syncProgress.collect {
+                if (it != null && !it.active) {
+                    // A finished sync may carry new credentials: the source gets another try.
+                    stopped.remove(it.sourceId)
+                    replan = true
+                }
+            }
+        }
         plan()
         catalog.relayIndexReady()
         var lastStep = clock()
@@ -176,6 +234,7 @@ class XtreamIndexer(
         if (source == null || lazyMeta(source) == null) return plan(bg.sourceId)
         if (language != store.str("groupLanguage")) return plan()
         if (bg.whole) return stepWhole(bg, source)
+        if (bg.matched) return stepMatched(bg, source)
         val order = bg.order ?: order(cache.groups(source.id, bg.kind) ?: return plan(source.id), bg.kind).also { bg.order = it }
         while (bg.next < order.size && cache.hasItems(source.id, bg.kind, order[bg.next])) bg.next++
         if (bg.next >= order.size) {
@@ -200,7 +259,7 @@ class XtreamIndexer(
             }
             is Outcome.Err -> {
                 if (out.code == ErrorCode.AUTH || out.code == ErrorCode.EXPIRED) {
-                    current = null
+                    stop(source)
                     return
                 }
                 // Network trouble: wait, try the group again, and skip it after three failures.
@@ -239,7 +298,7 @@ class XtreamIndexer(
                 revisionFlow.value++
                 plan()
             }
-            out is Outcome.Err && (out.code == ErrorCode.AUTH || out.code == ErrorCode.EXPIRED) -> current = null
+            out is Outcome.Err && (out.code == ErrorCode.AUTH || out.code == ErrorCode.EXPIRED) -> stop(source)
             out is Outcome.Err && out.code == ErrorCode.CANCELLED -> bg.waitUntil = clock() + 30000
             else -> {
                 // Skipped after three failures: the categories still come one by one.
@@ -252,6 +311,62 @@ class XtreamIndexer(
                 }
             }
         }
+    }
+
+    /**
+     * Fetches the matched plan's next category, or records the pass and moves on when none is
+     * left. The fetch yields: any other provider call cancels it, and so does the app stopping
+     * being idle (a stream loading, the player opening, the app leaving the front), checked every
+     * tick. A fetch that gave way is no failure: the same category is asked again after 5 s.
+     */
+    private suspend fun stepMatched(bg: Plan, source: Source) {
+        val order = bg.matchedOrder ?: matchedOrder(source.id).also { bg.matchedOrder = it }
+        while (bg.next < order.size && cache.hasItems(source.id, order[bg.next].first, order[bg.next].second)) bg.next++
+        if (bg.next >= order.size) {
+            val done = !bg.incomplete && cache.updateMeta(source.id) { it.copy(matchedIndexed = language) }
+            revisionFlow.value++
+            plan(if (done) "" else source.id)
+            return
+        }
+        val (kind, gi) = order[bg.next]
+        val out = coroutineScope {
+            val job = async { catalog.items(source.id, kind, gi, yields = true) }
+            while (withTimeoutOrNull(tickMs) { job.join() } == null) {
+                if ((idleFor?.invoke() ?: Long.MAX_VALUE) < bg.idleMs) job.cancel()
+            }
+            try {
+                job.await()
+            } catch (e: CancellationException) {
+                ensureActive()
+                err(ErrorCode.CANCELLED, "gave way")
+            }
+        }
+        when {
+            out is Outcome.Ok -> {
+                bg.next++
+                bg.fails = 0
+                bg.downloaded++
+                if (bg.downloaded == 1 || bg.downloaded % 5 == 0) revisionFlow.value++
+            }
+            out is Outcome.Err && (out.code == ErrorCode.AUTH || out.code == ErrorCode.EXPIRED) -> stop(source)
+            out is Outcome.Err && out.code == ErrorCode.CANCELLED -> bg.waitUntil = clock() + 5000
+            else -> {
+                // Network trouble: wait, try the category again, and skip it after three failures.
+                bg.fails++
+                if (bg.fails >= 3) {
+                    bg.incomplete = true
+                    bg.next++
+                    bg.fails = 0
+                }
+                bg.waitUntil = clock() + 30000
+            }
+        }
+    }
+
+    /** The provider refused the account: no more background requests for it until it syncs again. */
+    private fun stop(source: Source) {
+        stopped.add(source.id)
+        current = null
     }
 
     /** Fetches the next category `fetchLater` named, unless it is cached already. */
@@ -277,3 +392,6 @@ class XtreamIndexer(
         plan(source.id)
     }
 }
+
+/** Most matched categories the relay plan fetches per source and language. */
+internal const val MATCHED_MAX = 40

@@ -13,9 +13,7 @@ object StreamingGroups {
      * list they feed Disney+, as on the desktop. Live lists are never passed here.
      */
     fun matched(groups: List<Group>, kind: String): List<MatchedGroup> =
-        // Group.raw does not exist until slice B1 adds it to Model.kt; until then the cleaned name
-        // is the only input. B1 replaces `null` with `g.raw` (contract B 4.3).
-        groups.mapNotNull { g -> ServiceDetect.category(null, g.name, g.is4k, kind)?.let { MatchedGroup(g, it) } }
+        groups.mapNotNull { g -> ServiceDetect.category(g.raw, g.name, g.is4k, kind)?.let { MatchedGroup(g, it) } }
 
     /** Streaming's category-level language rule: groupLanguage == "all" || ServiceLanguage.inEnglishScope(lang). */
     fun shown(lang: String?, groupLanguage: String): Boolean =

@@ -45,6 +45,11 @@ data class Meta(
      * (XtreamIndexer); an Xtream sync carries it over with the categories it keeps.
      */
     val wholeIndexed: List<String>? = null,
+    /**
+     * The Categories language the relay source's matched categories were fetched in
+     * (XtreamIndexer); an Xtream sync carries it over like [wholeIndexed].
+     */
+    val matchedIndexed: String? = null,
 )
 
 @Serializable
@@ -225,12 +230,15 @@ class Cache(val root: File) {
 
         /**
          * Writes a kind's groups: each gets its position as `index`, a cleaned name, and `is4k`
-         * when a movie or series group's name carried the superscript 4K tag. Returns them.
+         * when a movie or series group's name carried the superscript 4K tag. The provider's own
+         * name stays in `raw` when cleaning changed it (Streaming reads its Dolby Vision and 3840P
+         * tags there). Returns them.
          */
         fun putGroups(kind: String, groups: List<Group>): List<Group> {
             val out = groups.mapIndexed { i, g ->
                 val is4k = if (kind != Kind.LIVE && g.name.contains("⁴ᴷ")) true else g.is4k
-                g.copy(index = i, name = cleanLabel(g.name), is4k = is4k)
+                val clean = cleanLabel(g.name)
+                g.copy(index = i, name = clean, raw = if (clean != g.name) g.name else g.raw, is4k = is4k)
             }
             write(file("$kind-groups.json"), json.encodeToString(ListSerializer(Group.serializer()), out))
             return out
@@ -395,14 +403,15 @@ class Cache(val root: File) {
 
     /**
      * Writes one on-demand group's items straight into the committed catalog, records its count in
-     * the groups file and adds it to search.txt and recent.json.
+     * the groups file (clearing [Group.wholeEmpty]: it has a file now) and adds it to search.txt
+     * and recent.json.
      */
     fun writeLazyItems(sourceId: String, kind: String, groupIndex: Int, items: List<CatalogItem>): Boolean = lock.write {
         try {
             if (!writeItems(itemFile(sourceId, kind, groupIndex), kind, items)) return@write false
             val groups = groups(sourceId, kind)
             if (groups != null && groupIndex in groups.indices) {
-                val updated = groups.toMutableList().also { it[groupIndex] = it[groupIndex].copy(count = items.size) }
+                val updated = groups.toMutableList().also { it[groupIndex] = it[groupIndex].copy(count = items.size, wholeEmpty = null) }
                 file(sourceId, "$kind-groups.json").writeText(json.encodeToString(ListSerializer(Group.serializer()), updated))
             }
             val lines = items.map { indexLine(kind, it, groupIndex) }.filter { it.isNotEmpty() }
@@ -424,6 +433,24 @@ class Cache(val root: File) {
         } catch (e: Exception) {
             false
         }
+    }
+
+    /**
+     * Marks on-demand groups the whole-list pass found no titles for; false when the groups file is
+     * missing. A group that has an items file by now (opened meanwhile) is left as it is, and so is
+     * an index past the end of the list. The groups file is rewritten once, only when a flag changed.
+     */
+    fun markWholeEmpty(sourceId: String, kind: String, groupIndexes: Collection<Int>): Boolean = lock.write {
+        val groups = groups(sourceId, kind) ?: return@write false
+        val updated = groups.toMutableList()
+        var changed = false
+        for (i in groupIndexes) {
+            if (i !in updated.indices || updated[i].wholeEmpty == true || itemFile(sourceId, kind, i).isFile) continue
+            updated[i] = updated[i].copy(wholeEmpty = true)
+            changed = true
+        }
+        if (!changed) return@write true
+        writeFile(file(sourceId, "$kind-groups.json"), json.encodeToString(ListSerializer(Group.serializer()), updated))
     }
 
     /** Changes meta.json; false when the source has no catalog. */
@@ -455,6 +482,13 @@ class Cache(val root: File) {
             null
         }
     }
+
+    /**
+     * Runs one file operation of the Streaming index under the cache's read lock, so clearSource
+     * and clearAll (write lock) never land in the middle of it. Never held across groups: a long
+     * hold would keep Clear cache waiting.
+     */
+    internal fun <T> underReadLock(block: () -> T): T = lock.read(block)
 
     private fun writeFile(f: File, text: String): Boolean = lock.read {
         try {

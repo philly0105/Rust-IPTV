@@ -49,8 +49,13 @@ class ServiceScenarioTest {
     /** A title as the fixture writes it: the shown copy's "source/id", the shown name, year (null = none), copies. */
     private data class Got(val id: String, val name: String, val year: Int?, val copies: Int)
 
+    private companion object {
+        // One instance for the class: kotlinx.serialization warns when a format is built per use.
+        val lenientJson = Json { ignoreUnknownKeys = true }
+    }
+
     private val scenarios: List<Scenario> by lazy {
-        Json { ignoreUnknownKeys = true }.decodeFromString(File.serializer(), Fixtures.text("services/merge-scenarios.json")).scenarios
+        lenientJson.decodeFromString(File.serializer(), Fixtures.text("services/merge-scenarios.json")).scenarios
     }
 
     private fun scenario(name: String) = scenarios.single { it.name == name }

@@ -56,9 +56,14 @@ class TitleMergeTest {
     @Serializable
     private data class Cases(val keyYears: List<KeyYearsCase>, val resolve: List<ResolveCase>)
 
+    private companion object {
+        // One instance for the class: kotlinx.serialization warns when a format is built per use.
+        val lenientJson = Json { ignoreUnknownKeys = true }
+    }
+
     private val cases: Cases by lazy {
         // The same file holds the title cases TitleRulesTest reads.
-        Json { ignoreUnknownKeys = true }.decodeFromString(Cases.serializer(), Fixtures.text("services/title-rules-cases.json"))
+        lenientJson.decodeFromString(Cases.serializer(), Fixtures.text("services/title-rules-cases.json"))
     }
 
     private fun q(s: String?): String = if (s == null) "null" else "\"" + s.replace("\u0001", "\\u0001") + "\""
@@ -241,6 +246,18 @@ class TitleMergeTest {
         assertEquals(listOf(2017, 2017, 2017), TitleMerge.keyYears(intArrayOf(0, 0, 0), intArrayOf(2019, 2017, 2018)).toList())
         // Two titled years, a provider year between them and one from each: no single match.
         assertEquals(listOf(2018, 2020, 0), TitleMerge.keyYears(intArrayOf(2018, 2020, 0), intArrayOf(0, 0, 2019)).toList())
+        // The cluster window is one year: provider years two apart are remakes, one apart one title.
+        assertEquals(listOf(2018, 2020), TitleMerge.keyYears(intArrayOf(0, 0), intArrayOf(2018, 2020)).toList())
+        assertEquals(listOf(2018, 2018), TitleMerge.keyYears(intArrayOf(0, 0), intArrayOf(2018, 2019)).toList())
+        // Two clusters, so a copy without a provider year joins neither.
+        assertEquals(listOf(2018, 2020, 0), TitleMerge.keyYears(intArrayOf(0, 0, 0), intArrayOf(2018, 2020, 0)).toList())
+        // A chain stays one title only while each step is one year.
+        assertEquals(listOf(2016, 2016, 2019), TitleMerge.keyYears(intArrayOf(0, 0, 0), intArrayOf(2016, 2017, 2019)).toList())
+        // The tie window is one year too: a provider year two from the nearest title year matches none.
+        assertEquals(listOf(2010, 2016, 0), TitleMerge.keyYears(intArrayOf(2010, 2016, 0), intArrayOf(0, 0, 2018)).toList())
+        assertEquals(listOf(2010, 2016, 2016), TitleMerge.keyYears(intArrayOf(2010, 2016, 0), intArrayOf(0, 0, 2017)).toList())
+        assertEquals(listOf(2010, 2016, 2016), TitleMerge.keyYears(intArrayOf(2010, 2016, 0), intArrayOf(0, 0, 2015)).toList())
+        assertEquals(listOf(2010, 2016, 0), TitleMerge.keyYears(intArrayOf(2010, 2016, 0), intArrayOf(0, 0, 2014)).toList())
         try {
             TitleMerge.keyYears(intArrayOf(0), IntArray(0))
             fail("arrays of different sizes are refused")

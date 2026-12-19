@@ -179,10 +179,54 @@ class TitleRulesTest {
     }
 
     @Test
-    fun caseInsensitiveTagsFollowUnicodeCase() {
-        // Rust's (?i) folds the Kelvin sign onto k, so "(4K)" written with it is still a quality tag.
-        assertEquals(TitleBase("Quillon Bay", 0), TitleRules.base("Quillon Bay (4K)"))
+    fun caseInsensitiveTagsFollowRustsCaseFolding() {
+        // Rust's (?i) compares by simple case folding: the Kelvin sign is k and the long s is s, so
+        // a quality word written with them is still a quality word.
+        assertEquals(TitleBase("Quillon Bay", 0), TitleRules.base("Quillon Bay (4\u212A)"))
+        assertEquals(TitleBase("Quillon Bay", 0), TitleRules.base("Quillon Bay 4\u212A"))
+        assertEquals(TitleBase("Velmora Drift", 0), TitleRules.base("Velmora Drift (\u017Fd)"))
+        assertEquals(TitleBase("Velmora Drift", 0), TitleRules.base("Velmora Drift \u017Fd"))
+        assertEquals(TitleBase("Velmora Drift", 0), TitleRules.base("Velmora Drift (\u017Fub\u017F)"))
+        assertEquals(TitleBase("Velmora Drift", 0), TitleRules.base("Velmora Drift (multi-\u017Fub)"))
         assertEquals(TitleBase("Quillon Bay", 0), TitleRules.base("Quillon Bay hevc"))
+        assertEquals(TitleBase("Quillon Bay", 0), TitleRules.base("Quillon Bay HeVc"))
+        assertEquals(TitleBase("Quillon Bay", 0), TitleRules.base("Quillon Bay (DUAL AUDIO)"))
+        assertEquals(TitleBase("Quillon Bay", 0), TitleRules.base("Quillon Bay (Dual Audio)"))
+        assertEquals(TitleBase("Quillon Bay", 0), TitleRules.base("Quillon Bay IMAX"))
+        assertEquals(TitleBase("Quillon Bay", 0), TitleRules.base("Quillon Bay (Multi-Sub)"))
+        assertEquals(TitleBase("Quillon Bay", 0), TitleRules.base("Quillon Bay X265 H.264"))
+    }
+
+    @Test
+    fun theDottedAndDotlessIAreNotI() {
+        // Rust's simple case folding has no pair between i and the dotted or dotless i (U+0130,
+        // U+0131): those are Turkish mappings it leaves out, and so does Android's engine. The
+        // JVM's IGNORE_CASE folded them onto i, so the word vanished on the JVM alone.
+        assertEquals(TitleBase("Velmora Drift \u0130MAX", 0), TitleRules.base("Velmora Drift \u0130MAX"))
+        assertEquals(TitleBase("Velmora Drift \u0131max", 0), TitleRules.base("Velmora Drift \u0131max"))
+        assertEquals(TitleBase("Velmora Drift (MULT\u0130)", 0), TitleRules.base("Velmora Drift (MULT\u0130)"))
+        assertEquals(TitleBase("Velmora Drift (mult\u0131-sub)", 0), TitleRules.base("Velmora Drift (mult\u0131-sub)"))
+        assertEquals(TitleBase("Velmora Drift (EXTEND\u0130D)", 0), TitleRules.base("Velmora Drift (EXTEND\u0130D)"))
+        assertEquals(TitleBase("Velmora Drift (Rema\u0131stered)", 0), TitleRules.base("Velmora Drift (Rema\u0131stered)"))
+        assertEquals(TitleBase("USA HBO \u0131MAX", 0), TitleRules.base("AM | USA HBO \u0131MAX"))
+        assertEquals(TitleName("velmora drift imax", "Velmora Drift \u0130MAX", 2019, null), TitleRules.name("Velmora Drift \u0130MAX (2019)"))
+        // Other look-alikes match no quality word on either side: fullwidth and modifier letters.
+        assertEquals(TitleBase("Velmora Drift \uFF28\uFF24", 0), TitleRules.base("Velmora Drift \uFF28\uFF24"))
+        assertEquals(TitleBase("Velmora Drift \u1D34\u1D30", 0), TitleRules.base("Velmora Drift \u1D34\u1D30"))
+    }
+
+    @Test
+    fun theYearBoundsFollowTheClock() {
+        // title.rs's max_year: the current UTC year plus two. A later year is part of the title.
+        val thisYear = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).get(java.util.Calendar.YEAR)
+        assertEquals(TitleBase("Velmora Drift", thisYear + 2), TitleRules.base("Velmora Drift (${thisYear + 2})"))
+        assertEquals(TitleBase("Velmora Drift (${thisYear + 3})", 0), TitleRules.base("Velmora Drift (${thisYear + 3})"))
+        assertEquals(TitleBase("Velmora Drift", thisYear + 2), TitleRules.base("Velmora Drift - ${thisYear + 2}"))
+        assertEquals(TitleBase("Velmora Drift - ${thisYear + 3}", 0), TitleRules.base("Velmora Drift - ${thisYear + 3}"))
+        assertEquals(TitleName("velmora drift", "Velmora Drift", thisYear + 2, "US"), TitleRules.name("Velmora Drift - ${thisYear + 2} (US)"))
+        // The lower bound: 1900 is a year, and the patterns read none before it.
+        assertEquals(TitleBase("Velmora Drift", 1900), TitleRules.base("Velmora Drift (1900)"))
+        assertEquals(TitleBase("Velmora Drift (1899)", 0), TitleRules.base("Velmora Drift (1899)"))
     }
 
     @Test
@@ -223,7 +267,7 @@ class TitleRulesTest {
     fun foldEdges() {
         assertEquals("οδοσ", TitleRules.fold("ΟΔΟΣ"))
         assertEquals("οδοσ", TitleRules.fold("Οδός"))
-        assertEquals("k", TitleRules.fold("K"))
+        assertEquals("k", TitleRules.fold("\u212A"))
         assertEquals(0x004B, TitleRules.foldChar(0x212A))
         // Kana with a voicing mark is left out of the table on purpose: it stays as it is.
         assertEquals("が", TitleRules.fold("が"))
@@ -273,6 +317,10 @@ class TitleRulesTest {
         assertEquals(0, TitleRules.providerYear(null))
         assertEquals(0, TitleRules.providerYear("2019-05-01"))
         assertEquals(0, TitleRules.providerYear("99999999999"))
+        // Only ASCII digits are a year, as on the desktop: other scripts' digits and fullwidth ones are not.
+        assertEquals(0, TitleRules.providerYear("\u0662\u0660\u0661\u0669"))
+        assertEquals(0, TitleRules.providerYear("\uFF12\uFF10\uFF11\uFF19"))
+        assertEquals(0, TitleRules.providerYear("\u0968\u0966\u0967\u096F"))
     }
 
     @Test
@@ -385,6 +433,7 @@ class TitleRulesTest {
             " - 2019[", " - 2019(", "[x]", "(x)", "[", "(", "]", ")", " [4K]", " (US)", " (GB)",
             " hd", " HD", ".hd", "_fhd", "|HEVC", "-x264", " h.264", " multi-sub", " MULTI SUB", " 3d", " hdr10",
             "..", " ", "\u00A0", "\u3000", "-", "|", "hd", "4k", "Kk",
+            " IMAX", " \u0130MAX", " \u0131max", " MULT\u0130", " 4\u212A", " \u017Fd", ".\u017FD",
         )
         val random = java.util.Random(20261220)
         val misses = ArrayList<String>()
@@ -432,7 +481,9 @@ class TitleRulesTest {
             "Quillon", "Bay", "x", "IT", "EN", "D+", "4K", "4K-EN", "ZORB", "1917", "2019", "2005", "1850", "2099",
             " ", " ", "  ", "\u00A0", "\u3000", "\n", "-", "–", " - ", "|", ":", ".", "_", ",",
             "[", "]", "(", ")", "[EN]", "|FR|", "(US)", "(GB)", "(II)", "(TV)", "(4K)", "[MULTI-SUB]",
-            "HD", "fhd", "HEVC", "x264", "h.264", "multi-sub", "MULTI SUB", "3D", "Kk", "Οδός", "東京",
+            "HD", "fhd", "HEVC", "x264", "h.264", "multi-sub", "MULTI SUB", "3D", "\u212Ak", "Οδός", "東京",
+            "IMAX", "\u0130MAX", "\u0131max", "(MULT\u0130)", "(mult\u0131-sub)", "(Mult\u0131)", "(4\u212A)", "4\u212A", "(H\u212A)",
+            "(\u017Fd)", "\u017Fd", "(dual audio)", "(DUAL AUDIO)", "(D\u0130AL AUDIO)", "(\u017Fub\u017F)", "(EXTEND\u0130D)", "\uFF28\uFF24",
         )
         val random = java.util.Random(20261219)
         val misses = ArrayList<String>()
@@ -466,16 +517,27 @@ class TitleRulesTest {
         private val PAREN_YEAR = Regex("[(\\[]$S*((?:19|20)[0-9]{2})$S*[)\\]]")
         private val DASH_YEAR = Regex("$S[-–]$S*((?:19|20)[0-9]{2})((?:$S*(?:\\[[^\\]]*\\]|\\([^)]*\\)))*)$S*\\z")
         private val BRACKET_TAG = Regex("\\[[^\\]]*\\]")
+        // The two (?i) patterns, matched against caseFolded(s) with their words in lower case and no
+        // flag, so the reference spells Rust's meaning of (?i) and not the JVM's.
         private val PAREN_TAG = Regex(
             "\\($S*(?:4k|uhd|fhd|hd|sd|hdr|hdr10|dv|1080p|720p|2160p|480p|hevc|x26[45]|h\\.?26[45]|multi(?:[- ]?sub)?|vostfr|vost|vf|vo|" +
                 "dual(?: audio)?|sub(?:bed|s)?|dubbed|extended|remastered|imax|3d)$S*\\)",
-            RegexOption.IGNORE_CASE,
         )
         private val TRAILING_QUALITY = Regex(
             "[$M._|-]+(?:4k|uhd|fhd|hd|sd|hdr|hdr10|1080p|720p|2160p|480p|hevc|x26[45]|h\\.?26[45]|multi(?:[- ]?sub)?|" +
                 "vostfr|vost|dual|imax|3d)$S*\\z",
-            RegexOption.IGNORE_CASE,
         )
+
+        /**
+         * [s] under Rust's simple case folding, restricted to what can meet a character of the two
+         * patterns: ASCII capitals, the Kelvin sign (to k) and the long s (to s). Nothing else in
+         * Unicode simple-folds to a letter, digit or mark of those patterns, and the dotted and
+         * dotless i (U+0130, U+0131) have no simple folding at all. One UTF-16 unit maps to one, so
+         * a match's range is the same in [s].
+         */
+        private fun caseFolded(s: String): String = buildString(s.length) {
+            for (c in s) append(if (c in 'A'..'Z') c + 32 else if (c == 'K') 'k' else if (c == 'ſ') 's' else c)
+        }
         private val SPACES = Regex("$S+")
         private val ORIGIN_TAG = Regex("$S*\\(([A-Z]{2})\\)$S*\\z")
         private val ws = Regex(S)
@@ -507,9 +569,9 @@ class TitleRulesTest {
                 }
             }
             s = BRACKET_TAG.replace(s, " ")
-            s = PAREN_TAG.replace(s, " ")
+            s = PAREN_TAG.findAll(caseFolded(s)).toList().asReversed().fold(s) { t, m -> t.replaceRange(m.range, " ") }
             while (true) {
-                val next = TRAILING_QUALITY.replaceFirst(s, "")
+                val next = TRAILING_QUALITY.find(caseFolded(s))?.let { s.removeRange(it.range) } ?: s
                 if (next.length == s.length || next.trim(::isWs).isEmpty()) break
                 s = next
             }

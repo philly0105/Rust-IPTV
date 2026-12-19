@@ -46,7 +46,6 @@ class ServiceDetectTest {
             "*" -> if (m == null) return "${c.where()}: want some service, got none"
             else -> if (got != c.service) return "${c.where()}: want ${c.service}, got $got"
         }
-        m!!
         if (c.facets != null && m.facets.ids() != c.facets) return "${c.where()}: facets want ${c.facets}, got ${m.facets.ids()}"
         if (c.brandOnly != null && m.brandOnly != c.brandOnly) return "${c.where()}: brandOnly want ${c.brandOnly}, got ${m.brandOnly}"
         if (c.linearChannel != null && m.linearChannel != c.linearChannel) {

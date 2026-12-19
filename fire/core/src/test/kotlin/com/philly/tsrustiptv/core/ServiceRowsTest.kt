@@ -311,7 +311,7 @@ class ServiceRowsTest {
             val rails = everyRail(service)
             val bySection = ServiceRows.sections(service, rails).mapNotNull { it.rail }
             assertEquals(service.id, rails.toSet(), bySection.toSet())
-            for (s in ServiceRows.sections(service, rails)) if (s.rail != null) assertEquals(s.id, s.rail!!.id)
+            for (s in ServiceRows.sections(service, rails)) if (s.rail != null) assertEquals(s.id, s.rail.id)
         }
     }
 

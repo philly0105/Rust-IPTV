@@ -10,6 +10,10 @@
 // a copied table instead of java.text.Normalizer: Fire OS 6 ships Unicode 8 decomposition data,
 // the desktop's table holds later letters, and it leaves out on purpose the characters whose
 // decomposition keeps more than one character (Hangul, voiced kana).
+//
+// Nothing here asks the engine or the default locale how to compare letters: the `(?i)` words are
+// spelled out in both cases ([anyCase]), lowercase() is Locale.ROOT, and numbers are read from
+// ASCII digits only.
 package com.philly.tsrustiptv.core
 
 import java.util.Calendar
@@ -23,7 +27,7 @@ data class TitleName(val key: String, val display: String, val year: Int, val ta
 
 object TitleRules {
     /** Goes up whenever a change to TitleRules, TitleMerge, ServiceRows.inRail or ServiceRows.hasFacet alters any output. */
-    const val VERSION: Int = 1
+    const val VERSION: Int = 2
     const val TAG_SEPARATOR: Char = '\u0001'
 
     /** index.rs:132-137, 52 codes. */
@@ -94,10 +98,40 @@ object TitleRules {
 
     /** title.rs's BRACKET_TAG. [base] runs it only up to the last `]`: past that it cannot match. */
     private val BRACKET_TAG = Regex("\\[[^\\]]*+\\]")
+
+    /**
+     * A piece of a pattern whose letters match in any case as Rust's `(?i)` matches them, spelled
+     * out letter by letter: `hd` becomes `[hH][dD]`. RegexOption.IGNORE_CASE would leave that to
+     * the engine: on the JVM it also matches the dotted and the dotless i (U+0130, U+0131) to `i`,
+     * which neither the desktop's simple case folding nor Android's engine does, so the JVM, where
+     * the tests run, disagreed with both. Simple case folding does pair the Kelvin sign with `k`
+     * and the long s with `s`, so they join those letters. [words] is lower case and holds no
+     * letter inside a `[...]` class and no escaped letter.
+     */
+    private fun anyCase(words: String): String = buildString {
+        var escaped = false
+        for (c in words) {
+            when {
+                escaped -> { append(c); escaped = false }
+                c == '\\' -> { append(c); escaped = true }
+                c == 'k' -> append("[kK\\u212A]")
+                c == 's' -> append("[sS\\u017F]")
+                c in 'a'..'z' -> append('[').append(c).append(c.uppercaseChar()).append(']')
+                else -> {
+                    require(c !in 'A'..'Z') { "anyCase takes lower-case words" }
+                    append(c)
+                }
+            }
+        }
+    }
+
     private val PAREN_TAG = Regex(
-        "\\($WS*(?:4k|uhd|fhd|hd|sd|hdr|hdr10|dv|1080p|720p|2160p|480p|hevc|x26[45]|h\\.?26[45]|multi(?:[- ]?sub)?|vostfr|vost|vf|vo|" +
-            "dual(?: audio)?|sub(?:bed|s)?|dubbed|extended|remastered|imax|3d)$WS*\\)",
-        RegexOption.IGNORE_CASE,
+        "\\($WS*(?:" +
+            anyCase(
+                "4k|uhd|fhd|hd|sd|hdr|hdr10|dv|1080p|720p|2160p|480p|hevc|x26[45]|h\\.?26[45]|multi(?:[- ]?sub)?|vostfr|vost|vf|vo|" +
+                    "dual(?: audio)?|sub(?:bed|s)?|dubbed|extended|remastered|imax|3d",
+            ) +
+            ")$WS*\\)",
     )
 
     // The members of title.rs's `[\s._|-]`, the run before a trailing quality word.
@@ -109,9 +143,12 @@ object TitleRules {
      * starts with a separator, and Rust's leftmost match starts at the run's first character too.
      */
     private val TRAILING_QUALITY = Regex(
-        "(?<![$SEP_MEMBERS])[$SEP_MEMBERS]++(?:4k|uhd|fhd|hd|sd|hdr|hdr10|1080p|720p|2160p|480p|hevc|x26[45]|h\\.?26[45]|" +
-            "multi(?:[- ]?sub)?|vostfr|vost|dual|imax|3d)$WS*\\z",
-        RegexOption.IGNORE_CASE,
+        "(?<![$SEP_MEMBERS])[$SEP_MEMBERS]++(?:" +
+            anyCase(
+                "4k|uhd|fhd|hd|sd|hdr|hdr10|1080p|720p|2160p|480p|hevc|x26[45]|h\\.?26[45]|" +
+                    "multi(?:[- ]?sub)?|vostfr|vost|dual|imax|3d",
+            ) +
+            ")$WS*\\z",
     )
     private val TRAILING_QUALITY_PATTERN = TRAILING_QUALITY.toPattern()
 
@@ -347,7 +384,12 @@ object TitleRules {
 
     /** A provider year field ("2019", "") as 1900..2100, else 0. */
     fun providerYear(text: String?): Int {
-        val y = text?.trimWs()?.toIntOrNull() ?: return 0
+        val t = text?.trimWs() ?: return 0
+        // toIntOrNull also reads other scripts' digits (Arabic-Indic, for one) through the
+        // runtime's own Unicode tables, which differ between the JVM and Fire OS. The desktop
+        // reads ASCII digits only.
+        if (t.any { it >= '\u0080' }) return 0
+        val y = t.toIntOrNull() ?: return 0
         return if (y in 1900..2100) y else 0
     }
 

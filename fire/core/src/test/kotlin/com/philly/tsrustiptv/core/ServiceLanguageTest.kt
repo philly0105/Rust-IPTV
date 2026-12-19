@@ -251,6 +251,14 @@ class ServiceLanguageTest {
         assertEquals("fr-CA", ServiceLanguage.localLanguage("qc - netflix"))
         assertEquals("sv", ServiceLanguage.localLanguage("NETFLIX |SW|"))
         assertEquals("de", ServiceLanguage.localLanguage("  (GE) NETFLIX"))
+        // Each separator catalogue.rs accepts after a leading code, and one it does not.
+        assertEquals("fr-CA", ServiceLanguage.localLanguage("QC NETFLIX"))
+        assertEquals("fr-CA", ServiceLanguage.localLanguage("QC-NETFLIX"))
+        assertEquals("fr-CA", ServiceLanguage.localLanguage("QC|NETFLIX"))
+        assertEquals("fr-CA", ServiceLanguage.localLanguage("QC: NETFLIX"))
+        assertEquals("fr-CA", ServiceLanguage.localLanguage("QC:NETFLIX"))
+        assertNull(ServiceLanguage.localLanguage("QC.NETFLIX"))
+        assertNull(ServiceLanguage.localLanguage("QC/NETFLIX"))
         // Not a prefix without a separator, and not inside a word.
         assertNull(ServiceLanguage.localLanguage("GERMANIC NETFLIX"))
         assertNull(ServiceLanguage.localLanguage("QC"))

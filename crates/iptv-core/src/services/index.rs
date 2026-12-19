@@ -519,6 +519,12 @@ impl Touched {
 /// takes the steps in between for a fresh index: until that last commit
 /// the digest differs and [`is_fresh`] says no. Idempotent: with nothing
 /// stale it only reads.
+///
+/// The index is derived data, so it gives way: between two of its
+/// transactions a writer waiting for the lock (a restore, an import, a
+/// favourite) goes first ([`crate::db::hand_over`]). SQLite's lock has no
+/// queue, and without that pause a rebuild of many pairs would keep it from
+/// waiters for the whole run.
 pub fn refresh(conn: &mut Connection) -> CoreResult<RefreshReport> {
     let plan = plan(conn)?;
     let mut report = RefreshReport::default();
@@ -529,8 +535,10 @@ pub fn refresh(conn: &mut Connection) -> CoreResult<RefreshReport> {
         all: plan.resolve,
         ..Touched::default()
     };
+    let _handing = crate::db::handing_over();
+    let mut began = None;
     for (source, ct, action) in &plan.pairs {
-        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = begin(conn, &mut began)?;
         // The catalog may have moved since the check: read the facts again
         // under the write lock, so the state row matches the rows written.
         let Some(facts) = pair_facts(&tx, source, *ct)? else {
@@ -556,7 +564,7 @@ pub fn refresh(conn: &mut Connection) -> CoreResult<RefreshReport> {
         touched.services.extend(pair_services(&tx, source, *ct)?);
         tx.commit()?;
     }
-    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let tx = begin(conn, &mut began)?;
     report.years_resolved = resolve_keys(&tx, &touched)?;
     let digest = pairs_digest(&tx)?;
     tx.execute(
@@ -568,6 +576,19 @@ pub fn refresh(conn: &mut Connection) -> CoreResult<RefreshReport> {
     tx.execute("DELETE FROM service_titles", [])?;
     tx.commit()?;
     Ok(report)
+}
+
+/// Starts the next write transaction of a [`refresh`], first letting a
+/// waiting writer take the lock when the previous one began at `began`.
+fn begin<'c>(
+    conn: &'c mut Connection,
+    began: &mut Option<std::time::Instant>,
+) -> rusqlite::Result<Transaction<'c>> {
+    if let Some(t) = *began {
+        crate::db::hand_over(t);
+    }
+    *began = Some(std::time::Instant::now());
+    conn.transaction_with_behavior(TransactionBehavior::Immediate)
 }
 
 /// The facts of one pair, or `None` when its source no longer exists.

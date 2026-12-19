@@ -743,7 +743,7 @@ pub async fn import_with(
             let _guard = lock.lock().await;
             state
                 .db_call(move |c| {
-                    let tx = c.transaction()?;
+                    let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
                     tx.execute("DELETE FROM vod_source_pins", [])?;
                     for (k, s, i, at) in &old_pins {
                         tx.execute(
@@ -1328,7 +1328,12 @@ async fn import_entry(
                     )),
                     _ => None,
                 };
-                let tx = c.transaction()?;
+                // IMMEDIATE, like every transaction here that reads before it
+                // writes: a DEFERRED one that already holds a read snapshot
+                // fails at once with "database is locked" when another
+                // writer (the service index refresh after an import) holds
+                // the lock, because SQLite skips the busy handler then.
+                let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
                 let now = crate::db::now_rfc3339();
                 let name = match saved {
                     Some((saved_name, _)) => {
@@ -1473,7 +1478,7 @@ async fn import_entry(
     let id_s = id.to_string();
     let mut w = state
         .db_call(move |c| {
-            let tx = c.transaction()?;
+            let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
             let mut w = Vec::new();
             if !synced && kind != SourceKind::Stalker {
                 park(&tx, &id_s, kind, &user_state)?;
@@ -1698,7 +1703,7 @@ async fn restore_parked(
                 .get("userState")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            let tx = c.transaction()?;
+            let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
             let mut w = Vec::new();
             let label = format!("\"{}\"", source.name);
             apply_user_state(&tx, &id, source.kind, &user_state, &label, &mut w)?;

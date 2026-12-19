@@ -1,17 +1,77 @@
-// Stub by FND, filled by LOOKS-3: the default look with this service's id, tile colours, wordmark and card kinds.
+// The Showtime look, from the desktop's finished design (services/showtime): a black screening
+// room cut by one signal red. Headings, buttons and card names are heavy Montserrat capitals,
+// corners are nearly square (the brand's shapes are bars, not pills), and every poster carries its
+// title under it. The red at full strength fills the focused button and draws the ring; a lighter
+// red carries small text, where the full red falls under 4.5:1.
 package com.philly.tsrustiptv.tv.ui.streaming.looks
 
+import com.philly.tsrustiptv.tv.ui.streaming.look.CaptionMode
 import com.philly.tsrustiptv.tv.ui.streaming.look.CardKind
-import com.philly.tsrustiptv.tv.ui.streaming.look.DefaultLook
+import com.philly.tsrustiptv.tv.ui.streaming.look.Faces
+import com.philly.tsrustiptv.tv.ui.streaming.look.FeaturedVariant
+import com.philly.tsrustiptv.tv.ui.streaming.look.FocusKind
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookEntrance
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookFocus
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookPalette
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookShape
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookSpec
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookType
 import com.philly.tsrustiptv.tv.ui.streaming.look.MarkTone
 import com.philly.tsrustiptv.tv.ui.streaming.look.WordmarkPath
 import com.philly.tsrustiptv.tv.ui.streaming.look.WordmarkSpec
 
-val ShowtimeLook: LookSpec = DefaultLook.copy(
+val ShowtimeLook: LookSpec = LookSpec(
     id = "showtime",
-    palette = DefaultLook.palette.copy(brand = 0xFFC8000A, brandInk = 0xFFFFFFFF),
-    shape = DefaultLook.shape.copy(cardKind = CardKind.POSTER, continueKind = CardKind.WIDE),
+    palette = LookPalette(
+        bg = 0xFF000000,
+        surface = 0xFF141414,
+        surface2 = 0xFF1C1C1C,
+        surface3 = 0xFF262626,
+        selected = 0xFF2C2C2C,
+        edge = 0xFF2E2E2E,
+        fg = 0xFFFFFFFF,
+        fgMuted = 0xFFBDBDBD,
+        fgSubtle = 0xFF9E9E9E,
+        // The tile red (#c8000a) reads only 2.8:1 on the panels, so the ring and the focused button
+        // take a brighter cut of it: 3.4:1 on the highest panel, white on it 5:1.
+        accent = 0xFFE0000C,
+        accentFg = 0xFFFFFFFF,
+        accentText = 0xFFFF5C5C,
+        danger = 0xFFFF7A70,
+        success = 0xFF4FD48A,
+        live = 0xFFFF6A6A,
+        scrim = 0xCC000000,
+        plate = 0xFFEFEFEF,
+        onImage = 0xFFFFFFFF,
+        onImageMuted = 0xFFD6D6D6,
+        band = 0xFF000000,
+        glow = 0x61FF2A2A,
+        brand = 0xFFC8000A,
+        brandInk = 0xFFFFFFFF,
+        // The screen red of the desktop's wordmark and marks.
+        mark = 0xFFFF2A2A,
+    ),
+    type = LookType(
+        face = Faces.Montserrat,
+        // Heavy capitals run wide: smaller than the other looks so two lines hold a long title.
+        displaySp = 34f,
+        headlineSp = 22f,
+        titleSp = 17f,
+        displayWeight = 800,
+        titleWeight = 800,
+        caps = true,
+        trackingEm = 0.03f,
+    ),
+    shape = LookShape(
+        // Desktop 3 px posters and 2 px buttons, at 0.66, held at the 2 dp floor.
+        cardRadiusDp = 2f,
+        buttonRadiusDp = 2f,
+        cardKind = CardKind.POSTER,
+        continueKind = CardKind.WIDE,
+    ),
+    focus = LookFocus(kind = FocusKind.GROW, scale = 1.05f, ms = 220, caption = CaptionMode.ALWAYS),
+    featured = FeaturedVariant.BILLBOARD,
+    entrance = LookEntrance(durationMs = 1050),
     wordmark = WordmarkSpec(
         viewBoxW = 328.1f,
         viewBoxH = 89.1f,

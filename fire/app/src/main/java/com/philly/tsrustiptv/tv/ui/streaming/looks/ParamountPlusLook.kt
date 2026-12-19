@@ -1,17 +1,80 @@
-// Stub by FND, filled by LOOKS-3: the default look with this service's id, tile colours, wordmark and card kinds.
+// The Paramount+ look, from the desktop's finished design (services/paramount-plus): a night-navy
+// page whose panels climb toward the brand blue rather than toward grey, white titles in Plus
+// Jakarta Sans ExtraBold pulled tight, and the brand blue (#0064ff) in every fill that marks: the
+// focused button, the ring, its halo and progress. A lighter tone of it carries small text, as on
+// the desktop, where the full blue drops under 4.5:1. Rows are upright posters that grow 5 % and
+// name the title only under focus; Continue watching keeps its wide frames.
 package com.philly.tsrustiptv.tv.ui.streaming.looks
 
+import com.philly.tsrustiptv.tv.ui.streaming.look.CaptionMode
 import com.philly.tsrustiptv.tv.ui.streaming.look.CardKind
-import com.philly.tsrustiptv.tv.ui.streaming.look.DefaultLook
+import com.philly.tsrustiptv.tv.ui.streaming.look.Faces
+import com.philly.tsrustiptv.tv.ui.streaming.look.FeaturedVariant
+import com.philly.tsrustiptv.tv.ui.streaming.look.FocusKind
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookEntrance
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookFocus
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookPalette
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookShape
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookSpec
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookType
 import com.philly.tsrustiptv.tv.ui.streaming.look.MarkTone
 import com.philly.tsrustiptv.tv.ui.streaming.look.WordmarkPath
 import com.philly.tsrustiptv.tv.ui.streaming.look.WordmarkSpec
 
-val ParamountPlusLook: LookSpec = DefaultLook.copy(
+val ParamountPlusLook: LookSpec = LookSpec(
     id = "paramount-plus",
-    palette = DefaultLook.palette.copy(brand = 0xFF0064FF, brandInk = 0xFFFFFFFF),
-    shape = DefaultLook.shape.copy(cardKind = CardKind.POSTER, continueKind = CardKind.WIDE),
+    palette = LookPalette(
+        bg = 0xFF080B17,
+        surface = 0xFF10152A,
+        surface2 = 0xFF161D38,
+        surface3 = 0xFF1E2747,
+        selected = 0xFF243064,
+        edge = 0xFF2A3456,
+        fg = 0xFFF5F7FC,
+        fgMuted = 0xFFB9C1D9,
+        // The desktop's #97a1bf falls just under 4.5:1 on the selected navy; one step lighter holds it.
+        fgSubtle = 0xFF9AA4C2,
+        // The brand blue itself, so Play lights the way the service's Watch Now button does. It
+        // keeps 3.4:1 on the highest panel and 3.9:1 on the page, and the band and the blue halo
+        // carry it over art.
+        accent = 0xFF0064FF,
+        accentFg = 0xFFFFFFFF,
+        accentText = 0xFF6FA2FF,
+        danger = 0xFFFF8F8F,
+        success = 0xFF5FD99A,
+        live = 0xFFFF7F7F,
+        scrim = 0xC703050C,
+        plate = 0xFFEEF1F8,
+        onImage = 0xFFFFFFFF,
+        onImageMuted = 0xFFD3D9EA,
+        band = 0xFF080B17,
+        glow = 0x8C0064FF,
+        brand = 0xFF0064FF,
+        brandInk = 0xFFFFFFFF,
+        // The plus on the page: a lighter blue than the brand's, so it reads on the navy (5.4:1).
+        mark = 0xFF3A82FF,
+    ),
+    type = LookType(
+        face = Faces.PlusJakartaSans,
+        displaySp = 40f,
+        headlineSp = 25f,
+        titleSp = 19f,
+        displayWeight = 800,
+        titleWeight = 800,
+        trackingEm = -0.02f,
+    ),
+    shape = LookShape(
+        // Desktop 6 px cards and 4 px squared plates for the calls to action, at 0.66.
+        cardRadiusDp = 4f,
+        buttonRadiusDp = 3f,
+        cardKind = CardKind.POSTER,
+        continueKind = CardKind.WIDE,
+        // The desktop's faint light edge around every poster at rest.
+        restBorder = 0x0FFFFFFF,
+    ),
+    focus = LookFocus(kind = FocusKind.GROW, scale = 1.05f, ms = 220, caption = CaptionMode.FOCUSED),
+    featured = FeaturedVariant.BILLBOARD,
+    entrance = LookEntrance(durationMs = 960),
     wordmark = WordmarkSpec(
         viewBoxW = 627f,
         viewBoxH = 70.7f,
@@ -68,7 +131,7 @@ val ParamountPlusLook: LookSpec = DefaultLook.copy(
                 " 4.8L547.4 52.4Q547.4 56.2 549.4 58.3Q551.3 60.4 554.8 60.4L554.8 60.4Q559.0 60.4 561.8" +
                 " 58.2L561.8 58.2L565.3 67.1Q563.1 68.9 559.9 69.8Q556.7 70.7 553.3 70.7Z" +
                 "M561.7 26.6L526.1 26.6L526.1 16.6L561.7 16.6L561.7 26.6Z",
-                MarkTone.MARK,
+                MarkTone.INK,
             ),
             WordmarkPath(
                 "M598.5 0h11v17.5h17.5v11h-17.5v17.5h-11v-17.5h-17.5v-11h17.5z",

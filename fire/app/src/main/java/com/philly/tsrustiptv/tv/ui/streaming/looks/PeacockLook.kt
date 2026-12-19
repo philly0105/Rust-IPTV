@@ -1,20 +1,80 @@
-// Stub by FND, filled by LOOKS-3: the default look with this service's id, tile colours, wordmark and card kinds.
+// The Peacock look, from the desktop's finished design (services/peacock): a true black stage,
+// white titles in DM Sans ExtraBold set tight, and one warm yellow that lights every primary
+// action, the ring and progress. The brand's six-colour spectrum appears only as a thin rule: here
+// under the wordmark, where the desktop draws it under the current link, and in the entrance.
+// Rows are upright posters with soft corners that grow 5 % and name the title only under focus;
+// the ring's band is black, the line the desktop keeps between a yellow ring and yellow art.
 package com.philly.tsrustiptv.tv.ui.streaming.looks
 
+import com.philly.tsrustiptv.tv.ui.streaming.look.CaptionMode
 import com.philly.tsrustiptv.tv.ui.streaming.look.CardKind
-import com.philly.tsrustiptv.tv.ui.streaming.look.DefaultLook
+import com.philly.tsrustiptv.tv.ui.streaming.look.Faces
+import com.philly.tsrustiptv.tv.ui.streaming.look.FeaturedVariant
+import com.philly.tsrustiptv.tv.ui.streaming.look.FocusKind
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookEntrance
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookFocus
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookPalette
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookShape
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookSpec
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookType
 import com.philly.tsrustiptv.tv.ui.streaming.look.MarkTone
 import com.philly.tsrustiptv.tv.ui.streaming.look.WordmarkPath
 import com.philly.tsrustiptv.tv.ui.streaming.look.WordmarkSpec
 
-val PeacockLook: LookSpec = DefaultLook.copy(
+val PeacockLook: LookSpec = LookSpec(
     id = "peacock",
-    palette = DefaultLook.palette.copy(brand = 0xFFFCCC12, brandInk = 0xFF000000),
-    shape = DefaultLook.shape.copy(cardKind = CardKind.POSTER, continueKind = CardKind.WIDE),
+    palette = LookPalette(
+        bg = 0xFF000000,
+        surface = 0xFF1D1E20,
+        surface2 = 0xFF26282B,
+        surface3 = 0xFF323538,
+        selected = 0xFF3D4044,
+        edge = 0xFF34373A,
+        fg = 0xFFFFFFFF,
+        fgMuted = 0xFFCFD0D2,
+        // The desktop's #a4a5a7 drops to 4.2:1 on the selected panel; this keeps 5:1 there.
+        fgSubtle = 0xFFB3B4B6,
+        // The yellow holds 8:1 or more on black and on every panel, so one tone does every job.
+        accent = 0xFFFCCC12,
+        accentFg = 0xFF000000,
+        accentText = 0xFFFCCC12,
+        danger = 0xFFFF6F86,
+        success = 0xFF3CCF6E,
+        live = 0xFFFF7A7A,
+        scrim = 0xC7000000,
+        plate = 0xFFF4F4F4,
+        onImage = 0xFFFFFFFF,
+        onImageMuted = 0xFFD1D2D3,
+        band = 0xFF000000,
+        glow = 0x4DFCCC12,
+        brand = 0xFFFCCC12,
+        brandInk = 0xFF000000,
+        mark = 0xFFFCCC12,
+        // Yellow, orange, red, violet, blue, green: the brand's colours in spectrum order.
+        gradient = listOf(0xFFFCCC12, 0xFFFF6A08, 0xFFF5003A, 0xFF8A5CF0, 0xFF00A1DF, 0xFF00AB49),
+    ),
+    type = LookType(
+        face = Faces.DmSans,
+        displaySp = 40f,
+        headlineSp = 25f,
+        titleSp = 19f,
+        displayWeight = 800,
+        titleWeight = 800,
+        trackingEm = -0.02f,
+    ),
+    shape = LookShape(
+        // Desktop 8 px posters and 4 px buttons, at 0.66.
+        cardRadiusDp = 5f,
+        buttonRadiusDp = 3f,
+        cardKind = CardKind.POSTER,
+        continueKind = CardKind.WIDE,
+    ),
+    focus = LookFocus(kind = FocusKind.GROW, scale = 1.05f, ms = 200, caption = CaptionMode.FOCUSED),
+    featured = FeaturedVariant.BILLBOARD,
+    entrance = LookEntrance(durationMs = 1060),
     wordmark = WordmarkSpec(
         viewBoxW = 366.5f,
-        viewBoxH = 93.6f,
+        viewBoxH = 107f,
         paths = listOf(
             WordmarkPath(
                 "M29.10 73.90L29.10 73.90Q24.40 73.90 20.40 72.20L20.40 72.20Q18.60 71.40 17 70.40L17 70.40L17" +
@@ -68,8 +128,10 @@ val PeacockLook: LookSpec = DefaultLook.copy(
                 " 57.60Q299.20 56.70 300.70 55L300.70 55L311.80 66Q307.70 70 302.95 72Q298.20 74 292.20 74Z" +
                 "M366.50 72.90L346.50 72.90L332.50 49.60L332.50 72.90L315.10 72.90L315.10 0L332.50 0L332.50" +
                 " 45.20L346.40 24L365.50 24L349 46.90L366.50 72.90Z",
-                MarkTone.MARK,
+                MarkTone.INK,
             ),
+            // The spectrum rule, 7 units under the descender of the p and as wide as the word.
+            WordmarkPath("M3 101h360.5a3 3 0 0 1 0 6h-360.5a3 3 0 0 1 0 -6Z", MarkTone.GRADIENT),
         ),
     ),
 )

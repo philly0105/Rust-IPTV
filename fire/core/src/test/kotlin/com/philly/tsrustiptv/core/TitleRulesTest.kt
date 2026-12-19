@@ -162,13 +162,13 @@ class TitleRulesTest {
     @Test
     fun unicodeSpacesCountAsSpaces() {
         // Java's \s would miss NBSP; Rust's does not.
-        assertEquals(TitleBase("Quillon Bay", 2019), TitleRules.base("Quillon Bay - 2019"))
-        assertEquals(TitleBase("Quillon Bay", 2019), TitleRules.base("EN - Quillon Bay (2019)"))
-        assertEquals(TitleBase("Quillon Bay", 0), TitleRules.base("　Quillon Bay FHD "))
+        assertEquals(TitleBase("Quillon Bay", 2019), TitleRules.base("Quillon Bay\u00A0-\u00A02019"))
+        assertEquals(TitleBase("Quillon Bay", 2019), TitleRules.base("EN\u00A0-\u00A0Quillon Bay (2019)"))
+        assertEquals(TitleBase("Quillon Bay", 0), TitleRules.base("\u3000Quillon Bay\u2009FHD\u202F"))
         // U+001C..U+001F are not White_Space in Rust, although Kotlin's isWhitespace says they are.
         assertEquals(TitleBase("\u001CQuillon Bay", 0), TitleRules.base("\u001CQuillon Bay"))
         assertEquals(TitleBase("", 0), TitleRules.base("  "))
-        assertEquals(TitleBase("", 0), TitleRules.base("  "))
+        assertEquals(TitleBase("", 0), TitleRules.base("\u00A0\u2003"))
     }
 
     @Test
@@ -352,7 +352,7 @@ class TitleRulesTest {
             "dashes after a prefix" to "EN - " + "-".repeat(n),
             "tags after a prefix" to "EN - 2019" + " [x]".repeat(n / 4),
             "open parentheses" to "( ".repeat(n / 2),
-            "spaces before an origin tag" to "Quillon" + " ".repeat(n) + "(US)x",
+            "spaces before an origin tag" to "Quillon" + "\u00A0".repeat(n) + "(US)x",
             "the first test's noise" to "Quillon Bay " + "-".repeat(n / 2) + " [" + "x".repeat(n / 2),
         )
         TitleRules.name("Warm Up - 2019 [4K]")
@@ -374,7 +374,7 @@ class TitleRulesTest {
         // check that on generated titles built from the pieces the rules look at.
         val pieces = listOf(
             "Quillon", "Bay", "x", "IT", "EN", "D+", "4K", "4K-EN", "ZORB", "1917", "2019", "2005", "1850", "2099",
-            " ", " ", "  ", " ", "　", "\n", "-", "–", " - ", "|", ":", ".", "_", ",",
+            " ", " ", "  ", "\u00A0", "\u3000", "\n", "-", "–", " - ", "|", ":", ".", "_", ",",
             "[", "]", "(", ")", "[EN]", "|FR|", "(US)", "(GB)", "(II)", "(TV)", "(4K)", "[MULTI-SUB]",
             "HD", "fhd", "HEVC", "x264", "h.264", "multi-sub", "MULTI SUB", "3D", "Kk", "Οδός", "東京",
         )

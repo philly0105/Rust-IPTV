@@ -472,6 +472,27 @@
 }
 
 /*
+ * On touch, the banner's controls and a row's See all take presses over at least the top bar's
+ * floor, calc(44rem / 15), through a clear layer centred on each, so nothing is drawn differently.
+ * The slide ticks grow only in height: wider, they would cover one another. The banner counts these
+ * areas when it keeps its controls clear of the actions.
+ */
+@media (pointer: coarse) {
+  :where([data-svc='hero-control'], [data-svc='hero-tick'], [data-svc='row-see-all']) {
+    position: relative;
+  }
+  :where([data-svc='hero-control'], [data-svc='hero-tick'], [data-svc='row-see-all'])::before {
+    content: '';
+    position: absolute;
+    inset-block: min(0px, calc((100% - 44rem / 15) / 2));
+    inset-inline: 0;
+  }
+  :where([data-svc='hero-control'])::before {
+    inset-inline: min(0px, calc((100% - 44rem / 15) / 2));
+  }
+}
+
+/*
  * Phones: the picture stays a picture. The copy sits at the foot under a tall clear room
  * (--svc-hero-art-room), tightened so it never climbs into that room: the meta keeps one line, the
  * plot two. The shade then rises from the foot to the copy's top and fades out over a long ramp,
@@ -572,6 +593,17 @@
 }
 [data-svc='hero'][data-room] [data-svc='hero-frame'] [data-svc='hero-track'] [data-svc='hero-card'] > [data-svc='hero-copy'] {
   padding: 0.75rem clamp(0.875rem, 2.5cqw, 1.5rem);
+}
+
+/*
+ * Slide controls under the copy: the banner reads where its controls really are, touch hit areas
+ * included, and lifts the copy by `--svc-hero-controls-clear` so the actions end at least 8px above
+ * any control in their column (Hero.tsx, placeControlsClear). It follows each look's own control
+ * size and place, so no look needs a fixed allowance for them, full or compact. Not in :where(): a
+ * measured fit comes before a look's spacing.
+ */
+[data-svc='hero'] [data-svc='hero-frame'] :is([data-svc='hero-slide'], [data-svc='hero-card']) > [data-svc='hero-copy'] {
+  margin-block-end: var(--svc-hero-controls-clear, 0px);
 }
 
 /* -------------------------------------------------------------------- rows */

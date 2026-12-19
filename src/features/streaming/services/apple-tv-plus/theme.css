@@ -263,13 +263,18 @@
  */
 :root[data-service='apple-tv-plus'] [data-svc='top-bar-actions'] :is(a, button) {
   justify-content: center;
-  min-width: calc(36rem / 15);
   height: calc(36rem / 15);
   padding-inline: calc(9rem / 15);
   border-radius: 999px;
   background: var(--color-glass);
   box-shadow: inset 0 0 0 1px var(--color-glass-border);
   color: var(--color-on-glass);
+}
+/* Round with a pointer; on touch the kit's calc(44rem / 15) floor sets the width. */
+@media not all and (pointer: coarse) {
+  :root[data-service='apple-tv-plus'] [data-svc='top-bar-actions'] :is(a, button) {
+    min-width: calc(36rem / 15);
+  }
 }
 :root[data-service='apple-tv-plus'] [data-svc='top-bar']:not([data-phone]) [data-svc='top-bar-actions'] button:has([data-testid='streaming-language-trigger']) {
   padding-inline: 0.75rem 0.9375rem;
@@ -368,10 +373,18 @@
 :root[data-service='apple-tv-plus'] [data-svc='hero-slides'] > [data-svc='hero-slide'] {
   padding-bottom: 5.5rem;
 }
-/* The large two-line title makes the phone copy tall, so the clear room above it grows to match. */
+/*
+ * The large two-line title makes the phone copy tall, so the clear room above it grows to match,
+ * as far as the window allows: on a phone a little shorter than the banner it gives up a strip of
+ * picture before the banner drops its plot for the compact copy. The controls sit near the foot
+ * and the copy keeps the kit's phone foot; the banner lifts the copy clear of the controls itself.
+ */
 @media (max-width: 639px) {
   :root[data-service='apple-tv-plus'] [data-svc='hero'] {
-    --svc-hero-art-room: max(calc(var(--svc-top-bar-offset, 0px) + 16rem), 108cqw);
+    --svc-hero-art-room: max(calc(var(--svc-top-bar-offset, 0px) + 16rem), min(108cqw, calc(var(--svc-hero-room, 100vh) - 330rem / 15)));
+  }
+  :root[data-service='apple-tv-plus'] [data-svc='hero-slides'] > [data-svc='hero-slide'] {
+    padding-bottom: 3.75rem;
   }
 }
 :root[data-service='apple-tv-plus'] [data-svc='hero-copy'] {
@@ -471,6 +484,12 @@
 }
 :root[data-service='apple-tv-plus'] [data-svc='hero-tick'] {
   padding-inline: 0.25rem;
+}
+/* Phones: near the foot, under the copy (see the phone banner above). */
+@media (max-width: 639px) {
+  :root[data-service='apple-tv-plus'] [data-svc='hero-controls'] {
+    bottom: 0.75rem;
+  }
 }
 :root[data-service='apple-tv-plus'] [data-svc='hero-tick-bar'] {
   width: 0.4375rem;

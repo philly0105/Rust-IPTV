@@ -233,18 +233,123 @@ function scrollerOf(el: HTMLElement): HTMLElement | null {
 /** Below this room, in rem, the compact banner also drops its kicker and meta line. */
 export const HERO_TIGHT_REM = 20;
 
-/** The banner's room tier for `room` px when its natural height is `natural` px. */
+/**
+ * The banner's room tier for `room` px when it needs `natural` px from its top: the foot of its
+ * lowest action or slide control (useHeroRoom), so art that runs on under a bottom bar does not
+ * count, only what a person reads or presses.
+ */
 export function heroRoomTier(room: number, natural: number, rem: number): 'short' | 'tight' | undefined {
   if (room <= 0 || natural <= room + 1) return undefined;
   return room < HERO_TIGHT_REM * rem ? 'tight' : 'short';
 }
 
+/** The space, in px, kept between the banner's actions and slide controls stacked under them. */
+export const HERO_CONTROLS_GAP_PX = 8;
+/** The most the copy is lifted for the controls, in rem: past it the controls are not where the kit thinks. */
+export const HERO_CONTROLS_CLEAR_MAX_REM = 6;
+/** The touch floor of the banner's controls, in rem: `calc(44rem / 15)`, the top bar's floor. */
+const TOUCH_FLOOR_REM = 44 / 15;
+
+/**
+ * How far, in px, the copy should sit above where its layout puts it, so the slide controls under
+ * it keep `gap` px clear of the actions. `current` is the lift in force when the boxes were read;
+ * the controls are pinned to the banner's foot, so a lift moves the actions away from them one for
+ * one (in a banner that grows with its copy, the foot moves down instead). Small surpluses are kept
+ * so the copy does not twitch.
+ */
+export function heroControlsClear(current: number, actionsBottom: number, controlsTop: number, gap: number, max: number): number {
+  const deficit = actionsBottom + gap - controlsTop;
+  if (deficit < 0 && deficit > -1) return current;
+  return Math.min(max, Math.max(0, Math.ceil(current + deficit)));
+}
+
+interface Span {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+}
+
+/**
+ * A control's box grown to the touch floor about its centre, the area a finger can press, in px
+ * from the top of `host`. Read from the screen, where a carousel's track has slid its card; a copy
+ * still rising in its entrance animation is read again when the animation ends (useHeroRoom).
+ */
+function hitSpan(el: HTMLElement, host: DOMRect, floor: number): Span {
+  const b = el.getBoundingClientRect();
+  const half = Math.max(b.height, floor) / 2;
+  const mid = (b.top + b.bottom) / 2 - host.top;
+  return { top: mid - half, bottom: mid + half, left: b.left, right: b.right };
+}
+
+function drawn(el: HTMLElement): boolean {
+  return el.offsetHeight > 0 && el.offsetWidth > 0;
+}
+
+/**
+ * The active slide's actions and the slide controls, as boxes a finger can press, in px from the
+ * banner's top. Null when there are no controls. The controls are pinned to the banner's foot (or,
+ * in a carousel, follow the card in the flow), never to the copy, which is what lets a lift of the
+ * copy open a gap.
+ */
+function readControls(el: HTMLElement, floor: number): { actions: Span[]; controls: Span[] } | null {
+  const box = el.querySelector<HTMLElement>("[data-svc='hero-controls']");
+  if (!box || !drawn(box)) return null;
+  const slide = el.querySelector(
+    "[data-svc='hero-slides'] > [data-svc='hero-slide'][data-state='active'], [data-svc='hero-track'] > [data-svc='hero-slide'][data-state='active']:not([data-clone])",
+  );
+  if (!slide) return null;
+  const host = el.getBoundingClientRect();
+  const actions = [...slide.querySelectorAll<HTMLElement>("[data-svc='hero-actions'] [data-svc='action']")].filter(drawn).map((a) => hitSpan(a, host, 0));
+  const parts = [...box.querySelectorAll<HTMLElement>("[data-svc='hero-control'], [data-svc='hero-tick']")].filter(drawn);
+  const controls = [hitSpan(box, host, 0), ...parts.map((p) => hitSpan(p, host, floor))];
+  return { actions, controls };
+}
+
+/**
+ * Lifts the copy (`--svc-hero-controls-clear` on the banner) so the slide controls never lie over
+ * the actions: it reads where the controls really are, with their touch hit areas, and keeps
+ * `HERO_CONTROLS_GAP_PX` between the actions and any control below them in the same column.
+ * Controls beside the actions, or above them, need nothing. Returns the foot, in px from the
+ * banner's top, of the lowest action or control: what must stay in the room.
+ */
+function placeControlsClear(el: HTMLElement, rem: number): number {
+  const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+  const floor = coarse ? TOUCH_FLOOR_REM * rem : 0;
+  const max = HERO_CONTROLS_CLEAR_MAX_REM * rem;
+  const current = parseFloat(el.style.getPropertyValue('--svc-hero-controls-clear')) || 0;
+  let seen = readControls(el, floor);
+  let next = 0;
+  for (const a of seen?.actions ?? []) {
+    for (const c of seen?.controls ?? []) {
+      const across = Math.min(a.right, c.right) - Math.max(a.left, c.left);
+      // Only a control in the actions' column and below their middle can be cleared by a lift.
+      if (across <= 0 || c.bottom <= (a.top + a.bottom) / 2) continue;
+      next = Math.max(next, heroControlsClear(current, a.bottom, c.top, HERO_CONTROLS_GAP_PX, max));
+    }
+  }
+  if (next !== current) {
+    if (next > 0) el.style.setProperty('--svc-hero-controls-clear', `${next}px`);
+    else el.style.removeProperty('--svc-hero-controls-clear');
+    seen = readControls(el, floor);
+  }
+  const feet = seen ? [...seen.actions, ...seen.controls].map((s) => s.bottom) : [];
+  if (!seen) {
+    for (const node of el.querySelectorAll<HTMLElement>("[data-svc='hero-slide'][data-state='active'] [data-svc='action']")) {
+      if (drawn(node)) feet.push(node.getBoundingClientRect().bottom - el.getBoundingClientRect().top);
+    }
+  }
+  return feet.length ? Math.ceil(Math.max(...feet)) : el.offsetHeight;
+}
+
 /**
  * Measures the room the banner has, from its top (scrolled to the page's start) to the foot of the
  * page area or the top of a bottom bar over it, and writes it as `--svc-hero-room`. When the
- * banner's own height does not fit, it marks `data-room` so the stylesheet draws the compact copy;
- * it leaves that mode only once the room holds the height it had before. Read in a layout effect
- * and in ResizeObserver callbacks, after layout.
+ * banner's actions or slide controls would reach past that room, it marks `data-room` so the
+ * stylesheet draws the compact copy; art under a bottom bar is not a reason to. It leaves that
+ * mode only once the room holds what it needed before. It also keeps the slide controls clear of
+ * the actions (placeControlsClear). Read in a layout effect and in ResizeObserver callbacks, after
+ * layout.
  */
 function useHeroRoom(section: RefObject<HTMLElement | null>, ready: boolean) {
   useLayoutEffect(() => {
@@ -261,26 +366,36 @@ function useHeroRoom(section: RefObject<HTMLElement | null>, ready: boolean) {
       if (barBox && barBox.height > 0 && barBox.top < bottom) bottom = barBox.top;
       const room = Math.max(0, Math.round(bottom - top));
       el.style.setProperty('--svc-hero-room', `${room}px`);
-      if (el.dataset['room'] === undefined) natural = el.offsetHeight;
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      const needs = placeControlsClear(el, rem);
+      if (el.dataset['room'] === undefined) natural = needs;
       const tier = heroRoomTier(room, natural, rem);
       if (tier === el.dataset['room']) return;
       if (tier) el.dataset['room'] = tier;
       else delete el.dataset['room'];
-      // The compact copy changes how many lines a title may take.
+      // The compact copy changes how many lines a title may take, and where the actions sit.
       for (const t of el.querySelectorAll<HTMLElement>("[data-svc='hero-title'][aria-label]")) fitTitle(t, t.getAttribute('aria-label') ?? '');
+      placeControlsClear(el, rem);
     };
     measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => {
+    const later = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(measure);
-    });
-    ro.observe(el);
-    if (scroller) ro.observe(scroller);
+    };
+    // A copy that rises or fades in is read where it comes to rest, and a new slide's copy where it is.
+    const settled = (e: Event) => {
+      if (e.target instanceof Element && e.target.closest("[data-svc='hero-copy'], [data-svc='hero-slide'], [data-svc='hero-track']")) later();
+    };
+    el.addEventListener('animationend', settled);
+    el.addEventListener('transitionend', settled);
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(later);
+    ro?.observe(el);
+    if (scroller) ro?.observe(scroller);
     return () => {
       cancelAnimationFrame(frame);
-      ro.disconnect();
+      ro?.disconnect();
+      el.removeEventListener('animationend', settled);
+      el.removeEventListener('transitionend', settled);
     };
   }, [section, ready]);
 }

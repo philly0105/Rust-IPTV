@@ -474,8 +474,10 @@
 
 @media (max-width: 639px) {
   :root[data-service='disney-plus'] [data-svc='hero'] {
-    /* The stacked actions make the copy tall, so the card keeps a taller clear room above it. */
-    --svc-hero-card-art-room: 100cqw;
+    /* The stacked actions make the copy tall, so the card keeps a taller clear room above it, as
+       far as the window allows: on a phone a little shorter than the banner it gives up a strip of
+       picture before the banner drops its plot for the compact copy. */
+    --svc-hero-card-art-room: clamp(64cqw, calc(var(--svc-hero-room, 100vh) - 350rem / 15), 100cqw);
     --svc-hero-card: 88cqw;
     --svc-hero-gap: calc(10rem / 15);
   }

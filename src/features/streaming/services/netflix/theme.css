@@ -622,10 +622,11 @@
 
 /*
  * The first row rides up over the billboard's faded foot, so box art shows on first view. Phones
- * keep the rows below: their banner copy and slide ticks sit low on the art.
+ * keep the rows below: their banner copy and slide ticks sit low on the art. So does a compact
+ * banner in a short window, whose buttons reach its foot.
  */
 @media (min-width: 640px) {
-  :root[data-service='netflix'] [data-svc-page='banner']:has([data-svc='hero'][data-variant='billboard']:not([data-skeleton])) + [data-svc-page='rows'] {
+  :root[data-service='netflix'] [data-svc-page='banner']:has([data-svc='hero'][data-variant='billboard']:not([data-skeleton]):not([data-room])) + [data-svc-page='rows'] {
     position: relative;
     z-index: 1;
     margin-block-start: calc(-1 * clamp(3.5rem, 8vw, 6.5rem));

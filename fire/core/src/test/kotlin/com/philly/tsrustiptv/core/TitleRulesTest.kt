@@ -356,15 +356,71 @@ class TitleRulesTest {
             "the first test's noise" to "Quillon Bay " + "-".repeat(n / 2) + " [" + "x".repeat(n / 2),
         )
         TitleRules.name("Warm Up - 2019 [4K]")
+        // Linear work takes a few milliseconds on the JVM. On the TV emulator's runtime the same
+        // linear work is several times slower, so RUN/tools/art-tests.sh passes a larger limit there;
+        // a quadratic loop still blows well past it (9 seconds before the loops were fixed).
+        val limitMs = System.getProperty("tsr.hostileLimitMs")?.toLongOrNull() ?: 500L
         val slow = ArrayList<String>()
+        val times = ArrayList<String>()
         for ((what, title) in hostile) {
             val started = System.nanoTime()
             TitleRules.name(title)
             val ms = (System.nanoTime() - started) / 1_000_000
-            // Linear work on this machine takes a few milliseconds; a Fire TV Stick is far slower.
-            if (ms >= 500) slow += "$what: $ms ms on ${title.length} characters"
+            times += "$what: $ms ms"
+            if (ms >= limitMs) slow += "$what: $ms ms on ${title.length} characters"
         }
+        // The times go to standard output so a device run can report them.
+        println("hostile titles (limit $limitMs ms): " + times.joinToString("; "))
         if (slow.isNotEmpty()) fail(slow.joinToString("\n"))
+    }
+
+    @Test
+    fun theRewrittenLoopsMatchTheRustShapes() {
+        // The two loops that walk a title without resetting a matcher (dashYear's head search and
+        // base's trailing quality words) see the most work on titles holding many dash years or a
+        // long run of quality words. The general differential test above rarely builds those, so
+        // these pieces do, against the same Rust shapes.
+        val pieces = listOf(
+            "Quillon", "Bay", "x", " - 2019", " -2019", " – 2005", " - 1850", " - 2099", " -  2019", "-2019", " - 19",
+            " - 2019[", " - 2019(", "[x]", "(x)", "[", "(", "]", ")", " [4K]", " (US)", " (GB)",
+            " hd", " HD", ".hd", "_fhd", "|HEVC", "-x264", " h.264", " multi-sub", " MULTI SUB", " 3d", " hdr10",
+            "..", " ", "\u00A0", "\u3000", "-", "|", "hd", "4k", "Kk",
+        )
+        val random = java.util.Random(20261220)
+        val misses = ArrayList<String>()
+        repeat(20_000) {
+            val title = buildString { repeat(1 + random.nextInt(24)) { append(pieces[random.nextInt(pieces.size)]) } }
+            val want = RustShapes.name(title)
+            val got = TitleRules.name(title)
+            if (got != want && misses.size < 20) misses += "${q(title)}: got $got, want $want"
+            val wantBase = RustShapes.base(title)
+            val gotBase = TitleRules.base(title)
+            if (gotBase != wantBase && misses.size < 20) misses += "base ${q(title)}: got $gotBase, want $wantBase"
+        }
+        // A few long ones with hundreds of dash-year candidates and quality words.
+        repeat(40) {
+            val title = buildString {
+                append("Quillon")
+                repeat(200 + random.nextInt(200)) { append(pieces[3 + random.nextInt(pieces.size - 3)]) }
+            }
+            val want = RustShapes.name(title)
+            val got = TitleRules.name(title)
+            if (got != want && misses.size < 20) misses += "${q(title)}: got $got, want $want"
+            val wantBase = RustShapes.base(title)
+            val gotBase = TitleRules.base(title)
+            if (gotBase != wantBase && misses.size < 20) misses += "base ${q(title)}: got $gotBase, want $wantBase"
+        }
+        // Built to end in many dash years with tags after them, and in long runs of quality words.
+        for (k in listOf(1, 2, 3, 7, 50)) {
+            for (tail in listOf(" -2019[", " - 2019 [x]", " - 2019 (x", " hd", ".fhd", " - 2019 hd", " hd [x]")) {
+                val title = "Quillon" + tail.repeat(k)
+                for (t in listOf(title, "$title x", "$title [y]", "$title (US)", "EN - $title")) {
+                    if (TitleRules.name(t) != RustShapes.name(t) && misses.size < 20) misses += "${q(t)}: got ${TitleRules.name(t)}, want ${RustShapes.name(t)}"
+                    if (TitleRules.base(t) != RustShapes.base(t) && misses.size < 20) misses += "base ${q(t)}: got ${TitleRules.base(t)}, want ${RustShapes.base(t)}"
+                }
+            }
+        }
+        if (misses.isNotEmpty()) fail(misses.joinToString("\n"))
     }
 
     @Test

@@ -90,7 +90,7 @@ object TitleRules {
      * [tagsOnlyFrom] answers that for every position in one pass, so a title holding many dash
      * years is read once rather than once per year.
      */
-    private val DASH_YEAR_HEAD = Regex("$WS[-–]$WS*((?:19|20)[0-9]{2})")
+    private val DASH_YEAR_HEAD_PATTERN = Regex("$WS[-–]$WS*((?:19|20)[0-9]{2})").toPattern()
 
     /** title.rs's BRACKET_TAG. [base] runs it only up to the last `]`: past that it cannot match. */
     private val BRACKET_TAG = Regex("\\[[^\\]]*+\\]")
@@ -160,20 +160,32 @@ object TitleRules {
     /** title.rs's DASH_YEAR match: where it starts, the year's digits and the tags after them. */
     private class DashYear(val start: Int, val year: String, val tags: String)
 
-    /** The leftmost match of title.rs's DASH_YEAR in [s], or null. */
+    /**
+     * The leftmost match of title.rs's DASH_YEAR in [s], or null.
+     *
+     * One matcher walks the title with find() and is never reset. On Android every reset of a
+     * matcher (a new matcher, find(offset), region(), reset()) hands the whole title to ICU again
+     * and costs time in proportion to its length, so a reset per candidate made a title with many
+     * dash years quadratic there: 9 seconds for 100,000 characters on the TV emulator, while the
+     * JVM, where a reset is cheap, took a few milliseconds. No JVM test sees the difference;
+     * RUN/tools/art-tests.sh and TitleRulesTest.hostileTitlesStayFast on the device do.
+     */
     private fun dashYear(s: String): DashYear? {
-        var m = DASH_YEAR_HEAD.find(s) ?: return null
+        val m = DASH_YEAR_HEAD_PATTERN.matcher(s)
+        if (!m.find()) return null
         val tagsOnly = tagsOnlyFrom(s)
         while (true) {
-            val yearEnd = m.range.last + 1
+            val yearEnd = m.end()
             if (tagsOnly[yearEnd]) {
                 // Rust's group 2 ends with the last tag; the spaces after it are not in it.
                 var tagsEnd = s.length
                 while (tagsEnd > yearEnd && isWs(s[tagsEnd - 1])) tagsEnd--
-                return DashYear(m.range.first, m.groupValues[1], s.substring(yearEnd, tagsEnd))
+                return DashYear(m.start(), m.group(1), s.substring(yearEnd, tagsEnd))
             }
-            // No later match can start inside this one: its spaces are followed by a digit, not a dash.
-            m = DASH_YEAR_HEAD.find(s, m.range.first + 1) ?: return null
+            // find() goes on from this match's end. No match can start inside this one, so none is
+            // skipped: after its first space comes a dash, then only spaces and digits, and a match
+            // needs a space followed by a dash.
+            if (!m.find()) return null
         }
     }
 
@@ -263,13 +275,23 @@ object TitleRules {
         // Rust removes one trailing word per pass over the whole title and stops before the title
         // would be blank. Here each pass searches only the tail of what is left, and the cut is an
         // end index, so a title made of many quality words is still read once.
+        //
+        // Each pass matches a short string of its own, the tail window, never the whole title. On
+        // Android a matcher costs time in proportion to its input at every reset (a new matcher,
+        // region(), find(offset)), so one matcher over the title reset once per removed word was
+        // quadratic there: 6.6 seconds for 100,000 characters of " hd" on the TV emulator, against
+        // a few milliseconds on the JVM, where a reset is cheap. No JVM test sees the difference;
+        // RUN/tools/art-tests.sh and TitleRulesTest.hostileTitlesStayFast on the device do. The
+        // windows of successive passes barely overlap, so all of them together stay linear.
         val firstText = s.indexOfFirst { !isWs(it) }.let { if (it < 0) s.length else it }
-        val trailing = TRAILING_QUALITY_PATTERN.matcher(s).useTransparentBounds(true).useAnchoringBounds(true)
         var end = s.length
         while (true) {
-            trailing.region(qualitySearchFrom(s, end), end)
-            if (!trailing.find()) break
-            val cut = trailing.start()
+            val from = qualitySearchFrom(s, end)
+            // One character before the window feeds the lookbehind, as the whole title would.
+            val context = maxOf(0, from - 1)
+            val trailing = TRAILING_QUALITY_PATTERN.matcher(s.substring(context, end))
+            if (!trailing.find(from - context)) break
+            val cut = context + trailing.start()
             if (cut <= firstText) break
             end = cut
         }

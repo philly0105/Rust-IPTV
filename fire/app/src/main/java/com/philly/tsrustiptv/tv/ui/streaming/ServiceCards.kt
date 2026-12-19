@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +59,9 @@ import com.philly.tsrustiptv.tv.ui.streaming.look.ActiveLook
 import com.philly.tsrustiptv.tv.ui.streaming.look.CaptionMode
 import com.philly.tsrustiptv.tv.ui.streaming.look.CardKind
 import com.philly.tsrustiptv.tv.ui.streaming.look.LocalServiceLook
+import com.philly.tsrustiptv.tv.ui.streaming.look.TextPart
+import com.philly.tsrustiptv.tv.ui.streaming.look.cased
+import com.philly.tsrustiptv.tv.ui.streaming.look.tracked
 import com.philly.tsrustiptv.tv.ui.widgets.ProgressBar
 import com.philly.tsrustiptv.tv.ui.widgets.TsrShape
 import com.philly.tsrustiptv.tv.ui.widgets.focusLift
@@ -127,7 +132,7 @@ private fun Caption(text: String, focused: Boolean, width: Dp, look: ActiveLook?
         Spacer(Modifier.height(7.dp))
         if (show) {
             Text(
-                text,
+                look.cased(TextPart.CAPTION, text),
                 style = Tsr.type.caption,
                 fontWeight = FontWeight.Medium,
                 color = if (focused) colors.fg else colors.fgMuted,
@@ -187,10 +192,12 @@ private fun Rank(rank: Int, height: Dp, look: ActiveLook?) {
                 fontFamily = look?.numerals,
                 fontSize = (height.value * 0.58f).sp,
                 lineHeight = (height.value * 0.62f).sp,
-                fontWeight = FontWeight.Bold,
+                // The nearest weight the numerals face ships: Bebas Neue has 400 only, and a Bold it
+                // does not have would be thickened by Android, blurring the outline.
+                fontWeight = look?.numeralsWeight ?: FontWeight.Bold,
                 drawStyle = Stroke(width = stroke),
             ),
-            color = colors.fgMuted,
+            color = look?.numeralColor ?: colors.fgMuted,
             maxLines = 1,
             softWrap = false,
         )
@@ -241,7 +248,8 @@ fun ServicePosterCard(
                 } else {
                     // The name stands in until the poster loads, and stays when there is none.
                     Text(
-                        title.name, Modifier.align(Alignment.Center).padding(8.dp), style = Tsr.type.caption, fontWeight = FontWeight.Medium,
+                        look.cased(TextPart.CAPTION, title.name), Modifier.align(Alignment.Center).padding(8.dp),
+                        style = Tsr.type.caption, fontWeight = FontWeight.Medium,
                         color = colors.fgSubtle, textAlign = TextAlign.Center, maxLines = 4, overflow = TextOverflow.Ellipsis,
                     )
                     if (title.poster.isNotEmpty()) {
@@ -309,7 +317,7 @@ fun ServiceWideCard(
                         val name = if (locked) stringResource(R.string.streaming_locked) else title.name
                         val nameStyle = (look?.title() ?: Tsr.type.title).copy(fontSize = 14.sp, lineHeight = 17.sp)
                         Text(
-                            if (look?.caps == true) name.uppercase() else name,
+                            if (locked) look.cased(TextPart.CAPTION, name) else look.cased(TextPart.TITLE, name),
                             style = nameStyle,
                             color = if (locked) colors.fgMuted else colors.onImage,
                             maxLines = 3,
@@ -351,16 +359,21 @@ fun BrandTile(facet: ServiceFacet, onClick: () -> Unit, onFocus: (Boolean) -> Un
             modifier = modifier,
             face = colors.surface2,
         ) {
-            // A low light of the service colour along the foot: the brand stays words, the tile stays the look's.
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to colors.accent.copy(alpha = 0.34f))))
-            Text(
-                if (look?.caps == true) name.uppercase() else name,
+            // A low light along the foot in the look's glow (its halo colour), the service colour when it
+            // has none: the brand stays words, the tile stays the look's. Disney+'s accent is white, and
+            // a white light read as a grey wash; its glow is the aurora cyan.
+            val glow = Tsr.look.haloColor ?: colors.accent
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to glow.copy(alpha = glow.alpha * 0.34f))))
+            // Tracked capitals run wide: a long name ("National Geographic") steps down in size to
+            // fit its two lines whole rather than end in an ellipsis.
+            val style = look.tracked(TextPart.BRAND, look?.headline() ?: Tsr.type.headline)
+            BasicText(
+                look.cased(TextPart.BRAND, name),
                 modifier = Modifier.align(Alignment.Center).padding(horizontal = 12.dp),
-                style = (look?.headline() ?: Tsr.type.headline),
-                color = colors.fg,
-                textAlign = TextAlign.Center,
+                style = style.merge(color = colors.fg, textAlign = TextAlign.Center),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+                autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = style.fontSize, stepSize = 1.sp),
             )
         }
         Spacer(Modifier.height(ServiceCardMetrics.Caption))

@@ -2,8 +2,11 @@ package com.philly.tsrustiptv.tv.ui.streaming
 
 import com.philly.tsrustiptv.core.ServiceId
 import com.philly.tsrustiptv.tv.ui.streaming.look.DefaultLook
+import com.philly.tsrustiptv.tv.ui.streaming.look.FaceFile
 import com.philly.tsrustiptv.tv.ui.streaming.look.FaceSpec
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookCaps
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookSpec
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookType
 import com.philly.tsrustiptv.tv.ui.streaming.look.Looks
 import com.philly.tsrustiptv.tv.ui.streaming.look.MarkTone
 import org.junit.Assert.assertEquals
@@ -53,6 +56,84 @@ class LooksTest {
                 else -> null
             }
         }
+    }
+
+    /**
+     * Which text each look sets in capitals, from the desktop's design of the service (its
+     * theme.css `text-transform: uppercase` rules): a change to a look file shows up here.
+     */
+    @Test fun capitalsFollowTheDesktop() {
+        val none = LookCaps.NONE
+        val expected = mapOf(
+            "netflix" to LookCaps(kicker = true, trackingEm = 0.28f),
+            "disney-plus" to LookCaps(kicker = true, buttons = true, brands = true, trackingEm = 0.12f),
+            "apple-tv-plus" to none,
+            "prime-video" to none,
+            "hbo-max" to none,
+            "hulu" to LookCaps(kicker = true, buttons = true, headings = true, brands = true, trackingEm = 0.14f),
+            "paramount-plus" to LookCaps(buttons = true),
+            "peacock" to none,
+            "showtime" to LookCaps(
+                kicker = true, buttons = true, headings = true, brands = true, titles = true, captions = true, trackingEm = 0.1f,
+            ),
+            "discovery-plus" to none,
+            "crunchyroll" to LookCaps(buttons = true),
+            "viaplay" to LookCaps(kicker = true, trackingEm = 0.12f),
+        )
+        assertEquals(ServiceId.IDS.toSet(), expected.keys)
+        for (look in Looks.all) assertEquals(look.id, expected.getValue(look.id), look.type.capitals)
+        assertEquals(none, DefaultLook.type.capitals)
+    }
+
+    /** Hulu, the case that asked for it: labels in capitals, titles as written. */
+    @Test fun labelsAndTitlesAreApart() {
+        val hulu = Looks.get("hulu")!!.type.capitals
+        assertEquals(true, hulu.kicker && hulu.buttons && hulu.headings)
+        assertEquals(false, hulu.titles)
+        assertEquals(false, hulu.captions)
+    }
+
+    /** A look that sets only the old switch draws as it always did: every heading, button and title, no captions. */
+    @Test fun capsAloneKeepsItsOldMeaning() {
+        assertEquals(LookCaps.NONE, LookType(face = null).capitals)
+        assertEquals(LookCaps(kicker = true, buttons = true, headings = true, brands = true, titles = true), LookType(face = null, caps = true).capitals)
+        assertEquals(LookCaps(buttons = true), LookType(face = null, caps = true, capitals = LookCaps(buttons = true)).capitals)
+    }
+
+    /** Rank numerals of the four looks with a numbered top row, from the desktop's rank-numeral rules. */
+    @Test fun numeralsFollowTheDesktop() {
+        val expected = mapOf(
+            "netflix" to (0xFF808080 to 400),
+            "apple-tv-plus" to (0xFF808085 to 800),
+            "prime-video" to (0xFFAFB9C3 to 900),
+            "hbo-max" to (0xFFB9B5D8 to 800),
+        )
+        for (look in Looks.all) {
+            val (colour, weight) = expected[look.id] ?: (null to 700)
+            assertEquals("${look.id} numeral colour", colour, look.palette.numeral)
+            assertEquals("${look.id} numeral weight", weight, look.type.numeralsWeight)
+        }
+    }
+
+    /** The numerals draw in a weight their face ships, so Android never thickens one of its own. */
+    @Test fun numeralsTakeAWeightTheirFaceShips() = check { look ->
+        val face = look.type.numerals ?: look.type.face ?: return@check emptyList()
+        val drawn = face.nearestWeight(look.type.numeralsWeight)
+        if (face.files.none { it.weight == drawn }) listOf("numerals at $drawn, which ${face.name} does not ship") else emptyList()
+    }
+
+    @Test fun theNearestWeightIsTheHeavierOnATie() {
+        val one = FaceSpec("one", listOf(FaceFile(0, 400)))
+        assertEquals(400, one.nearestWeight(700))
+        assertEquals(400, one.nearestWeight(100))
+        val two = FaceSpec("two", listOf(FaceFile(0, 600), FaceFile(1, 800)))
+        assertEquals(800, two.nearestWeight(900))
+        assertEquals(800, two.nearestWeight(700))
+        assertEquals(600, two.nearestWeight(650))
+        assertEquals(600, two.nearestWeight(400))
+        assertEquals(700, FaceSpec("none", emptyList()).nearestWeight(700))
+        // Netflix asks Bebas Neue for 400, the one weight it has.
+        assertEquals(400, Looks.get("netflix")!!.type.numerals!!.nearestWeight(Looks.get("netflix")!!.type.numeralsWeight))
     }
 
     @Test fun theTokenizerRejectsWhatIsNotPathData() {

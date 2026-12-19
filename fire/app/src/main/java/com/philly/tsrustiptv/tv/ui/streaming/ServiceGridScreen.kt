@@ -69,6 +69,9 @@ import com.philly.tsrustiptv.tv.ui.isUpKey
 import com.philly.tsrustiptv.tv.ui.onKeys
 import com.philly.tsrustiptv.tv.ui.streaming.look.CardKind
 import com.philly.tsrustiptv.tv.ui.streaming.look.LocalServiceLook
+import com.philly.tsrustiptv.tv.ui.streaming.look.TextPart
+import com.philly.tsrustiptv.tv.ui.streaming.look.cased
+import com.philly.tsrustiptv.tv.ui.streaming.look.tracked
 import com.philly.tsrustiptv.tv.ui.widgets.EmptyState
 import com.philly.tsrustiptv.tv.ui.widgets.Spinner
 import com.philly.tsrustiptv.tv.ui.widgets.defaultFocus
@@ -242,9 +245,9 @@ private fun GridPage(service: ServiceId, rowId: String) {
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
-                    if (look?.caps == true) rowTitle.uppercase() else rowTitle,
+                    look.cased(TextPart.HEADING, rowTitle),
                     Modifier.alignByBaseline(),
-                    style = look?.headline() ?: Tsr.type.headline,
+                    style = look.tracked(TextPart.HEADING, look?.headline() ?: Tsr.type.headline),
                     color = colors.fg,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

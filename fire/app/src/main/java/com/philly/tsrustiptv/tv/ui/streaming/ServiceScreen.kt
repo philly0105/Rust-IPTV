@@ -241,6 +241,10 @@ private fun ServicePage(service: ServiceId, look: ActiveLook?, entrancePlaying: 
     val moved = pageTarget < 0.dp
     // Once the page has moved, rows above the focused one fade: they would sit under the wordmark.
     val shownFrom = if (moved) rows.indexOf(rowId).coerceAtLeast(0) else 0
+    // A rail whose title line would end under the key hints is not drawn: its heading shows whole
+    // or not at all, instead of peeking half cut above the footer. Judged where the page is going,
+    // so the rail fades in as the page rises to bring it in.
+    fun headFits(top: Dp): Boolean = top + pageTarget + ServiceCardMetrics.Header <= layout.hintsY
 
     Box(
         Modifier.fillMaxSize().onKeys { key ->
@@ -303,7 +307,7 @@ private fun ServicePage(service: ServiceId, look: ActiveLook?, entrancePlaying: 
                                     rowWidth = layout.screenW - layout.safeX,
                                     modifier = Modifier
                                         .offset(layout.safeX, top)
-                                        .rowAlpha(rows.indexOf(rail.rowId) >= shownFrom)
+                                        .rowAlpha(rows.indexOf(rail.rowId) >= shownFrom && headFits(top))
                                         .onFocusChanged { if (it.hasFocus) rowId = rail.rowId },
                                     defaultFocus = !hasFeatured && i == 0,
                                     onSelect = { card ->

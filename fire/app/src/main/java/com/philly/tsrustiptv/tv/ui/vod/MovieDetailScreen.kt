@@ -59,6 +59,8 @@ import com.philly.tsrustiptv.tv.ui.isRepeat
 import com.philly.tsrustiptv.tv.ui.isUpKey
 import com.philly.tsrustiptv.tv.ui.onKeys
 import com.philly.tsrustiptv.tv.ui.streaming.look.LocalServiceLook
+import com.philly.tsrustiptv.tv.ui.streaming.look.TextPart
+import com.philly.tsrustiptv.tv.ui.streaming.look.cased
 import com.philly.tsrustiptv.tv.ui.widgets.ActionButton
 import com.philly.tsrustiptv.tv.ui.widgets.MenuItem
 import com.philly.tsrustiptv.tv.ui.widgets.ProgressBar
@@ -81,7 +83,6 @@ fun MovieDetailScreen(params: Route.MovieDetail) {
     // The service's look, null from Movies. The title and the buttons take its type exactly as the
     // featured title and buttons of the service page do, so the two pages read as one.
     val look = LocalServiceLook.current
-    fun up(s: String) = if (look?.caps == true) s.uppercase() else s
     val movieRef = remember { ref(sourceId, Kind.MOVIE, movie.id) }
 
     var revealed by remember { mutableStateOf(params.unlocked || !app.parental.needsPin(movieRef, groupName)) }
@@ -184,7 +185,7 @@ fun MovieDetailScreen(params: Route.MovieDetail) {
                 PosterArt(title, poster, Modifier.size(140.dp, 210.dp), initialsStyle = Tsr.look.heading(Tsr.type.display))
                 Spacer(Modifier.width(28.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(up(title), style = look?.display() ?: Tsr.type.display, color = colors.fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(look.cased(TextPart.TITLE, title), style = look?.display() ?: Tsr.type.display, color = colors.fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     val year = Vod.yearOf(details?.year?.ifEmpty { null } ?: movie.year)
                     val length = details?.duration ?: 0
                     VodChips(
@@ -231,18 +232,18 @@ fun MovieDetailScreen(params: Route.MovieDetail) {
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 ActionButton(
-                    up(playLabel), { play(resumeAt) }, Modifier.defaultFocus().focusWhen(focusPlay) { focusPlay = false },
+                    look.cased(TextPart.BUTTON, playLabel), { play(resumeAt) }, Modifier.defaultFocus().focusWhen(focusPlay) { focusPlay = false },
                     icon = R.drawable.ic_play, onMenu = { showOptions() },
                 )
-                if (resumeAt > 0) ActionButton(up(startLabel), { play(0, fromStart = true) }, Modifier.onFocusChanged { startFocused = it.isFocused }, onMenu = { showOptions() })
+                if (resumeAt > 0) ActionButton(look.cased(TextPart.BUTTON, startLabel), { play(0, fromStart = true) }, Modifier.onFocusChanged { startFocused = it.isFocused }, onMenu = { showOptions() })
                 ActionButton(
-                    up(stringResource(if (inMyList) R.string.vod_in_my_list else R.string.vod_add_my_list)), { toggleMyList() },
+                    look.cased(TextPart.BUTTON, stringResource(if (inMyList) R.string.vod_in_my_list else R.string.vod_add_my_list)), { toggleMyList() },
                     icon = if (inMyList) R.drawable.ic_check else R.drawable.ic_library, onMenu = { showOptions() },
                 )
-                ActionButton(up(watchedLabel), { toggleWatched() }, icon = R.drawable.ic_check, onMenu = { showOptions() })
+                ActionButton(look.cased(TextPart.BUTTON, watchedLabel), { toggleWatched() }, icon = R.drawable.ic_check, onMenu = { showOptions() })
                 if (infoError.isNotEmpty()) {
                     ActionButton(
-                        up(stringResource(R.string.common_retry)),
+                        look.cased(TextPart.BUTTON, stringResource(R.string.common_retry)),
                         {
                             focusPlay = true
                             attempt++

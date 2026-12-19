@@ -10,6 +10,7 @@ import com.philly.tsrustiptv.tv.ui.streaming.look.CardKind
 import com.philly.tsrustiptv.tv.ui.streaming.look.Faces
 import com.philly.tsrustiptv.tv.ui.streaming.look.FeaturedVariant
 import com.philly.tsrustiptv.tv.ui.streaming.look.FocusKind
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookCaps
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookEntrance
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookFocus
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookPalette
@@ -49,8 +50,6 @@ val HuluLook: LookSpec = LookSpec(
         brandInk = 0xFF040405,
         mark = 0xFF1CE783,
     ),
-    // Hulu's labels are tracked capitals on the desktop, but `caps` also capitalises the featured
-    // title, which Hulu sets in sentence case; the title wins (see the slice report).
     type = LookType(
         face = Faces.AlbertSans,
         displaySp = 36f,
@@ -59,6 +58,9 @@ val HuluLook: LookSpec = LookSpec(
         displayWeight = 800,
         titleWeight = 800,
         trackingEm = -0.01f,
+        // Kicker, buttons, rail titles and brand names in tracked capitals (the desktop's --hulu-caps);
+        // titles stay in sentence case.
+        capitals = LookCaps(kicker = true, buttons = true, headings = true, brands = true, trackingEm = 0.14f),
     ),
     shape = LookShape(
         // Desktop 6 px at 0.66.

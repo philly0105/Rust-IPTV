@@ -49,6 +49,8 @@ val HboMaxLook: LookSpec = LookSpec(
         brand = 0xFFF2F2F4,
         brandInk = 0xFF000000,
         mark = 0xFFFFFFFF,
+        // The lilac of the desktop's brushed-chrome numerals: the page's one violet accent.
+        numeral = 0xFFB9B5D8,
     ),
     type = LookType(
         face = Faces.Outfit,
@@ -58,6 +60,7 @@ val HboMaxLook: LookSpec = LookSpec(
         displayWeight = 800,
         titleWeight = 600,
         trackingEm = -0.015f,
+        numeralsWeight = 800,
     ),
     shape = LookShape(
         // Desktop posters 6 px and buttons 4 px, at 0.66.

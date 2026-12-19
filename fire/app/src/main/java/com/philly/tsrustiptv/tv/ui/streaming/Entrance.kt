@@ -3,7 +3,7 @@
 // and takes focus as usual, so an entrance never delays anything; any key ends it.
 //
 // The clock is the host's own, not a tween: each frame moves it on by the time since the last
-// frame, but never by more than STEP_MS. A page's first frames can take a second or more on a
+// frame, but never by more than ENTRANCE_STEP_MS. A page's first frames can take a second or more on a
 // slow device (classes loading, the first rails composing), and a tween measured against the wall
 // clock jumps from its first frame straight to its end across such a frame. Here a long frame
 // only slows the entrance for a moment, so every beat of it is seen.
@@ -43,17 +43,21 @@ private const val FADE_MS = 200f
 private const val MAX_MS = 1200
 
 /**
- * The most one frame moves the entrance on, in ms: three frames at 60 Hz. A device that keeps up
- * 20 frames a second plays the entrance at its true speed; a longer frame is counted as this much.
+ * The most one frame moves the entrance on, in ms. A device that keeps up ten frames a second (a
+ * frame lands on the sixth or seventh 60 Hz vsync, 100 to 117 ms apart) plays the entrance at its
+ * true length; a longer frame is counted as this much. So a stall of any length uses up at most
+ * 120 ms of the entrance, a tenth of the longest, and every later beat is still seen. Below about
+ * eight frames a second the entrance lasts its length times frame ms / 120: a 1,100 ms entrance at
+ * five frames a second takes 1.8 s. At 50 ms, the earlier value, one took 2.6 s on a loaded emulator.
  */
-internal const val ENTRANCE_STEP_MS = 50f
+internal const val ENTRANCE_STEP_MS = 120f
 
 /**
- * Frames the clock lets pass before it starts. The frame that pushes the page and the one after it
- * carry the screen's first composition and its first upload to the GPU; the clock starts behind
- * them, on a frame that can run.
+ * Frames the clock lets pass before it starts. Under an entrance the frame that pushes the page
+ * composes the overlay alone, the next one the page beneath it, and the one after that carries the
+ * page's first upload to the GPU; the clock starts behind them, on a frame that can run.
  */
-private const val SETTLE_FRAMES = 2
+private const val SETTLE_FRAMES = 3
 
 /** How far one frame moves the entrance: the time since the last frame, at most ENTRANCE_STEP_MS. */
 internal fun entranceStep(lastNanos: Long, nowNanos: Long): Float =
@@ -78,12 +82,22 @@ fun EntranceHost(service: ServiceId, look: ActiveLook?, content: @Composable (en
             Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
     }
     var playing by remember(service) { mutableStateOf(due) }
+    // Under an entrance the page beneath is composed one frame after the overlay: the push frame
+    // carried both, about 100 ms of composition on the emulator. Nobody sees the page in that frame,
+    // and the entrance takes every key, so it can wait. Without an entrance it composes at once.
+    var pageDue by remember(service) { mutableStateOf(!due) }
     // Read only in the overlay's layer and draw lambdas, so a frame of the entrance recomposes nothing.
     var progress by remember(service) { mutableFloatStateOf(0f) }
     // The key that skipped the entrance: its key up is swallowed too, so the page never sees half a press.
     var skipped by remember { mutableStateOf<Key?>(null) }
     val durationMs = (look?.spec?.entrance?.durationMs ?: 0).coerceIn(1, MAX_MS).toFloat()
 
+    if (!pageDue) {
+        LaunchedEffect(service) {
+            withFrameNanos { }
+            pageDue = true
+        }
+    }
     if (due) {
         LaunchedEffect(service) {
             // Marked as it starts, so a Back during it does not bring it back next time.
@@ -126,7 +140,7 @@ fun EntranceHost(service: ServiceId, look: ActiveLook?, content: @Composable (en
                 }
             },
     ) {
-        content(playing)
+        if (pageDue) content(playing)
         if (playing && look != null) {
             val art = remember(look.spec.id) { Entrances.of(look.spec.id) }
             Box(

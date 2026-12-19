@@ -10,6 +10,7 @@ import com.philly.tsrustiptv.tv.ui.streaming.look.CardKind
 import com.philly.tsrustiptv.tv.ui.streaming.look.Faces
 import com.philly.tsrustiptv.tv.ui.streaming.look.FeaturedVariant
 import com.philly.tsrustiptv.tv.ui.streaming.look.FocusKind
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookCaps
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookEntrance
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookFocus
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookPalette
@@ -61,6 +62,8 @@ val ShowtimeLook: LookSpec = LookSpec(
         titleWeight = 800,
         caps = true,
         trackingEm = 0.03f,
+        // Capitals everywhere, captions under the cards too; the labels tracked as the desktop's rail titles.
+        capitals = LookCaps(kicker = true, buttons = true, headings = true, brands = true, titles = true, captions = true, trackingEm = 0.1f),
     ),
     shape = LookShape(
         // Desktop 3 px posters and 2 px buttons, at 0.66, held at the 2 dp floor.

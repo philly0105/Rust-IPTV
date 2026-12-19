@@ -39,13 +39,22 @@ data class LookPalette(
     val mark: Long,
     /** Brand gradient stops, for marks and thin rules only (Viaplay's dot, Peacock's spectrum). */
     val gradient: List<Long> = emptyList(),
+    /** The outline of a numbered top row's rank numerals; null keeps fgMuted. Must read 3:1 on bg. */
+    val numeral: Long? = null,
 )
 
 /** One static font file of a bundled face. `res` is an R.font id. */
 data class FaceFile(val res: Int, val weight: Int)
 
 /** A bundled display face (contract C section 7). */
-data class FaceSpec(val name: String, val files: List<FaceFile>)
+data class FaceSpec(val name: String, val files: List<FaceFile>) {
+    /**
+     * The weight of the file nearest to `weight`, the heavier of two at the same distance. Asking a
+     * face for a weight it does not ship makes Android thicken the nearest file itself.
+     */
+    fun nearestWeight(weight: Int): Int =
+        files.map { it.weight }.minWithOrNull(compareBy<Int>({ kotlin.math.abs(it - weight) }, { -it })) ?: weight
+}
 
 data class LookType(
     /** Titles and headings; null keeps the system face. Body text always stays in the system face. */
@@ -55,12 +64,50 @@ data class LookType(
     val titleSp: Float = 18f,
     val displayWeight: Int = 700,
     val titleWeight: Int = 600,
-    /** Headings and buttons in capitals (Showtime, Crunchyroll's banner). */
+    /**
+     * Shorthand: every heading, button and title in capitals. `capitals` says it part by part and
+     * by default follows this switch, so a look that sets only `caps` draws as it always did.
+     */
     val caps: Boolean = false,
     val trackingEm: Float = 0f,
     /** Rank numerals of a numbered top row; null uses `face`. */
     val numerals: FaceSpec? = null,
+    /**
+     * The weight asked of the numerals face. The screen draws the nearest weight the face ships,
+     * so a face with one file is never given a synthetic bold.
+     */
+    val numeralsWeight: Int = 700,
+    /** Which text the look sets in capitals, part by part, as the service's own design does. */
+    val capitals: LookCaps = if (caps) LookCaps.HEADINGS_AND_BUTTONS else LookCaps.NONE,
 )
+
+/**
+ * Which text a look sets in capitals. Labels and titles are apart: Hulu, for one, sets its kicker,
+ * buttons and rail titles in tracked capitals and its titles in sentence case.
+ */
+data class LookCaps(
+    /** The line above the featured title ("New on Hulu"). */
+    val kicker: Boolean = false,
+    /** Buttons of the featured title and of a title page, Try again, and a series page's season tabs. */
+    val buttons: Boolean = false,
+    /** Rail titles and the heading of a See all grid. */
+    val headings: Boolean = false,
+    /** The names on brand tiles (Disney+'s Marvel, Pixar...). */
+    val brands: Boolean = false,
+    /** Title names: the featured title, a title page's title and the names on wide cards. */
+    val titles: Boolean = false,
+    /** The line under a card, and the name a poster card shows until its poster loads. */
+    val captions: Boolean = false,
+    /** Letter spacing of the capitalised kicker, headings and brand names, in em. */
+    val trackingEm: Float = 0f,
+) {
+    companion object {
+        val NONE = LookCaps()
+
+        /** What `caps = true` meant before the parts were apart: everything but captions. */
+        val HEADINGS_AND_BUTTONS = LookCaps(kicker = true, buttons = true, headings = true, brands = true, titles = true)
+    }
+}
 
 enum class CardKind { POSTER, WIDE }
 

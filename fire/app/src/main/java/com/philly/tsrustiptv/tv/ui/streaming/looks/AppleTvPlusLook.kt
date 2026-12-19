@@ -58,6 +58,8 @@ val AppleTvPlusLook: LookSpec = LookSpec(
         brand = 0xFFF5F5F7,
         brandInk = 0xFF000000,
         mark = 0xFFF5F5F7,
+        // The quiet grey of the desktop's top-ten numerals.
+        numeral = 0xFF808085,
     ),
     type = LookType(
         face = Faces.Inter,
@@ -67,6 +69,8 @@ val AppleTvPlusLook: LookSpec = LookSpec(
         displayWeight = 700,
         titleWeight = 700,
         trackingEm = -0.02f,
+        // The desktop's charts set the rank in the heavy cut.
+        numeralsWeight = 800,
     ),
     shape = LookShape(
         cardRadiusDp = 8f,

@@ -10,6 +10,7 @@ import com.philly.tsrustiptv.tv.ui.streaming.look.CardKind
 import com.philly.tsrustiptv.tv.ui.streaming.look.Faces
 import com.philly.tsrustiptv.tv.ui.streaming.look.FeaturedVariant
 import com.philly.tsrustiptv.tv.ui.streaming.look.FocusKind
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookCaps
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookEntrance
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookFocus
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookPalette
@@ -62,6 +63,8 @@ val ViaplayLook: LookSpec = LookSpec(
         displayWeight = 800,
         titleWeight = 600,
         trackingEm = -0.01f,
+        // The desktop sets only the kicker in tracked capitals.
+        capitals = LookCaps(kicker = true, trackingEm = 0.12f),
     ),
     shape = LookShape(
         // Desktop 8 px tiles at 0.66; buttons are pills.

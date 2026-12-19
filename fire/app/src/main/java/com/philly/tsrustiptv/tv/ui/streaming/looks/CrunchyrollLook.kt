@@ -11,6 +11,7 @@ import com.philly.tsrustiptv.tv.ui.streaming.look.CardKind
 import com.philly.tsrustiptv.tv.ui.streaming.look.Faces
 import com.philly.tsrustiptv.tv.ui.streaming.look.FeaturedVariant
 import com.philly.tsrustiptv.tv.ui.streaming.look.FocusKind
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookCaps
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookEntrance
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookFocus
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookPalette
@@ -63,6 +64,9 @@ val CrunchyrollLook: LookSpec = LookSpec(
         titleWeight = 700,
         caps = true,
         trackingEm = 0.01f,
+        // The desktop sets only its square buttons in capitals: the kicker, rail titles and titles
+        // are in mixed case (reference picture streaming-crunchyroll-desktop.png).
+        capitals = LookCaps(buttons = true),
     ),
     shape = LookShape(
         // The desktop's posters, buttons and panels are square.

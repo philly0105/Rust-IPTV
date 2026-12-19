@@ -5,6 +5,7 @@ import com.philly.tsrustiptv.tv.ui.streaming.look.CardKind
 import com.philly.tsrustiptv.tv.ui.streaming.look.Faces
 import com.philly.tsrustiptv.tv.ui.streaming.look.FeaturedVariant
 import com.philly.tsrustiptv.tv.ui.streaming.look.FocusKind
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookCaps
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookEntrance
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookFocus
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookPalette
@@ -65,6 +66,8 @@ val DisneyPlusLook: LookSpec = LookSpec(
         titleSp = 19f,
         displayWeight = 800,
         titleWeight = 800,
+        // Tracked capitals on the kicker, the buttons and the brand names; rail titles and titles stay as written.
+        capitals = LookCaps(kicker = true, buttons = true, brands = true, trackingEm = 0.12f),
     ),
     shape = LookShape(
         cardRadiusDp = 7f,

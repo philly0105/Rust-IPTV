@@ -60,8 +60,18 @@ class ActiveLook(val spec: LookSpec, val level: LookLevel, pageFg: Color = Color
 
     /** Null at Colours and Off: the system face. */
     val face: FontFamily? = if (full) spec.type.face?.family() else null
-    val numerals: FontFamily? = if (full) (spec.type.numerals ?: spec.type.face)?.family() else null
-    val caps: Boolean = full && spec.type.caps
+    private val numeralsFace: FaceSpec? = spec.type.numerals ?: spec.type.face
+    val numerals: FontFamily? = if (full) numeralsFace?.family() else null
+
+    /** The numerals' weight: the look's, moved to the nearest the numerals face ships. */
+    val numeralsWeight: FontWeight =
+        FontWeight(if (full) numeralsFace?.nearestWeight(spec.type.numeralsWeight) ?: spec.type.numeralsWeight else DEFAULT_NUMERALS_WEIGHT)
+
+    /** The numerals' outline colour; null keeps the page's fgMuted. Numbered rows draw at Full only. */
+    val numeralColor: Color? = if (full) spec.palette.numeral?.let(::Color) else null
+
+    /** Which text is in capitals: the look's at Full, none below it, as with the face. */
+    val capitals: LookCaps = if (full) spec.type.capitals else LookCaps.NONE
 
     /** Wall tiles keep the brand colours at every level. */
     val brand: Color = Color(spec.palette.brand)
@@ -97,7 +107,42 @@ class ActiveLook(val spec: LookSpec, val level: LookLevel, pageFg: Color = Color
     private companion object {
         /** The app's corner radius (Tsr.layout.radius), for cards and buttons below Full. */
         const val DEFAULT_RADIUS = 8f
+
+        /** What rank numerals were drawn in before a look could say. */
+        const val DEFAULT_NUMERALS_WEIGHT = 700
     }
+}
+
+/** The kinds of text a look may set in capitals (LookCaps). */
+enum class TextPart { KICKER, BUTTON, HEADING, BRAND, TITLE, CAPTION }
+
+/** Whether the look sets `part` in capitals. */
+fun LookCaps.of(part: TextPart): Boolean = when (part) {
+    TextPart.KICKER -> kicker
+    TextPart.BUTTON -> buttons
+    TextPart.HEADING -> headings
+    TextPart.BRAND -> brands
+    TextPart.TITLE -> titles
+    TextPart.CAPTION -> captions
+}
+
+/**
+ * `text` in the capitals the look gives `part`, unchanged outside a service or below Full. The one
+ * place screens and title pages ask, so a look's data alone decides it.
+ */
+fun ActiveLook?.cased(part: TextPart, text: String): String =
+    if (this != null && capitals.of(part)) text.uppercase() else text
+
+/**
+ * `style` with the look's letter spacing when it sets `part` in tracked capitals, else as it is.
+ * Only the kicker, headings and brand names are tracked: titles and buttons keep their own
+ * spacing, and a caption, a line of 110 dp, would lose a word to it.
+ */
+fun ActiveLook?.tracked(part: TextPart, style: TextStyle): TextStyle {
+    val caps = this?.capitals ?: return style
+    val labels = part == TextPart.KICKER || part == TextPart.HEADING || part == TextPart.BRAND
+    if (!labels || !caps.of(part) || caps.trackingEm == 0f) return style
+    return style.copy(letterSpacing = caps.trackingEm.em)
 }
 
 /** The resolved look of the Streaming screen being composed; null outside a service. */

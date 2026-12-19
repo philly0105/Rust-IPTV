@@ -5,6 +5,7 @@
 package com.philly.tsrustiptv.tv.ui.streaming
 
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -29,6 +31,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -47,6 +50,10 @@ import com.philly.tsrustiptv.tv.ui.isRightKey
 import com.philly.tsrustiptv.tv.ui.onKeys
 import com.philly.tsrustiptv.tv.ui.streaming.look.CardKind
 import com.philly.tsrustiptv.tv.ui.streaming.look.LocalServiceLook
+import com.philly.tsrustiptv.tv.ui.streaming.look.TextPart
+import com.philly.tsrustiptv.tv.ui.streaming.look.cased
+import com.philly.tsrustiptv.tv.ui.streaming.look.tracked
+import com.philly.tsrustiptv.tv.ui.vod.rememberMinimalScroll
 import com.philly.tsrustiptv.tv.ui.widgets.defaultFocus
 import kotlinx.coroutines.launch
 
@@ -78,6 +85,18 @@ class ServiceRailState(val rowId: String) {
     /** Items that fit a page, set by the rail as it lays out; Rewind and Fast forward move by it. */
     var visible = 1
         internal set
+
+    /** The width of the rail's view in px, set by the rail as it lays out: an item past it is not wholly in view. */
+    internal var viewPx = 0
+
+    /**
+     * True when item `index` lies wholly inside the view. An item cut at either edge is not: on a
+     * numbered rail its rank numeral, which sits before the card, would be cut at the left edge.
+     */
+    internal fun wholeInView(index: Int): Boolean {
+        val item = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index } ?: return false
+        return item.offset >= 0 && (viewPx <= 0 || item.offset + item.size <= viewPx)
+    }
 
     /**
      * Cards the rail composes so far. A page that opens composes its rails one step a frame
@@ -132,16 +151,22 @@ class ServiceRailState(val rowId: String) {
         return at >= 0
     }
 
-    /** Focus card `index` (clamped), scrolling it into view first. */
-    suspend fun focusAt(index: Int, visible: Int) {
+    /**
+     * Focus card `index` (clamped), scrolling it into view first. The row moves by whole items
+     * (Home's railOffset), so the first item shown starts at the view's edge with its rank numeral
+     * whole; `animate` slides it there, for a step of one card.
+     */
+    suspend fun focusAt(index: Int, visible: Int, animate: Boolean = false) {
         val count = itemCount
         if (count == 0) return
         showAll()
         val i = index.coerceIn(0, count - 1)
-        if (list.layoutInfo.visibleItemsInfo.none { it.index == i }) {
-            list.scrollToItem(Home.railOffset(i, list.firstVisibleItemIndex, visible.coerceAtLeast(1), count))
-        }
+        // Set first, so a key pressed again while the row slides counts from here.
         focusIndex = i
+        if (!wholeInView(i)) {
+            val first = Home.railOffset(i, list.firstVisibleItemIndex, visible.coerceAtLeast(1), count)
+            if (animate) list.animateScrollToItem(first) else list.scrollToItem(first)
+        }
         val target = requester(keyAt(i) ?: return)
         // The card may not be composed until the next frames.
         repeat(20) {
@@ -177,6 +202,8 @@ fun ServiceRail(
     val itemW = m.width(kind) + if (numbered) m.RankW else 0.dp
     val visible = Home.visibleCount(viewWidth.value.toInt(), itemW.value.toInt(), (itemW + m.Gap).value.toInt())
     state.visible = visible
+    state.viewPx = with(LocalDensity.current) { viewWidth.roundToPx() }
+    val minimalScroll = rememberMinimalScroll(m.Bleed)
     val cards = state.cards
     // Read through derived states, so a reveal step recomposes only what it reveals: the rail
     // once, its title line once, and each card once, never the cards already there.
@@ -195,8 +222,20 @@ fun ServiceRail(
                 val index = state.focusIndex
                 when {
                     // Both ends stop the D-pad: nothing wraps, and nothing beside the rail takes focus.
-                    key.isRightKey -> index >= state.itemCount - 1
-                    key.isLeftKey -> index <= 0
+                    key.isRightKey && index >= state.itemCount - 1 -> true
+                    key.isLeftKey && index <= 0 -> true
+                    // A numbered rail moves by whole items: the plain focus move scrolls only as far
+                    // as the card, which left the rank numeral before the first card cut at the edge.
+                    numbered && (key.isRightKey || key.isLeftKey) -> {
+                        val target = if (key.isRightKey) index + 1 else index - 1
+                        if (state.wholeInView(target)) {
+                            false
+                        } else {
+                            scope.launch { state.focusAt(target, visible, animate = true) }
+                            true
+                        }
+                    }
+                    key.isRightKey || key.isLeftKey -> false
                     key.isFwdKey || key.isChannelDownKey -> {
                         scope.launch { state.focusAt(index + visible, visible) }
                         true
@@ -219,9 +258,9 @@ fun ServiceRail(
         else Row(Modifier.width(viewWidth).height(m.Header)) {
             val heading = (look?.title() ?: Tsr.type.title)
             Text(
-                if (look?.caps == true) title.uppercase() else title,
+                look.cased(TextPart.HEADING, title),
                 Modifier.weight(1f, fill = false).alignByBaseline(),
-                style = heading,
+                style = look.tracked(TextPart.HEADING, heading),
                 color = colors.fg,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -237,45 +276,50 @@ fun ServiceRail(
                 )
             }
         }
-        LazyRow(
-            Modifier
-                // The row starts Bleed left of the rail and its first card Bleed in: room to grow and glow.
-                .layout { measurable, constraints ->
-                    val bleed = m.Bleed.roundToPx()
-                    val placeable = measurable.measure(constraints.copy(minWidth = constraints.maxWidth + bleed, maxWidth = constraints.maxWidth + bleed))
-                    layout(constraints.maxWidth, placeable.height) { placeable.place(-bleed, 0) }
-                }
-                .height(m.height(kind) + m.Caption),
-            state = state.list,
-            horizontalArrangement = Arrangement.spacedBy(m.Gap),
-            contentPadding = PaddingValues(start = m.Bleed, end = (rowWidth - viewWidth).coerceAtLeast(0.dp) + m.Bleed),
-        ) {
-            itemsIndexed(cards, key = { _, card -> card.key }) { index, card ->
-                val facet = card.facet
-                Revealed(state, index, if (facet != null || kind == CardKind.WIDE) m.WideW else m.PosterW, kind, numbered && facet == null) {
-                    val place = Modifier.focusRequester(state.requester(card.key)).defaultFocus(defaultFocus && index == 0)
-                    val onFocus = { f: Boolean -> if (f) state.focusIndex = index }
-                    val rank = if (numbered) index + 1 else null
-                    when {
-                        facet != null -> BrandTile(facet, onClick = { onSelect(card) }, onFocus = onFocus, modifier = place)
-                        kind == CardKind.WIDE -> ServiceWideCard(card, { onSelect(card) }, { onMenu(card) }, onFocus, place, rank)
-                        else -> ServicePosterCard(card, { onSelect(card) }, { onMenu(card) }, onFocus, place, rank)
+        // A numbered rail scrolls only as far as a card needs (and by whole items through focusAt):
+        // the TV's default keeps the focused card a third of the way in, which left the item before
+        // it, rank numeral first, cut at the left edge.
+        CompositionLocalProvider(LocalBringIntoViewSpec provides if (numbered) minimalScroll else LocalBringIntoViewSpec.current) {
+            LazyRow(
+                Modifier
+                    // The row starts Bleed left of the rail and its first card Bleed in: room to grow and glow.
+                    .layout { measurable, constraints ->
+                        val bleed = m.Bleed.roundToPx()
+                        val placeable = measurable.measure(constraints.copy(minWidth = constraints.maxWidth + bleed, maxWidth = constraints.maxWidth + bleed))
+                        layout(constraints.maxWidth, placeable.height) { placeable.place(-bleed, 0) }
+                    }
+                    .height(m.height(kind) + m.Caption),
+                state = state.list,
+                horizontalArrangement = Arrangement.spacedBy(m.Gap),
+                contentPadding = PaddingValues(start = m.Bleed, end = (rowWidth - viewWidth).coerceAtLeast(0.dp) + m.Bleed),
+            ) {
+                itemsIndexed(cards, key = { _, card -> card.key }) { index, card ->
+                    val facet = card.facet
+                    Revealed(state, index, if (facet != null || kind == CardKind.WIDE) m.WideW else m.PosterW, kind, numbered && facet == null) {
+                        val place = Modifier.focusRequester(state.requester(card.key)).defaultFocus(defaultFocus && index == 0)
+                        val onFocus = { f: Boolean -> if (f) state.focusIndex = index }
+                        val rank = if (numbered) index + 1 else null
+                        when {
+                            facet != null -> BrandTile(facet, onClick = { onSelect(card) }, onFocus = onFocus, modifier = place)
+                            kind == CardKind.WIDE -> ServiceWideCard(card, { onSelect(card) }, { onMenu(card) }, onFocus, place, rank)
+                            else -> ServicePosterCard(card, { onSelect(card) }, { onMenu(card) }, onFocus, place, rank)
+                        }
                     }
                 }
-            }
-            if (state.more) {
-                item(key = SEE_ALL_KEY) {
-                    val index = cards.size
-                    Revealed(state, index, m.width(kind), kind, numbered) {
-                        Row {
-                            // A numbered rail keeps its rhythm: the tile sits where the next rank would be.
-                            if (numbered) Spacer(Modifier.width(m.RankW))
-                            SeeAllTile(
-                                kind,
-                                onClick = onSeeAll,
-                                onFocus = { if (it) state.focusIndex = index },
-                                modifier = Modifier.focusRequester(state.requester(SEE_ALL_KEY)),
-                            )
+                if (state.more) {
+                    item(key = SEE_ALL_KEY) {
+                        val index = cards.size
+                        Revealed(state, index, m.width(kind), kind, numbered) {
+                            Row {
+                                // A numbered rail keeps its rhythm: the tile sits where the next rank would be.
+                                if (numbered) Spacer(Modifier.width(m.RankW))
+                                SeeAllTile(
+                                    kind,
+                                    onClick = onSeeAll,
+                                    onFocus = { if (it) state.focusIndex = index },
+                                    modifier = Modifier.focusRequester(state.requester(SEE_ALL_KEY)),
+                                )
+                            }
                         }
                     }
                 }

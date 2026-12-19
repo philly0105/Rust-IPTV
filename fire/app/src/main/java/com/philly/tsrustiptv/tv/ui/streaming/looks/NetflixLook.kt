@@ -5,6 +5,7 @@ import com.philly.tsrustiptv.tv.ui.streaming.look.CardKind
 import com.philly.tsrustiptv.tv.ui.streaming.look.Faces
 import com.philly.tsrustiptv.tv.ui.streaming.look.FeaturedVariant
 import com.philly.tsrustiptv.tv.ui.streaming.look.FocusKind
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookCaps
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookEntrance
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookFocus
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookPalette
@@ -60,6 +61,8 @@ val NetflixLook: LookSpec = LookSpec(
         brand = 0xFFE50914,
         brandInk = 0xFFFFFFFF,
         mark = 0xFFE50914,
+        // The desktop's top-ten outline grey (4.7:1 on the page).
+        numeral = 0xFF808080,
     ),
     type = LookType(
         face = Faces.HankenGrotesk,
@@ -70,6 +73,10 @@ val NetflixLook: LookSpec = LookSpec(
         titleWeight = 600,
         trackingEm = -0.015f,
         numerals = Faces.BebasNeue,
+        // The desktop sets only the kicker in capitals, tracked wide; buttons and rail titles stay in sentence case.
+        capitals = LookCaps(kicker = true, trackingEm = 0.28f),
+        // Bebas Neue ships 400 only: the desktop's numerals use it at 400.
+        numeralsWeight = 400,
     ),
     shape = LookShape(
         cardRadiusDp = 3f,

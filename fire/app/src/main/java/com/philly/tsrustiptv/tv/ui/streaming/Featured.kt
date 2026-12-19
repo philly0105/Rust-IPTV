@@ -34,6 +34,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -71,6 +72,9 @@ import com.philly.tsrustiptv.tv.ui.isRightKey
 import com.philly.tsrustiptv.tv.ui.onKeys
 import com.philly.tsrustiptv.tv.ui.streaming.look.FeaturedVariant
 import com.philly.tsrustiptv.tv.ui.streaming.look.LocalServiceLook
+import com.philly.tsrustiptv.tv.ui.streaming.look.TextPart
+import com.philly.tsrustiptv.tv.ui.streaming.look.cased
+import com.philly.tsrustiptv.tv.ui.streaming.look.tracked
 import com.philly.tsrustiptv.tv.ui.widgets.ActionButton
 import com.philly.tsrustiptv.tv.ui.widgets.defaultFocus
 import kotlinx.coroutines.CancellationException
@@ -143,8 +147,18 @@ fun FeaturedTitle(
 
     val look = LocalServiceLook.current
     val framed = look?.featured == FeaturedVariant.FRAMED
+    // The art comes a frame after the text and buttons. The frame a page's first load lands in
+    // composed the featured title whole with every rail's first step, the heaviest frame of a first
+    // open; the text and the buttons (default focus) cannot wait, the art can.
+    var artDue by remember { mutableStateOf(false) }
+    if (!artDue) {
+        LaunchedEffect(Unit) {
+            withFrameNanos { }
+            artDue = true
+        }
+    }
     Box(modifier.size(Tsr.layout.screenW, FEATURED_H)) {
-        if (framed) Framed(state, title, defaultFocus, onOpen, onPlay, onMyList, onMenu) else Billboard(state, title, defaultFocus, onOpen, onPlay, onMyList, onMenu)
+        if (framed) Framed(state, title, artDue, defaultFocus, onOpen, onPlay, onMyList, onMenu) else Billboard(state, title, artDue, defaultFocus, onOpen, onPlay, onMyList, onMenu)
     }
 }
 
@@ -163,6 +177,7 @@ private suspend fun ask(call: suspend () -> FeaturedInfo?): FeaturedInfo? = try 
 private fun BoxScope.Billboard(
     state: FeaturedState,
     title: StreamingTitle,
+    artDue: Boolean,
     defaultFocus: Boolean,
     onOpen: (StreamingTitle) -> Unit,
     onPlay: (StreamingTitle) -> Unit,
@@ -175,7 +190,7 @@ private fun BoxScope.Billboard(
     val artH = artW * 9 / 16
     // The art runs on under the first rail, so the Box does not clip it.
     Box(Modifier.offset(x = BILLBOARD_X).size(artW, artH)) {
-        Art(state, title, Modifier.fillMaxSize(), standEnd = layout.safeX, standTop = FRAME_TOP)
+        if (artDue) Art(state, title, Modifier.fillMaxSize(), standEnd = layout.safeX, standTop = FRAME_TOP)
         // One gradient across, anchored on the text at the left, and one down into the rails: no box, no full scrim.
         Box(
             Modifier.fillMaxSize().background(
@@ -196,6 +211,7 @@ private fun BoxScope.Billboard(
 private fun BoxScope.Framed(
     state: FeaturedState,
     title: StreamingTitle,
+    artDue: Boolean,
     defaultFocus: Boolean,
     onOpen: (StreamingTitle) -> Unit,
     onPlay: (StreamingTitle) -> Unit,
@@ -217,7 +233,7 @@ private fun BoxScope.Framed(
             .clip(shape)
             .background(colors.surface),
     ) {
-        Art(state, title, Modifier.fillMaxSize(), standEnd = 24.dp, standTop = (h - STAND_H) / 2)
+        if (artDue) Art(state, title, Modifier.fillMaxSize(), standEnd = 24.dp, standTop = (h - STAND_H) / 2)
         Box(
             Modifier.fillMaxSize().background(
                 Brush.radialGradient(
@@ -290,23 +306,21 @@ private fun Copy(
     val app = App.get()
     val colors = Tsr.colors
     val look = LocalServiceLook.current
-    val caps = look?.caps == true
     val change by app.store.changes.collectAsState()
     val resume = remember(title.key, change.stamp) { app.store.position(title.copy.ref) != null }
     val inList = remember(title.key, change.stamp) { app.store.inMyList(title.copy.ref) }
     var titleLines by remember(title.key) { mutableIntStateOf(1) }
     val info = state.info
     val brand = title.service.brand
-    fun up(s: String) = if (caps) s.uppercase() else s
 
     Column(modifier.width(width)) {
         Text(
-            up(if (resume) stringResource(R.string.streaming_featured_resume) else stringResource(R.string.streaming_featured_new, brand)),
-            style = Tsr.type.caption, fontWeight = FontWeight.Bold, color = colors.accentText, maxLines = 1,
+            look.cased(TextPart.KICKER, if (resume) stringResource(R.string.streaming_featured_resume) else stringResource(R.string.streaming_featured_new, brand)),
+            style = look.tracked(TextPart.KICKER, Tsr.type.caption), fontWeight = FontWeight.Bold, color = colors.accentText, maxLines = 1,
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            up(title.name),
+            look.cased(TextPart.TITLE, title.name),
             style = look?.display() ?: Tsr.type.display,
             color = colors.fg,
             maxLines = 2,
@@ -333,9 +347,9 @@ private fun Copy(
         Spacer(Modifier.height(16.dp))
         val series = title.kind == Kind.SERIES
         val labels = listOf(
-            up(stringResource(if (resume && !series) R.string.streaming_resume else R.string.streaming_play)),
-            up(stringResource(if (series) R.string.streaming_episodes else R.string.streaming_details)),
-            up(stringResource(R.string.streaming_my_list)),
+            look.cased(TextPart.BUTTON, stringResource(if (resume && !series) R.string.streaming_resume else R.string.streaming_play)),
+            look.cased(TextPart.BUTTON, stringResource(if (series) R.string.streaming_episodes else R.string.streaming_details)),
+            look.cased(TextPart.BUTTON, stringResource(R.string.streaming_my_list)),
         )
         val icons = listOf(R.drawable.ic_play, if (series) R.drawable.ic_series else null, if (inList) R.drawable.ic_check else R.drawable.ic_library)
         val acts = listOf({ onPlay(title) }, { onOpen(title) }, { onMyList(title) })

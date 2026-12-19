@@ -32,6 +32,8 @@ class LookContrastTest {
             // A translucent band is judged as drawn: over the page.
             add(Pair("accent (ring) on band", accent, Contrast.over(band, bg), RING))
             add(Pair("mark on bg (page wordmark)", mark, bg, RING))
+            // Rank numerals are large outlined figures: the large-text minimum, on the page.
+            numeral?.let { add(Pair("numeral on bg (rank numerals)", it, bg, RING)) }
         }
     }
 
@@ -47,6 +49,13 @@ class LookContrastTest {
             }
         }
         if (failures.isNotEmpty()) fail(failures.joinToString("\n", prefix = "${failures.size} pairs below their minimum:\n"))
+    }
+
+    @Test fun aNumeralColourIsJudged() {
+        val look = Looks.get("hbo-max")!!
+        val dim = look.copy(palette = look.palette.copy(numeral = 0xFF202020))
+        assertTrue(pairs(dim).any { it.name.startsWith("numeral") && Contrast.ratio(it.fg, it.bg) < it.min })
+        assertTrue(pairs(look.copy(palette = look.palette.copy(numeral = null))).none { it.name.startsWith("numeral") })
     }
 
     @Test fun theMathsMatchesWcag() {

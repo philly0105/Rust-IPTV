@@ -50,6 +50,8 @@ val PrimeVideoLook: LookSpec = LookSpec(
         brandInk = 0xFF00050D,
         // The page wordmark is white, as the service sets it; the blue belongs to the controls.
         mark = 0xFFFFFFFF,
+        // The middle of the desktop's white-to-slate numeral fade, as one outline colour.
+        numeral = 0xFFAFB9C3,
     ),
     type = LookType(
         face = Faces.SourceSans3,
@@ -59,6 +61,7 @@ val PrimeVideoLook: LookSpec = LookSpec(
         displayWeight = 800,
         titleWeight = 800,
         trackingEm = -0.005f,
+        numeralsWeight = 900,
     ),
     shape = LookShape(
         // Desktop 8 px at 0.66.

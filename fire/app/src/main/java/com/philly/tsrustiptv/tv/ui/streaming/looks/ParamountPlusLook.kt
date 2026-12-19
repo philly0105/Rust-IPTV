@@ -11,6 +11,7 @@ import com.philly.tsrustiptv.tv.ui.streaming.look.CardKind
 import com.philly.tsrustiptv.tv.ui.streaming.look.Faces
 import com.philly.tsrustiptv.tv.ui.streaming.look.FeaturedVariant
 import com.philly.tsrustiptv.tv.ui.streaming.look.FocusKind
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookCaps
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookEntrance
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookFocus
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookPalette
@@ -62,6 +63,8 @@ val ParamountPlusLook: LookSpec = LookSpec(
         displayWeight = 800,
         titleWeight = 800,
         trackingEm = -0.02f,
+        // Only the buttons are in capitals on the desktop.
+        capitals = LookCaps(buttons = true),
     ),
     shape = LookShape(
         // Desktop 6 px cards and 4 px squared plates for the calls to action, at 0.66.

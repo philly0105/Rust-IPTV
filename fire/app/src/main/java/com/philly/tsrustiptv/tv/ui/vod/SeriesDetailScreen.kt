@@ -79,6 +79,7 @@ import com.philly.tsrustiptv.tv.ui.ScreenHints
 import com.philly.tsrustiptv.tv.ui.ToastKind
 import com.philly.tsrustiptv.tv.ui.Tsr
 import com.philly.tsrustiptv.tv.ui.errorText
+import com.philly.tsrustiptv.tv.ui.heading
 import com.philly.tsrustiptv.tv.ui.isChannelDownKey
 import com.philly.tsrustiptv.tv.ui.isChannelUpKey
 import com.philly.tsrustiptv.tv.ui.isDownKey
@@ -120,6 +121,11 @@ fun SeriesDetailScreen(params: Route.SeriesDetail) {
     val sourceId = params.sourceId
     val series = params.item
     val groupName = params.groupName ?: ""
+    // A card of a service screen shows the cleaned name; the page keeps it (the provider's name
+    // still goes to the player and to episode-title cleaning, which strip it from episode titles).
+    val shownTitle = params.shownName ?: series.name
+    // From a service screen nothing of a locked title shows before the PIN, not even its name.
+    val fromService = params.lookId != null
     val seriesRef = remember { ref(sourceId, Kind.SERIES, series.id) }
 
     var revealed by remember { mutableStateOf(params.unlocked || !app.parental.needsPin(seriesRef, groupName)) }
@@ -182,14 +188,14 @@ fun SeriesDetailScreen(params: Route.SeriesDetail) {
         }
     }
 
-    fun toggleMyList() = toastMyList(nav, context, app.store.toggleMyList(seriesRef, series.name))
+    fun toggleMyList() = toastMyList(nav, context, app.store.toggleMyList(seriesRef, shownTitle))
 
     val seasonButtonLabel = stringResource(if (seasonWatched) R.string.vod_mark_season_unwatched else R.string.vod_mark_season_watched)
 
     /** The Menu key: the focused episode's choices in the list, then season, series and My List. */
     fun showOptions() {
         val items = ArrayList<MenuItem>()
-        var title = series.name
+        var title = shownTitle
         val index = if (area == SeriesArea.Episodes) lastEpisode else -1
         val e = order.getOrNull(index)
         if (e != null) {
@@ -243,7 +249,7 @@ fun SeriesDetailScreen(params: Route.SeriesDetail) {
     }
 
     LaunchedEffect(Unit) {
-        if (!revealed) askPin(nav, context, series.name, onCancel = { nav.close() }) { revealed = true }
+        if (!revealed) askPin(nav, context, if (fromService) "" else series.name, onCancel = { nav.close() }) { revealed = true }
     }
 
     LaunchedEffect(revealed, attempt) {
@@ -314,16 +320,16 @@ fun SeriesDetailScreen(params: Route.SeriesDetail) {
             }
         },
     ) {
-        VodBackdrop(details?.backdrop?.ifEmpty { null } ?: series.poster, dim = 0.3f)
+        if (revealed || !fromService) VodBackdrop(details?.backdrop?.ifEmpty { null } ?: series.poster, dim = 0.3f)
         if (!revealed) return@Box
         val contentW = Tsr.layout.screenW - Tsr.layout.safeX * 2
 
         // ---- header ----
         Row(Modifier.offset(Tsr.layout.safeX, HeaderTop).size(contentW, 150.dp)) {
-            PosterArt(series.name, series.poster, Modifier.size(100.dp, 150.dp))
+            PosterArt(shownTitle, series.poster, Modifier.size(100.dp, 150.dp))
             Spacer(Modifier.width(24.dp))
             Column(Modifier.weight(1f)) {
-                Text(series.name, style = Tsr.type.display, color = colors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(shownTitle, style = Tsr.look.heading(Tsr.type.display), color = colors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val year = Vod.yearOf(details?.year?.ifEmpty { null } ?: series.year)
                 VodChips(
                     facts = listOfNotNull(

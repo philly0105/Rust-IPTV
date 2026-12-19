@@ -51,6 +51,7 @@ import com.philly.tsrustiptv.tv.ui.Route
 import com.philly.tsrustiptv.tv.ui.ScreenHints
 import com.philly.tsrustiptv.tv.ui.Tsr
 import com.philly.tsrustiptv.tv.ui.errorText
+import com.philly.tsrustiptv.tv.ui.heading
 import com.philly.tsrustiptv.tv.ui.isDownKey
 import com.philly.tsrustiptv.tv.ui.isMenuKey
 import com.philly.tsrustiptv.tv.ui.isPlayKey
@@ -71,6 +72,11 @@ fun MovieDetailScreen(params: Route.MovieDetail) {
     val sourceId = params.sourceId
     val movie = params.item
     val groupName = params.groupName ?: ""
+    // A card of a service screen shows the cleaned name; the page keeps it (the player keeps the
+    // provider's name).
+    val title = params.shownName ?: movie.name
+    // From a service screen nothing of a locked title shows before the PIN, not even its name.
+    val fromService = params.lookId != null
     val movieRef = remember { ref(sourceId, Kind.MOVIE, movie.id) }
 
     var revealed by remember { mutableStateOf(params.unlocked || !app.parental.needsPin(movieRef, groupName)) }
@@ -107,7 +113,7 @@ fun MovieDetailScreen(params: Route.MovieDetail) {
         }
     }
 
-    fun toggleMyList() = toastMyList(nav, context, app.store.toggleMyList(movieRef, movie.name))
+    fun toggleMyList() = toastMyList(nav, context, app.store.toggleMyList(movieRef, title))
 
     fun toggleWatched() {
         if (!watched && startFocused) focusPlay = true
@@ -126,7 +132,7 @@ fun MovieDetailScreen(params: Route.MovieDetail) {
             MenuItem("mylist", context.getString(if (inMyList) R.string.vod_remove_my_list else R.string.vod_add_my_list)),
             MenuItem("watched", watchedLabel),
         )
-        nav.menu(movie.name, items) { id ->
+        nav.menu(title, items) { id ->
             when (id) {
                 "play" -> play(resumeAt)
                 "start" -> play(0, fromStart = true)
@@ -143,7 +149,7 @@ fun MovieDetailScreen(params: Route.MovieDetail) {
     )
 
     LaunchedEffect(Unit) {
-        if (!revealed) askPin(nav, context, movie.name, onCancel = { nav.close() }) { revealed = true }
+        if (!revealed) askPin(nav, context, if (fromService) "" else movie.name, onCancel = { nav.close() }) { revealed = true }
     }
 
     LaunchedEffect(revealed, attempt) {
@@ -164,16 +170,16 @@ fun MovieDetailScreen(params: Route.MovieDetail) {
     val details = info
     val poster = movie.poster.ifEmpty { details?.poster ?: "" }
     Box(Modifier.fillMaxSize()) {
-        VodBackdrop(details?.backdrop?.ifEmpty { null } ?: poster)
+        if (revealed || !fromService) VodBackdrop(details?.backdrop?.ifEmpty { null } ?: poster)
         if (!revealed) return@Box
 
         // One column from the top: the text, then the buttons right under it.
         Column(Modifier.padding(start = Tsr.layout.safeX, top = 40.dp, end = Tsr.layout.safeX)) {
             Row {
-                PosterArt(movie.name, poster, Modifier.size(140.dp, 210.dp), initialsStyle = Tsr.type.display)
+                PosterArt(title, poster, Modifier.size(140.dp, 210.dp), initialsStyle = Tsr.look.heading(Tsr.type.display))
                 Spacer(Modifier.width(28.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(movie.name, style = Tsr.type.display, color = colors.fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(title, style = Tsr.look.heading(Tsr.type.display), color = colors.fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     val year = Vod.yearOf(details?.year?.ifEmpty { null } ?: movie.year)
                     val length = details?.duration ?: 0
                     VodChips(

@@ -61,6 +61,7 @@ import coil3.request.ImageRequest
 import com.philly.tsrustiptv.core.initials
 import com.philly.tsrustiptv.tv.R
 import com.philly.tsrustiptv.tv.ui.Tsr
+import com.philly.tsrustiptv.tv.ui.TsrLook
 import com.philly.tsrustiptv.tv.ui.widgets.ProgressBar
 import com.philly.tsrustiptv.tv.ui.widgets.TsrShape
 import com.philly.tsrustiptv.tv.ui.widgets.focusRing
@@ -88,7 +89,7 @@ fun PosterArt(
     initialsStyle: TextStyle = Tsr.type.headline,
 ) {
     val colors = Tsr.colors
-    Box(modifier.clip(TsrShape).background(colors.surface2), contentAlignment = Alignment.Center) {
+    Box(modifier.clip(Tsr.look.shape).background(colors.surface2), contentAlignment = Alignment.Center) {
         Text(initials(name), style = initialsStyle, color = colors.fgSubtle)
         if (url.isNotEmpty()) {
             AsyncImage(model = url, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -112,11 +113,15 @@ private fun BoxScope.Marks(progress: Float, watched: Boolean, tick: Dp = 20.dp) 
 }
 
 /**
- * Grows a card by `Tsr.layout.focusScale` and draws the 3 dp `accent` ring inside it as `focus`
- * (0..1, animated) rises. Read only while drawing, so the animation never recomposes the card.
+ * Grows a card by the look's focus scale and draws the 3 dp `accent` ring inside it in the look's
+ * shape as `focus` (0..1, animated) rises, with the look's dark band just inside the ring when it
+ * has one. Read only while drawing, so the animation never recomposes the card. Under the default
+ * look this is today's 1.06 and 8 dp ring with no band.
  */
-private fun Modifier.growRing(focus: State<Float>, accent: Color): Modifier {
-    val grow = Tsr.layout.focusScale - 1f
+private fun Modifier.growRing(focus: State<Float>, accent: Color, look: TsrLook): Modifier {
+    val grow = look.focusScale - 1f
+    val shape = look.shape
+    val band = look.ringBand
     return graphicsLayer {
         val scale = 1f + grow * focus.value
         scaleX = scale
@@ -126,8 +131,15 @@ private fun Modifier.growRing(focus: State<Float>, accent: Color): Modifier {
         val f = focus.value
         if (f > 0f) {
             val stroke = 3.dp.toPx()
-            val outline = TsrShape.createOutline(Size(size.width - stroke, size.height - stroke), layoutDirection, this)
+            val outline = shape.createOutline(Size(size.width - stroke, size.height - stroke), layoutDirection, this)
             translate(stroke / 2, stroke / 2) { drawOutline(outline, accent.copy(alpha = f), style = Stroke(stroke)) }
+            if (band != null) {
+                // The same band as focusRing's: it keeps the ring readable over bright art.
+                val width = 2.dp.toPx()
+                val inset = stroke + width / 2
+                val inner = shape.createOutline(Size(size.width - 2 * inset, size.height - 2 * inset), layoutDirection, this)
+                translate(inset, inset) { drawOutline(inner, band.copy(alpha = band.alpha * f), style = Stroke(width)) }
+            }
         }
     }
 }
@@ -151,7 +163,8 @@ fun VodPosterCell(
 ) {
     val colors = Tsr.colors
     var focused by remember { mutableStateOf(false) }
-    val focus = animateFloatAsState(if (focused) 1f else 0f, tween(Tsr.layout.focusMs), label = "poster")
+    val look = Tsr.look
+    val focus = animateFloatAsState(if (focused) 1f else 0f, tween(look.focusMs), label = "poster")
     Column(
         modifier
             .fillMaxWidth()
@@ -160,7 +173,7 @@ fun VodPosterCell(
                 onFocus(it)
             }),
     ) {
-        PosterArt(title, posterUrl, Modifier.fillMaxWidth().aspectRatio(2f / 3f).growRing(focus, colors.accent), progress = progress, watched = watched)
+        PosterArt(title, posterUrl, Modifier.fillMaxWidth().aspectRatio(2f / 3f).growRing(focus, colors.accent, look), progress = progress, watched = watched)
         Spacer(Modifier.height(6.dp))
         Column(Modifier.fillMaxWidth().height(VodCaptionH - 6.dp)) {
             if (focused && meta.isNotEmpty()) {
@@ -262,7 +275,8 @@ fun VodEpisodeCard(
 ) {
     val colors = Tsr.colors
     var focused by remember { mutableStateOf(false) }
-    val focus = animateFloatAsState(if (focused) 1f else 0f, tween(Tsr.layout.focusMs), label = "episode")
+    val look = Tsr.look
+    val focus = animateFloatAsState(if (focused) 1f else 0f, tween(look.focusMs), label = "episode")
     Column(
         modifier
             .width(VodEpisodeW)
@@ -272,7 +286,7 @@ fun VodEpisodeCard(
                 onFocus(it)
             }),
     ) {
-        Box(Modifier.size(VodEpisodeW, VodEpisodeH).growRing(focus, colors.accent).clip(TsrShape).background(colors.surface3), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(VodEpisodeW, VodEpisodeH).growRing(focus, colors.accent, look).clip(look.shape).background(colors.surface3), contentAlignment = Alignment.Center) {
             Text(number.toString(), style = Tsr.type.display, color = colors.fgSubtle)
             if (stillUrl.isNotEmpty()) {
                 AsyncImage(model = stillUrl, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

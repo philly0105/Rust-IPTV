@@ -1,17 +1,85 @@
-// Stub by FND, filled by LOOKS-1: the default look with this service's id, tile colours, wordmark and card kinds.
 package com.philly.tsrustiptv.tv.ui.streaming.looks
 
+import com.philly.tsrustiptv.tv.ui.streaming.look.CaptionMode
 import com.philly.tsrustiptv.tv.ui.streaming.look.CardKind
-import com.philly.tsrustiptv.tv.ui.streaming.look.DefaultLook
+import com.philly.tsrustiptv.tv.ui.streaming.look.Faces
+import com.philly.tsrustiptv.tv.ui.streaming.look.FeaturedVariant
+import com.philly.tsrustiptv.tv.ui.streaming.look.FocusKind
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookEntrance
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookFocus
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookPalette
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookShape
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookSpec
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookType
 import com.philly.tsrustiptv.tv.ui.streaming.look.MarkTone
 import com.philly.tsrustiptv.tv.ui.streaming.look.WordmarkPath
 import com.philly.tsrustiptv.tv.ui.streaming.look.WordmarkSpec
 
-val NetflixLook: LookSpec = DefaultLook.copy(
+/**
+ * Netflix: a near-black screening room, from the desktop look (services/netflix/theme.css).
+ *
+ * The page is the service's #141414 with greys stepping up from it, white titles and #b3b3b3
+ * secondary text. The brand red #e50914 is a fill and a mark only: the wordmark, the focused
+ * button, progress bars and the ring. Red text takes a lighter tone (#ff5f66) that holds 4.5:1
+ * on every surface. The ring is the red over an 80 % black band, so it stands off red box art and
+ * the red wordmark alike, as on the desktop.
+ *
+ * Wide box art with no caption until a card has focus. Focus grows the card to 1.08 with a dark
+ * shadow rather than a coloured glow, the nearest a remote gets to the service's expanding card.
+ * The numbered top row takes Bebas Neue numerals. Titles and headings are Hanken Grotesk
+ * ExtraBold, set a little tight, as the desktop sets them. Corners are the service's 4 px, which
+ * is 3 dp at the TV's scale.
+ */
+val NetflixLook: LookSpec = LookSpec(
     id = "netflix",
-    palette = DefaultLook.palette.copy(brand = 0xFFE50914, brandInk = 0xFFFFFFFF),
-    shape = DefaultLook.shape.copy(cardKind = CardKind.WIDE, continueKind = CardKind.WIDE),
+    palette = LookPalette(
+        bg = 0xFF141414,
+        surface = 0xFF181818,
+        surface2 = 0xFF222222,
+        // The resting button fill: the service's grey veil over dark art, lighter than the cards.
+        surface3 = 0xFF3A3A3A,
+        selected = 0xFF333333,
+        edge = 0xFF2E2E2E,
+        fg = 0xFFFFFFFF,
+        fgMuted = 0xFFB3B3B3,
+        // The desktop's #999 reads 4.4:1 on the selected grey; one step lighter reads 4.7:1.
+        fgSubtle = 0xFFA6A6A6,
+        accent = 0xFFE50914,
+        accentFg = 0xFFFFFFFF,
+        accentText = 0xFFFF5F66,
+        danger = 0xFFFF7A7A,
+        success = 0xFF46D369,
+        live = 0xFFE50914,
+        scrim = 0xB8000000,
+        plate = 0xFFE5E5E5,
+        onImage = 0xFFFFFFFF,
+        onImageMuted = 0xFFD6D6D6,
+        band = 0xCC000000,
+        // A shadow, not a light: the service lifts a card off the page without colouring it.
+        glow = 0xFF000000,
+        brand = 0xFFE50914,
+        brandInk = 0xFFFFFFFF,
+        mark = 0xFFE50914,
+    ),
+    type = LookType(
+        face = Faces.HankenGrotesk,
+        displaySp = 38f,
+        headlineSp = 24f,
+        titleSp = 20f,
+        displayWeight = 800,
+        titleWeight = 600,
+        trackingEm = -0.015f,
+        numerals = Faces.BebasNeue,
+    ),
+    shape = LookShape(
+        cardRadiusDp = 3f,
+        buttonRadiusDp = 3f,
+        cardKind = CardKind.WIDE,
+        continueKind = CardKind.WIDE,
+    ),
+    focus = LookFocus(kind = FocusKind.GROW, scale = 1.08f, ms = 220, caption = CaptionMode.FOCUSED),
+    featured = FeaturedVariant.BILLBOARD,
+    entrance = LookEntrance(durationMs = 1100),
     wordmark = WordmarkSpec(
         viewBoxW = 282.12f,
         viewBoxH = 85.99f,

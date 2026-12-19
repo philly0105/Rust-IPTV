@@ -1,17 +1,82 @@
-// Stub by FND, filled by LOOKS-1: the default look with this service's id, tile colours, wordmark and card kinds.
 package com.philly.tsrustiptv.tv.ui.streaming.looks
 
+import com.philly.tsrustiptv.tv.ui.streaming.look.CaptionMode
 import com.philly.tsrustiptv.tv.ui.streaming.look.CardKind
-import com.philly.tsrustiptv.tv.ui.streaming.look.DefaultLook
+import com.philly.tsrustiptv.tv.ui.streaming.look.Faces
+import com.philly.tsrustiptv.tv.ui.streaming.look.FeaturedVariant
+import com.philly.tsrustiptv.tv.ui.streaming.look.FocusKind
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookEntrance
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookFocus
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookPalette
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookShape
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookSpec
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookType
 import com.philly.tsrustiptv.tv.ui.streaming.look.MarkTone
 import com.philly.tsrustiptv.tv.ui.streaming.look.WordmarkPath
 import com.philly.tsrustiptv.tv.ui.streaming.look.WordmarkSpec
 
-val AppleTvPlusLook: LookSpec = DefaultLook.copy(
+/**
+ * Apple TV+: a black screening room where the art carries all the colour, from the desktop look
+ * (services/apple-tv-plus/theme.css).
+ *
+ * True black with the near-blacks Apple uses for raised material, off-white #f5f5f7 text in a few
+ * quieter tones, and no hue of its own. Buttons are pills: the focused one turns into the white
+ * pill with black text, the others stay dark glass. The ring is the same off-white over a black
+ * band, so it stands off a white pill or pale art.
+ *
+ * Upright posters with a caption always under them, wide cards for Continue watching, and a
+ * numbered top row. Focus grows a card slowly (1.045 over 260 ms, the tvOS feel) and lights a
+ * faint grey halo around it, as a lit tile shows on black. Type is Inter Bold, large and tight.
+ * The card's 12 px corner is 8 dp at the TV's scale.
+ */
+val AppleTvPlusLook: LookSpec = LookSpec(
     id = "apple-tv-plus",
-    palette = DefaultLook.palette.copy(brand = 0xFFF5F5F7, brandInk = 0xFF000000),
-    shape = DefaultLook.shape.copy(cardKind = CardKind.POSTER, continueKind = CardKind.WIDE),
+    palette = LookPalette(
+        bg = 0xFF000000,
+        surface = 0xFF161617,
+        surface2 = 0xFF1D1D1F,
+        surface3 = 0xFF2A2A2D,
+        selected = 0xFF2C2C2F,
+        edge = 0xFF2E2E31,
+        fg = 0xFFF5F5F7,
+        fgMuted = 0xFFA1A1A6,
+        // The desktop's #949499 reads 4.6:1 on the selected grey; a step lighter keeps a margin.
+        fgSubtle = 0xFF98989D,
+        accent = 0xFFF5F5F7,
+        accentFg = 0xFF000000,
+        // The kicker in a quieter white, as the service sets it: the look has no hue of its own.
+        accentText = 0xFFD2D2D7,
+        danger = 0xFFFF6961,
+        success = 0xFF30D158,
+        live = 0xFFD70015,
+        scrim = 0xB8000000,
+        plate = 0xFFF5F5F7,
+        onImage = 0xFFFFFFFF,
+        onImageMuted = 0xFFD2D2D7,
+        band = 0xFF000000,
+        glow = 0xFF8E8E93,
+        brand = 0xFFF5F5F7,
+        brandInk = 0xFF000000,
+        mark = 0xFFF5F5F7,
+    ),
+    type = LookType(
+        face = Faces.Inter,
+        displaySp = 40f,
+        headlineSp = 26f,
+        titleSp = 20f,
+        displayWeight = 700,
+        titleWeight = 700,
+        trackingEm = -0.02f,
+    ),
+    shape = LookShape(
+        cardRadiusDp = 8f,
+        buttonRadiusDp = 999f,
+        cardKind = CardKind.POSTER,
+        continueKind = CardKind.WIDE,
+    ),
+    focus = LookFocus(kind = FocusKind.GROW, scale = 1.045f, ms = 260, caption = CaptionMode.ALWAYS),
+    featured = FeaturedVariant.BILLBOARD,
+    entrance = LookEntrance(durationMs = 1100),
     wordmark = WordmarkSpec(
         viewBoxW = 486.59f,
         viewBoxH = 93.16f,

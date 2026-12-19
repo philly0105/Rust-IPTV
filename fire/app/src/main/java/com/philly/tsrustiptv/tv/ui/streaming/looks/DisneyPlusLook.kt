@@ -1,17 +1,81 @@
-// Stub by FND, filled by LOOKS-1: the default look with this service's id, tile colours, wordmark and card kinds.
 package com.philly.tsrustiptv.tv.ui.streaming.looks
 
+import com.philly.tsrustiptv.tv.ui.streaming.look.CaptionMode
 import com.philly.tsrustiptv.tv.ui.streaming.look.CardKind
-import com.philly.tsrustiptv.tv.ui.streaming.look.DefaultLook
+import com.philly.tsrustiptv.tv.ui.streaming.look.Faces
+import com.philly.tsrustiptv.tv.ui.streaming.look.FeaturedVariant
+import com.philly.tsrustiptv.tv.ui.streaming.look.FocusKind
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookEntrance
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookFocus
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookPalette
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookShape
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookSpec
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookType
 import com.philly.tsrustiptv.tv.ui.streaming.look.MarkTone
 import com.philly.tsrustiptv.tv.ui.streaming.look.WordmarkPath
 import com.philly.tsrustiptv.tv.ui.streaming.look.WordmarkSpec
 
-val DisneyPlusLook: LookSpec = DefaultLook.copy(
+/**
+ * Disney+: a navy so deep it reads as night, from the desktop look (services/disney-plus/theme.css).
+ *
+ * The page is #040714 with navy surfaces, the service's soft white #f9f9f9 for text and a light
+ * aurora cyan for the kicker. Focus is the desktop card's signature: the hairline edge every card
+ * carries at rest (10 % white) turns into a near-white ring, the card grows 5 % over 250 ms, and
+ * a cyan light rises around it. The focused button is the same soft white with navy text, as Play
+ * is on the service.
+ *
+ * Posters for the rows, wide cards for Continue watching, no captions until focus. The featured
+ * title sits in a large rounded frame, the TV's form of the desktop's banner carousel. Type is
+ * Nunito Sans ExtraBold. The card's 10.7 px corner is 7 dp at the TV's scale and the buttons'
+ * 4 px is 3 dp.
+ */
+val DisneyPlusLook: LookSpec = LookSpec(
     id = "disney-plus",
-    palette = DefaultLook.palette.copy(brand = 0xFF0063E5, brandInk = 0xFFFFFFFF),
-    shape = DefaultLook.shape.copy(cardKind = CardKind.POSTER, continueKind = CardKind.WIDE),
+    palette = LookPalette(
+        bg = 0xFF040714,
+        surface = 0xFF0F1323,
+        surface2 = 0xFF171B2C,
+        surface3 = 0xFF20253A,
+        selected = 0xFF262C44,
+        edge = 0xFF2B3149,
+        fg = 0xFFF9F9F9,
+        fgMuted = 0xFFCACACA,
+        fgSubtle = 0xFFA0A4B2,
+        accent = 0xFFF9F9F9,
+        accentFg = 0xFF040714,
+        accentText = 0xFF66D3F4,
+        danger = 0xFFFF8A80,
+        success = 0xFF4FD8A5,
+        live = 0xFFC8303A,
+        scrim = 0xCC040714,
+        plate = 0xFFEEF0F4,
+        onImage = 0xFFF9F9F9,
+        onImageMuted = 0xFFD6D8DE,
+        band = 0xFF040714,
+        // The desktop's glow token, the aurora cyan: a light that rises around a focused card.
+        glow = 0xFF02D6E8,
+        brand = 0xFF0063E5,
+        brandInk = 0xFFFFFFFF,
+        mark = 0xFFF9F9F9,
+    ),
+    type = LookType(
+        face = Faces.NunitoSans,
+        displaySp = 36f,
+        headlineSp = 24f,
+        titleSp = 19f,
+        displayWeight = 800,
+        titleWeight = 800,
+    ),
+    shape = LookShape(
+        cardRadiusDp = 7f,
+        buttonRadiusDp = 3f,
+        cardKind = CardKind.POSTER,
+        continueKind = CardKind.WIDE,
+        restBorder = 0x1AF9F9F9,
+    ),
+    focus = LookFocus(kind = FocusKind.GROW, scale = 1.05f, ms = 250, caption = CaptionMode.FOCUSED),
+    featured = FeaturedVariant.FRAMED,
+    entrance = LookEntrance(durationMs = 1000),
     wordmark = WordmarkSpec(
         viewBoxW = 362.5f,
         viewBoxH = 91.9f,

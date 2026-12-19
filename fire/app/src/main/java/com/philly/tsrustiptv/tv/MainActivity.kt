@@ -1,14 +1,19 @@
 package com.philly.tsrustiptv.tv
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import com.philly.tsrustiptv.tv.debug.DebugSources
 import com.philly.tsrustiptv.tv.ui.Navigator
 import com.philly.tsrustiptv.tv.ui.Shell
 import com.philly.tsrustiptv.tv.ui.TsrTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The one activity (launch mode singleTask, so every launcher route reuses it): the shell, once
@@ -28,6 +33,10 @@ class MainActivity : ComponentActivity() {
             // The window background (the app's navy) shows for the instant the graph takes.
             val ready by produceState(app.ready.isCompleted) {
                 app.ready.await()
+                // Debug launch extras (the demo source, the Streaming sample) before the shell
+                // first composes, so the first screen already sees them. Release does nothing.
+                val extras = intent?.extras
+                withContext(Dispatchers.IO) { DebugSources.onLaunch(extras, filesDir, app.store) }
                 value = true
             }
             if (ready) {
@@ -43,6 +52,18 @@ class MainActivity : ComponentActivity() {
                 }
                 TsrTheme { Shell(nav) }
             }
+        }
+    }
+
+    // singleTask: a launch while the app runs arrives here. A source added now syncs at the next
+    // refresh round; a sample switch reaches screens loaded after it.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val app = App.get()
+        if (app.ready.isCompleted) {
+            val extras = intent.extras
+            app.scope.launch(Dispatchers.IO) { DebugSources.onLaunch(extras, filesDir, app.store) }
         }
     }
 

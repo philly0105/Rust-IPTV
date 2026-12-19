@@ -2,6 +2,8 @@ package com.philly.tsrustiptv.tv.ui
 
 import com.philly.tsrustiptv.core.Channel
 import com.philly.tsrustiptv.core.Kind
+import com.philly.tsrustiptv.core.Movie
+import com.philly.tsrustiptv.core.Series
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -11,11 +13,13 @@ import org.junit.Test
 /** The navigation rules: tab ids, the stack, what Back does. */
 class NavigatorTest {
     @Test fun railItems() {
-        assertEquals(listOf("home", "live", "guide", "movies", "series", "search", "settings"), Rail.items.map { it.id })
+        assertEquals(listOf("home", "live", "guide", "movies", "series", "streaming", "search", "settings"), Rail.items.map { it.id })
         assertEquals("Search and Settings are the icon tabs", listOf("search", "settings"), Rail.items.filter { it.iconOnly }.map { it.id })
         assertEquals("home", Rail.startId(""))
         assertEquals("home", Rail.startId("lastChannel"))
         assertEquals("guide", Rail.startId("guide"))
+        assertEquals("streaming", Rail.startId("streaming"))
+        assertEquals("streaming", Rail.idOf(Route.Streaming))
         assertEquals("series", Rail.idOf(Route.VodBrowse(Kind.SERIES)))
         assertEquals("movies", Rail.idOf(Route.VodBrowse(Kind.MOVIE)))
         assertEquals("live", Rail.idOf(Route.Live(playLast = true)))
@@ -24,6 +28,57 @@ class NavigatorTest {
         assertNull("Library is pushed over Home", Rail.idOf(Route.Library))
         assertNull("Sources is pushed over Settings", Rail.idOf(Route.Sources))
         for (item in Rail.items) assertEquals(item.id, Rail.idOf(item.route))
+    }
+
+    @Test fun lookIds() {
+        assertEquals("netflix", Route.Service("netflix").lookId())
+        assertEquals("hulu", Route.ServiceGrid("hulu", "new").lookId())
+        assertEquals("peacock", Route.MovieDetail("s", Movie("1"), lookId = "peacock").lookId())
+        assertEquals("hbo-max", Route.SeriesDetail("s", Series("2"), lookId = "hbo-max").lookId())
+        assertNull("a title page opened elsewhere keeps the app's theme", Route.MovieDetail("s", Movie("1")).lookId())
+        assertNull(Route.SeriesDetail("s", Series("2")).lookId())
+        assertNull(Route.Home.lookId())
+        assertNull("the wall draws in the app's theme", Route.Streaming.lookId())
+        assertNull(Route.VodBrowse(Kind.MOVIE).lookId())
+        assertNull("a service screen is pushed, not a tab", Rail.idOf(Route.Service("netflix")))
+        assertNull(Rail.idOf(Route.ServiceGrid("netflix", "top")))
+        assertEquals("existing detail calls open without a look or a shown name", null, Route.MovieDetail("s", Movie("1"), "g", true).shownName)
+    }
+
+    @Test fun leavingAService() {
+        val nav = Navigator()
+        val opened = listOf(Route.Streaming, Route.Service("netflix"), Route.MovieDetail("s", Movie("1"), lookId = "netflix"))
+        fun openTitle() {
+            nav.go("streaming")
+            nav.push(opened[1])
+            nav.push(opened[2])
+            assertEquals(opened, nav.stack.map { it.route })
+        }
+        openTitle()
+        assertFalse("no tab bar over a service", nav.railAllowed)
+        var asked = 0
+        nav.back { asked++ }
+        assertEquals("Back on a title page returns to the service", opened.take(2), nav.stack.map { it.route })
+        nav.back { asked++ }
+        assertEquals("Back on a service returns to the wall", listOf(Route.Streaming), nav.stack.map { it.route })
+        assertTrue(nav.railAllowed)
+        nav.back { asked++ }
+        assertEquals("Back on the wall goes Home", listOf(Route.Home), nav.stack.map { it.route })
+        assertEquals(0, asked)
+
+        openTitle()
+        nav.restartRoot()
+        assertEquals("a relock restarts on the plain wall", listOf(Route.Streaming), nav.stack.map { it.route })
+
+        openTitle()
+        val movie = Movie("1", "Paper Lantern")
+        nav.play(PlayRequest(mode = "vod", sourceId = "s", item = movie))
+        nav.closePlayer(PlayerResult(movie, 0, search = "Paper Lantern"))
+        assertEquals("Find other versions leaves the service", listOf(Route.Search("Paper Lantern")), nav.stack.map { it.route })
+
+        openTitle()
+        nav.go("guide")
+        assertEquals("the Guide key leaves the service", listOf(Route.Guide), nav.stack.map { it.route })
     }
 
     @Test fun stackAndResults() {

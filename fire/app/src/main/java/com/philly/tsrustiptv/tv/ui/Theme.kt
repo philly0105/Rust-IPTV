@@ -7,6 +7,7 @@
 //     Modifier.padding(start = Tsr.layout.contentX, top = Tsr.layout.contentTop)
 package com.philly.tsrustiptv.tv.ui
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
@@ -15,8 +16,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -116,12 +119,45 @@ class TsrLayout {
     val focusScale: Float = 1.06f
 }
 
+/**
+ * What a screen may set beyond colours: corner radii, focus timing and growth, the halo, a band
+ * inside the focus ring and a display face. The defaults are today's values, so a screen that sets
+ * nothing draws exactly as before. A Streaming service page sets them from its look (LookScope).
+ */
+data class TsrLook(
+    /** Cards, and the default focus shape (`TsrShape` given to focusRing, FocusBox, focusLift). */
+    val radius: Dp = 8.dp,
+    /** ActionButton. */
+    val buttonRadius: Dp = 8.dp,
+    val focusMs: Int = 140,
+    val focusScale: Float = 1.06f,
+    val halo: Boolean = true,
+    /** Halo colour; null keeps the theme rule (accent on dark, fg as a shadow on light). */
+    val haloColor: Color? = null,
+    /** A 2 dp band drawn just inside the 3 dp focus ring; null for none. */
+    val ringBand: Color? = null,
+    /** The face of titles and headings; null keeps the system face. */
+    val display: FontFamily? = null,
+) {
+    /** The default focus shape at `radius`. */
+    val shape: Shape = RoundedCornerShape(radius)
+    val buttonShape: Shape = RoundedCornerShape(buttonRadius)
+}
+
+/** `style` in the look's display face; `style` itself under the default look. */
+fun TsrLook.heading(style: TextStyle): TextStyle = if (display == null) style else style.copy(fontFamily = display)
+
 private val LocalTsrColors = staticCompositionLocalOf { TsrColors() }
+private val LocalTsrLook = staticCompositionLocalOf { TsrLook() }
 
 object Tsr {
     /** The colours of the current theme with the current accent applied. */
     val colors: TsrColors
         @Composable @ReadOnlyComposable get() = LocalTsrColors.current
+
+    /** Radii, focus motion and display face of the subtree: today's values outside a service look. */
+    val look: TsrLook
+        @Composable @ReadOnlyComposable get() = LocalTsrLook.current
 
     val type = TsrType()
     val layout = TsrLayout()
@@ -224,7 +260,7 @@ fun TsrTheme(content: @Composable () -> Unit) {
     val store = App.get().store
     val change by store.changes.collectAsState()
     val colors = remember(change) { Tsr.palette(store.str("theme"), store.str("accent")) }
-    TsrColorsProvider(colors, content)
+    TsrScope(colors, content = content)
 }
 
 /**
@@ -236,11 +272,16 @@ fun PlayerTheme(content: @Composable () -> Unit) {
     val store = App.get().store
     val change by store.changes.collectAsState()
     val colors = remember(change) { Tsr.palette("midnight", store.str("accent")) }
-    TsrColorsProvider(colors, content)
+    // The default look, so the player keeps today's focus and shapes even over a service page.
+    TsrScope(colors, content = content)
 }
 
+/**
+ * Colours and look for a subtree, with the matching tv-material scheme. TsrTheme and PlayerTheme
+ * call it; a Streaming service page gets it through LookScope.
+ */
 @Composable
-private fun TsrColorsProvider(colors: TsrColors, content: @Composable () -> Unit) {
+fun TsrScope(colors: TsrColors, look: TsrLook = TsrLook(), content: @Composable () -> Unit) {
     val scheme = if (colors.isLight) {
         lightColorScheme(
             primary = colors.accent, onPrimary = colors.accentFg, background = colors.bg, onBackground = colors.fg,
@@ -255,6 +296,6 @@ private fun TsrColorsProvider(colors: TsrColors, content: @Composable () -> Unit
         )
     }
     MaterialTheme(colorScheme = scheme) {
-        CompositionLocalProvider(LocalTsrColors provides colors, content = content)
+        CompositionLocalProvider(LocalTsrColors provides colors, LocalTsrLook provides look, content = content)
     }
 }

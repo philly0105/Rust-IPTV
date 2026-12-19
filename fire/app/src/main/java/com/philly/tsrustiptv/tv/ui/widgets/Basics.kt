@@ -86,11 +86,14 @@ fun ActionButton(
 ) {
     val colors = Tsr.colors
     var focused by remember { mutableStateOf(false) }
-    val edge = if (colors.isLight && !focused) Modifier.border(1.dp, colors.edge, TsrShape) else Modifier
+    // The look's button shape: 8 dp as before outside a service, a pill on Disney+, for example.
+    val shape = Tsr.look.buttonShape
+    val edge = if (colors.isLight && !focused) Modifier.border(1.dp, colors.edge, shape) else Modifier
     FocusBox(
         onClick = onClick,
         onMenu = onMenu,
         modifier = modifier.heightIn(min = 40.dp).then(edge),
+        shape = shape,
         fill = true,
         selected = selected,
         background = if (colors.isLight) colors.surface else colors.surface3,

@@ -6,6 +6,7 @@
 //     app.parental   locks and the PIN     app.relay     the home relay settings, or null
 //     app.http       HTTP for core code    app.okHttp    the shared OkHttpClient (Coil, ExoPlayer)
 //     app.player     the one PlayerEngine  app.scope     a main-thread scope that outlives screens
+//     app.streaming  the Streaming queries app.featured  a featured title's details
 //
 // The graph is built off the main thread (the Store reads its files); `ready` completes when it
 // is there. MainActivity waits for it, so screens never see it half built.
@@ -20,16 +21,22 @@ import com.philly.tsrustiptv.core.Cache
 import com.philly.tsrustiptv.core.Catalog
 import com.philly.tsrustiptv.core.EpgService
 import com.philly.tsrustiptv.core.ErrorCode
+import com.philly.tsrustiptv.core.FeaturedDetails
+import com.philly.tsrustiptv.core.FeaturedQueries
 import com.philly.tsrustiptv.core.Http
 import com.philly.tsrustiptv.core.Import
 import com.philly.tsrustiptv.core.OkHttpHttp
 import com.philly.tsrustiptv.core.Outcome
 import com.philly.tsrustiptv.core.Parental
+import com.philly.tsrustiptv.core.ProviderRegistry
 import com.philly.tsrustiptv.core.RelaySettings
 import com.philly.tsrustiptv.core.Store
+import com.philly.tsrustiptv.core.StreamingIndex
+import com.philly.tsrustiptv.core.StreamingQueries
 import com.philly.tsrustiptv.core.XtreamIndexer
 import com.philly.tsrustiptv.core.isStale
 import com.philly.tsrustiptv.core.nowSec
+import com.philly.tsrustiptv.tv.debug.DebugSources
 import com.philly.tsrustiptv.tv.player.PlayerEngine
 import com.philly.tsrustiptv.tv.ui.ToastKind
 import com.philly.tsrustiptv.tv.ui.errorText
@@ -81,6 +88,21 @@ class App : Application() {
     lateinit var indexer: XtreamIndexer
         private set
 
+    /** The Streaming service index, built from the cache only; runs for the app's lifetime once `ready`. */
+    lateinit var streamingIndex: StreamingIndex
+        private set
+
+    /**
+     * What Streaming screens read: the index, or in a debug build the invented sample while it is
+     * on (DebugSources). Screens read this and [featured], never [streamingIndex].
+     */
+    lateinit var streaming: StreamingQueries
+        private set
+
+    /** A featured title's details: at most one polite request after focus rests on it. */
+    lateinit var featured: FeaturedQueries
+        private set
+
     /** The home relay of a private install (saved by the import), null without one. */
     val relay: RelaySettings?
         get() = Import.relay(store)
@@ -117,22 +139,48 @@ class App : Application() {
         player = PlayerEngine(this, okHttp)
         // Images load through the same client; they don't count against the provider budget.
         SingletonImageLoader.setSafe { context ->
-            ImageLoader.Builder(context).components { add(OkHttpNetworkFetcherFactory(callFactory = { okHttp })) }.build()
+            ImageLoader.Builder(context).components {
+                add(OkHttpNetworkFetcherFactory(callFactory = { okHttp }))
+                // Debug builds draw the demo art in code; release adds nothing.
+                DebugSources.images(this)
+            }.build()
         }
         scope.launch {
             withContext(Dispatchers.IO) {
                 store = Store(File(filesDir, "store"))
                 cache = Cache(File(filesDir, "tsr"))
                 parental = Parental(store)
-                catalog = Catalog(store, cache, http, parental, relay = { relay })
+                catalog = Catalog(
+                    store, cache, http, parental,
+                    registry = ProviderRegistry.default().with(DebugSources.providers),
+                    relay = { relay },
+                )
                 // Starts a fetch only while nothing plays, the player is closed and the app is in
                 // front; each fetch queues behind the provider mutex. A fetch already running when
                 // a stream starts finishes beside it, as a sync does.
                 indexer = XtreamIndexer(catalog, store, cache, idleFor = ::idleMs)
+                streamingIndex = StreamingIndex(
+                    store, cache, parental, catalog.syncProgress, catalog.cleared,
+                    indexer.revision, indexer::willFill, idleFor = ::idleMs,
+                )
+                // After store and parental: the debug sample reads both when it is first used.
+                streaming = DebugSources.queries(streamingIndex)
+                featured = DebugSources.featured(FeaturedDetails(catalog, cache, parental, store))
                 epg = EpgService(catalog, cache, store, http)
                 importSources()
             }
             ready.complete(Unit)
+            // Beside the background index, not inside it: a long Streaming build never delays the
+            // provider work that loop schedules, and neither stopping stops the other.
+            launch(Dispatchers.IO) {
+                try {
+                    streamingIndex.run()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "streaming index stopped: ${e.javaClass.simpleName}")
+                }
+            }
             try {
                 // Off the main thread: the index reads and writes the cache, which may wait on its lock.
                 withContext(Dispatchers.IO) { indexer.run() }

@@ -59,14 +59,22 @@ import androidx.compose.ui.zIndex
 import com.philly.tsrustiptv.tv.ui.FocusLayer
 import com.philly.tsrustiptv.tv.ui.ScreenEntry
 import com.philly.tsrustiptv.tv.ui.Tsr
+import com.philly.tsrustiptv.tv.ui.TsrLook
 import com.philly.tsrustiptv.tv.ui.isMenuKey
 import com.philly.tsrustiptv.tv.ui.isSelectKey
 
 /** The screen, dialog or player layer being composed (the shell provides it). */
 val LocalFocusLayer = compositionLocalOf<FocusLayer?> { null }
 
-/** The corner shape most focusables use (`Tsr.layout.radius`). */
+/**
+ * The corner shape most focusables use (`Tsr.layout.radius`). Passed to [focusRing], [FocusBox] or
+ * [focusLift] it also means "the look's shape": those draw `Tsr.look.shape` instead, which is this
+ * same 8 dp shape outside a service look. `.clip(TsrShape)` and `.background(x, TsrShape)` stay 8 dp.
+ */
 val TsrShape: Shape = RoundedCornerShape(Tsr.layout.radius)
+
+/** [TsrShape] (by identity) stands for the look's shape; any other shape is kept. */
+private fun Shape.orLook(look: TsrLook): Shape = if (this === TsrShape) look.shape else this
 
 private class Press {
     var down = false
@@ -93,7 +101,10 @@ fun Modifier.focusRing(
     val menu by rememberUpdatedState(onMenu)
     val focusCallback by rememberUpdatedState(onFocus)
     val accent = Tsr.colors.accent
-    val alpha by animateFloatAsState(if (focused && ring) 1f else 0f, tween(Tsr.layout.focusMs), label = "ring")
+    val look = Tsr.look
+    val band = look.ringBand
+    val outlineShape = shape.orLook(look)
+    val alpha by animateFloatAsState(if (focused && ring) 1f else 0f, tween(look.focusMs), label = "ring")
     val layer = LocalFocusLayer.current
     val own = remember { FocusRequester() }
     this
@@ -137,9 +148,18 @@ fun Modifier.focusRing(
             drawContent()
             if (alpha > 0f) {
                 val stroke = 3.dp.toPx()
-                val outline = shape.createOutline(Size(size.width - stroke, size.height - stroke), layoutDirection, this)
+                val outline = outlineShape.createOutline(Size(size.width - stroke, size.height - stroke), layoutDirection, this)
                 translate(stroke / 2, stroke / 2) {
                     drawOutline(outline, accent.copy(alpha = alpha), style = Stroke(stroke))
+                }
+                if (band != null) {
+                    // A dark band just inside the ring keeps it readable over any art.
+                    val width = 2.dp.toPx()
+                    val inset = stroke + width / 2
+                    val inner = outlineShape.createOutline(Size(size.width - 2 * inset, size.height - 2 * inset), layoutDirection, this)
+                    translate(inset, inset) {
+                        drawOutline(inner, band.copy(alpha = band.alpha * alpha), style = Stroke(width))
+                    }
                 }
             }
         }
@@ -166,43 +186,50 @@ fun FocusBox(
 ) {
     var focused by remember { mutableStateOf(false) }
     val colors = Tsr.colors
+    val look = Tsr.look
+    val boxShape = shape.orLook(look)
     val target = when {
         focused && fill -> colors.accent
         selected -> colors.selected
         else -> background
     }
-    val color by animateColorAsState(target, tween(Tsr.layout.focusMs), label = "fill")
+    val color by animateColorAsState(target, tween(look.focusMs), label = "fill")
     Box(
         modifier
             .focusRing(onClick, onMenu, shape, ring = !fill, enabled = enabled, onFocus = {
                 focused = it
                 onFocus?.invoke(it)
             })
-            .background(color, shape),
+            .background(color, boxShape),
         contentAlignment = contentAlignment,
     ) { content(focused) }
 }
 
 /**
- * Grows a card or tile while it has focus (to `scale`, animated over `Tsr.layout.focusMs`) and
+ * Grows a card or tile while it has focus (to `scale`, animated over `Tsr.look.focusMs`) and
  * lights a soft halo around `shape` behind it: an accent glow on the dark themes, a drop shadow on
- * a light one, where a glow would not show. Goes in front of [focusRing], so the ring grows with
+ * a light one, where a glow would not show. `scale` NaN (the default) takes the look's growth; a
+ * look may turn the halo off or give it its own colour. Goes in front of [focusRing], so the ring grows with
  * the card. The halo reaches 12 dp past the card: a list that clips its items needs that much
  * content padding around them.
  */
-fun Modifier.focusLift(focused: Boolean, shape: Shape = TsrShape, scale: Float = Tsr.layout.focusScale): Modifier = composed {
+fun Modifier.focusLift(focused: Boolean, shape: Shape = TsrShape, scale: Float = Float.NaN): Modifier = composed {
     val colors = Tsr.colors
-    val lift by animateFloatAsState(if (focused) 1f else 0f, tween(Tsr.layout.focusMs), label = "lift")
-    val halo = if (colors.isLight) colors.fg else colors.accent
+    val look = Tsr.look
+    val grow = if (scale.isNaN()) look.focusScale else scale
+    val haloShape = shape.orLook(look)
+    val lift by animateFloatAsState(if (focused) 1f else 0f, tween(look.focusMs), label = "lift")
+    val halo = look.haloColor ?: if (colors.isLight) colors.fg else colors.accent
+    val showHalo = look.halo
     val light = colors.isLight
     this
         .zIndex(if (focused) 1f else 0f)
         .graphicsLayer {
-            val s = 1f + (scale - 1f) * lift
+            val s = 1f + (grow - 1f) * lift
             scaleX = s
             scaleY = s
         }
-        .drawBehind { if (lift > 0f) drawHalo(shape, halo, lift, light) }
+        .drawBehind { if (showHalo && lift > 0f) drawHalo(haloShape, halo, lift, light) }
 }
 
 /**

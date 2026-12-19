@@ -57,6 +57,10 @@ import com.philly.tsrustiptv.tv.ui.sources.PhoneAddScreen
 import com.philly.tsrustiptv.tv.ui.sources.SourceEditorScreen
 import com.philly.tsrustiptv.tv.ui.sources.SourcesScreen
 import com.philly.tsrustiptv.tv.ui.sources.WelcomeScreen
+import com.philly.tsrustiptv.tv.ui.streaming.ServiceGridScreen
+import com.philly.tsrustiptv.tv.ui.streaming.ServiceScreen
+import com.philly.tsrustiptv.tv.ui.streaming.StreamingWallScreen
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookScope
 import com.philly.tsrustiptv.tv.ui.vod.MovieDetailScreen
 import com.philly.tsrustiptv.tv.ui.vod.SeriesDetailScreen
 import com.philly.tsrustiptv.tv.ui.vod.VodBrowseScreen
@@ -82,6 +86,9 @@ private fun ScreenContent(route: Route) {
         Route.Settings -> SettingsScreen()
         is Route.MovieDetail -> MovieDetailScreen(route)
         is Route.SeriesDetail -> SeriesDetailScreen(route)
+        Route.Streaming -> StreamingWallScreen()
+        is Route.Service -> ServiceScreen(route)
+        is Route.ServiceGrid -> ServiceGridScreen(route)
         is Route.SourceEditor -> SourceEditorScreen(route.sourceId)
         Route.PhoneAdd -> PhoneAddScreen()
         Route.Welcome -> WelcomeScreen()
@@ -131,6 +138,9 @@ fun Shell(nav: Navigator) {
 
     val top = nav.top
     val playing = nav.playing
+
+    /** The look of the footer, dialogs and toast: the top screen's, never over the player. */
+    val overlayLook = if (playing == null) top?.route?.lookId() else null
     // The background index counts the open player as busy, a stream still being set up included.
     SideEffect { app.playerOpen = playing != null }
     val topDialog = nav.dialogs.lastOrNull()
@@ -311,7 +321,9 @@ fun Shell(nav: Navigator) {
                 } else {
                     top?.hints ?: emptyList()
                 }
-                KeyHints(hints, Modifier.offset(x = Tsr.layout.safeX, y = Tsr.layout.hintsY))
+                LookScope(overlayLook) {
+                    KeyHints(hints, Modifier.offset(x = Tsr.layout.safeX, y = Tsr.layout.hintsY))
+                }
             }
 
             // ---- player ----
@@ -326,13 +338,19 @@ fun Shell(nav: Navigator) {
             // ---- dialogs ----
             nav.dialogs.forEach { entry ->
                 key(entry.key) {
-                    LayerHost(entry, isTop = { nav.dialogs.lastOrNull() === entry }) {
-                        entry.content { nav.dismiss(entry) }
+                    // A dialog over a service page draws in its look, so a Daylight dialog never
+                    // floats light over the service's dark page.
+                    LookScope(overlayLook) {
+                        LayerHost(entry, isTop = { nav.dialogs.lastOrNull() === entry }) {
+                            entry.content { nav.dismiss(entry) }
+                        }
                     }
                 }
             }
 
-            Toast(nav.toast, Modifier.align(Alignment.TopEnd).padding(end = Tsr.layout.safeX, top = Tsr.layout.contentTop))
+            LookScope(overlayLook) {
+                Toast(nav.toast, Modifier.align(Alignment.TopEnd).padding(end = Tsr.layout.safeX, top = Tsr.layout.contentTop))
+            }
         }
     }
 }
@@ -360,9 +378,16 @@ private fun requestFocus(requester: FocusRequester): Boolean = try {
 /**
  * One screen of the stack. Covered screens stay composed but aren't drawn and can't take focus.
  * The top screen keeps D-pad focus inside itself, except Up into the tab bar on a top-level screen.
+ * A route with a look (Route.lookId) draws its background and everything in it in that look; any
+ * other route composes exactly as before.
  */
 @Composable
 private fun ScreenHost(nav: Navigator, entry: ScreenEntry) {
+    LookScope(entry.route.lookId()) { ScreenBox(nav, entry) }
+}
+
+@Composable
+private fun ScreenBox(nav: Navigator, entry: ScreenEntry) {
     val isTop = nav.top === entry
     val active = isTop && nav.playing == null && nav.dialogs.isEmpty()
     Box(

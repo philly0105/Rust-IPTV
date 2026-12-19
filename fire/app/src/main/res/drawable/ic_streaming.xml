@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Streaming: a screen with a play mark, a second screen behind it, and a stand. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M7,3h13a2,2 0 0,1 2,2v9h-2V5H7z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M4,7h12a2,2 0 0,1 2,2v8a2,2 0 0,1 -2,2H4a2,2 0 0,1 -2,-2V9a2,2 0 0,1 2,-2zM8.5,10.25v5.5l4.75,-2.75z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M6,20.5h8V22H6z" />
+</vector>

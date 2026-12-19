@@ -39,8 +39,8 @@ import com.philly.tsrustiptv.tv.ui.widgets.PinDialog
 // ---- routes --------------------------------------------------------------------------------------
 
 /**
- * A screen and its params. Home, Live, Guide, VodBrowse, Search and Settings are the top-level
- * (tab bar) screens; Library and Sources open over Home and Settings (see [Navigator.go]).
+ * A screen and its params. Home, Live, Guide, VodBrowse, Streaming, Search and Settings are the
+ * top-level (tab bar) screens; Library and Sources open over Home and Settings (see [Navigator.go]).
  */
 sealed interface Route {
     data object Home : Route
@@ -66,10 +66,37 @@ sealed interface Route {
     data object Sources : Route
     data object Settings : Route
 
-    /** `unlocked`: the PIN was already asked for this title. */
-    data class MovieDetail(val sourceId: String, val item: Movie, val groupName: String? = null, val unlocked: Boolean = false) : Route
+    /** The Streaming tab: the wall of service tiles. */
+    data object Streaming : Route
 
-    data class SeriesDetail(val sourceId: String, val item: Series, val groupName: String? = null, val unlocked: Boolean = false) : Route
+    /** One service's screen, pushed over the wall. `serviceId` is a `ServiceId.id`. */
+    data class Service(val serviceId: String) : Route
+
+    /** See all: one row of a service as a grid, pushed over the service screen. */
+    data class ServiceGrid(val serviceId: String, val rowId: String) : Route
+
+    /**
+     * `unlocked`: the PIN was already asked for this title. `lookId`: the service whose look the
+     * page keeps, null for the app's theme. `shownName`: the cleaned name the card showed, null
+     * for `item.name`.
+     */
+    data class MovieDetail(
+        val sourceId: String,
+        val item: Movie,
+        val groupName: String? = null,
+        val unlocked: Boolean = false,
+        val lookId: String? = null,
+        val shownName: String? = null,
+    ) : Route
+
+    data class SeriesDetail(
+        val sourceId: String,
+        val item: Series,
+        val groupName: String? = null,
+        val unlocked: Boolean = false,
+        val lookId: String? = null,
+        val shownName: String? = null,
+    ) : Route
 
     /** `sourceId` to edit a source, null to start at the type picker. */
     data class SourceEditor(val sourceId: String? = null) : Route
@@ -95,6 +122,7 @@ object Rail {
         RailItem("guide", R.string.nav_guide, R.drawable.ic_guide, Route.Guide),
         RailItem("movies", R.string.nav_movies, R.drawable.ic_movies, Route.VodBrowse(Kind.MOVIE)),
         RailItem("series", R.string.nav_series, R.drawable.ic_series, Route.VodBrowse(Kind.SERIES)),
+        RailItem("streaming", R.string.nav_streaming, R.drawable.ic_streaming, Route.Streaming),
         RailItem("search", R.string.nav_search, R.drawable.ic_search, Route.Search(), iconOnly = true),
         RailItem("settings", R.string.nav_settings, R.drawable.ic_settings, Route.Settings, iconOnly = true),
     )
@@ -107,6 +135,7 @@ object Rail {
         is Route.Live -> "live"
         Route.Guide -> "guide"
         is Route.VodBrowse -> if (route.kind == Kind.SERIES) "series" else "movies"
+        Route.Streaming -> "streaming"
         is Route.Search -> "search"
         Route.Settings -> "settings"
         else -> null
@@ -114,6 +143,19 @@ object Rail {
 
     /** The rail id to start on for the `startScreen` setting; "home" when it names no rail item. */
     fun startId(setting: String): String = if (item(setting) != null) setting else "home"
+}
+
+/**
+ * The look a route draws in: the service id for a service screen, its grid and a title page
+ * opened from it; null for the app's theme. The shell wraps the screen (and the footer, dialogs
+ * and toast over it) in that look, so a pushed screen is in its look from its first frame.
+ */
+fun Route.lookId(): String? = when (this) {
+    is Route.Service -> serviceId
+    is Route.ServiceGrid -> serviceId
+    is Route.MovieDetail -> lookId
+    is Route.SeriesDetail -> lookId
+    else -> null
 }
 
 // ---- playback ------------------------------------------------------------------------------------
@@ -310,7 +352,7 @@ class Navigator {
     }
 
     /**
-     * [go] by tab id: home live guide movies series search settings. "library" opens Library over
+     * [go] by tab id: home live guide movies series streaming search settings. "library" opens Library over
      * Home and "sources" Sources over Settings; an unknown id goes Home.
      */
     fun go(railId: String) {

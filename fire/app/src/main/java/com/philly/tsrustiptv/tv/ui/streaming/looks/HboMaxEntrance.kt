@@ -12,18 +12,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.philly.tsrustiptv.tv.ui.streaming.Wordmark
 import com.philly.tsrustiptv.tv.ui.streaming.look.EntranceArt
+import com.philly.tsrustiptv.tv.ui.streaming.look.EntranceBeats
 
 /** The look's one decelerating curve, and the sweep's own in-out (theme.css). */
 private val Decel = CubicBezierEasing(0.2f, 0f, 0f, 1f)
@@ -36,8 +35,18 @@ private val Lit = Color(0xFFFFFFFF)
 
 private val MarkH = 64.dp
 
+/** The sweep's direction, 100 degrees in CSS: (sin 100, -cos 100), with y pointing down. */
+private const val LEAN_X = 0.985f
+private const val LEAN_Y = 0.174f
+
 /** Where `p` sits between `a` and `b`, as 0 to 1. */
 private fun span(p: Float, a: Float, b: Float): Float = ((p - a) / (b - a)).coerceIn(0f, 1f)
+
+/**
+ * Where the host times the page (EntranceBeats): the picture rests at 740 ms, the sweep gone and the whole mark lit; the black dims away to the
+ * page from 760 ms.
+ */
+internal val HboMaxBeats = EntranceBeats(rest = 0.74f, reveal = 0.76f)
 
 val HboMaxEntrance: EntranceArt = { progress, look ->
     val bg = Color(look.spec.palette.bg)
@@ -94,25 +103,26 @@ val HboMaxEntrance: EntranceArt = { progress, look ->
                 // Offscreen, so the mask below cuts this copy only and not the graphite beneath it.
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                 .drawWithCache {
-                    // The desktop's mask: clear, white at the middle, clear, over 60 % of the mark's width.
-                    val band = size.width * 0.6f
-                    val mask = Brush.horizontalGradient(
+                    // The desktop's mask: clear, white at the middle, clear, over 60 % of the mark's
+                    // width, along a line at 100 degrees (CSS), so the band leans 10 degrees with its
+                    // top ahead. Built once around x = 0 and moved; past its ends the gradient stays
+                    // clear, so it cuts the lit copy to the band without a clip.
+                    val half = size.width * 0.3f
+                    val mid = size.height / 2f
+                    val mask = Brush.linearGradient(
                         0f to Color.Transparent,
                         0.5f to Color.Black,
                         1f to Color.Transparent,
-                        startX = 0f,
-                        endX = band,
+                        start = Offset(-half * LEAN_X, mid - half * LEAN_Y),
+                        end = Offset(half * LEAN_X, mid + half * LEAN_Y),
                     )
-                    val bandSize = Size(band, size.height)
                     onDrawWithContent {
                         // 140 to 700 ms of the 1000: the band's middle runs from half a mark before to half after.
                         val t = Sweep.transform(span(progress(), 0.14f, 0.70f))
                         if (t > 0f && t < 1f) {
-                            val left = size.width * (-0.5f + 2f * t) - band / 2f
-                            clipRect(left = left, right = left + band) {
-                                this@onDrawWithContent.drawContent()
-                                translate(left = left) { drawRect(mask, size = bandSize, blendMode = BlendMode.DstIn) }
-                            }
+                            val x = size.width * (-0.5f + 2f * t)
+                            this@onDrawWithContent.drawContent()
+                            translate(left = x) { drawRect(mask, topLeft = Offset(-x, 0f), size = size, blendMode = BlendMode.DstIn) }
                         }
                     }
                 },

@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
 import com.philly.tsrustiptv.tv.ui.streaming.look.EntranceArt
+import com.philly.tsrustiptv.tv.ui.streaming.look.EntranceBeats
 
 /*
  * The Disney+ entrance, "first star", after the desktop's DisneyPlusIdent (services/disney-plus,
@@ -62,6 +63,12 @@ private val HorizonWidth = 460.dp
 
 /** Where `t` stands between `from` and `to`, as 0 to 1. */
 private fun span(t: Float, from: Float, to: Float): Float = ((t - from) / (to - from)).coerceIn(0f, 1f)
+
+/**
+ * Where the host times the page (EntranceBeats): the picture rests at 800 ms, the last star settled, the horizon open and the glint gone;
+ * the host's fade shows the page from there.
+ */
+internal val DisneyPlusBeats = EntranceBeats(rest = 800f / 1000f, reveal = 800f / 1000f)
 
 val DisneyPlusEntrance: EntranceArt = { progress, look ->
     val bg = Color(look.spec.palette.bg)

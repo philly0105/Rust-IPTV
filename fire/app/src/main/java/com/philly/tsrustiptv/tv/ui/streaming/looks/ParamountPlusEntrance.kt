@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.philly.tsrustiptv.tv.ui.streaming.Wordmark
 import com.philly.tsrustiptv.tv.ui.streaming.look.EntranceArt
+import com.philly.tsrustiptv.tv.ui.streaming.look.EntranceBeats
 
 /** The desktop ident's one curve, a fast start and a long settle. */
 private val Settle = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
@@ -40,6 +41,12 @@ private const val MARK_TO = 750f / 960f
 
 /** Where `p` sits between `a` and `b`, as 0 to 1. */
 private fun span(p: Float, a: Float, b: Float): Float = ((p - a) / (b - a)).coerceIn(0f, 1f)
+
+/**
+ * Where the host times the page (EntranceBeats): the picture rests at 760 ms, the name risen over its beam; the host's fade shows the page
+ * from there.
+ */
+internal val ParamountPlusBeats = EntranceBeats(rest = 760f / 960f, reveal = 760f / 960f)
 
 val ParamountPlusEntrance: EntranceArt = { progress, look ->
     val blue = Color(look.spec.palette.brand)

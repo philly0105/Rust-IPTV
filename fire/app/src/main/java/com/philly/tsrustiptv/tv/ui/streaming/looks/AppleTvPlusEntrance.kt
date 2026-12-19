@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
 import com.philly.tsrustiptv.tv.ui.streaming.look.EntranceArt
+import com.philly.tsrustiptv.tv.ui.streaming.look.EntranceBeats
 
 /*
  * The Apple TV+ entrance, after the desktop's AppleIdent (services/apple-tv-plus, atv-ident-*):
@@ -55,6 +56,12 @@ private const val REST = 0.74f
 
 /** Where `t` stands between `from` and `to`, as 0 to 1. */
 private fun span(t: Float, from: Float, to: Float): Float = ((t - from) / (to - from)).coerceIn(0f, 1f)
+
+/**
+ * Where the host times the page (EntranceBeats): the picture rests at 814 ms, the mark settled and the glint off its letters; the room lifts
+ * away to the page from there.
+ */
+internal val AppleTvPlusBeats = EntranceBeats(rest = 0.74f, reveal = 0.74f)
 
 val AppleTvPlusEntrance: EntranceArt = { progress, look ->
     val ink = Color(look.spec.palette.mark)

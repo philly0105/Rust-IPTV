@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.philly.tsrustiptv.tv.ui.streaming.Wordmark
 import com.philly.tsrustiptv.tv.ui.streaming.look.EntranceArt
+import com.philly.tsrustiptv.tv.ui.streaming.look.EntranceBeats
 
 /** The service's standard ease, and the desktop keyframes' rise, sweep and pop. */
 private val Standard = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
@@ -57,6 +58,12 @@ private val DotPivot = TransformOrigin(68.5f / 324.6f, 8.8f / 95.2f)
 
 /** Where the time `p * MS` sits between `a` and `b` ms, as 0 to 1. */
 private fun span(p: Float, a: Float, b: Float): Float = ((p * MS - a) / (b - a)).coerceIn(0f, 1f)
+
+/**
+ * Where the host times the page (EntranceBeats): the picture rests at 760 ms, the sweep through the letters and the rule both drawn; the host's
+ * fade shows the page from there.
+ */
+internal val ViaplayBeats = EntranceBeats(rest = 760f / 960f, reveal = 760f / 960f)
 
 val ViaplayEntrance: EntranceArt = { progress, look ->
     val floor = Color(look.spec.palette.bg)

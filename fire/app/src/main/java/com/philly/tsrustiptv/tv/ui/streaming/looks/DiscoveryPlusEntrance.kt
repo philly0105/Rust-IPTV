@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.philly.tsrustiptv.tv.ui.streaming.Wordmark
 import com.philly.tsrustiptv.tv.ui.streaming.look.EntranceArt
+import com.philly.tsrustiptv.tv.ui.streaming.look.EntranceBeats
 
 /** The desktop keyframes' curves: the glow's swell, the mark's rise and the plus's overshoot. */
 private val Swell = CubicBezierEasing(0.2f, 0.7f, 0.2f, 1f)
@@ -43,6 +44,12 @@ private val PlusPivot = TransformOrigin(514f / 538f, 38f / 98.9f)
 
 /** Where the time `p * MS` sits between `a` and `b` ms, as 0 to 1. */
 private fun span(p: Float, a: Float, b: Float): Float = ((p * MS - a) / (b - a)).coerceIn(0f, 1f)
+
+/**
+ * Where the host times the page (EntranceBeats): the picture rests at 750 ms, the mark risen and its plus turned into place; the host's fade
+ * shows the page from there.
+ */
+internal val DiscoveryPlusBeats = EntranceBeats(rest = 750f / 950f, reveal = 750f / 950f)
 
 val DiscoveryPlusEntrance: EntranceArt = { progress, look ->
     val page = Color(look.spec.palette.bg)

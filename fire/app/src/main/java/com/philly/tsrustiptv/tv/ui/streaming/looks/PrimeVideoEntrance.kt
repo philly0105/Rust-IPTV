@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.philly.tsrustiptv.tv.ui.streaming.Wordmark
 import com.philly.tsrustiptv.tv.ui.streaming.look.EntranceArt
+import com.philly.tsrustiptv.tv.ui.streaming.look.EntranceBeats
 
 /** The look's settling curve and its in-out twin (theme.css `--svc-ease`, `--svc-ease-in-out`). */
 private val Settle = CubicBezierEasing(0.2f, 0.45f, 0f, 1f)
@@ -39,6 +40,12 @@ private val RuleH = 5.dp
 
 /** Where `p` sits between `a` and `b`, as 0 to 1. */
 private fun span(p: Float, a: Float, b: Float): Float = ((p - a) / (b - a)).coerceIn(0f, 1f)
+
+/**
+ * Where the host times the page (EntranceBeats): the picture rests at 836 ms, the mark settled over its drawn rule; the field lifts away to
+ * the page from there.
+ */
+internal val PrimeVideoBeats = EntranceBeats(rest = 0.76f, reveal = 0.76f)
 
 val PrimeVideoEntrance: EntranceArt = { progress, look ->
     val bg = Color(look.spec.palette.bg)

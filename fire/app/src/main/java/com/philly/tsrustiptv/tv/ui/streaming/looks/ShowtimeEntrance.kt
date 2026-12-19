@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.philly.tsrustiptv.tv.ui.streaming.Wordmark
 import com.philly.tsrustiptv.tv.ui.streaming.look.EntranceArt
+import com.philly.tsrustiptv.tv.ui.streaming.look.EntranceBeats
 
 /** The desktop keyframes' curves: the snap, the opening, the uncovering and the exit. */
 private val Snap = CubicBezierEasing(0.8f, 0f, 0.15f, 1f)
@@ -34,6 +35,12 @@ private val BarH = 6.dp
 
 /** Where `p` sits between `a` and `b`, as 0 to 1. */
 private fun span(p: Float, a: Float, b: Float): Float = ((p - a) / (b - a)).coerceIn(0f, 1f)
+
+/**
+ * Where the host times the page (EntranceBeats): the picture rests at 819 ms, the end of the band's hold with the mark uncovered in it; the
+ * black lifts with the host's fade from 850 ms.
+ */
+internal val ShowtimeBeats = EntranceBeats(rest = 0.78f, reveal = 850f / 1050f)
 
 val ShowtimeEntrance: EntranceArt = { progress, look ->
     val red = Color(look.spec.palette.brand)

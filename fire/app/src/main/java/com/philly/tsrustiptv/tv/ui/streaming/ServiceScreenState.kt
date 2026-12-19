@@ -63,6 +63,21 @@ class ServiceScreenState(val service: ServiceId) {
     /** Numbered top rows draw only at the Full look level; the screen sets this before each load. */
     var numberAllowed: Boolean = false
 
+    /**
+     * The rails whose heading shows on the opening screen, set by the page each time it lays out;
+     * null until the page has composed. An entrance waits for these before it shows the page.
+     */
+    internal var firstScreen: Set<String>? = null
+
+    /**
+     * True once the page has composed, its read has landed and every rail on the opening screen
+     * shows the cards in its view. LOADING and EMPTY have no rails, so they count once loaded.
+     */
+    fun firstScreenWhole(): Boolean {
+        val first = firstScreen ?: return false
+        return loaded && rails.all { it.rowId !in first || it.firstScreenShown }
+    }
+
     private val byId = HashMap<String, ServiceRailState>()
 
     /** What a load read, before it goes on screen. */

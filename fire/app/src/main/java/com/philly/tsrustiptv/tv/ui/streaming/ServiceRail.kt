@@ -110,6 +110,12 @@ class ServiceRailState(val rowId: String) {
     /** True once every card and the See all tile are composed. */
     val complete: Boolean get() = shown >= itemCount
 
+    /**
+     * True once the cards in the rail's view are composed: the whole ones and the one cut at the end.
+     * The row composes nothing past them until it scrolls, so this is all of the rail anyone sees.
+     */
+    val firstScreenShown: Boolean get() = shown >= minOf(itemCount, visible + 1)
+
     /** Composes the whole rail from the next frame on. */
     fun showAll() {
         if (shown != Int.MAX_VALUE) shown = Int.MAX_VALUE

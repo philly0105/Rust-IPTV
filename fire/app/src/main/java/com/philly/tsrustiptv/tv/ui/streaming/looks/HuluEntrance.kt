@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.philly.tsrustiptv.tv.ui.streaming.Wordmark
 import com.philly.tsrustiptv.tv.ui.streaming.look.EntranceArt
+import com.philly.tsrustiptv.tv.ui.streaming.look.EntranceBeats
 
 /** The look's standard curve, and the deceleration the rule draws on (theme.css). */
 private val Standard = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
@@ -47,6 +48,12 @@ private const val RULE_TO = 780f / 1100f
 
 /** Where `p` sits between `a` and `b`, as 0 to 1. */
 private fun span(p: Float, a: Float, b: Float): Float = ((p - a) / (b - a)).coerceIn(0f, 1f)
+
+/**
+ * Where the host times the page (EntranceBeats): the picture rests at 880 ms, the end of the mark's hold over its rule; the card lifts away to
+ * the page from there.
+ */
+internal val HuluBeats = EntranceBeats(rest = 0.8f, reveal = 0.8f)
 
 val HuluEntrance: EntranceArt = { progress, look ->
     val spec = look.spec.wordmark

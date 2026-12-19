@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.philly.tsrustiptv.tv.ui.streaming.Wordmark
 import com.philly.tsrustiptv.tv.ui.streaming.look.EntranceArt
+import com.philly.tsrustiptv.tv.ui.streaming.look.EntranceBeats
 
 /** The desktop keyframes' curves: the band's cut and exit, and the sliver's dash. */
 private val Cut = CubicBezierEasing(0.76f, 0f, 0.24f, 1f)
@@ -69,6 +70,12 @@ private fun slant(size: Size, left: Float, right: Float): Path {
         close()
     }
 }
+
+/**
+ * Where the host times the page (EntranceBeats): the picture rests at 686 ms, the end of the band's hold with the mark struck out of it; the
+ * band runs off and uncovers the page from there.
+ */
+internal val CrunchyrollBeats = EntranceBeats(rest = 0.70f, reveal = 0.70f)
 
 val CrunchyrollEntrance: EntranceArt = { progress, look ->
     val orange = Color(look.spec.palette.brand)

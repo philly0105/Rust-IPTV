@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.philly.tsrustiptv.tv.ui.streaming.Wordmark
 import com.philly.tsrustiptv.tv.ui.streaming.look.EntranceArt
+import com.philly.tsrustiptv.tv.ui.streaming.look.EntranceBeats
 
 /*
  * The Netflix entrance, after the desktop's NetflixIdent (services/netflix/theme.css, nf-ident-*):
@@ -51,6 +52,12 @@ private fun span(p: Float, from: Float, to: Float): Float = ((p - from) / (to - 
 
 /** Half a thread's width, as a share of the band: the desktop's 49.4 % inset from each side. */
 private const val THREAD = 0.494f
+
+/**
+ * Where the host times the page (EntranceBeats): the picture rests at 900 ms, the band gone and the wordmark standing in its light, where its
+ * push is slowest; the host's fade shows the page from there.
+ */
+internal val NetflixBeats = EntranceBeats(rest = 900f / 1100f, reveal = 900f / 1100f)
 
 val NetflixEntrance: EntranceArt = { progress, look ->
     val red = Color(look.spec.palette.brand)

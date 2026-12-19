@@ -114,8 +114,10 @@ Focus changes animate over `Tsr.look.focusMs` (140 ms; a service look uses 120 t
 focused card grows to at most 1.08. Screens switch without animation. The only entrance is a
 service's (see Streaming, Entrance): about a second of the service's own choreography over its
 page, once per service while the app runs, skipped by any key, and off with Settings > Streaming
-> Opening animation, a look level below Full, or a system animator duration scale of 0. A page is
-drawn and takes focus beneath an entrance; an entrance never holds it back. Animated values are
+> Opening animation, a look level below Full, or a system animator duration scale of 0. An
+entrance moves from its first frame; the page beneath is composed once its picture has come to
+rest, and it waits there until the page's first screen is whole, so it gives way to a finished
+page. Animated values are
 read in the draw or layer phase (`graphicsLayer`, `drawBehind`), so a running animation does not
 recompose. No blur: Fire TV draws none before Android 12, so halos are stacked translucent shapes
 and an entrance that blurs on the desktop scales in from slightly off size here. Nothing repeats
@@ -1104,23 +1106,39 @@ emulator captures, not by the test.
 `EntranceHost` plays a look's `EntranceArt` over the page when the look is at Full,
 `streamingEntrance` is on, `StreamingMemory.entranceDue(service)` (once per service while the
 process lives: a relock or a return from standby does not replay it) and the system animator
-duration scale is not 0. It is decided when the page first composes. The overlay is composed
-first and the page beneath it one frame later; the page takes focus as usual. The host marks the
+duration scale is not 0. It is decided when the page first composes. The host marks the
 service entered as the overlay starts, so Back during it does not bring it back next time.
+`ServiceScreen` starts the page's read from the index when the page is pushed, on the IO pool, so
+it runs while the entrance plays.
 
-The entrance has its own clock, not a tween: it starts three frames after the page is pushed
-(past the frames that compose and first upload the page), and each frame moves it on by the time
-since the last frame, at most `ENTRANCE_STEP_MS` (120 ms, `entranceStep`). A long first frame then
-slows the entrance instead of jumping past it. The overlay fades out over its last 200 ms. Any key
-down ends it at once: Back is passed on and pops to the wall, every other key (and its key up) is
-used up, so a key pressed blind opens nothing nobody has seen. No key hints show while it plays.
+The entrance has its own clock (`EntranceClock`), not a tween. It starts in the frame that pushes
+the page, over the overlay drawn alone, and each frame moves it on by the time since the last
+frame, at most `ENTRANCE_STEP_MS` (120 ms, `entranceStep`), so a long frame slows it instead of
+jumping past a beat. Each look names two points of its entrance (`EntranceBeats` in its
+`<Name>Entrance.kt`): `rest`, where its picture stands still (the wordmark whole), and `reveal`,
+where it first lets the page show. The page is not composed before the rest. There the clock holds
+while the page composes and draws its first screen beneath the cover, until
+`ServiceScreenState.firstScreenWhole()` has been true for two frames (`WHOLE_FRAMES`) and a frame
+comes within 50 ms of the one before (`QUIET_MS`, so the hand-over does not start on the long
+frames of pictures still arriving), or until 2.5 s have passed (`REST_LIMIT_MS`), and then plays
+the rest of the entrance over a page that is ready.
+A slow device shows the wordmark standing a little longer. The overlay fades out over its last
+200 ms.
+Any key down ends it at once, also before the page exists: Back is passed on and pops to the wall,
+every other key (and its key up) is used up, so a key pressed blind opens nothing nobody has seen;
+the page then composes at once and takes focus as it does without an entrance. Until the page can
+take focus, a focusable box of the host holds it, so keys reach the host and not the covered wall.
+No key hints show while it plays.
 The featured title waits for it to end before its rest timer starts. Each `<Name>Entrance.kt`
 draws only from `progress()` read inside draw or layer lambdas, with the look's wordmark, colours
 and shapes: no images, no blur, no text. `FadeEntrance` is the plain one.
 
 After the load, a service page's rails come in a step per frame, top rail first: a step is a
-rail's empty row or one card (three steps a frame with the page in sight, one under an entrance),
-and a card not shown yet is an empty box of its exact size, so nothing moves when it arrives.
+rail's empty row or one card (three steps a frame with the page in sight), and a card not shown
+yet is an empty box of its exact size, so nothing moves when it arrives. Under an entrance only the
+rails whose heading shows on the first screen are built, six steps a frame while the picture
+rests, each as far as the cards in its view; nothing arrives once the entrance shows the page, and
+the rails below follow when it has ended.
 Focus or a key on a rail shows it whole at once. Composing every card of every rail in one frame
 held the main thread for seconds on a first open.
 

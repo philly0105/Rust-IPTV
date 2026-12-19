@@ -78,8 +78,15 @@ private val NOTE_H = 34.dp
 /** The fade over rails running on under the footer: its top. */
 private val FADE_Y = 468.dp
 
-/** Steps the opening reveal takes in a frame while the page is in sight (one under an entrance). */
+/** Steps the opening reveal takes in a frame while the page is in sight. */
 private const val REVEAL_STEP = 3
+
+/**
+ * Steps a frame while an entrance rests over the page. Nobody sees these frames, but the rest lasts
+ * as long as they take, so they carry more than the frames in sight; still a few cards at a time,
+ * because composing a whole page in one frame held the main thread for seconds.
+ */
+private const val BUILD_STEP = 6
 
 @Composable
 fun ServiceScreen(route: Route.Service) {
@@ -91,37 +98,31 @@ fun ServiceScreen(route: Route.Service) {
         return
     }
     val look = LocalServiceLook.current
-    EntranceHost(service, look) { playing -> ServicePage(service, look, playing) }
+    // The read starts here, as the page is pushed, and runs on the IO pool while an entrance plays:
+    // under an entrance the page itself composes only once the picture has come to rest.
+    val state = rememberServiceScreenState(service)
+    var reloadTick by remember(service) { mutableIntStateOf(0) }
+    ServiceLoad(service, look, state, reloadTick)
+    EntranceHost(service, look, pageWhole = state::firstScreenWhole) { playing, stage ->
+        ServicePage(service, look, state, playing, stage, onGone = { reloadTick++ })
+    }
 }
 
-/** Which card shape a row draws: Continue watching and brands have their own, the rest the look's. */
-private fun kindOf(rowId: String, look: ActiveLook?): CardKind = when (rowId) {
-    ROW_CONTINUE -> look?.continueKind ?: CardKind.POSTER
-    ROW_BRANDS -> CardKind.WIDE
-    else -> look?.cardKind ?: CardKind.POSTER
-}
-
+/**
+ * Loads the page's read on the reload triggers (contract C 5, Reloading), whether or not the page
+ * is composed yet. A service opened again shows its last read at once, while this visit's first
+ * load runs.
+ */
 @Composable
-private fun ServicePage(service: ServiceId, look: ActiveLook?, entrancePlaying: Boolean) {
+private fun ServiceLoad(service: ServiceId, look: ActiveLook?, state: ServiceScreenState, reloadTick: Int) {
     val app = App.get()
-    val nav = LocalNav.current
-    val context = LocalContext.current
     val active = LocalScreenActive.current
-    val layout = Tsr.layout
-    val colors = Tsr.colors
-    val slideMs = Tsr.look.focusMs + 40
-    val scope = rememberCoroutineScope()
-
     val status by app.streaming.status.collectAsState()
     val unlocked by app.parental.unlocked.collectAsState()
     val change by app.store.changes.collectAsState()
-    var reloadTick by remember { mutableIntStateOf(0) }
-    val state = rememberServiceScreenState(service)
-    val actions = rememberStreamingActions(service) { reloadTick++ }
     val numberAllowed = look?.level == LookLevel.FULL
     // Everything a read depends on besides the index's answers: a kept read is shown only under the same.
     val stamp = listOf(status.generation, unlocked, change.stamp, numberAllowed)
-    // A service opened again shows its last read at once, while the first load of this visit runs.
     var restored by remember(service) {
         state.numberAllowed = numberAllowed
         mutableStateOf(state.restore(stamp))
@@ -142,6 +143,32 @@ private fun ServicePage(service: ServiceId, look: ActiveLook?, entrancePlaying: 
             Log.w("ServiceScreen", "load failed: ${e.javaClass.simpleName}")
         }
     }
+}
+
+/** Which card shape a row draws: Continue watching and brands have their own, the rest the look's. */
+private fun kindOf(rowId: String, look: ActiveLook?): CardKind = when (rowId) {
+    ROW_CONTINUE -> look?.continueKind ?: CardKind.POSTER
+    ROW_BRANDS -> CardKind.WIDE
+    else -> look?.cardKind ?: CardKind.POSTER
+}
+
+@Composable
+private fun ServicePage(
+    service: ServiceId,
+    look: ActiveLook?,
+    state: ServiceScreenState,
+    entrancePlaying: Boolean,
+    stage: () -> EntranceStage,
+    onGone: () -> Unit,
+) {
+    val nav = LocalNav.current
+    val context = LocalContext.current
+    val active = LocalScreenActive.current
+    val layout = Tsr.layout
+    val colors = Tsr.colors
+    val slideMs = Tsr.look.focusMs + 40
+    val scope = rememberCoroutineScope()
+    val actions = rememberStreamingActions(service, onGone)
 
     val showPage = state.phase == ServicePhase.READY || state.phase == ServicePhase.FEW
     val featured = state.featured
@@ -173,32 +200,6 @@ private fun ServicePage(service: ServiceId, look: ActiveLook?, entrancePlaying: 
         state.refocus = false
         val list = currentRows
         if (list.isNotEmpty()) focusRow(if (rowId in list) rowId else list[state.focusedRow.coerceIn(0, list.size - 1)])
-    }
-
-    // The rails come in a step a frame, top rail first, instead of all in the frame the load lands
-    // in: composing every card of every rail at once held the main thread for seconds on a first
-    // open and froze the entrance over it. A step is a rail's empty row or one card. Under the
-    // entrance, which covers the page, one step a frame keeps every frame of it light; with the page
-    // in sight, REVEAL_STEP. Focus or a key on a rail shows it whole at once (ServiceRailState.showAll).
-    val revealSlowly by rememberUpdatedState(entrancePlaying)
-    LaunchedEffect(state.rails) {
-        while (true) {
-            if (state.rails.all { it.complete }) break
-            withFrameNanos { }
-            var budget = if (revealSlowly) 1 else REVEAL_STEP
-            for (rail in state.rails) {
-                if (budget == 0) break
-                if (rail.complete) continue
-                if (rail.shown < 0) {
-                    // An empty row is a frame's work on its own: its list lays out for the first time.
-                    rail.shown = 0
-                    break
-                }
-                val add = minOf(budget, rail.itemCount - rail.shown)
-                rail.shown += add
-                budget -= add
-            }
-        }
     }
 
     // ---- footer ----
@@ -245,6 +246,56 @@ private fun ServicePage(service: ServiceId, look: ActiveLook?, entrancePlaying: 
     // or not at all, instead of peeking half cut above the footer. Judged where the page is going,
     // so the rail fades in as the page rises to bring it in.
     fun headFits(top: Dp): Boolean = top + pageTarget + ServiceCardMetrics.Header <= layout.hintsY
+
+    // The rails whose heading shows on the opening screen, the page unmoved: what an entrance waits
+    // for before it shows the page.
+    val firstScreen = rails.filter { rowY.getValue(it.rowId) + ServiceCardMetrics.Header <= layout.hintsY }.mapTo(HashSet()) { it.rowId }
+    SideEffect { state.firstScreen = firstScreen }
+
+    // The rails come in a step a frame, top rail first, instead of all in the frame the load lands
+    // in: composing every card of every rail at once held the main thread for seconds on a first
+    // open. A step is a rail's empty row or one card. With the page in sight, REVEAL_STEP a frame.
+    // Under an entrance only the first screen is built: BUILD_STEP a frame while the picture rests,
+    // and a rail is done once the cards in view are there (a LazyRow composes none past the view).
+    // Once the entrance shows the page nothing more arrives until it has ended; the rails below
+    // follow then. Focus or a key on a rail shows it whole at once (ServiceRailState.showAll).
+    LaunchedEffect(state.rails) {
+        while (true) {
+            if (state.rails.all { it.complete }) break
+            withFrameNanos { }
+            val now = stage()
+            val first = state.firstScreen.orEmpty()
+            var budget = when (now) {
+                EntranceStage.NONE -> REVEAL_STEP
+                EntranceStage.RESTING -> BUILD_STEP
+                // The rest's limit passed before the first screen was whole: finish it while still covered.
+                EntranceStage.COVERED -> if (state.firstScreenWhole()) 0 else 1
+                EntranceStage.SHOWING -> 0
+            }
+            for (rail in state.rails) {
+                if (budget == 0) break
+                if (rail.complete) continue
+                if (now != EntranceStage.NONE) {
+                    if (rail.rowId !in first) continue
+                    if (rail.firstScreenShown) {
+                        rail.showAll()
+                        continue
+                    }
+                }
+                if (rail.shown < 0) {
+                    // In sight an empty row is a frame's work on its own: its list lays out for the
+                    // first time. Under a resting entrance it is one step, and its cards may follow.
+                    rail.shown = 0
+                    if (now == EntranceStage.NONE) break
+                    budget--
+                    if (budget == 0) break
+                }
+                val add = minOf(budget, rail.itemCount - rail.shown)
+                rail.shown += add
+                budget -= add
+            }
+        }
+    }
 
     Box(
         Modifier.fillMaxSize().onKeys { key ->

@@ -106,7 +106,8 @@ services' own fonts or logos; **Settings > About > Fonts** shows their licences.
   title, **Play** plays a movie from where you stopped (or resumes a Continue watching entry),
   **Menu** opens the title's menu (details, play, My List, mark watched, See all), and **Back**
   returns to the wall. The opening animation plays the first time a service opens after the app
-  starts; any key skips it, and Back during it goes straight back to the wall. In See all,
+  starts, and on a slow box its wordmark stands a moment longer while the page gets ready; any key
+  skips it, and Back during it goes straight back to the wall. In See all,
   **Rewind / Fast forward** move two lines and **Back** returns to the row.
 - Every screen shows its keys along the bottom.
 

@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.philly.tsrustiptv.tv.ui.streaming.Wordmark
 import com.philly.tsrustiptv.tv.ui.streaming.look.EntranceArt
+import com.philly.tsrustiptv.tv.ui.streaming.look.EntranceBeats
 import com.philly.tsrustiptv.tv.ui.streaming.look.MarkTone
 
 /** The look's toolkit curve, the bands' sweep and the word's slight overshoot (theme.css). */
@@ -56,6 +57,12 @@ private const val MS = 1060f
 
 /** Where `p` sits between `a` and `b`, as 0 to 1. */
 private fun span(p: Float, a: Float, b: Float): Float = ((p - a) / (b - a)).coerceIn(0f, 1f)
+
+/**
+ * Where the host times the page (EntranceBeats): the picture rests at 860 ms, the rule gathered and the word risen onto it; the host's fade
+ * shows the page from there.
+ */
+internal val PeacockBeats = EntranceBeats(rest = 860f / 1060f, reveal = 860f / 1060f)
 
 val PeacockEntrance: EntranceArt = { progress, look ->
     val spec = look.spec.wordmark

@@ -93,10 +93,34 @@ emulator); the shell's handling works only where the system delivers the key.
 Colours are the Roku channel's (`roku/docs/design.md`, Look), in `ui/Theme.kt` as
 `Tsr.colors` (bg, surface, surface2, surface3, selected, edge, fg, fgMuted, fgSubtle, accent,
 accentFg, danger, success, live, scrim, plate). The seven accents and their ink colours are the
-same. Type scale in sp: caption 12, body 14, title 17, headline 22, display 30. Focus animation
-120 to 160 ms. Posters 2:3 (110x165 dp), channel logos on the light plate (64x36 dp), channel
-rows 48 dp high. Layout constants (`Tsr.layout`): safeX 48, safeY 27, railCollapsed 88,
-railExpanded 200, contentX 104, contentRight 912, hintsY 500, gap 12, radius 6.
+same. Type scale in sp (`Tsr.type`): caption 13, body 15, title 18, headline 24, display 32.
+Posters 2:3 (110x165 dp), channel logos on the light plate (64x36 dp), channel rows 48 dp high.
+Layout constants (`Tsr.layout`): safeX 48, safeY 27, tabsY 18, tabsH 40, contentX 48,
+contentTop 72, contentRight 912, contentBottom 494, hintsY 504, gap 12, radius 8.
+
+What a screen may set beyond colours is `Tsr.look`, a `TsrLook`: the card and button radii, the
+focus time and growth, whether a focused card lights a halo and in which colour, a band drawn
+just inside the focus ring, and a display face for titles and headings (`TsrLook.heading(style)`).
+Its defaults are the app's own values (8 dp corners, 140 ms, growth to 1.06, a halo, no band, the
+system face), so a screen that sets nothing draws as it always did; `ThemeTest` pins them.
+`TsrScope(colors, look)` provides both for a subtree. `TsrTheme` and `PlayerTheme` call it with
+the default look, and a Streaming service page gets its own through `LookScope` (see Streaming).
+`focusRing`, `focusLift`, `FocusBox` and `ActionButton` read `Tsr.look`, so every focusable in
+a service page takes its look without code of its own.
+
+## Motion
+
+Focus changes animate over `Tsr.look.focusMs` (140 ms; a service look uses 120 to 260 ms) and a
+focused card grows to at most 1.08. Screens switch without animation. The only entrance is a
+service's (see Streaming, Entrance): about a second of the service's own choreography over its
+page, once per service while the app runs, skipped by any key, and off with Settings > Streaming
+> Opening animation, a look level below Full, or a system animator duration scale of 0. A page is
+drawn and takes focus beneath an entrance; an entrance never holds it back. Animated values are
+read in the draw or layer phase (`graphicsLayer`, `drawBehind`), so a running animation does not
+recompose. No blur: Fire TV draws none before Android 12, so halos are stacked translucent shapes
+and an entrance that blurs on the desktop scales in from slightly off size here. Nothing repeats
+forever on a screen except a spinner and a loading pulse, and animations and timers stop when
+`LocalScreenActive` turns false.
 
 ## Layout and owners
 
@@ -124,9 +148,20 @@ fire/
     Search.kt, Home.kt, HomeData.kt                                             (home)
     Sources.kt, SourcesWeb.kt                                                   (sources)
     SettingsModel.kt                                                            (settings)
+    Services.kt     the twelve services, facets, the quality badge              (streaming)
+    ServiceDetect.kt, ServiceLanguage.kt  which service and language a category names  (streaming)
+    TitleRules.kt, TitleMerge.kt  title cleaning, the merge key, copy rank      (streaming)
+    ServiceRows.kt  a service page's rails, thresholds and row order            (streaming)
+    StreamingGroups.kt  the categories that feed a service                      (streaming)
+    StreamingFiles.kt   the index's files, formats and readers                  (streaming)
+    StreamingBuild.kt   StreamingBuilder: parts, the merge, TitleBounds         (streaming)
+    StreamingIndex.kt   the queries, start-up, refresh; StreamingQueries        (streaming)
+    StreamingFilter.kt  ReadRules: the read-time rules                          (streaming)
+    FeaturedDetails.kt  a featured title's details and their one request        (streaming)
   core/src/test/kotlin/...        one test file per source file, same owner
                                   (Fixtures.kt: the shared fixtures and TestApp, foundation;
-                                  ProviderFakes.kt, StalkerFakes.kt: providers)
+                                  ProviderFakes.kt, StalkerFakes.kt: providers;
+                                  StreamingFixtures.kt: synthetic catalogs, streaming)
   app/src/main/java/com/philly/tsrustiptv/tv/
     MainActivity.kt, App.kt       start-up, the object graph (`App.get()`)      (foundation)
     ui/Theme.kt, Keys.kt, Text.kt, Nav.kt, Shell.kt                             (foundation)
@@ -138,10 +173,23 @@ fire/
     ui/vod/                       VodBrowseScreen and its model, MovieDetail, SeriesDetail  (vod)
     ui/home/                      HomeScreen, SearchScreen, LibraryScreen       (home)
     ui/sources/                   Sources, SourceEditor, PhoneAdd, Welcome, PhoneServer  (sources)
-    ui/settings/                  SettingsScreen, PIN flows                     (settings)
+    ui/settings/                  SettingsScreen, PIN flows, FontLicenceDialog  (settings)
+    ui/streaming/                 the wall, service page, See all, featured title, rails,
+                                  cards, entrance host, StreamingActions        (streaming)
+    ui/streaming/look/            LookSpec, LookScope, Looks, DefaultLook, Faces,
+                                  Entrances, Contrast                           (streaming)
+    ui/streaming/looks/           <Name>Look.kt and <Name>Entrance.kt, one pair per service
+  app/src/debug/java/com/philly/tsrustiptv/tv/debug/
+    DebugSources.kt, StreamingSample.kt, StreamingDemoProvider.kt, DemoPosterFetcher.kt
+                                  the debug sample and demo source              (streaming)
+  app/src/release/java/com/philly/tsrustiptv/tv/debug/DebugSources.kt
+                                  the release twin: the same members, all empty (streaming)
   app/src/main/res/values/strings.xml          shared text                      (foundation)
   app/src/main/res/values/strings_<area>.xml   one per owner; names start with the area
+                                               (strings_streaming.xml for streaming)
   app/src/main/res/drawable/ic_*.xml           24 dp white glyphs, tinted when drawn
+  app/src/main/res/font/svc_<face>_<weight>.ttf  the looks' bundled faces       (streaming)
+  app/src/main/assets/licenses/fonts/<face>.txt  each face's licence            (streaming)
 ```
 
 An area edits only its own files. To need something from a foundation file, add it to your own
@@ -224,6 +272,29 @@ groups on demand (meta `lazy`): `writeLazyItems` adds one group to the committed
 index, `updateMeta` changes the meta. `Cache` takes the root `File` in its constructor, so tests
 run in a temp directory.
 
+What Streaming needs from the cache:
+
+- `Group.raw` is the category name as the provider sent it, kept only when `cleanLabel` changed
+  it. `putGroups` writes it for every kind and provider, and every copy of a group keeps it
+  (`writeLazyItems`, an Xtream re-sync). Streaming reads `raw ?: name`, because cleaning drops the
+  superscript and small-capital marks that name Dolby Vision, 3840P or even the service; parental
+  and hidden keys keep using the cleaned `name`. A groups file written before has no `raw`, so the
+  marks come back from each source's next sync.
+- `Group.wholeEmpty` says the whole-list pass listed no title for an on-demand group. It is a flag,
+  not an empty items file, so opening the group still asks the provider. `markWholeEmpty` sets it
+  (one rewrite of the groups file, under the write lock), `writeLazyItems` clears it, and an Xtream
+  re-sync carries it to the group's new position. Streaming reads a lazy group's state from it: an
+  items file means titles, no file and `wholeEmpty` means empty, no file otherwise means not
+  fetched yet.
+- `Meta.matchedIndexed` is the Categories language the relay source's service categories were
+  fetched in (see the background index below). An Xtream sync carries it over like `wholeIndexed`.
+- `underReadLock(block)` runs one file operation of the Streaming index under the cache's read
+  lock, so `clearSource` and `clearAll` never land inside it. It is held for one operation, never
+  across a group, so Clear cache does not wait for a build.
+- The Streaming index's own files live beside the catalog: `{sourceId}/svc-part/` per source and
+  `~services/` at the root (see Streaming, The index). A sync's commit leaves them alone;
+  `clearSource` removes a source's part with its folder, and `clearAll` removes both.
+
 ## Store (`core/Store.kt`)
 
 User state in `<filesDir>/store/{section}.json`, loaded once, kept in memory, written
@@ -260,10 +331,10 @@ crash at every start. Functions mirror the Roku ops:
 | --- | --- |
 | `sync(sourceId, force)` | counts; progress on `Catalog.syncProgress: StateFlow<SyncProgress?>` |
 | `groups(sourceId, kind)` | groups with `index`, names cleaned, other languages left out per the `groupLanguage` setting; a missing groups file syncs once, and a kind still without one after that answers an empty list until the next sync |
-| `items(sourceId, kind, groupIndex)` | the group's items; `channels`, `movies`, `series` are the typed forms |
+| `items(sourceId, kind, groupIndex, yields)` | the group's items; `channels`, `movies`, `series` are the typed forms. A background fetch passes `yields = true`: any other provider call that waits or arrives cancels it (it answers `cancelled`, the request is aborted, nothing is written) |
 | `itemsByRef(sourceId, kind, ids)` | `ItemHit`s in the order asked, through `search.txt` |
 | `recent(sourceId)` | the newest movies and series (`recent.json`) |
-| `movieInfo`, `seriesInfo` | cached after the first answer (M3U series info rebuilt each time); Xtream series details carry the series' name and poster, marked `SeriesInfo.v = 1`, and a file cached before reads `v = 0` and is asked for again inside the provider queue: a new answer replaces it, a panel that no longer has the series (`notFound`) gets the old details marked so they are asked once only, and any other error serves the old details as they are |
+| `movieInfo`, `seriesInfo` (`polite`) | `polite = true` (a featured title's details) queues behind a yielding fetch instead of cancelling it, and counts as no one waiting. Details are cached after the first answer (M3U series info rebuilt each time); Xtream series details carry the series' name and poster, marked `SeriesInfo.v = 1`, and a file cached before reads `v = 0` and is asked for again inside the provider queue: a new answer replaces it, a panel that no longer has the series (`notFound`) gets the old details marked so they are asked once only, and any other error serves the old details as they are |
 | `streamUrl(sourceId, kind, item, start?, duration?)` | `StreamAddress(url, format, headers)` |
 | `account(sourceId)` | `Account?` |
 | `shortEpg(sourceId, channel)` | the provider's own listing, for the guide |
@@ -271,7 +342,7 @@ crash at every start. Functions mirror the Roku ops:
 | `search(query, limit)` | `ItemHit`s from the `SearchEngine`; for the relay's source, from the relay (below) |
 | `indexWhole(sourceId, kind)` | the background index's whole-list pass (below): how many categories it wrote; `cancelled` when it gave way |
 | `forget(sourceId)` | removes a deleted source's cache |
-| `clearAll()` | removes every source's cache (Clear cache, Reset) |
+| `clearAll()` | removes every source's cache (Clear cache, Reset); `Catalog.cleared` (a `StateFlow`) goes up once the files are gone |
 
 The Roku `liveList` op has no counterpart: a screen holds its channel list itself. Parental
 filtering stays with the caller, as on Roku (`Parental.filterGroups`, `filterItems`); only
@@ -357,6 +428,42 @@ Search result calls `indexer.fetchLater(sourceId, kind, groupId)`: after 5 s idl
 fetches that category, so My List and Continue watching can find a title the relay found in a
 category nobody opened.
 
+The relay's source has no whole-list pass, but Streaming builds only from categories on disk, so
+after that source's series pass the indexer runs a matched plan (`Plan.matched`): the movie
+categories that name a streaming service and that Streaming shows under the Categories setting
+(`StreamingGroups.matched` and `shown`), in list order, then the service series categories Streaming
+shows but the series pass left out (its English rule hides `VIAPLAY SERIES`). `matchedOrder` cuts
+that list to `MATCHED_MAX` (40) before it skips categories already fetched, so a round never asks
+for more than 40 per source and language. It fetches one category at a time through
+`items(yields = true)`, after 5 s idle and only while no sync runs, so it waits its turn in the one
+provider queue and gives way to anything else: any other provider call cancels it, and so does the
+app stopping being idle (checked every tick). A fetch that gave way is no failure and asks the same
+category again, after 5 s, then 30 s, then every 120 s while it keeps giving way (`GIVE_WAY_WAITS`);
+a category that comes in, is skipped or turns up cached starts the next at 5 s. Any other error
+waits 30 s and tries again, and after three failures skips the category. A round that fetched
+everything records `matchedIndexed` in the meta, so the pass runs once per Categories language;
+changing the language starts another round that asks only for categories without a file. `revision`
+goes up after the first category, every fifth and at the end of a round.
+
+After a refusal or a round that could not finish:
+
+- `AUTH` or `EXPIRED` from any pass puts the source in `stopped`: nothing in the background asks
+  it anything until its next sync ends (a panel that refuses may count each try against the
+  account), and planning moves on to the next source at once.
+- A matched round that skipped a category is not recorded. `matchedGaveUp` remembers it per
+  source and language, the source moves on to its live pass, and the source's next sync allows one
+  more round.
+- A series round that skipped a category is not recorded either; `seriesGaveUp` remembers it until
+  the source's next sync ends. On the relay's source the matched pass and live then follow instead
+  of asking the failing category again at every replan. Any other source is skipped until the next
+  replan, as before Streaming.
+
+`willFill(sourceId)` answers, from any thread, whether a background pass may still fill a
+source's categories: a saved Xtream on-demand source, not stopped, with a whole list still to come
+(not the relay's source, and not failed three times), or its series pass not done in the current
+language and not given up, or (relay source only) its matched pass not done and not given up.
+Streaming shows a category not fetched yet as loading while this is true, and as empty after.
+
 ## Parental controls (`core/Parental.kt`)
 
 The Roku `par_*` set on one `Parental(store)`: `isLocked`, `isHidden`, `needsPin`,
@@ -428,9 +535,19 @@ and forgets the guide data held in memory and the remembered failures.
 gets the navigator from `LocalNav.current`. A `Route` is a screen with its params:
 `Route.Home`, `Route.Live(sourceId, groupId, channelRef, playLast)`, `Route.Guide`,
 `Route.VodBrowse(kind)`, `Route.Search(query)`, `Route.Library`, `Route.Sources`,
-`Route.Settings`, `Route.MovieDetail(sourceId, item, groupName, unlocked)`,
-`Route.SeriesDetail(sourceId, item, groupName, unlocked)`, `Route.SourceEditor(sourceId)`,
-`Route.PhoneAdd`, `Route.Welcome`.
+`Route.Settings`, `Route.Streaming` (the wall), `Route.Service(serviceId)`,
+`Route.ServiceGrid(serviceId, rowId)`, `Route.MovieDetail(sourceId, item, groupName, unlocked,
+lookId, shownName)`, `Route.SeriesDetail(sourceId, item, groupName, unlocked, lookId, shownName)`,
+`Route.SourceEditor(sourceId)`, `Route.PhoneAdd`, `Route.Welcome`. On a title page `lookId` names
+the service whose look it keeps (null for the app's theme) and `shownName` the cleaned name the
+card showed (null for `item.name`).
+
+`Route.lookId()` is the look a route draws in: the service id for `Service` and `ServiceGrid`, the
+route's `lookId` for a title page, null for everything else. The shell wraps each screen in
+`LookScope(route.lookId())`, and the key hint footer, the dialogs and the toast in the look of the
+screen on top (never while the player is up), so a pushed service page is in its look from its
+first frame and a dialog over it never floats in the app theme's colours. A route without a look
+composes exactly as before.
 
 - `nav.push(route)`, `nav.replace(route)`, `nav.go(route)` or `nav.go(railId)` (clears the
   stack), `nav.close(result)`; the screen below reads the result with `OnResult { result -> }`
@@ -443,7 +560,9 @@ gets the navigator from `LocalNav.current`. A `Route` is a screen with its param
   `nav.pin(title, message, length) { pin -> error or null }`, or `nav.dialog { dismiss -> ... }`
   for anything else. A dialog is closed before its choice is reported, so the choice may push a
   screen, start the player or open the next dialog.
-- Rail ids: `home live guide movies series search library sources settings` (`Rail.items`).
+- Tab ids, in bar order (`Rail.items`): `home live guide movies series streaming search
+  settings`. `nav.go("library")` and `nav.go("sources")` open Library and Sources over Home and
+  Settings.
 
 Back that no screen used pops a pushed screen, goes Home from another top-level screen, and asks
 "Exit Tsrust IPTV?" on Home and Welcome (`Navigator.back`). Exit locks the parental session, as
@@ -479,8 +598,13 @@ channel's own group, falling back to `groupName`).
 
 App-wide state hangs off `App.get()`: `store`, `cache`, `catalog`, `epg`, `relay` (the relay
 settings or null), `parental` (session unlock), `http`, `okHttp` (the shared client), `player`
-(the one `PlayerEngine`), `indexer` (the `XtreamIndexer`) and `scope` (a main-thread scope that
-outlives screens). The graph is built off the main thread; `MainActivity` shows the shell once
+(the one `PlayerEngine`), `indexer` (the `XtreamIndexer`), `streamingIndex` (the
+`StreamingIndex`), `streaming` (the `StreamingQueries` screens read: the index, or the debug
+sample while it is on), `featured` (the `FeaturedQueries` for a featured title's details) and
+`scope` (a main-thread scope that outlives screens). Screens read `streaming` and `featured`,
+never `streamingIndex`. `App` runs `streamingIndex.run()` on an IO coroutine of its own beside
+the background index, so neither delays nor stops the other. The graph is built off the main
+thread; `MainActivity` shows the shell once
 `App.ready` completes. `MainActivity` is the one activity, launch mode `singleTask`, so every
 launcher route reuses it. `App.foreground` is the instance that started last: only it touches
 the player, so a finishing one whose callbacks arrive late leaves a newer one alone.
@@ -645,10 +769,20 @@ order:
 - **Sources**: Sources is not a tab. The section list shows how many sources there are; the
   section has "Manage sources" and a row per source (its type and what it holds), each opening
   the Sources screen over Settings (`nav.push(Route.Sources)`); Back comes back here.
-- **Playback**: Up next, Preview channels in Live TV, Remember the last channel, Start screen.
-- **Filters**: Categories (English only or every language) and Channel quality.
+- **Playback**: Up next, Preview channels in Live TV, Remember the last channel, Start screen
+  (Streaming among the tabs it offers: `startScreen = "streaming"` opens the wall).
+- **Streaming**: Service looks (`streamingLook`: Full, Colors only, or Off: the app's theme),
+  Opening animation (`streamingEntrance`), then a row per service in `ServiceId` order, Shown or
+  Hidden (`streamingHidden`, a JSON array of service ids, read and written through
+  `SettingsModel.hiddenServices` and `setServiceHidden`). A hidden service leaves the wall only:
+  its titles stay in Movies, Series and Search, and a row here brings it back. The list is written
+  in service order and keeps an id this build does not know.
+- **Filters**: Categories (English only or every language) and Channel quality. Categories also
+  decides which service categories Streaming shows (see Streaming, The rules).
 - **Parental controls**, **Data** (refresh all sources, the account guide, clear cache, storage,
-  reset) and **About**, as on Roku.
+  reset) and **About**, as on Roku. About adds Fonts, which opens `FontLicenceDialog`: each bundled
+  face named in its own type with its copyright line, and the licence text once for the faces
+  that share it.
 
 Keys: Up and Down move through the sections, each showing its options; Select or Right goes into
 them; Back, or Left from a row or the start of a line of cards or swatches, comes back. In a
@@ -657,6 +791,430 @@ or the top of the options is plain focus movement into the tab bar (the section 
 group, so Up from the options doesn't land on a section); Back on the section list falls through
 to the shell, which moves focus to the tabs. Rewind and Fast forward page through a long section.
 The footer shows what Select does and what Back does, plus Rew/FF on a long section.
+
+## Streaming (`core/Service*.kt`, `core/Title*.kt`, `core/Streaming*.kt`, `ui/streaming/`)
+
+A tab between Series and Search. It opens a wall of tiles, one per streaming service the sources'
+categories name, and each tile opens that service's page full screen in the service's own look.
+The services, the detection rules, the title rules and the looks are ported from the desktop app
+(Tsrust IPTV, its `catalogue.rs`, `language.rs`, `title.rs`, `services/index.rs` and
+`services/query.rs`, and the service designs); the code is new. Nothing in Streaming asks the
+provider for anything, with two exceptions, both described below: the relay source's service
+categories, fetched once by the background index, and a featured title's details, at most one
+request after focus rests on it.
+
+What it does not do: no TMDB banners, trailers or translations (the app has no TMDB and is
+English only); no reordering of services and no switch that removes the tab; the player keeps its
+own look; no official logos or the services' own fonts (each wordmark is an outline copied from
+the desktop's, and the type is bundled open-licensed faces); nothing of it on the Roku channel.
+
+### The rules (`core/`)
+
+Services. `ServiceId` holds the twelve services in the desktop's order: Netflix, Disney+, Apple
+TV+, Prime Video, HBO Max, Hulu, Paramount+, Peacock, Showtime, Discovery+, Crunchyroll, Viaplay,
+each with the desktop's wire `id` and its `brand` name. `ServiceFacet` holds what a category name
+says besides its service (kids, docs, reality, anime, stand-up, asia, music, sports, podcast,
+adult animation, uhd, dolby vision, dolby audio, hevc, and the four Disney+ brands Marvel, Star
+Wars, Pixar and National Geographic). Declaration order is meaning in both enums: it breaks ties
+when a name carries two services and orders equal counts on the wall, and facet ordinals are
+stored as bits in the index files. Never reorder either; only append. `FacetSet.badge()` is a
+card's quality mark: Dolby Vision before 4K. Service and brand names live in these enums and
+nowhere else: they are proper names, and no string resource holds one.
+
+How a category names a service. `ServiceDetect.match(name)` ports the desktop's matcher without a
+regular expression: the name is folded to upper case with the root locale (under a Turkish device
+locale the `i` of `netflix` would become a dotted capital and stop matching), split into tokens
+and read against fixed word tables, so the JVM tests and Fire OS 6 give the same answer. A name
+that names a service only through a Disney+ brand word (`MARVEL MOVIES`) is Disney+
+(`brandOnly`); one that names Disney only as `DISNEY CHANNEL`, `DISNEY JUNIOR` or `DISNEY XD` is a
+TV channel (`linearChannel`). Look-alikes match nothing
+(`PARAMOUNT PICTURES`, `SKY SHOWTIME`, `DAZN PRIME`). `ServiceDetect.category(raw, name, is4k,
+kind)` is what a cached category feeds: it reads `Group.raw` when the cache kept one, else the
+cleaned name, and then adds 4K from `Group.is4k` (a cleaned movie or series name has lost its
+superscript `⁴ᴷ`); a live category that is `brandOnly` or `linearChannel` feeds nothing.
+`StreamingGroups.matched(groups, kind)` applies it to a movie or series list; the index build and
+the relay source's matched pass both use it, so they agree on the same groups.
+`ServiceDetect.VERSION` goes up whenever a change alters any answer, and the index rebuilds.
+
+Language and the English-only rule. `ServiceLanguage.groupLanguage(name)` reads a category's
+language as the desktop does (bracket codes, a leading tag, keyword tables, Arabic letters), as a
+BCP 47 tag or a group id (`multisub`, `exYu`, ...). Inside Streaming the Categories setting is
+applied as the desktop applies it, not with `isEnglishGroup`: under `all` every service category
+and copy is shown; under `english` a category is shown when `inEnglishScope(lang)` (no language,
+English, multi-subtitle or African; `StreamingGroups.shown`), and a copy inside it when it is not
+marked `ne`. The build computes `ne` per copy as `ServiceLanguage.isNonEnglish` of the title and
+the category (the category half once per group): a `DE - ` title inside `NETFLIX MOVIES` is out.
+A service's own categories therefore count as shown where `isEnglishGroup` would hide them:
+`VIAPLAY MOVIES` and `VIAPLAY SERIES` are in, so Viaplay keeps its tile, and so is `DISCOVERY+
+SERIES MENA`; `[GE] NETFLIX`, `TURKISH NETFLIX` and `DANSK NETFLIX` are out.
+
+Title cleaning and the merge key. `TitleRules.name(raw)` turns a provider's title into what a
+card shows (`display`), its year, a dropped origin tag such as `(US)` (one of 52 country codes,
+`ORIGIN_COUNTRIES`) and the merge `key`: `TitleRules.fold` of the display, lower case with
+accents folded through a table copied from the desktop, punctuation kept (`CSI: Miami` and
+`CSI Miami` stay two titles). `base` strips language prefixes (`EN - `, `|EN|`, `D+ - `),
+quality marks and a trailing year. The patterns are written for a backtracking engine (possessive
+runs, end-anchored patterns searched only near the end) and spell every case-insensitive letter
+out, because the JVM's and Android's engines differ from Rust's on both speed and the dotted and
+dotless i; a differential test holds them to the Rust shapes. `M3u.titleBase` is an older port of
+the same rules and stays as it is: M3U series ids hash its output. `TitleMerge` merges copies of
+one base across sources: with fewer than two distinct origin tags every copy keys on the base,
+with two or more a tagged copy keys on base and tag; years come from the titles, else from
+provider years one apart or closer (`keyYears`); a copy with no letters keys on its own ref.
+`TitleMerge.rank` orders a title's copies, lower first: language (none or English, then
+multi-subtitle, then any other), quality (plain, then Dolby Audio, then HEVC, then 4K and Dolby
+Vision, the heaviest streams), the source's position in the Store, the category's position, the
+item's position. The build-time preferred copy, the lowest `(rank, ref)` of all, names the title
+(`TitleRules.shownName`) and gives the date and rating the rails sort by. `TitleRules.VERSION`
+goes up whenever any of this changes an answer.
+
+The rows of a service page. `ServiceRows` is the only copy of the row rules; screens read them
+from it. `rails(service, counts)` gives New when any title is dated, Top (by rating) at 10 rated
+titles (`TOP_ROW_MIN`), New series and New movies when both kinds are dated, and a rail per facet
+of `ROW_FACETS` with at least 6 titles (`FACET_ROW_MIN`), most titles first; on Disney+ a brand
+needs one title (`BRAND_ROW_MIN`) and goes to the brand tiles instead of a rail. `sections`
+adds Continue watching and My List and orders everything as the service's own page does
+(`layout(service).rowOrder`): Netflix opens on Continue watching, New and Top; Prime Video on New
+movies; Disney+ on its brand tiles. Netflix, Apple TV+, Prime Video and HBO Max number their Top
+row (`numberedTop`), ten titles (`NUMBERED_LIMIT`), at look level Full only. A rail asks for 30
+titles (`ROW_LIMIT`) and ends in a See all tile when it holds more. A service with fewer than 24
+visible titles (`FEW_TITLES`) shows instead one rail of every series and one of every movie
+(orders `all-series`, `all-movies`), with a line saying it has few titles. `inRail` says which
+titles an order file holds; a facet rail counts a Dolby Vision category as 4K (`hasFacet`).
+
+### The index (`StreamingFiles.kt`, `StreamingBuild.kt`)
+
+The Streaming index is built from the catalog cache and the Store only. `StreamingBuilder` and
+`StreamingIndex` hold no `Catalog`, `Http` or provider, so building it and reading it cost no
+provider request; the tests assert that the fake HTTP layer records no call.
+
+Files, under the cache root (`STREAMING_INDEX_VERSION` is 3; a part or generation of another
+version is rebuilt):
+
+- `{sourceId}/svc-part/`: one part per source. `stamp.json` (`PartStamp`: the format and rules
+  versions, the meta's `syncedAt`, a fingerprint of what the part was built from, every matched
+  category with its state `items`, `empty` or `unknown`, the length of each file and a hash of the
+  part's bytes) and `{service}.jsonl`, one `PartCopy` line per copy, sorted by kind and title base.
+  `svc-part.tmp/` is a part being built.
+- `~services/current.txt` names the generation readers use (`g{n}`). In `g{n}/`: `summary.json`
+  (`IndexSummary`: the sources and part hashes merged, and per service its categories, title
+  counts by the set of categories a title sits in (`Combo`) and the size of each order), which the
+  index keeps in memory; `s-{service}/titles.jsonl`, one `TitleRow` per merged title with its
+  copies, preferred first; `s-{service}/order-{id}.bin`, title byte offsets per order (`all`,
+  `all-movies`, `all-series`, `new`, `top`, `new-movies`, `new-series`, and `facet-{id}` per facet
+  with a member); `refs.bin` and `keys.bin`, 13-byte records sorted by hash (`fnv64`) that say which
+  service holds a ref or a merge key, and where. `g{n}.tmp/` is a generation being built, and
+  `damaged` marks a generation a reader found broken. `~services` can never be a source folder:
+  `safeName` writes `~` only before two hex digits.
+
+A title row is bounded (`TitleBounds`), counted in UTF-8 bytes after JSON escaping: a name over
+512 bytes is cut with an ellipsis, a key is cut to 512 bytes (keys that agree that far are one
+title), a poster address over 1,024 bytes and a rating over 32 bytes are dropped, an item whose id
+is over 256 bytes is not indexed, and a row keeps at most 32 copies (`COPIES_MAX`: the best of each
+category first). The writer checks every line against `TITLE_LINE_WRITE_MAX` (48 KB); the reader
+reads at most `TITLE_LINE_MAX` (64 KB) from an offset, so a zero-filled file can never make it
+read to the end. Every cut is made once, when the part is written, so the hash, the merge, the
+row and the card agree.
+
+A build (`StreamingBuilder.build()`, one at a time under the index's mutex):
+
+1. Per saved source, in Store order, a fingerprint over the format and rules versions, the meta
+   (`syncedAt`, `lazy`, `wholeIndexed`, `matchedIndexed`) and every matched category (id, position,
+   both names, 4K flag, count, whether its items file exists with its size and time, and
+   `wholeEmpty`). An equal fingerprint and a part whose files have the lengths its stamp gives keep
+   the part. Otherwise the part is built in `svc-part.tmp/` one category at a time, its files synced
+   to disk, then its stamp, then it is renamed into place. A sync that commits during the build
+   makes it build that source once more. A deleted source's folder is never recreated.
+2. A merge is due when the parts on disk (the sources with a part, in Store order, each with its
+   stamp's hash) differ from `summary.parts`, or when no usable generation is on disk. No clock is
+   compared: a merge the app was killed in is made up at the next start, and a re-sync that leaves
+   a source's categories as they were rebuilds its part with the same hash and merges nothing.
+   The merge reads every part one service at a time, takes each block of equal base across
+   sources, resolves keys with `TitleMerge.resolveBase` and writes titles in (key, year, kind)
+   order, so a title's line number is its tie rank in every rail. Every file of the new
+   generation is synced, the folder renamed into place, `current.txt` written and synced, and
+   every generation older than the previous one deleted (readers may still hold the previous).
+
+Memory. A build holds at most one decoded group file, one service's copies from one source, one
+block of equal base across sources, about 18 bytes per title of the service being merged and 16
+bytes per ref and key record. It never holds a source's titles as a list. `:core:heapTest`
+proves it: 200,000 titles from four sources of 50,000 and from one source of 200,000, in a 48 MB
+JVM with `-XX:-CompactStrings` (Fire OS 6 stores two bytes per character). An `OutOfMemoryError`
+in a build removes its temporary folders, keeps the last generation and reports `outOfMemory`.
+
+Failures. A storage error removes the temporary folders and the last generation keeps answering
+(`IndexStatus.lastError = "storage"`, `"memory"` after running out of memory; never shown as
+text). Clear cache or Reset during a build abandons it with nothing new left behind. Every file
+operation of the build goes through `Cache.underReadLock`, one buffer at a time, so Clear cache
+never waits for a whole file.
+
+### Run time (`StreamingIndex.kt`)
+
+`StreamingIndex.run()` first loads the generation `current.txt` names, so the wall answers at
+once from what the last run built. Then once a second it looks for a reason to refresh: start-up,
+a sync that ended, the background index's `revision`, `store.sourcesChanged`, Clear cache
+(`Catalog.cleared`), a generation a query found damaged, and every 60 s. A refresh runs only while
+the idle gate is open, no sync running and 3 s since the player last held a stream or was open or
+the app was last away (`App.idleMs`); the build waits on the same gate between categories.
+`refresh()` builds and, when the build merged, loads the new summary. `status`
+(`IndexStatus`: `generation`, `ready`, `building`, `lastError`) is what screens watch;
+`generation` only ever rises, also when Clear cache drops the index and the folders restart at
+`g1`. Clear cache drops the summary in memory the moment `cleared` moves, so screens see "not
+ready" before the next tick. A generation whose files do not read back as its summary says (a short
+order file, a title line missing or not decoding, a missing title file, a torn `refs.bin` or
+`keys.bin`) is
+damaged: `StreamingFiles.markDamaged` marks it, it is dropped from memory, every query answers as
+if nothing were loaded, and the next refresh merges a new one. A file gone because a swap
+happened under a read reloads `current.txt` once and reads again. The index logs nothing; `App`
+logs only that it stopped, with the error's class name.
+
+### Queries and the read-time rules (`StreamingIndex.kt`, `StreamingFilter.kt`)
+
+Screens read `StreamingQueries`: `wall()`, `rails(service)`, `page(service, rail, from, limit)`,
+`continueWatching`, `myList`, `featured`, `servicesOf(ref)` and `resolve(copy)`. Every query runs
+on the IO pool against the summary in memory and the lines it needs, never a whole
+`titles.jsonl`.
+
+The read-time rules (`ReadRules`, read once per query from the Store and `Parental`) are applied
+to each copy whenever a list is read, never at build time: the copy's source is saved, its
+category is shown by the language rule and the copy is not `ne`, neither the copy's ref nor its
+category's group key is hidden, and it is not locked while Hide mode filters. A hidden copy never
+hides a title another category still offers; a title with no visible copy is gone from every list,
+count and featured set. The copy a title shows is its visible copy with the lowest (locked, rank,
+ref). A title is locked only when every visible copy is (controls on, the session locked, the copy
+or its category locked by hand or by an adult name), and then carries nothing but its kind, key
+and the copy the PIN check needs: an empty name, year, poster and rating, no badge. Hidden
+services (`streamingHidden`) leave the wall only.
+
+- Counts on the wall and the rails come from the summary's combos under the category-level rules,
+  then each hidden ref (and in Hide mode each locked ref) is looked up in `refs.bin`, all in one
+  open, and its title's share taken out. A rail's count always equals the titles its pages hold.
+- `wall()` gives tiles in `ServiceId.wallOrder` (most titles first, only services with a visible
+  title). `WallTile.pending` says one of the tile's categories is not fetched yet and its source's
+  sync or the background index can still fill it (`willFill`); `Wall.pending` is true while any
+  tile is pending, any sync runs, or no generation is loaded yet.
+- `page` reads an order from its cursor and stops at `limit` titles (at most `STREAMING_PAGE_MAX`,
+  200) or after `max(limit * 4, 200)` entries, handing back the cursor, so a page never reads
+  without end behind hidden titles.
+- `featured(s)` reads `top` and `new` interleaved, then `all` (undated, unrated titles, as an M3U
+  playlist gives, are in `all` alone), and stops at 8 candidates with posters, or 8 at all once
+  120 entries were examined, or after 600. Never a locked title; titles with posters first.
+- Continue watching and My List find an entry by ref in `refs.bin` (an episode by its series),
+  else, for the newest 100, by the cached item's full name through `keys.bin`, remembered per
+  generation. One card per title; the entry's own copy is shown when it is visible, so resume finds
+  its position. A saved entry is judged by the parental rules alone, on its own copy (for an
+  episode also its series ref) and the category that copy sits in: hidden or Hide-locked, it is
+  left out; locked in Ask mode, it is listed locked with progress 0 and an empty label, whatever
+  other copies the title has. The language rule is not asked: a position the user saved stays
+  theirs.
+- `servicesOf(ref)` counts only a copy the lists show, and checks that the title line holds the
+  ref itself, so a 64-bit hash collision cannot answer wrongly.
+- `resolve(copy)` reads the cached item from the cache only: from the category with the indexed
+  id, wherever a re-sync moved it, else through `search.txt`. A deleted source resolves to nothing.
+
+Featured details (`FeaturedDetails.kt`). Opening a service asks nothing. `cached(title)` answers
+details already in the cache. `afterRest(title)` is called once focus rests on the featured title,
+the screen is on top and the entrance has ended; it waits `FEATURED_REST_MS` (1500 ms) and makes
+one polite request through `Catalog.movieInfo` or `seriesInfo(polite = true)`, one at a time
+behind its own mutex, never twice for the same ref in a session. It asks nothing for a locked or
+hidden copy (checked before and after the wait), an M3U copy or a deleted source. Leaving focus
+cancels the wait and the request, and the ref may be asked again later. No stream is opened for a
+featured title, a card or a tile; only the player opens one.
+
+### Looks (`ui/streaming/look/`, `ui/streaming/looks/`)
+
+A look is data: `LookSpec` (in `LookSpec.kt`, which imports nothing from Android or Compose, so
+the look tests run on the JVM) holds the palette (`LookPalette`: the app's colour tokens plus the
+ring `band`, the halo `glow`, the wall tile's `brand` and `brandInk`, the wordmark's `mark`, a
+`gradient` for thin rules, and the rank numerals' outline), the type (`LookType`: a bundled face,
+display, headline and title sizes and weights, tracking, `LookCaps` for capitals, the numerals'
+face and weight), the shape (`LookShape`: card and button radii, `CardKind` POSTER or WIDE for
+rails and for Continue watching, a hairline at rest), the focus (`LookFocus`: GROW, GLOW or
+OUTLINE, a scale up to 1.08, 120 to 260 ms, a caption under every card or the focused one only),
+the featured variant (BILLBOARD, art to the right and top edges; FRAMED, Disney+'s art inside a
+rounded card), the entrance's length (600 to 1,200 ms) and the wordmark (`WordmarkSpec`: outlines
+in SVG path syntax, copied from the desktop's `brand.tsx`). Each service has its own
+`<Name>Look.kt` and `<Name>Entrance.kt` under `looks/`; `Looks.all` lists the twelve in
+`ServiceId` order and `Looks.get(id)` finds one. `DefaultLook` is what a look starts from and
+what its parts fall back to below Full: the app's own values.
+
+How a screen takes a look. A route names it (`Route.lookId()`); the shell wraps the screen, the
+footer, dialogs and toast in `LookScope(lookId)`. `LookScope` reads `streamingLook` and builds an
+`ActiveLook`, which screens read through `LocalServiceLook` (null outside a service) and never
+from the setting:
+
+| Part | Full | Colors only | Off |
+| --- | --- | --- | --- |
+| Palette (through `TsrScope`), ring band, halo colour | look | look | app theme |
+| Wordmark | look colours | look colours | the page's text colour |
+| Face, type sizes, capitals | look | system face, `Tsr.type` | system face, `Tsr.type` |
+| Card and button radius, card kind, rest border | look | 8, 8, poster, none | 8, 8, poster, none |
+| Focus kind, scale, timing | look | grow 1.06, 140 ms | grow 1.06, 140 ms |
+| Featured variant, numbered Top row | look | billboard, not numbered | billboard, not numbered |
+| Captions | look | under every card | under every card |
+| Row order | service's | service's | service's |
+| Entrance | when `streamingEntrance` is on | never | never |
+| Wall tiles | brand colours | brand colours | brand colours |
+
+At Full and Colors only `LookScope` provides the look's `TsrColors` and `TsrLook` through
+`TsrScope`, so `focusRing`, `focusLift`, `ActionButton`, dialogs, toasts and the footer take them
+without code of their own. Focus is always visible: a ring in the look's accent with the look's
+band just inside it, so the ring reads over any picture. Row order stays the service's at every
+level because it is content, not styling. Every look is dark.
+
+What a look changes: every colour; the face, display, headline and title sizes and weights,
+tracking, which kinds of text are in capitals, the numerals' face, weight and outline colour; card
+and button radii, the rest border, the card kinds; the focus kind, scale, time and caption mode;
+the featured variant; the entrance's length and art; the wordmark; the brand tiles' foot glow.
+What it cannot change: card sizes (110x165 and 196x110 dp), gaps, the rail and header heights, the
+line a focused rail slides to, the featured title's height and where a billboard's picture
+starts, the badge style, the numerals' outline style, the kicker's place, and the rows and their
+order (`ServiceRows`).
+
+Capitals per kind of text. `LookCaps` says which of the kicker, buttons, headings (rail titles and
+the See all heading), brand names, titles and captions a look sets in capitals, and the letter
+spacing of capitalised labels; a look that sets only `caps` gets `LookCaps.HEADINGS_AND_BUTTONS`.
+Screens and title pages ask through `ActiveLook?.cased(TextPart, text)` and `tracked(TextPart,
+style)`, which spaces capitalised labels and never a title or a caption (a caption is a line of
+110 dp and would lose a word to it).
+Showtime sets every kind in capitals, captions included; Crunchyroll and Paramount+ only their
+buttons; Hulu its kicker, buttons, rail titles and brand names, with titles as written; Netflix
+and Viaplay only the kicker.
+
+Faces. Each look's display face is a static, Latin-subset TrueType file bundled in `res/font`
+(`svc_<face>_<weight>.ttf`, listed in `Faces`), never a service's own font: Hanken Grotesk and
+Bebas Neue (numerals) for Netflix, Nunito Sans, Inter, Source Sans 3, Outfit, Albert Sans, Plus
+Jakarta Sans, DM Sans, Montserrat, Manrope, Lato and Figtree. All thirteen are under the SIL Open
+Font License 1.1; each licence is in `assets/licenses/fonts/<face>.txt` and Settings > About >
+Fonts shows them. Each file is a real instance of its weight; the rank numerals' weight goes
+through `FaceSpec.nearestWeight`, so a face with one file is never given a synthesised bold. Body
+text stays in the system face.
+
+Contrast. `LookContrastTest` holds every look, and `DefaultLook`, to 4.5:1 for text (`fg`,
+`fgMuted`, `fgSubtle` on every page and panel colour, `accentText`, `accentFg` on the accent,
+`danger`, the wall tile's ink on its brand colour) and 3:1 for the focus ring (on the page, the
+panels and the band) and the wordmark and numerals on the page, with `Contrast` (WCAG 2.x, a
+translucent colour judged as drawn over what is under it). Where a desktop colour falls short the
+TV's look moves it, for example Paramount+'s ring is the full brand blue and Viaplay's ring and
+focused Play use the desktop's focus rose with dark text. Text over pictures is judged in
+emulator captures, not by the test.
+
+### Motion: the entrance (`Entrance.kt`, `looks/*Entrance.kt`)
+
+`EntranceHost` plays a look's `EntranceArt` over the page when the look is at Full,
+`streamingEntrance` is on, `StreamingMemory.entranceDue(service)` (once per service while the
+process lives: a relock or a return from standby does not replay it) and the system animator
+duration scale is not 0. It is decided when the page first composes. The overlay is composed
+first and the page beneath it one frame later; the page takes focus as usual. The host marks the
+service entered as the overlay starts, so Back during it does not bring it back next time.
+
+The entrance has its own clock, not a tween: it starts three frames after the page is pushed
+(past the frames that compose and first upload the page), and each frame moves it on by the time
+since the last frame, at most `ENTRANCE_STEP_MS` (120 ms, `entranceStep`). A long first frame then
+slows the entrance instead of jumping past it. The overlay fades out over its last 200 ms. Any key
+down ends it at once: Back is passed on and pops to the wall, every other key (and its key up) is
+used up, so a key pressed blind opens nothing nobody has seen. No key hints show while it plays.
+The featured title waits for it to end before its rest timer starts. Each `<Name>Entrance.kt`
+draws only from `progress()` read inside draw or layer lambdas, with the look's wordmark, colours
+and shapes: no images, no blur, no text. `FadeEntrance` is the plain one.
+
+After the load, a service page's rails come in a step per frame, top rail first: a step is a
+rail's empty row or one card (three steps a frame with the page in sight, one under an entrance),
+and a card not shown yet is an empty box of its exact size, so nothing moves when it arrives.
+Focus or a key on a rail shows it whole at once. Composing every card of every rail in one frame
+held the main thread for seconds on a first open.
+
+### Screens and the remote (`ui/streaming/`)
+
+The wall (`StreamingWallScreen`, `ServiceTile`). Tiles four to a line, 16:9, each the service's
+wordmark on its brand colour with how many titles it holds, in the order `wall()` gives; the
+screen neither sorts nor filters. Tiles keep their brand colours at every look level and ring in
+the app's text colour over a band in the page colour, since the app accent can vanish on a brand
+colour. A tile still filling shows Loading with a small breathing dot. The wall draws in the app's
+theme. Select opens the service; Menu (or holding Select) offers Open and Hide this service.
+States: tiles, with a quiet line under them while a sync or a pass can still add titles; a loading
+state after 300 ms while there are no tiles yet and more can come; an empty state when nothing can,
+and another when every service the sources carry is hidden. Coming back, focus returns to the
+tile of the service opened last (`StreamingMemory.lastService`), and a reload that takes the
+focused tile away leaves focus at the same place.
+
+The service page (`ServiceScreen`, `ServiceScreenState`, `Featured.kt`, `ServiceRail`,
+`ServiceCards`). The wordmark, the featured title (art, a kicker, the title in the look's display
+style, a meta line, the plot once details arrive, Play, Details and My List, the last keeping its
+label and showing a check while the title is in the list), then the rows `ServiceRows.sections`
+gives. The focused rail slides to a fixed line under the wordmark and the featured title fades as
+the rails rise; a rail whose heading would end under the key hints is not drawn until it fits.
+Left and Right move along a rail and stop at its ends; a numbered rail moves by whole cards, so no
+numeral is cut at an edge. Up and Down move between rows (Up on the featured title and Down on the
+last rail are used up). Rewind and Fast forward (and Channel down and up) jump a page of a rail.
+Select opens a title, Play plays a movie from its resume point or resumes a Continue watching
+entry, Menu opens the title's menu (Details, Play for a movie, My List, Mark watched or unwatched,
+See all in the row). Back returns to the wall. States (`ServicePhase`): loading (the wordmark, a
+spinner and a line) while there are no titles yet and a pass can still bring them; empty, with
+Back to Streaming; few titles; and ready, with a slim line while more may arrive. A service opened
+a second time shows its last read in its first frame, while the stamp it was read under (the index
+generation, the PIN session, the Store's last write, whether numbering is allowed) still matches.
+
+See all (`ServiceGridScreen`). One row as a grid in the same look, six posters or four wide cards a
+line (Continue watching uses the look's continue kind, every other grid its card kind). An order
+pages through `page` with its cursor, 60 titles at a time (`GRID_PAGE`), asking for the next page
+once focus comes within two lines of the end; Continue watching (up to 300) and My List (up to 500)
+come whole. Rewind and Fast forward move two lines; Back returns to the card it came from.
+
+Opening titles (`StreamingActions`). A locked title asks for the PIN first, in a dialog that names
+nothing, and so does a title whose lock was added since the screen loaded. Then the copy is
+resolved from the cache (no request) and the movie or series page opens in the service's look, or
+the player starts; a copy the cache no longer holds toasts and the screen reloads. Play on an
+Xtream movie listed without a container makes the one details request its page would make: it is
+a user action. Continue watching plays a movie from its position and an episode as Home's resume
+does, or opens the series page when its details are not cached.
+
+Title pages from a service (`MovieDetailScreen`, `SeriesDetailScreen` with `lookId`). The page
+keeps the service's look: background, buttons, footer, dialogs and toasts. The title shows the
+card's cleaned name in the look's display style, and the look's capitals apply to the title, the
+action buttons, Try again and the season tabs, which take the look's button shape at Full. Until
+the PIN, a locked title's page shows no backdrop and its PIN prompt no name. Back returns to the
+service page on the card it left. Play opens the player in its own theme over everything, and
+Back from it returns to the title page in its look.
+
+Screens reload on the index's `generation`, `parental.unlocked` and every Store write (after a
+short settle, since writes come in bursts). Everything a Streaming screen says lives in
+`strings_streaming.xml`; data-dependent words (row titles, counts through `Sources.formatCount`)
+come from `StreamingText`, and service and brand names from `ServiceId.brand` and
+`ServiceFacet.brandName`, passed as `%1$s`.
+
+Leaving a service: Back from a title page or See all returns to the service page; Back from the
+service page to the wall in the app's theme, focus on its tile. A tab switch drops the wall's state
+as for every tab. Find other versions on a player error card opens Search, and the Guide key the
+Guide: both leave the service on purpose. A parental relock (on return from Home or standby, or
+while the player is open, once it closes) restarts the root plain, which is the wall again.
+
+### Debug builds (`app/src/debug/.../debug/`)
+
+`DebugSources` is what a debug build adds; its release twin in `app/src/release` has the same
+members, all empty, and names none of the classes below, so none of their code reaches a release
+APK. `MainActivity` runs `DebugSources.onLaunch(extras, filesDir, store)` before the first frame,
+and again from `onNewIntent`.
+
+- The Streaming demo source (`StreamingDemoProvider`, type `streaming-demo`, id `sdemo`): 50
+  movie and series categories named the way providers name them (superscript 4K and Dolby Vision
+  marks, an Icelandic category the English setting hides, kids, docu and anime, the four Disney+
+  brands, and the look-alikes `PARAMOUNT PICTURES` and `NORDIC SKY SHOWTIME`), invented titles
+  (`DemoTitles`), and posters and backdrops drawn in code (`tsrdemo://`, `DemoPosterFetcher`). A
+  few titles carry provider decoration on purpose (`EN - Name`, `Name (2021)`): Movies and Series
+  show them as listed, Streaming shows the cleaned name, which matches the poster.
+  Showtime has 14 series and no movies, for the few-titles layout. Every movie and episode plays
+  one of the built-in Demo's three public test streams (`DemoProvider.onDemandStreams`); nothing
+  else makes a network request. It is added when the app is launched with `--ez streamingDemo
+  true` or finds the marker file `files/streaming-demo`, which is then deleted so a demo source the
+  user removed stays removed; it is saved with `lastSync = 0`, so the start-up refresh syncs it.
+- The Streaming sample (`StreamingSample`): invented answers to every Streaming query, with no
+  file, cache or provider, for the screens' states. `--ez streamingSample true` switches
+  `App.streaming` and `App.featured` to it and `false` back to the index; a launch without the
+  extra keeps the current choice, `SAMPLE_DEFAULT` at start. `--es streamingSampleState <state>`
+  picks a state, such as `wall-loading`, `wall-empty`, `loading:<service id>` or
+  `empty:<service id>`, or "" for every service full; `StreamingSample.state` lists them all.
+  Sample titles resolve with no stream address and cannot play.
 
 ## Private import (`core/Import.kt`)
 
@@ -696,9 +1254,52 @@ after 10 wrong codes, no outside connections. The pages are the Roku's (`Sources
   parental and catalog in temp folders with the demo source saved and a `FakeHttp`.
 - `./gradlew :app:assembleDebug` must build with no warnings turned into errors; run it before
   handing off.
-- `./gradlew :app:testDebugUnitTest` runs the app's JVM tests (`app/src/test`): navigation rules
-  and other app code that needs no device (`NavigatorTest`).
+- `./gradlew :app:testDebugUnitTest` runs the app's JVM tests (`app/src/test`, and
+  `app/src/testDebug` for debug-only code): navigation rules and other app code that needs no
+  device (`NavigatorTest`).
 - Device checks run on the Android TV emulator and on the Fire TV over `adb` (`fire/README.md`).
+
+Streaming's rules are pinned by the desktop's own cases, exported into
+`roku/tests/fixtures/services/` (each file's `about` says where its cases come from):
+`detection-cases.json` (the service matcher's cases), `language-cases.json` (the English-only
+verdicts), `title-cases.json` (the 222 shared title cases), `title-rules-cases.json` (the unit-test
+literals of the title rules and the copied fold table) and `merge-scenarios.json` (the desktop's
+catalog scenarios). They are fixtures, frozen: a change to a rule that breaks one is a change of
+behaviour against the desktop. Titles in every other Streaming test are invented.
+
+- `ServicesTest`: the service table, facets and their stored bits.
+- `ServiceDetectTest`, `ServiceLanguageTest`: every exported detection and language case, the
+  look-alikes, the input rules on cleaned and raw names, the English-only rule inside a service.
+- `TitleRulesTest`, `TitleMergeTest`: the 222 title cases, origin tags and years, the fold table,
+  the patterns against the Rust shapes on generated titles, hostile long titles under a time
+  limit; the merge key and copy rank.
+- `ServiceRowsTest`: each rail threshold one below and at its value, rail membership, the section
+  order of every service. `ServiceScenarioTest`: the desktop's catalog scenarios end to end.
+- `StreamingGroupsTest`: which of a real account's categories feed a service, under each language.
+- `StreamingFilesTest`, `StreamingBuildTest`: the formats and readers; parts, the merge, what a
+  re-sync, a deleted source, Clear cache, Reset, running out of memory, a cancelled build or a
+  part file cut short leave behind, a merge the app was killed in, title line bounds, and that the
+  build makes no provider request.
+- `StreamingIndexTest`: the index as `App` builds it, over a `TestApp`: start-up, triggers,
+  swaps, a storage failure, damaged generations, every query, and `FakeHttp.calls` empty
+  throughout.
+- `StreamingFilterTest`: parental hiding, locks and the language rule in every list, count and
+  featured set (success criterion 5).
+- `FeaturedDetailsTest`: no request before the rest, at most one polite request per title, none
+  for a locked title or an M3U copy.
+- `ProvidersWorkerTest` gained the relay source's matched pass, its budget and what follows a
+  refusal or an unfinished round; `CacheTest` and `XtreamTest` gained `raw`, `wholeEmpty`, a part
+  that survives a sync and what a re-sync keeps; `CatalogTest` yielding and polite calls and
+  `cleared`.
+- `:core:heapTest` runs `StreamingIndexHeapTest` alone in a 48 MB JVM with `-XX:-CompactStrings`
+  (the test fails when run any other way); `:core:test` leaves it out and `check` depends on it.
+  Run it after a change to the index build.
+- App side: `LooksTest` (one look per service in `ServiceId` order, timings and focus in range,
+  wordmarks drawable, faces and weights, capitals and numerals as the desktop sets them),
+  `LookContrastTest` (the contrast rule above), `ThemeTest` (the default `TsrLook` is today's
+  values), `EntranceTest` (the entrance clock), `NavigatorTest` (the Streaming routes and the
+  paths out of a service), and in `testDebug` `StreamingDemoProviderTest` and
+  `DemoPosterFetcherTest`.
 - Run only the tests that cover your change while you work; run the whole `:core:test` once
   before handing off.
 

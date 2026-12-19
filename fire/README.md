@@ -20,6 +20,55 @@ What differs:
   `.ts` channels and most movies need no relay.
 - Gzipped playlists and XMLTV guides are read.
 - Up to 20 sources.
+- A Streaming tab (below).
+
+## Streaming
+
+Many playlists sort their movies and series into categories named after a streaming service
+(`NETFLIX MOVIES`, `DISNEY+ SERIES`, `APPLE+ KIDS`). The Streaming tab, between Series and Search,
+gathers them for twelve services: Netflix, Disney+, Apple TV+, Prime Video, HBO Max, Hulu,
+Paramount+, Peacock, Showtime, Discovery+, Crunchyroll and Viaplay. It opens on a wall with a tile
+for each service your sources name, the one with most titles first. A service none of your
+categories names has no tile.
+
+Selecting a tile opens that service full screen in its own colours, type, card shapes, focus style
+and a short opening animation: its wordmark, a featured title, then rows such as Continue
+watching, My List, New, Top rated, New series and New movies, and Kids and family,
+Documentaries, Anime, 4K and the like where the service has six or more such titles (Disney+ has
+Marvel, Star Wars, Pixar and National Geographic tiles). A row that holds more than it shows ends
+in See all, a grid of everything in it. A title that several playlists or categories carry shows
+once, its name cleaned of tags such as `EN - ` or `[4K]`. A service with few titles shows one
+row of its series and one of its movies. Movie and series pages opened from a service keep its
+look; the player does not. A hidden or locked title is never chosen as the featured one.
+
+Parental controls hold everywhere in Streaming: hidden titles and categories stay out of every
+row and count, and a locked title shows a padlock and asks for the PIN before it shows its name,
+picture or anything else. The Categories setting (English only or every language) applies inside a
+service the way the desktop app applies it: a category is left out when its name says another
+language, and a title when its own tag does. A service's own categories (`VIAPLAY MOVIES`) count
+as shown, so Viaplay keeps its tile.
+
+Streaming works from what the app has already cached from your sources and asks the provider for
+nothing when you open the wall, a service or See all. Two things do ask:
+
+- With relay settings, the app does not download the whole movie list of the relay's Xtream
+  source (the relay searches it), so it fetches that source's movie categories that name a
+  service (and the few service series categories its English rule would skip), one at a time
+  while the TV is idle, at most 40 per language setting, once. Each request gives way to anything
+  else you do.
+- A featured title's plot and backdrop: one request, queued behind everything else, after focus
+  has rested on the title for a second and a half, and none for a locked title.
+
+No stream is ever opened for a tile, card or featured title.
+
+The 4K rows and the Dolby Vision marks on cards read the provider's own category names, which
+the app keeps from each source's next sync on.
+
+In **Settings > Streaming**: **Service looks** (Full; Colors only; Off: the app's theme),
+**Opening animation** on or off, and a row per service to hide it from the wall or show it again
+(a hidden service's titles stay in Movies, Series and Search). **Start screen** under Playback can
+open the app on Streaming. The service looks use open-licensed fonts bundled with the app, not the
+services' own fonts or logos; **Settings > About > Fonts** shows their licences.
 
 ## On the remote
 
@@ -51,6 +100,14 @@ What differs:
   before anything is typed to the recent searches; **Back** returns to the keys.
 - In the player's options, **Back** in a list (audio, subtitles, sleep timer, speed, picture
   shape) returns to the options; **Menu** closes them.
+- In Streaming: **Select** on a tile opens the service; **Menu** on a tile offers to hide it. On a
+  service, **Left/Right** move along a row and stop at its ends, **Up/Down** move between rows,
+  **Rewind / Fast forward** (or Channel Up / Down) jump a page along a row, **Select** opens a
+  title, **Play** plays a movie from where you stopped (or resumes a Continue watching entry),
+  **Menu** opens the title's menu (details, play, My List, mark watched, See all), and **Back**
+  returns to the wall. The opening animation plays the first time a service opens after the app
+  starts; any key skips it, and Back during it goes straight back to the wall. In See all,
+  **Rewind / Fast forward** move two lines and **Back** returns to the row.
 - Every screen shows its keys along the bottom.
 
 ## Adding a source
@@ -128,13 +185,48 @@ and the Android SDK (platform 37.2, build-tools 37):
 
 ```sh
 cd fire
-./gradlew :core:test            # the JVM tests, no device needed
-./gradlew :app:assembleRelease  # writes app/build/outputs/apk/release/app-release.apk
+./gradlew :core:test               # the JVM tests, no device needed
+./gradlew :core:heapTest           # the Streaming index build of 200,000 titles in a 48 MB heap
+./gradlew :app:testDebugUnitTest   # the app's JVM tests (navigation, looks, contrast)
+./gradlew :app:assembleDebug       # a debug build, with the Streaming demo source (below)
+./gradlew :app:assembleRelease     # writes app/build/outputs/apk/release/app-release.apk
 ```
 
-`./gradlew :core:test --tests "*Xtream*"` runs only the matching tests. The release build is
-signed with the debug key, which is enough for sideloading; an update must be signed with the
-same key, so keep `~/.android/debug.keystore` or uninstall first.
+`./gradlew :core:test --tests "*Xtream*"` runs only the matching tests. `:core:test` leaves the
+heap test out because it needs a JVM of its own size; `./gradlew :core:check` runs both. The
+release build is signed with the debug key, which is enough for sideloading; an update must be
+signed with the same key, so keep `~/.android/debug.keystore` or uninstall first.
+
+### Streaming without an account (debug builds)
+
+A debug build can show every Streaming service without anyone's sources. A release build has
+neither of these: its copy of `DebugSources` is empty. Building with `-PidSuffix=.streaming`
+installs the debug build beside the app you use, as `com.philly.tsrustiptv.tv.streaming`: use
+that package before the slash in the commands below (the activity's class name stays
+`com.philly.tsrustiptv.tv.MainActivity`).
+
+- The Streaming demo source: about fifty categories named the way providers name them, with
+  invented titles and posters drawn by the app. Its movies and episodes play the built-in Demo's
+  public test streams, and it makes no other connection. Start the app once with the extra
+  `--ez streamingDemo true` (or put an empty file named `streaming-demo` in the app's private
+  `files` folder) and it is added and synced; delete it in Sources like any other source, and it
+  stays deleted.
+- The Streaming sample: made-up answers for every Streaming screen, read from no file or source,
+  for looking at the screens' states. `--ez streamingSample true` turns it on and
+  `--ez streamingSample false` off; without the extra the app keeps its current choice
+  (`SAMPLE_DEFAULT` in `StreamingSample.kt` at start). `--es streamingSampleState <state>` picks
+  a state such as `wall-loading`, `wall-empty`, `loading:<service>` or `empty:<service>` (a
+  service id such as `netflix`); `StreamingSample.state` lists them all. Sample titles cannot
+  play.
+
+```sh
+adb shell am start -n com.philly.tsrustiptv.tv/com.philly.tsrustiptv.tv.MainActivity --ez streamingDemo true
+adb shell am force-stop com.philly.tsrustiptv.tv
+adb shell am start -n com.philly.tsrustiptv.tv/com.philly.tsrustiptv.tv.MainActivity --ez streamingSample true --es streamingSampleState loading:netflix
+```
+
+The extras are read when the activity starts or receives a new launch; stop the app first when a
+sample state should apply to screens already open.
 
 ## Install on a Fire TV (sideload)
 
@@ -156,11 +248,15 @@ same key, so keep `~/.android/debug.keystore` or uninstall first.
 - `core/`: plain Kotlin with no Android imports, tested on the JVM. Providers (`Xtream.kt`,
   `Stalker.kt`, `M3u*.kt`), the catalog worker (`Catalog.kt`), storage (`Store.kt`, `Cache.kt`),
   the guide (`Epg*.kt`, `Xmltv.kt`), parental rules, and the rules each screen shares
-  (`Live.kt`, `Vod.kt`, `Home.kt`, `PlayerLogic.kt`).
+  (`Live.kt`, `Vod.kt`, `Home.kt`, `PlayerLogic.kt`). Streaming's rules and index are there too:
+  service detection (`ServiceDetect.kt`, `ServiceLanguage.kt`), title cleaning and merging
+  (`TitleRules.kt`, `TitleMerge.kt`), the rows (`ServiceRows.kt`), and the index built from the
+  cache (`StreamingBuild.kt`, `StreamingIndex.kt`), which never calls a provider.
 - `Catalog` is the one worker that talks to providers, one request at a time, because IPTV
   panels count every open request against the account's connection limit. Guide downloads go
   through `EpgService`, one at a time, and the player holds at most one stream.
 - `app/`: the Android app. `App.kt` builds the object graph, `ui/Shell.kt` and `ui/Nav.kt` are
   the router (screen stack, menu, dialogs, player layer, key hints), `ui/<area>/` holds each
   screen, `ui/widgets/` the shared pieces, and `player/` the ExoPlayer engine and the player
-  screen with its relay fallback.
+  screen with its relay fallback. `ui/streaming/` holds the Streaming screens, with each
+  service's look as data in `ui/streaming/looks/`.

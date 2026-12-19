@@ -1,22 +1,328 @@
-// Stub by FND, filled by SVC: the service's name in its look, so routes, the look hand-off and Back can be tried before SVC lands.
+// One streaming service's page, pushed over the wall and drawn in the service's look (the shell
+// wraps it in LookScope): the wordmark, the featured title, then the sections ServiceRows.sections
+// gives in the look's order. Rows page vertically as Home's do: the focused rail slides to a fixed
+// line under the wordmark and the featured title fades as the rails rise.
+//
+// Remote (contract C 5): Left and Right along a rail stop at its ends; Up and Down move between
+// rows (Up on the featured title and Down on the last rail are used up); Rewind and Fast forward
+// page a rail; Select opens, Play plays or resumes, Menu opens the title's menu; Back is the
+// shell's and returns to the wall.
 package com.philly.tsrustiptv.tv.ui.streaming
 
+import android.util.Log
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.tv.material3.Text
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import com.philly.tsrustiptv.core.ServiceId
+import com.philly.tsrustiptv.tv.App
+import com.philly.tsrustiptv.tv.R
+import com.philly.tsrustiptv.tv.ui.Hint
+import com.philly.tsrustiptv.tv.ui.LocalNav
+import com.philly.tsrustiptv.tv.ui.LocalScreenActive
 import com.philly.tsrustiptv.tv.ui.Route
+import com.philly.tsrustiptv.tv.ui.ScreenHints
 import com.philly.tsrustiptv.tv.ui.Tsr
+import com.philly.tsrustiptv.tv.ui.isDownKey
+import com.philly.tsrustiptv.tv.ui.isUpKey
+import com.philly.tsrustiptv.tv.ui.onKeys
+import com.philly.tsrustiptv.tv.ui.streaming.look.ActiveLook
+import com.philly.tsrustiptv.tv.ui.streaming.look.CardKind
 import com.philly.tsrustiptv.tv.ui.streaming.look.LocalServiceLook
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookLevel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** The featured title's row id, beside the rails' own ids. */
+private const val FEATURED_ROW = "featured"
+
+/** The wordmark: its height, and the line a focused rail slides up to, below it. */
+private val MARK_H = 28.dp
+private val TOP_Y = 78.dp
+
+/** Space between rails, and the few-titles line's height. */
+private val RAIL_GAP = 20.dp
+private val NOTE_H = 34.dp
+
+/** The fade over rails running on under the footer: its top. */
+private val FADE_Y = 468.dp
 
 @Composable
 fun ServiceScreen(route: Route.Service) {
-    val name = ServiceId.parse(route.serviceId)?.brand.orEmpty()
-    val look = LocalServiceLook.current
-    Box(Modifier.fillMaxSize().padding(start = Tsr.layout.safeX, top = Tsr.layout.safeY)) {
-        Text(name, style = look?.display() ?: Tsr.type.display, color = Tsr.colors.fg)
+    val service = ServiceId.parse(route.serviceId)
+    val nav = LocalNav.current
+    if (service == null) {
+        ScreenHints(Hint(stringResource(R.string.hint_back), stringResource(R.string.streaming_hint_back)))
+        ServiceEmpty("", onBack = { nav.back {} })
+        return
     }
+    val look = LocalServiceLook.current
+    EntranceHost(service, look) { playing -> ServicePage(service, look, playing) }
+}
+
+/** Which card shape a row draws: Continue watching and brands have their own, the rest the look's. */
+private fun kindOf(rowId: String, look: ActiveLook?): CardKind = when (rowId) {
+    ROW_CONTINUE -> look?.continueKind ?: CardKind.POSTER
+    ROW_BRANDS -> CardKind.WIDE
+    else -> look?.cardKind ?: CardKind.POSTER
+}
+
+@Composable
+private fun ServicePage(service: ServiceId, look: ActiveLook?, entrancePlaying: Boolean) {
+    val app = App.get()
+    val nav = LocalNav.current
+    val context = LocalContext.current
+    val active = LocalScreenActive.current
+    val layout = Tsr.layout
+    val colors = Tsr.colors
+    val slideMs = Tsr.look.focusMs + 40
+    val scope = rememberCoroutineScope()
+
+    val status by app.streaming.status.collectAsState()
+    val unlocked by app.parental.unlocked.collectAsState()
+    val change by app.store.changes.collectAsState()
+    var reloadTick by remember { mutableIntStateOf(0) }
+    val state = rememberServiceScreenState(service)
+    val actions = rememberStreamingActions(service) { reloadTick++ }
+    val numberAllowed = look?.level == LookLevel.FULL
+
+    LaunchedEffect(active, status.generation, unlocked, change.stamp, reloadTick) {
+        if (!active) return@LaunchedEffect
+        // Writes come in bursts: wait for the last one.
+        if (state.loaded) delay(300)
+        state.numberAllowed = numberAllowed
+        try {
+            state.load(app.streaming)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The index logs nothing of its own; the class name says enough without a title or path.
+            Log.w("ServiceScreen", "load failed: ${e.javaClass.simpleName}")
+        }
+    }
+
+    val showPage = state.phase == ServicePhase.READY || state.phase == ServicePhase.FEW
+    val featured = state.featured
+    val hasFeatured = showPage && featured.title != null
+    val rails = if (showPage) state.rails else emptyList()
+    val rows = (if (hasFeatured) listOf(FEATURED_ROW) else emptyList()) + rails.map { it.rowId }
+    val currentRows by rememberUpdatedState(rows)
+    var rowId by remember { mutableStateOf(FEATURED_ROW) }
+    val railById = rails.associateBy { it.rowId }
+
+    fun rowFocused(id: String): Boolean = if (id == FEATURED_ROW) featured.hasFocus else railById[id]?.hasFocus == true
+
+    fun focusRow(id: String) {
+        if (id == FEATURED_ROW) {
+            featured.focus()
+        } else {
+            val rail = state.rails.firstOrNull { it.rowId == id } ?: return
+            scope.launch { rail.focusAt(rail.focusIndex, rail.visible) }
+        }
+    }
+
+    val focusedAt = if (rowFocused(rowId)) rows.indexOf(rowId) else -1
+    SideEffect { if (focusedAt >= 0) state.focusedRow = focusedAt }
+
+    // Focus that sat on a card or row a reload took away moves to the same place, or the nearest row.
+    LaunchedEffect(state.refocus, active) {
+        if (!state.refocus || !active) return@LaunchedEffect
+        withFrameNanos { }
+        state.refocus = false
+        val list = currentRows
+        if (list.isNotEmpty()) focusRow(if (rowId in list) rowId else list[state.focusedRow.coerceIn(0, list.size - 1)])
+    }
+
+    // ---- footer ----
+
+    if (active) {
+        ScreenHints(
+            *when (state.phase) {
+                ServicePhase.READY, ServicePhase.FEW -> listOf(
+                    Hint(stringResource(R.string.hint_ok), stringResource(R.string.hint_open)),
+                    Hint(stringResource(R.string.hint_play), stringResource(R.string.streaming_hint_play)),
+                    Hint(stringResource(R.string.hint_options), stringResource(R.string.hint_options_label)),
+                    Hint(stringResource(R.string.hint_revfwd), stringResource(R.string.hint_page)),
+                    Hint(stringResource(R.string.hint_back), stringResource(R.string.streaming_hint_back)),
+                )
+                ServicePhase.EMPTY -> listOf(
+                    Hint(stringResource(R.string.hint_ok), stringResource(R.string.streaming_empty_action)),
+                    Hint(stringResource(R.string.hint_back), stringResource(R.string.streaming_hint_back)),
+                )
+                ServicePhase.LOADING -> listOf(Hint(stringResource(R.string.hint_back), stringResource(R.string.streaming_hint_back)))
+            }.toTypedArray(),
+        )
+    }
+
+    // ---- layout ----
+
+    // Each row's top on the page, and the page's offset that brings the focused rail to TOP_Y.
+    val rowY = HashMap<String, Dp>()
+    var y = if (hasFeatured) FEATURED_H else TOP_Y
+    val noteY = y
+    if (showPage && state.phase == ServicePhase.FEW) y += NOTE_H
+    for (rail in rails) {
+        rowY[rail.rowId] = y
+        y += railHeight(kindOf(rail.rowId, look)) + RAIL_GAP
+    }
+    val pageTarget = rowY[rowId]?.let { (TOP_Y - it).coerceAtMost(0.dp) } ?: 0.dp
+    val pageY by animateDpAsState(pageTarget, tween(slideMs), label = "page")
+    val moved = pageTarget < 0.dp
+    // Once the page has moved, rows above the focused one fade: they would sit under the wordmark.
+    val shownFrom = if (moved) rows.indexOf(rowId).coerceAtLeast(0) else 0
+
+    Box(
+        Modifier.fillMaxSize().onKeys { key ->
+            val list = currentRows
+            val at = list.indexOf(rowId).takeIf { it >= 0 && rowFocused(rowId) } ?: -1
+            when {
+                at < 0 -> false
+                key.isUpKey -> {
+                    if (at > 0) focusRow(list[at - 1])
+                    true
+                }
+                key.isDownKey -> {
+                    if (at < list.size - 1) focusRow(list[at + 1])
+                    true
+                }
+                else -> false
+            }
+        },
+    ) {
+        when {
+            !state.loaded -> Unit
+            state.phase == ServicePhase.LOADING -> ServiceLoading(service.brand)
+            state.phase == ServicePhase.EMPTY -> ServiceEmpty(service.brand, onBack = { nav.back {} })
+            else -> {
+                Box(Modifier.fillMaxWidth().height(layout.hintsY).clipToBounds()) {
+                    Box(Modifier.offset { IntOffset(0, pageY.roundToPx()) }) {
+                        val title = featured.title
+                        if (hasFeatured && title != null) {
+                            val featuredAlpha by animateFloatAsState(if (moved) 0f else 1f, tween(slideMs), label = "featured")
+                            FeaturedTitle(
+                                state = featured,
+                                entrancePlaying = entrancePlaying,
+                                onOpen = actions::open,
+                                onPlay = actions::play,
+                                onMyList = actions::toggleMyList,
+                                modifier = Modifier
+                                    .alpha(featuredAlpha)
+                                    .onFocusChanged { if (it.hasFocus) rowId = FEATURED_ROW },
+                                defaultFocus = true,
+                                onMenu = { actions.menu(it, null, null) },
+                            )
+                        }
+                        if (state.phase == ServicePhase.FEW) {
+                            FewTitlesNote(
+                                service.brand, state.titles,
+                                Modifier.offset(layout.safeX, noteY).width(layout.screenW - layout.safeX * 2).rowAlpha(!moved),
+                            )
+                        }
+                        rails.forEachIndexed { i, rail ->
+                            val top = rowY.getValue(rail.rowId)
+                            val rowTitle = StreamingText.rowTitle(context, service, rail.rowId)
+                            val seeAll = { nav.push(Route.ServiceGrid(service.id, rail.rowId)) }
+                            key(rail.rowId) {
+                                ServiceRail(
+                                    state = rail,
+                                    title = rowTitle,
+                                    kind = kindOf(rail.rowId, look),
+                                    numbered = rail.numbered,
+                                    viewWidth = layout.screenW - layout.safeX * 2,
+                                    rowWidth = layout.screenW - layout.safeX,
+                                    modifier = Modifier
+                                        .offset(layout.safeX, top)
+                                        .rowAlpha(rows.indexOf(rail.rowId) >= shownFrom)
+                                        .onFocusChanged { if (it.hasFocus) rowId = rail.rowId },
+                                    defaultFocus = !hasFeatured && i == 0,
+                                    onSelect = { card ->
+                                        val facet = card.facet
+                                        val title = card.title ?: card.saved?.title
+                                        when {
+                                            facet != null -> nav.push(Route.ServiceGrid(service.id, FACET_PREFIX + facet.id))
+                                            title != null -> actions.open(title)
+                                        }
+                                    },
+                                    onPlay = { card ->
+                                        val saved = card.saved
+                                        when {
+                                            saved != null && rail.rowId == ROW_CONTINUE -> actions.resume(saved)
+                                            saved != null -> actions.play(saved.title)
+                                            card.title != null -> actions.play(card.title)
+                                        }
+                                    },
+                                    onMenu = { card ->
+                                        val title = card.title ?: card.saved?.title
+                                        if (title != null) actions.menu(title, rowTitle, if (rail.more) seeAll else null)
+                                    },
+                                    onSeeAll = seeAll,
+                                )
+                            }
+                        }
+                    }
+                    // Rails sliding up pass under the wordmark: a band of the page colour keeps it clear.
+                    val band by animateFloatAsState(if (moved) 1f else 0f, tween(slideMs), label = "band")
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(TOP_Y)
+                            .alpha(band)
+                            .background(Brush.verticalGradient(0.75f to colors.bg, 1f to Color.Transparent)),
+                    )
+                    // Rails running on under the footer fade out instead of ending in a hard cut.
+                    Box(
+                        Modifier
+                            .offset(y = FADE_Y)
+                            .fillMaxWidth()
+                            .height(layout.hintsY - FADE_Y)
+                            .background(Brush.verticalGradient(listOf(Color.Transparent, colors.bg))),
+                    )
+                }
+            }
+        }
+        if (showPage || !state.loaded) {
+            PageWordmark(MARK_H, Modifier.offset(layout.safeX, layout.safeY))
+            if (state.partial && showPage) {
+                MoreComingNote(Modifier.offset(layout.safeX, layout.safeY + MARK_H + 6.dp).alpha(if (moved) 0f else 1f))
+            }
+        }
+    }
+}
+
+/** A row fades out (and back in) as the page moves past it. */
+@Composable
+private fun Modifier.rowAlpha(shown: Boolean): Modifier {
+    val alpha by animateFloatAsState(if (shown) 1f else 0f, tween(Tsr.look.focusMs), label = "row")
+    return alpha(alpha)
 }

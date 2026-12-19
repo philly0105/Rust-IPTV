@@ -1,0 +1,721 @@
+package com.philly.tsrustiptv.core
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+
+/**
+ * The index build through StreamingBuilder.build() (contract B 4.4, 10): parts, the merge, the
+ * files of a generation, and what happens when the cache changes under it. Every generation a test
+ * makes is checked whole against the reference merge of TitleMergeTest (mergeAll) run straight over
+ * the cache, and every test ends with no request on the fake HTTP layer.
+ */
+class StreamingBuildTest {
+    @Before fun quickRetries() {
+        XtreamProvider.retryDelayMs = 0
+    }
+
+    // ---- reading a generation back ---------------------------------------------------------------
+
+    private class Line(val offset: Int, val row: TitleRow)
+
+    private class Generation(val n: Int, val dir: File, val summary: IndexSummary) {
+        fun digest(service: ServiceId): ServiceDigest? = summary.services.firstOrNull { it.id == service.id }
+
+        fun lines(service: ServiceId): List<Line> {
+            val file = StreamingFiles.titlesFile(dir, service.id)
+            if (!file.isFile) return emptyList()
+            val bytes = file.readBytes()
+            val out = ArrayList<Line>()
+            var start = 0
+            for (i in bytes.indices) {
+                if (bytes[i] == '\n'.code.toByte()) {
+                    out += Line(start, Model.json.decodeFromString(TitleRow.serializer(), String(bytes, start, i - start, Charsets.UTF_8)))
+                    start = i + 1
+                }
+            }
+            assertEquals("every line ends with a newline", bytes.size, start)
+            return out
+        }
+
+        fun rows(service: ServiceId): List<TitleRow> = lines(service).map { it.row }
+
+        /** The shown names along an order file. */
+        fun order(service: ServiceId, orderId: String): List<String> {
+            val byOffset = lines(service).associate { it.offset to it.row }
+            val offsets = StreamingFiles.readOrder(StreamingFiles.orderFile(dir, service.id, orderId), 0, Int.MAX_VALUE) ?: return emptyList()
+            return offsets.map { byOffset.getValue(it).n }
+        }
+
+        fun refOf(service: ServiceId, row: TitleRow, copy: CopyRow): String {
+            val g = digest(service)!!.groups[copy.g]
+            return ref(summary.sources[g.s], g.k, copy.i)
+        }
+    }
+
+    private fun current(app: TestApp): Generation {
+        val loaded = StreamingFiles.loadCurrent(app.cache)
+        assertNotNull("a generation is on disk", loaded)
+        val (n, summary) = loaded!!
+        return Generation(n, StreamingFiles.generation(app.cache, n), summary)
+    }
+
+    private fun assertNoRequests(app: TestApp) = assertEquals("the index asked a provider", emptyList<FakeHttp.Call>(), app.http.calls.toList())
+
+    private fun itemYear(item: CatalogItem): String = when (item) {
+        is Movie -> item.year
+        is Series -> item.year
+        else -> ""
+    }
+
+    /** One title of the reference merge: its key, its refs with the preferred copy first, its shown name. */
+    private data class RefTitle(val k: String, val key: String, val y: Int, val refs: List<String>, val n: String)
+
+    /** The reference merge of one service straight from the cache: mergeAll per kind over every copy. */
+    private fun reference(app: TestApp, sources: List<String>, service: ServiceId): List<RefTitle> {
+        val out = ArrayList<RefTitle>()
+        for (kind in listOf(Kind.MOVIE, Kind.SERIES)) {
+            val copies = ArrayList<TestCopy>()
+            sources.forEachIndexed { s, id ->
+                val groups = app.cache.groups(id, kind) ?: return@forEachIndexed
+                for (m in StreamingGroups.matched(groups, kind)) {
+                    if (m.match.service != service) continue
+                    val items = app.cache.items(id, kind, m.group.index) ?: continue
+                    items.forEachIndexed { o, item ->
+                        if (item.id.isEmpty() || isSeparatorName(item.name)) return@forEachIndexed
+                        val rank = TitleMerge.rank(m.match.lang, m.match.facets, s.toLong(), m.group.index.toLong(), o.toLong())
+                        copies += TestCopy(ref(id, kind, item.id), TitleRules.name(item.name), itemYear(item), rank)
+                    }
+                }
+            }
+            for (t in mergeAll(copies)) {
+                out += RefTitle(kind, t.fkey, t.ryear, t.copies.map { it.ref }, TitleRules.shownName(t.copies[0].name.display, t.fkey))
+            }
+        }
+        return out.sortedWith(compareBy({ it.k }, { it.key }, { it.y }))
+    }
+
+    private val tieOrder = compareBy<TitleRow>({ it.key }, { it.y }, { it.k })
+
+    private val byDate = Comparator<TitleRow> { a, b ->
+        val x = a.c[0].a
+        val y = b.c[0].a
+        when {
+            x == y -> tieOrder.compare(a, b)
+            x == 0L -> 1
+            y == 0L -> -1
+            else -> y.compareTo(x)
+        }
+    }
+
+    private val byRating = compareByDescending<TitleRow> { TitleRules.rating(it.c[0].r) }.then(tieOrder)
+
+    /**
+     * Checks a whole generation against the cache it was built from: the summary's sources, every
+     * service's titles against the reference merge, copies pointing at their cached items, the line
+     * order, combos, every order file, refs.bin and keys.bin. Returns it.
+     */
+    private fun verify(app: TestApp): Generation {
+        val gen = current(app)
+        val sources = app.store.sources().map { it.id }.filter { app.cache.meta(it) != null }
+        assertEquals(sources, gen.summary.sources)
+        assertEquals(STREAMING_INDEX_VERSION, gen.summary.v)
+        var refRecords = 0
+        var keyRecords = 0
+        val refsFile = StreamingFiles.refsFile(gen.dir)
+        val keysFile = StreamingFiles.keysFile(gen.dir)
+        assertEquals("services in ServiceId order", gen.summary.services.map { it.id }, ServiceId.entries.map { it.id }.filter { id -> gen.summary.services.any { it.id == id } })
+        for (service in ServiceId.entries) {
+            val digest = gen.digest(service)
+            val expected = reference(app, sources, service)
+            if (digest == null) {
+                assertTrue("${service.id} has titles but no digest", expected.isEmpty())
+                assertFalse(StreamingFiles.serviceDir(gen.dir, service.id).exists())
+                continue
+            }
+            val lines = gen.lines(service)
+            val rows = lines.map { it.row }
+            assertEquals(digest.titles, rows.size)
+            assertEquals("${service.id}: titles in tie order", rows.sortedWith(tieOrder), rows)
+
+            val got = rows.map { r -> RefTitle(r.k, r.key, r.y, r.c.map { gen.refOf(service, r, it) }, r.n) }
+                .sortedWith(compareBy({ it.k }, { it.key }, { it.y }))
+            assertEquals("${service.id}: the merge", expected, got)
+
+            // Every copy points at its item, by group index and position, in the cache as it is now.
+            for (r in rows) for (c in r.c) {
+                val g = digest.groups[c.g]
+                val src = gen.summary.sources[g.s]
+                assertEquals(g.k, r.k)
+                assertEquals(g.id, app.cache.groups(src, g.k)!![g.gi].id)
+                assertEquals(c.i, app.cache.items(src, g.k, g.gi)!![c.o].id)
+            }
+
+            // Combos count every title once, by the groups of all its copies and of its English ones.
+            assertEquals(rows.size, digest.combos.sumOf { it.n })
+            for ((x, combo) in digest.combos.withIndex()) {
+                val members = rows.filter { it.x == x }
+                assertEquals(combo.n, members.size)
+                assertEquals(combo.rated, members.count { TitleRules.rating(it.c[0].r) != null })
+                assertEquals(combo.dated, members.count { it.c[0].a > 0 })
+                for (m in members) {
+                    assertEquals(combo.k, m.k)
+                    assertEquals(combo.g, m.c.map { it.g }.distinct().sorted())
+                    assertEquals(combo.ge, m.c.filter { !it.ne }.map { it.g }.distinct().sorted())
+                }
+            }
+
+            // Order files: membership by ServiceRows.inRail, sorted by date or rating, ties by key, year, kind.
+            fun railTitle(r: TitleRow) = RailTitle(r.k, r.c[0].a, TitleRules.rating(r.c[0].r), FacetSet(r.c.fold(0) { acc, c -> acc or digest.groups[c.g].f }))
+            val expectedOrders = LinkedHashMap<String, List<TitleRow>>()
+            expectedOrders[StreamingFiles.ORDER_ALL] = rows.sortedWith(byDate)
+            expectedOrders[StreamingFiles.ORDER_ALL_MOVIES] = rows.filter { it.k == Kind.MOVIE }.sortedWith(byDate)
+            expectedOrders[StreamingFiles.ORDER_ALL_SERIES] = rows.filter { it.k == Kind.SERIES }.sortedWith(byDate)
+            val specs = listOf(
+                RailSpec("new", null, null, RowSort.ADDED), RailSpec("top", null, null, RowSort.RATING),
+                RailSpec("new-movies", Kind.MOVIE, null, RowSort.ADDED), RailSpec("new-series", Kind.SERIES, null, RowSort.ADDED),
+            )
+            for (spec in specs) expectedOrders[spec.id] = rows.filter { ServiceRows.inRail(spec, railTitle(it)) }.sortedWith(if (spec.sort == RowSort.RATING) byRating else byDate)
+            for (facet in ServiceRows.ROW_FACETS) {
+                val spec = RailSpec("facet-${facet.id}", null, facet, RowSort.ADDED)
+                val members = rows.filter { ServiceRows.inRail(spec, railTitle(it)) }
+                if (members.isNotEmpty()) expectedOrders[spec.id] = members.sortedWith(byDate)
+            }
+            assertEquals(expectedOrders.keys, digest.orders.keys)
+            assertTrue("no year orders", digest.orders.keys.none { it.startsWith("year-") })
+            val names = StreamingFiles.serviceDir(gen.dir, service.id).list()!!.toSet()
+            assertEquals(setOf(StreamingFiles.TITLES) + digest.orders.keys.map { "order-$it.bin" }, names)
+            val offsetOf = lines.associate { it.row to it.offset }
+            for ((id, members) in expectedOrders) {
+                assertEquals("${service.id} $id", members.size, digest.orders[id])
+                val offsets = StreamingFiles.readOrder(StreamingFiles.orderFile(gen.dir, service.id, id), 0, Int.MAX_VALUE)!!
+                assertEquals("${service.id} $id", members.map { offsetOf.getValue(it) }, offsets.toList())
+            }
+
+            // refs.bin finds each copy's title in this service; keys.bin finds each title by its block key.
+            for (line in lines) {
+                val r = line.row
+                val refs = r.c.map { gen.refOf(service, r, it) }.distinct()
+                refRecords += refs.size
+                for (ref in refs) {
+                    assertTrue(StreamingFiles.findRecords(refsFile, StreamingFiles.refHash(ref))!!.contains(IndexRecord(service.ordinal, line.offset)))
+                }
+                val g = digest.groups[r.c[0].g]
+                val item = app.cache.items(gen.summary.sources[g.s], g.k, g.gi)!![r.c[0].o]
+                val base = TitleMerge.keyInput(TitleRules.name(item.name), refs[0], itemYear(item)).base
+                assertTrue(StreamingFiles.findRecords(keysFile, StreamingFiles.keyHash(r.k, base))!!.contains(IndexRecord(service.ordinal, line.offset)))
+                keyRecords++
+            }
+        }
+        assertEquals(refRecords * 13L, refsFile.length())
+        assertEquals(keyRecords * 13L, keysFile.length())
+        assertNoTemporaryFolders(app)
+        return gen
+    }
+
+    private fun assertNoTemporaryFolders(app: TestApp) {
+        for (s in app.store.sources()) assertFalse("a part left half built", StreamingFiles.partTmp(app.cache, s.id).exists())
+        val left = StreamingFiles.root(app.cache).list()?.filter { it.endsWith(".tmp") } ?: emptyList()
+        assertEquals("a generation or pointer left half written", emptyList<String>(), left)
+    }
+
+    private fun build(app: TestApp): BuildReport = runBlocking { StreamingFixtures.builder(app).build() }
+
+    // ---- the small catalog -----------------------------------------------------------------------
+
+    @Test fun theSmallCatalogBuildsWhatTheReferenceMergeGives() {
+        val app = TestApp()
+        val small = StreamingFixtures.small(app)
+        val report = build(app)
+        assertEquals(2, report.partsBuilt)
+        assertEquals(0, report.partsDeleted)
+        assertTrue(report.merged)
+        assertFalse(report.outOfMemory)
+        val gen = verify(app)
+        assertEquals(gen.summary.services.sumOf { it.titles }, report.titles)
+        assertEquals(1, gen.n)
+
+        val netflix = gen.rows(ServiceId.NETFLIX)
+        fun row(name: String, kind: String = Kind.MOVIE) = netflix.single { it.n == name && it.k == kind }
+        fun refs(r: TitleRow) = r.c.map { gen.refOf(ServiceId.NETFLIX, r, it) }
+
+        // One film from three categories of two sources: the plain English copy of the first source leads.
+        val velmor = row("Velmor Tide")
+        assertEquals(2019, velmor.y)
+        assertEquals(listOf(small.ref("velmor"), small.ref("velmorB"), small.ref("velmorDv")), refs(velmor))
+        // The series of the same name is its own title.
+        assertEquals(listOf(small.ref("velmorSeries")), refs(row("Velmor Tide", Kind.SERIES)))
+        // A lone origin tag merges with the untagged copy; provider years one apart are one title.
+        assertEquals(listOf(small.ref("quillan"), small.ref("quillanUs")), refs(row("Quillan Rise")))
+        assertEquals(2012, row("Orvane").y)
+        assertEquals(listOf(small.ref("orvane"), small.ref("orvaneB")), refs(row("Orvane")))
+        // The heading row added nothing; the unmatched category fed no service.
+        assertTrue(netflix.none { it.n.contains("NEW") })
+        assertTrue(gen.summary.services.flatMap { s -> s.groups }.none { it.n == "IR - PERSIAN SUB/DUB" })
+
+        // The brand-only Marvel category feeds Disney+ with its facet.
+        val disney = gen.digest(ServiceId.DISNEY_PLUS)!!
+        assertEquals(listOf("DISNEY+ MOVIES", "MARVEL MOVIES (MULTI)"), disney.groups.map { it.n })
+        assertEquals(listOf("Ironvault Saga"), gen.order(ServiceId.DISNEY_PLUS, "facet-marvel"))
+        // Viaplay, Showtime, HBO Max and Prime Video each have their digest.
+        for (s in listOf(ServiceId.VIAPLAY, ServiceId.SHOWTIME, ServiceId.HBO_MAX, ServiceId.PRIME_VIDEO)) assertNotNull(s.id, gen.digest(s))
+        assertNull(gen.digest(ServiceId.CRUNCHYROLL))
+        assertNoRequests(app)
+    }
+
+    @Test fun aGermanTitleInsideAnEnglishCategoryIsMarkedNonEnglish() {
+        val app = TestApp()
+        val small = StreamingFixtures.small(app)
+        build(app)
+        val gen = current(app)
+        val digest = gen.digest(ServiceId.NETFLIX)!!
+        // The German title by its own name; Kelaros Night by its Greek category (the category half,
+        // read once per group). Every other copy is English.
+        val nonEnglish = setOf(small.ref("brennhal"), small.ref("kelaros"))
+        for (r in gen.rows(ServiceId.NETFLIX)) for (c in r.c) {
+            val ref = gen.refOf(ServiceId.NETFLIX, r, c)
+            assertEquals(ref, ref in nonEnglish, c.ne)
+        }
+        val brennhal = gen.rows(ServiceId.NETFLIX).single { r -> r.c.any { gen.refOf(ServiceId.NETFLIX, r, it) == small.ref("brennhal") } }
+        assertEquals("Brennhal Ufer", brennhal.n)
+        val combo = digest.combos[brennhal.x]
+        assertEquals("counted under all", 1, combo.g.size)
+        assertEquals("left out of the English-only count", emptyList<Int>(), combo.ge)
+        // The category of a title outside the English scope keeps its language for the read rules.
+        val greek = digest.groups.single { it.n == "GR - NETFLIX" }.l
+        assertEquals("el", greek)
+        assertFalse(ServiceLanguage.inEnglishScope(greek))
+        assertNoRequests(app)
+    }
+
+    @Test fun ordersOfOneKindAndTheUhdRailWithADolbyVisionOnlyCategory() {
+        val app = TestApp()
+        StreamingFixtures.small(app)
+        build(app)
+        val gen = current(app)
+        val netflix = ServiceId.NETFLIX
+        assertEquals(listOf("Harrow Fen", "Velmor Tide"), gen.order(netflix, StreamingFiles.ORDER_ALL_SERIES))
+        assertEquals(
+            listOf("Saltmere", "Kelaros Night", "Pimble Lane", "Pimble Lane 2", "Brennhal Ufer", "Quillan Rise", "Velmor Tide", "Orvane", "Tessaly Drift"),
+            gen.order(netflix, StreamingFiles.ORDER_ALL_MOVIES),
+        )
+        // NETFLIX DOLBY VISION names no 4K, yet Dolby Vision counts as 4K: Velmor Tide is in through it.
+        val dvOnly = gen.digest(netflix)!!.groups.single { it.n == "NETFLIX DOLBY VISION" }
+        assertTrue(ServiceFacet.DOLBY_VISION in FacetSet(dvOnly.f))
+        assertFalse(ServiceFacet.UHD in FacetSet(dvOnly.f))
+        assertEquals(listOf("Saltmere", "Velmor Tide"), gen.order(netflix, "facet-uhd"))
+        assertEquals(listOf("Pimble Lane", "Pimble Lane 2"), gen.order(netflix, "facet-kids"))
+        // Undated titles stay out of New; unrated ones out of Top.
+        assertFalse("Tessaly Drift" in gen.order(netflix, "new"))
+        assertFalse("Orvane" in gen.order(netflix, "new"))
+        assertEquals(listOf("Velmor Tide", "Quillan Rise", "Velmor Tide", "Orvane"), gen.order(netflix, "top"))
+        assertEquals(listOf("Harrow Fen", "Velmor Tide"), gen.order(netflix, "new-series"))
+        assertTrue(gen.digest(netflix)!!.orders.keys.none { it.startsWith("year-") })
+        assertNoRequests(app)
+    }
+
+    @Test fun orderTiesFallToKeyThenYearThenKind() {
+        val app = TestApp()
+        val t = 1_700_000_000L
+        StreamingFixtures.writeSource(
+            app, "ties",
+            movies = listOf(
+                FixtureGroup("NETFLIX MOVIES", listOf(
+                    FixtureTitle("1", "Bramble Coss", rating = "7", added = t),
+                    FixtureTitle("2", "Avalo Peak (2005)", rating = "7", added = t),
+                    FixtureTitle("3", "Avalo Peak (1990)", rating = "7", added = t),
+                    FixtureTitle("4", "Corvin Hale", rating = "9.5"),
+                    FixtureTitle("5", "Dask Merrow", rating = "7", added = t + 1),
+                )),
+            ),
+            series = listOf(
+                FixtureGroup("NETFLIX  SERIES", listOf(FixtureTitle("6", "Avalo Peak (1990)", rating = "7", added = t))),
+            ),
+        )
+        build(app)
+        val gen = verify(app)
+        val tie = listOf("Avalo Peak" to Kind.MOVIE, "Avalo Peak" to Kind.SERIES, "Avalo Peak" to Kind.MOVIE, "Bramble Coss" to Kind.MOVIE)
+        val rows = gen.lines(ServiceId.NETFLIX).associate { it.offset to it.row }
+        fun named(order: String) = StreamingFiles.readOrder(StreamingFiles.orderFile(gen.dir, "netflix", order), 0, 100)!!.map { rows.getValue(it) }
+        // Equal dates: key, then year (1990 before 2005), then kind (movie before series).
+        val new = named("new")
+        assertEquals(listOf("Dask Merrow" to Kind.MOVIE) + tie, new.map { it.n to it.k })
+        assertEquals(listOf(1990, 1990, 2005), new.drop(1).take(3).map { it.y })
+        // Equal ratings fall the same way; the undated title is in Top by its rating.
+        assertEquals(listOf("Corvin Hale" to Kind.MOVIE) + tie.take(2) + listOf("Avalo Peak" to Kind.MOVIE, "Bramble Coss" to Kind.MOVIE, "Dask Merrow" to Kind.MOVIE), named("top").map { it.n to it.k })
+        // In All the undated title comes last.
+        assertEquals("Corvin Hale", named(StreamingFiles.ORDER_ALL).last().n)
+        assertNoRequests(app)
+    }
+
+    // ---- states of a category --------------------------------------------------------------------
+
+    @Test fun categoriesAreItemsEmptyOrUnknown() {
+        val app = TestApp()
+        StreamingFixtures.writeSource(
+            app, "lz", type = "xtream", lazy = true,
+            movies = listOf(
+                FixtureGroup("NETFLIX MOVIES", listOf(FixtureTitle("1", "Velmor Tide", added = 5))),
+                FixtureGroup("NETFLIX KIDS", null, wholeEmpty = true),
+                FixtureGroup("DISNEY+ MOVIES", null),
+                FixtureGroup("VIAPLAY MOVIES", emptyList()),
+            ),
+        )
+        val report = build(app)
+        assertEquals(1, report.titles)
+        val stamp = StreamingFiles.readStamp(StreamingFiles.partDir(app.cache, "lz"))!!
+        assertEquals(
+            listOf("NETFLIX MOVIES" to "items", "NETFLIX KIDS" to "empty", "DISNEY+ MOVIES" to "unknown", "VIAPLAY MOVIES" to "items"),
+            stamp.groups.sortedBy { it.gi }.map { it.n to it.st },
+        )
+        assertEquals(listOf(1, 0, 0, 0), stamp.groups.sortedBy { it.gi }.map { it.c })
+        val gen = verify(app)
+        assertEquals(listOf("items", "empty"), gen.digest(ServiceId.NETFLIX)!!.groups.map { it.st })
+        // A service whose only category is unknown or empty keeps its digest, with no title yet.
+        val disney = gen.digest(ServiceId.DISNEY_PLUS)!!
+        assertEquals(0, disney.titles)
+        assertEquals("unknown", disney.groups.single().st)
+        assertEquals(0, gen.digest(ServiceId.VIAPLAY)!!.titles)
+        assertNoRequests(app)
+    }
+
+    @Test fun aLazyXtreamSourceIsIndexedFromItsCacheAlone() = runBlocking {
+        val app = TestApp()
+        val lazy = StreamingFixtures.lazyXtream(app)
+        assertTrue(lazy.fetched.isNotEmpty() && lazy.empty.isNotEmpty() && lazy.unknown.isNotEmpty())
+        val report = StreamingFixtures.builder(app).build()
+        assertEquals(1, report.partsBuilt)
+        assertEquals(lazy.fetched.size * 3, StreamingFiles.readStamp(StreamingFiles.partDir(app.cache, lazy.sourceId))!!.groups.sumOf { it.c })
+        val gen = verify(app)
+        val states = gen.summary.services.flatMap { d -> d.groups.map { (it.k to it.gi) to it.st } }.toMap()
+        assertEquals(lazy.fetched.size + lazy.empty.size + lazy.unknown.size, states.size)
+        for (at in lazy.fetched) assertEquals("items", states[at])
+        for (at in lazy.empty) assertEquals("empty", states[at])
+        for (at in lazy.unknown) assertEquals("unknown", states[at])
+        assertNoRequests(app)
+    }
+
+    @Test fun aMissingGroupsFileContributesNoGroups() {
+        val app = TestApp()
+        StreamingFixtures.small(app)
+        build(app)
+        // A Stalker sync between its two commits leaves the movie list missing.
+        assertTrue(app.cache.file("sa", "movie-groups.json").delete())
+        val report = build(app)
+        assertEquals(1, report.partsBuilt)
+        assertTrue(report.merged)
+        val stamp = StreamingFiles.readStamp(StreamingFiles.partDir(app.cache, "sa"))!!
+        assertTrue(stamp.groups.none { it.k == Kind.MOVIE })
+        assertTrue(stamp.groups.any { it.k == Kind.SERIES })
+        verify(app)
+        assertNoRequests(app)
+    }
+
+    // ---- the cache changing between builds -------------------------------------------------------
+
+    @Test fun anUnchangedSecondBuildRebuildsNothing() {
+        val app = TestApp()
+        StreamingFixtures.small(app)
+        build(app)
+        val before = current(app)
+        assertEquals(BuildReport(0, 0, merged = false, titles = 0, outOfMemory = false), build(app))
+        assertEquals(before.n, current(app).n)
+        // A new builder (the app restarted) agrees.
+        assertEquals(BuildReport(0, 0, merged = false, titles = 0, outOfMemory = false), build(app))
+
+        // One category opened by hand: only that source's part is built again.
+        app.cache.writeLazyItems("sb", Kind.MOVIE, 2, listOf(Movie("14", "Ostrel Vane", added = 1_700_003_000)))
+        val report = build(app)
+        assertEquals(1, report.partsBuilt)
+        assertTrue(report.merged)
+        val gen = verify(app)
+        assertEquals(2, gen.n)
+        assertTrue(gen.rows(ServiceId.PRIME_VIDEO).any { it.n == "Ostrel Vane" })
+        assertNoRequests(app)
+    }
+
+    @Test fun aReSyncThatMovesGroupIndexesLeavesEveryCopyOnItsItem() {
+        val app = TestApp()
+        val a = FixtureGroup("NETFLIX MOVIES", listOf(FixtureTitle("1", "Velmor Tide", added = 3), FixtureTitle("2", "Harrow Fen", added = 4)), id = "a")
+        val b = FixtureGroup("NETFLIX KIDS", listOf(FixtureTitle("3", "Pimble Lane", added = 5)), id = "b")
+        val c = FixtureGroup("DISNEY+ MOVIES", listOf(FixtureTitle("4", "Corrin Vale", added = 6)), id = "c")
+        StreamingFixtures.writeSource(app, "rs", listOf(a, b, c))
+        build(app)
+        verify(app)
+
+        // The provider adds a category in front and reorders the rest; items move inside a group too.
+        val fresh = FixtureGroup("VIAPLAY MOVIES", listOf(FixtureTitle("5", "Nordvik Haze", added = 7)), id = "d")
+        val a2 = a.copy(items = listOf(FixtureTitle("9", "Saltmere", added = 8)) + a.items!!)
+        StreamingFixtures.writeSource(app, "rs", listOf(fresh, c, a2, b))
+        app.cache.updateMeta("rs") { it.copy(syncedAt = it.syncedAt + 60) }
+        val report = build(app)
+        assertEquals(1, report.partsBuilt)
+        val gen = verify(app)
+        val velmor = gen.rows(ServiceId.NETFLIX).single { it.n == "Velmor Tide" }
+        val group = gen.digest(ServiceId.NETFLIX)!!.groups[velmor.c[0].g]
+        assertEquals("a" to 2, group.id to group.gi)
+        assertEquals("one title was put in front of it", 1, velmor.c[0].o)
+        assertNoRequests(app)
+    }
+
+    @Test fun aSyncDuringThePartBuildsItAgainFromTheNewCatalog() {
+        val app = TestApp()
+        StreamingFixtures.small(app)
+        var calls = 0
+        val report = runBlocking {
+            StreamingFixtures.builder(app) {
+                if (++calls == 1) {
+                    // The source re-syncs between two of its groups and its categories move.
+                    StreamingFixtures.writeSource(
+                        app, "sa",
+                        listOf(
+                            FixtureGroup("NETFLIX KIDS", listOf(FixtureTitle("301", "Pimble Lane", added = 9))),
+                            FixtureGroup("NETFLIX MOVIES", listOf(FixtureTitle("777", "Gorran Mist", added = 10))),
+                        ),
+                    )
+                    app.cache.updateMeta("sa") { it.copy(syncedAt = it.syncedAt + 60) }
+                }
+            }.build()
+        }
+        assertEquals(2, report.partsBuilt)
+        val gen = verify(app)
+        assertEquals(setOf("Gorran Mist", "Pimble Lane", "Velmor Tide", "Quillan Rise", "Orvane", "Saltmere"), gen.rows(ServiceId.NETFLIX).map { it.n }.toSet())
+        assertNoRequests(app)
+    }
+
+    @Test fun reorderedSourcesMergeAgainWithoutRebuildingParts() {
+        val app = TestApp()
+        StreamingFixtures.small(app)
+        build(app)
+        val sa = app.store.source("sa")!!
+        app.store.deleteSource("sa")
+        app.store.saveSource(sa)
+        val report = build(app)
+        assertEquals(0, report.partsBuilt)
+        assertTrue(report.merged)
+        val gen = verify(app)
+        assertEquals(listOf("sb", "sa"), gen.summary.sources)
+        // Source order is part of a copy's rank: the second source's copy leads now.
+        val velmor = gen.rows(ServiceId.NETFLIX).single { it.n == "Velmor Tide" && it.k == Kind.MOVIE }
+        assertEquals("sb", gen.summary.sources[gen.digest(ServiceId.NETFLIX)!!.groups[velmor.c[0].g].s])
+        assertNoRequests(app)
+    }
+
+    @Test fun aDeletedSourceLeavesTheMergeAndItsPartGoesWithForget() = runBlocking {
+        val app = TestApp()
+        StreamingFixtures.small(app)
+        StreamingFixtures.builder(app).build()
+        app.store.deleteSource("sb")
+        val report = StreamingFixtures.builder(app).build()
+        assertEquals(0, report.partsBuilt)
+        assertTrue(report.merged)
+        val gen = verify(app)
+        assertEquals(listOf("sa"), gen.summary.sources)
+        assertTrue(gen.summary.services.flatMap { it.groups }.all { it.s == 0 })
+        assertNull(gen.digest(ServiceId.HBO_MAX))
+        assertTrue("the part stays until forget", StreamingFiles.partDir(app.cache, "sb").isDirectory)
+
+        assertTrue(app.catalog.forget("sb").isOk)
+        assertFalse(app.cache.dir("sb").exists())
+        assertEquals(BuildReport(0, 0, merged = false, titles = 0, outOfMemory = false), StreamingFixtures.builder(app).build())
+        assertFalse("a build never recreates a deleted source's folder", app.cache.dir("sb").exists())
+        assertNoRequests(app)
+    }
+
+    @Test fun clearCacheDropsTheIndexAndTheNextBuildStartsFromTheReSyncedCache() = runBlocking {
+        val app = TestApp()
+        StreamingFixtures.small(app)
+        StreamingFixtures.builder(app).build()
+        val clearedBefore = app.catalog.cleared.value
+        app.catalog.clearAll()
+        assertEquals(clearedBefore + 1, app.catalog.cleared.value)
+        assertFalse(StreamingFiles.root(app.cache).exists())
+        assertFalse(StreamingFiles.partDir(app.cache, "sa").exists())
+
+        // Nothing cached: an empty generation, so the index is ready with no tile.
+        val empty = StreamingFixtures.builder(app).build()
+        assertTrue(empty.merged)
+        assertEquals(0, empty.titles)
+        assertEquals(0, empty.partsBuilt)
+        assertEquals(emptyList<ServiceDigest>(), verify(app).summary.services)
+
+        StreamingFixtures.small(app)
+        val rebuilt = StreamingFixtures.builder(app).build()
+        assertEquals(2, rebuilt.partsBuilt)
+        assertTrue(rebuilt.titles > 0)
+        verify(app)
+        assertNoRequests(app)
+    }
+
+    @Test fun resetDropsTheIndexAndTheNextBuildStartsOver() = runBlocking {
+        val app = TestApp()
+        StreamingFixtures.small(app)
+        StreamingFixtures.builder(app).build()
+        // Settings' Reset forgets every source and wipes the cache.
+        app.store.clearAll()
+        app.catalog.clearAll()
+        val report = StreamingFixtures.builder(app).build()
+        assertTrue(report.merged)
+        assertEquals(0, report.titles)
+        val gen = verify(app)
+        assertEquals(emptyList<String>(), gen.summary.sources)
+
+        StreamingFixtures.small(app)
+        assertEquals(2, StreamingFixtures.builder(app).build().partsBuilt)
+        verify(app)
+        assertNoRequests(app)
+    }
+
+    @Test fun aClearDuringThePartsLeavesNoNewGeneration() = runBlocking {
+        val app = TestApp()
+        StreamingFixtures.small(app)
+        var calls = 0
+        val report = StreamingFixtures.builder(app) { if (++calls == 2) app.catalog.clearAll() }.build()
+        assertFalse(report.merged)
+        assertFalse(report.outOfMemory)
+        assertFalse(StreamingFiles.root(app.cache).exists())
+        assertFalse(app.cache.dir("sa").exists())
+        assertFalse(app.cache.dir("sb").exists())
+        assertNoRequests(app)
+    }
+
+    @Test fun aClearDuringTheMergeLeavesNoNewGeneration() = runBlocking {
+        val app = TestApp()
+        StreamingFixtures.small(app)
+        StreamingFixtures.builder(app).build()
+        val first = current(app)
+        // sb changes; its part has 3 categories, then the merge calls the gate once per service.
+        app.cache.writeLazyItems("sb", Kind.MOVIE, 2, listOf(Movie("14", "Ostrel Vane", added = 1_700_003_000)))
+        var calls = 0
+        val parts = StreamingGroups.matched(app.cache.groups("sb", Kind.MOVIE)!!, Kind.MOVIE).size +
+            StreamingGroups.matched(app.cache.groups("sb", Kind.SERIES)!!, Kind.SERIES).size
+        val report = StreamingFixtures.builder(app) { if (++calls == parts + 4) app.catalog.clearAll() }.build()
+        assertTrue("the gate was reached in the merge", calls >= parts + 4)
+        assertFalse(report.merged)
+        assertNull("no generation survives a clear", StreamingFiles.loadCurrent(app.cache))
+        assertFalse(StreamingFiles.generation(app.cache, first.n + 1).exists())
+        assertFalse(StreamingFiles.root(app.cache).exists())
+        assertNoRequests(app)
+    }
+
+    // ---- failures --------------------------------------------------------------------------------
+
+    @Test fun runningOutOfMemoryKeepsTheLastGenerationAndTheNextBuildMerges() = runBlocking {
+        val app = TestApp()
+        StreamingFixtures.small(app)
+        StreamingFixtures.builder(app).build()
+        val first = current(app)
+        app.cache.writeLazyItems("sb", Kind.MOVIE, 2, listOf(Movie("14", "Ostrel Vane", added = 1_700_003_000)))
+        var calls = 0
+        var failing = true
+        val builder = StreamingFixtures.builder(app) {
+            // In the merge, after sb's part was rebuilt (its three categories).
+            if (failing && ++calls == 6) throw OutOfMemoryError("test")
+        }
+        val report = builder.build()
+        assertTrue(report.outOfMemory)
+        assertFalse(report.merged)
+        assertEquals(1, report.partsBuilt)
+        assertEquals("the last generation stays", first.n, current(app).n)
+        assertNoTemporaryFolders(app)
+
+        failing = false
+        val again = builder.build()
+        assertEquals("the part is not built twice", 0, again.partsBuilt)
+        assertTrue("the owed merge runs", again.merged)
+        assertTrue(verify(app).rows(ServiceId.PRIME_VIDEO).any { it.n == "Ostrel Vane" })
+        assertNoRequests(app)
+    }
+
+    @Test fun anInterruptedMergeIsMadeUpAfterARestart() = runBlocking {
+        val app = TestApp()
+        StreamingFixtures.small(app)
+        StreamingFixtures.builder(app).build()
+        // The part must be newer than the summary by a whole second (builtAt is in seconds).
+        Thread.sleep(1100)
+        app.cache.writeLazyItems("sb", Kind.MOVIE, 2, listOf(Movie("14", "Ostrel Vane", added = 1_700_003_000)))
+        var calls = 0
+        val report = StreamingFixtures.builder(app) { if (++calls == 6) throw OutOfMemoryError("test") }.build()
+        assertTrue(report.outOfMemory)
+        // A fresh builder, as after the app was killed: the newer part says a merge is owed.
+        val again = StreamingFixtures.builder(app).build()
+        assertEquals(0, again.partsBuilt)
+        assertTrue(again.merged)
+        assertTrue(verify(app).rows(ServiceId.PRIME_VIDEO).any { it.n == "Ostrel Vane" })
+        assertNoRequests(app)
+    }
+
+    @Test fun cancellingABuildLeavesNoHalfBuiltFolder() = runBlocking {
+        val app = TestApp()
+        StreamingFixtures.small(app)
+        val reached = CompletableDeferred<Unit>()
+        val never = CompletableDeferred<Unit>()
+        var calls = 0
+        val job = async {
+            StreamingFixtures.builder(app) {
+                if (++calls == 2) {
+                    reached.complete(Unit)
+                    never.await()
+                }
+            }.build()
+        }
+        withTimeout(10_000) { reached.await() }
+        assertTrue(StreamingFiles.partTmp(app.cache, "sa").isDirectory)
+        job.cancel()
+        try {
+            job.await()
+            fail("the build finished")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // As it should.
+        }
+        assertNoTemporaryFolders(app)
+        assertNull(StreamingFiles.loadCurrent(app.cache))
+        // The next build does the whole job.
+        assertEquals(2, StreamingFixtures.builder(app).build().partsBuilt)
+        verify(app)
+        assertNoRequests(app)
+    }
+
+    @Test fun onlyTheCurrentAndThePreviousGenerationStay() {
+        val app = TestApp()
+        StreamingFixtures.small(app)
+        build(app)
+        for (n in 0 until 3) {
+            app.cache.writeLazyItems("sb", Kind.MOVIE, 2, listOf(Movie("1$n", "Ostrel Vane $n", added = 1_700_003_000L + n)))
+            assertTrue(build(app).merged)
+        }
+        assertEquals(4, current(app).n)
+        val left = StreamingFiles.root(app.cache).list()!!.sorted()
+        assertEquals(listOf("current.txt", "g3", "g4"), left)
+        verify(app)
+        assertNoRequests(app)
+    }
+
+    @Test fun aGenerationOfAnotherFormatIsReplaced() {
+        val app = TestApp()
+        StreamingFixtures.small(app)
+        build(app)
+        val gen = current(app)
+        StreamingFiles.summaryFile(gen.dir).writeText(Model.json.encodeToString(IndexSummary.serializer(), gen.summary.copy(v = STREAMING_INDEX_VERSION + 1)))
+        val report = build(app)
+        assertTrue("an unreadable generation counts as none", report.merged)
+        assertEquals(0, report.partsBuilt)
+        assertEquals(2, verify(app).n)
+        // A stamp of another format version: that part is built again.
+        val stamp = File(StreamingFiles.partDir(app.cache, "sa"), StreamingFiles.STAMP)
+        stamp.writeText(stamp.readText().replace("\"v\":$STREAMING_INDEX_VERSION", "\"v\":${STREAMING_INDEX_VERSION + 1}"))
+        assertEquals(1, build(app).partsBuilt)
+        verify(app)
+        assertNoRequests(app)
+    }
+}

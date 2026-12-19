@@ -1,0 +1,422 @@
+// The Streaming index on disk (streaming area, contract B 4.1 and 4.2): the formats of a source's
+// part and of a merged generation, where each file lives, and the readers the queries use.
+//
+// Under the cache root:
+//   {source}/svc-part/stamp.json          PartStamp: what the part was built from
+//   {source}/svc-part/{service}.jsonl     PartCopy lines, sorted by (k, f)
+//   {source}/svc-part.tmp/                a part being built
+//   ~services/current.txt                 "g{n}": the generation readers use
+//   ~services/g{n}/summary.json           IndexSummary, kept in memory by the index
+//   ~services/g{n}/s-{service}/titles.jsonl        TitleRow lines
+//   ~services/g{n}/s-{service}/order-{order}.bin   Int byte offsets into titles.jsonl
+//   ~services/g{n}/refs.bin, keys.bin     13-byte records sorted by hash, then service
+//   ~services/g{n}.tmp/                   a generation being built
+//
+// "~services" can never be a source folder: safeName writes "~" only before two hex digits.
+package com.philly.tsrustiptv.core
+
+import kotlinx.serialization.Serializable
+import java.io.ByteArrayOutputStream
+import java.io.Closeable
+import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
+
+/** Goes up whenever a file format below changes; a generation or part of another version is rebuilt. */
+const val STREAMING_INDEX_VERSION = 1
+
+/** svc-part/stamp.json: what one source's part was built from. */
+@Serializable
+data class PartStamp(
+    val v: Int,                 // STREAMING_INDEX_VERSION
+    val rules: Int,             // ServiceDetect.VERSION * 1000 + TitleRules.VERSION
+    val syncedAt: Long,         // meta.syncedAt read before and after the build
+    val fp: Long,               // fingerprint of the cache the part was built from
+    val builtAt: Long,          // nowSec()
+    val groups: List<PartGroup>,
+)
+
+/** One matched category of the source. Copies point at it by position in PartStamp.groups. */
+@Serializable
+data class PartGroup(
+    val k: String,              // Kind.MOVIE or Kind.SERIES
+    val id: String,             // Group.id (stable across syncs)
+    val gi: Int,                // Group.index when built
+    val n: String,              // Group.name, cleaned: the parental and hidden key name
+    val raw: String? = null,    // Group.raw
+    val s: String,              // ServiceMatch.service.id
+    val f: Int = 0,             // ServiceMatch.facets.bits
+    val l: String? = null,      // ServiceMatch.lang
+    val st: String,             // "items" | "empty" | "unknown"
+    val c: Int = 0,             // copies written
+)
+
+/** svc-part/{serviceId}.jsonl: one line per copy, sorted by (k, f) with String.compareTo. */
+@Serializable
+data class PartCopy(
+    val k: String,              // Kind.MOVIE or Kind.SERIES
+    val f: String,              // KeyInput.base: TitleName.key, or TAG_SEPARATOR + ref when the key is empty
+    val n: String,              // TitleName.display
+    val y: Int = 0,             // KeyInput.year, 0 for none
+    val t: String? = null,      // KeyInput.tag
+    val py: Int = 0,            // KeyInput.pyear, 0 for none
+    val g: Int,                 // position in PartStamp.groups
+    val o: Int,                 // item position in its group file
+    val i: String,              // item id
+    val p: String = "",         // poster
+    val a: Long = 0,            // added
+    val r: String = "",         // rating as the provider gave it
+    val ne: Boolean = false,    // per-title English verdict; written only when true
+)
+
+/** g{n}/summary.json: everything the wall and the rail list need. Loaded into memory. */
+@Serializable
+data class IndexSummary(
+    val v: Int,                         // STREAMING_INDEX_VERSION
+    val builtAt: Long,
+    val sources: List<String>,          // source ids merged, store order at build time
+    val services: List<ServiceDigest>,  // only services with at least one matched group
+)
+
+@Serializable
+data class ServiceDigest(
+    val id: String,                     // ServiceId.id
+    val groups: List<GroupRow>,         // every matched group feeding the service, any state
+    val combos: List<Combo>,            // titles counted by the set of groups their copies sit in
+    val titles: Int,                    // lines in titles.jsonl
+    val orders: Map<String, Int>,       // order id -> entries in order-{id}.bin
+)
+
+@Serializable
+data class GroupRow(
+    val s: Int,                         // index into IndexSummary.sources
+    val k: String,
+    val id: String,
+    val gi: Int,
+    val n: String,                      // cleaned name
+    val f: Int = 0,                     // facet bits
+    val l: String? = null,              // ServiceMatch.lang
+    val st: String,                     // "items" | "empty" | "unknown"
+)
+
+@Serializable
+data class Combo(
+    val g: List<Int>,                   // sorted group ordinals (positions in ServiceDigest.groups) of all the title's copies
+    val ge: List<Int>,                  // the same for its copies with ne == false (English-only counts)
+    val k: String,
+    val n: Int,                         // titles
+    val rated: Int,                     // titles whose preferred copy has a rating (TitleRules.rating != null)
+    val dated: Int,                     // titles whose preferred copy has added > 0
+)
+
+/** g{n}/s-{serviceId}/titles.jsonl: one line per merged title, in (key, year, kind) order. */
+@Serializable
+data class TitleRow(
+    val k: String,                      // Kind.MOVIE or Kind.SERIES
+    val key: String,                    // ResolvedKey.fkey
+    val y: Int = 0,                     // ResolvedKey.ryear
+    val n: String,                      // TitleRules.shownName(display of the preferred copy, fkey)
+    val x: Int,                         // index into ServiceDigest.combos
+    val c: List<CopyRow>,               // preferred copy first, then by (rank, ref)
+)
+
+@Serializable
+data class CopyRow(
+    val g: Int,                         // group ordinal in ServiceDigest.groups
+    val i: String,                      // item id
+    val o: Int,                         // item position in its group file
+    val p: String = "",
+    val a: Long = 0,
+    val r: String = "",
+    val py: Int = 0,
+    val ne: Boolean = false,
+)
+
+/** One refs.bin or keys.bin record without its hash: which service holds the title, and where. */
+data class IndexRecord(val service: Int, val offset: Int)
+
+/**
+ * FNV-1a 64 over the UTF-8 bytes of `text` (a lone surrogate counts as '?', as String.toByteArray
+ * writes it). Its values are stored in refs.bin and keys.bin, so it must never change. Not
+ * M3u.hash64, which is SHA-256.
+ */
+fun fnv64(text: String): Long = Fnv64().text(text).value
+
+/**
+ * FNV-1a 64, fed piece by piece without building the whole text, for fingerprints over many
+ * fields. [text] feeds exactly the bytes fnv64 hashes; the field helpers add a separator byte
+ * after each value so two fields never read as one.
+ */
+internal class Fnv64 {
+    var value: Long = OFFSET
+        private set
+
+    fun byte(b: Int): Fnv64 {
+        value = (value xor (b and 0xff).toLong()) * PRIME
+        return this
+    }
+
+    fun text(s: String): Fnv64 {
+        var i = 0
+        val n = s.length
+        while (i < n) {
+            val c = s[i]
+            val cp = c.code
+            when {
+                cp < 0x80 -> byte(cp)
+                cp < 0x800 -> {
+                    byte(0xc0 or (cp shr 6))
+                    byte(0x80 or (cp and 0x3f))
+                }
+                Character.isHighSurrogate(c) && i + 1 < n && Character.isLowSurrogate(s[i + 1]) -> {
+                    val full = Character.toCodePoint(c, s[i + 1])
+                    byte(0xf0 or (full shr 18))
+                    byte(0x80 or ((full shr 12) and 0x3f))
+                    byte(0x80 or ((full shr 6) and 0x3f))
+                    byte(0x80 or (full and 0x3f))
+                    i++
+                }
+                Character.isSurrogate(c) -> byte('?'.code)
+                else -> {
+                    byte(0xe0 or (cp shr 12))
+                    byte(0x80 or ((cp shr 6) and 0x3f))
+                    byte(0x80 or (cp and 0x3f))
+                }
+            }
+            i++
+        }
+        return this
+    }
+
+    fun field(s: String?): Fnv64 = (if (s == null) byte(NULL) else text(s)).byte(SEP)
+
+    fun field(n: Long): Fnv64 {
+        for (shift in 56 downTo 0 step 8) byte((n shr shift).toInt())
+        return byte(SEP)
+    }
+
+    fun field(n: Int): Fnv64 = field(n.toLong())
+
+    fun field(b: Boolean?): Fnv64 = byte(if (b == null) NULL else if (b) 1 else 0).byte(SEP)
+
+    private companion object {
+        const val OFFSET = -0x340d631b7bdddcdbL   // 0xcbf29ce484222325
+        const val PRIME = 0x100000001b3L
+        const val SEP = 0x1f
+        const val NULL = 0x1e
+    }
+}
+
+/** Where the index's files live, and the small readers over them. Paths are never logged. */
+object StreamingFiles {
+    const val ROOT = "~services"
+    const val PART = "svc-part"
+    const val PART_TMP = "svc-part.tmp"
+    const val STAMP = "stamp.json"
+    const val CURRENT = "current.txt"
+    const val CURRENT_TMP = "current.tmp"
+    const val SUMMARY = "summary.json"
+    const val TITLES = "titles.jsonl"
+    const val REFS = "refs.bin"
+    const val KEYS = "keys.bin"
+
+    /** Bytes per refs.bin and keys.bin record: hash (Long), service ordinal (Byte), title offset (Int). */
+    const val RECORD_BYTES = 13
+
+    /** Every title, by date (B's own order; also the few-titles layout and See all of one kind). */
+    const val ORDER_ALL = "all"
+    const val ORDER_ALL_MOVIES = "all-movies"
+    const val ORDER_ALL_SERIES = "all-series"
+
+    /** The part states of a matched group. */
+    const val ITEMS = "items"
+    const val EMPTY = "empty"
+    const val UNKNOWN = "unknown"
+
+    /** PartStamp.rules for the rules in this build. */
+    val RULES: Int get() = ServiceDetect.VERSION * 1000 + TitleRules.VERSION
+
+    fun root(cache: Cache): File = File(cache.root, ROOT)
+
+    fun generation(cache: Cache, n: Int): File = File(root(cache), "g$n")
+
+    fun generationTmp(cache: Cache, n: Int): File = File(root(cache), "g$n.tmp")
+
+    fun serviceDir(generation: File, serviceId: String): File = File(generation, "s-$serviceId")
+
+    fun titlesFile(generation: File, serviceId: String): File = File(serviceDir(generation, serviceId), TITLES)
+
+    fun orderFile(generation: File, serviceId: String, orderId: String): File =
+        File(serviceDir(generation, serviceId), "order-$orderId.bin")
+
+    fun refsFile(generation: File): File = File(generation, REFS)
+
+    fun keysFile(generation: File): File = File(generation, KEYS)
+
+    fun summaryFile(generation: File): File = File(generation, SUMMARY)
+
+    fun partDir(cache: Cache, sourceId: String): File = File(cache.dir(sourceId), PART)
+
+    fun partTmp(cache: Cache, sourceId: String): File = File(cache.dir(sourceId), PART_TMP)
+
+    fun partFile(part: File, serviceId: String): File = File(part, "$serviceId.jsonl")
+
+    /** The keys.bin hash of a title's block key: its kind and its KeyInput.base. */
+    fun keyHash(kind: String, base: String): Long = Fnv64().text(kind).byte(2).text(base).value
+
+    /** The refs.bin hash of a copy's ref. */
+    fun refHash(ref: String): Long = fnv64(ref)
+
+    /** The generation current.txt names, or null when there is none or it is unreadable. */
+    fun readCurrent(cache: Cache): Int? = cache.underReadLock {
+        try {
+            val f = File(root(cache), CURRENT)
+            if (!f.isFile) return@underReadLock null
+            val text = f.readText().trim()
+            if (!text.startsWith("g")) null else text.substring(1).toIntOrNull()?.takeIf { it > 0 }
+        } catch (e: IOException) {
+            null
+        }
+    }
+
+    /** A generation's summary, or null when missing, unreadable or of another format version. */
+    fun readSummary(cache: Cache, n: Int): IndexSummary? = readJson(summaryFile(generation(cache, n)))?.let {
+        try {
+            Model.json.decodeFromString(IndexSummary.serializer(), it).takeIf { s -> s.v == STREAMING_INDEX_VERSION }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** The generation on disk and its summary, or null when there is no usable one (contract B 4.6). */
+    fun loadCurrent(cache: Cache): Pair<Int, IndexSummary>? {
+        val n = readCurrent(cache) ?: return null
+        val summary = readSummary(cache, n) ?: return null
+        return n to summary
+    }
+
+    /** A part's stamp, or null when missing, unreadable or of another format version. */
+    fun readStamp(part: File): PartStamp? = readJson(File(part, STAMP))?.let {
+        try {
+            Model.json.decodeFromString(PartStamp.serializer(), it).takeIf { s -> s.v == STREAMING_INDEX_VERSION }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** Entries in an order file, or null when the file is missing. */
+    fun orderSize(file: File): Int? = if (file.isFile) (file.length() / 4).toInt() else null
+
+    /**
+     * Up to `count` title offsets of an order file from entry `from`; fewer at the end, empty past
+     * it, null when the file is missing (the caller reloads current.txt and retries once).
+     */
+    fun readOrder(file: File, from: Int, count: Int): IntArray? {
+        if (from < 0 || count < 0) return IntArray(0)
+        return try {
+            RandomAccessFile(file, "r").use { raf ->
+                val total = (raf.length() / 4).toInt()
+                if (from >= total || count == 0) return@use IntArray(0)
+                val n = minOf(count, total - from)
+                val bytes = ByteArray(n * 4)
+                raf.seek(from * 4L)
+                raf.readFully(bytes)
+                IntArray(n) { i ->
+                    val at = i * 4
+                    ((bytes[at].toInt() and 0xff) shl 24) or ((bytes[at + 1].toInt() and 0xff) shl 16) or
+                        ((bytes[at + 2].toInt() and 0xff) shl 8) or (bytes[at + 3].toInt() and 0xff)
+                }
+            }
+        } catch (e: IOException) {
+            null
+        }
+    }
+
+    /**
+     * Every record of refs.bin or keys.bin with this hash, by binary search (records are sorted by
+     * hash as a signed Long, then service). Null when the file is missing.
+     */
+    fun findRecords(file: File, hash: Long): List<IndexRecord>? = try {
+        RandomAccessFile(file, "r").use { raf ->
+            val total = raf.length() / RECORD_BYTES
+            var lo = 0L
+            var hi = total
+            while (lo < hi) {
+                val mid = (lo + hi) ushr 1
+                raf.seek(mid * RECORD_BYTES)
+                if (raf.readLong() < hash) lo = mid + 1 else hi = mid
+            }
+            val out = ArrayList<IndexRecord>(2)
+            var at = lo
+            while (at < total) {
+                raf.seek(at * RECORD_BYTES)
+                if (raf.readLong() != hash) break
+                val service = raf.readByte().toInt() and 0xff
+                out += IndexRecord(service, raf.readInt())
+                at++
+            }
+            out
+        }
+    } catch (e: IOException) {
+        null
+    }
+
+    /** One title line at a byte offset, or null when the file is missing or the offset is past its end. */
+    fun readTitle(file: File, offset: Int): TitleRow? = try {
+        TitleLines(file).use { it.title(offset) }
+    } catch (e: IOException) {
+        null
+    }
+
+    private fun readJson(f: File): String? = try {
+        if (f.isFile) f.readText() else null
+    } catch (e: IOException) {
+        null
+    }
+}
+
+/**
+ * Reads titles.jsonl lines at byte offsets, for a query that reads many lines of one service. The
+ * line is decoded as UTF-8 up to '\n' (RandomAccessFile.readLine would decode Latin-1). Opening
+ * throws IOException when the file is missing.
+ */
+class TitleLines(file: File) : Closeable {
+    private val raf = RandomAccessFile(file, "r")
+    private val chunk = ByteArray(4096)
+    private val line = ByteArrayOutputStream(512)
+
+    /** The raw line at `offset`, or null past the end of the file. */
+    fun line(offset: Int): String? {
+        if (offset < 0 || offset >= raf.length()) return null
+        raf.seek(offset.toLong())
+        line.reset()
+        while (true) {
+            val n = raf.read(chunk)
+            if (n <= 0) break
+            val nl = indexOfNewline(chunk, n)
+            if (nl >= 0) {
+                line.write(chunk, 0, nl)
+                break
+            }
+            line.write(chunk, 0, n)
+        }
+        return line.toString(Charsets.UTF_8.name())
+    }
+
+    /** The title at `offset`, or null past the end or for a line that does not decode. */
+    fun title(offset: Int): TitleRow? {
+        val text = line(offset) ?: return null
+        return try {
+            Model.json.decodeFromString(TitleRow.serializer(), text)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    override fun close() = raf.close()
+
+    private fun indexOfNewline(bytes: ByteArray, n: Int): Int {
+        for (i in 0 until n) if (bytes[i] == '\n'.code.toByte()) return i
+        return -1
+    }
+}

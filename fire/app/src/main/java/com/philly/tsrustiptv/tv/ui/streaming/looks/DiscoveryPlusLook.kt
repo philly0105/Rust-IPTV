@@ -1,17 +1,80 @@
-// Stub by FND, filled by LOOKS-4: the default look with this service's id, tile colours, wordmark and card kinds.
+// The Discovery+ look, from the desktop's finished design (services/discovery-plus): a graphite
+// page with a cool cast, white type, and one blue doing all the work. Wide 16:9 tiles with small
+// corners carry their title under them, and focus does not grow a tile: it lights a blue halo
+// around it, as the desktop's keyboard focus does. Titles are Manrope ExtraBold. The wordmark's
+// letters are white and its plus is the brighter mark blue.
 package com.philly.tsrustiptv.tv.ui.streaming.looks
 
+import com.philly.tsrustiptv.tv.ui.streaming.look.CaptionMode
 import com.philly.tsrustiptv.tv.ui.streaming.look.CardKind
-import com.philly.tsrustiptv.tv.ui.streaming.look.DefaultLook
+import com.philly.tsrustiptv.tv.ui.streaming.look.Faces
+import com.philly.tsrustiptv.tv.ui.streaming.look.FeaturedVariant
+import com.philly.tsrustiptv.tv.ui.streaming.look.FocusKind
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookEntrance
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookFocus
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookPalette
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookShape
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookSpec
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookType
 import com.philly.tsrustiptv.tv.ui.streaming.look.MarkTone
 import com.philly.tsrustiptv.tv.ui.streaming.look.WordmarkPath
 import com.philly.tsrustiptv.tv.ui.streaming.look.WordmarkSpec
 
-val DiscoveryPlusLook: LookSpec = DefaultLook.copy(
+val DiscoveryPlusLook: LookSpec = LookSpec(
     id = "discovery-plus",
-    palette = DefaultLook.palette.copy(brand = 0xFF1968C7, brandInk = 0xFFFFFFFF),
-    shape = DefaultLook.shape.copy(cardKind = CardKind.WIDE, continueKind = CardKind.WIDE),
+    palette = LookPalette(
+        bg = 0xFF1A1C21,
+        surface = 0xFF1F2229,
+        surface2 = 0xFF262A33,
+        surface3 = 0xFF2E333E,
+        selected = 0xFF2C3A52,
+        edge = 0xFF343A46,
+        fg = 0xFFFFFFFF,
+        fgMuted = 0xFFD1D2D4,
+        fgSubtle = 0xFFACAEB3,
+        // The accent is both the ring and the focused button's fill. The tile blue (#1968c7) reads
+        // only 2.6:1 on the highest panel, so this is the service's own hover cut of it (#2175d9):
+        // 3.1:1 as a ring on that panel and still 4.5:1 under white button text.
+        accent = 0xFF2175D9,
+        accentFg = 0xFFFFFFFF,
+        // The link blue, for small accent text such as the kicker.
+        accentText = 0xFF6EB0FF,
+        danger = 0xFFFF738C,
+        success = 0xFF4CC77A,
+        live = 0xFFFF8080,
+        scrim = 0xC708090C,
+        plate = 0xFFECEEF2,
+        onImage = 0xFFFFFFFF,
+        onImageMuted = 0xFFD8DADE,
+        band = 0xFF1A1C21,
+        // The desktop's focus glow, the bright mark blue at half strength.
+        glow = 0x802789FF,
+        brand = 0xFF1968C7,
+        brandInk = 0xFFFFFFFF,
+        mark = 0xFF2789FF,
+    ),
+    type = LookType(
+        face = Faces.Manrope,
+        displaySp = 36f,
+        headlineSp = 24f,
+        titleSp = 18f,
+        displayWeight = 800,
+        titleWeight = 600,
+        // A touch tight, as the desktop sets its banner titles.
+        trackingEm = -0.01f,
+    ),
+    shape = LookShape(
+        // Desktop 6 px tiles and buttons, at 0.66.
+        cardRadiusDp = 4f,
+        buttonRadiusDp = 4f,
+        cardKind = CardKind.WIDE,
+        continueKind = CardKind.WIDE,
+    ),
+    // The desktop's hover opens a preview panel, which a remote has no use for; its keyboard focus
+    // is a blue ring in a blue halo with no growth. 150 ms is the service's own control timing.
+    focus = LookFocus(kind = FocusKind.GLOW, scale = 1f, ms = 150, caption = CaptionMode.ALWAYS),
+    featured = FeaturedVariant.BILLBOARD,
+    entrance = LookEntrance(durationMs = 950),
     wordmark = WordmarkSpec(
         viewBoxW = 538f,
         viewBoxH = 98.9f,
@@ -77,7 +140,7 @@ val DiscoveryPlusLook: LookSpec = DefaultLook.copy(
                 " 84.75Q444.30 83.20 445.90 79.60L445.90 79.60L448.70 73L449.90 71.30L469.20 24.90L484.20" +
                 " 24.90L459.90 82Q457.30 88.50 453.95 92.20Q450.60 95.90 446.55 97.40Q442.50 98.90 437.60 98.90Z" +
                 "M457.50 69.90L446.80 80.80L422.80 24.90L438.90 24.90L457.50 69.90Z",
-                MarkTone.MARK,
+                MarkTone.INK,
             ),
             WordmarkPath(
                 "M497.2 31.5h33.6a5.2 5.2 0 0 1 5.2 5.2v2.6a5.2 5.2 0 0 1 -5.2 5.2h-33.6a5.2 5.2 0 0 1 -5.2" +

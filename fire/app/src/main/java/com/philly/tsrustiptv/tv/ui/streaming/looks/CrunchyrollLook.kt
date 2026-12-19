@@ -1,17 +1,79 @@
-// Stub by FND, filled by LOOKS-4: the default look with this service's id, tile colours, wordmark and card kinds.
+// The Crunchyroll look, from the desktop's finished design (services/crunchyroll): a true black
+// page, the service's charcoal panels, white type, and the current orange as the one fill colour:
+// the wordmark, the focused button, progress and the ring. Lato carries every heading, with the
+// heavy 900 weight and capitals on titles and buttons. Posters have square corners and their
+// titles always beneath, and focus neither grows nor lifts a card: it draws the ring and its
+// black band only, as the desktop's cards stay in place.
 package com.philly.tsrustiptv.tv.ui.streaming.looks
 
+import com.philly.tsrustiptv.tv.ui.streaming.look.CaptionMode
 import com.philly.tsrustiptv.tv.ui.streaming.look.CardKind
-import com.philly.tsrustiptv.tv.ui.streaming.look.DefaultLook
+import com.philly.tsrustiptv.tv.ui.streaming.look.Faces
+import com.philly.tsrustiptv.tv.ui.streaming.look.FeaturedVariant
+import com.philly.tsrustiptv.tv.ui.streaming.look.FocusKind
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookEntrance
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookFocus
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookPalette
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookShape
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookSpec
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookType
 import com.philly.tsrustiptv.tv.ui.streaming.look.MarkTone
 import com.philly.tsrustiptv.tv.ui.streaming.look.WordmarkPath
 import com.philly.tsrustiptv.tv.ui.streaming.look.WordmarkSpec
 
-val CrunchyrollLook: LookSpec = DefaultLook.copy(
+val CrunchyrollLook: LookSpec = LookSpec(
     id = "crunchyroll",
-    palette = DefaultLook.palette.copy(brand = 0xFFFF640A, brandInk = 0xFF000000),
-    shape = DefaultLook.shape.copy(cardKind = CardKind.POSTER, continueKind = CardKind.WIDE),
+    palette = LookPalette(
+        bg = 0xFF000000,
+        surface = 0xFF141519,
+        surface2 = 0xFF23252B,
+        surface3 = 0xFF2F3239,
+        selected = 0xFF33363E,
+        edge = 0xFF2E3037,
+        fg = 0xFFFFFFFF,
+        fgMuted = 0xFFDADADA,
+        fgSubtle = 0xFFA0A0A0,
+        // The exact orange: 5:1 as a ring on the highest panel, 7:1 under black button text. On the
+        // TV the ring and the focused button are one colour, so the desktop's paler ring, which
+        // kept clear of orange fills beside it, is not needed.
+        accent = 0xFFFF640A,
+        accentFg = 0xFF000000,
+        // A lighter orange for small text, which reads on every charcoal.
+        accentText = 0xFFFF8A3D,
+        danger = 0xFFFF8080,
+        success = 0xFF4FD18B,
+        live = 0xFFFF7A7A,
+        scrim = 0xCC000000,
+        plate = 0xFFECEEF2,
+        onImage = 0xFFFFFFFF,
+        onImageMuted = 0xFFDADADA,
+        band = 0xFF000000,
+        glow = 0x59FF640A,
+        brand = 0xFFFF640A,
+        brandInk = 0xFF000000,
+        mark = 0xFFFF640A,
+    ),
+    type = LookType(
+        face = Faces.Lato,
+        // Heavy capitals run wide: a little under the default so two lines hold a long title.
+        displaySp = 34f,
+        headlineSp = 22f,
+        titleSp = 17f,
+        displayWeight = 900,
+        titleWeight = 700,
+        caps = true,
+        trackingEm = 0.01f,
+    ),
+    shape = LookShape(
+        // The desktop's posters, buttons and panels are square.
+        cardRadiusDp = 0f,
+        buttonRadiusDp = 0f,
+        cardKind = CardKind.POSTER,
+        continueKind = CardKind.WIDE,
+    ),
+    focus = LookFocus(kind = FocusKind.OUTLINE, scale = 1f, ms = 150, caption = CaptionMode.ALWAYS),
+    featured = FeaturedVariant.BILLBOARD,
+    entrance = LookEntrance(durationMs = 980),
     wordmark = WordmarkSpec(
         viewBoxW = 583.3f,
         viewBoxH = 90f,

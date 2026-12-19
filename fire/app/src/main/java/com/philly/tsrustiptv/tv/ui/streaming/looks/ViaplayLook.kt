@@ -1,18 +1,78 @@
-// Stub by FND, filled by LOOKS-4: the default look with this service's id, tile colours, wordmark and card kinds.
+// The Viaplay look, from the desktop's finished design (services/viaplay): a blue-violet night
+// floor, near-white type, pill buttons, and the brand's magenta to red gradient only where it marks
+// something (the i's dot in the wordmark). Rounded posters grow a little under focus inside a
+// magenta halo and show their title only then, as the desktop's rows carry no title lines. Titles
+// are Figtree ExtraBold.
 package com.philly.tsrustiptv.tv.ui.streaming.looks
 
+import com.philly.tsrustiptv.tv.ui.streaming.look.CaptionMode
 import com.philly.tsrustiptv.tv.ui.streaming.look.CardKind
-import com.philly.tsrustiptv.tv.ui.streaming.look.DefaultLook
+import com.philly.tsrustiptv.tv.ui.streaming.look.Faces
+import com.philly.tsrustiptv.tv.ui.streaming.look.FeaturedVariant
+import com.philly.tsrustiptv.tv.ui.streaming.look.FocusKind
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookEntrance
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookFocus
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookPalette
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookShape
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookSpec
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookType
 import com.philly.tsrustiptv.tv.ui.streaming.look.MarkTone
 import com.philly.tsrustiptv.tv.ui.streaming.look.WordmarkCircle
 import com.philly.tsrustiptv.tv.ui.streaming.look.WordmarkPath
 import com.philly.tsrustiptv.tv.ui.streaming.look.WordmarkSpec
 
-val ViaplayLook: LookSpec = DefaultLook.copy(
+val ViaplayLook: LookSpec = LookSpec(
     id = "viaplay",
-    palette = DefaultLook.palette.copy(brand = 0xFFD80C50, brandInk = 0xFFFFFFFF, gradient = listOf(0xFFCC0099, 0xFFFF0000)),
-    shape = DefaultLook.shape.copy(cardKind = CardKind.POSTER, continueKind = CardKind.WIDE),
+    palette = LookPalette(
+        bg = 0xFF1B1B24,
+        surface = 0xFF252433,
+        surface2 = 0xFF302F3E,
+        surface3 = 0xFF3B3A4A,
+        selected = 0xFF43304A,
+        edge = 0xFF3B3A4A,
+        fg = 0xFFF1F0FA,
+        fgMuted = 0xFFD4D3DD,
+        fgSubtle = 0xFFB9B7C5,
+        // The desktop's focus rose: the magenta (#d80c50) reads only 2.5:1 on the highest panel,
+        // and no magenta both rings 3:1 there and carries white text at 4.5:1. The focused button
+        // therefore takes the rose with the floor colour as its text, as the desktop's own
+        // accent buttons do; the magenta stays in the halo, the wall tile and the gradient.
+        accent = 0xFFFF5C86,
+        accentFg = 0xFF1B1B24,
+        accentText = 0xFFFE9CA5,
+        danger = 0xFFFAA090,
+        success = 0xFF84D989,
+        live = 0xFFFF9AA6,
+        scrim = 0xB80E0E14,
+        plate = 0xFFF1F0FA,
+        onImage = 0xFFFFFFFF,
+        onImageMuted = 0xFFDCDBE5,
+        band = 0xFF1B1B24,
+        glow = 0x80D80C50,
+        brand = 0xFFD80C50,
+        brandInk = 0xFFFFFFFF,
+        mark = 0xFFFF4D7A,
+        gradient = listOf(0xFFCC0099, 0xFFFF0000),
+    ),
+    type = LookType(
+        face = Faces.Figtree,
+        displaySp = 36f,
+        headlineSp = 24f,
+        titleSp = 18f,
+        displayWeight = 800,
+        titleWeight = 600,
+        trackingEm = -0.01f,
+    ),
+    shape = LookShape(
+        // Desktop 8 px tiles at 0.66; buttons are pills.
+        cardRadiusDp = 5f,
+        buttonRadiusDp = 999f,
+        cardKind = CardKind.POSTER,
+        continueKind = CardKind.WIDE,
+    ),
+    focus = LookFocus(kind = FocusKind.GROW, scale = 1.05f, ms = 200, caption = CaptionMode.FOCUSED),
+    featured = FeaturedVariant.BILLBOARD,
+    entrance = LookEntrance(durationMs = 960),
     wordmark = WordmarkSpec(
         viewBoxW = 324.6f,
         viewBoxH = 95.2f,
@@ -54,7 +114,7 @@ val ViaplayLook: LookSpec = DefaultLook.copy(
                 " 79.75Q285.80 78.80 286.70 76.70L286.70 76.70L288.10 73.20L265.10 24L282.40 24L295.20" +
                 " 55.70L307.30 24L324.60 24L302.50 77Q300.30 82.40 297.90 86.50Q295.50 90.60 291.95 92.90Q288.40" +
                 " 95.20 282.60 95.20Z",
-                MarkTone.MARK,
+                MarkTone.INK,
             ),
         ),
         circles = listOf(

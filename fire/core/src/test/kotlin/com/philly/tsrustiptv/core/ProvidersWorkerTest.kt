@@ -566,10 +566,13 @@ class ProvidersWorkerTest {
         assertEquals(0, idx.current!!.next)
         assertEquals(0, idx.current!!.fails)
 
+        // A second give-way in a row waits 30 s, not 5 (aFetchThatKeepsGivingWayBacksOff).
+        assertEquals(now + 30_000, idx.current!!.waitUntil)
+
         // Idle again: the same category comes in.
         lists.block = null
         idle = Long.MAX_VALUE
-        now += 5001
+        now += 30_001
         idx.step()
         assertTrue(w.app.cache.hasItems("wx", first.first, first.second))
         assertEquals(3, lists.asked.count { it.second == firstId })
@@ -802,5 +805,181 @@ class ProvidersWorkerTest {
         assertNull(idx.current)
         idx.plan()
         assertNull("and no round after that", idx.current)
+    }
+
+    /**
+     * A matched fetch that gives way again and again backs off: 5 s, 30 s, then 120 s from then
+     * on, and the next category starts at 5 s again once one comes in. Each give-way is a request
+     * started and aborted, so browsing while the pass runs must not repeat it every 5 s.
+     */
+    @Test fun aFetchThatKeepsGivingWayBacksOff() = runBlocking(Dispatchers.Default) {
+        val (w, lists) = relayWorker()
+        var now = 1_000_000L
+        val idx = XtreamIndexer(w.app.catalog, w.app.store, w.app.cache, idleFor = { Long.MAX_VALUE }, clock = { now }, tickMs = 5)
+        idx.plan()
+        val order = idx.matchedOrder("wx")
+        val first = requestOf(w, order[0])
+        val second = requestOf(w, order[1])
+        w.app.http.calls.clear()
+
+        // Starts the plan's fetch, opens a title page that is not cached while it runs, and
+        // answers how long the indexer then waits.
+        suspend fun giveWay(page: Int): Long {
+            lists.blocked = CountDownLatch(1)
+            val step = launch { idx.step() }
+            assertTrue(lists.blocked!!.await(5, TimeUnit.SECONDS))
+            assertTrue(withTimeout(5000) { w.app.catalog.movieInfo("wx", "9$page") }.isOk)
+            withTimeout(5000) { step.join() }
+            return idx.current!!.waitUntil - now
+        }
+
+        lists.block = first.second
+        val waits = ArrayList<Long>()
+        for (page in 0 until 6) {
+            waits.add(giveWay(page))
+            // Nothing is asked before the wait is over.
+            val asked = lists.asked.size
+            now = idx.current!!.waitUntil - 1
+            idx.step()
+            assertEquals("asked during the wait", asked, lists.asked.size)
+            now++
+        }
+        // Asked at 0 s, 5 s and 35 s, then every 2 minutes: three times in the first minute, where
+        // the old 5 s retry asked twelve times.
+        assertEquals(listOf(5000L, 30_000L, 120_000L, 120_000L, 120_000L, 120_000L), waits)
+        assertEquals(6, lists.aborted.get())
+        assertEquals("not a failure", 0, idx.current!!.fails)
+        assertEquals("the same category throughout", 0, idx.current!!.next)
+
+        // The category comes in; the next one that gives way waits 5 s again.
+        lists.block = null
+        idx.step()
+        assertEquals(1, idx.current!!.next)
+        lists.block = second.second
+        assertEquals(5000L, giveWay(6))
+        assertEquals(List(7) { first } + second, lists.asked.toList())
+        assertEquals("nothing but the category requests and the title pages", 8 + 7, w.app.http.calls.count { it.url.contains("category_id=") || it.url.contains("get_vod_info") })
+        assertEquals("one at a time throughout", 1, lists.most.get())
+    }
+
+    /**
+     * On the relay source a series round that could not finish gives up as an incomplete matched
+     * round does: the service categories and then live follow at once, willFill turns false, and
+     * nothing asks the failed category again until the source's next sync, which allows exactly
+     * one more round: three requests for it, none for the categories already cached.
+     */
+    @Test fun anIncompleteSeriesRoundOnTheRelaySourceLetsTheServiceCategoriesFollow() = runBlocking(Dispatchers.Default) {
+        val (w, lists) = relayWorker(seriesDone = false)
+        // The last sync to end is another source's, so starting `run` below clears nothing of wx.
+        assertTrue(w.app.catalog.sync("ws", force = true).isOk)
+        val idle = java.util.concurrent.atomic.AtomicLong(Long.MAX_VALUE)
+        val idx = XtreamIndexer(w.app.catalog, w.app.store, w.app.cache, idleFor = { idle.get() }, clock = { w.now }, tickMs = 5)
+        idx.plan()
+        assertEquals(Kind.SERIES, idx.current!!.kind)
+        assertFalse(idx.current!!.matched)
+        val seriesGroups = w.app.cache.groups("wx", Kind.SERIES)!!
+        val seriesOrder = idx.order(seriesGroups, Kind.SERIES)
+        val bad = "get_series" to seriesGroups[seriesOrder[0]].id
+        lists.missing.add(bad.second)
+        fun inSeries() = idx.current?.let { it.kind == Kind.SERIES && !it.matched } == true
+        val revision = idx.revision.value
+        var steps = 0
+        while (inSeries() && steps < 300) {
+            idx.step()
+            w.now += 31_000
+            steps++
+        }
+        assertEquals("three tries", 3, lists.asked.count { it == bad })
+        assertEquals("the others once each", seriesOrder.drop(1).map { "get_series" to seriesGroups[it].id }, lists.asked.filter { it != bad })
+        assertNull("not recorded", w.app.cache.meta("wx")!!.seriesIndexed)
+        assertTrue("Streaming hears of it", idx.revision.value > revision)
+        assertEquals("the same source's service categories are next", "wx", idx.current?.sourceId)
+        assertTrue(idx.current!!.matched)
+        assertTrue("its service categories are still to come", idx.willFill("wx"))
+
+        // The service categories come in, then live.
+        val matched = idx.matchedOrder("wx")
+        lists.asked.clear()
+        steps = 0
+        while (idx.current?.matched == true && steps < 300) {
+            idx.step()
+            w.now += 31_000
+            steps++
+        }
+        assertEquals("one request per service category", matched.map { requestOf(w, it) }, lists.asked.toList())
+        assertEquals("english", w.app.cache.meta("wx")!!.matchedIndexed)
+        assertFalse("nothing shows as loading any more", idx.willFill("wx"))
+        assertEquals(Kind.LIVE, idx.current?.kind)
+        steps = 0
+        while (idx.active && steps < 100) {
+            idx.step()
+            w.now += 31_000
+            steps++
+        }
+        assertEquals(true, w.app.cache.meta("wx")!!.liveIndexed)
+        assertFalse(bad in lists.asked)
+
+        // A replan, and `run` starting with its replans, ask nothing until the source syncs.
+        val asked = lists.asked.size
+        idx.plan()
+        assertNull(idx.current)
+        idle.set(0) // `run` hears the sync but fetches nothing itself
+        val job = launch { idx.run() }
+        delay(200)
+        assertNull(idx.current)
+        assertEquals(asked, lists.asked.size)
+        assertTrue(w.app.catalog.sync("wx", force = true).isOk)
+        withTimeout(5000) {
+            while (idx.current == null) delay(10)
+        }
+        job.cancelAndJoin()
+        assertEquals("one more series round", Kind.SERIES, idx.current!!.kind)
+        assertFalse(idx.current!!.matched)
+        assertTrue(idx.willFill("wx"))
+
+        // That round asks the failed category three times and nothing else; then nothing is left.
+        lists.asked.clear()
+        w.app.http.calls.clear()
+        idle.set(Long.MAX_VALUE)
+        steps = 0
+        while (idx.active && steps < 300) {
+            idx.step()
+            w.now += 31_000
+            steps++
+        }
+        assertEquals(listOf(bad, bad, bad), lists.asked.toList())
+        assertEquals("not one request more", 3, w.app.http.calls.size)
+        assertFalse(idx.willFill("wx"))
+        idx.plan()
+        assertNull("and no round after that", idx.current)
+    }
+
+    /**
+     * Any source whose series round could not finish stops showing as loading until its next
+     * sync. A source that is not the relay's is still skipped until the next replan, as before
+     * Streaming (indexerWaitsOutNetworkTroubleAndSkipsAfterThreeFailures pins its requests).
+     */
+    @Test fun anIncompleteSeriesRoundStopsShowingAsLoading() = runBlocking {
+        val w = Worker()
+        val idx = w.indexer
+        assertTrue(w.app.catalog.sync("wx", force = true).isOk)
+        w.app.cache.updateMeta("wx") { it.copy(wholeIndexed = listOf(Kind.SERIES, Kind.MOVIE)) }
+        idx.plan()
+        assertTrue(idx.willFill("wx"))
+        w.panel.fail["get_series"] = 404
+        var steps = 0
+        while (idx.active && steps < 50) {
+            idx.step()
+            w.now += 31_000
+            steps++
+        }
+        assertNull(w.app.cache.meta("wx")!!.seriesIndexed)
+        assertNull("skipped until the next replan", idx.current)
+        assertFalse(idx.willFill("wx"))
+        idx.plan()
+        assertEquals("the next replan tries the series again, as before", Kind.SERIES, idx.current?.kind)
+        // Another Categories language is another round, and its categories load again.
+        w.app.store.setSetting("groupLanguage", "all")
+        assertTrue(idx.willFill("wx"))
     }
 }

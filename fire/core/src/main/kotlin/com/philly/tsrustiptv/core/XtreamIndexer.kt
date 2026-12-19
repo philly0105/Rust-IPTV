@@ -10,7 +10,10 @@
 // searches it. Streaming still needs that source's service categories on disk, so after its
 // series pass a matched plan fetches the movie categories that name a streaming service (and the
 // service series categories the series pass hid), one at a time after 5 s idle, at most
-// MATCHED_MAX per Categories language, once: every fetch gives way to any other provider call.
+// MATCHED_MAX per Categories language, once: every fetch gives way to any other provider call,
+// and a category that keeps giving way waits longer each time. A round of either pass that could
+// not finish gives up until the source's next sync, so one category that keeps failing never
+// holds back what comes after it.
 //
 // The app (App.kt) runs one for its lifetime on an IO thread and passes `idleFor`: the time since
 // a stream last played, the player was last open or the app was last in the background. A fetch
@@ -58,6 +61,10 @@ class XtreamIndexer(
         var waitUntil = 0L
         var incomplete = false
         var downloaded = 0
+
+        /** Give-ways in a row of the matched category at [gaveWayAt] (an index into the order). */
+        var gaveWay = 0
+        var gaveWayAt = -1
     }
 
     /** Written by the indexing thread only; volatile so `active` reads right on the main thread. */
@@ -87,6 +94,14 @@ class XtreamIndexer(
      * comes after, would never start.
      */
     private val matchedGaveUp: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /**
+     * "sourceId|language" of series rounds that ended with a category skipped after three
+     * failures, until that source's next sync ends; any thread may read. While an entry is there
+     * Streaming stops showing the source's categories as loading, and on the relay's source the
+     * service categories and live follow instead of waiting behind a category that keeps failing.
+     */
+    private val seriesGaveUp: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     private val revisionFlow = MutableStateFlow(0)
 
     /** Categories to fetch when idle, as (sourceId, kind, category id); any thread may add. */
@@ -110,7 +125,8 @@ class XtreamIndexer(
 
     /**
      * True while a background pass may still fill this source's categories. Any thread: it reads the
-     * Store, meta.json, `stopped`, `wholeFailed` and `matchedGaveUp`, never the indexer's `language` or `current`.
+     * Store, meta.json, `stopped`, `wholeFailed`, `seriesGaveUp` and `matchedGaveUp`, never the
+     * indexer's `language` or `current`.
      * Streaming shows a source's unfetched categories as loading while this holds, and as "no
      * titles" once it does not.
      */
@@ -121,7 +137,7 @@ class XtreamIndexer(
         val lang = store.str("groupLanguage")
         val relay = catalog.relaySearches(sourceId)
         if (!relay && WHOLE_KINDS.any { it !in meta.wholeIndexed.orEmpty() && "$sourceId|$it" !in wholeFailed }) return true
-        if (meta.seriesIndexed.orEmpty() != lang) return true
+        if (meta.seriesIndexed.orEmpty() != lang && "$sourceId|$lang" !in seriesGaveUp) return true
         return relay && meta.matchedIndexed.orEmpty() != lang && "$sourceId|$lang" !in matchedGaveUp
     }
 
@@ -131,7 +147,7 @@ class XtreamIndexer(
      * language, or (the relay's source only) whose streaming service categories aren't, or whose
      * live channels aren't. Series and service categories come before live. A source the
      * provider refused is left out until its next sync, and so are the service categories of a
-     * round that could not finish.
+     * round that could not finish, and the relay source's series after such a round.
      */
     fun plan(skip: String = "") {
         language = store.str("groupLanguage")
@@ -142,7 +158,10 @@ class XtreamIndexer(
             val meta = lazyMeta(s) ?: continue
             val relay = catalog.relaySearches(s.id)
             val whole = if (relay) null else WHOLE_KINDS.firstOrNull { it !in meta.wholeIndexed.orEmpty() && "${s.id}|$it" !in wholeFailed }
-            val needSeries = meta.seriesIndexed.orEmpty() != language
+            // Another source's incomplete series round is tried again at the next replan, as it
+            // was before Streaming; the relay source's waits for its sync, so its service
+            // categories are not held back.
+            val needSeries = meta.seriesIndexed.orEmpty() != language && !(relay && "${s.id}|$language" in seriesGaveUp)
             // Other sources' whole-list passes already cover every category.
             val needMatched = relay && meta.matchedIndexed.orEmpty() != language && "${s.id}|$language" !in matchedGaveUp
             next = when {
@@ -206,8 +225,9 @@ class XtreamIndexer(
             catalog.syncProgress.collect {
                 if (it != null && !it.active) {
                     // A finished sync may carry new credentials: the source gets another try,
-                    // and its service categories one more round.
+                    // and its series and service categories one more round.
                     stopped.remove(it.sourceId)
+                    seriesGaveUp.removeIf { key -> key.startsWith("${it.sourceId}|") }
                     matchedGaveUp.removeIf { key -> key.startsWith("${it.sourceId}|") }
                     replan = true
                 }
@@ -255,8 +275,17 @@ class XtreamIndexer(
         while (bg.next < order.size && cache.hasItems(source.id, bg.kind, order[bg.next])) bg.next++
         if (bg.next >= order.size) {
             if (bg.kind == Kind.SERIES) {
-                val done = !bg.incomplete && cache.updateMeta(source.id) { it.copy(seriesIndexed = language) }
-                plan(if (done) "" else source.id)
+                if (bg.incomplete) {
+                    // Left unrecorded, so a later round asks the failed categories again. Until
+                    // the source's next sync Streaming stops waiting for them, and the relay
+                    // source moves on to its service categories and live. Any other source is
+                    // skipped until the next replan, as before.
+                    seriesGaveUp.add("${source.id}|$language")
+                    plan(if (catalog.relaySearches(source.id)) "" else source.id)
+                } else {
+                    val done = cache.updateMeta(source.id) { it.copy(seriesIndexed = language) }
+                    plan(if (done) "" else source.id)
+                }
                 revisionFlow.value++
             } else {
                 finishLive(source)
@@ -333,7 +362,8 @@ class XtreamIndexer(
      * Fetches the matched plan's next category, or records the pass and moves on when none is
      * left. The fetch yields: any other provider call cancels it, and so does the app stopping
      * being idle (a stream loading, the player opening, the app leaving the front), checked every
-     * tick. A fetch that gave way is no failure: the same category is asked again after 5 s.
+     * tick. A fetch that gave way is no failure: the same category is asked again after 5 s,
+     * then 30 s, then every 2 minutes while it keeps giving way.
      */
     private suspend fun stepMatched(bg: Plan, source: Source) {
         val order = bg.matchedOrder ?: matchedOrder(source.id).also { bg.matchedOrder = it }
@@ -373,7 +403,18 @@ class XtreamIndexer(
                 if (bg.downloaded == 1 || bg.downloaded % 5 == 0) revisionFlow.value++
             }
             out is Outcome.Err && (out.code == ErrorCode.AUTH || out.code == ErrorCode.EXPIRED) -> stop(source)
-            out is Outcome.Err && out.code == ErrorCode.CANCELLED -> bg.waitUntil = clock() + 5000
+            out is Outcome.Err && out.code == ErrorCode.CANCELLED -> {
+                // Each give-way is a request the provider started and lost. Browsing that keeps
+                // interrupting one category must not repeat it every 5 s, so the wait grows. It
+                // belongs to the category: one that comes in, is skipped or turns up cached
+                // starts the next at the shortest wait.
+                if (bg.gaveWayAt != bg.next) {
+                    bg.gaveWayAt = bg.next
+                    bg.gaveWay = 0
+                }
+                bg.waitUntil = clock() + GIVE_WAY_WAITS[minOf(bg.gaveWay, GIVE_WAY_WAITS.lastIndex)]
+                bg.gaveWay++
+            }
             else -> {
                 // Network trouble: wait, try the category again, and skip it after three failures.
                 bg.fails++
@@ -414,6 +455,9 @@ class XtreamIndexer(
     private companion object {
         /** The kinds sorted in from one whole-list request, in order. */
         val WHOLE_KINDS = listOf(Kind.SERIES, Kind.MOVIE)
+
+        /** Waits after give-ways in a row of one matched category; the last repeats. */
+        val GIVE_WAY_WAITS = longArrayOf(5_000, 30_000, 120_000)
     }
 
     /** Every live group is fetched: records the live channel count and moves to the next source. */

@@ -119,6 +119,140 @@ class StreamingFilesTest {
         assertNull("a missing file asks the caller to reload", StreamingFiles.findRecords(File(dir, "gone.bin"), 42L))
     }
 
+    /** What a lookup must answer, straight from the rows written: every record of each hash, in file order. */
+    private fun expected(rows: List<Triple<Long, Int, Int>>, hashes: Collection<Long>): Map<Long, List<IndexRecord>> =
+        rows.sortedWith(compareBy({ it.first }, { it.second }, { it.third }))
+            .filter { it.first in hashes }
+            .groupBy({ it.first }, { IndexRecord(it.second, it.third) })
+
+    private fun found(file: File, hashes: Collection<Long>): Map<Long, List<IndexRecord>> {
+        val lookup = StreamingFiles.findRecords(file, hashes)
+        assertTrue("$lookup", lookup is StreamingFiles.RecordLookup.Found)
+        return (lookup as StreamingFiles.RecordLookup.Found).records
+    }
+
+    @Test fun aBatchLookupFindsWhatSingleLookupsFind() {
+        val dir = Fixtures.tempDir("svc")
+        val file = File(dir, StreamingFiles.REFS)
+        val random = Random(23)
+        val rows = ArrayList<Triple<Long, Int, Int>>()
+        // Big enough that a few hashes are searched block by block and many are read in one pass.
+        repeat(60_000) { rows += Triple(random.nextLong(), random.nextInt(0, 12), random.nextInt(0, Int.MAX_VALUE)) }
+        // A hash held by more records than a block, so its run crosses block edges.
+        repeat(StreamingFiles.BLOCK_RECORDS * 2 + 7) { rows += Triple(99L, it % 12, it) }
+        rows += Triple(Long.MIN_VALUE, 3, 1)
+        rows += Triple(Long.MAX_VALUE, 11, Int.MAX_VALUE)
+        records(file, rows)
+        val sorted = rows.sortedWith(compareBy({ it.first }, { it.second }, { it.third }))
+        val first = sorted.first().first
+        val last = sorted.last().first
+        val present = rows.map { it.first }.distinct()
+        val held = present.toHashSet()
+        val absent = List(50) { random.nextLong() }.filter { it !in held } + listOf(0L, 98L, 100L).filter { it !in held }
+
+        val asks = listOf(
+            listOf(first),
+            listOf(last),
+            listOf(99L),
+            listOf(43L),
+            listOf(first, last, 99L, 43L),
+            // Repeated hashes are one lookup and one map entry.
+            listOf(first, first, 99L, 99L, last),
+            // Ten hashes in about 120 blocks: each is searched block by block.
+            present.shuffled(random).take(6) + absent.take(4),
+            // Many hashes: one pass over the whole file.
+            present.shuffled(random).take(5000) + absent + listOf(first, last, 99L),
+            present,
+            absent,
+            emptyList(),
+        )
+        for (ask in asks) {
+            val batch = found(file, ask)
+            assertEquals("${ask.size} hashes", expected(rows, ask.toHashSet()), batch)
+            // The single lookup agrees on each hash; a sample of the long asks keeps the test quick.
+            for (h in ask.toSet().take(300)) assertEquals(batch[h].orEmpty(), StreamingFiles.findRecords(file, h))
+        }
+        assertEquals(StreamingFiles.BLOCK_RECORDS * 2 + 7, found(file, listOf(99L))[99L]!!.size)
+
+        // An empty table holds nothing; a missing one asks the caller to reload.
+        val empty = File(dir, StreamingFiles.KEYS).apply { writeBytes(ByteArray(0)) }
+        assertEquals(emptyMap<Long, List<IndexRecord>>(), found(empty, listOf(first, 42L)))
+        assertEquals(emptyList<IndexRecord>(), StreamingFiles.findRecords(empty, first))
+        val gone = File(dir, "gone.bin")
+        assertTrue(StreamingFiles.findRecords(gone, listOf(42L)) === StreamingFiles.RecordLookup.Missing)
+        assertNull(StreamingFiles.findRecords(gone, 42L))
+    }
+
+    @Test fun aTableThatIsNotWholeRecordsIsTornForBothLookups() {
+        val dir = Fixtures.tempDir("svc")
+        val file = File(dir, StreamingFiles.REFS)
+        val rows = List(2000) { Triple(it * 7L, it % 12, it) }
+        records(file, rows)
+        for (extra in 1 until StreamingFiles.RECORD_BYTES) {
+            val torn = File(dir, "torn-$extra.bin").apply { writeBytes(file.readBytes() + ByteArray(extra) { 0x55 }) }
+            assertTrue(StreamingFiles.findRecords(torn, listOf(0L, 7L)) === StreamingFiles.RecordLookup.Torn)
+            // Asking for nothing still says the file is not the one the build wrote.
+            assertTrue(StreamingFiles.findRecords(torn, emptyList()) === StreamingFiles.RecordLookup.Torn)
+            assertNull(StreamingFiles.findRecords(torn, 7L))
+        }
+        // A file shorter than one record is torn too.
+        val stub = File(dir, "stub.bin").apply { writeBytes(ByteArray(5)) }
+        assertTrue(StreamingFiles.findRecords(stub, listOf(0L)) === StreamingFiles.RecordLookup.Torn)
+        assertEquals(listOf(IndexRecord(1, 1)), StreamingFiles.findRecords(file, 7L))
+    }
+
+    @Test fun aTitleLineIsReadNoFurtherThanTheLimit() {
+        val dir = Fixtures.tempDir("svc")
+        val max = StreamingFiles.TITLE_LINE_MAX
+
+        // A title whose line and newline take exactly the limit reads; one byte more and it does not decode.
+        val row = TitleRow(Kind.MOVIE, "a", n = "", x = 0, c = listOf(CopyRow(0, "1", 0)))
+        val bare = Model.json.encodeToString(TitleRow.serializer(), row).toByteArray(Charsets.UTF_8).size
+        val fits = row.copy(n = "v".repeat(max - 1 - bare))
+        val over = row.copy(n = "v".repeat(max - bare))
+        val file = File(dir, StreamingFiles.TITLES)
+        val second: Int
+        FileOutputStream(file).use { out ->
+            val a = (Model.json.encodeToString(TitleRow.serializer(), fits) + "\n").toByteArray(Charsets.UTF_8)
+            assertEquals(max, a.size)
+            out.write(a)
+            second = a.size
+            out.write((Model.json.encodeToString(TitleRow.serializer(), over) + "\n").toByteArray(Charsets.UTF_8))
+            out.write((Model.json.encodeToString(TitleRow.serializer(), row) + "\n").toByteArray(Charsets.UTF_8))
+        }
+        TitleLines(file).use { lines ->
+            assertEquals(fits, lines.title(0))
+            assertTrue(lines.bytesAsked <= max)
+            val before = lines.bytesAsked
+            assertNull("a line past the limit counts as one that does not decode", lines.title(second))
+            assertNull(lines.line(second))
+            assertTrue(lines.bytesAsked - before <= 2L * max)
+            // The reader is not stuck: the line after it reads.
+            assertEquals(row, lines.title(second + max + 1))
+        }
+
+        // A zero-filled file of the large fixture's size, and one endless line: null after the limit.
+        val zeros = File(dir, "zeros.jsonl").apply { writeBytes(ByteArray(1_200_000)) }
+        val endless = File(dir, "endless.jsonl").apply { writeBytes(ByteArray(1_200_000) { 'x'.code.toByte() }) }
+        for (f in listOf(zeros, endless)) {
+            TitleLines(f).use { lines ->
+                assertNull(f.name, lines.line(0))
+                assertEquals(f.name, max.toLong(), lines.bytesAsked)
+                assertNull(f.name, lines.title(500_000))
+                assertEquals(f.name, 2L * max, lines.bytesAsked)
+            }
+            assertNull(f.name, StreamingFiles.readTitle(f, 0))
+        }
+
+        // A last line without its newline still reads when the file ends inside the limit, even at its edge.
+        val edge = File(dir, "edge.jsonl").apply { writeBytes(ByteArray(max) { 'y'.code.toByte() }) }
+        TitleLines(edge).use { lines ->
+            assertEquals("y".repeat(max), lines.line(0))
+            assertEquals(max.toLong(), lines.bytesAsked)
+            assertEquals("y".repeat(10), lines.line(max - 10))
+        }
+    }
+
     @Test fun titleLinesReadUtf8AtAnOffset() {
         val dir = Fixtures.tempDir("svc")
         val file = File(dir, StreamingFiles.TITLES)

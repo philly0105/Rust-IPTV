@@ -15,10 +15,8 @@ import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.io.Closeable
 import java.io.File
 import java.io.IOException
-import java.io.RandomAccessFile
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -537,7 +535,7 @@ class StreamingIndex(
         read(emptyList()) { l, rules ->
             val p = parseRef(ref) ?: return@read emptyList()
             if (p.sourceId !in rules.sourceOrder) return@read emptyList()
-            val records = Records(StreamingFiles.refsFile(l.dir)).use { it.find(StreamingFiles.refHash(ref)) }
+            val records = StreamingFiles.refHash(ref).let { h -> findRecords(StreamingFiles.refsFile(l.dir), listOf(h))[h].orEmpty() }
             val out = ArrayList<ServiceId>()
             for (service in records.map { it.service }.distinct().sorted()) {
                 val id = ServiceId.entries.getOrNull(service) ?: continue
@@ -589,7 +587,7 @@ class StreamingIndex(
         if (refs.isEmpty()) return
         val byService = views.associateBy { it.service.ordinal }
         // One open of refs.bin for every ref: the screens rerun this on each change of the Store.
-        val found = Records(StreamingFiles.refsFile(l.dir)).use { it.find(refs.map(StreamingFiles::refHash)) }
+        val found = findRecords(StreamingFiles.refsFile(l.dir), refs.map(StreamingFiles::refHash))
         val hits = HashMap<Int, LinkedHashSet<Int>>()
         for (records in found.values) {
             for (rec in records) if (rec.service in byService) hits.getOrPut(rec.service) { LinkedHashSet() } += rec.offset
@@ -606,108 +604,22 @@ class StreamingIndex(
     }
 
     /**
-     * refs.bin or keys.bin, opened once for all of one query's lookups (records sorted by hash as a
-     * signed Long, then service; the layout StreamingFiles.findRecords reads). Each lookup reads a
-     * whole block of records instead of one value per seek, and many lookups read the file once
-     * from start to end instead, whichever reads less.
+     * The records of every hash, from one open of refs.bin or keys.bin for all of one query's
+     * lookups. StreamingFiles alone knows the record layout; this turns what it found into the
+     * read's Missing (reload and retry) or Damaged (the file is not what the build wrote).
      */
-    private inner class Records(file: File) : Closeable {
-        private val raf: RandomAccessFile = try {
-            RandomAccessFile(file, "r")
-        } catch (e: IOException) {
-            throw Missing()
-        }
-        private val total: Long
-
-        /** One block of records and one hash, reused by every lookup of this query. */
-        private val block = ByteArray(BLOCK_RECORDS * RECORD_BYTES)
-        private val value = ByteArray(8)
-
-        init {
-            recordFileOpens.incrementAndGet()
-            val length = try {
-                raf.length()
-            } catch (e: IOException) {
-                raf.close()
-                throw Missing()
+    private fun findRecords(file: File, hashes: Collection<Long>): Map<Long, List<IndexRecord>> =
+        when (val found = StreamingFiles.findRecords(file, hashes)) {
+            is StreamingFiles.RecordLookup.Found -> {
+                recordFileOpens.incrementAndGet()
+                found.records
             }
-            // A torn record means the file is not the one the build wrote.
-            if (length % RECORD_BYTES != 0L) {
-                raf.close()
+            StreamingFiles.RecordLookup.Torn -> {
+                recordFileOpens.incrementAndGet()
                 throw Damaged()
             }
-            total = length / RECORD_BYTES
+            StreamingFiles.RecordLookup.Missing -> throw Missing()
         }
-
-        /** The records of each hash found; a hash with none is absent from the map. */
-        fun find(hashes: Collection<Long>): Map<Long, List<IndexRecord>> {
-            if (hashes.isEmpty() || total == 0L) return emptyMap()
-            val sorted = hashes.toLongArray().also { it.sort() }.distinct()
-            val blocks = (total + BLOCK_RECORDS - 1) / BLOCK_RECORDS
-            // A search reads about log2(blocks) single values and one block; a scan reads every block.
-            val perSearch = 64 - java.lang.Long.numberOfLeadingZeros(blocks) + 1
-            return try {
-                if (sorted.size.toLong() * perSearch >= blocks) {
-                    scan(sorted)
-                } else {
-                    buildMap { for (h in sorted) search(h).takeIf { it.isNotEmpty() }?.let { put(h, it) } }
-                }
-            } catch (e: IOException) {
-                throw Missing()
-            }
-        }
-
-        fun find(hash: Long): List<IndexRecord> = find(listOf(hash))[hash].orEmpty()
-
-        private fun scan(sorted: List<Long>): Map<Long, List<IndexRecord>> {
-            val out = HashMap<Long, MutableList<IndexRecord>>()
-            var next = 0
-            var start = 0L
-            val buf = block
-            while (start < total && next < sorted.size) {
-                val n = minOf(BLOCK_RECORDS.toLong(), total - start).toInt()
-                raf.seek(start * RECORD_BYTES)
-                raf.readFully(buf, 0, n * RECORD_BYTES)
-                for (i in 0 until n) {
-                    val hash = longAt(buf, i * RECORD_BYTES)
-                    while (next < sorted.size && sorted[next] < hash) next++
-                    if (next >= sorted.size) break
-                    if (sorted[next] == hash) out.getOrPut(hash) { ArrayList(2) } += recordAt(buf, i * RECORD_BYTES)
-                }
-                start += n
-            }
-            return out
-        }
-
-        private fun search(hash: Long): List<IndexRecord> {
-            var lo = 0L
-            var hi = total
-            while (hi - lo > BLOCK_RECORDS) {
-                val mid = (lo + hi) ushr 1
-                raf.seek(mid * RECORD_BYTES)
-                raf.readFully(value)
-                if (longAt(value, 0) < hash) lo = mid + 1 else hi = mid
-            }
-            // The first record not below `hash` is in [lo, hi]; its equals follow it, rarely past one block.
-            val out = ArrayList<IndexRecord>(2)
-            val buf = block
-            var start = lo
-            while (start < total) {
-                val n = minOf(BLOCK_RECORDS.toLong(), total - start).toInt()
-                raf.seek(start * RECORD_BYTES)
-                raf.readFully(buf, 0, n * RECORD_BYTES)
-                for (i in 0 until n) {
-                    val h = longAt(buf, i * RECORD_BYTES)
-                    if (h > hash) return out
-                    if (h == hash) out += recordAt(buf, i * RECORD_BYTES)
-                }
-                start += n
-            }
-            return out
-        }
-
-        override fun close() = raf.close()
-    }
 
     // ---- Continue watching and My List ----------------------------------------------------------
 
@@ -723,9 +635,10 @@ class StreamingIndex(
                 // By ref first: the saved copy, or for an episode its series, sits in this service.
                 // One open of refs.bin for every entry.
                 val rows = arrayOfNulls<TitleRow>(considered.size)
-                val byRef = Records(StreamingFiles.refsFile(l.dir)).use { records ->
-                    records.find(targets.mapNotNullTo(HashSet()) { it?.let { t -> StreamingFiles.refHash(t.ref) } })
-                }
+                val byRef = findRecords(
+                    StreamingFiles.refsFile(l.dir),
+                    targets.mapNotNullTo(HashSet()) { it?.let { t -> StreamingFiles.refHash(t.ref) } },
+                )
                 for (i in considered.indices) {
                     val t = targets[i] ?: continue
                     val records = byRef[StreamingFiles.refHash(t.ref)] ?: continue
@@ -745,7 +658,7 @@ class StreamingIndex(
                     fillSavedKeys(missing.map { considered[it] to targets[it]!! })
                     val keys = missing.mapNotNull { i -> savedKeys[targets[i]!!.ref]?.takeIf { it !== NOT_FOUND }?.let { i to it } }
                     if (keys.isNotEmpty()) {
-                        val byKey = Records(StreamingFiles.keysFile(l.dir)).use { records -> records.find(keys.mapTo(HashSet()) { it.second.hash }) }
+                        val byKey = findRecords(StreamingFiles.keysFile(l.dir), keys.mapTo(HashSet()) { it.second.hash })
                         for ((i, key) in keys) {
                             val t = targets[i]!!
                             val records = byKey[key.hash] ?: continue
@@ -1168,31 +1081,11 @@ class StreamingIndex(
         /** Order entries featured() examines at most, across top, new and all (amended section 5). */
         const val FEATURED_SCAN_MAX = 600
 
-        const val RECORD_BYTES = StreamingFiles.RECORD_BYTES
-
-        /** Records read at once from refs.bin or keys.bin: 6.5 KB. */
-        const val BLOCK_RECORDS = 512
-
         /** Saved entries looked at per call, and how many of the newest may be matched by title. */
         const val SAVED_SCAN_MAX = 400
         const val SAVED_KEY_MAX = 100
 
         val FACET_PREFIX = ServiceRows.FACET_PREFIX
-
-        /** A big-endian Long, as the builder's DataOutputStream wrote it. */
-        fun longAt(b: ByteArray, at: Int): Long {
-            var v = 0L
-            for (i in 0 until 8) v = (v shl 8) or (b[at + i].toLong() and 0xff)
-            return v
-        }
-
-        /** The service byte and title offset after a record's hash. */
-        fun recordAt(b: ByteArray, at: Int): IndexRecord {
-            val service = b[at + 8].toInt() and 0xff
-            val offset = ((b[at + 9].toInt() and 0xff) shl 24) or ((b[at + 10].toInt() and 0xff) shl 16) or
-                ((b[at + 11].toInt() and 0xff) shl 8) or (b[at + 12].toInt() and 0xff)
-            return IndexRecord(service, offset)
-        }
     }
 }
 

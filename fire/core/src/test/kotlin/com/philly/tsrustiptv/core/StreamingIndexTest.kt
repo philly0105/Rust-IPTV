@@ -666,6 +666,44 @@ class StreamingIndexTest {
         }
     }
 
+    @Test fun aTornRefsOrKeysFileIsNoticedAndTheGenerationRebuilt() = runBlocking {
+        for (file in listOf(StreamingFiles.REFS, StreamingFiles.KEYS)) {
+            val app = TestApp()
+            StreamingFixtures.small(app)
+            // A saved copy in a category that feeds no service is placed through keys.bin.
+            val name = "Quellan Morrow Ashgrove (2003)"
+            StreamingFixtures.writeSource(
+                app, "sd",
+                movies = listOf(
+                    FixtureGroup(StreamingFixtures.category(Kind.MOVIE, "NETFLIX MOVIES"), listOf(FixtureTitle("n1", name, added = 1_700_005_000))),
+                    FixtureGroup(StreamingFixtures.category(Kind.MOVIE, "IR - PERSIAN SUB/DUB"), listOf(FixtureTitle("p1", name))),
+                ),
+            )
+            val index = streamingIndexOf(app)
+            index.refresh()
+            val n = StreamingFiles.readCurrent(app.cache)!!
+            val listed = ref("sd", Kind.MOVIE, "n1")
+            app.store.setPosition(ref("sd", Kind.MOVIE, "p1"), name, 700, 7000)
+            assertEquals(file, listOf(netflix), index.servicesOf(listed))
+            assertEquals(file, 1, index.continueWatching(netflix).size)
+
+            // A record cut short: the file is not the one the build wrote.
+            File(currentDir(app), file).appendBytes(ByteArray(5))
+            if (file == StreamingFiles.REFS) {
+                assertEquals(file, emptyList<ServiceId>(), index.servicesOf(listed))
+            } else {
+                assertTrue(file, index.continueWatching(netflix).isEmpty())
+            }
+            assertTrue(file, StreamingFiles.isDamaged(app.cache, n))
+            assertFalse(file, index.status.value.ready)
+
+            assertTrue(file, index.refresh().merged)
+            assertEquals(file, listOf(netflix), index.servicesOf(listed))
+            assertEquals(file, 1, index.continueWatching(netflix).size)
+            assertTrue(file, app.http.calls.isEmpty())
+        }
+    }
+
     @Test fun theLoopRebuildsADamagedGenerationWithoutWaitingForThePoll() = runBlocking {
         val app = TestApp()
         StreamingFixtures.small(app)

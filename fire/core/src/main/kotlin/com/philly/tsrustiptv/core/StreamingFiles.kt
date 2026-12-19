@@ -242,6 +242,16 @@ object StreamingFiles {
     /** Bytes per refs.bin and keys.bin record: hash (Long), service ordinal (Byte), title offset (Int). */
     const val RECORD_BYTES = 13
 
+    /** Records read at once from refs.bin or keys.bin: 6.5 KB. */
+    const val BLOCK_RECORDS = 512
+
+    /**
+     * Bytes a title line may take from its offset, its newline included. A real line is a few
+     * hundred bytes; a line that runs on past this is not what the build wrote (a zero-filled
+     * titles.jsonl has no newline at all), so the reader stops here instead of reading to the end.
+     */
+    const val TITLE_LINE_MAX = 64 * 1024
+
     /** Every title, by date (B's own order; also the few-titles layout and See all of one kind). */
     const val ORDER_ALL = "all"
     const val ORDER_ALL_MOVIES = "all-movies"
@@ -390,32 +400,139 @@ object StreamingFiles {
     }
 
     /**
-     * Every record of refs.bin or keys.bin with this hash, by binary search (records are sorted by
-     * hash as a signed Long, then service). Null when the file is missing.
+     * Every record of refs.bin or keys.bin with this hash, in file order: the batch lookup below
+     * asked for one hash. Null when the file is missing, unreadable or not whole records.
      */
-    fun findRecords(file: File, hash: Long): List<IndexRecord>? = try {
-        RandomAccessFile(file, "r").use { raf ->
-            val total = raf.length() / RECORD_BYTES
+    fun findRecords(file: File, hash: Long): List<IndexRecord>? = when (val found = findRecords(file, listOf(hash))) {
+        is RecordLookup.Found -> found.records[hash].orEmpty()
+        RecordLookup.Missing, RecordLookup.Torn -> null
+    }
+
+    /**
+     * The records of every hash in `hashes`, from one open of refs.bin or keys.bin: a query asks
+     * all its refs at once, so its cost does not grow with the number it looks up. Each lookup
+     * reads a whole block of records rather than one value per seek, and when the lookups are
+     * many the file is read once from start to end instead, whichever reads less. Repeated
+     * hashes are looked up once.
+     */
+    fun findRecords(file: File, hashes: Collection<Long>): RecordLookup {
+        val raf = try {
+            RandomAccessFile(file, "r")
+        } catch (e: IOException) {
+            return RecordLookup.Missing
+        }
+        return try {
+            raf.use {
+                val length = raf.length()
+                // A torn record means the file is not the one the build wrote.
+                if (length % RECORD_BYTES != 0L) return RecordLookup.Torn
+                RecordLookup.Found(RecordReader(raf, length / RECORD_BYTES).find(hashes))
+            }
+        } catch (e: IOException) {
+            RecordLookup.Missing
+        }
+    }
+
+    /** What a batch lookup in refs.bin or keys.bin found. */
+    sealed class RecordLookup {
+        /** The records of each hash found, in file order; a hash with none is absent from the map. */
+        class Found(val records: Map<Long, List<IndexRecord>>) : RecordLookup()
+
+        /** The file is missing or could not be read: the generation may have been swapped or cleared. */
+        object Missing : RecordLookup()
+
+        /** The file's length is not a whole number of records, so it is not the file the build wrote. */
+        object Torn : RecordLookup()
+    }
+
+    /**
+     * The one place that knows a record's layout: a big-endian Long hash, a service ordinal byte
+     * and a big-endian Int title offset, sorted by hash as a signed Long, then service.
+     */
+    private class RecordReader(private val raf: RandomAccessFile, private val total: Long) {
+        private val block = ByteArray(BLOCK_RECORDS * RECORD_BYTES)
+        private val value = ByteArray(8)
+
+        fun find(hashes: Collection<Long>): Map<Long, List<IndexRecord>> {
+            if (hashes.isEmpty() || total == 0L) return emptyMap()
+            val sorted = distinctSorted(hashes)
+            val blocks = (total + BLOCK_RECORDS - 1) / BLOCK_RECORDS
+            // A search reads about log2(blocks) single hashes and one block; a scan reads every block.
+            val perSearch = 64 - java.lang.Long.numberOfLeadingZeros(blocks) + 1
+            if (sorted.size.toLong() * perSearch >= blocks) return scan(sorted)
+            val out = HashMap<Long, List<IndexRecord>>()
+            for (h in sorted) search(h).takeIf { it.isNotEmpty() }?.let { out[h] = it }
+            return out
+        }
+
+        private fun scan(sorted: LongArray): Map<Long, List<IndexRecord>> {
+            val out = HashMap<Long, MutableList<IndexRecord>>()
+            var next = 0
+            var start = 0L
+            while (start < total && next < sorted.size) {
+                val n = readBlock(start)
+                for (i in 0 until n) {
+                    val hash = longAt(block, i * RECORD_BYTES)
+                    while (next < sorted.size && sorted[next] < hash) next++
+                    if (next >= sorted.size) break
+                    if (sorted[next] == hash) out.getOrPut(hash) { ArrayList(2) } += recordAt(block, i * RECORD_BYTES)
+                }
+                start += n
+            }
+            return out
+        }
+
+        private fun search(hash: Long): List<IndexRecord> {
             var lo = 0L
             var hi = total
-            while (lo < hi) {
+            while (hi - lo > BLOCK_RECORDS) {
                 val mid = (lo + hi) ushr 1
                 raf.seek(mid * RECORD_BYTES)
-                if (raf.readLong() < hash) lo = mid + 1 else hi = mid
+                raf.readFully(value)
+                if (longAt(value, 0) < hash) lo = mid + 1 else hi = mid
             }
+            // The first record not below `hash` is in [lo, hi]; its equals follow it, rarely past one block.
             val out = ArrayList<IndexRecord>(2)
-            var at = lo
-            while (at < total) {
-                raf.seek(at * RECORD_BYTES)
-                if (raf.readLong() != hash) break
-                val service = raf.readByte().toInt() and 0xff
-                out += IndexRecord(service, raf.readInt())
-                at++
+            var start = lo
+            while (start < total) {
+                val n = readBlock(start)
+                for (i in 0 until n) {
+                    val h = longAt(block, i * RECORD_BYTES)
+                    if (h > hash) return out
+                    if (h == hash) out += recordAt(block, i * RECORD_BYTES)
+                }
+                start += n
             }
-            out
+            return out
         }
-    } catch (e: IOException) {
-        null
+
+        /** Reads up to one block of records from record `start` into `block`; answers how many. */
+        private fun readBlock(start: Long): Int {
+            val n = minOf(BLOCK_RECORDS.toLong(), total - start).toInt()
+            raf.seek(start * RECORD_BYTES)
+            raf.readFully(block, 0, n * RECORD_BYTES)
+            return n
+        }
+
+        private fun distinctSorted(hashes: Collection<Long>): LongArray {
+            val all = hashes.toLongArray().also { it.sort() }
+            var n = 0
+            for (i in all.indices) if (i == 0 || all[i] != all[n - 1]) all[n++] = all[i]
+            return all.copyOf(n)
+        }
+
+        private fun longAt(b: ByteArray, at: Int): Long {
+            var v = 0L
+            for (i in 0 until 8) v = (v shl 8) or (b[at + i].toLong() and 0xff)
+            return v
+        }
+
+        private fun recordAt(b: ByteArray, at: Int): IndexRecord {
+            val service = b[at + 8].toInt() and 0xff
+            val offset = ((b[at + 9].toInt() and 0xff) shl 24) or ((b[at + 10].toInt() and 0xff) shl 16) or
+                ((b[at + 11].toInt() and 0xff) shl 8) or (b[at + 12].toInt() and 0xff)
+            return IndexRecord(service, offset)
+        }
     }
 
     /** One title line at a byte offset, or null when the file is missing or the offset is past its end. */
@@ -475,25 +592,41 @@ class TitleLines(file: File) : Closeable {
     private val chunk = ByteArray(4096)
     private val line = ByteArrayOutputStream(512)
 
-    /** The raw line at `offset`, or null past the end of the file. */
+    /** Bytes this reader has asked the file for. Tests hold one line's reads to TITLE_LINE_MAX with it. */
+    internal var bytesAsked = 0L
+        private set
+
+    /**
+     * The raw line at `offset`, or null past the end of the file or when no line ends within
+     * StreamingFiles.TITLE_LINE_MAX bytes of it. A line ends at '\n' or at the end of the file
+     * (the last line may lack its newline). The reader never asks for more than the limit.
+     */
     fun line(offset: Int): String? {
-        if (offset < 0 || offset >= raf.length()) return null
+        val length = raf.length()
+        if (offset < 0 || offset >= length) return null
+        val window = minOf(StreamingFiles.TITLE_LINE_MAX.toLong(), length - offset).toInt()
         raf.seek(offset.toLong())
         line.reset()
-        while (true) {
-            val n = raf.read(chunk)
+        var read = 0
+        while (read < window) {
+            val want = minOf(chunk.size, window - read)
+            bytesAsked += want
+            val n = raf.read(chunk, 0, want)
             if (n <= 0) break
             val nl = indexOfNewline(chunk, n)
             if (nl >= 0) {
                 line.write(chunk, 0, nl)
-                break
+                return line.toString(Charsets.UTF_8.name())
             }
             line.write(chunk, 0, n)
+            read += n
         }
+        // No newline in the window: the line ran on past the limit, unless the file ended inside it.
+        if (read >= window && window < length - offset) return null
         return line.toString(Charsets.UTF_8.name())
     }
 
-    /** The title at `offset`, or null past the end or for a line that does not decode. */
+    /** The title at `offset`, or null past the end, for a line past the limit, or for a line that does not decode. */
     fun title(offset: Int): TitleRow? {
         val text = line(offset) ?: return null
         return try {

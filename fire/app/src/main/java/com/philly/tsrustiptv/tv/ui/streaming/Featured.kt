@@ -73,6 +73,7 @@ import com.philly.tsrustiptv.tv.ui.onKeys
 import com.philly.tsrustiptv.tv.ui.streaming.look.FeaturedVariant
 import com.philly.tsrustiptv.tv.ui.streaming.look.LocalServiceLook
 import com.philly.tsrustiptv.tv.ui.streaming.look.TextPart
+import com.philly.tsrustiptv.tv.ui.streaming.look.rememberButtonTracking
 import com.philly.tsrustiptv.tv.ui.streaming.look.cased
 import com.philly.tsrustiptv.tv.ui.streaming.look.tracked
 import com.philly.tsrustiptv.tv.ui.widgets.ActionButton
@@ -306,6 +307,8 @@ private fun Copy(
     val app = App.get()
     val colors = Tsr.colors
     val look = LocalServiceLook.current
+    // One tracking for the row of buttons: they drop it together if a label would be cut.
+    val tracking = look.rememberButtonTracking()
     val change by app.store.changes.collectAsState()
     val resume = remember(title.key, change.stamp) { app.store.position(title.copy.ref) != null }
     val inList = remember(title.key, change.stamp) { app.store.inMyList(title.copy.ref) }
@@ -382,6 +385,7 @@ private fun Copy(
                         .defaultFocus(defaultFocus && i == 0),
                     icon = icons[i],
                     onMenu = onMenu?.let { m -> { m(title) } },
+                    letterSpacing = tracking.spacing, onLabelCut = tracking::cut,
                 )
             }
         }

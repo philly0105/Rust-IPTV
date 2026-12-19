@@ -60,7 +60,6 @@ val ShowtimeLook: LookSpec = LookSpec(
         titleSp = 17f,
         displayWeight = 800,
         titleWeight = 800,
-        caps = true,
         trackingEm = 0.03f,
         // Capitals everywhere, captions under the cards too; the labels tracked as the desktop's rail titles.
         capitals = LookCaps(kicker = true, buttons = true, headings = true, brands = true, titles = true, captions = true, trackingEm = 0.1f),

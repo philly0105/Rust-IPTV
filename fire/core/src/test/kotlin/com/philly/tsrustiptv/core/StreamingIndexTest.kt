@@ -482,6 +482,44 @@ class StreamingIndexTest {
         assertTrue(app.http.calls.isEmpty())
     }
 
+    @Test fun aSavedNameOverTheKeyLimitFindsItsOwnTitleAmongSameYearCandidates() = runBlocking {
+        val app = TestApp()
+        StreamingFixtures.small(app)
+        // Three titles share a name of 600 characters and a year and differ only by origin tag, so
+        // they are three rows in one block of keys.bin, each holding the key cut to 512 bytes.
+        val name = StreamingFixtures.longName(600, 7)
+        assertTrue(TitleBounds.jsonBytes(name) > TitleBounds.KEY_BYTES)
+        StreamingFixtures.writeSource(
+            app, "sc",
+            movies = listOf(
+                FixtureGroup(
+                    StreamingFixtures.category(Kind.MOVIE, "NETFLIX MOVIES"),
+                    listOf(
+                        FixtureTitle("fr", "$name (2004) (FR)", added = 1_700_005_000),
+                        FixtureTitle("gb", "$name (2004) (GB)", added = 1_700_005_100),
+                        FixtureTitle("us", "$name (2004) (US)", added = 1_700_005_200),
+                    ),
+                ),
+                FixtureGroup(StreamingFixtures.category(Kind.MOVIE, "IR - PERSIAN SUB/DUB"), listOf(FixtureTitle("p1", "$name (2004) (US)"))),
+            ),
+        )
+        val index = streamingIndexOf(app)
+        index.refresh()
+        assertEquals(3, index.pageAll(netflix, StreamingFiles.ORDER_ALL_MOVIES).count { it.copy.sourceId == "sc" })
+
+        val saved = ref("sc", Kind.MOVIE, "p1")
+        app.store.setPosition(saved, "$name (2004) (US)", 700, 7000)
+        assertTrue("refs.bin does not hold it", index.servicesOf(saved).isEmpty())
+
+        // The (US) title is the last of the three in key order, so a match that fell back to the
+        // first candidate would answer the (FR) one.
+        val cw = index.continueWatching(netflix)
+        assertEquals(1, cw.size)
+        assertEquals(saved, cw[0].entry.r)
+        assertEquals(ref("sc", Kind.MOVIE, "us"), cw[0].title.copy.ref)
+        assertTrue(app.http.calls.isEmpty())
+    }
+
     // ---- servicesOf, resolve ------------------------------------------------------------------------
 
     @Test fun servicesOfAnswersFromTheRefIndex() = runBlocking {

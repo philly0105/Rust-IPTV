@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
@@ -83,6 +84,10 @@ fun ActionButton(
     danger: Boolean = false,
     enabled: Boolean = true,
     onMenu: (() -> Unit)? = null,
+    /** Unspecified keeps the body style's spacing; a service look passes its tracked capitals. */
+    letterSpacing: TextUnit = TextUnit.Unspecified,
+    /** Called when the label does not fit and ends in an ellipsis, so a row can drop its tracking. */
+    onLabelCut: (() -> Unit)? = null,
 ) {
     val colors = Tsr.colors
     var focused by remember { mutableStateOf(false) }
@@ -112,7 +117,11 @@ fun ActionButton(
                 Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(20.dp), tint = ink)
                 Spacer(Modifier.width(10.dp))
             }
-            Text(text, style = Tsr.type.body, fontWeight = FontWeight.Medium, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                text, style = Tsr.type.body, fontWeight = FontWeight.Medium, color = ink, letterSpacing = letterSpacing,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                onTextLayout = { if (onLabelCut != null && it.isLineEllipsized(0)) onLabelCut() },
+            )
         }
     }
 }

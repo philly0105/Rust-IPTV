@@ -43,8 +43,11 @@ import com.philly.tsrustiptv.core.text
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-/** While true, DebugSources.queries/featured answer from the sample. INT sets the default to false. */
-const val SAMPLE_DEFAULT = true
+/**
+ * While true, DebugSources.queries/featured answer from the sample. Off by default: a debug build
+ * shows the real index, and the launch extra `--ez streamingSample true` brings the sample back.
+ */
+const val SAMPLE_DEFAULT = false
 
 /**
  * Invented titles covering every Streaming screen state. Debug only. `store` and `parental` are
@@ -52,8 +55,23 @@ const val SAMPLE_DEFAULT = true
  * with App.get().store and App.get().parental (both set before App calls queries()).
  */
 class StreamingSample(private val store: Store? = null, private val parental: Parental? = null) : StreamingQueries, FeaturedQueries {
-    /** Read from the launch extra "streamingSampleState" by DebugSources.onLaunch; "" = every service full. */
+    /**
+     * Read from the launch extra "streamingSampleState" by DebugSources.onLaunch; "" = every service
+     * full. Each state is one the real index can be in:
+     *
+     * - `loading:<id>`  the service has no title yet and a pass may still bring some
+     * - `empty:<id>`    the service has no visible title; its tile stays so the page can be opened
+     * - `pending:<id>`  the service shows its rails while a pass may still bring more
+     * - `syncing`       a sync runs: every service shows its rails and the wall is pending
+     * - `wall-loading`  no generation has loaded yet (status not ready)
+     * - `wall-empty`    a loaded index with no service at all
+     */
     @Volatile var state: String = ""
+        set(value) {
+            field = value
+            // Before the first generation loads the real index is not ready, and the wall says so.
+            statusFlow.value = IndexStatus(generation = 1, ready = value != "wall-loading")
+        }
 
     private val statusFlow = MutableStateFlow(IndexStatus(generation = 1, ready = true))
     override val status: StateFlow<IndexStatus> = statusFlow
@@ -107,7 +125,7 @@ class StreamingSample(private val store: Store? = null, private val parental: Pa
         fun int(from: Int, until: Int) = from + (next() * (until - from)).toInt().coerceIn(0, until - from - 1)
     }
 
-    private class Catalog(val items: List<Item>, val orders: Map<String, List<Item>>, val rails: List<RailInfo>, val movies: Int, val series: Int)
+    private class Catalog(val items: List<Item>, val orders: Map<String, List<Item>>)
 
     private val catalogs: Map<ServiceId, Catalog> by lazy { ServiceId.entries.associateWith { build(it) } }
     private val byRef: Map<String, Item> by lazy { catalogs.values.flatMap { it.items }.associateBy { it.ref } }
@@ -158,7 +176,7 @@ class StreamingSample(private val store: Store? = null, private val parental: Pa
             val members = all.filter { hasFacet(it.facets, f) }
             if (members.isNotEmpty()) orders["facet-${f.id}"] = members
         }
-        return Catalog(items, orders, rails(s, orders), p.movies, p.series)
+        return Catalog(items, orders)
     }
 
     /** The rails of A section 5, restated for the sample's data (ServiceRows.rails throws until A4). */
@@ -185,7 +203,34 @@ class StreamingSample(private val store: Store? = null, private val parental: Pa
 
     // ---- what the screens see --------------------------------------------------------------------
 
-    private fun locked(item: Item): Boolean = item.ref == lockedRef && parental?.isUnlocked() != true
+    /** What the read rules of contract B 6 make of one title: shown, shown locked, or left out. */
+    private enum class Seen { SHOWN, LOCKED, OUT }
+
+    /**
+     * The real index asks the parental rules about each copy, so the sample does too: a title the
+     * user hid, or one locked under Hide mode, is out of every list, count, featured set and
+     * servicesOf. The Netflix title stays locked without a PIN, so its card can be seen at any
+     * time, and acts as an Ask-mode lock; under Hide mode with a PIN set it is left out, as the
+     * index would leave it.
+     */
+    private fun seen(item: Item): Seen {
+        val p = parental
+        val group = groupName(item)
+        if (p != null && p.isHidden(item.ref, group)) return Seen.OUT
+        if (item.ref == lockedRef) {
+            if (p?.isUnlocked() == true) return Seen.SHOWN
+            return if (p != null && p.isEnabled() && p.mode() == "hide") Seen.OUT else Seen.LOCKED
+        }
+        if (p != null && p.needsPin(item.ref, group)) return Seen.LOCKED
+        return Seen.SHOWN
+    }
+
+    private fun locked(item: Item): Boolean = seen(item) == Seen.LOCKED
+
+    private fun visible(order: List<Item>): List<Item> = order.filter { seen(it) != Seen.OUT }
+
+    /** A service's orders without the titles the read rules leave out. */
+    private fun visibleOrders(c: Catalog): Map<String, List<Item>> = c.orders.mapValues { visible(it.value) }
 
     private fun title(item: Item): StreamingTitle {
         val copy = TitleCopy(
@@ -222,17 +267,19 @@ class StreamingSample(private val store: Store? = null, private val parental: Pa
     /** The Store setting by its literal key; absent or not an array reads as none hidden. */
     private fun hidden(): Set<String> = store?.setting(HIDDEN_KEY).arr().map { it.text() }.toSet()
 
-    /** The service the state string makes load or come up empty, if it names one. */
+    /** What the state string makes of one service: "loading", "empty", "pending" or null. */
     private fun stateFor(s: ServiceId): String? {
         val st = state
         return when {
             st == "loading:${s.id}" -> "loading"
             st == "empty:${s.id}" -> "empty"
+            st == "pending:${s.id}" || st == "syncing" -> "pending"
             else -> null
         }
     }
 
-    private fun quiet(s: ServiceId) = stateFor(s) != null
+    /** No title to show: the service is loading or empty. */
+    private fun quiet(s: ServiceId) = stateFor(s).let { it == "loading" || it == "empty" }
 
     override suspend fun wall(): Wall {
         when (state) {
@@ -240,27 +287,41 @@ class StreamingSample(private val store: Store? = null, private val parental: Pa
             "wall-empty" -> return Wall(emptyList(), pending = false)
         }
         val hidden = hidden()
-        val shown = ServiceId.entries.filter { it.id !in hidden }
-        val counts = shown.associateWith { val c = catalogs.getValue(it); c.movies + c.series }
-        val tiles = ServiceId.wallOrder(counts).map {
-            val c = catalogs.getValue(it)
-            WallTile(it, c.movies, c.series, pending = stateFor(it) == "loading")
+        val tiles = HashMap<ServiceId, WallTile>()
+        for (s in ServiceId.entries) {
+            if (s.id in hidden) continue
+            val c = catalogs.getValue(s)
+            val movies = visible(c.orders.getValue("all-movies")).size
+            val series = visible(c.orders.getValue("all-series")).size
+            val st = stateFor(s)
+            // Only a service with a visible title has a tile, as on the real wall; the loading and
+            // empty states keep theirs so their pages can be opened.
+            if (movies + series == 0 && st == null) continue
+            tiles[s] = WallTile(s, movies, series, pending = st == "loading" || st == "pending")
         }
-        return Wall(tiles, pending = tiles.any { it.pending })
+        val ordered = ServiceId.wallOrder(tiles.mapValues { it.value.movies + it.value.series }).map { tiles.getValue(it) }
+        // The real index is pending while any sync runs, whether or not a tile waits on it.
+        return Wall(ordered, pending = state == "syncing" || ordered.any { it.pending })
     }
 
     override suspend fun rails(service: ServiceId): ServiceRails = when (stateFor(service)) {
         "loading" -> ServiceRails(service, emptyList(), 0, 0, pending = true, empty = true)
         "empty" -> ServiceRails(service, emptyList(), 0, 0, pending = false, empty = true)
         else -> {
-            val c = catalogs.getValue(service)
-            ServiceRails(service, c.rails, c.movies, c.series, pending = false, empty = false)
+            val orders = visibleOrders(catalogs.getValue(service))
+            val movies = orders.getValue("all-movies").size
+            val series = orders.getValue("all-series").size
+            val empty = movies + series == 0
+            // Pending with rails on screen: the real index answers this while a pass may still
+            // bring more titles to a service that already has some.
+            val pending = stateFor(service) == "pending"
+            ServiceRails(service, if (empty) emptyList() else rails(service, orders), movies, series, pending = pending, empty = empty)
         }
     }
 
     override suspend fun page(service: ServiceId, rail: String, from: Int, limit: Int): TitlePage {
         if (quiet(service)) return TitlePage(emptyList(), null)
-        val order = catalogs.getValue(service).orders[rail] ?: return TitlePage(emptyList(), null)
+        val order = catalogs.getValue(service).orders[rail]?.let(::visible) ?: return TitlePage(emptyList(), null)
         val start = from.coerceIn(0, order.size)
         val end = (start + limit.coerceIn(1, STREAMING_PAGE_MAX)).coerceAtMost(order.size)
         return TitlePage(order.subList(start, end).map(::title), if (end < order.size) end else null)
@@ -271,28 +332,38 @@ class StreamingSample(private val store: Store? = null, private val parental: Pa
         val c = catalogs.getValue(service)
         val movies = c.orders.getValue("all-movies").filter { it.ref != lockedRef }
         val series = c.orders.getValue("all-series")
-        val out = ArrayList<SavedTitle>()
+        // One entry per title, each judged by its own copy: an entry whose title the read rules
+        // leave out is not listed, and a locked one shows no progress and no label until the PIN.
+        val entries = ArrayList<Pair<Item, Entry>>()
         // A movie at half its length, one at a fifth, and an episode two in.
-        out += saved(movies[1], position = 3000, duration = 6000, at = 3)
-        out += saved(movies[4], position = 1300, duration = 6500, at = 2)
+        entries += movies[1] to entry(movies[1], position = 3000, duration = 6000, at = 3)
+        entries += movies[4] to entry(movies[4], position = 1300, duration = 6500, at = 2)
         val show = series[0]
-        val episode = Entry(r = ref(SOURCE, Kind.EPISODE, "${show.id}-s1e2"), n = show.name, t = SAVED_AT - 1, p = 900, d = 2700, s = show.ref, e = "S1 E2")
-        out += saved(show, episode)
-        // Netflix also lists its locked title, which shows no progress and no label until the PIN.
-        if (service == ServiceId.NETFLIX) out += saved(byRef.getValue(lockedRef), position = 2400, duration = 5400, at = 4)
-        return out.sortedByDescending { it.entry.t }.take(limit.coerceAtLeast(0))
+        entries += show to Entry(r = ref(SOURCE, Kind.EPISODE, "${show.id}-s1e2"), n = show.name, t = SAVED_AT - 1, p = 900, d = 2700, s = show.ref, e = "S1 E2")
+        // Netflix also lists its locked title.
+        if (service == ServiceId.NETFLIX) {
+            val item = byRef.getValue(lockedRef)
+            entries += item to entry(item, position = 2400, duration = 5400, at = 4)
+        }
+        return entries
+            .filter { (item, _) -> seen(item) != Seen.OUT }
+            .map { (item, e) -> saved(item, e) }
+            .sortedByDescending { it.entry.t }
+            .take(limit.coerceAtLeast(0))
     }
 
     override suspend fun myList(service: ServiceId, limit: Int): List<SavedTitle> {
         if (quiet(service) || service !in SAVED_SERVICES) return emptyList()
         val all = catalogs.getValue(service).orders.getValue("all").filter { it.ref != lockedRef }
-        return listOf(all[6], all[11], all[17], all[23]).mapIndexed { i, item ->
-            SavedTitle(Entry(r = item.ref, n = item.name.take(40), t = SAVED_AT - 3600L * (i + 1)), title(item), 0f, "")
-        }.take(limit.coerceAtLeast(0))
+        return listOf(all[6], all[11], all[17], all[23])
+            .mapIndexed { i, item -> item to Entry(r = item.ref, n = item.name.take(40), t = SAVED_AT - 3600L * (i + 1)) }
+            .filter { (item, _) -> seen(item) != Seen.OUT }
+            .map { (item, e) -> SavedTitle(e, title(item), 0f, "") }
+            .take(limit.coerceAtLeast(0))
     }
 
-    private fun saved(item: Item, position: Int, duration: Int, at: Int): SavedTitle =
-        saved(item, Entry(r = item.ref, n = item.name.take(40), t = SAVED_AT - at * 600L, p = position, d = duration))
+    private fun entry(item: Item, position: Int, duration: Int, at: Int): Entry =
+        Entry(r = item.ref, n = item.name.take(40), t = SAVED_AT - at * 600L, p = position, d = duration)
 
     private fun saved(item: Item, entry: Entry): SavedTitle {
         val t = title(item)
@@ -307,19 +378,22 @@ class StreamingSample(private val store: Store? = null, private val parental: Pa
         val c = catalogs.getValue(service)
         val top = c.orders.getValue("top").take(60)
         val new = c.orders.getValue("new").take(60)
-        val seen = HashSet<String>()
+        val taken = HashSet<String>()
         val out = ArrayList<StreamingTitle>()
         for (i in 0 until maxOf(top.size, new.size)) {
             for (item in listOfNotNull(top.getOrNull(i), new.getOrNull(i))) {
                 if (out.size == 8) return out
-                if (item.ref == lockedRef || !seen.add(item.ref)) continue
+                // Never a locked title, and none the read rules leave out.
+                if (seen(item) != Seen.SHOWN || !taken.add(item.ref)) continue
                 out += title(item)
             }
         }
         return out
     }
 
-    override suspend fun servicesOf(ref: String): List<ServiceId> = listOfNotNull(byRef[ref]?.service)
+    /** As the real index: no service for a title the read rules leave out of the lists. */
+    override suspend fun servicesOf(ref: String): List<ServiceId> =
+        listOfNotNull(byRef[ref]?.takeIf { seen(it) != Seen.OUT }?.service)
 
     override suspend fun resolve(copy: TitleCopy): CatalogItem? {
         if (copy.sourceId != SOURCE) return null

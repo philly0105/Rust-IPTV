@@ -153,17 +153,21 @@ fun StreamingWallScreen() {
             if (waited) {
                 Box(body, contentAlignment = Alignment.Center) { Spinner(size = 32.dp, text = stringResource(R.string.streaming_wall_loading)) }
             }
-        tiles.isEmpty() ->
+        tiles.isEmpty() -> {
+            // With services hidden, "add a source" is the wrong advice: the titles are there, the
+            // user hid their tiles. Read with the wall, so it follows the store's last write.
+            val anyHidden = remember(current, change.stamp) { SettingsModel.hiddenServices(app.store).isNotEmpty() }
             Box(body, contentAlignment = Alignment.Center) {
                 EmptyState(
-                    stringResource(R.string.streaming_wall_empty_title),
-                    message = stringResource(R.string.streaming_wall_empty_text),
+                    stringResource(if (anyHidden) R.string.streaming_wall_hidden_title else R.string.streaming_wall_empty_title),
+                    message = stringResource(if (anyHidden) R.string.streaming_wall_hidden_text else R.string.streaming_wall_empty_text),
                     icon = R.drawable.ic_streaming,
                     // Sources and the hidden services both live in Settings.
                     actionLabel = stringResource(R.string.nav_settings),
                     onAction = { nav.go("settings") },
                 )
             }
+        }
         else -> {
             val focusId = listOf(preferId, StreamingMemory.lastService?.id)
                 .firstOrNull { id -> id != null && tiles.any { it.service.id == id } }

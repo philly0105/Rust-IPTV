@@ -69,7 +69,7 @@ data class StreamingTitle(
     val badge: QualityBadge?,       // FacetSet(shown copy's group f).badge(); null when locked
     val locked: Boolean,            // Ask mode and not unlocked: open through the PIN
     val copy: TitleCopy,            // the shown visible copy
-    val copies: Int,                // visible copies
+    val copies: Int,                // visible copies among the ones its row keeps (at most TitleBounds.COPIES_MAX)
 )
 
 /** One rail and its visible title count. */
@@ -802,7 +802,10 @@ class StreamingIndex(
         if (candidates.size <= 1) return candidates.firstOrNull()
         val sameYear = candidates.filter { it.y == key.year }
         if (sameYear.size <= 1) return sameYear.firstOrNull()
-        val exact = if (key.tag == null) key.base else key.base + TitleRules.TAG_SEPARATOR + key.tag
+        // Rows hold the key as the builder cut it (TitleBounds.key), so a name over 512 bytes only
+        // matches its own row when the saved key is cut the same way.
+        val base = TitleBounds.key(key.base)
+        val exact = if (key.tag == null) base else base + TitleRules.TAG_SEPARATOR + key.tag
         return sameYear.firstOrNull { it.key == exact } ?: sameYear.first()
     }
 

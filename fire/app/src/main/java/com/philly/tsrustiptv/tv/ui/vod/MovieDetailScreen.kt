@@ -60,6 +60,7 @@ import com.philly.tsrustiptv.tv.ui.isUpKey
 import com.philly.tsrustiptv.tv.ui.onKeys
 import com.philly.tsrustiptv.tv.ui.streaming.look.LocalServiceLook
 import com.philly.tsrustiptv.tv.ui.streaming.look.TextPart
+import com.philly.tsrustiptv.tv.ui.streaming.look.rememberButtonTracking
 import com.philly.tsrustiptv.tv.ui.streaming.look.cased
 import com.philly.tsrustiptv.tv.ui.widgets.ActionButton
 import com.philly.tsrustiptv.tv.ui.widgets.MenuItem
@@ -83,6 +84,8 @@ fun MovieDetailScreen(params: Route.MovieDetail) {
     // The service's look, null from Movies. The title and the buttons take its type exactly as the
     // featured title and buttons of the service page do, so the two pages read as one.
     val look = LocalServiceLook.current
+    // One tracking for the row of buttons: they drop it together if a label would be cut.
+    val tracking = look.rememberButtonTracking()
     val movieRef = remember { ref(sourceId, Kind.MOVIE, movie.id) }
 
     var revealed by remember { mutableStateOf(params.unlocked || !app.parental.needsPin(movieRef, groupName)) }
@@ -234,13 +237,24 @@ fun MovieDetailScreen(params: Route.MovieDetail) {
                 ActionButton(
                     look.cased(TextPart.BUTTON, playLabel), { play(resumeAt) }, Modifier.defaultFocus().focusWhen(focusPlay) { focusPlay = false },
                     icon = R.drawable.ic_play, onMenu = { showOptions() },
+                    letterSpacing = tracking.spacing, onLabelCut = tracking::cut,
                 )
-                if (resumeAt > 0) ActionButton(look.cased(TextPart.BUTTON, startLabel), { play(0, fromStart = true) }, Modifier.onFocusChanged { startFocused = it.isFocused }, onMenu = { showOptions() })
+                if (resumeAt > 0) {
+                    ActionButton(
+                        look.cased(TextPart.BUTTON, startLabel), { play(0, fromStart = true) }, Modifier.onFocusChanged { startFocused = it.isFocused },
+                        onMenu = { showOptions() },
+                        letterSpacing = tracking.spacing, onLabelCut = tracking::cut,
+                    )
+                }
                 ActionButton(
                     look.cased(TextPart.BUTTON, stringResource(if (inMyList) R.string.vod_in_my_list else R.string.vod_add_my_list)), { toggleMyList() },
                     icon = if (inMyList) R.drawable.ic_check else R.drawable.ic_library, onMenu = { showOptions() },
+                    letterSpacing = tracking.spacing, onLabelCut = tracking::cut,
                 )
-                ActionButton(look.cased(TextPart.BUTTON, watchedLabel), { toggleWatched() }, icon = R.drawable.ic_check, onMenu = { showOptions() })
+                ActionButton(
+                    look.cased(TextPart.BUTTON, watchedLabel), { toggleWatched() }, icon = R.drawable.ic_check, onMenu = { showOptions() },
+                    letterSpacing = tracking.spacing, onLabelCut = tracking::cut,
+                )
                 if (infoError.isNotEmpty()) {
                     ActionButton(
                         look.cased(TextPart.BUTTON, stringResource(R.string.common_retry)),
@@ -249,6 +263,7 @@ fun MovieDetailScreen(params: Route.MovieDetail) {
                             attempt++
                         },
                         onMenu = { showOptions() },
+                        letterSpacing = tracking.spacing, onLabelCut = tracking::cut,
                     )
                 }
             }

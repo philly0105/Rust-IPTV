@@ -21,6 +21,9 @@
     <string name="streaming_wall_loading">Looking for streaming services</string>
     <string name="streaming_wall_empty_title">No streaming services yet</string>
     <string name="streaming_wall_empty_text">A tile appears here for each streaming service your sources name in their categories. Add a source in Settings, or refresh one.</string>
+    <!-- The wall is empty because the user hid every service that has titles. -->
+    <string name="streaming_wall_hidden_title">Your streaming services are hidden</string>
+    <string name="streaming_wall_hidden_text">You hid every service your sources carry. Show them again in Settings &gt; Streaming.</string>
     <string name="streaming_menu_open">Open</string>
     <string name="streaming_menu_hide">Hide this service</string>
     <string name="streaming_hidden_toast">%1$s is hidden. Show it again in Settings &gt; Streaming.</string>

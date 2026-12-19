@@ -11,8 +11,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -20,6 +23,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -135,14 +140,49 @@ fun ActiveLook?.cased(part: TextPart, text: String): String =
 
 /**
  * `style` with the look's letter spacing when it sets `part` in tracked capitals, else as it is.
- * Only the kicker, headings and brand names are tracked: titles and buttons keep their own
- * spacing, and a caption, a line of 110 dp, would lose a word to it.
+ * The kicker, headings, brand names and buttons are tracked, as the desktop tracks its capitalised
+ * labels. Titles keep the face's own spacing, and a caption, a line of 110 dp, would lose a word
+ * to it.
  */
 fun ActiveLook?.tracked(part: TextPart, style: TextStyle): TextStyle {
     val caps = this?.capitals ?: return style
-    val labels = part == TextPart.KICKER || part == TextPart.HEADING || part == TextPart.BRAND
-    if (!labels || !caps.of(part) || caps.trackingEm == 0f) return style
+    if (part == TextPart.TITLE || part == TextPart.CAPTION) return style
+    if (!caps.of(part) || caps.trackingEm == 0f) return style
     return style.copy(letterSpacing = caps.trackingEm.em)
+}
+
+/**
+ * The letter spacing a button label takes: the look's when it sets buttons in tracked capitals,
+ * else Unspecified, which leaves the button as the app draws it.
+ */
+fun ActiveLook?.buttonSpacing(): TextUnit = tracked(TextPart.BUTTON, TextStyle.Default).letterSpacing
+
+/**
+ * The tracking of one row of ActionButtons. Tracked capitals are wider, and a title page's row of
+ * four buttons can run out of room (Disney+'s "Mark as watched" lost its end). When any label of
+ * the row is cut, the whole row drops the tracking together, so the labels stay alike and whole.
+ *
+ *     val tracking = look.rememberButtonTracking()
+ *     ActionButton(label, onClick, letterSpacing = tracking.spacing, onLabelCut = tracking::cut)
+ */
+@Stable
+class ButtonTracking internal constructor(private val wanted: TextUnit) {
+    private var fits by mutableStateOf(true)
+
+    /** The spacing to draw the row's labels with. */
+    val spacing: TextUnit get() = if (fits) wanted else TextUnit.Unspecified
+
+    /** A label of the row ended in an ellipsis. */
+    fun cut() {
+        if (wanted.isSpecified) fits = false
+    }
+}
+
+/** The tracking of a row of buttons on a service page or a title page; kept while the look stays. */
+@Composable
+fun ActiveLook?.rememberButtonTracking(): ButtonTracking {
+    val spacing = buttonSpacing()
+    return remember(spacing) { ButtonTracking(spacing) }
 }
 
 /** The resolved look of the Streaming screen being composed; null outside a service. */

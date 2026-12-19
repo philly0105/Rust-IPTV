@@ -135,9 +135,9 @@ The frame draws `ServiceChrome` around every page of a tab. Attributes marked "f
 
 | Hook (`data-svc`) | Element | State attributes |
 |---|---|---|
-| `chrome` | The whole takeover below the tab strip | `data-top-bar` (`overlay`, `solid`), `data-scrolled` (flag), `data-phone` (flag), `data-service-chrome` (the id). Sets `--svc-top-bar-height`, `--svc-top-bar-offset`, `--svc-bottom-bar-height`, `--svc-scrollbar` and `--svc-gutter-end` (see One gutter below). |
+| `chrome` | The whole takeover below the tab strip | `data-top-bar` (`overlay`, `solid`), `data-scrolled` (flag), `data-phone` (flag), `data-short` (flag: the window is 520px tall or less, so the tab strip slims and the phone bottom bar shows icons only), `data-bars-away` (flag: in a short window, the page is being read downwards, so the tab strip and top bar have slid up and the bottom bar down), `data-service-chrome` (the id). Sets `--svc-top-bar-height`, `--svc-top-bar-offset`, `--svc-bottom-bar-height`, `--svc-scrollbar` and `--svc-gutter-end` (see One gutter below). |
 | `top-bar-slot` | Holder of the bar: in the flow when solid, absolutely placed when overlay | |
-| `top-bar` | `<header>`, the bar itself. It is a size container named `svc-top-bar`. | `data-variant` (`overlay`, `solid`), `data-scrolled`, `data-phone`, `data-has-back`, `data-searching` (flags; `data-searching` is the phone search page, where Back and the field share the bar and the page title is hidden), `data-nav-align` (`start`, `center`) |
+| `top-bar` | `<header>`, the bar itself. It is a size container named `svc-top-bar`. | `data-variant` (`overlay`, `solid`), `data-scrolled`, `data-phone`, `data-has-back`, `data-searching` (flags; `data-searching` is the phone search page, where Back and the field share the bar and the page title is hidden), `data-nav-align` (`start`, `center`), `data-fold` (`search`, `labels`, `nav`; absent when everything fits; see Folding below) |
 | `top-bar` `::before` | The shade behind an overlay bar; fades out when scrolled | |
 | `top-bar-inner` | The grid inside the bar: lead, nav, end. Not capped: it runs from gutter to gutter at every width, and keeps the page scroller's scrollbar room at its end (`margin-inline-end`). | |
 | `top-bar-lead` | Holds the wordmark link (or, on a phone title page, Back and the title) | |
@@ -147,6 +147,11 @@ The frame draws `ServiceChrome` around every page of a tab. Attributes marked "f
 | `nav-list`, `nav-item` | `<ul>`, `<li>` | |
 | `nav-link` | Each section link; `::after` is the current-link underline | `data-current` (flag), `data-nav-id` (`home`, `series`, `movies`, `my-list`), `aria-current="page"` |
 | `nav-label` | The link's text | |
+| `nav-fold` | `<nav>` that stands in for `nav` when the bar folds to `nav`; `hidden` at every other step | |
+| `nav-fold-button` | The disclosure button: the current section's name and a chevron (a menu icon, `nav-fold-menu-icon`, when no section is current) | `data-open` (flag), `aria-expanded` |
+| `nav-fold-label`, `nav-fold-icon` | The button's section name and its chevron (turned while open) | |
+| `nav-fold-list`, `nav-fold-item` | `<ul>` of the section links that opens under the button, `<li>` | |
+| `nav-fold-link` | Each section link in that list | `data-current` (flag), `aria-current="page"` |
 | `top-bar-end` | Holds the page context, search, actions and exit | |
 | `page-context` | Back and the page title | `data-has-back`, `data-phone` (flags) |
 | `back`, `back-icon`, `back-label` | The Back button, its arrow, its text (hidden on phones) | |
@@ -164,6 +169,8 @@ The frame draws `ServiceChrome` around every page of a tab. Attributes marked "f
 Behaviour worth knowing:
 
 - Below 60rem of bar width the search field folds to its icon until it takes focus or holds words. Restyle the folded state with `@container svc-top-bar (max-width: 60rem)`.
+- Folding: the bar measures itself and writes `data-fold` on `top-bar`, one step at a time until nothing overlaps. `search`: the field shows only its icon until it has focus or words. `labels`: also, header actions that have an `aria-label` hide their visible words. `nav`: also, `nav` is hidden and `nav-fold` shows, Back keeps only its arrow and the page title is hidden. A look that changes bar widths gets the right step for free, because the bar measures again on resize, font load and word changes.
+- Short windows: the tab strip writes its height to `--svc-tabs-height` on the frame (`[data-streaming-frame]`). With `data-bars-away` on `chrome`, the frame pulls the strip up by that height and the top bar by `--svc-top-bar-height`. Scrolling up, reaching the top, a new page or focus moving into a bar brings them back.
 - With an overlay bar, pages pad their first content by `var(--svc-top-bar-offset)` (the bar's measured height when overlay, 0 when solid); a banner runs under the bar instead.
 - `useChromeScroll()` from the kit gives pages `{ scrolled, report }`. The chrome already hears every vertical scroller inside the page area; `report(scrollTop)` is only for scrolling that is not an element's.
 - On a phone the section links leave the top bar for the bottom bar, the search field shows in the top bar only on the search page, and a title page puts Back and its title in place of the wordmark.

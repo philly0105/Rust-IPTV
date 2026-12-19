@@ -74,7 +74,8 @@ export function Banner({ service, kind, lang, compact, onSlides }: BannerProps) 
       region: t('heroRegion', { service: name }),
       roleDescription: t('heroRoleDescription'),
       slide: t('heroSlide'),
-      slidePosition: (i, n) => t('heroSlidePosition', { index: i + 1, count: n }),
+      // The kit already counts slides from 1.
+      slidePosition: (i, n) => t('heroSlidePosition', { index: i, count: n }),
       previous: t('heroPrevious'),
       next: t('heroNext'),
       pause: t('heroPause'),

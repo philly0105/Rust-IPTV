@@ -1,6 +1,6 @@
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 
-import type { Page as RpcPage, ServiceGroup, ServiceId, ServiceTitle, Settings, StreamingSettings } from '../src/api/types';
+import type { ItemRef, Page as RpcPage, ServiceGroup, ServiceId, ServiceTitle, Settings, StreamingSettings } from '../src/api/types';
 import { SERVICE_IDS, SERVICE_NAMES, serviceGroupKey } from '../src/api/types';
 import { ensureServiceSources, resetApp, rpc } from './helpers/api';
 import { SERVICE_FACTS, STREAMER_LOOK_ALIKES } from './helpers/env';
@@ -12,7 +12,11 @@ import { blurFocus, escapeRe } from './helpers/ui';
 // The Streaming page walked the way a person uses it, against the mock's two streaming accounts:
 // the sidebar row, the tab strip, the takeover, Home and its rows, the sections, a title page and
 // its player, the way out, a reload, the language menu and the groups sheet, Settings > Streaming,
-// the palette and the keys, a tab that loses its groups, and the phone layout.
+// the palette and the keys, a tab that loses its groups, and the phone layout. Also what the first
+// review round changed on purpose: the banner's looping carousel, slide names and Episodes button,
+// Continue watching and My List first in every look, the mini player's way back to its tab, a
+// title under a tab that does not hold it, rows that hold one Tab stop before they load, and the
+// page with every tab hidden.
 
 const DEFAULT_STREAMING: StreamingSettings = {
   enabled: true,
@@ -107,6 +111,16 @@ function hero(page: Page): Locator {
 
 function topBar(page: Page): Locator {
   return page.locator('[data-svc="top-bar"]');
+}
+
+/** The banner's slide on show: in a carousel, the real card, never one of its inert copies. */
+function activeSlide(page: Page): Locator {
+  return hero(page).locator('[data-svc="hero-slide"][data-state="active"]:not([data-clone])');
+}
+
+/** The banner's spoken place, "2 of 6", from the group that holds the slide on show. */
+function slidePosition(page: Page): Locator {
+  return hero(page).locator('[data-svc="hero-frame"][role="group"]');
 }
 
 /** Waits until the tab of `id` has taken over: its look on the document, its own chrome on show. */
@@ -241,6 +255,182 @@ test.describe.serial('Streaming page', () => {
     await expect(brands.getByRole('link', { name: /^Marvel/ })).toBeVisible();
   });
 
+  test('the banner names its slides from 1, its Episodes button by the title, and Disney+ loops its cards', async ({ page }) => {
+    await skipEntrances(page);
+    // The Series page's banner features series only, so its first slide offers Episodes.
+    await page.goto('/streaming/netflix/series');
+    await expectHomeReady(page, 'netflix');
+    await hero(page).locator('[data-control="pause"]').click();
+    const slides = await hero(page).locator('[data-svc="hero-slide"]:not([data-clone])').count();
+    expect(slides).toBeGreaterThan(1);
+    await expect(slidePosition(page)).toHaveAttribute('aria-label', `1 of ${slides}`);
+    const title = (await activeSlide(page).locator('[data-svc="hero-title"]').getAttribute('aria-label')) ?? '';
+    expect(title.length).toBeGreaterThan(1);
+    const episodes = activeSlide(page).locator('[data-svc="hero-actions"] [data-svc="action"][data-variant="primary"]');
+    await expect(episodes).toHaveText('Episodes');
+    await expect(episodes).toHaveAccessibleName(`Episodes: ${title}`);
+    // Back from the first slide is the last, named as such.
+    await hero(page).locator('[data-control="previous"]').click();
+    await expect(slidePosition(page)).toHaveAttribute('aria-label', `${slides} of ${slides}`);
+
+    // Disney+: a carousel with inert copies of its cards on both sides, so a neighbour peeks in at
+    // either edge, and a turn back from the first card lands on the last real one.
+    await page.goto('/streaming/disney-plus');
+    await expectHomeReady(page, 'disney-plus');
+    await hero(page).locator('[data-control="pause"]').click();
+    const track = hero(page).locator('[data-svc="hero-track"]');
+    const real = track.locator('[data-svc="hero-slide"]:not([data-clone])');
+    const cards = await real.count();
+    expect(cards).toBeGreaterThan(2);
+    for (const side of ['start', 'end']) {
+      const copies = track.locator(`[data-svc="hero-slide"][data-clone="${side}"]`);
+      await expect(copies).toHaveCount(2);
+      for (const copy of await copies.all()) {
+        await expect(copy).toHaveAttribute('inert');
+        await expect(copy).toHaveAttribute('aria-hidden', 'true');
+        await expect(copy.locator('[id]')).toHaveCount(0);
+      }
+    }
+    const neighbours = () =>
+      track.evaluate((el) => {
+        const active = el.querySelector('[data-state="active"]:not([data-clone])')!.getBoundingClientRect();
+        const others = [...el.children].filter((c) => c.getAttribute('data-state') !== 'active' || c.hasAttribute('data-clone')).map((c) => c.getBoundingClientRect());
+        return {
+          before: others.some((r) => r.right <= active.left + 1 && r.right > 0),
+          after: others.some((r) => r.left >= active.right - 1 && r.left < window.innerWidth),
+        };
+      });
+    await expect(slidePosition(page)).toHaveAttribute('aria-label', `1 of ${cards}`);
+    await expect.poll(neighbours).toEqual({ before: true, after: true });
+    const lastTitle = await real.nth(cards - 1).locator('[data-svc="hero-title"]').first().textContent();
+    await hero(page).locator('[data-control="previous"]').click();
+    await expect(slidePosition(page)).toHaveAttribute('aria-label', `${cards} of ${cards}`);
+    await expect(activeSlide(page)).toHaveCount(1);
+    await expect(activeSlide(page).locator('[data-svc="hero-title"]')).toHaveAttribute('aria-label', (lastTitle ?? '').trim());
+    await expect.poll(neighbours).toEqual({ before: true, after: true });
+    // And forward from the last lands on the first again.
+    await hero(page).locator('[data-control="next"]').click();
+    await expect(slidePosition(page)).toHaveAttribute('aria-label', `1 of ${cards}`);
+    await expect.poll(neighbours).toEqual({ before: true, after: true });
+  });
+
+  test('Continue watching and My List come first on Home in every look', async ({ page, request }) => {
+    test.setTimeout(240_000);
+    await skipEntrances(page);
+    // One title of each tab half watched and saved.
+    const saved: ItemRef[] = [];
+    try {
+      for (const id of TAB_ORDER) {
+        const first = await rpc<RpcPage<ServiceTitle>>(request, 'services.titles', { service: id, sort: 'name', limit: 1 });
+        const item = first.items[0]?.item;
+        expect(item, `${id} has a title`).toBeTruthy();
+        const ref = item!.ref;
+        const snapshot = { title: item!.titleBase ?? item!.title, contentType: ref.contentType };
+        saved.push(ref);
+        await rpc(request, 'positions.set', { ref, positionSeconds: 600, durationSeconds: 3000, snapshot });
+        const { inList } = await rpc<{ inList: boolean }>(request, 'watchlist.toggle', { ref, snapshot });
+        expect(inList).toBe(true);
+      }
+      // A look's own order may place them (Netflix, Disney+); every other look puts them first.
+      const lead: Partial<Record<ServiceId, string[]>> = {
+        netflix: ['continue', 'new', 'top', 'my-list'],
+        'disney-plus': ['brands', 'continue', 'my-list'],
+      };
+      const wrong: string[] = [];
+      for (const id of TAB_ORDER) {
+        await page.goto(`/streaming/${id}`);
+        await expectHomeReady(page, id);
+        await expect(row(page, 'continue')).toBeAttached();
+        await expect(row(page, 'my-list')).toBeAttached();
+        const want = lead[id] ?? ['continue', 'my-list'];
+        const order = await page.locator('[data-svc="row"]').evaluateAll((els) => els.map((el) => el.getAttribute('data-row') ?? ''));
+        if (order.slice(0, want.length).join() !== want.join()) wrong.push(`${id}: ${order.slice(0, want.length + 1).join(' | ')}`);
+      }
+      expect(wrong).toEqual([]);
+    } finally {
+      for (const ref of saved) {
+        await rpc(request, 'positions.remove', { ref });
+        await rpc(request, 'watchlist.remove', { ref });
+      }
+    }
+  });
+
+  test("the mini player's Expand reopens the tab the title started in; another tab's address leads to the app's page", async ({ page }) => {
+    await skipEntrances(page);
+    await page.goto('/streaming/netflix/movies');
+    await expectHomeReady(page, 'netflix');
+    await rowCards(page, 'new').first().click();
+    await expect(page).toHaveURL(/\/streaming\/netflix\/movie\/[^/]+\/[^/]+$/);
+    const titlePath = new URL(page.url()).pathname;
+    const [, , , , source, item] = titlePath.split('/');
+    await expect(page.getByTestId('vod-movie-detail')).toBeVisible();
+    await page.locator('[data-testid="vod-hero-actions"] [data-svc="action"][data-variant="primary"]').first().click();
+    await expectPlaying(page, { advance: 1 });
+
+    // Another tab has no stage for it, so the player shrinks to the mini player there.
+    await strip(page).getByRole('tab', { name: 'Disney+' }).click();
+    await expectHomeReady(page, 'disney-plus');
+    const mini = page.locator('[data-player-mini]');
+    await expect(mini).toBeVisible();
+    await mini.getByRole('button', { name: 'Expand player' }).first().click();
+    await expect(page).toHaveURL(new RegExp(`${escapeRe(titlePath)}$`));
+    await expectTakeover(page, 'netflix');
+    await expect(page.getByTestId('vod-movie-detail')).toBeVisible();
+    await expect(mini).toBeHidden();
+    await expectPlaying(page);
+    await blurFocus(page);
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => (await mediaState(page))?.paused ?? true).toBe(true);
+
+    // The same title under a tab that does not hold it is the app's own page, in the app's look.
+    await page.goto(titlePath.replace('/streaming/netflix/', '/streaming/hbo-max/'));
+    await expect(page).toHaveURL(new RegExp(`/s/${escapeRe(source ?? '')}/movie/${escapeRe(item ?? '')}$`));
+    await expect(page.getByTestId('vod-movie-detail')).toBeVisible();
+    await expect(page.getByTestId('shell')).not.toHaveAttribute('data-takeover', /.+/);
+    await expect(page.locator('html')).not.toHaveAttribute('data-service', /.+/);
+  });
+
+  test('a row that has not loaded holds one Tab stop and hands focus to its cards', async ({ page }) => {
+    await skipEntrances(page);
+    await page.goto('/streaming/netflix');
+    await expectHomeReady(page, 'netflix');
+    const pending = page.locator('[data-svc-nav][data-pending]');
+    await expect.poll(() => pending.count(), { message: 'rows below the fold wait to load' }).toBeGreaterThan(0);
+    const stops = await pending.evaluateAll((tracks) =>
+      tracks.map((t) => ({
+        row: t.closest('[data-svc="row"]')?.getAttribute('data-row') ?? '',
+        stops: [...t.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]')].filter((el) => el.tabIndex >= 0 && !el.closest('[inert]') && !(el as HTMLButtonElement).disabled).length,
+      })),
+    );
+    expect(stops.filter((s) => s.stops !== 1), 'Tab stops in each row not drawn yet').toEqual([]);
+
+    // The stand-in draws its row and gives focus to the row's first card.
+    const target = stops[0]!.row;
+    const standIn = row(page, target).locator('[data-svc="row-pending"]');
+    await expect(standIn).toHaveAttribute('role', 'group');
+    await expect(standIn).toHaveAttribute('aria-busy', 'true');
+    await standIn.focus();
+    await expect
+      .poll(() => page.evaluate(() => {
+        const el = document.activeElement;
+        return el?.closest('[data-svc="card"]') ? (el.closest('[data-svc="row"]')?.getAttribute('data-row') ?? '') : null;
+      }))
+      .toBe(target);
+    await expect(row(page, target).locator('[data-svc-nav][data-pending]')).toHaveCount(0);
+  });
+
+  test('with every tab hidden the Streaming page says so and leads to Settings', async ({ page, request }) => {
+    await skipEntrances(page);
+    await patchStreaming(request, { hidden: [...TAB_ORDER] });
+    await page.goto('/streaming');
+    await expect(page.getByText('Every streaming tab is hidden')).toBeVisible();
+    await expect(page.getByTestId('shell')).not.toHaveAttribute('data-takeover', /.+/);
+    await expect(page.getByText('No streaming services in your playlists yet')).toHaveCount(0);
+    await page.getByRole('link', { name: 'Open Streaming settings' }).click();
+    await expect(page).toHaveURL(/\/settings\/streaming$/);
+    await expect(page.getByTestId('settings-streaming')).toBeVisible();
+  });
+
   test("a row's See all lists every title and keeps its sort in the address", async ({ page, request }) => {
     await skipEntrances(page);
     await page.goto('/streaming/netflix');
@@ -305,6 +495,7 @@ test.describe.serial('Streaming page', () => {
     const wanted = pick.items[0]?.item.titleBase ?? pick.items[0]?.item.title ?? '';
     expect(wanted.length).toBeGreaterThan(1);
     const field = page.getByRole('searchbox', { name: 'Search Netflix' });
+    await expect(field).toHaveAttribute('placeholder', 'Search titles');
     await field.fill(wanted);
     await expect(page).toHaveURL(new RegExp(`/streaming/netflix/search\\?q=${escapeRe(encodeURIComponent(wanted))}$`));
     const results = page.getByTestId('streaming-search-grid');
@@ -487,6 +678,13 @@ test.describe.serial('Streaming page', () => {
     await page.goto('/settings/streaming');
     const section = page.getByTestId('settings-streaming');
     await expect(section).toBeVisible();
+
+    // Each tab's badge is the key that opens it: 1 to 9, then 0 for the tenth, and nothing after.
+    expect(TAB_ORDER.length).toBeGreaterThan(10);
+    const tabRows = section.getByTestId('streaming-tab-row');
+    await expect(tabRows).toHaveCount(TAB_ORDER.length);
+    expect(await tabRows.evaluateAll((els) => els.map((el) => el.getAttribute('data-service')))).toEqual(TAB_ORDER);
+    await expect(section.getByTestId('streaming-tab-place')).toHaveText(TAB_ORDER.map((_, i) => (i < 9 ? String(i + 1) : i === 9 ? '0' : '')));
 
     // Hide a tab.
     await section.getByRole('switch', { name: 'Show Disney+' }).click();

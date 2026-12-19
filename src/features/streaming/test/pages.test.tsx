@@ -912,8 +912,8 @@ describe('names from the core', () => {
     expect(view.title).toBe('Harbor Lights');
     expect(view.year).toBe(2026);
     // A name that only looks decorated is not cleaned a second time.
-    const plain = makeServiceTitle({ item: { ref: HARBOR_REF, title: 'NF - 2012 (2009)', titleBase: 'NF - 2012', year: 2009 } });
-    expect(titleView(plain).title).toBe('NF - 2012');
+    const plain = makeServiceTitle({ item: { ref: HARBOR_REF, title: 'NF - 2093 (2024)', titleBase: 'NF - 2093', year: 2024 } });
+    expect(titleView(plain).title).toBe('NF - 2093');
   });
 });
 
@@ -969,6 +969,17 @@ describe('actions the pages build', () => {
 });
 
 describe('the banner and the slide on show', () => {
+  it('names each slide by its place counted from 1, the last one "N of N"', async () => {
+    const pool = makeTitles(6, 5);
+    titlesFor = () => pool;
+    total = 6;
+    mount('/streaming/netflix');
+    const position = () => document.querySelector('[data-svc="hero"]:not([data-skeleton]) [data-svc="hero-frame"][role="group"]')?.getAttribute('aria-label');
+    await waitFor(() => expect(position()).toBe('1 of 6'));
+    fireEvent.click(document.querySelector<HTMLElement>('[data-svc="hero"] [data-control="previous"]')!);
+    await waitFor(() => expect(position()).toBe('6 of 6'));
+  });
+
   it("asks TMDB for the slide on show and the next as the banner reports them, under a look's layout without slide marks", async () => {
     settings = tmdbOn();
     // A look's own banner layout: only the active slide's copy and the controls, no data-state.

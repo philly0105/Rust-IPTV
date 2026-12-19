@@ -58,6 +58,7 @@ import com.philly.tsrustiptv.tv.ui.isPlayKey
 import com.philly.tsrustiptv.tv.ui.isRepeat
 import com.philly.tsrustiptv.tv.ui.isUpKey
 import com.philly.tsrustiptv.tv.ui.onKeys
+import com.philly.tsrustiptv.tv.ui.streaming.look.LocalServiceLook
 import com.philly.tsrustiptv.tv.ui.widgets.ActionButton
 import com.philly.tsrustiptv.tv.ui.widgets.MenuItem
 import com.philly.tsrustiptv.tv.ui.widgets.ProgressBar
@@ -77,6 +78,10 @@ fun MovieDetailScreen(params: Route.MovieDetail) {
     val title = params.shownName ?: movie.name
     // From a service screen nothing of a locked title shows before the PIN, not even its name.
     val fromService = params.lookId != null
+    // The service's look, null from Movies. The title and the buttons take its type exactly as the
+    // featured title and buttons of the service page do, so the two pages read as one.
+    val look = LocalServiceLook.current
+    fun up(s: String) = if (look?.caps == true) s.uppercase() else s
     val movieRef = remember { ref(sourceId, Kind.MOVIE, movie.id) }
 
     var revealed by remember { mutableStateOf(params.unlocked || !app.parental.needsPin(movieRef, groupName)) }
@@ -179,7 +184,7 @@ fun MovieDetailScreen(params: Route.MovieDetail) {
                 PosterArt(title, poster, Modifier.size(140.dp, 210.dp), initialsStyle = Tsr.look.heading(Tsr.type.display))
                 Spacer(Modifier.width(28.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(title, style = Tsr.look.heading(Tsr.type.display), color = colors.fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(up(title), style = look?.display() ?: Tsr.type.display, color = colors.fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     val year = Vod.yearOf(details?.year?.ifEmpty { null } ?: movie.year)
                     val length = details?.duration ?: 0
                     VodChips(
@@ -226,18 +231,18 @@ fun MovieDetailScreen(params: Route.MovieDetail) {
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 ActionButton(
-                    playLabel, { play(resumeAt) }, Modifier.defaultFocus().focusWhen(focusPlay) { focusPlay = false },
+                    up(playLabel), { play(resumeAt) }, Modifier.defaultFocus().focusWhen(focusPlay) { focusPlay = false },
                     icon = R.drawable.ic_play, onMenu = { showOptions() },
                 )
-                if (resumeAt > 0) ActionButton(startLabel, { play(0, fromStart = true) }, Modifier.onFocusChanged { startFocused = it.isFocused }, onMenu = { showOptions() })
+                if (resumeAt > 0) ActionButton(up(startLabel), { play(0, fromStart = true) }, Modifier.onFocusChanged { startFocused = it.isFocused }, onMenu = { showOptions() })
                 ActionButton(
-                    stringResource(if (inMyList) R.string.vod_in_my_list else R.string.vod_add_my_list), { toggleMyList() },
+                    up(stringResource(if (inMyList) R.string.vod_in_my_list else R.string.vod_add_my_list)), { toggleMyList() },
                     icon = if (inMyList) R.drawable.ic_check else R.drawable.ic_library, onMenu = { showOptions() },
                 )
-                ActionButton(watchedLabel, { toggleWatched() }, icon = R.drawable.ic_check, onMenu = { showOptions() })
+                ActionButton(up(watchedLabel), { toggleWatched() }, icon = R.drawable.ic_check, onMenu = { showOptions() })
                 if (infoError.isNotEmpty()) {
                     ActionButton(
-                        stringResource(R.string.common_retry),
+                        up(stringResource(R.string.common_retry)),
                         {
                             focusPlay = true
                             attempt++

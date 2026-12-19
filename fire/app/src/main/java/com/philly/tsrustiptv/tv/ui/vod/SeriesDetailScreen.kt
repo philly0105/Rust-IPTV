@@ -79,7 +79,6 @@ import com.philly.tsrustiptv.tv.ui.ScreenHints
 import com.philly.tsrustiptv.tv.ui.ToastKind
 import com.philly.tsrustiptv.tv.ui.Tsr
 import com.philly.tsrustiptv.tv.ui.errorText
-import com.philly.tsrustiptv.tv.ui.heading
 import com.philly.tsrustiptv.tv.ui.isChannelDownKey
 import com.philly.tsrustiptv.tv.ui.isChannelUpKey
 import com.philly.tsrustiptv.tv.ui.isDownKey
@@ -92,6 +91,8 @@ import com.philly.tsrustiptv.tv.ui.isRewKey
 import com.philly.tsrustiptv.tv.ui.isRightKey
 import com.philly.tsrustiptv.tv.ui.isUpKey
 import com.philly.tsrustiptv.tv.ui.onKeys
+import com.philly.tsrustiptv.tv.ui.streaming.look.LocalServiceLook
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookLevel
 import com.philly.tsrustiptv.tv.ui.widgets.ActionButton
 import com.philly.tsrustiptv.tv.ui.widgets.EmptyState
 import com.philly.tsrustiptv.tv.ui.widgets.FocusBox
@@ -126,6 +127,10 @@ fun SeriesDetailScreen(params: Route.SeriesDetail) {
     val shownTitle = params.shownName ?: series.name
     // From a service screen nothing of a locked title shows before the PIN, not even its name.
     val fromService = params.lookId != null
+    // The service's look, null from Series. The title and the buttons take its type exactly as the
+    // featured title and buttons of the service page do, so the two pages read as one.
+    val look = LocalServiceLook.current
+    fun up(s: String) = if (look?.caps == true) s.uppercase() else s
     val seriesRef = remember { ref(sourceId, Kind.SERIES, series.id) }
 
     var revealed by remember { mutableStateOf(params.unlocked || !app.parental.needsPin(seriesRef, groupName)) }
@@ -329,7 +334,7 @@ fun SeriesDetailScreen(params: Route.SeriesDetail) {
             PosterArt(shownTitle, series.poster, Modifier.size(100.dp, 150.dp))
             Spacer(Modifier.width(24.dp))
             Column(Modifier.weight(1f)) {
-                Text(shownTitle, style = Tsr.look.heading(Tsr.type.display), color = colors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(up(shownTitle), style = look?.display() ?: Tsr.type.display, color = colors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val year = Vod.yearOf(details?.year?.ifEmpty { null } ?: series.year)
                 VodChips(
                     facts = listOfNotNull(
@@ -400,16 +405,16 @@ fun SeriesDetailScreen(params: Route.SeriesDetail) {
                 }
             }
             ActionButton(
-                resumeLabel, { playTarget() },
+                up(resumeLabel), { playTarget() },
                 Modifier.defaultFocus().focusWhen(wantResume) { wantResume = false },
                 icon = R.drawable.ic_play, onMenu = { showOptions() },
             )
             ActionButton(
-                stringResource(if (inMyList) R.string.vod_in_my_list else R.string.vod_add_my_list), { toggleMyList() },
+                up(stringResource(if (inMyList) R.string.vod_in_my_list else R.string.vod_add_my_list)), { toggleMyList() },
                 icon = if (inMyList) R.drawable.ic_check else R.drawable.ic_library, onMenu = { showOptions() },
             )
             if (seasons.isNotEmpty()) {
-                ActionButton(seasonButtonLabel, { toggleSeason() }, icon = R.drawable.ic_check, onMenu = { showOptions() })
+                ActionButton(up(seasonButtonLabel), { toggleSeason() }, icon = R.drawable.ic_check, onMenu = { showOptions() })
             }
         }
 
@@ -436,7 +441,7 @@ fun SeriesDetailScreen(params: Route.SeriesDetail) {
                 ) {
                     EmptyState(
                         stringResource(R.string.vod_episodes_failed), message = errorText(context, failed), icon = R.drawable.ic_alert,
-                        actionLabel = stringResource(R.string.common_retry),
+                        actionLabel = up(stringResource(R.string.common_retry)),
                         onAction = {
                             wantResume = true
                             attempt++
@@ -532,7 +537,10 @@ private fun SeasonTabs(
     val context = LocalContext.current
     val colors = Tsr.colors
     val state = rememberLazyListState()
-    val pill = RoundedCornerShape(50)
+    // In a look at Full the tabs take its button shape and capitals, so they match the buttons above
+    // them (square on Showtime, a pill on Apple TV+); elsewhere they stay pills.
+    val look = LocalServiceLook.current
+    val pill = if (look?.level == LookLevel.FULL) Tsr.look.buttonShape else RoundedCornerShape(50)
     LaunchedEffect(selected, want) {
         if (state.layoutInfo.visibleItemsInfo.none { it.index == selected }) state.scrollToItem(selected)
     }
@@ -574,7 +582,8 @@ private fun SeasonTabs(
                 onFocus = { if (it && index != selected) onSelect(index) },
             ) { focused ->
                 Text(
-                    seasonLabel(context, s.num), Modifier.padding(horizontal = 16.dp), style = Tsr.type.body,
+                    seasonLabel(context, s.num).let { if (look?.caps == true) it.uppercase() else it },
+                    Modifier.padding(horizontal = 16.dp), style = Tsr.type.body,
                     fontWeight = if (shown) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1,
                     color = when {
                         focused -> colors.accentFg

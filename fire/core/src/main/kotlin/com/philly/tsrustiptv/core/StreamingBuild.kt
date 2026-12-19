@@ -14,6 +14,9 @@
 // synced before it is renamed into place, and current.txt before it names it. Whether a merge is
 // due is read from the disk alone: the parts' hashes against the ones the generation was merged
 // from, never a clock.
+//
+// No title line outgrows what the reader reads (TitleBounds below): a line the reader gave up on
+// would mark the generation damaged, and the rebuild would write the same line again.
 package com.philly.tsrustiptv.core
 
 import kotlinx.coroutines.Dispatchers
@@ -303,20 +306,28 @@ class StreamingBuilder(
             return PartStamp(STREAMING_INDEX_VERSION, StreamingFiles.RULES, plan.meta.syncedAt, plan.fp, nowSec(), groups, hash.value, lengths)
         }
 
-        /** One item as a part line, or null for a heading row or an item without an id. */
+        /**
+         * One item as a part line, or null for a heading row, an item without an id, or one whose id
+         * is too long to index (TitleBounds). Every string is cut here, once, so the part, its hash,
+         * the merge's blocks and keys.bin all see the same values.
+         */
         private fun copyOf(sourceId: String, kind: String, item: CatalogItem, group: Int, o: Int, category: Int): PartCopy? {
-            if (item.id.isEmpty() || isSeparatorName(item.name)) return null
+            if (item.id.isEmpty() || !TitleBounds.idFits(item.id) || isSeparatorName(item.name)) return null
             val (year, poster, rating, added) = when (item) {
                 is Movie -> Fields(item.year, item.poster, item.rating, item.added)
                 is Series -> Fields(item.year, item.poster, item.rating, item.added)
                 is Channel -> return null
             }
+            // The rules read the whole name, so its year and origin tag count wherever they sit.
             val name = TitleRules.name(item.name)
             // keyInput reads the ref only when the name has no key, so most titles build no ref.
             val ref = if (name.key.isEmpty()) ref(sourceId, kind, item.id) else ""
             val key = TitleMerge.keyInput(name, ref, year)
             val ne = ServiceLanguage.combine(ServiceLanguage.titleVerdict(item.name), category)
-            return PartCopy(kind, key.base, name.display, key.year, key.tag, key.pyear, group, o, item.id, poster, added, rating, ne)
+            return PartCopy(
+                kind, TitleBounds.key(key.base), TitleBounds.name(name.display), key.year, key.tag, key.pyear, group, o,
+                item.id, TitleBounds.poster(poster), added, TitleBounds.rating(rating), ne,
+            )
         }
 
         /**
@@ -519,31 +530,39 @@ class StreamingBuilder(
 
             private fun writeTitle(t: Title, out: OutputStream) {
                 val kind = t.kind
-                val copies = t.copies
-                for (e in copies) {
+                for (e in t.copies) {
                     val g = groups[e.ordinal]
                     e.rank = TitleMerge.rank(g.l, FacetSet(g.f), e.source.toLong(), g.gi.toLong(), e.copy.o.toLong())
                     e.ref = ref(parts[e.source].sourceId, kind, e.copy.i)
                 }
-                if (copies.size > 1) copies.sortWith(COPY_ORDER)
+                if (t.copies.size > 1) t.copies.sortWith(COPY_ORDER)
+                // The row keeps at most COPIES_MAX copies, every group's best first (TitleBounds.keep).
+                // Everything below reads only what the row keeps: the combo, the facets, the refs.
+                var copies = TitleBounds.keep(t.copies) { it.ordinal }
                 val preferred = copies[0].copy
                 val rating = TitleRules.rating(preferred.r)
-                var facetBits = 0
-                for (e in copies) facetBits = facetBits or groups[e.ordinal].f
-                val combo = comboOf(kind, copies, rating != null, preferred.a > 0)
+                val name = TitleRules.shownName(preferred.n, t.key.fkey)
 
-                val row = TitleRow(
-                    k = kind,
-                    key = t.key.fkey,
-                    y = t.key.ryear,
-                    n = TitleRules.shownName(preferred.n, t.key.fkey),
-                    x = combo,
-                    c = copies.map { e ->
+                // The caps of TitleBounds hold a line under TITLE_LINE_WRITE_MAX, and a test pins that
+                // arithmetic. Should it ever be wrong, the worst-ranked copies go before a line may
+                // outgrow the bound; a title whose best copy alone cannot fit is left out.
+                fun encode(kept: List<Entry>): ByteArray {
+                    val row = TitleRow(kind, t.key.fkey, t.key.ryear, name, comboAt(kind, kept), kept.map { e ->
                         val c = e.copy
                         CopyRow(e.ordinal, c.i, c.o, c.p, c.a, c.r, c.py, c.ne)
-                    },
-                )
-                val bytes = (Model.json.encodeToString(TitleRow.serializer(), row) + "\n").toByteArray(Charsets.UTF_8)
+                    })
+                    return (Model.json.encodeToString(TitleRow.serializer(), row) + "\n").toByteArray(Charsets.UTF_8)
+                }
+                var bytes = encode(copies)
+                while (!StreamingFiles.titleLineFits(bytes.size) && copies.size > 1) {
+                    copies = copies.subList(0, copies.size - 1)
+                    bytes = encode(copies)
+                }
+                if (!StreamingFiles.titleLineFits(bytes.size)) return
+                countCombo(kind, copies, rating != null, preferred.a > 0)
+                var facetBits = 0
+                for (e in copies) facetBits = facetBits or groups[e.ordinal].f
+
                 if (pos > Int.MAX_VALUE - bytes.size) throw IOException("a service's titles outgrew the offset range")
                 val offset = pos.toInt()
                 out.write(bytes)
@@ -570,8 +589,8 @@ class StreamingBuilder(
                 keys.add(StreamingFiles.keyHash(kind, preferred.f), service.ordinal, offset)
             }
 
-            /** The title's combo index: the sorted group ordinals of all its copies and of its English ones. */
-            private fun comboOf(kind: String, copies: List<Entry>, rated: Boolean, dated: Boolean): Int {
+            /** The sorted group ordinals of all the copies and of the English ones, and the combo's map key. */
+            private fun comboKey(kind: String, copies: List<Entry>): Triple<String, List<Int>, List<Int>> {
                 val all = copies.map { it.ordinal }.distinct().sorted()
                 val english = copies.filter { !it.copy.ne }.map { it.ordinal }.distinct().sorted()
                 val key = buildString {
@@ -580,6 +599,15 @@ class StreamingBuilder(
                     append('|')
                     english.joinTo(this, ",")
                 }
+                return Triple(key, all, english)
+            }
+
+            /** The combo index these copies will have, without counting them yet. */
+            private fun comboAt(kind: String, copies: List<Entry>): Int = comboIndex[comboKey(kind, copies).first] ?: combos.size
+
+            /** Counts a written title into its combo (made at the index comboAt gave). */
+            private fun countCombo(kind: String, copies: List<Entry>, rated: Boolean, dated: Boolean) {
+                val (key, all, english) = comboKey(kind, copies)
                 val at = comboIndex.getOrPut(key) {
                     combos += ComboCount(all, english, kind)
                     combos.size - 1
@@ -588,7 +616,6 @@ class StreamingBuilder(
                 c.n++
                 if (rated) c.rated++
                 if (dated) c.dated++
-                return at
             }
 
             /** Writes every order file of the service; returns order id -> entries. */
@@ -839,6 +866,134 @@ class StreamingBuilder(
                 sift(0, end)
             }
         }
+    }
+}
+
+/**
+ * How long a titles.jsonl line can get (the format is in StreamingFiles.kt). The reader gives up
+ * on a line after StreamingFiles.TITLE_LINE_MAX (64 KB) and the generation is then marked damaged
+ * and rebuilt, so a line the build writes must never come near it, whatever the cache holds: one
+ * item with a name of 100,000 characters, or hundreds of same-named items in one service.
+ *
+ * Two things grow a line, and each has a cap here. Sizes are UTF-8 bytes after JSON escaping,
+ * counted with the most a character can take (6 bytes for an escaped control character), so the
+ * bound holds for any text.
+ *
+ * - The strings of a copy. A display name or a merge key over 512 bytes is cut at a character
+ *   boundary (a real title is under 200; a name of thousands of characters is no title), the name
+ *   with an ellipsis. A poster address over 1,024 bytes is dropped and the card draws its
+ *   placeholder (real ones are under 300; a URL cannot be cut and still work). A rating over 32
+ *   bytes is dropped (it is no number the rules read). An item whose id is over 256 bytes is not
+ *   indexed: an id cannot be cut and still open the item, and real ids are numbers or short
+ *   hashes. Category names are not cut: they never reach a title line (they are in the summary)
+ *   and the parental locks and hidden lists key on them exactly.
+ * - The copies of a title. A row keeps at most 32: the best-ranked copy of each category the
+ *   title sits in, in rank order, then the best-ranked of the rest. A real title has a few copies
+ *   (one per playlist and category that lists it), so this only bites on a broken catalog. A
+ *   title then shows in every category it would have shown in, and its preferred copy, name,
+ *   date and rating are the ones it would have had; what it loses is the worst-ranked duplicates.
+ *   A card's count of copies counts the visible copies the row kept, so it reads at most 32, and
+ *   a dropped copy's ref is in no refs.bin record (Continue watching still finds the title by
+ *   its name through keys.bin).
+ *
+ * With those caps a line is at most about 46 KB (32 copies of about 1.4 KB, a key and a name of
+ * about 0.5 KB each): under StreamingFiles.TITLE_LINE_WRITE_MAX (48 KB), which the writer checks
+ * every line against, and 18 KB under what the reader reads.
+ *
+ * Every cut is made once, when a part is written, so the part's hash, the merge's blocks, the
+ * row and the name a card shows agree. keys.bin hashes key(base) (StreamingFiles.keyHash cuts),
+ * so a lookup with the uncut base of a saved item's name finds the title the cut key was written
+ * under. The cuts are idempotent: cutting a cut value changes nothing.
+ */
+object TitleBounds {
+    const val NAME_BYTES = 512
+    const val KEY_BYTES = 512
+    const val ID_BYTES = 256
+    const val POSTER_BYTES = 1024
+    const val RATING_BYTES = 32
+    const val COPIES_MAX = 32
+
+    private const val ELLIPSIS = "…"
+    private const val ELLIPSIS_BYTES = 3
+
+    /** The display name a card shows: cut to NAME_BYTES with an ellipsis when longer. */
+    fun name(display: String): String {
+        if (jsonBytes(display) <= NAME_BYTES) return display
+        return display.substring(0, prefix(display, NAME_BYTES - ELLIPSIS_BYTES)).trimEnd() + ELLIPSIS
+    }
+
+    /** A merge key (KeyInput.base), cut to its first KEY_BYTES. Keys that agree that far are one title. */
+    fun key(base: String): String = if (jsonBytes(base) <= KEY_BYTES) base else base.substring(0, prefix(base, KEY_BYTES))
+
+    /** Whether an item's id is short enough to index. */
+    fun idFits(id: String): Boolean = jsonBytes(id) <= ID_BYTES
+
+    /** A poster address, or "" when it is too long to keep. */
+    fun poster(url: String): String = if (jsonBytes(url) <= POSTER_BYTES) url else ""
+
+    /** A rating as the provider gave it, or "" when it is too long to be one. */
+    fun rating(text: String): String = if (jsonBytes(text) <= RATING_BYTES) text else ""
+
+    /**
+     * The copies a row keeps, from copies sorted preferred first: all of them up to COPIES_MAX;
+     * past that the first copy of each group (as `group` names it), then the first of the rest,
+     * COPIES_MAX in all, in their given order. The preferred copy is always kept.
+     */
+    fun <T> keep(sorted: List<T>, group: (T) -> Int): List<T> {
+        if (sorted.size <= COPIES_MAX) return sorted
+        val chosen = BooleanArray(sorted.size)
+        var count = 0
+        val seen = HashSet<Int>()
+        for (i in sorted.indices) {
+            if (count == COPIES_MAX) break
+            if (seen.add(group(sorted[i]))) {
+                chosen[i] = true
+                count++
+            }
+        }
+        for (i in sorted.indices) {
+            if (count == COPIES_MAX) break
+            if (!chosen[i]) {
+                chosen[i] = true
+                count++
+            }
+        }
+        return sorted.filterIndexed { i, _ -> chosen[i] }
+    }
+
+    /** At most how many bytes `s` takes as a JSON string's content in UTF-8. */
+    fun jsonBytes(s: String): Long {
+        var total = 0L
+        var i = 0
+        while (i < s.length) {
+            val cp = s.codePointAt(i)
+            total += charBytes(cp)
+            i += Character.charCount(cp)
+        }
+        return total
+    }
+
+    /** The length in chars of the longest prefix of `s` that fits in `budget` bytes, never inside a surrogate pair. */
+    private fun prefix(s: String, budget: Int): Int {
+        var total = 0L
+        var i = 0
+        while (i < s.length) {
+            val cp = s.codePointAt(i)
+            total += charBytes(cp)
+            if (total > budget) return i
+            i += Character.charCount(cp)
+        }
+        return i
+    }
+
+    /** Escaped control characters (and DEL, to be safe) take up to 6 bytes ("\u0001"); a quote or backslash 2. */
+    private fun charBytes(cp: Int): Int = when {
+        cp < 0x20 || cp == 0x7f -> 6
+        cp == '"'.code || cp == '\\'.code -> 2
+        cp < 0x80 -> 1
+        cp < 0x800 -> 2
+        cp < 0x10000 -> 3
+        else -> 4
     }
 }
 

@@ -307,6 +307,122 @@ internal object StreamingFixtures {
         }
     }
 
+    // ---- hostile catalogs ------------------------------------------------------------------------
+    //
+    // What no real provider sends but a broken one could: each pushes one titles.jsonl line toward
+    // the reader's 64 KB limit (TitleBounds). Each sits beside a few ordinary Netflix films so the
+    // service has rails to page through. Names are invented; category names are the account's.
+
+    /** A hostile catalog: its source ids and the refs a test singles out. */
+    class Hostile(val sources: List<String>, val refs: Map<String, String> = emptyMap()) {
+        fun ref(label: String): String = refs.getValue(label)
+    }
+
+    /** Six ordinary films for one source, dated and rated, with posters. */
+    private fun ordinary(source: String): List<FixtureTitle> = (0 until 6).map { k ->
+        FixtureTitle("o$k", title(9_000_000L + k), rating = "${6 + k % 3}.$k", added = 1_700_000_000L + k * 1000, poster = "https://img.example/$source/o$k.jpg")
+    }
+
+    /** Invented words, space-separated, to exactly `length` characters; `seed` makes the start differ. */
+    fun longName(length: Int, seed: Long): String {
+        val s = StringBuilder(length + 32)
+        var n = seed
+        while (s.length < length) s.append(title(n++)).append(' ')
+        return s.substring(0, length).trimEnd().padEnd(length, 'x')
+    }
+
+    /**
+     * One film whose name is 100,000 characters (it ends in a year, which still counts), one series
+     * with another such name, and, in a category that feeds no service, a second copy of the film
+     * under another id: My List finds it by name through keys.bin.
+     */
+    fun giantName(app: TestApp): Hostile {
+        val m = Kind.MOVIE
+        val film = longName(100_000 - 7, 1) + " (2019)"
+        val show = longName(100_000, 50_000)
+        writeSource(
+            app, "gn",
+            movies = listOf(
+                FixtureGroup(category(m, "NETFLIX MOVIES"), ordinary("gn") + FixtureTitle("g1", film, rating = "7.1", added = 1_700_100_000, poster = "https://img.example/gn/g1.jpg")),
+                FixtureGroup(category(m, "IR - PERSIAN SUB/DUB"), listOf(FixtureTitle("g2", film))),
+            ),
+            series = listOf(
+                FixtureGroup(category(Kind.SERIES, "NETFLIX  SERIES"), listOf(FixtureTitle("g3", show, added = 1_700_200_000))),
+            ),
+        )
+        return Hostile(listOf("gn"), mapOf("film" to ref("gn", m, "g1"), "unmatched" to ref("gn", m, "g2"), "show" to ref("gn", Kind.SERIES, "g3")))
+    }
+
+    /** The one name [sameName] gives all its copies. */
+    const val SAME_NAME = "Marrowind Coast"
+
+    /**
+     * 600 films of one and the same name, 100 in each of three Netflix categories of two sources,
+     * six categories in all (one HEVC, one Dolby Audio, one for kids), with provider-length posters.
+     */
+    fun sameName(app: TestApp): Hostile {
+        val m = Kind.MOVIE
+        val layout = mapOf(
+            "sn1" to listOf("NETFLIX MOVIES", "NETFLIX KIDS", "NETFLIX HEVC"),
+            "sn2" to listOf("NETFLIX MOVIES DOLBY AUDIO", "NETFLIX MOVIES", "NETFLIX DOCU-MOVIES"),
+        )
+        for ((source, names) in layout) {
+            val groups = names.mapIndexed { c, name ->
+                val copies = (0 until 100).map { k ->
+                    val id = "${c + 1}${k.toString().padStart(4, '0')}"
+                    FixtureTitle(
+                        id, SAME_NAME, rating = "${5 + k % 5}.${k % 10}", added = 1_700_000_000L + k * 60,
+                        poster = "https://img.example/posters/w600_and_h900_bestv2/$source/movie/$id-marrowind-coast-poster.jpg",
+                    )
+                }
+                FixtureGroup(category(m, name), if (c == 0) ordinary(source) + copies else copies)
+            }
+            writeSource(app, source, movies = groups)
+        }
+        return Hostile(layout.keys.toList())
+    }
+
+    /** One film whose poster address is 10,000 characters, beside films with ordinary posters. */
+    fun giantPoster(app: TestApp): Hostile {
+        val poster = "https://img.example/" + "p".repeat(10_000 - 24) + ".jpg"
+        check(poster.length == 10_000)
+        writeSource(
+            app, "gp",
+            movies = listOf(FixtureGroup(category(Kind.MOVIE, "NETFLIX MOVIES"), ordinary("gp") + FixtureTitle("g1", "Sollund Ferry", rating = "6.6", added = 1_700_100_000, poster = poster))),
+        )
+        return Hostile(listOf("gp"), mapOf("film" to ref("gp", Kind.MOVIE, "g1")))
+    }
+
+    /** A Netflix category whose name is 5,000 characters: the account's name, said over and over. */
+    fun giantCategory(app: TestApp): Hostile {
+        val name = (category(Kind.MOVIE, "NETFLIX MOVIES") + " | ").repeat(400).substring(0, 5_000).trimEnd(' ', '|').padEnd(5_000, 'S')
+        check(name.length == 5_000)
+        writeSource(app, "gc", movies = listOf(FixtureGroup(name, ordinary("gc") + FixtureTitle("g1", "Tarrow Bight", rating = "7.7", added = 1_700_100_000))))
+        return Hostile(listOf("gc"))
+    }
+
+    /**
+     * Every string of every copy as long as TitleBounds lets it through, in the characters that
+     * take the most bytes once escaped: 400 copies of one film in two sources, ids of 256 bytes of
+     * quotes, posters of 1,024 bytes of control characters, ratings of 32 bytes of backslashes,
+     * a name past its cap. Its line is the longest the build can write.
+     */
+    fun worstCopies(app: TestApp): Hostile {
+        val control = (1..170).joinToString("") { Char(1 + it % 30).toString() }
+        val rating = "\\".repeat(16)
+        for (source in listOf("wc1", "wc2")) {
+            val groups = listOf("NETFLIX MOVIES", "NETFLIX KIDS").mapIndexed { c, name ->
+                val copies = (0 until 100).map { k ->
+                    val digits = "$c$k"
+                    FixtureTitle(digits + "\"".repeat((TitleBounds.ID_BYTES - digits.length) / 2), longName(3_000, 7), rating = rating, added = 1_700_000_000L + k, poster = control)
+                }
+                FixtureGroup(category(Kind.MOVIE, name), if (c == 0) ordinary(source) + copies else copies)
+            }
+            writeSource(app, source, movies = groups)
+        }
+        return Hostile(listOf("wc1", "wc2"))
+    }
+
     // ---- an on-demand Xtream source --------------------------------------------------------------
 
     /** The lazy source and the state of its service categories, as (kind, group index). */

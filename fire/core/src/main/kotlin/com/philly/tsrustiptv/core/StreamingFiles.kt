@@ -17,6 +17,11 @@
 // before its stamp, a generation's files before current.txt names it. A power cut can then lose
 // only work that nothing points at yet.
 //
+// A titles.jsonl line is at most TITLE_LINE_WRITE_MAX bytes (48 KB), its newline included, and the
+// reader reads up to TITLE_LINE_MAX (64 KB). The build cuts what a line carries to get there
+// (TitleBounds in StreamingBuild.kt): names and keys to 512 bytes, posters over 1 KB, ratings over
+// 32 bytes and items with ids over 256 bytes left out, and at most 32 copies per title.
+//
 // "~services" can never be a source folder: safeName writes "~" only before two hex digits.
 package com.philly.tsrustiptv.core
 
@@ -28,8 +33,11 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.RandomAccessFile
 
-/** Goes up whenever a file format below changes; a generation or part of another version is rebuilt. */
-const val STREAMING_INDEX_VERSION = 2
+/**
+ * Goes up whenever a file format below changes; a generation or part of another version is rebuilt.
+ * 3: parts and lines carry the values TitleBounds cut, and keys.bin hashes the cut key.
+ */
+const val STREAMING_INDEX_VERSION = 3
 
 /** svc-part/stamp.json: what one source's part was built from. */
 @Serializable
@@ -252,6 +260,16 @@ object StreamingFiles {
      */
     const val TITLE_LINE_MAX = 64 * 1024
 
+    /**
+     * The most bytes the build writes on one title line, its newline included: three quarters of
+     * TITLE_LINE_MAX, so no line it wrote is ever near the reader's edge. TitleBounds keeps a line
+     * under about 46 KB.
+     */
+    const val TITLE_LINE_WRITE_MAX = 48 * 1024
+
+    /** The writer's check, made on every title line before it is written. */
+    fun titleLineFits(bytes: Int): Boolean = bytes <= TITLE_LINE_WRITE_MAX
+
     /** Every title, by date (B's own order; also the few-titles layout and See all of one kind). */
     const val ORDER_ALL = "all"
     const val ORDER_ALL_MOVIES = "all-movies"
@@ -290,8 +308,11 @@ object StreamingFiles {
 
     fun partFile(part: File, serviceId: String): File = File(part, "$serviceId.jsonl")
 
-    /** The keys.bin hash of a title's block key: its kind and its KeyInput.base. */
-    fun keyHash(kind: String, base: String): Long = Fnv64().text(kind).byte(2).text(base).value
+    /**
+     * The keys.bin hash of a title's block key: its kind and its KeyInput.base as TitleBounds.key
+     * cuts it, so the uncut base of a saved item's name finds the title its cut key was written under.
+     */
+    fun keyHash(kind: String, base: String): Long = Fnv64().text(kind).byte(2).text(TitleBounds.key(base)).value
 
     /** The refs.bin hash of a copy's ref. */
     fun refHash(ref: String): Long = fnv64(ref)

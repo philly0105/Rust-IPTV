@@ -81,7 +81,23 @@ class StreamingBuildTest {
     /** One title of the reference merge: its key, its refs with the preferred copy first, its shown name. */
     private data class RefTitle(val k: String, val key: String, val y: Int, val refs: List<String>, val n: String)
 
-    /** The reference merge of one service straight from the cache: mergeAll per kind over every copy. */
+    private fun itemPoster(item: CatalogItem): String = when (item) {
+        is Movie -> item.poster
+        is Series -> item.poster
+        else -> ""
+    }
+
+    private fun itemRating(item: CatalogItem): String = when (item) {
+        is Movie -> item.rating
+        is Series -> item.rating
+        else -> ""
+    }
+
+    /**
+     * The reference merge of one service straight from the cache: mergeAll per kind over every copy,
+     * with the cuts of TitleBounds (an item whose id is too long is no copy; the name and key cut
+     * as the build cuts them) and the copies a row keeps chosen here on their own terms.
+     */
     private fun reference(app: TestApp, sources: List<String>, service: ServiceId): List<RefTitle> {
         val out = ArrayList<RefTitle>()
         for (kind in listOf(Kind.MOVIE, Kind.SERIES)) {
@@ -92,17 +108,34 @@ class StreamingBuildTest {
                     if (m.match.service != service) continue
                     val items = app.cache.items(id, kind, m.group.index) ?: continue
                     items.forEachIndexed { o, item ->
-                        if (item.id.isEmpty() || isSeparatorName(item.name)) return@forEachIndexed
+                        if (item.id.isEmpty() || isSeparatorName(item.name) || !TitleBounds.idFits(item.id)) return@forEachIndexed
                         val rank = TitleMerge.rank(m.match.lang, m.match.facets, s.toLong(), m.group.index.toLong(), o.toLong())
-                        copies += TestCopy(ref(id, kind, item.id), TitleRules.name(item.name), itemYear(item), rank)
+                        val name = TitleRules.name(item.name).let { n ->
+                            n.copy(key = if (n.key.isEmpty()) "" else TitleBounds.key(n.key), display = TitleBounds.name(n.display))
+                        }
+                        copies += TestCopy(ref(id, kind, item.id), name, itemYear(item), rank)
                     }
                 }
             }
             for (t in mergeAll(copies)) {
-                out += RefTitle(kind, t.fkey, t.ryear, t.copies.map { it.ref }, TitleRules.shownName(t.copies[0].name.display, t.fkey))
+                out += RefTitle(kind, t.fkey, t.ryear, kept(t.copies).map { it.ref }, TitleRules.shownName(t.copies[0].name.display, t.fkey))
             }
         }
         return out.sortedWith(compareBy({ it.k }, { it.key }, { it.y }))
+    }
+
+    /**
+     * The copies a row keeps, from copies in (rank, ref) order: up to COPIES_MAX, the first of each
+     * category (its source and category position, read from the rank's bits) before the rest.
+     */
+    private fun kept(copies: List<TestCopy>): List<TestCopy> {
+        val max = TitleBounds.COPIES_MAX
+        if (copies.size <= max) return copies
+        fun category(c: TestCopy) = (c.rank shr 24) and ((1L shl 34) - 1)
+        val firsts = copies.distinctBy(::category).take(max)
+        val chosen = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<TestCopy, Boolean>()).apply { addAll(firsts) }
+        for (c in copies) if (chosen.size < max) chosen.add(c)
+        return copies.filter { it in chosen }
     }
 
     private val tieOrder = compareBy<TitleRow>({ it.key }, { it.y }, { it.k })
@@ -158,7 +191,10 @@ class StreamingBuildTest {
                 val src = gen.summary.sources[g.s]
                 assertEquals(g.k, r.k)
                 assertEquals(g.id, app.cache.groups(src, g.k)!![g.gi].id)
-                assertEquals(c.i, app.cache.items(src, g.k, g.gi)!![c.o].id)
+                val item = app.cache.items(src, g.k, g.gi)!![c.o]
+                assertEquals(c.i, item.id)
+                assertEquals(TitleBounds.poster(itemPoster(item)), c.p)
+                assertEquals(TitleBounds.rating(itemRating(item)), c.r)
             }
 
             // Combos count every title once, by the groups of all its copies and of its English ones.
@@ -906,5 +942,208 @@ class StreamingBuildTest {
         assertEquals(1, build(app).partsBuilt)
         verify(app)
         assertNoRequests(app)
+    }
+
+    // ---- no title line past the reader's limit (TitleBounds) -------------------------------------
+
+    /**
+     * Reads every line of every titles.jsonl of every generation on disk, asserts each is at most
+     * TITLE_LINE_WRITE_MAX bytes with its newline and reads back whole through the reader the
+     * queries use, and returns the longest.
+     */
+    private fun assertEveryLineFits(app: TestApp): Int {
+        val generations = StreamingFiles.root(app.cache).listFiles()!!.filter { it.isDirectory && it.name.matches(Regex("g\\d+")) }
+        assertTrue("a generation is on disk", generations.isNotEmpty())
+        var longest = 0
+        var lines = 0
+        for (gen in generations) {
+            for (dir in gen.listFiles()!!.filter { it.name.startsWith("s-") }) {
+                val file = File(dir, StreamingFiles.TITLES)
+                val bytes = file.readBytes()
+                TitleLines(file).use { reader ->
+                    var start = 0
+                    for (i in bytes.indices) {
+                        if (bytes[i] != '\n'.code.toByte()) continue
+                        val length = i + 1 - start
+                        assertTrue("a line of $length bytes in ${gen.name}/${dir.name}", length <= StreamingFiles.TITLE_LINE_WRITE_MAX)
+                        assertNotNull("the reader reads the line at $start", reader.title(start))
+                        longest = maxOf(longest, length)
+                        lines++
+                        start = i + 1
+                    }
+                    assertEquals("every line ends with a newline", bytes.size, start)
+                }
+            }
+        }
+        assertTrue(lines > 0)
+        assertTrue(StreamingFiles.TITLE_LINE_WRITE_MAX < StreamingFiles.TITLE_LINE_MAX)
+        return longest
+    }
+
+    /**
+     * Builds a hostile catalog through the index as the app runs it, then: the generation matches
+     * the reference merge, every line fits, the runtime pages every order of every service to its
+     * end with every count equal to what its list holds and marks nothing damaged, `more` checks
+     * what the catalog is about, and a second build merges nothing. Returns the longest line.
+     */
+    private fun hostile(
+        write: (TestApp) -> StreamingFixtures.Hostile,
+        more: suspend (TestApp, StreamingIndex, Generation, StreamingFixtures.Hostile) -> Unit = { _, _, _, _ -> },
+    ): Int = runBlocking {
+        val app = TestApp()
+        val hostile = write(app)
+        val index = streamingIndexOf(app)
+        val report = index.refresh()
+        assertTrue(report.merged)
+        assertFalse(report.outOfMemory)
+        val gen = verify(app)
+        val longest = assertEveryLineFits(app)
+        val status = index.status.value
+        assertTrue(status.ready)
+
+        val wall = index.wall()
+        assertEquals(gen.summary.services.filter { it.titles > 0 }.map { it.id }.toSet(), wall.tiles.map { it.service.id }.toSet())
+        for (tile in wall.tiles) index.assertCountsMatchPages(tile.service)
+        for (digest in gen.summary.services) {
+            val service = ServiceId.parse(digest.id)!!
+            for ((order, entries) in digest.orders) assertEquals("${digest.id} $order", entries, index.pageAll(service, order).size)
+        }
+        more(app, index, gen, hostile)
+
+        assertFalse("the generation was read whole", StreamingFiles.isDamaged(app.cache, gen.n))
+        assertTrue(index.status.value.ready)
+        assertEquals("no reload: nothing was found damaged", status.generation, index.status.value.generation)
+        assertFalse("a second build merges nothing", index.refresh().merged)
+        assertEquals(gen.n, current(app).n)
+        assertNoRequests(app)
+        longest
+    }
+
+    private fun Generation.rowOf(service: ServiceId, ref: String): TitleRow =
+        rows(service).single { r -> r.c.any { refOf(service, r, it) == ref } }
+
+    @Test fun aNameOfAHundredThousandCharactersIsCutTheSameWayEverywhere() {
+        hostile(StreamingFixtures::giantName) { app, index, gen, h ->
+            val netflix = ServiceId.NETFLIX
+            val film = gen.rowOf(netflix, h.ref("film"))
+            assertTrue(film.n, film.n.endsWith("…"))
+            assertTrue(TitleBounds.jsonBytes(film.n) <= TitleBounds.NAME_BYTES)
+            assertTrue(TitleBounds.jsonBytes(film.key) <= TitleBounds.KEY_BYTES)
+            assertTrue("the name keeps its start", film.n.startsWith(StreamingFixtures.longName(400, 1)))
+            assertEquals("the year at the end of the whole name still counts", 2019, film.y)
+            val show = gen.rowOf(netflix, h.ref("show"))
+            assertTrue(TitleBounds.jsonBytes(show.n) <= TitleBounds.NAME_BYTES)
+
+            // The card shows the cut name, and the same copy is in no other title.
+            val card = index.pageAll(netflix, StreamingFiles.ORDER_ALL_MOVIES).single { it.key.contains(film.key) }
+            assertEquals(film.n, card.name)
+            assertEquals(listOf(netflix), index.servicesOf(h.ref("film")))
+
+            // A copy from a category that feeds no service finds the film by its whole name:
+            // keys.bin was written under the cut key, and the lookup cuts the same way.
+            app.store.toggleMyList(h.ref("unmatched"), "Saved")
+            assertEquals(listOf(film.n), index.myList(netflix, 10).map { it.title.name })
+        }
+    }
+
+    @Test fun sixHundredCopiesOfOneTitleKeepEveryCategoryWithinTheCap() {
+        hostile(StreamingFixtures::sameName) { _, index, gen, _ ->
+            val netflix = ServiceId.NETFLIX
+            val row = gen.rows(netflix).single { it.n == StreamingFixtures.SAME_NAME }
+            assertEquals(TitleBounds.COPIES_MAX, row.c.size)
+            val groups = gen.digest(netflix)!!.groups
+            assertEquals("one copy at least from each of the six categories", groups.indices.toSet(), row.c.map { it.g }.toSet())
+            assertEquals("every kept ref is distinct", row.c.size, row.c.map { gen.refOf(netflix, row, it) }.toSet().size)
+            // The card counts the copies the row kept, and the Kids category's copy keeps it in Kids.
+            val card = index.pageAll(netflix, StreamingFiles.ORDER_ALL).single { it.name == StreamingFixtures.SAME_NAME }
+            assertEquals(TitleBounds.COPIES_MAX, card.copies)
+            assertTrue(index.pageAll(netflix, "facet-kids").any { it.name == StreamingFixtures.SAME_NAME })
+        }
+    }
+
+    @Test fun aPosterOfTenThousandCharactersIsDropped() {
+        hostile(StreamingFixtures::giantPoster) { _, index, gen, h ->
+            val netflix = ServiceId.NETFLIX
+            val film = gen.rowOf(netflix, h.ref("film"))
+            assertEquals("", film.c.single().p)
+            val others = gen.rows(netflix).filter { r -> r.c.none { gen.refOf(netflix, r, it) == h.ref("film") } }
+            assertEquals(6, others.size)
+            assertTrue("the other films keep theirs", others.all { r -> r.c.all { it.p.isNotEmpty() } })
+            assertEquals("", index.pageAll(netflix, StreamingFiles.ORDER_ALL).single { it.name == "Sollund Ferry" }.poster)
+        }
+    }
+
+    @Test fun aCategoryNameOfFiveThousandCharactersIsKeptWhole() {
+        hostile(StreamingFixtures::giantCategory) { app, index, gen, _ ->
+            val netflix = ServiceId.NETFLIX
+            // Never in a title line, and the parental rules key on it exactly, so it is not cut.
+            val cached = app.cache.groups("gc", Kind.MOVIE)!!.single().name
+            assertTrue(cached.length > 4_000)
+            assertEquals(cached, gen.digest(netflix)!!.groups.single().n)
+            assertEquals(7, index.rails(netflix).movies)
+        }
+    }
+
+    @Test fun theLongestLineTheCapsAllowFitsAndReads() {
+        val longest = hostile(StreamingFixtures::worstCopies) { _, _, gen, _ ->
+            val row = gen.rows(ServiceId.NETFLIX).maxBy { it.c.size }
+            assertEquals("the caps alone keep it in bounds: no copy was dropped for bytes", TitleBounds.COPIES_MAX, row.c.size)
+        }
+        assertTrue("the catalog reaches near the bound ($longest bytes)", longest > StreamingFiles.TITLE_LINE_WRITE_MAX * 3 / 4)
+    }
+
+    @Test fun theWorstRowTheCapsAllowIsUnderTheWriteBound() {
+        // Every field at its widest, in the characters that escape to the most bytes.
+        val key = "\"".repeat(TitleBounds.KEY_BYTES / 2)
+        val name = "\"".repeat(TitleBounds.NAME_BYTES / 2)
+        val id = "\\".repeat(TitleBounds.ID_BYTES / 2)
+        val poster = Char(1).toString().repeat(TitleBounds.POSTER_BYTES / 6)
+        val rating = "\"".repeat(TitleBounds.RATING_BYTES / 2)
+        assertEquals(key, TitleBounds.key(key))
+        assertEquals(name, TitleBounds.name(name))
+        assertTrue(TitleBounds.idFits(id))
+        assertEquals(poster, TitleBounds.poster(poster))
+        assertEquals(rating, TitleBounds.rating(rating))
+        val fkey = key + TitleRules.TAG_SEPARATOR + "US"
+        val copy = CopyRow(Int.MAX_VALUE, id, Int.MAX_VALUE, poster, Long.MIN_VALUE, rating, 2100, ne = true)
+        val row = TitleRow(Kind.SERIES, fkey, 9999, TitleRules.shownName(name, fkey), Int.MAX_VALUE, List(TitleBounds.COPIES_MAX) { copy })
+        val bytes = (Model.json.encodeToString(TitleRow.serializer(), row) + "\n").toByteArray(Charsets.UTF_8).size
+        assertTrue("$bytes bytes", StreamingFiles.titleLineFits(bytes))
+    }
+
+    @Test fun cutsNeverSplitACharacterAndChangeNothingTwice() {
+        val face = "🎬"   // one character of two chars, four bytes
+        val long = "Ab" + face.repeat(400)
+        for (cut in listOf(TitleBounds.name(long), TitleBounds.key(long))) {
+            assertTrue(TitleBounds.jsonBytes(cut) <= 512)
+            val lone = cut.indices.any { i ->
+                val c = cut[i]
+                (Character.isHighSurrogate(c) && (i + 1 >= cut.length || !Character.isLowSurrogate(cut[i + 1]))) ||
+                    (Character.isLowSurrogate(c) && (i == 0 || !Character.isHighSurrogate(cut[i - 1])))
+            }
+            assertFalse("no lone surrogate", lone)
+        }
+        assertTrue(TitleBounds.name(long).endsWith("…"))
+        assertEquals(TitleBounds.name(long), TitleBounds.name(TitleBounds.name(long)))
+        assertEquals(TitleBounds.key(long), TitleBounds.key(TitleBounds.key(long)))
+        assertEquals(StreamingFiles.keyHash(Kind.MOVIE, TitleBounds.key(long)), StreamingFiles.keyHash(Kind.MOVIE, long))
+        // Short values pass untouched.
+        assertEquals("Velmor Tide", TitleBounds.name("Velmor Tide"))
+        assertEquals("velmor tide", TitleBounds.key("velmor tide"))
+        assertEquals(fnv64("movie\u0002velmor tide"), StreamingFiles.keyHash(Kind.MOVIE, "velmor tide"))
+    }
+
+    @Test fun aRowKeepsEachCategorysBestCopyThenTheBestOfTheRest() {
+        // 90 copies in category 0, then one in each of categories 1 to 10, best first.
+        val copies = List(90) { 0 to it } + List(10) { (it + 1) to (90 + it) }
+        val kept = TitleBounds.keep(copies) { it.first }
+        assertEquals(TitleBounds.COPIES_MAX, kept.size)
+        assertEquals("the preferred copy stays first", copies[0], kept[0])
+        assertEquals((0..10).toSet(), kept.map { it.first }.toSet())
+        // Eleven categories' firsts, then 21 more from category 0: its best 22, in the given order.
+        assertEquals((0 until 22).toList(), kept.filter { it.first == 0 }.map { it.second })
+        assertEquals(kept.sortedBy { it.second }, kept)
+        val few = copies.take(5)
+        assertTrue(TitleBounds.keep(few) { it.first } === few)
     }
 }

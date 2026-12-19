@@ -444,9 +444,12 @@ class StreamingIndex(
                 val id = ServiceId.entries.getOrNull(service) ?: continue
                 val digest = l.digest(id) ?: continue
                 val view = View(l, id, digest, rules)
-                // A 64-bit hash can collide: the title line must hold the ref itself.
+                // A 64-bit hash can collide: the title line must hold the ref itself. The copy must
+                // also be one the lists show: a copy hidden, Hide-locked (by hand or by an adult
+                // category name) or out by the language rule belongs to no service, as it is absent
+                // from every list of it.
                 val holds = view.lines().use { lines ->
-                    records.filter { it.service == service }.any { r -> lines.title(r.offset)?.let { view.holds(it, ref) } == true }
+                    records.filter { it.service == service }.any { r -> lines.title(r.offset)?.let { view.holdsVisible(it, ref) } == true }
                 }
                 if (holds) out += id
             }
@@ -745,6 +748,13 @@ class StreamingIndex(
         /** True when one of the title's copies is this ref. */
         fun holds(row: TitleRow, target: String): Boolean = row.c.any { c ->
             sourceIds.getOrNull(c.g)?.let { ref(it, row.k, c.i) == target } == true
+        }
+
+        /** [holds], counting only a copy the read rules let a list show (section 6). */
+        fun holdsVisible(row: TitleRow, target: String): Boolean = row.c.any { c ->
+            val source = sourceIds.getOrNull(c.g)
+            source != null && ref(source, row.k, c.i) == target &&
+                groupVisible.getOrElse(c.g) { false } && rules.itemVisible(c, source, row.k)
         }
 
         /**

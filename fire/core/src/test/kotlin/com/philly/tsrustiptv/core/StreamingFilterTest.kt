@@ -281,4 +281,281 @@ class StreamingFilterTest {
         for (service in ServiceId.entries) index.assertCountsMatchPages(service)
         assertTrue(app.http.calls.isEmpty())
     }
+
+    // ---- service categories with an adult name, locked by the name alone ---------------------------------
+
+    /**
+     * A source whose service categories include three that the parental rules lock by their name
+     * alone (Parental.isAdultGroup, with autoLockAdult on by default). No fixture holds one, so these
+     * three names are invented for this test only (orchestrator's ruling 23), shaped like the
+     * account's own category names:
+     * - "NETFLIX MOVIES XXX": Netflix, adult token "xxx";
+     * - "NETFLIX SERIES ADULTS" followed by the provider's superscript 4K marks: Netflix with the uhd
+     *   facet read from the raw name, adult token "adults" in the cleaned name;
+     * - "HBO MAX (18+)": HBO Max, adult token "18+"; HBO Max has no other category here, so its tile
+     *   lives or dies by this one.
+     * Beside them, fixture categories: NETFLIX MOVIES and NETFLIX  SERIES (ordinary), and NETFLIX
+     * ADULT-SWIM (the brand the rule lets through). Every title is invented. The adult-only titles
+     * are the newest, best rated ones with posters, so a leak puts them first in New, Top and the
+     * featured set, where a test cannot miss it.
+     */
+    private class AdultSetup(val app: TestApp, val index: StreamingIndex, val refs: Map<String, String>) {
+        fun ref(label: String): String = refs.getValue(label)
+
+        /** The titles of the adult categories that no ordinary category also offers. */
+        val adultOnly: Set<String> get() = setOf(ref("varnish"), ref("kestrel"), ref("morrow"), ref("thessin"))
+
+        /** Their names: none of them may appear anywhere before the PIN. */
+        val adultNames = listOf("Varnish Lowe", "Kestrel Mire", "Morrow Vane", "Thessin Gale")
+    }
+
+    private val adultMovies = "NETFLIX MOVIES XXX"
+    private val adultSeriesRaw = "NETFLIX SERIES ADULTS ⁴ᴷ ³⁸⁴⁰ᴾ"
+    private val adultSeries = "NETFLIX SERIES ADULTS"
+    private val adultHbo = "HBO MAX (18+)"
+
+    private fun adultSetup(): AdultSetup = runBlocking {
+        val app = TestApp()
+        val m = Kind.MOVIE
+        val s = Kind.SERIES
+        val refs = LinkedHashMap<String, String>()
+        fun t(kind: String, label: String, id: String, name: String, rating: String, added: Long): FixtureTitle {
+            refs[label] = ref("xa", kind, id)
+            return FixtureTitle(id, name, rating = rating, added = added, poster = "https://img.example/xa/$id.jpg")
+        }
+        StreamingFixtures.writeSource(
+            app, "xa",
+            movies = listOf(
+                FixtureGroup(StreamingFixtures.category(m, "NETFLIX MOVIES"), listOf(
+                    t(m, "ombrel", "1", "Ombrel Quay", "6.2", 1_700_000_100),
+                    t(m, "saffrin", "2", "Saffrin Hollow", "6.4", 1_700_000_200),
+                )),
+                FixtureGroup(adultMovies, listOf(
+                    t(m, "varnish", "11", "Varnish Lowe", "9.6", 1_790_000_000),
+                    t(m, "kestrel", "12", "Kestrel Mire (2021)", "9.4", 1_790_000_100),
+                    t(m, "saffrinAdult", "13", "Saffrin Hollow", "9.9", 1_790_000_200),
+                ), id = "adult-movies"),
+                FixtureGroup(adultHbo, listOf(t(m, "thessin", "21", "Thessin Gale", "9.8", 1_790_000_300)), id = "adult-hbo"),
+            ),
+            series = listOf(
+                FixtureGroup(StreamingFixtures.category(s, "NETFLIX  SERIES"), listOf(t(s, "brockwell", "101", "Brockwell Fen", "7.0", 1_700_001_000))),
+                FixtureGroup(adultSeriesRaw, listOf(t(s, "morrow", "111", "Morrow Vane", "9.7", 1_790_001_000)), id = "adult-series"),
+                FixtureGroup(StreamingFixtures.category(s, "NETFLIX ADULT-SWIM"), listOf(t(s, "pell", "121", "Pell Harrow", "7.1", 1_700_001_100))),
+            ),
+            type = "xtream",
+        )
+        // A panel address, so the featured gate has somewhere to ask once a title is no longer locked.
+        app.store.updateSource("xa") { it.copy(server = "http://panel.example:8080", username = "demo", password = "secret") }
+        app.http.fail("panel.example")
+        val index = streamingIndexOf(app)
+        index.refresh()
+        AdultSetup(app, index, refs)
+    }
+
+    /** The invented names say what the test needs: the service they feed, and a lock by name alone. */
+    @Test fun theInventedAdultCategoriesAreServiceCategoriesLockedByName() {
+        val cases = listOf(
+            Triple(adultMovies, Kind.MOVIE, ServiceId.NETFLIX),
+            Triple(adultSeriesRaw, Kind.SERIES, ServiceId.NETFLIX),
+            Triple(adultHbo, Kind.MOVIE, ServiceId.HBO_MAX),
+        )
+        for ((raw, kind, service) in cases) {
+            val match = ServiceDetect.category(raw, cleanLabel(raw), null, kind)
+            assertEquals(raw, service, match?.service)
+            assertTrue("in the English scope, so only the parental rule can take it out", ServiceLanguage.inEnglishScope(match!!.lang))
+            assertTrue(raw, Parental.isAdultGroup(cleanLabel(raw)))
+        }
+        assertEquals(adultSeries, cleanLabel(adultSeriesRaw))
+        assertTrue("the provider's 4K marks still count", ServiceFacet.UHD in ServiceDetect.category(adultSeriesRaw, adultSeries, null, Kind.SERIES)!!.facets)
+        assertFalse("the brand is not an adult name", Parental.isAdultGroup("NETFLIX ADULT-SWIM"))
+    }
+
+    /** Every list a screen can read for a service, page by page: orders, rails, saved lists, featured. */
+    private suspend fun AdultSetup.everyList(service: ServiceId): List<StreamingTitle> {
+        val out = ArrayList<StreamingTitle>()
+        val orders = linkedSetOf(StreamingFiles.ORDER_ALL, StreamingFiles.ORDER_ALL_MOVIES, StreamingFiles.ORDER_ALL_SERIES, ServiceRows.NEW, ServiceRows.TOP, "facet-uhd")
+        index.rails(service).rails.mapTo(orders) { it.spec.id }
+        for (order in orders) out += index.pageAll(service, order, limit = 3)
+        // One page as large as a screen may ask, too: a cut at a page boundary must not change a rule.
+        out += index.page(service, StreamingFiles.ORDER_ALL, 0, STREAMING_PAGE_MAX).titles
+        out += index.continueWatching(service).map { it.title }
+        out += index.myList(service).map { it.title }
+        out += index.featured(service)
+        return out
+    }
+
+    /** Nothing of a locked title is in any field a screen could draw: no name, year, poster, rating, date or badge. */
+    private fun assertBlank(t: StreamingTitle) {
+        assertTrue(t.locked)
+        assertEquals("", t.name)
+        assertEquals("", t.year)
+        assertEquals("", t.poster)
+        assertEquals("", t.rating)
+        assertEquals(0L, t.added)
+        assertNull(t.badge)
+    }
+
+    private fun AdultSetup.pin(mode: String) {
+        app.parental.setPin("4826")
+        app.store.setSetting("parentalMode", mode)
+    }
+
+    private fun AdultSetup.saveEntries() {
+        app.store.setPosition(ref("kestrel"), "Kestrel Mire", 300, 1200)
+        app.store.setPosition(ref("xa", Kind.EPISODE, "e1"), "Morrow Vane S1 E3", 600, 2400, s = ref("morrow"), e = "S1 E3")
+        app.store.setPosition(ref("ombrel"), "Ombrel Quay", 100, 1000)
+        app.store.toggleMyList(ref("varnish"), "Varnish Lowe")
+        app.store.toggleMyList(ref("thessin"), "Thessin Gale")
+        // Saved from the adult category, but the title is also in an ordinary one.
+        app.store.toggleMyList(ref("saffrinAdult"), "Saffrin Hollow")
+    }
+
+    @Test fun askModeLocksAnAdultServiceCategoryByItsNameInEveryList() = runBlocking {
+        val s = adultSetup()
+        s.saveEntries()
+        s.pin("ask")
+        assertTrue(s.app.parental.autoLockAdult())
+        assertTrue("no lock set by hand: the name alone does it", s.app.store.keys(Store.LOCKS).isEmpty())
+
+        for (service in ServiceId.entries) s.index.assertCountsMatchPages(service)
+        val netflixAll = s.everyList(netflix)
+        val hboAll = s.everyList(ServiceId.HBO_MAX)
+        for (t in netflixAll + hboAll) {
+            assertFalse("no adult name before the PIN: ${t.name}", t.name in s.adultNames)
+            if (t.copy.ref in s.adultOnly) assertBlank(t) else assertFalse("${t.name} is not locked", t.locked)
+        }
+        // Every adult-only title is still listed, behind the padlock, with the copy the PIN opens.
+        val shown = (netflixAll + hboAll).filter { it.locked }.map { it.copy.ref }.toSet()
+        assertEquals(s.adultOnly, shown)
+        val morrow = netflixAll.first { it.copy.ref == s.ref("morrow") }
+        assertEquals(Kind.SERIES, morrow.kind)
+        assertEquals(adultSeries, morrow.copy.groupName)
+        // Ask mode keeps them counted: the padlocks are titles of the service.
+        assertEquals(4, s.index.rails(netflix).movies)
+        assertEquals(3, s.index.rails(netflix).series)
+        assertEquals(1, s.index.wall().tiles.single { it.service == ServiceId.HBO_MAX }.movies)
+
+        // A title also offered by an ordinary category shows through that copy, with its name.
+        val saffrin = netflixAll.filter { it.copy.ref == s.ref("saffrin") }
+        assertTrue(saffrin.isNotEmpty())
+        assertTrue(saffrin.all { !it.locked && it.name == "Saffrin Hollow" && it.copies == 2 })
+        assertTrue("never through the adult copy", netflixAll.none { it.copy.ref == s.ref("saffrinAdult") })
+        // The Adult Swim exemption still holds beside it.
+        assertTrue(netflixAll.any { it.name == "Pell Harrow" && !it.locked })
+
+        // Never featured, though they are the newest and best rated.
+        val featured = s.index.featured(netflix) + s.index.featured(ServiceId.HBO_MAX)
+        assertTrue(featured.isNotEmpty())
+        assertTrue(featured.none { it.locked || it.copy.ref in s.adultOnly })
+
+        // Saved entries: padlocks with no progress and no label; the entry stays whole for resume.
+        val cw = s.index.continueWatching(netflix)
+        assertEquals(listOf(s.ref("kestrel"), s.ref("morrow"), s.ref("ombrel")).toSet(), cw.map { it.title.copy.ref }.toSet())
+        for (entry in cw.filter { it.title.copy.ref in s.adultOnly }) {
+            assertBlank(entry.title)
+            assertEquals(0f, entry.progress)
+            assertEquals("", entry.label)
+        }
+        assertEquals(300, cw.single { it.title.copy.ref == s.ref("kestrel") }.entry.p)
+        val list = s.index.myList(netflix)
+        assertBlank(list.single { it.title.copy.ref == s.ref("varnish") }.title)
+        assertEquals("Saffrin Hollow", list.single { it.entry.r == s.ref("saffrinAdult") }.title.name)
+        assertBlank(s.index.myList(ServiceId.HBO_MAX).single().title)
+
+        // A locked title asks the provider for nothing, after a rest or not.
+        val gate = FeaturedDetails(s.app.catalog, s.app.cache, s.app.parental, s.app.store, restMs = 0)
+        for (t in (netflixAll + hboAll).filter { it.locked }.distinctBy { it.key }) {
+            assertNull(gate.cached(t))
+            assertNull(gate.afterRest(t))
+        }
+        assertTrue(s.app.http.calls.isEmpty())
+        val heldLocked = netflixAll.first { it.copy.ref == s.ref("varnish") }
+
+        // servicesOf names a service only; a padlocked title keeps its look.
+        assertEquals(listOf(netflix), s.index.servicesOf(s.ref("varnish")))
+        assertEquals(listOf(ServiceId.HBO_MAX), s.index.servicesOf(s.ref("thessin")))
+
+        // After the PIN they show, with their names.
+        assertTrue(s.app.parental.checkPin("4826"))
+        for (service in ServiceId.entries) s.index.assertCountsMatchPages(service)
+        val open = s.everyList(netflix) + s.everyList(ServiceId.HBO_MAX)
+        assertTrue(open.none { it.locked })
+        assertTrue(open.map { it.name }.containsAll(s.adultNames))
+        val kestrel = s.index.continueWatching(netflix).single { it.title.copy.ref == s.ref("kestrel") }
+        assertEquals("Kestrel Mire", kestrel.title.name)
+        assertEquals(0.25f, kestrel.progress, 1e-6f)
+        assertEquals("S1 E3", s.index.continueWatching(netflix).single { it.title.copy.ref == s.ref("morrow") }.label)
+        // A screen still holding the padlocked title from before the PIN asks nothing for it: it
+        // reloads on parental.unlocked and asks for the title it gets then.
+        assertNull(gate.afterRest(heldLocked))
+        assertTrue(s.app.http.calls.isEmpty())
+
+        // The control for the gate above: an unlocked title of this panel source does ask.
+        XtreamProvider.retryDelayMs = 0
+        val now = open.first { it.copy.ref == s.ref("varnish") }
+        gate.afterRest(now)
+        assertTrue("the gate asks once the title is open", s.app.http.calls.isNotEmpty())
+
+        // The session ends: locked again.
+        s.app.parental.lock()
+        assertTrue(s.everyList(netflix).filter { it.copy.ref in s.adultOnly }.all { it.locked && it.name.isEmpty() })
+    }
+
+    @Test fun hideModeTakesAnAdultServiceCategoryOutOfEveryListByItsName() = runBlocking {
+        val s = adultSetup()
+        s.saveEntries()
+        s.pin("hide")
+        assertTrue("no lock set by hand: the name alone does it", s.app.store.keys(Store.LOCKS).isEmpty())
+
+        for (service in ServiceId.entries) s.index.assertCountsMatchPages(service)
+        val netflixAll = s.everyList(netflix)
+        assertTrue(netflixAll.none { it.locked })
+        assertTrue("absent, not padlocked", netflixAll.none { it.copy.ref in s.adultOnly || it.name in s.adultNames })
+        assertEquals(setOf("Ombrel Quay", "Saffrin Hollow", "Brockwell Fen", "Pell Harrow"), netflixAll.map { it.name }.toSet())
+        assertEquals(2, s.index.rails(netflix).movies)
+        assertEquals(2, s.index.rails(netflix).series)
+        val tile = s.index.wall().tiles.single { it.service == netflix }
+        assertEquals(2, tile.movies)
+        assertEquals(2, tile.series)
+
+        // The merged title stays, from its ordinary copy only.
+        val saffrin = netflixAll.first { it.name == "Saffrin Hollow" }
+        assertEquals(s.ref("saffrin"), saffrin.copy.ref)
+        assertEquals(1, saffrin.copies)
+        assertTrue("the Adult Swim exemption", "Pell Harrow" in netflixAll.map { it.name })
+        assertTrue("no uhd rail fed by the adult series", s.index.pageAll(netflix, "facet-uhd").isEmpty())
+
+        // HBO Max had only the adult category: its tile goes, and its screen is empty.
+        assertTrue(s.index.wall().tiles.none { it.service == ServiceId.HBO_MAX })
+        val hbo = s.index.rails(ServiceId.HBO_MAX)
+        assertTrue(hbo.empty)
+        assertTrue(s.everyList(ServiceId.HBO_MAX).isEmpty())
+
+        // Saved entries of adult-only titles are gone; a title also offered elsewhere stays.
+        assertEquals(listOf("Ombrel Quay"), s.index.continueWatching(netflix).map { it.title.name })
+        assertEquals(listOf("Saffrin Hollow"), s.index.myList(netflix).map { it.title.name })
+        assertTrue(s.index.featured(netflix).none { it.copy.ref in s.adultOnly })
+
+        // servicesOf: a title absent from every list belongs to no service while it is hidden.
+        for (r in s.adultOnly) assertTrue(r, s.index.servicesOf(r).isEmpty())
+        assertTrue("its adult copy is out", s.index.servicesOf(s.ref("saffrinAdult")).isEmpty())
+        assertEquals(listOf(netflix), s.index.servicesOf(s.ref("saffrin")))
+
+        // After the PIN they come back, and the counts follow.
+        assertTrue(s.app.parental.checkPin("4826"))
+        for (service in ServiceId.entries) s.index.assertCountsMatchPages(service)
+        assertEquals(4, s.index.rails(netflix).movies)
+        assertEquals(3, s.index.rails(netflix).series)
+        assertEquals(1, s.index.wall().tiles.single { it.service == ServiceId.HBO_MAX }.movies)
+        assertEquals(listOf(netflix), s.index.servicesOf(s.ref("varnish")))
+        assertTrue(s.everyList(netflix).map { it.name }.containsAll(listOf("Varnish Lowe", "Kestrel Mire", "Morrow Vane")))
+
+        // Locked again, and then with auto-lock off: the name was the only thing locking them.
+        s.app.parental.lock()
+        assertEquals(2, s.index.rails(netflix).movies)
+        s.app.store.setSetting("autoLockAdult", false)
+        for (service in ServiceId.entries) s.index.assertCountsMatchPages(service)
+        assertEquals(4, s.index.rails(netflix).movies)
+        assertTrue(s.app.http.calls.isEmpty())
+    }
 }

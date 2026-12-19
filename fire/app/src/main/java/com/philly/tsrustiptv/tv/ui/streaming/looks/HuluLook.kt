@@ -1,17 +1,75 @@
-// Stub by FND, filled by LOOKS-2: the default look with this service's id, tile colours, wordmark and card kinds.
+// The Hulu look, from the desktop's finished design (services/hulu): a near-black page with a cool
+// cast whose panels climb toward the slate teal of the brand gradient, and Hulu green for
+// everything that marks: the wordmark, the ring, focused buttons, progress and the kicker. Titles
+// are set in Albert Sans ExtraBold. Rows are the service's wide tiles with the title always shown,
+// so Continue watching holds its progress bar and episode label like every other row.
 package com.philly.tsrustiptv.tv.ui.streaming.looks
 
+import com.philly.tsrustiptv.tv.ui.streaming.look.CaptionMode
 import com.philly.tsrustiptv.tv.ui.streaming.look.CardKind
-import com.philly.tsrustiptv.tv.ui.streaming.look.DefaultLook
+import com.philly.tsrustiptv.tv.ui.streaming.look.Faces
+import com.philly.tsrustiptv.tv.ui.streaming.look.FeaturedVariant
+import com.philly.tsrustiptv.tv.ui.streaming.look.FocusKind
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookEntrance
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookFocus
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookPalette
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookShape
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookSpec
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookType
 import com.philly.tsrustiptv.tv.ui.streaming.look.MarkTone
 import com.philly.tsrustiptv.tv.ui.streaming.look.WordmarkPath
 import com.philly.tsrustiptv.tv.ui.streaming.look.WordmarkSpec
 
-val HuluLook: LookSpec = DefaultLook.copy(
+val HuluLook: LookSpec = LookSpec(
     id = "hulu",
-    palette = DefaultLook.palette.copy(brand = 0xFF1CE783, brandInk = 0xFF040405),
-    shape = DefaultLook.shape.copy(cardKind = CardKind.WIDE, continueKind = CardKind.WIDE),
+    palette = LookPalette(
+        bg = 0xFF0B0E12,
+        surface = 0xFF141A20,
+        surface2 = 0xFF1B232A,
+        surface3 = 0xFF243039,
+        selected = 0xFF26343F,
+        edge = 0xFF29343E,
+        fg = 0xFFFFFFFF,
+        fgMuted = 0xFFC6CED4,
+        fgSubtle = 0xFF9BA7B0,
+        // Hulu green is bright enough to stand as text on every surface, so one green does both jobs.
+        accent = 0xFF1CE783,
+        accentFg = 0xFF040405,
+        accentText = 0xFF1CE783,
+        danger = 0xFFFF8077,
+        success = 0xFF4FF0A0,
+        live = 0xFFFF746B,
+        scrim = 0xC7040405,
+        plate = 0xFFEEF1F3,
+        onImage = 0xFFFFFFFF,
+        onImageMuted = 0xFFD6DDE2,
+        band = 0xFF0B0E12,
+        glow = 0x4D1CE783,
+        brand = 0xFF1CE783,
+        brandInk = 0xFF040405,
+        mark = 0xFF1CE783,
+    ),
+    // Hulu's labels are tracked capitals on the desktop, but `caps` also capitalises the featured
+    // title, which Hulu sets in sentence case; the title wins (see the slice report).
+    type = LookType(
+        face = Faces.AlbertSans,
+        displaySp = 36f,
+        headlineSp = 26f,
+        titleSp = 18f,
+        displayWeight = 800,
+        titleWeight = 800,
+        trackingEm = -0.01f,
+    ),
+    shape = LookShape(
+        // Desktop 6 px at 0.66.
+        cardRadiusDp = 4f,
+        buttonRadiusDp = 4f,
+        cardKind = CardKind.WIDE,
+        continueKind = CardKind.WIDE,
+    ),
+    focus = LookFocus(kind = FocusKind.GROW, scale = 1.04f, ms = 240, caption = CaptionMode.ALWAYS),
+    featured = FeaturedVariant.BILLBOARD,
+    entrance = LookEntrance(durationMs = 1100),
     wordmark = WordmarkSpec(
         viewBoxW = 220.6f,
         viewBoxH = 72f,

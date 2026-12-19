@@ -1,17 +1,74 @@
-// Stub by FND, filled by LOOKS-2: the default look with this service's id, tile colours, wordmark and card kinds.
+// The HBO Max look, from the desktop's finished design (services/hbo-max): a black screening room,
+// white type, a white ring and white buttons with black text, neutral greys with a faint cool cast.
+// The pale violet of the brand wash appears only as light: the halo of a focused card and the
+// kicker over the featured title. Titles are set in Outfit ExtraBold, drawn a touch tight. Tall
+// posters with small exact corners grow a little and show their title only under focus.
 package com.philly.tsrustiptv.tv.ui.streaming.looks
 
+import com.philly.tsrustiptv.tv.ui.streaming.look.CaptionMode
 import com.philly.tsrustiptv.tv.ui.streaming.look.CardKind
-import com.philly.tsrustiptv.tv.ui.streaming.look.DefaultLook
+import com.philly.tsrustiptv.tv.ui.streaming.look.Faces
+import com.philly.tsrustiptv.tv.ui.streaming.look.FeaturedVariant
+import com.philly.tsrustiptv.tv.ui.streaming.look.FocusKind
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookEntrance
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookFocus
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookPalette
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookShape
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookSpec
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookType
 import com.philly.tsrustiptv.tv.ui.streaming.look.MarkTone
 import com.philly.tsrustiptv.tv.ui.streaming.look.WordmarkPath
 import com.philly.tsrustiptv.tv.ui.streaming.look.WordmarkSpec
 
-val HboMaxLook: LookSpec = DefaultLook.copy(
+val HboMaxLook: LookSpec = LookSpec(
     id = "hbo-max",
-    palette = DefaultLook.palette.copy(brand = 0xFFF2F2F4, brandInk = 0xFF000000),
-    shape = DefaultLook.shape.copy(cardKind = CardKind.POSTER, continueKind = CardKind.WIDE),
+    palette = LookPalette(
+        bg = 0xFF000000,
+        surface = 0xFF111114,
+        surface2 = 0xFF1A1A1F,
+        surface3 = 0xFF24242A,
+        selected = 0xFF2B2B33,
+        edge = 0xFF2A2A31,
+        fg = 0xFFFFFFFF,
+        fgMuted = 0xFFC4C4CC,
+        fgSubtle = 0xFFA0A0AA,
+        // White ring, white focused button with black text: the 2025 identity is black and white.
+        accent = 0xFFFFFFFF,
+        accentFg = 0xFF000000,
+        accentText = 0xFFC8C3FF,
+        danger = 0xFFFF8F8F,
+        success = 0xFF62D9A0,
+        live = 0xFFFF8080,
+        scrim = 0xCC000000,
+        plate = 0xFFECECF0,
+        onImage = 0xFFFFFFFF,
+        onImageMuted = 0xFFD8D8DE,
+        // A black band between card and ring: a white ring alone vanishes on white art.
+        band = 0xFF000000,
+        glow = 0x4DB0A8FF,
+        brand = 0xFFF2F2F4,
+        brandInk = 0xFF000000,
+        mark = 0xFFFFFFFF,
+    ),
+    type = LookType(
+        face = Faces.Outfit,
+        displaySp = 36f,
+        headlineSp = 26f,
+        titleSp = 19f,
+        displayWeight = 800,
+        titleWeight = 600,
+        trackingEm = -0.015f,
+    ),
+    shape = LookShape(
+        // Desktop posters 6 px and buttons 4 px, at 0.66.
+        cardRadiusDp = 4f,
+        buttonRadiusDp = 3f,
+        cardKind = CardKind.POSTER,
+        continueKind = CardKind.WIDE,
+    ),
+    focus = LookFocus(kind = FocusKind.GROW, scale = 1.05f, ms = 200, caption = CaptionMode.FOCUSED),
+    featured = FeaturedVariant.BILLBOARD,
+    entrance = LookEntrance(durationMs = 1000),
     wordmark = WordmarkSpec(
         viewBoxW = 424f,
         viewBoxH = 73.5f,

@@ -1,17 +1,76 @@
-// Stub by FND, filled by LOOKS-2: the default look with this service's id, tile colours, wordmark and card kinds.
+// The Prime Video look, from the desktop's finished design (services/prime-video): a blue-black
+// midnight page with cool slate panels, the service's blue at full strength for the ring, focused
+// buttons and progress, a lighter blue for small text, and the white lowercase wordmark. Titles
+// are set in Source Sans 3 ExtraBold. Rows are upright posters with rounded corners that grow
+// under focus and show their title only then; Continue watching keeps the wide frames.
 package com.philly.tsrustiptv.tv.ui.streaming.looks
 
+import com.philly.tsrustiptv.tv.ui.streaming.look.CaptionMode
 import com.philly.tsrustiptv.tv.ui.streaming.look.CardKind
-import com.philly.tsrustiptv.tv.ui.streaming.look.DefaultLook
+import com.philly.tsrustiptv.tv.ui.streaming.look.Faces
+import com.philly.tsrustiptv.tv.ui.streaming.look.FeaturedVariant
+import com.philly.tsrustiptv.tv.ui.streaming.look.FocusKind
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookEntrance
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookFocus
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookPalette
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookShape
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookSpec
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookType
 import com.philly.tsrustiptv.tv.ui.streaming.look.MarkTone
 import com.philly.tsrustiptv.tv.ui.streaming.look.WordmarkPath
 import com.philly.tsrustiptv.tv.ui.streaming.look.WordmarkSpec
 
-val PrimeVideoLook: LookSpec = DefaultLook.copy(
+val PrimeVideoLook: LookSpec = LookSpec(
     id = "prime-video",
-    palette = DefaultLook.palette.copy(brand = 0xFF1A98FF, brandInk = 0xFF00050D),
-    shape = DefaultLook.shape.copy(cardKind = CardKind.POSTER, continueKind = CardKind.WIDE),
+    palette = LookPalette(
+        bg = 0xFF00050D,
+        surface = 0xFF0F171E,
+        surface2 = 0xFF1A242F,
+        surface3 = 0xFF232D38,
+        selected = 0xFF263241,
+        edge = 0xFF2A3541,
+        fg = 0xFFFFFFFF,
+        fgMuted = 0xFFC2CCD6,
+        fgSubtle = 0xFF9AA6B2,
+        // The blue itself reads 6.8:1 on the page, so it is the ring and the focused button fill;
+        // dark ink sits on it because white would only reach 3:1.
+        accent = 0xFF1A98FF,
+        accentFg = 0xFF00050D,
+        accentText = 0xFF47ABFF,
+        danger = 0xFFFF7A7A,
+        success = 0xFF4FD08C,
+        live = 0xFFFF6B6B,
+        scrim = 0xC700050D,
+        plate = 0xFFE9EEF3,
+        onImage = 0xFFFFFFFF,
+        onImageMuted = 0xFFD0D8E0,
+        band = 0xFF00050D,
+        glow = 0x731A98FF,
+        brand = 0xFF1A98FF,
+        brandInk = 0xFF00050D,
+        // The page wordmark is white, as the service sets it; the blue belongs to the controls.
+        mark = 0xFFFFFFFF,
+    ),
+    type = LookType(
+        face = Faces.SourceSans3,
+        displaySp = 36f,
+        headlineSp = 26f,
+        titleSp = 19f,
+        displayWeight = 800,
+        titleWeight = 800,
+        trackingEm = -0.005f,
+    ),
+    shape = LookShape(
+        // Desktop 8 px at 0.66.
+        cardRadiusDp = 5f,
+        buttonRadiusDp = 6f,
+        cardKind = CardKind.POSTER,
+        continueKind = CardKind.WIDE,
+    ),
+    // The desktop's card expands under the pointer at 1.06; on a TV that is the growth itself.
+    focus = LookFocus(kind = FocusKind.GROW, scale = 1.06f, ms = 200, caption = CaptionMode.FOCUSED),
+    featured = FeaturedVariant.BILLBOARD,
+    entrance = LookEntrance(durationMs = 1100),
     wordmark = WordmarkSpec(
         viewBoxW = 497.7f,
         viewBoxH = 90.8f,

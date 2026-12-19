@@ -1,6 +1,7 @@
 package com.philly.tsrustiptv.core
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
@@ -27,6 +28,9 @@ import java.util.concurrent.atomic.AtomicInteger
  * most one polite request per title, none for a locked title or an M3U copy, none that cancels the
  * background pass. Requests are counted on the fake HTTP layer behind a fake Xtream panel.
  */
+// The virtual clock of kotlinx-coroutines-test (advanceTimeBy, currentTime, runCurrent) is what
+// lets these tests count the rest without sleeping it.
+@OptIn(ExperimentalCoroutinesApi::class)
 class FeaturedDetailsTest {
     @Before fun quickRetries() {
         XtreamProvider.retryDelayMs = 0
@@ -200,6 +204,24 @@ class FeaturedDetailsTest {
         val asked = async { gate.afterRest(film) }
         advanceTimeBy(500)
         p.app.store.setLocked(film.copy.ref, "Invented Title", true)
+        assertNull(asked.await())
+        assertEquals(0, p.calls())
+    }
+
+    @Test fun aCopyHiddenSinceTheScreenLoadedAsksNothing() = runTest {
+        val p = panel()
+        val gate = details(p)
+        // The screen loaded the title before the copy was hidden: the title it holds is stale.
+        val film = title("wx", Kind.MOVIE, "308")
+        p.app.store.setHidden(film.copy.ref, "Invented Title", true)
+        assertNull(gate.afterRest(film))
+        // A hidden group, and a hide set during the rest, with no PIN set at all.
+        p.app.store.setHidden(Parental.groupKey("wx", Kind.MOVIE, "NETFLIX KIDS"), "NETFLIX KIDS", true)
+        assertNull(gate.afterRest(title("wx", Kind.MOVIE, "309", group = "NETFLIX KIDS")))
+        val later = title("wx", Kind.MOVIE, "310")
+        val asked = async { gate.afterRest(later) }
+        advanceTimeBy(500)
+        p.app.store.setHidden(later.copy.ref, "Invented Title", true)
         assertNull(asked.await())
         assertEquals(0, p.calls())
     }

@@ -209,6 +209,237 @@ class StreamingFilterTest {
         assertTrue(s.app.http.calls.isEmpty())
     }
 
+    // ---- the featured title behind hidden heads ----------------------------------------------------------
+
+    /**
+     * Netflix with 70 newer, better-rated titles in `ahead` and 20 older ones in NETFLIX MOVIES
+     * (dated and rated, or neither so that only the all order holds them), every one with a poster.
+     */
+    private fun featuredSetup(ahead: String, olderDated: Boolean = true): Pair<TestApp, StreamingIndex> = runBlocking {
+        val app = TestApp()
+        fun titles(from: Int, count: Int, added: Long, rating: String) = (0 until count).map { i ->
+            val n = (from + i).toLong()
+            FixtureTitle("t${from + i}", StreamingFixtures.title(n), rating = rating, added = if (added > 0) added + n else 0, poster = "https://img.example/sc/$n.jpg")
+        }
+        StreamingFixtures.writeSource(
+            app, "sc",
+            movies = listOf(
+                FixtureGroup(StreamingFixtures.category(Kind.MOVIE, ahead), titles(1000, 70, 1_700_100_000, "9.1")),
+                FixtureGroup(
+                    StreamingFixtures.category(Kind.MOVIE, "NETFLIX MOVIES"),
+                    if (olderDated) titles(2000, 20, 1_600_000_000, "5.2") else titles(2000, 20, 0, ""),
+                ),
+            ),
+        )
+        val index = streamingIndexOf(app)
+        index.refresh()
+        app to index
+    }
+
+    private suspend fun StreamingIndex.assertFeaturedFromTheOlder(app: TestApp, why: String) {
+        val featured = featured(netflix)
+        assertEquals(why, 8, featured.size)
+        assertTrue(why, featured.all { !it.locked && it.poster.isNotEmpty() && it.copy.id.startsWith("t2") })
+        assertEquals(why, featured.map { it.key }.distinct(), featured.map { it.key })
+        assertCountsMatchPages(netflix)
+        assertTrue(app.http.calls.isEmpty())
+    }
+
+    @Test fun aServiceWhoseNewestAndBestRatedTitlesAreOutStillHasAFeaturedTitle() = runBlocking {
+        // Under the default English setting, GR - NETFLIX is out.
+        val (english, index) = featuredSetup("GR - NETFLIX")
+        assertEquals(20, index.rails(netflix).movies)
+        index.assertFeaturedFromTheOlder(english, "the language rule")
+        english.store.setSetting("groupLanguage", "all")
+        assertTrue("every title is in under all", index.featured(netflix).all { it.copy.id.startsWith("t1") })
+
+        // A locked category in Ask mode (listed behind the padlock) and in Hide mode (not listed).
+        for (mode in listOf("ask", "hide")) {
+            val (app, locked) = featuredSetup("NETFLIX KIDS")
+            app.parental.setPin("4826")
+            app.store.setSetting("parentalMode", mode)
+            app.store.setLocked(Parental.groupKey("sc", Kind.MOVIE, "NETFLIX KIDS"), "NETFLIX KIDS", true)
+            assertEquals(mode, if (mode == "ask") 90 else 20, locked.rails(netflix).movies)
+            locked.assertFeaturedFromTheOlder(app, mode)
+        }
+
+        // The older titles have no date and no rating: only the all order holds them.
+        val (app, undated) = featuredSetup("GR - NETFLIX", olderDated = false)
+        undated.assertFeaturedFromTheOlder(app, "found in all")
+    }
+
+    @Test fun featuredStopsReadingAfterItsBudget() = runBlocking {
+        // 700 hidden titles ahead of the visible ones: past the 600 entries featured examines.
+        val app = TestApp()
+        val hidden = (0 until 700).map { FixtureTitle("h$it", StreamingFixtures.title(it.toLong()), rating = "9", added = 1_700_100_000L + it) }
+        StreamingFixtures.writeSource(
+            app, "sc",
+            movies = listOf(
+                FixtureGroup(StreamingFixtures.category(Kind.MOVIE, "GR - NETFLIX"), hidden),
+                FixtureGroup(StreamingFixtures.category(Kind.MOVIE, "NETFLIX MOVIES"), listOf(FixtureTitle("v1", "Wendrel Moor", rating = "2", added = 1_600_000_000))),
+            ),
+        )
+        val index = streamingIndexOf(app)
+        index.refresh()
+        assertEquals(1, index.rails(netflix).movies)
+        assertTrue("the budget holds, and an empty featured spot is the designed fallback", index.featured(netflix).isEmpty())
+        assertTrue(app.http.calls.isEmpty())
+    }
+
+    // ---- a saved entry's own copy ------------------------------------------------------------------------
+
+    /**
+     * The small catalog plus a third source "sc" whose copies merge with titles of "sa" and "sb":
+     * Harrow Fen in NETFLIX  SERIES and Velmor Tide in NETFLIX MOVIES. Saved entries point at sc's
+     * copies, so the title always has another, unlocked copy that a list shows.
+     */
+    private class OwnSetup(val s: Setup, val series: String, val film: String, val episode: String, val seriesGroup: String)
+
+    private fun ownSetup(): OwnSetup = runBlocking {
+        val app = TestApp()
+        val small = StreamingFixtures.small(app)
+        StreamingFixtures.writeSource(
+            app, "sc",
+            movies = listOf(FixtureGroup(StreamingFixtures.category(Kind.MOVIE, "NETFLIX MOVIES"), listOf(FixtureTitle("v9", "Velmor Tide (2019)", rating = "7.0", added = 1_700_000_060, poster = "https://img.example/sc/v9.jpg")))),
+            series = listOf(FixtureGroup(StreamingFixtures.category(Kind.SERIES, "NETFLIX  SERIES"), listOf(FixtureTitle("h9", "Harrow Fen", added = 1_700_001_150, poster = "https://img.example/sc/h9.jpg")))),
+        )
+        val index = streamingIndexOf(app)
+        index.refresh()
+        val s = Setup(app, small, index)
+        val o = OwnSetup(s, ref("sc", Kind.SERIES, "h9"), ref("sc", Kind.MOVIE, "v9"), ref("sc", Kind.EPISODE, "e9"), s.groupName("sc", Kind.SERIES, "NETFLIX  SERIES"))
+        // Both titles hold sc's copy beside the others.
+        assertEquals(2, s.checkAll().getValue("Harrow Fen").single().copies)
+        app.store.setPosition(o.episode, "Harrow Fen S2 E5", 500, 1000, s = o.series, e = "S2 E5")
+        app.store.toggleMyList(o.film, "Velmor Tide")
+        o
+    }
+
+    private fun OwnSetup.assertOpen(cw: SavedTitle) {
+        assertFalse(cw.title.locked)
+        assertEquals("Harrow Fen", cw.title.name)
+        assertEquals("S2 E5", cw.label)
+        assertEquals(0.5f, cw.progress, 1e-6f)
+        assertEquals("the copy the position belongs to", series, cw.title.copy.ref)
+    }
+
+    @Test fun aSavedEntryWhoseOwnCopyIsLockedIsLockedWhateverOtherCopiesTheTitleHas() = runBlocking {
+        val o = ownSetup()
+        val s = o.s
+        s.pin("ask")
+        assertEquals("no lock yet", 1, s.index.continueWatching(netflix).size)
+        o.assertOpen(s.index.continueWatching(netflix).single())
+
+        // sc's series category is locked; sa's copy of the title is not.
+        s.app.store.setLocked(Parental.groupKey("sc", Kind.SERIES, o.seriesGroup), o.seriesGroup, true)
+        s.app.store.setLocked(o.film, "Velmor Tide", true)
+        val lists = s.checkAll()
+        assertFalse("the lists show the other copy, unlocked", lists.getValue("Harrow Fen").single().locked)
+        assertFalse(lists.getValue("Velmor Tide").single { it.kind == Kind.MOVIE }.locked)
+
+        val cw = s.index.continueWatching(netflix).single()
+        assertTrue("the entry's own copy is locked", cw.title.locked)
+        assertEquals(0f, cw.progress)
+        assertEquals("", cw.label)
+        assertEquals("", cw.title.name)
+        assertEquals("", cw.title.poster)
+        assertEquals("the PIN opens the entry's own copy", o.series, cw.title.copy.ref)
+        assertEquals("and checks its group", o.seriesGroup, cw.title.copy.groupName)
+        assertTrue("the PIN is asked for that copy", s.app.parental.needsPin(cw.title.copy.ref, cw.title.copy.groupName))
+        assertEquals("the entry stays whole for resume", 500, cw.entry.p)
+
+        val mine = s.index.myList(netflix).single()
+        assertTrue(mine.title.locked)
+        assertEquals(o.film, mine.title.copy.ref)
+        assertEquals("", mine.title.name)
+
+        assertTrue(s.app.parental.checkPin("4826"))
+        o.assertOpen(s.index.continueWatching(netflix).single())
+        assertEquals("Velmor Tide", s.index.myList(netflix).single().title.name)
+
+        // A lock on the episode itself locks the entry too, as Home's resume row does.
+        s.app.parental.lock()
+        s.app.store.setLocked(Parental.groupKey("sc", Kind.SERIES, o.seriesGroup), o.seriesGroup, false)
+        assertFalse(s.index.continueWatching(netflix).single().title.locked)
+        s.app.store.setLocked(o.episode, "Harrow Fen S2 E5", true)
+        val byEpisode = s.index.continueWatching(netflix).single()
+        assertTrue(byEpisode.title.locked)
+        assertEquals("", byEpisode.label)
+        assertTrue(s.app.http.calls.isEmpty())
+    }
+
+    @Test fun aSavedEntryWhoseOwnCopyIsHideLockedOrHiddenIsLeftOut() = runBlocking {
+        val o = ownSetup()
+        val s = o.s
+        s.pin("hide")
+        s.app.store.setLocked(Parental.groupKey("sc", Kind.SERIES, o.seriesGroup), o.seriesGroup, true)
+        s.app.store.setLocked(o.film, "Velmor Tide", true)
+        val lists = s.checkAll()
+        assertTrue("the title stays listed through sa's copy", "Harrow Fen" in lists)
+        assertTrue(s.app.parental.isHidden(o.episode, o.seriesGroup))
+        assertTrue("Home leaves the entry out, and so does the service", s.index.continueWatching(netflix).isEmpty())
+        assertTrue(s.index.myList(netflix).isEmpty())
+        assertTrue(s.app.parental.checkPin("4826"))
+        o.assertOpen(s.index.continueWatching(netflix).single())
+        assertEquals(1, s.index.myList(netflix).size)
+
+        // Hidden by hand, with no PIN: the episode, the series, or the series' category.
+        s.app.parental.clearPin()
+        s.app.store.setLocked(Parental.groupKey("sc", Kind.SERIES, o.seriesGroup), o.seriesGroup, false)
+        s.app.store.setLocked(o.film, "Velmor Tide", false)
+        for ((key, name) in listOf(o.episode to "Harrow Fen S2 E5", o.series to "Harrow Fen", Parental.groupKey("sc", Kind.SERIES, o.seriesGroup) to o.seriesGroup)) {
+            s.app.store.setHidden(key, name, true)
+            assertTrue("hidden: the entry leaves", s.index.continueWatching(netflix).isEmpty())
+            assertEquals("the title does not", 1, s.index.pageAll(netflix, StreamingFiles.ORDER_ALL_SERIES).count { it.name == "Harrow Fen" })
+            s.app.store.setHidden(key, name, false)
+            o.assertOpen(s.index.continueWatching(netflix).single())
+        }
+        s.app.store.setHidden(o.film, "Velmor Tide", true)
+        assertTrue(s.index.myList(netflix).isEmpty())
+
+        // A hidden entry is not a card, so an older entry of the same title still shows.
+        s.app.store.setPosition(s.small.ref("velmorB"), "Velmor Tide (2019)", 600, 6000)
+        s.app.store.setPosition(o.film, "Velmor Tide (2019)", 100, 6000)
+        val film = s.index.continueWatching(netflix).single { it.title.kind == Kind.MOVIE }
+        assertEquals(s.small.ref("velmorB"), film.entry.r)
+        assertEquals(0.1f, film.progress, 1e-6f)
+        assertTrue(s.app.http.calls.isEmpty())
+    }
+
+    @Test fun aSavedEntryMatchedByNameAsksTheRulesAboutItsOwnCategory() = runBlocking {
+        val app = TestApp()
+        StreamingFixtures.small(app)
+        val long = "Zorvanel Quintessa Marrowind Hallowmere (2004)"
+        StreamingFixtures.writeSource(
+            app, "sd",
+            movies = listOf(
+                FixtureGroup(StreamingFixtures.category(Kind.MOVIE, "NETFLIX MOVIES"), listOf(FixtureTitle("n1", long, added = 1_700_005_000))),
+                FixtureGroup(StreamingFixtures.category(Kind.MOVIE, "IR - PERSIAN SUB/DUB"), listOf(FixtureTitle("p1", long))),
+            ),
+        )
+        val index = streamingIndexOf(app)
+        index.refresh()
+        val s = Setup(app, StreamingFixtures.Small(listOf("sa", "sb"), emptyMap()), index)
+        val saved = ref("sd", Kind.MOVIE, "p1")
+        val persian = s.groupName("sd", Kind.MOVIE, "IR - PERSIAN SUB/DUB")
+        app.store.setPosition(saved, long, 700, 7000)
+        assertEquals(1, index.continueWatching(netflix).size)
+
+        s.pin("ask")
+        app.store.setLocked(Parental.groupKey("sd", Kind.MOVIE, persian), persian, true)
+        val cw = index.continueWatching(netflix).single()
+        assertTrue("the saved copy's own category is locked", cw.title.locked)
+        assertEquals(0f, cw.progress)
+        assertEquals(saved, cw.title.copy.ref)
+        assertEquals(persian, cw.title.copy.groupName)
+        assertEquals("p1", index.resolve(cw.title.copy)?.id)
+
+        app.store.setSetting("parentalMode", "hide")
+        assertTrue(index.continueWatching(netflix).isEmpty())
+        assertTrue(app.parental.checkPin("4826"))
+        assertEquals("Zorvanel Quintessa Marrowind Hallowmere", index.continueWatching(netflix).single().title.name)
+        assertTrue(app.http.calls.isEmpty())
+    }
+
     // ---- the language rule -----------------------------------------------------------------------------
 
     @Test fun englishOnlyHidesForeignCategoriesAndTitlesAndKeepsViaplay() = runBlocking {
@@ -420,13 +651,15 @@ class StreamingFilterTest {
         for (service in ServiceId.entries) s.index.assertCountsMatchPages(service)
         val netflixAll = s.everyList(netflix)
         val hboAll = s.everyList(ServiceId.HBO_MAX)
+        // The My List entry saved from the adult category is locked by its own copy (amended B 5).
+        val lockedCopies = s.adultOnly + s.ref("saffrinAdult")
         for (t in netflixAll + hboAll) {
             assertFalse("no adult name before the PIN: ${t.name}", t.name in s.adultNames)
-            if (t.copy.ref in s.adultOnly) assertBlank(t) else assertFalse("${t.name} is not locked", t.locked)
+            if (t.copy.ref in lockedCopies) assertBlank(t) else assertFalse("${t.name} is not locked", t.locked)
         }
         // Every adult-only title is still listed, behind the padlock, with the copy the PIN opens.
         val shown = (netflixAll + hboAll).filter { it.locked }.map { it.copy.ref }.toSet()
-        assertEquals(s.adultOnly, shown)
+        assertEquals(lockedCopies, shown)
         val morrow = netflixAll.first { it.copy.ref == s.ref("morrow") }
         assertEquals(Kind.SERIES, morrow.kind)
         assertEquals(adultSeries, morrow.copy.groupName)
@@ -439,7 +672,7 @@ class StreamingFilterTest {
         val saffrin = netflixAll.filter { it.copy.ref == s.ref("saffrin") }
         assertTrue(saffrin.isNotEmpty())
         assertTrue(saffrin.all { !it.locked && it.name == "Saffrin Hollow" && it.copies == 2 })
-        assertTrue("never through the adult copy", netflixAll.none { it.copy.ref == s.ref("saffrinAdult") })
+        assertTrue("never shown through the adult copy", netflixAll.none { !it.locked && it.copy.ref == s.ref("saffrinAdult") })
         // The Adult Swim exemption still holds beside it.
         assertTrue(netflixAll.any { it.name == "Pell Harrow" && !it.locked })
 
@@ -459,7 +692,11 @@ class StreamingFilterTest {
         assertEquals(300, cw.single { it.title.copy.ref == s.ref("kestrel") }.entry.p)
         val list = s.index.myList(netflix)
         assertBlank(list.single { it.title.copy.ref == s.ref("varnish") }.title)
-        assertEquals("Saffrin Hollow", list.single { it.entry.r == s.ref("saffrinAdult") }.title.name)
+        // Saved from the adult category: its own copy is locked, so the entry is, though the title
+        // is also in an ordinary category that the lists show unlocked.
+        val fromAdult = list.single { it.entry.r == s.ref("saffrinAdult") }
+        assertBlank(fromAdult.title)
+        assertEquals("the PIN opens the copy it was saved from", s.ref("saffrinAdult"), fromAdult.title.copy.ref)
         assertBlank(s.index.myList(ServiceId.HBO_MAX).single().title)
 
         // A locked title asks the provider for nothing, after a rest or not.
@@ -533,7 +770,9 @@ class StreamingFilterTest {
 
         // Saved entries of adult-only titles are gone; a title also offered elsewhere stays.
         assertEquals(listOf("Ombrel Quay"), s.index.continueWatching(netflix).map { it.title.name })
-        assertEquals(listOf("Saffrin Hollow"), s.index.myList(netflix).map { it.title.name })
+        // Saved from the adult category: its own copy is out, so the entry is too (amended B 5),
+        // although the title stays listed through its ordinary copy.
+        assertTrue(s.index.myList(netflix).isEmpty())
         assertTrue(s.index.featured(netflix).none { it.copy.ref in s.adultOnly })
 
         // servicesOf: a title absent from every list belongs to no service while it is hidden.

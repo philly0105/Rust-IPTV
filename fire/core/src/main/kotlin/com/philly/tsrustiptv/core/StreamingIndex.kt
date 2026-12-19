@@ -15,9 +15,12 @@ import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.Closeable
 import java.io.File
 import java.io.IOException
+import java.io.RandomAccessFile
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 const val STREAMING_PAGE = 40
 const val STREAMING_PAGE_MAX = 200
@@ -171,6 +174,16 @@ class StreamingIndex(
      */
     private val savedKeys = ConcurrentHashMap<String, SavedKey>()
 
+    /** Set when a query found the loaded generation damaged; the run loop then refreshes at once. */
+    @Volatile
+    private var rebuildDue = false
+
+    /**
+     * Times a query opened refs.bin or keys.bin. Tests read it: a query's cost must not grow with
+     * the number of hidden refs, and each query opens each of those files at most once.
+     */
+    internal val recordFileOpens = AtomicInteger()
+
     // ---- the worker -----------------------------------------------------------------------------
 
     /** Runs until cancelled: loads the generation on disk, then refreshes on the triggers of 4.5 while idle. */
@@ -207,6 +220,11 @@ class StreamingIndex(
                 }
             }
             if (clock() - lastRefresh >= POLL_MS) due = true
+            // A query found the loaded generation damaged: rebuild at the next idle moment, not at the next poll.
+            if (rebuildDue) {
+                rebuildDue = false
+                due = true
+            }
             if (due && gateOpen()) {
                 due = false
                 try {
@@ -297,28 +315,51 @@ class StreamingIndex(
 
     /**
      * Runs a query on the IO pool against the loaded generation. A file of that generation that is
-     * gone (two swaps happened since the summary was read) reloads current.txt once and retries.
+     * gone because two swaps happened since the summary was read reloads current.txt once and
+     * retries. A file that is gone while its generation is still the current one, or that does not
+     * read back as the summary says, means the generation is damaged (a power cut before the files
+     * reached the disk, a file deleted by hand): it is marked, dropped, and the next refresh merges
+     * a new one. Until then every query answers `empty`, as with no generation loaded.
      */
     private suspend fun <T> read(empty: T, block: (Loaded, ReadRules) -> T): T = runInterruptible(Dispatchers.IO) {
-        val first = current()
-        if (first == null) {
+        val first = current() ?: return@runInterruptible empty
+        try {
+            block(first, ReadRules(store, parental))
+        } catch (e: Damaged) {
+            damaged(first)
             empty
-        } else {
+        } catch (e: Missing) {
+            // Clear cache wiped the files under the read: nothing is damaged, nothing is left.
+            if (cleared.value != first.clearedAt) return@runInterruptible empty
+            val again = adoptFromDisk()
+            if (again == null || again === first) {
+                damaged(first)
+                return@runInterruptible empty
+            }
+            if (cleared.value != again.clearedAt) return@runInterruptible empty
             try {
-                block(first, ReadRules(store, parental))
+                block(again, ReadRules(store, parental))
             } catch (e: Missing) {
-                val again = adoptFromDisk()?.takeIf { it !== first && cleared.value == it.clearedAt }
-                if (again == null) {
-                    empty
-                } else {
-                    try {
-                        block(again, ReadRules(store, parental))
-                    } catch (e: Missing) {
-                        empty
-                    }
-                }
+                if (cleared.value == again.clearedAt) damaged(again)
+                empty
             }
         }
+    }
+
+    /**
+     * Generation `l` does not read back: mark it on disk so neither this run nor the next start
+     * trusts it, and stop answering from it. Only `l` itself is dropped, never a newer generation
+     * a refresh adopted meanwhile.
+     */
+    private fun damaged(l: Loaded) {
+        StreamingFiles.markDamaged(cache, l.n)
+        synchronized(swapLock) {
+            if (loaded !== l) return
+            loaded = null
+            savedKeys.clear()
+            statusFlow.update { it.copy(generation = it.generation + 1, ready = false) }
+        }
+        rebuildDue = true
     }
 
     // ---- the queries ----------------------------------------------------------------------------
@@ -392,19 +433,31 @@ class StreamingIndex(
             val out = ArrayList<StreamingTitle>(minOf(wanted, 64))
             view.lines().use { lines ->
                 while (pos < total && out.size < wanted && examined < budget) {
-                    val chunk = StreamingFiles.readOrder(order, pos, minOf(ORDER_CHUNK, budget - examined)) ?: throw Missing()
-                    if (chunk.isEmpty()) break
+                    val chunk = readOrderChunk(order, pos, minOf(ORDER_CHUNK, budget - examined), total)
                     for (offset in chunk) {
                         if (out.size >= wanted || examined >= budget) break
                         examined++
                         pos++
-                        val row = lines.title(offset) ?: continue
-                        view.present(row, facet)?.let(out::add)
+                        view.present(titleAt(lines, offset), facet)?.let(out::add)
                     }
                 }
             }
             TitlePage(out, if (pos < total) pos else null)
         }
+
+    /**
+     * Entries of an order file from `from`, as many as asked or as are left of the `total` the
+     * summary promises. A file that ends sooner is damaged: answering with what it has would hand
+     * back the same cursor forever, and the header would count titles no page can reach.
+     */
+    private fun readOrderChunk(order: File, from: Int, count: Int, total: Int): IntArray {
+        val chunk = StreamingFiles.readOrder(order, from, count) ?: throw Missing()
+        if (chunk.size < minOf(count, total - from)) throw Damaged()
+        return chunk
+    }
+
+    /** The title line an order or a record names. Missing or undecodable, the generation is damaged. */
+    private fun titleAt(lines: TitleLines, offset: Int): TitleRow = lines.title(offset) ?: throw Damaged()
 
     override suspend fun continueWatching(service: ServiceId, limit: Int): List<SavedTitle> =
         saved(service, store.continueWatching(), limit)
@@ -412,33 +465,79 @@ class StreamingIndex(
     override suspend fun myList(service: ServiceId, limit: Int): List<SavedTitle> =
         saved(service, store.newestFirst(Store.MYLIST), limit)
 
+    /**
+     * Best-rated and newest first, interleaved, then every title by date (amended section 5). The
+     * reading goes on past the heads of top and new, and then through all, while fewer than 8
+     * candidates pass the read rules: a service whose newest and best-rated titles are all out by
+     * the Categories language or behind a lock still has a featured title when it lists any. It
+     * stops after FEATURED_SCAN_MAX entries. Among the heads it looks for 8 with a poster, as a
+     * featured spot without a picture is the last resort.
+     */
     override suspend fun featured(service: ServiceId): List<StreamingTitle> =
         read(emptyList()) { l, rules ->
             val digest = l.digest(service) ?: return@read emptyList()
             val view = View(l, service, digest, rules)
-            val top = StreamingFiles.readOrder(view.orderFile(ServiceRows.TOP), 0, FEATURED_HEAD) ?: IntArray(0)
-            val new = StreamingFiles.readOrder(view.orderFile(ServiceRows.NEW), 0, FEATURED_HEAD) ?: IntArray(0)
-            var offsets = interleave(top, new)
-            // A service of undated, unrated titles (an M3U playlist) has empty top and new orders.
-            if (offsets.isEmpty()) offsets = (StreamingFiles.readOrder(view.orderFile(StreamingFiles.ORDER_ALL), 0, FEATURED_HEAD) ?: IntArray(0)).toList()
             val candidates = ArrayList<StreamingTitle>()
+            var withPoster = 0
+            var examined = 0
+            val seen = HashSet<Int>()
+            fun done(): Boolean = withPoster >= FEATURED_MAX || examined >= FEATURED_SCAN_MAX ||
+                (candidates.size >= FEATURED_MAX && examined >= FEATURED_HEAD * 2)
             view.lines().use { lines ->
-                for (offset in offsets) {
-                    val row = lines.title(offset) ?: continue
-                    val t = view.present(row, null) ?: continue
+                fun consider(offset: Int) {
+                    if (!seen.add(offset)) return
+                    examined++
+                    val t = view.present(titleAt(lines, offset), null) ?: return
                     // Never a locked title: the featured spot shows a name and a picture.
-                    if (!t.locked) candidates += t
+                    if (t.locked) return
+                    candidates += t
+                    if (t.poster.isNotEmpty()) withPoster++
+                }
+                val top = OrderCursor(view, ServiceRows.TOP)
+                val new = OrderCursor(view, ServiceRows.NEW)
+                while (!done() && !(top.ended && new.ended)) {
+                    val a = top.next(ORDER_CHUNK)
+                    val b = new.next(ORDER_CHUNK)
+                    for (i in 0 until maxOf(a.size, b.size)) {
+                        if (done()) break
+                        if (i < a.size) consider(a[i])
+                        if (i < b.size && !done()) consider(b[i])
+                    }
+                }
+                // Undated, unrated titles (an M3U playlist has only these) are in all alone.
+                val all = OrderCursor(view, StreamingFiles.ORDER_ALL)
+                while (!done() && !all.ended) {
+                    for (offset in all.next(ORDER_CHUNK)) {
+                        if (done()) break
+                        consider(offset)
+                    }
                 }
             }
-            val withPoster = candidates.filter { it.poster.isNotEmpty() }
-            (withPoster.ifEmpty { candidates }).take(FEATURED_MAX)
+            val posters = candidates.filter { it.poster.isNotEmpty() }
+            (posters.ifEmpty { candidates }).take(FEATURED_MAX)
         }
+
+    /** Reads one order file of a view chunk by chunk, checking each chunk against the summary's count. */
+    private inner class OrderCursor(view: View, id: String) {
+        private val file = view.orderFile(id)
+        private val total = view.digest.orders[id] ?: 0
+        private var pos = 0
+
+        val ended: Boolean get() = pos >= total
+
+        fun next(count: Int): IntArray {
+            if (ended) return IntArray(0)
+            val chunk = readOrderChunk(file, pos, count, total)
+            pos += chunk.size
+            return chunk
+        }
+    }
 
     override suspend fun servicesOf(ref: String): List<ServiceId> =
         read(emptyList()) { l, rules ->
             val p = parseRef(ref) ?: return@read emptyList()
             if (p.sourceId !in rules.sourceOrder) return@read emptyList()
-            val records = StreamingFiles.findRecords(StreamingFiles.refsFile(l.dir), StreamingFiles.refHash(ref)) ?: throw Missing()
+            val records = Records(StreamingFiles.refsFile(l.dir)).use { it.find(StreamingFiles.refHash(ref)) }
             val out = ArrayList<ServiceId>()
             for (service in records.map { it.service }.distinct().sorted()) {
                 val id = ServiceId.entries.getOrNull(service) ?: continue
@@ -449,7 +548,7 @@ class StreamingIndex(
                 // category name) or out by the language rule belongs to no service, as it is absent
                 // from every list of it.
                 val holds = view.lines().use { lines ->
-                    records.filter { it.service == service }.any { r -> lines.title(r.offset)?.let { view.holdsVisible(it, ref) } == true }
+                    records.filter { it.service == service }.any { r -> view.holdsVisible(titleAt(lines, r.offset), ref) }
                 }
                 if (holds) out += id
             }
@@ -489,23 +588,125 @@ class StreamingIndex(
         val refs = rules.itemRefs()
         if (refs.isEmpty()) return
         val byService = views.associateBy { it.service.ordinal }
-        val refsFile = StreamingFiles.refsFile(l.dir)
+        // One open of refs.bin for every ref: the screens rerun this on each change of the Store.
+        val found = Records(StreamingFiles.refsFile(l.dir)).use { it.find(refs.map(StreamingFiles::refHash)) }
         val hits = HashMap<Int, LinkedHashSet<Int>>()
-        for (r in refs) {
-            val records = StreamingFiles.findRecords(refsFile, StreamingFiles.refHash(r)) ?: throw Missing()
+        for (records in found.values) {
             for (rec in records) if (rec.service in byService) hits.getOrPut(rec.service) { LinkedHashSet() } += rec.offset
         }
         for ((service, offsets) in hits) {
             val view = byService.getValue(service)
             val minus = Tally()
             view.lines().use { lines ->
-                for (offset in offsets) {
-                    val row = lines.title(offset) ?: continue
-                    view.loss(row, withFacets, minus)
-                }
+                // In file order: the reads move forward through titles.jsonl.
+                for (offset in offsets.sorted()) view.loss(titleAt(lines, offset), withFacets, minus)
             }
             subtract(view, minus)
         }
+    }
+
+    /**
+     * refs.bin or keys.bin, opened once for all of one query's lookups (records sorted by hash as a
+     * signed Long, then service; the layout StreamingFiles.findRecords reads). Each lookup reads a
+     * whole block of records instead of one value per seek, and many lookups read the file once
+     * from start to end instead, whichever reads less.
+     */
+    private inner class Records(file: File) : Closeable {
+        private val raf: RandomAccessFile = try {
+            RandomAccessFile(file, "r")
+        } catch (e: IOException) {
+            throw Missing()
+        }
+        private val total: Long
+
+        /** One block of records and one hash, reused by every lookup of this query. */
+        private val block = ByteArray(BLOCK_RECORDS * RECORD_BYTES)
+        private val value = ByteArray(8)
+
+        init {
+            recordFileOpens.incrementAndGet()
+            val length = try {
+                raf.length()
+            } catch (e: IOException) {
+                raf.close()
+                throw Missing()
+            }
+            // A torn record means the file is not the one the build wrote.
+            if (length % RECORD_BYTES != 0L) {
+                raf.close()
+                throw Damaged()
+            }
+            total = length / RECORD_BYTES
+        }
+
+        /** The records of each hash found; a hash with none is absent from the map. */
+        fun find(hashes: Collection<Long>): Map<Long, List<IndexRecord>> {
+            if (hashes.isEmpty() || total == 0L) return emptyMap()
+            val sorted = hashes.toLongArray().also { it.sort() }.distinct()
+            val blocks = (total + BLOCK_RECORDS - 1) / BLOCK_RECORDS
+            // A search reads about log2(blocks) single values and one block; a scan reads every block.
+            val perSearch = 64 - java.lang.Long.numberOfLeadingZeros(blocks) + 1
+            return try {
+                if (sorted.size.toLong() * perSearch >= blocks) {
+                    scan(sorted)
+                } else {
+                    buildMap { for (h in sorted) search(h).takeIf { it.isNotEmpty() }?.let { put(h, it) } }
+                }
+            } catch (e: IOException) {
+                throw Missing()
+            }
+        }
+
+        fun find(hash: Long): List<IndexRecord> = find(listOf(hash))[hash].orEmpty()
+
+        private fun scan(sorted: List<Long>): Map<Long, List<IndexRecord>> {
+            val out = HashMap<Long, MutableList<IndexRecord>>()
+            var next = 0
+            var start = 0L
+            val buf = block
+            while (start < total && next < sorted.size) {
+                val n = minOf(BLOCK_RECORDS.toLong(), total - start).toInt()
+                raf.seek(start * RECORD_BYTES)
+                raf.readFully(buf, 0, n * RECORD_BYTES)
+                for (i in 0 until n) {
+                    val hash = longAt(buf, i * RECORD_BYTES)
+                    while (next < sorted.size && sorted[next] < hash) next++
+                    if (next >= sorted.size) break
+                    if (sorted[next] == hash) out.getOrPut(hash) { ArrayList(2) } += recordAt(buf, i * RECORD_BYTES)
+                }
+                start += n
+            }
+            return out
+        }
+
+        private fun search(hash: Long): List<IndexRecord> {
+            var lo = 0L
+            var hi = total
+            while (hi - lo > BLOCK_RECORDS) {
+                val mid = (lo + hi) ushr 1
+                raf.seek(mid * RECORD_BYTES)
+                raf.readFully(value)
+                if (longAt(value, 0) < hash) lo = mid + 1 else hi = mid
+            }
+            // The first record not below `hash` is in [lo, hi]; its equals follow it, rarely past one block.
+            val out = ArrayList<IndexRecord>(2)
+            val buf = block
+            var start = lo
+            while (start < total) {
+                val n = minOf(BLOCK_RECORDS.toLong(), total - start).toInt()
+                raf.seek(start * RECORD_BYTES)
+                raf.readFully(buf, 0, n * RECORD_BYTES)
+                for (i in 0 until n) {
+                    val h = longAt(buf, i * RECORD_BYTES)
+                    if (h > hash) return out
+                    if (h == hash) out += recordAt(buf, i * RECORD_BYTES)
+                }
+                start += n
+            }
+            return out
+        }
+
+        override fun close() = raf.close()
     }
 
     // ---- Continue watching and My List ----------------------------------------------------------
@@ -518,16 +719,19 @@ class StreamingIndex(
             val wanted = limit.coerceIn(1, STREAMING_PAGE_MAX)
             val considered = entries.take(SAVED_SCAN_MAX)
             val targets = considered.map { target(it, rules) }
-            val refsFile = StreamingFiles.refsFile(l.dir)
             view.lines().use { lines ->
                 // By ref first: the saved copy, or for an episode its series, sits in this service.
+                // One open of refs.bin for every entry.
                 val rows = arrayOfNulls<TitleRow>(considered.size)
+                val byRef = Records(StreamingFiles.refsFile(l.dir)).use { records ->
+                    records.find(targets.mapNotNullTo(HashSet()) { it?.let { t -> StreamingFiles.refHash(t.ref) } })
+                }
                 for (i in considered.indices) {
                     val t = targets[i] ?: continue
-                    val records = StreamingFiles.findRecords(refsFile, StreamingFiles.refHash(t.ref)) ?: throw Missing()
+                    val records = byRef[StreamingFiles.refHash(t.ref)] ?: continue
                     for (rec in records) {
                         if (rec.service != service.ordinal) continue
-                        val row = lines.title(rec.offset) ?: continue
+                        val row = titleAt(lines, rec.offset)
                         if (view.holds(row, t.ref)) {
                             rows[i] = row
                             break
@@ -539,15 +743,17 @@ class StreamingIndex(
                 val missing = (0 until minOf(considered.size, SAVED_KEY_MAX)).filter { rows[it] == null && targets[it] != null }
                 if (missing.isNotEmpty()) {
                     fillSavedKeys(missing.map { considered[it] to targets[it]!! })
-                    val keysFile = StreamingFiles.keysFile(l.dir)
-                    for (i in missing) {
-                        val t = targets[i]!!
-                        val key = savedKeys[t.ref]?.takeIf { it !== NOT_FOUND } ?: continue
-                        val records = StreamingFiles.findRecords(keysFile, key.hash) ?: throw Missing()
-                        val candidates = records.filter { it.service == service.ordinal }
-                            .mapNotNull { lines.title(it.offset) }
-                            .filter { it.k == t.kind }
-                        rows[i] = pick(candidates, key)
+                    val keys = missing.mapNotNull { i -> savedKeys[targets[i]!!.ref]?.takeIf { it !== NOT_FOUND }?.let { i to it } }
+                    if (keys.isNotEmpty()) {
+                        val byKey = Records(StreamingFiles.keysFile(l.dir)).use { records -> records.find(keys.mapTo(HashSet()) { it.second.hash }) }
+                        for ((i, key) in keys) {
+                            val t = targets[i]!!
+                            val records = byKey[key.hash] ?: continue
+                            val candidates = records.filter { it.service == service.ordinal }
+                                .map { titleAt(lines, it.offset) }
+                                .filter { it.k == t.kind }
+                            rows[i] = pick(candidates, key)
+                        }
                     }
                 }
                 val out = ArrayList<SavedTitle>()
@@ -556,18 +762,65 @@ class StreamingIndex(
                     if (out.size >= wanted) break
                     val row = rows[i] ?: continue
                     val entry = considered[i]
-                    val title = view.present(row, null, prefer = targets[i]!!.ref) ?: continue
+                    val t = targets[i]!!
+                    val title = view.present(row, null, prefer = t.ref) ?: continue
+                    // The entry's own copy answers for the entry, not the title's other copies:
+                    // the progress and the episode label are that copy's (amended section 5).
+                    val own = ownCopy(view, row, entry, t, rules)
+                    if (own.verdict == ReadRules.SavedVerdict.HIDDEN) continue
                     // Two episodes of one series, or one film saved from two playlists, are one card.
                     if (!seen.add(title.key)) continue
-                    out += if (title.locked) {
-                        SavedTitle(entry, title, progress = 0f, label = "")
-                    } else {
-                        SavedTitle(entry, title, progress(entry), entry.e ?: "")
+                    out += when {
+                        own.verdict == ReadRules.SavedVerdict.LOCKED -> SavedTitle(entry, lockedTitle(title, own.copy), progress = 0f, label = "")
+                        title.locked -> SavedTitle(entry, title, progress = 0f, label = "")
+                        else -> SavedTitle(entry, title, progress(entry), entry.e ?: "")
                     }
                 }
                 out
             }
         }
+
+    /** What the parental rules make of a saved entry's own copy, and that copy. */
+    private class OwnCopy(val verdict: ReadRules.SavedVerdict, val copy: TitleCopy)
+
+    /**
+     * The entry's own copy under the parental rules: the entry's ref and, for an episode, its
+     * series ref, with the group of the copy that holds the ref. In this service's title row when
+     * the ref placed it there (a ref listed in two categories is shown when either group shows it,
+     * locked only when both lock it), else the cached group found when the title was matched by
+     * name, from a category that feeds no service.
+     */
+    private fun ownCopy(view: View, row: TitleRow, entry: Entry, t: Target, rules: ReadRules): OwnCopy {
+        val refs = if (entry.r == t.ref) listOf(t.ref) else listOf(entry.r, t.ref)
+        val held = view.groupsHolding(row, t.ref)
+        if (held.isEmpty()) {
+            val key = savedKeys[t.ref]
+            val copy = TitleCopy(t.sourceId, t.kind, t.id, key?.groupId ?: "", key?.groupIndex ?: -1, key?.groupName ?: "")
+            return OwnCopy(rules.savedVerdict(refs, t.sourceId, t.kind, copy.groupName), copy)
+        }
+        var locked: TitleCopy? = null
+        var shown: TitleCopy? = null
+        for (g in held) {
+            val copy = TitleCopy(t.sourceId, t.kind, t.id, g.id, g.gi, g.n)
+            when (rules.savedVerdict(refs, t.sourceId, t.kind, g.n)) {
+                ReadRules.SavedVerdict.SHOWN -> if (shown == null) shown = copy
+                ReadRules.SavedVerdict.LOCKED -> if (locked == null) locked = copy
+                ReadRules.SavedVerdict.HIDDEN -> {}
+            }
+        }
+        return when {
+            shown != null -> OwnCopy(ReadRules.SavedVerdict.SHOWN, shown)
+            locked != null -> OwnCopy(ReadRules.SavedVerdict.LOCKED, locked)
+            else -> OwnCopy(ReadRules.SavedVerdict.HIDDEN, TitleCopy(t.sourceId, t.kind, t.id, "", -1, ""))
+        }
+    }
+
+    /**
+     * The title behind the padlock, opening through the entry's own copy: the PIN check reads that
+     * copy's ref and group, which are what lock it. Nothing else of the title leaves the index.
+     */
+    private fun lockedTitle(title: StreamingTitle, copy: TitleCopy): StreamingTitle =
+        StreamingTitle(title.service, title.kind, title.key, "", "", "", "", 0, null, locked = true, copy = copy, copies = title.copies)
 
     /** What a saved entry points at in the index: the ref itself, or an episode's series. */
     private class Target(val ref: String, val sourceId: String, val kind: String, val id: String)
@@ -595,21 +848,27 @@ class StreamingIndex(
     private fun fillSavedKeys(wanted: List<Pair<Entry, Target>>) {
         val open = wanted.filter { (_, t) -> savedKeys[t.ref] == null }
         if (open.isEmpty()) return
-        val byGroup = ArrayList<Pair<Target, CatalogItem>>()
         val rest = LinkedHashMap<Pair<String, String>, MutableList<Target>>()
+        // The group lists, read once per (source, kind): the saved copy's group is what its locks and hides key on.
+        val groupLists = HashMap<Pair<String, String>, List<Group>>()
         for ((entry, t) in open) {
             val g = entry.g
             val item = if (g != null && t.ref == entry.r) cache.items(t.sourceId, t.kind, g)?.firstOrNull { it.id == t.id } else null
-            if (item != null) byGroup += t to item else rest.getOrPut(t.sourceId to t.kind) { ArrayList() } += t
+            if (item != null && g != null) {
+                // Indexed by position, as Cache.findByIds reads it.
+                val group = groupLists.getOrPut(t.sourceId to t.kind) { cache.groups(t.sourceId, t.kind) ?: emptyList() }.getOrNull(g)
+                savedKeys[t.ref] = keyOf(t, item, group?.name ?: "", g)
+            } else {
+                rest.getOrPut(t.sourceId to t.kind) { ArrayList() } += t
+            }
         }
-        for ((t, item) in byGroup) savedKeys[t.ref] = keyOf(t, item)
         for ((at, targets) in rest) {
             val hits = cache.findByIds(at.first, at.second, targets.map { it.id }.distinct()).associateBy { it.item.id }
-            for (t in targets) savedKeys[t.ref] = hits[t.id]?.let { keyOf(t, it.item) } ?: NOT_FOUND
+            for (t in targets) savedKeys[t.ref] = hits[t.id]?.let { keyOf(t, it.item, it.group, it.groupIndex) } ?: NOT_FOUND
         }
     }
 
-    private fun keyOf(t: Target, item: CatalogItem): SavedKey {
+    private fun keyOf(t: Target, item: CatalogItem, groupName: String, groupIndex: Int): SavedKey {
         val year = when (item) {
             is Movie -> item.year
             is Series -> item.year
@@ -619,7 +878,10 @@ class StreamingIndex(
         val input = TitleMerge.keyInput(name, t.ref, year)
         // A name with no letters keys on its own ref, which refs.bin already answered.
         if (input.base.startsWith(TitleRules.TAG_SEPARATOR)) return NOT_FOUND
-        return SavedKey(StreamingFiles.keyHash(t.kind, input.base), if (input.year > 0) input.year else input.pyear, input.base, input.tag)
+        return SavedKey(
+            StreamingFiles.keyHash(t.kind, input.base), if (input.year > 0) input.year else input.pyear, input.base, input.tag,
+            groupName = groupName, groupId = item.groupId, groupIndex = groupIndex,
+        )
     }
 
     /** The title a saved key names among same-kind lines of its block: the only one, or the one of its year. */
@@ -750,6 +1012,12 @@ class StreamingIndex(
             sourceIds.getOrNull(c.g)?.let { ref(it, row.k, c.i) == target } == true
         }
 
+        /** The groups of the title's copies that are this ref: usually one, two when a category repeats it. */
+        fun groupsHolding(row: TitleRow, target: String): List<GroupRow> = row.c.mapNotNull { c ->
+            val source = sourceIds.getOrNull(c.g) ?: return@mapNotNull null
+            if (ref(source, row.k, c.i) == target) groups[c.g] else null
+        }.distinct()
+
         /** [holds], counting only a copy the read rules let a list show (section 6). */
         fun holdsVisible(row: TitleRow, target: String): Boolean = row.c.any { c ->
             val source = sourceIds.getOrNull(c.g)
@@ -855,11 +1123,27 @@ class StreamingIndex(
         fun digest(service: ServiceId): ServiceDigest? = byService[service.id]
     }
 
-    /** A saved title's place in keys.bin: the hash of its block, its year, and its base and tag to break ties. */
-    private class SavedKey(val hash: Long, val year: Int, val base: String, val tag: String?)
+    /**
+     * A saved title's place in keys.bin: the hash of its block, its year, and its base and tag to
+     * break ties. The group is the saved copy's own cached category, which feeds no service.
+     */
+    private class SavedKey(
+        val hash: Long,
+        val year: Int,
+        val base: String,
+        val tag: String?,
+        val groupName: String = "",
+        val groupId: String = "",
+        val groupIndex: Int = -1,
+    )
 
     /** A file of the generation being read is gone: reload current.txt once and retry. */
     private class Missing : IOException() {
+        override fun fillInStackTrace(): Throwable = this
+    }
+
+    /** A file of the generation does not read back as its summary says: the generation is damaged. */
+    private class Damaged : IOException() {
         override fun fillInStackTrace(): Throwable = this
     }
 
@@ -881,20 +1165,33 @@ class StreamingIndex(
         const val FEATURED_HEAD = 60
         const val FEATURED_MAX = 8
 
+        /** Order entries featured() examines at most, across top, new and all (amended section 5). */
+        const val FEATURED_SCAN_MAX = 600
+
+        const val RECORD_BYTES = StreamingFiles.RECORD_BYTES
+
+        /** Records read at once from refs.bin or keys.bin: 6.5 KB. */
+        const val BLOCK_RECORDS = 512
+
         /** Saved entries looked at per call, and how many of the newest may be matched by title. */
         const val SAVED_SCAN_MAX = 400
         const val SAVED_KEY_MAX = 100
 
         val FACET_PREFIX = ServiceRows.FACET_PREFIX
 
-        fun interleave(a: IntArray, b: IntArray): List<Int> {
-            val out = ArrayList<Int>(a.size + b.size)
-            val seen = HashSet<Int>()
-            for (i in 0 until maxOf(a.size, b.size)) {
-                if (i < a.size && seen.add(a[i])) out += a[i]
-                if (i < b.size && seen.add(b[i])) out += b[i]
-            }
-            return out
+        /** A big-endian Long, as the builder's DataOutputStream wrote it. */
+        fun longAt(b: ByteArray, at: Int): Long {
+            var v = 0L
+            for (i in 0 until 8) v = (v shl 8) or (b[at + i].toLong() and 0xff)
+            return v
+        }
+
+        /** The service byte and title offset after a record's hash. */
+        fun recordAt(b: ByteArray, at: Int): IndexRecord {
+            val service = b[at + 8].toInt() and 0xff
+            val offset = ((b[at + 9].toInt() and 0xff) shl 24) or ((b[at + 10].toInt() and 0xff) shl 16) or
+                ((b[at + 11].toInt() and 0xff) shl 8) or (b[at + 12].toInt() and 0xff)
+            return IndexRecord(service, offset)
         }
     }
 }

@@ -108,10 +108,15 @@ class FeaturedDetails(
         return copy.ref !in asked
     }
 
-    /** Nothing of a locked title is read or asked for before the PIN (ruling 4). */
+    /**
+     * Nothing of a locked title is read or asked for before the PIN (ruling 4). The copy itself is
+     * asked about, not only the title the screen loaded: a lock or a hide set on it during the rest
+     * keeps its details unasked, as the screen's next reload drops or padlocks it anyway.
+     */
     private fun isLocked(title: StreamingTitle): Boolean {
         if (title.locked) return true
         val copy = title.copy
+        if (parental.isHidden(copy.ref, copy.groupName)) return true
         return parental.isEnabled() && !parental.isUnlocked() && parental.isLocked(copy.ref, copy.groupName)
     }
 

@@ -88,16 +88,46 @@ internal class ReadRules(store: Store, parental: Parental) {
     fun rank(copy: CopyRow, group: GroupRow, sourceId: String): Long =
         TitleMerge.rank(group.l, FacetSet(group.f), (sourceOrder[sourceId] ?: Int.MAX_VALUE).toLong(), group.gi.toLong(), copy.o.toLong())
 
-    /** The item refs that take a title out of counts: hidden ones, and in Hide mode locked ones. */
+    /**
+     * The item refs that take a title out of counts: hidden ones, and in Hide mode locked ones.
+     * Only movie and series refs of a saved source: refs.bin holds nothing else, so a hidden live
+     * channel or episode (the Store keeps up to 1,000 hidden keys) costs no lookup at all.
+     */
     fun itemRefs(): Set<String> {
         val out = LinkedHashSet<String>()
-        for (k in hidden) if (!k.startsWith("g:") && parseRef(k) != null) out += k
-        if (hideMode) for (k in locks) if (!k.startsWith("g:") && parseRef(k) != null) out += k
+        for (k in hidden) if (indexable(k)) out += k
+        if (hideMode) for (k in locks) if (indexable(k)) out += k
         return out
+    }
+
+    private fun indexable(key: String): Boolean {
+        if (key.startsWith("g:")) return false
+        val p = parseRef(key) ?: return false
+        return (p.kind == Kind.MOVIE || p.kind == Kind.SERIES) && p.sourceId in sourceOrder
+    }
+
+    /**
+     * A saved entry's own copy under the parental rules alone (contract INDEX, amendments after
+     * review round 1, section 5): `refs` are the entry's ref and, for an episode, its series ref;
+     * `kind` is the indexed kind (movie or series) and `groupName` the cleaned name of the group
+     * that holds the copy ("" when unknown). The language rule is not asked: a position the user
+     * saved stays theirs whatever the Categories setting says.
+     */
+    fun savedVerdict(refs: List<String>, sourceId: String, kind: String, groupName: String): SavedVerdict {
+        if (sourceId !in sourceOrder) return SavedVerdict.HIDDEN
+        if (refs.any { it in hidden }) return SavedVerdict.HIDDEN
+        val key = if (groupName.isEmpty()) null else Parental.groupKey(sourceId, kind, groupName)
+        if (key != null && key in hidden) return SavedVerdict.HIDDEN
+        val locked = refs.any { it in locks } || (key != null && groupLocked(key, groupName))
+        if (!locked || !enabled || unlocked) return SavedVerdict.SHOWN
+        return if (hideMode) SavedVerdict.HIDDEN else SavedVerdict.LOCKED
     }
 
     private fun groupLocked(key: String, name: String): Boolean =
         groupLocks.getOrPut(key) { key in locks || (autoAdult && Parental.isAdultGroup(name)) }
+
+    /** What the parental rules make of a saved entry's own copy. */
+    enum class SavedVerdict { SHOWN, LOCKED, HIDDEN }
 
     companion object {
         /** The Store setting part C writes: a JSON array of ServiceId.id strings. */

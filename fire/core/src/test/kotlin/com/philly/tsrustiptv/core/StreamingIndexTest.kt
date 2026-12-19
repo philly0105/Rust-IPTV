@@ -12,11 +12,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeFalse
 import org.junit.Before
 import org.junit.Test
 import java.io.File
-import java.io.FileInputStream
+import java.io.RandomAccessFile
 
 /** The index as App builds it, over a TestApp: no Catalog, Http or provider reaches it (contract B 8). */
 internal fun streamingIndexOf(
@@ -34,7 +33,7 @@ internal suspend fun StreamingIndex.pageAll(service: ServiceId, rail: String, li
     while (from != null) {
         val page = page(service, rail, from, limit)
         assertTrue("a page holds at most its limit", page.titles.size <= limit)
-        page.next?.let { assertTrue("the cursor moves forward", it > from!!) }
+        page.next?.let { assertTrue("the cursor moves forward", it > from) }
         out += page.titles
         from = page.next
         assertTrue("paging ends", ++pages < 100_000)
@@ -364,22 +363,27 @@ class StreamingIndexTest {
         val index = streamingIndexOf(app)
         index.refresh()
         val g = index.status.value.generation
-        // A new source whose part folder cannot be made: a folder in the way holding an open file.
+        val n = StreamingFiles.readCurrent(app.cache)!!
+        // A new source, and a folder where the swap must write current.tmp as a file. Writing a
+        // file over a folder fails on every platform, unlike deleting a file someone holds open,
+        // which only Windows refuses.
         StreamingFixtures.writeSource(app, "sc", movies = listOf(FixtureGroup(StreamingFixtures.category(Kind.MOVIE, "APPLE+ MOVIES"), listOf(FixtureTitle("1", "Wendrel Moor")))))
-        val tmp = StreamingFiles.partTmp(app.cache, "sc")
-        assertTrue(tmp.mkdir())
-        val held = File(tmp, "held").apply { writeText("x") }
-        FileInputStream(held).use {
-            assumeFalse("this platform deletes open files", held.delete())
-            val report = index.refresh()
-            assertFalse(report.merged)
-            val status = index.status.value
-            assertEquals("storage", status.lastError)
-            assertFalse(status.building)
-            assertTrue("the last generation keeps answering", status.ready)
-            assertEquals(g, status.generation)
-            assertEquals(9, index.wall().tiles.first { it.service == netflix }.let { it.movies + it.series })
-        }
+        val inTheWay = File(StreamingFiles.root(app.cache), StreamingFiles.CURRENT_TMP)
+        assertTrue(inTheWay.mkdir())
+        File(inTheWay, "kept").writeText("x")
+        val report = index.refresh()
+        assertFalse(report.merged)
+        val status = index.status.value
+        assertEquals("storage", status.lastError)
+        assertFalse(status.building)
+        assertTrue("the last generation keeps answering", status.ready)
+        assertEquals(g, status.generation)
+        assertEquals("current.txt still names it", n, StreamingFiles.readCurrent(app.cache))
+        assertEquals(9, index.wall().tiles.first { it.service == netflix }.let { it.movies + it.series })
+        assertTrue(index.pageAll(ServiceId.APPLE_TV_PLUS, StreamingFiles.ORDER_ALL).isEmpty())
+        assertFalse("answering is no damage", StreamingFiles.isDamaged(app.cache, n))
+
+        assertTrue(inTheWay.deleteRecursively())
         assertTrue(index.refresh().merged)
         assertNull(index.status.value.lastError)
         assertTrue(index.pageAll(ServiceId.APPLE_TV_PLUS, StreamingFiles.ORDER_ALL).any { it.name == "Wendrel Moor" })
@@ -538,6 +542,151 @@ class StreamingIndexTest {
         val heads = listOfNotNull(index.page(netflix, ServiceRows.TOP, 0, 1).titles.firstOrNull(), index.page(netflix, ServiceRows.NEW, 0, 1).titles.firstOrNull())
         assertTrue(featured.first().key in heads.map { it.key })
         assertTrue(index.featured(ServiceId.CRUNCHYROLL).isEmpty())
+        assertTrue(app.http.calls.isEmpty())
+    }
+
+    // ---- what a query costs ---------------------------------------------------------------------------
+
+    @Test fun hiddenLiveChannelsCostAQueryNothingAndHiddenTitlesOneOpenOfTheRefIndex() = runBlocking {
+        val app = TestApp()
+        StreamingFixtures.large(app, sources = 2, perSource = 3_000, groups = 20, bigGroup = 600)
+        val index = streamingIndexOf(app)
+        assertTrue(index.refresh().merged)
+        app.parental.setPin("4826")
+        app.store.setSetting("parentalMode", "hide")
+        val wall = index.wall()
+        val rails = index.rails(netflix)
+
+        // The Store's caps: 1,000 hidden keys and 500 locks, here live channels and episodes, which
+        // refs.bin never holds, and a source that is not saved.
+        for (i in 0 until 1000) {
+            val key = when (i % 3) {
+                0 -> ref("big0", Kind.LIVE, "x$i")
+                1 -> ref("big1", Kind.EPISODE, "x$i")
+                else -> ref("gone", Kind.MOVIE, "x$i")
+            }
+            app.store.setHidden(key, "Invented", true)
+        }
+        for (i in 0 until 500) assertTrue(app.store.setLocked(ref("big1", Kind.LIVE, "y$i"), "Invented", true))
+        assertEquals(1000, app.store.keys(Store.HIDDEN).size)
+
+        val opens = index.recordFileOpens.get()
+        assertEquals(wall, index.wall())
+        assertEquals(rails, index.rails(netflix))
+        assertEquals("no lookup for a ref refs.bin cannot hold", opens, index.recordFileOpens.get())
+        // The same without the counter: with refs.bin gone the answers do not change.
+        val refsFile = StreamingFiles.refsFile(StreamingFiles.generation(app.cache, StreamingFiles.readCurrent(app.cache)!!))
+        val bytes = refsFile.readBytes()
+        assertTrue(refsFile.delete())
+        assertEquals(wall, index.wall())
+        assertEquals(rails, index.rails(netflix))
+        refsFile.writeBytes(bytes)
+
+        // 300 hidden titles: each query opens refs.bin once, whatever their number.
+        for (i in 0 until 1000 step 3) app.store.setHidden(ref("big0", Kind.LIVE, "x$i"), "Invented", false)
+        val listed = index.pageAll(netflix, StreamingFiles.ORDER_ALL, limit = 200)
+        for (t in listed.take(300)) app.store.setHidden(t.copy.ref, "Invented", true)
+        val before = index.recordFileOpens.get()
+        val fewer = index.wall().tiles.first { it.service == netflix }
+        assertEquals(before + 1, index.recordFileOpens.get())
+        index.rails(netflix)
+        assertEquals(before + 2, index.recordFileOpens.get())
+        assertTrue("the hidden titles left the counts", fewer.movies + fewer.series < rails.movies + rails.series)
+        index.assertCountsMatchPages(netflix)
+
+        // Continue watching places all of its entries with one open too.
+        for (t in listed.drop(300).take(200)) app.store.setPosition(t.copy.ref, "Invented", 10, 100)
+        val saved = index.recordFileOpens.get()
+        assertEquals(20, index.continueWatching(netflix).size)
+        assertEquals(saved + 1, index.recordFileOpens.get())
+        assertTrue(app.http.calls.isEmpty())
+    }
+
+    // ---- a damaged generation -----------------------------------------------------------------------
+
+    private fun currentDir(app: TestApp): File = StreamingFiles.generation(app.cache, StreamingFiles.readCurrent(app.cache)!!)
+
+    @Test fun aShortOrderFileEndsThePagingAndTheGenerationIsRebuilt() = runBlocking {
+        val app = TestApp()
+        StreamingFixtures.large(app, sources = 1, perSource = 2_000, groups = 10, bigGroup = 400)
+        val index = streamingIndexOf(app)
+        index.refresh()
+        val n = StreamingFiles.readCurrent(app.cache)!!
+        val total = index.rails(netflix).let { it.movies + it.series }
+        val order = StreamingFiles.orderFile(currentDir(app), netflix.id, StreamingFiles.ORDER_ALL)
+        RandomAccessFile(order, "rw").use { it.setLength(it.length() / 2) }
+
+        // pageAll fails when a cursor does not move forward: the paging must end.
+        val seen = index.pageAll(netflix, StreamingFiles.ORDER_ALL, limit = 40)
+        assertTrue(seen.size < total)
+        assertTrue("marked on disk", StreamingFiles.isDamaged(app.cache, n))
+        assertFalse(index.status.value.ready)
+        assertEquals("answers as with no generation", Wall(emptyList(), pending = true), index.wall())
+
+        assertTrue(index.refresh().merged)
+        assertTrue(StreamingFiles.readCurrent(app.cache)!! > n)
+        assertTrue(index.status.value.ready)
+        assertEquals(total, index.assertCountsMatchPages(netflix).size)
+        assertTrue(app.http.calls.isEmpty())
+    }
+
+    @Test fun anEmptiedZeroFilledOrDeletedTitleFileIsNoticedAndRebuiltAfterARestartToo() = runBlocking {
+        for (damage in listOf("emptied", "zero-filled", "deleted")) {
+            val app = TestApp()
+            val small = StreamingFixtures.small(app)
+            val index = streamingIndexOf(app)
+            index.refresh()
+            app.store.setHidden(small.ref("tessaly"), "Tessaly Drift", true)
+            assertEquals(6, index.wall().tiles.first { it.service == netflix }.movies)
+            val n = StreamingFiles.readCurrent(app.cache)!!
+            val titles = StreamingFiles.titlesFile(currentDir(app), netflix.id)
+            when (damage) {
+                "emptied" -> RandomAccessFile(titles, "rw").use { it.setLength(0) }
+                "zero-filled" -> titles.writeBytes(ByteArray(titles.length().toInt()))
+                else -> assertTrue(titles.delete())
+            }
+
+            // The wall reads the hidden title's line to take it out of the counts, and notices.
+            assertEquals(damage, Wall(emptyList(), pending = true), index.wall())
+            assertTrue(damage, StreamingFiles.isDamaged(app.cache, n))
+            assertFalse(damage, index.status.value.ready)
+            assertEquals(damage, TitlePage(emptyList(), null), index.page(netflix, StreamingFiles.ORDER_ALL))
+            assertTrue(damage, index.featured(netflix).isEmpty())
+
+            // A restart does not trust it either: its first refresh merges a new generation.
+            val restarted = streamingIndexOf(app)
+            assertTrue(damage, restarted.refresh().merged)
+            assertEquals(damage, 6, restarted.wall().tiles.first { it.service == netflix }.movies)
+            assertEquals(damage, 8, restarted.assertCountsMatchPages(netflix).size)
+            // The first index loads it at its next refresh, which has nothing left to merge.
+            assertFalse(damage, index.refresh().merged)
+            assertTrue(damage, index.status.value.ready)
+            assertEquals(damage, 8, index.assertCountsMatchPages(netflix).size)
+            assertTrue(damage, app.http.calls.isEmpty())
+        }
+    }
+
+    @Test fun theLoopRebuildsADamagedGenerationWithoutWaitingForThePoll() = runBlocking {
+        val app = TestApp()
+        StreamingFixtures.small(app)
+        val index = streamingIndexOf(app)
+        val job = launch(Dispatchers.Default) { index.run() }
+        try {
+            withTimeout(10_000) { while (!index.status.value.ready) delay(10) }
+            delay(1500)
+            withTimeout(10_000) { while (index.status.value.building) delay(10) }
+            val n = StreamingFiles.readCurrent(app.cache)!!
+            assertTrue(StreamingFiles.titlesFile(currentDir(app), netflix.id).delete())
+            assertEquals(TitlePage(emptyList(), null), index.page(netflix, StreamingFiles.ORDER_ALL))
+
+            // Well inside the 60 s poll: the damage itself is the trigger.
+            withTimeout(10_000) {
+                while (!(index.status.value.ready && StreamingFiles.readCurrent(app.cache)!! > n)) delay(20)
+            }
+            assertEquals(9, index.pageAll(netflix, StreamingFiles.ORDER_ALL).size)
+        } finally {
+            job.cancel()
+        }
         assertTrue(app.http.calls.isEmpty())
     }
 

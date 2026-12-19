@@ -73,8 +73,20 @@ class XtreamIndexer(
      */
     private val wholeFailed: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
-    /** Sources whose plan stopped on AUTH or EXPIRED this run; any thread may read. */
+    /**
+     * Sources whose plan stopped on AUTH or EXPIRED, until their next sync ends; any thread may
+     * read. Nothing in the background asks them anything meanwhile: another try would only be
+     * refused again, and a panel that refuses may count each try against the account.
+     */
     private val stopped: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /**
+     * "sourceId|language" of matched rounds that ended with a category skipped after three
+     * failures, until that source's next sync ends; any thread may read. Without it a category
+     * that keeps failing would be asked again at every replan, and the source's live pass, which
+     * comes after, would never start.
+     */
+    private val matchedGaveUp: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     private val revisionFlow = MutableStateFlow(0)
 
     /** Categories to fetch when idle, as (sourceId, kind, category id); any thread may add. */
@@ -98,7 +110,7 @@ class XtreamIndexer(
 
     /**
      * True while a background pass may still fill this source's categories. Any thread: it reads the
-     * Store, meta.json, `stopped` and `wholeFailed`, never the indexer's `language` or `current`.
+     * Store, meta.json, `stopped`, `wholeFailed` and `matchedGaveUp`, never the indexer's `language` or `current`.
      * Streaming shows a source's unfetched categories as loading while this holds, and as "no
      * titles" once it does not.
      */
@@ -110,27 +122,29 @@ class XtreamIndexer(
         val relay = catalog.relaySearches(sourceId)
         if (!relay && WHOLE_KINDS.any { it !in meta.wholeIndexed.orEmpty() && "$sourceId|$it" !in wholeFailed }) return true
         if (meta.seriesIndexed.orEmpty() != lang) return true
-        return relay && meta.matchedIndexed.orEmpty() != lang
+        return relay && meta.matchedIndexed.orEmpty() != lang && "$sourceId|$lang" !in matchedGaveUp
     }
 
     /**
      * Picks what to index next: the first on-demand source with a whole list (series, then
      * movies) not sorted in yet, or whose series aren't indexed in the current Categories
      * language, or (the relay's source only) whose streaming service categories aren't, or whose
-     * live channels aren't. Series and service categories come before live.
+     * live channels aren't. Series and service categories come before live. A source the
+     * provider refused is left out until its next sync, and so are the service categories of a
+     * round that could not finish.
      */
     fun plan(skip: String = "") {
         language = store.str("groupLanguage")
         // Set once at the end, so a reader on another thread never sees a plan half made.
         var next: Plan? = null
         for (s in store.sources()) {
-            if (s.id == skip) continue
+            if (s.id == skip || s.id in stopped) continue
             val meta = lazyMeta(s) ?: continue
             val relay = catalog.relaySearches(s.id)
             val whole = if (relay) null else WHOLE_KINDS.firstOrNull { it !in meta.wholeIndexed.orEmpty() && "${s.id}|$it" !in wholeFailed }
             val needSeries = meta.seriesIndexed.orEmpty() != language
             // Other sources' whole-list passes already cover every category.
-            val needMatched = relay && meta.matchedIndexed.orEmpty() != language
+            val needMatched = relay && meta.matchedIndexed.orEmpty() != language && "${s.id}|$language" !in matchedGaveUp
             next = when {
                 whole != null -> Plan(s.id, whole, 3000, whole = true)
                 needSeries -> Plan(s.id, Kind.SERIES, 3000)
@@ -191,8 +205,10 @@ class XtreamIndexer(
         launch {
             catalog.syncProgress.collect {
                 if (it != null && !it.active) {
-                    // A finished sync may carry new credentials: the source gets another try.
+                    // A finished sync may carry new credentials: the source gets another try,
+                    // and its service categories one more round.
                     stopped.remove(it.sourceId)
+                    matchedGaveUp.removeIf { key -> key.startsWith("${it.sourceId}|") }
                     replan = true
                 }
             }
@@ -323,9 +339,17 @@ class XtreamIndexer(
         val order = bg.matchedOrder ?: matchedOrder(source.id).also { bg.matchedOrder = it }
         while (bg.next < order.size && cache.hasItems(source.id, order[bg.next].first, order[bg.next].second)) bg.next++
         if (bg.next >= order.size) {
-            val done = !bg.incomplete && cache.updateMeta(source.id) { it.copy(matchedIndexed = language) }
-            revisionFlow.value++
-            plan(if (done) "" else source.id)
+            if (bg.incomplete) {
+                // Left unrecorded, so the next sync allows one more round; until then the source
+                // moves on to its live pass and Streaming stops waiting for these categories.
+                matchedGaveUp.add("${source.id}|$language")
+                revisionFlow.value++
+                plan()
+            } else {
+                val done = cache.updateMeta(source.id) { it.copy(matchedIndexed = language) }
+                revisionFlow.value++
+                plan(if (done) "" else source.id)
+            }
             return
         }
         val (kind, gi) = order[bg.next]
@@ -363,15 +387,23 @@ class XtreamIndexer(
         }
     }
 
-    /** The provider refused the account: no more background requests for it until it syncs again. */
+    /**
+     * The provider refused the account: no more background requests for it until it syncs again.
+     * The next source's passes start now rather than after some sync ends.
+     */
     private fun stop(source: Source) {
         stopped.add(source.id)
         current = null
+        plan()
     }
 
-    /** Fetches the next category `fetchLater` named, unless it is cached already. */
+    /**
+     * Fetches the next category `fetchLater` named, unless it is cached already or the provider
+     * refused its source.
+     */
     internal suspend fun stepLater() {
         val (sourceId, kind, groupId) = later.poll() ?: return
+        if (sourceId in stopped) return
         val source = store.source(sourceId) ?: return
         if (lazyMeta(source) == null) return
         val gi = cache.groups(source.id, kind)?.indexOfFirst { it.id == groupId }?.takeIf { it >= 0 } ?: return

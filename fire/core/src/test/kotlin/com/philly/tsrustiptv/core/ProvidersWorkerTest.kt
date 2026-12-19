@@ -514,13 +514,14 @@ class ProvidersWorkerTest {
         assertEquals("three tries, no more", 3, lists.asked.count { it.second == bad })
         assertEquals("the others once each", order.size - 1, lists.asked.count { it.second != bad })
         assertNull("not recorded: a later round tries it again", w.app.cache.meta("wx")!!.matchedIndexed)
-        assertTrue(idx.willFill("wx"))
-        assertFalse("the source is skipped for now", idx.current?.sourceId == "wx" && idx.current!!.matched)
+        assertFalse("no more rounds until the next sync", idx.willFill("wx"))
+        assertEquals("the source moves on to its live pass", "wx", idx.current?.sourceId)
+        assertEquals(Kind.LIVE, idx.current?.kind)
 
         // A refused account stops it at once, and willFill says so.
         w.app.http.on("category_id=") { HttpResult(401, "", httpErrorFor(401)) }
         idx.plan()
-        assertTrue(idx.current!!.matched)
+        assertEquals(Kind.LIVE, idx.current!!.kind)
         idx.step()
         assertNull(idx.current)
         assertFalse(idx.willFill("wx"))
@@ -669,5 +670,137 @@ class ProvidersWorkerTest {
         // Any thread may ask.
         w.app.cache.updateMeta("wx") { it.copy(matchedIndexed = null) }
         assertTrue(kotlinx.coroutines.withContext(Dispatchers.IO) { idx.willFill("wx") })
+    }
+
+    /**
+     * A refused source ahead of a working one: the working one's passes start at once, and the
+     * refused one is asked nothing more until its own sync ends, whatever else replans meanwhile
+     * (another source's sync, a Categories change) and whatever Search asks to fetch later.
+     */
+    @Test fun aRefusedSourceIsAskedNothingWhileTheNextGetsItsPasses() = runBlocking(Dispatchers.Default) {
+        val w = Worker()
+        w.app.store.saveSource(Source(id = "wy", type = "xtream", name = "Second panel", server = "http://panel2.example:8080", username = "demo2", password = "secret2"))
+        assertTrue(w.app.catalog.sync("wx", force = true).isOk)
+        assertTrue(w.app.catalog.sync("wy", force = true).isOk)
+        // From here the first panel refuses the account; the second still answers.
+        val first = "//panel.example:8080/"
+        w.app.http.on(first) { HttpResult(401, "", httpErrorFor(401)) }
+        val synced = w.app.http.calls.count { it.url.contains(first) }
+        fun refused() = w.app.http.calls.count { it.url.contains(first) } - synced
+        val movieGroup = w.app.cache.groups("wx", Kind.MOVIE)!![0].id
+        val idx = XtreamIndexer(w.app.catalog, w.app.store, w.app.cache, idleFor = { Long.MAX_VALUE }, tickMs = 5)
+        val job = launch { idx.run() }
+        withTimeout(10_000) {
+            while (w.app.cache.meta("wy")?.liveIndexed != true) delay(10)
+        }
+        assertEquals("the first source is asked once, and refuses", 1, refused())
+        assertFalse(idx.willFill("wx"))
+        assertEquals("english", w.app.cache.meta("wy")!!.seriesIndexed)
+        assertEquals(listOf(Kind.SERIES, Kind.MOVIE), w.app.cache.meta("wy")!!.wholeIndexed)
+
+        // Another source's sync ends, and Search asks for one of the refused source's categories.
+        idx.fetchLater("wx", Kind.MOVIE, movieGroup)
+        assertTrue(w.app.catalog.sync("wy", force = true).isOk)
+        withTimeout(10_000) {
+            while (w.app.cache.meta("wy")?.seriesIndexed != "english" || idx.active) delay(10)
+        }
+        delay(200)
+        assertEquals("nothing more after another source's sync", 1, refused())
+
+        // The Categories setting changes: the second source's series pass runs again.
+        w.app.store.setSetting("groupLanguage", "all")
+        withTimeout(10_000) {
+            while (w.app.cache.meta("wy")?.seriesIndexed != "all") delay(10)
+        }
+        job.cancelAndJoin()
+        assertEquals("nothing more after a Categories change", 1, refused())
+        idx.plan()
+        assertTrue(idx.current?.sourceId != "wx")
+        assertFalse(idx.willFill("wx"))
+    }
+
+    /**
+     * After a matched round that could not finish, the source's live pass is planned and runs,
+     * willFill turns false, and a replan does not ask the failed category again. The source's next
+     * sync allows exactly one more round: three requests for the category that still fails, none
+     * for the ones already cached.
+     */
+    @Test fun anIncompleteMatchedRoundMovesOnUntilTheNextSync() = runBlocking(Dispatchers.Default) {
+        val (w, lists) = relayWorker()
+        // The last sync to end is another source's, so starting `run` below clears nothing of wx.
+        assertTrue(w.app.catalog.sync("ws", force = true).isOk)
+        val idle = java.util.concurrent.atomic.AtomicLong(Long.MAX_VALUE)
+        val idx = XtreamIndexer(w.app.catalog, w.app.store, w.app.cache, idleFor = { idle.get() }, clock = { w.now }, tickMs = 5)
+        idx.plan()
+        assertTrue(idx.current!!.matched)
+        val order = idx.matchedOrder("wx")
+        val bad = requestOf(w, order[0])
+        lists.missing.add(bad.second)
+        val revision = idx.revision.value
+        var steps = 0
+        while (idx.current?.matched == true && steps < 300) {
+            idx.step()
+            w.now += 31_000
+            steps++
+        }
+        assertEquals("three tries", 3, lists.asked.count { it == bad })
+        assertEquals("the others once each", order.drop(1).map { requestOf(w, it) }, lists.asked.filter { it != bad })
+        assertNull("not recorded", w.app.cache.meta("wx")!!.matchedIndexed)
+        assertTrue("Streaming hears of it", idx.revision.value > revision)
+        assertFalse("its missing categories no longer show as loading", idx.willFill("wx"))
+        assertEquals("the same source's live pass is next", "wx", idx.current?.sourceId)
+        assertEquals(Kind.LIVE, idx.current?.kind)
+
+        // The live pass runs to the end.
+        steps = 0
+        while (idx.active && steps < 100) {
+            idx.step()
+            w.now += 31_000
+            steps++
+        }
+        assertEquals(true, w.app.cache.meta("wx")!!.liveIndexed)
+        assertTrue(lists.asked.any { it.first == "get_live_streams" })
+
+        // A replan does not ask the failed category again.
+        val asked = lists.asked.size
+        idx.plan()
+        assertFalse(idx.active)
+        for (i in 0..5) {
+            idx.step()
+            w.now += 31_000
+        }
+        assertEquals(asked, lists.asked.size)
+
+        // Nor does `run` starting, nor its replans, until the source's own sync ends.
+        idle.set(0) // `run` hears the sync but fetches nothing itself
+        val job = launch { idx.run() }
+        delay(200)
+        assertNull(idx.current)
+        assertEquals(asked, lists.asked.size)
+        assertTrue(w.app.catalog.sync("wx", force = true).isOk)
+        withTimeout(5000) {
+            while (idx.current == null) delay(10)
+        }
+        job.cancelAndJoin()
+
+        // One more round: the failed category three more times, nothing for the cached ones.
+        w.app.cache.updateMeta("wx") { it.copy(seriesIndexed = "english", liveIndexed = true) }
+        idle.set(Long.MAX_VALUE)
+        idx.plan()
+        assertTrue(idx.current!!.matched)
+        assertTrue(idx.willFill("wx"))
+        lists.asked.clear()
+        steps = 0
+        while (idx.current?.matched == true && steps < 300) {
+            idx.step()
+            w.now += 31_000
+            steps++
+        }
+        assertEquals(listOf(bad, bad, bad), lists.asked.toList())
+        assertNull(w.app.cache.meta("wx")!!.matchedIndexed)
+        assertFalse(idx.willFill("wx"))
+        assertNull(idx.current)
+        idx.plan()
+        assertNull("and no round after that", idx.current)
     }
 }

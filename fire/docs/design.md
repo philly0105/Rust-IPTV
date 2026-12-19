@@ -1075,7 +1075,9 @@ order (`ServiceRows`).
 
 Capitals per kind of text. `LookCaps` says which of the kicker, buttons, headings (rail titles and
 the See all heading), brand names, titles and captions a look sets in capitals, and the letter
-spacing of capitalised labels; a look that sets only `caps` gets `LookCaps.HEADINGS_AND_BUTTONS`.
+spacing of capitalised labels (`trackingEm`; `buttonTrackingEm` where the desktop spaces a
+look's buttons by a value of their own, as Hulu's 0.1 beside 0.14); a look that sets only `caps`
+gets `LookCaps.HEADINGS_AND_BUTTONS`.
 Screens and title pages ask through `ActiveLook?.cased(TextPart, text)` and `tracked(TextPart,
 style)`, which spaces capitalised labels and never a title or a caption (a caption is a line of
 110 dp and would lose a word to it).
@@ -1148,7 +1150,8 @@ The wall (`StreamingWallScreen`, `ServiceTile`). Tiles four to a line, 16:9, eac
 wordmark on its brand colour with how many titles it holds, in the order `wall()` gives; the
 screen neither sorts nor filters. Tiles keep their brand colours at every look level and ring in
 the app's text colour over a band in the page colour, since the app accent can vanish on a brand
-colour. A tile still filling shows Loading with a small breathing dot. The wall draws in the app's
+colour. A tile still filling shows its count beside a small breathing dot, and Loading only while
+it has no title yet. The wall draws in the app's
 theme. Select opens the service; Menu (or holding Select) offers Open and Hide this service.
 States: tiles, with a quiet line under them while a sync or a pass can still add titles; a loading
 state after 300 ms while there are no tiles yet and more can come; an empty state when nothing can,
@@ -1214,10 +1217,12 @@ members, all empty, and names none of the classes below, so none of their code r
 APK. `MainActivity` runs `DebugSources.onLaunch(extras, filesDir, store)` before the first frame,
 and again from `onNewIntent`.
 
-- The Streaming demo source (`StreamingDemoProvider`, type `streaming-demo`, id `sdemo`): 50
+- The Streaming demo source (`StreamingDemoProvider`, type `streaming-demo`, id `sdemo`): 51
   movie and series categories named the way providers name them (superscript 4K and Dolby Vision
   marks, an Icelandic category the English setting hides, kids, docu and anime, the four Disney+
-  brands, and the look-alikes `PARAMOUNT PICTURES` and `NORDIC SKY SHOWTIME`), invented titles
+  brands, the look-alikes `PARAMOUNT PICTURES` and `NORDIC SKY SHOWTIME`, and one invented
+  category, `PEACOCK MOVIES (18+)`, that the parental rules lock by its name, so a locked title
+  can be seen on the real index), invented titles
   (`DemoTitles`), and posters and backdrops drawn in code (`tsrdemo://`, `DemoPosterFetcher`). A
   few titles carry provider decoration on purpose (`EN - Name`, `Name (2021)`): Movies and Series
   show them as listed, Streaming shows the cleaned name, which matches the poster.

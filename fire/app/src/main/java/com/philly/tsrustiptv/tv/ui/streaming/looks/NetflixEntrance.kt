@@ -4,6 +4,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,6 +33,10 @@ import com.philly.tsrustiptv.tv.ui.streaming.look.EntranceArt
 /** The wordmark on the stage: 116 dp tall, about 380 dp wide, as large as the desktop draws it. */
 private val MarkHeight = 116.dp
 
+/** The light behind the mark: 80 % of the 960 dp screen wide, squashed to 40 % of its 540 dp height. */
+private val GlowWidth = 768.dp
+private const val GLOW_SQUASH = 216f / 768f
+
 /** The band's curve between its keyframes (nf-ident-band). */
 private val BandEase = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)
 
@@ -54,12 +59,14 @@ val NetflixEntrance: EntranceArt = { progress, look ->
 
     Box(Modifier.fillMaxSize().background(Color.Black))
 
-    // The light: an ellipse of brand red, 80 % of the screen wide and 40 % high, built as a circle
-    // squashed in its layer so the gradient stays a single cached brush.
+    // The light: an ellipse of brand red, 80 % of the screen wide and 40 % high (768 x 216 dp),
+    // built as a circle squashed in its layer so the gradient stays a single cached brush. The
+    // circle is taller than the screen, so it takes its size whatever the parent allows: with
+    // `size` it was cut to the screen's 540 dp and the light came out 70 % of the desktop's.
     Box(
         Modifier
             .align(Alignment.Center)
-            .size(760.dp)
+            .requiredSize(GlowWidth)
             .graphicsLayer {
                 val p = progress()
                 alpha = when {
@@ -67,7 +74,7 @@ val NetflixEntrance: EntranceArt = { progress, look ->
                     p < 0.72f -> GlowEase.transform(span(p, 0.5f, 0.72f))
                     else -> 1f - 0.4f * GlowEase.transform(span(p, 0.72f, 1f))
                 }
-                scaleY = 0.28f
+                scaleY = GLOW_SQUASH
             }
             .drawWithCache {
                 val glow = Brush.radialGradient(

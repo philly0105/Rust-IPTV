@@ -71,7 +71,12 @@ val ShowtimeEntrance: EntranceArt = { progress, look ->
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        scaleY = 0.03f + 0.97f * Open.transform(span(progress(), 0.21f, 0.46f))
+                        val p = progress()
+                        scaleY = 0.03f + 0.97f * Open.transform(span(p, 0.21f, 0.46f))
+                        // The desktop holds the band at 3 % from the first frame: a full-width line
+                        // as thick as the bar, so the bar's snap across could not be seen (the
+                        // recording showed the line at 0 ms). The band waits for the bar instead.
+                        alpha = if (p < 0.21f) 0f else 1f
                     }
                     .drawBehind { drawRect(red) },
             )

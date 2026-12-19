@@ -82,7 +82,9 @@ val ParamountPlusEntrance: EntranceArt = { progress, look ->
         Box(
             Modifier
                 .align(Alignment.Center)
-                .offset(y = MarkH * 0.7f + MarkH * 0.5f)
+                // The desktop sets the beam 0.7 of the mark's size below the centre, just under the
+                // letters. This strip is centred on its own middle, so the offset is that and no more.
+                .offset(y = MarkH * 0.7f)
                 .fillMaxWidth()
                 .height(24.dp)
                 .graphicsLayer {

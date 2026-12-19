@@ -1,9 +1,23 @@
-// Stub: slice B3 fills StreamingIndex (start-up load, worker loop, refresh, queries, contract B 4.5 to 6) and removes this line; the data classes and the interface stay as they are.
+// The Streaming index at run time (streaming area, contract B 4.5 to 6): the query interface the
+// screens read, its data classes, and StreamingIndex, which loads the index at start-up, rebuilds
+// it while the app is idle and answers every query from files. It never calls a provider.
 package com.philly.tsrustiptv.core
 
-import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 
 const val STREAMING_PAGE = 40
 const val STREAMING_PAGE_MAX = 200
@@ -112,6 +126,18 @@ interface StreamingQueries {
     suspend fun resolve(copy: TitleCopy): CatalogItem?
 }
 
+/**
+ * The Streaming index at run time (contract B 4.5 to 6): loads the generation on disk at start-up,
+ * rebuilds it through [StreamingBuilder] when the library changed and the app is idle, and answers
+ * the screens' queries from the summary in memory and a few lines of the files.
+ *
+ * It has no Catalog, Http or provider reference, so nothing it does can reach a provider: every
+ * query reads files only. A query reads the summary and the title lines it needs, never a whole
+ * titles.jsonl, so its memory does not grow with the library.
+ *
+ * Read-time rules (parental hiding and locks, the language rule, deleted sources) are applied per
+ * copy on every read through [ReadRules]; nothing about them is stored in the index.
+ */
 class StreamingIndex(
     private val store: Store,
     private val cache: Cache,
@@ -123,36 +149,744 @@ class StreamingIndex(
     private val idleFor: (() -> Long)? = null,            // App.idleMs
     private val clock: () -> Long = System::currentTimeMillis,
 ) : StreamingQueries {
-    // Until B3 lands the stub answers "nothing built yet, still loading", which is true: App runs
-    // it from start-up, so none of these may throw.
     private val statusFlow = MutableStateFlow(IndexStatus())
     override val status: StateFlow<IndexStatus> = statusFlow
 
+    /** One build at a time (4.4). */
+    private val buildMutex = Mutex()
+
+    private val builder = StreamingBuilder(store, cache, cleared, gate = ::waitForGate)
+
+    /** The generation queries read; replaced on each swap, null before the first and after Clear cache. */
+    @Volatile
+    private var loaded: Loaded? = null
+
+    /** Guards [loaded] and [statusFlow] together, so a swap and a drop never interleave. */
+    private val swapLock = Any()
+
+    /**
+     * What a saved ref that refs.bin does not place resolves to through its cached item: the
+     * keys.bin hash of its title, or [NOT_FOUND]. Filled from the cache at most once per ref per
+     * generation (Store position entries carry no group hint, so findByIds reads search.txt).
+     */
+    private val savedKeys = ConcurrentHashMap<String, SavedKey>()
+
+    // ---- the worker -----------------------------------------------------------------------------
+
     /** Runs until cancelled: loads the generation on disk, then refreshes on the triggers of 4.5 while idle. */
-    suspend fun run() {
-        awaitCancellation()
+    suspend fun run(): Unit = coroutineScope {
+        // Start-up: what the last run built answers at once, before any build and without the gate.
+        withContext(Dispatchers.IO) { adoptFromDisk() }
+
+        // Clear cache and Reset drop the summary the moment they finish, not at the next tick.
+        launch {
+            cleared.collect { value -> if (loaded.let { it != null && it.clearedAt != value }) drop() }
+        }
+
+        var due = true                                  // start-up: the library may have changed while closed
+        var lastProgress = syncProgress.value
+        var lastRevision = indexerRevision.value
+        var lastSources = store.sourcesChanged.value
+        var lastCleared = cleared.value
+        var lastRefresh = clock()
+        while (true) {
+            val progress = syncProgress.value
+            if (progress != lastProgress) {
+                // A sync ended: the value changed and is no longer active (a short sync may have
+                // started and ended between two ticks, which still leaves a new value behind).
+                if (progress != null && !progress.active) due = true
+                lastProgress = progress
+            }
+            indexerRevision.value.let { if (it != lastRevision) { lastRevision = it; due = true } }
+            store.sourcesChanged.value.let { if (it != lastSources) { lastSources = it; due = true } }
+            cleared.value.let {
+                if (it != lastCleared) {
+                    lastCleared = it
+                    drop()
+                    due = true
+                }
+            }
+            if (clock() - lastRefresh >= POLL_MS) due = true
+            if (due && gateOpen()) {
+                due = false
+                try {
+                    refresh()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // A build that failed in a way it does not report (a damaged cache file it could
+                    // not read) leaves the last generation answering; the next trigger tries again.
+                }
+                lastRefresh = clock()
+            }
+            delay(TICK_MS)
+        }
     }
 
     /** One refresh now, under the build mutex (tests, and the loop). */
-    suspend fun refresh(): BuildReport = TODO("B3")
+    suspend fun refresh(): BuildReport = buildMutex.withLock {
+        setStatus { it.copy(building = true) }
+        try {
+            val report = try {
+                builder.build()
+            } catch (e: IOException) {
+                // Disk full or a folder that cannot be written: the last generation keeps answering.
+                setStatus { it.copy(lastError = ERROR_STORAGE) }
+                return@withLock BuildReport(0, 0, merged = false, titles = 0, outOfMemory = false)
+            }
+            setStatus { it.copy(lastError = if (report.outOfMemory) ERROR_MEMORY else null) }
+            if (report.merged || loaded == null) withContext(Dispatchers.IO) { adoptFromDisk() }
+            report
+        } finally {
+            setStatus { it.copy(building = false) }
+        }
+    }
 
-    override suspend fun wall(): Wall = Wall(emptyList(), pending = true)
+    /** The idle gate (4.6): no sync running and, in the app, no key pressed for 3 s. */
+    private fun gateOpen(): Boolean {
+        if (syncProgress.value?.active == true) return false
+        val idle = idleFor ?: return true
+        return idle() >= IDLE_MS
+    }
 
-    override suspend fun rails(service: ServiceId): ServiceRails =
-        ServiceRails(service, emptyList(), 0, 0, pending = true, empty = true)
+    /** Between groups of a build: waits while the gate is closed. */
+    private suspend fun waitForGate() {
+        while (!gateOpen()) delay(GATE_POLL_MS)
+    }
+
+    /** Loads the generation current.txt names, when it is not the one already loaded. */
+    private fun adoptFromDisk(): Loaded? {
+        val clearedAt = cleared.value
+        val (n, summary) = StreamingFiles.loadCurrent(cache) ?: return loaded
+        synchronized(swapLock) {
+            // A wipe that landed while the files were read: they are gone, keep nothing.
+            if (cleared.value != clearedAt) return loaded
+            val now = loaded
+            if (now != null && now.n == n && now.summary.builtAt == summary.builtAt) return now
+            val next = Loaded(n, summary, clearedAt, StreamingFiles.generation(cache, n))
+            loaded = next
+            savedKeys.clear()
+            statusFlow.update { it.copy(generation = maxOf(n, it.generation + 1), ready = true) }
+            return next
+        }
+    }
+
+    /** Clear cache or Reset: the summary in memory goes at once, and screens see "not ready". */
+    private fun drop() {
+        synchronized(swapLock) {
+            val had = loaded != null || statusFlow.value.ready
+            loaded = null
+            savedKeys.clear()
+            if (had) statusFlow.update { it.copy(generation = it.generation + 1, ready = false) }
+        }
+    }
+
+    private inline fun setStatus(change: (IndexStatus) -> IndexStatus) {
+        synchronized(swapLock) { statusFlow.update(change) }
+    }
+
+    /** The generation to read, dropping it first when the cache was wiped under it. */
+    private fun current(): Loaded? {
+        val l = loaded ?: return null
+        if (cleared.value != l.clearedAt) {
+            drop()
+            return null
+        }
+        return l
+    }
+
+    /**
+     * Runs a query on the IO pool against the loaded generation. A file of that generation that is
+     * gone (two swaps happened since the summary was read) reloads current.txt once and retries.
+     */
+    private suspend fun <T> read(empty: T, block: (Loaded, ReadRules) -> T): T = runInterruptible(Dispatchers.IO) {
+        val first = current()
+        if (first == null) {
+            empty
+        } else {
+            try {
+                block(first, ReadRules(store, parental))
+            } catch (e: Missing) {
+                val again = adoptFromDisk()?.takeIf { it !== first && cleared.value == it.clearedAt }
+                if (again == null) {
+                    empty
+                } else {
+                    try {
+                        block(again, ReadRules(store, parental))
+                    } catch (e: Missing) {
+                        empty
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- the queries ----------------------------------------------------------------------------
+
+    override suspend fun wall(): Wall {
+        val result = read<Wall?>(null) { l, rules ->
+            val pending = Pending(rules)
+            var anyPending = pending.syncActive
+            val counts = HashMap<ServiceId, Int>()
+            val tiles = HashMap<ServiceId, WallTile>()
+            val views = ArrayList<View>()
+            for (service in ServiceId.entries) {
+                if (service.id in rules.hiddenServices) continue
+                val digest = l.digest(service) ?: continue
+                val view = View(l, service, digest, rules)
+                views += view
+                val tilePending = pending.of(view)
+                if (tilePending) anyPending = true
+                val tally = view.tally(withFacets = false)
+                tiles[service] = WallTile(service, tally.movies, tally.series, tilePending)
+            }
+            itemAdjust(l, rules, views, withFacets = false) { view, tally ->
+                val t = tiles.getValue(view.service)
+                tiles[view.service] = t.copy(movies = t.movies - tally.movies, series = t.series - tally.series)
+            }
+            for ((service, tile) in tiles) counts[service] = tile.movies + tile.series
+            Wall(ServiceId.wallOrder(counts).map { tiles.getValue(it) }, anyPending)
+        }
+        return result ?: Wall(emptyList(), pending = true)
+    }
+
+    override suspend fun rails(service: ServiceId): ServiceRails {
+        val result = read<ServiceRails?>(null) { l, rules ->
+            val pending = Pending(rules)
+            val digest = l.digest(service)
+            if (digest == null) {
+                ServiceRails(service, emptyList(), 0, 0, pending = pending.syncActive, empty = true)
+            } else {
+                val view = View(l, service, digest, rules)
+                val tally = view.tally(withFacets = true)
+                itemAdjust(l, rules, listOf(view), withFacets = true) { _, minus -> tally.subtract(minus) }
+                val counts = RailCounts(
+                    datedMovies = tally.datedMovies,
+                    datedSeries = tally.datedSeries,
+                    rated = tally.rated,
+                    facets = ServiceRows.ROW_FACETS.associateWith { tally.facets[it.ordinal] },
+                )
+                val rails = ServiceRows.rails(service, counts).map { RailInfo(it, railCount(it, tally)) }
+                val empty = tally.movies + tally.series <= 0
+                // An empty service while any sync runs may still get its first titles.
+                val isPending = pending.of(view) || (empty && pending.syncActive)
+                ServiceRails(service, rails, tally.movies.coerceAtLeast(0), tally.series.coerceAtLeast(0), isPending, empty)
+            }
+        }
+        return result ?: ServiceRails(service, emptyList(), 0, 0, pending = true, empty = true)
+    }
 
     override suspend fun page(service: ServiceId, rail: String, from: Int, limit: Int): TitlePage =
-        TitlePage(emptyList(), null)
+        read(TitlePage(emptyList(), null)) { l, rules ->
+            val digest = l.digest(service)
+            val total = digest?.orders?.get(rail)
+            if (digest == null || total == null) return@read TitlePage(emptyList(), null)
+            val view = View(l, service, digest, rules)
+            val wanted = limit.coerceIn(1, STREAMING_PAGE_MAX)
+            // A page never reads without end behind hidden titles: it stops and hands back a cursor.
+            val budget = maxOf(wanted * 4, PAGE_SCAN_MIN)
+            val facet = if (rail.startsWith(FACET_PREFIX)) ServiceFacet.parse(rail.removePrefix(FACET_PREFIX)) else null
+            val order = view.orderFile(rail)
+            var pos = from.coerceAtLeast(0)
+            var examined = 0
+            val out = ArrayList<StreamingTitle>(minOf(wanted, 64))
+            view.lines().use { lines ->
+                while (pos < total && out.size < wanted && examined < budget) {
+                    val chunk = StreamingFiles.readOrder(order, pos, minOf(ORDER_CHUNK, budget - examined)) ?: throw Missing()
+                    if (chunk.isEmpty()) break
+                    for (offset in chunk) {
+                        if (out.size >= wanted || examined >= budget) break
+                        examined++
+                        pos++
+                        val row = lines.title(offset) ?: continue
+                        view.present(row, facet)?.let(out::add)
+                    }
+                }
+            }
+            TitlePage(out, if (pos < total) pos else null)
+        }
 
-    override suspend fun continueWatching(service: ServiceId, limit: Int): List<SavedTitle> = emptyList()
+    override suspend fun continueWatching(service: ServiceId, limit: Int): List<SavedTitle> =
+        saved(service, store.continueWatching(), limit)
 
-    override suspend fun myList(service: ServiceId, limit: Int): List<SavedTitle> = emptyList()
+    override suspend fun myList(service: ServiceId, limit: Int): List<SavedTitle> =
+        saved(service, store.newestFirst(Store.MYLIST), limit)
 
-    override suspend fun featured(service: ServiceId): List<StreamingTitle> = emptyList()
+    override suspend fun featured(service: ServiceId): List<StreamingTitle> =
+        read(emptyList()) { l, rules ->
+            val digest = l.digest(service) ?: return@read emptyList()
+            val view = View(l, service, digest, rules)
+            val top = StreamingFiles.readOrder(view.orderFile(ServiceRows.TOP), 0, FEATURED_HEAD) ?: IntArray(0)
+            val new = StreamingFiles.readOrder(view.orderFile(ServiceRows.NEW), 0, FEATURED_HEAD) ?: IntArray(0)
+            var offsets = interleave(top, new)
+            // A service of undated, unrated titles (an M3U playlist) has empty top and new orders.
+            if (offsets.isEmpty()) offsets = (StreamingFiles.readOrder(view.orderFile(StreamingFiles.ORDER_ALL), 0, FEATURED_HEAD) ?: IntArray(0)).toList()
+            val candidates = ArrayList<StreamingTitle>()
+            view.lines().use { lines ->
+                for (offset in offsets) {
+                    val row = lines.title(offset) ?: continue
+                    val t = view.present(row, null) ?: continue
+                    // Never a locked title: the featured spot shows a name and a picture.
+                    if (!t.locked) candidates += t
+                }
+            }
+            val withPoster = candidates.filter { it.poster.isNotEmpty() }
+            (withPoster.ifEmpty { candidates }).take(FEATURED_MAX)
+        }
 
-    override suspend fun servicesOf(ref: String): List<ServiceId> = emptyList()
+    override suspend fun servicesOf(ref: String): List<ServiceId> =
+        read(emptyList()) { l, rules ->
+            val p = parseRef(ref) ?: return@read emptyList()
+            if (p.sourceId !in rules.sourceOrder) return@read emptyList()
+            val records = StreamingFiles.findRecords(StreamingFiles.refsFile(l.dir), StreamingFiles.refHash(ref)) ?: throw Missing()
+            val out = ArrayList<ServiceId>()
+            for (service in records.map { it.service }.distinct().sorted()) {
+                val id = ServiceId.entries.getOrNull(service) ?: continue
+                val digest = l.digest(id) ?: continue
+                val view = View(l, id, digest, rules)
+                // A 64-bit hash can collide: the title line must hold the ref itself.
+                val holds = view.lines().use { lines ->
+                    records.filter { it.service == service }.any { r -> lines.title(r.offset)?.let { view.holds(it, ref) } == true }
+                }
+                if (holds) out += id
+            }
+            out
+        }
 
-    override suspend fun resolve(copy: TitleCopy): CatalogItem? = null
+    override suspend fun resolve(copy: TitleCopy): CatalogItem? = runInterruptible(Dispatchers.IO) {
+        if (store.source(copy.sourceId) == null) return@runInterruptible null
+        val groups = cache.groups(copy.sourceId, copy.kind)
+        // A re-sync can move a category: the index is only trusted while its id still matches.
+        val index = groups?.let { list ->
+            list.firstOrNull { it.index == copy.groupIndex && it.id == copy.groupId }?.index
+                ?: list.firstOrNull { it.id == copy.groupId }?.index
+        }
+        index?.let { cache.items(copy.sourceId, copy.kind, it)?.firstOrNull { item -> item.id == copy.id } }
+            ?: cache.findByIds(copy.sourceId, copy.kind, listOf(copy.id)).firstOrNull()?.item
+    }
+
+    // ---- counts ---------------------------------------------------------------------------------
+
+    private fun railCount(spec: RailSpec, t: Tally): Int = when {
+        spec.facet != null -> t.facets[spec.facet.ordinal]
+        spec.sort == RowSort.RATING -> t.rated
+        spec.kind == Kind.MOVIE -> t.datedMovies
+        spec.kind == Kind.SERIES -> t.datedSeries
+        else -> t.datedMovies + t.datedSeries
+    }.coerceAtLeast(0)
+
+    /**
+     * The item-level part of the counts (section 5's table): each title that a hidden ref, or in
+     * Hide mode a locked ref, takes out of a service's counts is read once and its share handed to
+     * `subtract`. Group-level rules are already in the combo counts, so a title still offered by
+     * another copy loses nothing.
+     */
+    private fun itemAdjust(l: Loaded, rules: ReadRules, views: List<View>, withFacets: Boolean, subtract: (View, Tally) -> Unit) {
+        if (views.isEmpty()) return
+        val refs = rules.itemRefs()
+        if (refs.isEmpty()) return
+        val byService = views.associateBy { it.service.ordinal }
+        val refsFile = StreamingFiles.refsFile(l.dir)
+        val hits = HashMap<Int, LinkedHashSet<Int>>()
+        for (r in refs) {
+            val records = StreamingFiles.findRecords(refsFile, StreamingFiles.refHash(r)) ?: throw Missing()
+            for (rec in records) if (rec.service in byService) hits.getOrPut(rec.service) { LinkedHashSet() } += rec.offset
+        }
+        for ((service, offsets) in hits) {
+            val view = byService.getValue(service)
+            val minus = Tally()
+            view.lines().use { lines ->
+                for (offset in offsets) {
+                    val row = lines.title(offset) ?: continue
+                    view.loss(row, withFacets, minus)
+                }
+            }
+            subtract(view, minus)
+        }
+    }
+
+    // ---- Continue watching and My List ----------------------------------------------------------
+
+    /** A saved list's entries that belong to `service`, newest first, one per title. */
+    private suspend fun saved(service: ServiceId, entries: List<Entry>, limit: Int): List<SavedTitle> =
+        read(emptyList()) { l, rules ->
+            val digest = l.digest(service) ?: return@read emptyList()
+            val view = View(l, service, digest, rules)
+            val wanted = limit.coerceIn(1, STREAMING_PAGE_MAX)
+            val considered = entries.take(SAVED_SCAN_MAX)
+            val targets = considered.map { target(it, rules) }
+            val refsFile = StreamingFiles.refsFile(l.dir)
+            view.lines().use { lines ->
+                // By ref first: the saved copy, or for an episode its series, sits in this service.
+                val rows = arrayOfNulls<TitleRow>(considered.size)
+                for (i in considered.indices) {
+                    val t = targets[i] ?: continue
+                    val records = StreamingFiles.findRecords(refsFile, StreamingFiles.refHash(t.ref)) ?: throw Missing()
+                    for (rec in records) {
+                        if (rec.service != service.ordinal) continue
+                        val row = lines.title(rec.offset) ?: continue
+                        if (view.holds(row, t.ref)) {
+                            rows[i] = row
+                            break
+                        }
+                    }
+                }
+                // Then by title for the newest ones it did not place: the same film saved from a
+                // category that feeds no service still belongs to the service that offers it.
+                val missing = (0 until minOf(considered.size, SAVED_KEY_MAX)).filter { rows[it] == null && targets[it] != null }
+                if (missing.isNotEmpty()) {
+                    fillSavedKeys(missing.map { considered[it] to targets[it]!! })
+                    val keysFile = StreamingFiles.keysFile(l.dir)
+                    for (i in missing) {
+                        val t = targets[i]!!
+                        val key = savedKeys[t.ref]?.takeIf { it !== NOT_FOUND } ?: continue
+                        val records = StreamingFiles.findRecords(keysFile, key.hash) ?: throw Missing()
+                        val candidates = records.filter { it.service == service.ordinal }
+                            .mapNotNull { lines.title(it.offset) }
+                            .filter { it.k == t.kind }
+                        rows[i] = pick(candidates, key)
+                    }
+                }
+                val out = ArrayList<SavedTitle>()
+                val seen = HashSet<String>()
+                for (i in considered.indices) {
+                    if (out.size >= wanted) break
+                    val row = rows[i] ?: continue
+                    val entry = considered[i]
+                    val title = view.present(row, null, prefer = targets[i]!!.ref) ?: continue
+                    // Two episodes of one series, or one film saved from two playlists, are one card.
+                    if (!seen.add(title.key)) continue
+                    out += if (title.locked) {
+                        SavedTitle(entry, title, progress = 0f, label = "")
+                    } else {
+                        SavedTitle(entry, title, progress(entry), entry.e ?: "")
+                    }
+                }
+                out
+            }
+        }
+
+    /** What a saved entry points at in the index: the ref itself, or an episode's series. */
+    private class Target(val ref: String, val sourceId: String, val kind: String, val id: String)
+
+    private fun target(entry: Entry, rules: ReadRules): Target? {
+        val p = parseRef(entry.r) ?: return null
+        val (ref, item) = when (p.kind) {
+            Kind.MOVIE, Kind.SERIES -> entry.r to p
+            Kind.EPISODE -> {
+                val s = parseRef(entry.s) ?: return null
+                if (s.kind != Kind.SERIES) return null
+                entry.s!! to s
+            }
+            else -> return null
+        }
+        if (item.sourceId !in rules.sourceOrder) return null
+        return Target(ref, item.sourceId, item.kind, item.id)
+    }
+
+    /**
+     * Fills [savedKeys] for refs it has no answer for, from the cache only: the entry's group hint
+     * when it has one, else one findByIds per (source, kind). The saved 40-character name is never
+     * used; the cached item's full name is.
+     */
+    private fun fillSavedKeys(wanted: List<Pair<Entry, Target>>) {
+        val open = wanted.filter { (_, t) -> savedKeys[t.ref] == null }
+        if (open.isEmpty()) return
+        val byGroup = ArrayList<Pair<Target, CatalogItem>>()
+        val rest = LinkedHashMap<Pair<String, String>, MutableList<Target>>()
+        for ((entry, t) in open) {
+            val g = entry.g
+            val item = if (g != null && t.ref == entry.r) cache.items(t.sourceId, t.kind, g)?.firstOrNull { it.id == t.id } else null
+            if (item != null) byGroup += t to item else rest.getOrPut(t.sourceId to t.kind) { ArrayList() } += t
+        }
+        for ((t, item) in byGroup) savedKeys[t.ref] = keyOf(t, item)
+        for ((at, targets) in rest) {
+            val hits = cache.findByIds(at.first, at.second, targets.map { it.id }.distinct()).associateBy { it.item.id }
+            for (t in targets) savedKeys[t.ref] = hits[t.id]?.let { keyOf(t, it.item) } ?: NOT_FOUND
+        }
+    }
+
+    private fun keyOf(t: Target, item: CatalogItem): SavedKey {
+        val year = when (item) {
+            is Movie -> item.year
+            is Series -> item.year
+            is Channel -> return NOT_FOUND
+        }
+        val name = TitleRules.name(item.name)
+        val input = TitleMerge.keyInput(name, t.ref, year)
+        // A name with no letters keys on its own ref, which refs.bin already answered.
+        if (input.base.startsWith(TitleRules.TAG_SEPARATOR)) return NOT_FOUND
+        return SavedKey(StreamingFiles.keyHash(t.kind, input.base), if (input.year > 0) input.year else input.pyear, input.base, input.tag)
+    }
+
+    /** The title a saved key names among same-kind lines of its block: the only one, or the one of its year. */
+    private fun pick(candidates: List<TitleRow>, key: SavedKey): TitleRow? {
+        if (candidates.size <= 1) return candidates.firstOrNull()
+        val sameYear = candidates.filter { it.y == key.year }
+        if (sameYear.size <= 1) return sameYear.firstOrNull()
+        val exact = if (key.tag == null) key.base else key.base + TitleRules.TAG_SEPARATOR + key.tag
+        return sameYear.firstOrNull { it.key == exact } ?: sameYear.first()
+    }
+
+    private fun progress(entry: Entry): Float {
+        val p = entry.p ?: return 0f
+        val d = entry.d ?: return 0f
+        if (p <= 0 || d <= 0) return 0f
+        return (p.toFloat() / d).coerceIn(0f, 1f)
+    }
+
+    // ---- one service of one generation, under one call's rules -----------------------------------
+
+    /** Counts of visible titles, or the share one title takes out of them. */
+    private class Tally {
+        var movies = 0
+        var series = 0
+        var datedMovies = 0
+        var datedSeries = 0
+        var rated = 0
+        val facets = IntArray(ServiceFacet.entries.size)
+
+        fun add(kind: String, n: Int, dated: Int, rated: Int) {
+            if (kind == Kind.SERIES) {
+                series += n
+                datedSeries += dated
+            } else {
+                movies += n
+                datedMovies += dated
+            }
+            this.rated += rated
+        }
+
+        fun subtract(o: Tally) {
+            movies -= o.movies
+            series -= o.series
+            datedMovies -= o.datedMovies
+            datedSeries -= o.datedSeries
+            rated -= o.rated
+            for (i in facets.indices) facets[i] -= o.facets[i]
+        }
+    }
+
+    private inner class View(val l: Loaded, val service: ServiceId, val digest: ServiceDigest, val rules: ReadRules) {
+        private val groups = digest.groups
+        private val sourceIds: Array<String?> = Array(groups.size) { l.summary.sources.getOrNull(groups[it].s) }
+
+        /** The group-level rule per group ordinal, read once per call. */
+        private val groupVisible = BooleanArray(groups.size) { i -> sourceIds[i]?.let { rules.groupVisible(groups[i], it) } == true }
+
+        fun titlesFile(): File = StreamingFiles.titlesFile(l.dir, service.id)
+
+        fun orderFile(id: String): File = StreamingFiles.orderFile(l.dir, service.id, id)
+
+        fun lines(): TitleLines = try {
+            TitleLines(titlesFile())
+        } catch (e: IOException) {
+            throw Missing()
+        }
+
+        /** Combo counts under the group-level rules (section 6, Counts). */
+        fun tally(withFacets: Boolean): Tally {
+            val t = Tally()
+            val facetGroups = if (withFacets) facetGroups() else null
+            for (combo in digest.combos) {
+                val list = if (rules.englishOnly) combo.ge else combo.g
+                if (list.none { groupVisible.getOrElse(it) { false } }) continue
+                t.add(combo.k, combo.n, combo.dated, combo.rated)
+                if (facetGroups != null) {
+                    for (f in ServiceRows.ROW_FACETS) {
+                        val of = facetGroups[f.ordinal]
+                        if (list.any { it in of }) t.facets[f.ordinal] += combo.n
+                    }
+                }
+            }
+            return t
+        }
+
+        /** Per facet, the visible groups that carry it (a Dolby Vision group counts as 4K). */
+        private fun facetGroups(): Array<Set<Int>> = Array(ServiceFacet.entries.size) { fi ->
+            val facet = ServiceFacet.entries[fi]
+            groups.indices.filterTo(HashSet()) { groupVisible[it] && ServiceRows.hasFacet(FacetSet(groups[it].f), facet) }
+        }
+
+        /**
+         * What the item-level rules take away from one title's share of the counts: the title (and
+         * its dated and rated marks) when no copy is left, each facet no remaining copy carries.
+         */
+        fun loss(row: TitleRow, withFacets: Boolean, into: Tally) {
+            var before = false
+            var after = false
+            var beforeFacets = 0
+            var afterFacets = 0
+            for (c in row.c) {
+                if (!groupVisible.getOrElse(c.g) { false }) continue
+                if (rules.englishOnly && c.ne) continue
+                val f = groups[c.g].f
+                before = true
+                beforeFacets = beforeFacets or f
+                if (rules.itemVisible(c, sourceIds[c.g]!!, row.k)) {
+                    after = true
+                    afterFacets = afterFacets or f
+                }
+            }
+            if (!before) return
+            if (!after) {
+                val preferred = row.c.first()
+                into.add(row.k, 1, if (preferred.a > 0) 1 else 0, if (TitleRules.rating(preferred.r) != null) 1 else 0)
+            }
+            if (withFacets) {
+                for (facet in ServiceRows.ROW_FACETS) {
+                    val had = ServiceRows.hasFacet(FacetSet(beforeFacets), facet)
+                    val has = after && ServiceRows.hasFacet(FacetSet(afterFacets), facet)
+                    if (had && !has) into.facets[facet.ordinal]++
+                }
+            }
+        }
+
+        /** True when one of the title's copies is this ref. */
+        fun holds(row: TitleRow, target: String): Boolean = row.c.any { c ->
+            sourceIds.getOrNull(c.g)?.let { ref(it, row.k, c.i) == target } == true
+        }
+
+        /**
+         * The title as a list shows it, or null when no copy is visible (or, for a facet rail, no
+         * visible copy sits in a group of that facet). The shown copy is the visible one with the
+         * lowest (locked, rank, ref); `prefer` (a saved entry's own ref) wins among equals in the
+         * locked flag, so Continue watching opens the copy it has a position for.
+         */
+        fun present(row: TitleRow, facet: ServiceFacet?, prefer: String? = null): StreamingTitle? {
+            var best: CopyRow? = null
+            var bestSource = ""
+            var bestLocked = true
+            var bestPreferred = false
+            var bestRank = Long.MAX_VALUE
+            var bestRef = ""
+            var inFacet = facet == null
+            var refs: HashSet<String>? = null
+            var visible = 0
+            for (c in row.c) {
+                val g = groups.getOrNull(c.g) ?: continue
+                val source = sourceIds[c.g] ?: continue
+                if (!groupVisible[c.g] || !rules.itemVisible(c, source, row.k)) continue
+                if (facet != null && ServiceRows.hasFacet(FacetSet(g.f), facet)) inFacet = true
+                val r = ref(source, row.k, c.i)
+                // A ref listed in two categories of the service is one copy.
+                if (refs == null) refs = HashSet(4)
+                if (refs.add(r)) visible++
+                val locked = rules.locked(c, g, source, row.k)
+                val preferred = r == prefer
+                val rank = rules.rank(c, g, source)
+                val better = best == null || when {
+                    locked != bestLocked -> !locked
+                    preferred != bestPreferred -> preferred
+                    rank != bestRank -> rank < bestRank
+                    else -> r < bestRef
+                }
+                if (better) {
+                    best = c
+                    bestSource = source
+                    bestLocked = locked
+                    bestPreferred = preferred
+                    bestRank = rank
+                    bestRef = r
+                }
+            }
+            val shown = best ?: return null
+            if (!inFacet) return null
+            val g = groups[shown.g]
+            val copy = TitleCopy(bestSource, row.k, shown.i, g.id, g.gi, g.n)
+            val key = "${row.k}|${row.key}|${row.y}"
+            // Only when every visible copy is locked does the title go behind the PIN; then nothing
+            // of it leaves the index but what opening it through the PIN needs (ruling 4).
+            if (bestLocked) {
+                return StreamingTitle(service, row.k, key, "", "", "", "", 0, null, locked = true, copy = copy, copies = visible)
+            }
+            val year = when {
+                row.y > 0 -> row.y.toString()
+                shown.py > 0 -> shown.py.toString()
+                else -> ""
+            }
+            return StreamingTitle(
+                service = service,
+                kind = row.k,
+                key = key,
+                name = row.n,
+                year = year,
+                poster = shown.p,
+                rating = shown.r,
+                added = shown.a,
+                badge = FacetSet(g.f).badge(),
+                locked = false,
+                copy = copy,
+                copies = visible,
+            )
+        }
+    }
+
+    /** Which services and sources may still fill in: asks willFill once per source per call. */
+    private inner class Pending(private val rules: ReadRules) {
+        private val active: SyncProgress? = syncProgress.value?.takeIf { it.active }
+        private val fills = HashMap<String, Boolean>()
+
+        val syncActive: Boolean get() = active != null
+
+        /** A feeding category is still unknown and its source's sync or background pass can fill it. */
+        fun of(view: View): Boolean = view.digest.groups.any { g ->
+            if (g.st != StreamingFiles.UNKNOWN) return@any false
+            val source = view.l.summary.sources.getOrNull(g.s) ?: return@any false
+            if (source !in rules.sourceOrder) return@any false
+            active?.sourceId == source || fills.getOrPut(source) { willFill(source) }
+        }
+    }
+
+    /** One loaded generation: its number, its summary, the cleared value it was loaded under, its folder. */
+    private class Loaded(val n: Int, val summary: IndexSummary, val clearedAt: Int, val dir: File) {
+        private val byService = summary.services.associateBy { it.id }
+
+        fun digest(service: ServiceId): ServiceDigest? = byService[service.id]
+    }
+
+    /** A saved title's place in keys.bin: the hash of its block, its year, and its base and tag to break ties. */
+    private class SavedKey(val hash: Long, val year: Int, val base: String, val tag: String?)
+
+    /** A file of the generation being read is gone: reload current.txt once and retry. */
+    private class Missing : IOException() {
+        override fun fillInStackTrace(): Throwable = this
+    }
+
+    private companion object {
+        val NOT_FOUND = SavedKey(0, 0, "", null)
+
+        const val ERROR_STORAGE = "storage"
+        const val ERROR_MEMORY = "memory"
+
+        const val TICK_MS = 1000L
+        const val POLL_MS = 60_000L
+        const val IDLE_MS = 3000L
+        const val GATE_POLL_MS = 500L
+
+        /** Order entries a page examines at least before it hands back a cursor (section 5). */
+        const val PAGE_SCAN_MIN = 200
+        const val ORDER_CHUNK = 64
+
+        const val FEATURED_HEAD = 60
+        const val FEATURED_MAX = 8
+
+        /** Saved entries looked at per call, and how many of the newest may be matched by title. */
+        const val SAVED_SCAN_MAX = 400
+        const val SAVED_KEY_MAX = 100
+
+        val FACET_PREFIX = ServiceRows.FACET_PREFIX
+
+        fun interleave(a: IntArray, b: IntArray): List<Int> {
+            val out = ArrayList<Int>(a.size + b.size)
+            val seen = HashSet<Int>()
+            for (i in 0 until maxOf(a.size, b.size)) {
+                if (i < a.size && seen.add(a[i])) out += a[i]
+                if (i < b.size && seen.add(b[i])) out += b[i]
+            }
+            return out
+        }
+    }
 }
 
 data class BuildReport(val partsBuilt: Int, val partsDeleted: Int, val merged: Boolean, val titles: Int, val outOfMemory: Boolean)

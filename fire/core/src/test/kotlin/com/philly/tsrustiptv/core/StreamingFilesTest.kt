@@ -85,6 +85,52 @@ class StreamingFilesTest {
         }
     }
 
+    @Test fun titleLinesAreWrittenAsTheSerializerWritesThem() {
+        // The merge writes each line through TitleLineWriter; the readers decode it as a TitleRow.
+        // The bytes must be the ones Model.json and UTF-8 give for the same row.
+        val writer = TitleLineWriter()
+        fun written(row: TitleRow): ByteArray {
+            writer.start(row.k, row.key, row.y, row.n, row.x)
+            for (c in row.c) writer.copy(c.g, c.i, c.o, c.p, c.a, c.r, c.py, c.ne)
+            writer.end()
+            return writer.bytes.copyOf(writer.size)
+        }
+        fun expected(row: TitleRow): ByteArray = (Model.json.encodeToString(TitleRow.serializer(), row) + "\n").toByteArray(Charsets.UTF_8)
+        fun check(row: TitleRow) {
+            if (!expected(row).contentEquals(written(row))) {
+                fail("the line differs for $row:\n${String(expected(row))}${String(written(row))}")
+            }
+        }
+
+        // Every character of the basic plane on its own, in a key, a name and a copy's strings:
+        // the escapes, the UTF-8 lengths and a surrogate without its pair.
+        for (code in 0..0xFFFF) {
+            val s = "a${code.toChar()}b"
+            check(TitleRow(Kind.MOVIE, s, 0, s, 0, listOf(CopyRow(0, s, 0, s, 0, s))))
+        }
+        // The fields at and away from their defaults, and numbers at their edges.
+        val ints = listOf(0, 1, 9, 10, 99, 100, 2019, 65_535, Int.MAX_VALUE, -1, Int.MIN_VALUE)
+        val longs = listOf(0L, 1L, 10L, 1_700_000_000L, 999_999_999_999L, Long.MAX_VALUE, -1L, Long.MIN_VALUE)
+        for (n in ints) for (a in longs) {
+            check(TitleRow(Kind.SERIES, "k", n, "n", n, listOf(CopyRow(n, "i", n, "", a, "", n, n % 2 == 0), CopyRow(n, "", n, "p", a, "r", n, n % 2 != 0))))
+        }
+        check(TitleRow(Kind.MOVIE, "", 0, "", 0, emptyList()))
+        // Random rows of random strings: pairs, lone surrogates, controls, quotes, long runs.
+        val random = Random(20261220)
+        val alphabet = listOf("a", "Z", " ", "\"", "\\", "/", "\n", "\t", "\b", "\u000c", "\r", "\u0000", "\u001f", "\u007f", "\u0080", "é", "\u07ff", "\u0800", "東", "\uFFFF", "🎬", "\uD83C", "\uDFAC", "\u2028")
+        fun text(): String = buildString { repeat(random.nextInt(40)) { append(if (random.nextInt(6) == 0) random.nextInt(0x10000).toChar().toString() else alphabet.random(random)) } }
+        repeat(20_000) {
+            val copies = List(random.nextInt(4)) {
+                CopyRow(random.nextInt(50), text(), random.nextInt(5000), if (random.nextBoolean()) text() else "", if (random.nextBoolean()) random.nextLong() else 0, if (random.nextBoolean()) text() else "", if (random.nextBoolean()) 1900 + random.nextInt(200) else 0, random.nextBoolean())
+            }
+            check(TitleRow(if (random.nextBoolean()) Kind.MOVIE else Kind.SERIES, text(), if (random.nextBoolean()) 1900 + random.nextInt(200) else 0, text(), random.nextInt(1000), copies))
+        }
+        // The longest strings the build lets through, 32 copies: the buffer grows and is reused.
+        val big = TitleRow(Kind.MOVIE, "\u0001".repeat(512), 2019, "\u0001".repeat(512), 7, List(32) { CopyRow(it, "\"".repeat(128), it, "\u0001".repeat(170), 5, "\\".repeat(16), 2019, true) })
+        check(big)
+        check(TitleRow(Kind.MOVIE, "after", 0, "the big one", 1, listOf(CopyRow(0, "1", 0))))
+    }
+
     @Test fun titleRowRoundTripsWithDefaultsLeftOut() {
         val row = TitleRow(Kind.MOVIE, "velmor tide", 2019, "Velmor Tide", 0, listOf(CopyRow(1, "101", 0), CopyRow(0, "9", 2, "p", 5, "7.4", 2019, true)))
         val text = Model.json.encodeToString(TitleRow.serializer(), row)

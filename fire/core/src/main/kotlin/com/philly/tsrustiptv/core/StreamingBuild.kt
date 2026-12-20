@@ -594,6 +594,9 @@ class StreamingBuilder(
             private var single = arrayOfNulls<ComboAt>(0)
             private var pos = 0L
 
+            /** The title line being written: one buffer for every title of the service. */
+            private val line = TitleLineWriter()
+
             fun run(): ServiceDigest? {
                 parts.forEachIndexed { s, part ->
                     for (g in part.stamp.groups) {
@@ -739,29 +742,31 @@ class StreamingBuilder(
                 // The caps of TitleBounds hold a line under TITLE_LINE_WRITE_MAX, and a test pins that
                 // arithmetic. Should it ever be wrong, the worst-ranked copies go before a line may
                 // outgrow the bound; a title whose best copy alone cannot fit is left out.
-                fun encode(kept: List<Entry>, combo: ComboAt): ByteArray {
-                    val row = TitleRow(kind, t.key.fkey, t.key.ryear, name, combo.at, kept.map { e ->
+                // The line is a TitleRow of these copies (CopyRow each), as its serializer writes it.
+                fun encode(kept: List<Entry>, combo: ComboAt) {
+                    line.start(kind, t.key.fkey, t.key.ryear, name, combo.at)
+                    for (e in kept) {
                         val c = e.copy
-                        CopyRow(e.ordinal, c.i, c.o, c.p, c.a, c.r, c.py, c.ne)
-                    })
-                    return (Model.json.encodeToString(TitleRow.serializer(), row) + "\n").toByteArray(Charsets.UTF_8)
+                        line.copy(e.ordinal, c.i, c.o, c.p, c.a, c.r, c.py, c.ne)
+                    }
+                    line.end()
                 }
                 var combo = comboOf(kind, copies)
-                var bytes = encode(copies, combo)
-                while (!StreamingFiles.titleLineFits(bytes.size) && copies.size > 1) {
+                encode(copies, combo)
+                while (!StreamingFiles.titleLineFits(line.size) && copies.size > 1) {
                     copies = copies.subList(0, copies.size - 1)
                     combo = comboOf(kind, copies)
-                    bytes = encode(copies, combo)
+                    encode(copies, combo)
                 }
-                if (!StreamingFiles.titleLineFits(bytes.size)) return
+                if (!StreamingFiles.titleLineFits(line.size)) return
                 countCombo(combo, kind, rating != null, preferred.a > 0)
                 var facetBits = 0
                 for (e in copies) facetBits = facetBits or groups[e.ordinal].f
 
-                if (pos > Int.MAX_VALUE - bytes.size) throw IOException("a service's titles outgrew the offset range")
+                if (pos > Int.MAX_VALUE - line.size) throw IOException("a service's titles outgrew the offset range")
                 val offset = pos.toInt()
-                out.write(bytes)
-                pos += bytes.size
+                out.write(line.bytes, 0, line.size)
+                pos += line.size
 
                 if (offsets.size >= MAX_TITLES) throw IOException("a service holds more titles than an order can rank")
                 offsets.add(offset)

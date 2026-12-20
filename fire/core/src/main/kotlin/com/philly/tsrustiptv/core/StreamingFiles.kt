@@ -211,6 +211,172 @@ data class CopyRow(
     val ne: Boolean = false,
 )
 
+/**
+ * Writes a titles.jsonl line byte for byte as Model.json encodes a TitleRow and UTF-8 writes it
+ * (fields at their default left out, kotlinx's escapes, '?' for a surrogate without its pair),
+ * into one buffer that every line reuses. The merge writes a line per title, and the row, its
+ * copies and the encoder's strings were a third of what a merge allocated. StreamingFilesTest
+ * holds the bytes to the serializer's on generated rows.
+ */
+internal class TitleLineWriter {
+    /** The line so far: the first [size] bytes. */
+    var bytes = ByteArray(1024)
+        private set
+    var size = 0
+        private set
+    private var copies = 0
+
+    /** Starts a line with the row's own fields; [copy] adds each copy, [end] closes it. */
+    fun start(kind: String, key: String, year: Int, name: String, combo: Int) {
+        size = 0
+        copies = 0
+        ascii("{\"k\":")
+        string(kind)
+        ascii(",\"key\":")
+        string(key)
+        if (year != 0) {
+            ascii(",\"y\":")
+            number(year.toLong())
+        }
+        ascii(",\"n\":")
+        string(name)
+        ascii(",\"x\":")
+        number(combo.toLong())
+        ascii(",\"c\":[")
+    }
+
+    fun copy(g: Int, i: String, o: Int, p: String, a: Long, r: String, py: Int, ne: Boolean) {
+        if (copies++ > 0) byte(','.code)
+        ascii("{\"g\":")
+        number(g.toLong())
+        ascii(",\"i\":")
+        string(i)
+        ascii(",\"o\":")
+        number(o.toLong())
+        if (p.isNotEmpty()) {
+            ascii(",\"p\":")
+            string(p)
+        }
+        if (a != 0L) {
+            ascii(",\"a\":")
+            number(a)
+        }
+        if (r.isNotEmpty()) {
+            ascii(",\"r\":")
+            string(r)
+        }
+        if (py != 0) {
+            ascii(",\"py\":")
+            number(py.toLong())
+        }
+        if (ne) ascii(",\"ne\":true")
+        byte('}'.code)
+    }
+
+    /** Closes the line with its newline. */
+    fun end() = ascii("]}\n")
+
+    private fun room(more: Int) {
+        if (size + more > bytes.size) bytes = bytes.copyOf(maxOf(bytes.size * 2, size + more))
+    }
+
+    private fun byte(b: Int) {
+        room(1)
+        bytes[size++] = b.toByte()
+    }
+
+    private fun ascii(text: String) {
+        room(text.length)
+        for (c in text) bytes[size++] = c.code.toByte()
+    }
+
+    private fun number(value: Long) {
+        // Negative numbers are no part of a row the build makes; they go the plain way.
+        if (value < 0) {
+            ascii(value.toString())
+            return
+        }
+        var digits = 1
+        var rest = value
+        while (rest >= 10) {
+            rest /= 10
+            digits++
+        }
+        room(digits)
+        var at = size + digits
+        rest = value
+        do {
+            bytes[--at] = ('0'.code + (rest % 10).toInt()).toByte()
+            rest /= 10
+        } while (rest > 0)
+        size += digits
+    }
+
+    /** A JSON string: quotes, kotlinx's escapes (StringOps.kt: ESCAPE_STRINGS), UTF-8. */
+    private fun string(s: String) {
+        // At most six bytes per character (an escaped control character), and the two quotes.
+        room(s.length * 6 + 2)
+        val b = bytes
+        var n = size
+        b[n++] = '"'.code.toByte()
+        var i = 0
+        while (i < s.length) {
+            val c = s[i]
+            val cp = c.code
+            when {
+                cp == '"'.code || cp == '\\'.code -> {
+                    b[n++] = '\\'.code.toByte()
+                    b[n++] = cp.toByte()
+                }
+                cp < 0x20 -> {
+                    b[n++] = '\\'.code.toByte()
+                    val short = when (cp) {
+                        0x08 -> 'b'
+                        0x09 -> 't'
+                        0x0a -> 'n'
+                        0x0c -> 'f'
+                        0x0d -> 'r'
+                        else -> 'u'
+                    }
+                    b[n++] = short.code.toByte()
+                    if (short == 'u') {
+                        b[n++] = '0'.code.toByte()
+                        b[n++] = '0'.code.toByte()
+                        b[n++] = HEX[cp shr 4].code.toByte()
+                        b[n++] = HEX[cp and 0xf].code.toByte()
+                    }
+                }
+                cp < 0x80 -> b[n++] = cp.toByte()
+                cp < 0x800 -> {
+                    b[n++] = (0xc0 or (cp shr 6)).toByte()
+                    b[n++] = (0x80 or (cp and 0x3f)).toByte()
+                }
+                Character.isHighSurrogate(c) && i + 1 < s.length && Character.isLowSurrogate(s[i + 1]) -> {
+                    val full = Character.toCodePoint(c, s[i + 1])
+                    b[n++] = (0xf0 or (full shr 18)).toByte()
+                    b[n++] = (0x80 or ((full shr 12) and 0x3f)).toByte()
+                    b[n++] = (0x80 or ((full shr 6) and 0x3f)).toByte()
+                    b[n++] = (0x80 or (full and 0x3f)).toByte()
+                    i++
+                }
+                Character.isSurrogate(c) -> b[n++] = '?'.code.toByte()
+                else -> {
+                    b[n++] = (0xe0 or (cp shr 12)).toByte()
+                    b[n++] = (0x80 or ((cp shr 6) and 0x3f)).toByte()
+                    b[n++] = (0x80 or (cp and 0x3f)).toByte()
+                }
+            }
+            i++
+        }
+        b[n++] = '"'.code.toByte()
+        size = n
+    }
+
+    private companion object {
+        const val HEX = "0123456789abcdef"
+    }
+}
+
 /** One refs.bin or keys.bin record without its hash: which service holds the title, and where. */
 data class IndexRecord(val service: Int, val offset: Int)
 

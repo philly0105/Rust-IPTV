@@ -4,12 +4,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
 import com.philly.tsrustiptv.tv.ui.onKeys
 import com.philly.tsrustiptv.tv.ui.onPreviewKeys
 import com.philly.tsrustiptv.tv.ui.vod.focusWhen
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -33,6 +37,16 @@ class FocusModifiersTest {
         assertNotEquals(Modifier.focusRing(click), Modifier.focusRing(click, shape = CircleShape))
         assertNotEquals(Modifier.focusRing(click), Modifier.focusRing(click, enabled = false))
         assertNotEquals(Modifier.focusRing(click), Modifier.focusRing(click, onFocus = focus))
+    }
+
+    @Test fun aRingIsRedrawnWhenTheColoursAroundItChange() {
+        // The ring's node reads the colours and the look where it sits while it draws. They are not
+        // snapshot state: when one changes, Compose redraws the nodes that read composition locals,
+        // except a node that turned automatic invalidation off.
+        val ring = Modifier.focusRing(click).foldIn(emptyList<Modifier.Node>()) { nodes, element ->
+            if (element is ModifierNodeElement<*> && element.javaClass.name.startsWith("com.philly.")) nodes + element.create() else nodes
+        }.single { it is DrawModifierNode && it is CompositionLocalConsumerModifierNode }
+        assertTrue(ring.shouldAutoInvalidate)
     }
 
     @Test fun focusLift() {

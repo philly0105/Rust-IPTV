@@ -184,17 +184,15 @@ private class FocusRingNode(
     /** The ring's opacity. Made the first time the element gains focus: most never do. */
     private var level: FocusLevel? = null
 
-    // New callbacks change nothing on screen: only a new shape or `ring` redraws.
-    override val shouldAutoInvalidate: Boolean get() = false
-
+    // Automatic invalidation stays on (the default). The ring is drawn in colours and a look read
+    // from the composition, which are not snapshot state: when either changes Compose redraws the
+    // nodes that read composition locals, but skips one that turned automatic invalidation off.
+    // The same redraw follows an update, so a new shape needs no call here.
     fun update(onClick: (() -> Unit)?, onMenu: (() -> Unit)?, shape: Shape, ring: Boolean, onFocus: ((Boolean) -> Unit)?) {
         this.onClick = onClick
         this.onMenu = onMenu
         this.onFocus = onFocus
-        if (shape != this.shape) {
-            this.shape = shape
-            invalidateDraw()
-        }
+        this.shape = shape
         if (ring != this.ring) {
             this.ring = ring
             if (focused && isAttached) moveRing()

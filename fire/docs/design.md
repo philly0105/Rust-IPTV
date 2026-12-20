@@ -1197,10 +1197,11 @@ depends on besides the index's answers (`serviceStamp`: the index generation, th
 Store's last write, whether numbering is allowed), and a service opened again shows it in its
 first frame while the stamp still matches. The wall reads ahead the same way: 250 ms after focus
 rests on a tile (before any tile has focus, the one focus will land on) it reads that service's
-page from the index into the kept reads and loads the look's font files, off the main thread and
-without a provider or image request, so a first opening also starts from a read. A read standing
-under an equal stamp is not made again: only the more-coming line is asked again, one query of
-counts held in memory.
+page from the index into the kept reads and, at Full, loads the look's font files, off the main
+thread and without a provider or image request, so a first opening also starts from a read. A read
+standing under an equal stamp is not made again: only the more-coming line is asked again, with
+one `rails` query. Its counts are held in memory; it opens the index's files only for titles
+hidden one by one (or locked one by one in Hide mode), to take them out of the counts.
 
 See all (`ServiceGridScreen`). One row as a grid in the same look, six posters or four wide cards a
 line (Continue watching uses the look's continue kind, every other grid its card kind). An order

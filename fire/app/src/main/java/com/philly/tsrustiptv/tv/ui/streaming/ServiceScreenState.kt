@@ -260,7 +260,8 @@ class ServiceScreenState(val service: ServiceId) {
     /**
      * Asks again whether more titles may still arrive, the one part of a read that can change
      * under an equal stamp: a sync or a background pass starts and ends without a store write or
-     * a new generation. One query, answered from counts the index holds in memory.
+     * a new generation. One query: its counts are in the index's memory, and it opens the index's
+     * files only for titles hidden one by one (or locked one by one in Hide mode).
      */
     suspend fun refreshPartial(index: StreamingQueries) {
         val pending = withContext(Dispatchers.IO) { index.rails(service).pending }

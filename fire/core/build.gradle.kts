@@ -48,3 +48,29 @@ val heapTest by tasks.registering(Test::class) {
 }
 
 tasks.named("check") { dependsOn(heapTest) }
+
+// The speed benchmark of the core's hot paths on a large generated library
+// (src/test/.../bench/BenchRunner.kt lists what it measures and its options). Not a test:
+// `:core:test` only checks the library and one quick pass over a small one.
+//   gradlew :core:bench -PbenchOut=C:/path/results.json -PbenchMd=C:/path/results.md
+//   gradlew :core:benchSmallHeap ...    the same in a device-sized heap, as the run "heap96"
+// Also -PbenchOnly=search,home  -PbenchPasses=1  -PbenchQuick=true  -PbenchRender=true
+// -PbenchScale=small  -PbenchDir  -PbenchLabel  -PbenchHeap  -PbenchJvmArgs="-XX:+UseSerialGC ...".
+// Paths are absolute, or relative to this folder.
+fun benchTask(name: String, label: String, heap: String, args: List<String>) = tasks.register<JavaExec>(name) {
+    description = "Times the core's hot paths on a generated library of about 170,000 items (run \"$label\", $heap heap)."
+    group = "verification"
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("com.philly.tsrustiptv.core.bench.BenchRunner")
+    maxHeapSize = (findProperty("benchHeap") as String?) ?: heap
+    jvmArgs(args)
+    (findProperty("benchJvmArgs") as String?)?.let { more -> jvmArgs(more.split(' ').filter { it.isNotEmpty() }) }
+    systemProperty("bench.label", (findProperty("benchLabel") as String?) ?: label)
+    systemProperty("bench.dir", (findProperty("benchDir") as String?) ?: layout.buildDirectory.dir("bench").get().asFile.absolutePath)
+    for (key in listOf("Out", "Md", "Scale", "Only", "Quick", "Passes", "Render")) {
+        (findProperty("bench$key") as String?)?.let { systemProperty("bench." + key.lowercase(), it) }
+    }
+}
+
+benchTask("bench", "default", "512m", emptyList())
+benchTask("benchSmallHeap", "heap96", "96m", listOf("-XX:-CompactStrings"))

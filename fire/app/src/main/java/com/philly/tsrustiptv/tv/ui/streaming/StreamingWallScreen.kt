@@ -206,7 +206,7 @@ fun StreamingWallScreen() {
                     if (current.pending) {
                         // Tiles are here, and a sync or a pass can still add titles: say so quietly.
                         Spacer(Modifier.height(2.dp))
-                        Spinner(size = 14.dp, text = stringResource(R.string.streaming_more_coming))
+                        MoreComingSpinner(size = 14.dp, text = stringResource(R.string.streaming_more_coming))
                     }
                 }
             }

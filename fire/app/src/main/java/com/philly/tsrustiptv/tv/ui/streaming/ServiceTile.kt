@@ -25,10 +25,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
 import com.philly.tsrustiptv.tv.R
+import com.philly.tsrustiptv.tv.ui.LocalScreenActive
 import com.philly.tsrustiptv.tv.ui.Tsr
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookSpec
 import com.philly.tsrustiptv.tv.ui.widgets.TsrShape
@@ -124,10 +125,20 @@ private fun contrast(a: Color, b: Color): Float {
 /**
  * A small dot that breathes beside "Loading" or the count, so a tile still filling reads as busy
  * rather than stuck or finished. The text itself stays at full ink, so it keeps its contrast.
+ *
+ * It breathes only while the wall is the screen in front, and stands at full ink otherwise: the
+ * shell keeps a covered screen composed, and under a service page, a title page or the player a
+ * breathing dot still asked for a frame every vsync, for as long as a pass kept the tile filling.
+ * The value is read in the layer, so a breath recomposes nothing.
  */
 @Composable
 private fun Breath(ink: Color) {
+    val dot = Modifier.size(6.dp)
+    if (!LocalScreenActive.current) {
+        Box(dot.clip(CircleShape).background(ink))
+        return
+    }
     val transition = rememberInfiniteTransition(label = "tileLoading")
-    val a by transition.animateFloat(1f, 0.25f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "alpha")
-    Box(Modifier.size(6.dp).alpha(a).clip(CircleShape).background(ink))
+    val a = transition.animateFloat(1f, 0.25f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "alpha")
+    Box(dot.graphicsLayer { alpha = a.value }.clip(CircleShape).background(ink))
 }

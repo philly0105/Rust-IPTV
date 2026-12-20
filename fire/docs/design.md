@@ -1135,14 +1135,21 @@ The featured title waits for it to end before its rest timer starts. Each `<Name
 draws only from `progress()` read inside draw or layer lambdas, with the look's wordmark, colours
 and shapes: no images, no blur, no text. `FadeEntrance` is the plain one.
 
-After the load, a service page's rails come in a step per frame, top rail first: a step is a
-rail's empty row or one card (three steps a frame with the page in sight), and a card not shown
-yet is an empty box of its exact size, so nothing moves when it arrives. Under an entrance only the
-rails whose heading shows on the first screen are built, six steps a frame while the picture
-rests, each as far as the cards in its view; nothing arrives once the entrance shows the page, and
-the rails below follow when it has ended.
+A service page composes only the rails around the one focus is on: two behind it and three ahead
+(`RAILS_BEHIND`, `RAILS_AHEAD`), so the rails in sight after a step Up or Down are already built.
+A rail that leaves this window is dropped, with its cards and their posters, and comes back
+through the reveal at the place along its row its state has kept. The window's rails come in a
+step per frame, nearest the focused row first: a step is a rail's empty row or one card (three
+steps a frame with the page in sight), a rail is done once the cards in its view are there, and a
+card not shown yet is an empty box of its exact size, so nothing moves when it arrives. Rails in
+sight are built at once; the others of the window wait until no key has gone down for 250 ms, so
+nothing is built beside a slide it is not part of. Under an entrance only the rails whose heading
+shows on the first screen are built, six steps a frame while the picture rests, each as far as the
+cards in its view; nothing arrives once the entrance shows the page, and the other rails follow
+when it has ended.
 Focus or a key on a rail shows it whole at once. Composing every card of every rail in one frame
-held the main thread for seconds on a first open.
+held the main thread for seconds on a first open, and composing every rail of a page, even a step
+at a time, kept it building and loading posters for seconds after it showed.
 
 ### Screens and the remote (`ui/streaming/`)
 

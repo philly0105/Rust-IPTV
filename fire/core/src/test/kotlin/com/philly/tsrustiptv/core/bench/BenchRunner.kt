@@ -490,6 +490,41 @@ object BenchRunner {
             "${hits.size} of ${refIds.size} found"
         }
 
+        // ---- read again, and read with nothing in memory ----
+        val bigGroup = g.cache.groups(XT, Kind.MOVIE)!!.maxByOrNull { it.count }!!.index
+        h.op("reopen.groups", "Movies opened again: Catalog.groups of a kind read before") {
+            "${g.catalog.groups(XT, Kind.MOVIE).must("groups").size} groups"
+        }
+        h.op("reopen.category", "A category opened again (a sort change, a return to the tab): Catalog.items of the largest movie category, read before") {
+            "${g.catalog.items(XT, Kind.MOVIE, bigGroup).must("items").size} titles"
+        }
+        var cold: Graph? = null
+        val fresh: suspend (Int) -> Unit = { cold = Graph(lib.storeDir, lib.cacheDir, http, IDLE) }
+        h.op("cold.category", "The first open of the largest movie category after a start: Catalog.items by a Cache with nothing in memory", setup = fresh) {
+            "${cold!!.catalog.items(XT, Kind.MOVIE, bigGroup).must("items").size} titles"
+        }
+        h.op("cold.refs20", "The first list of saved refs after a start: Catalog.itemsByRef for 20 movies by a Cache with nothing in memory", setup = fresh) {
+            "${cold!!.catalog.itemsByRef(XT, Kind.MOVIE, refIds).must("refs").size} of ${refIds.size} found"
+        }
+        h.op(
+            "cold.refs20.changed", "The first list of saved refs after the catalog changed: Catalog.itemsByRef for 20 movies",
+            "the id index beside search.txt is removed before each run, so it is built again", warm = 2, runs = 9,
+            setup = { run ->
+                g.cache.file(XT, "ids.idx").delete()
+                fresh(run)
+            },
+        ) {
+            "${cold!!.catalog.itemsByRef(XT, Kind.MOVIE, refIds).must("refs").size} of ${refIds.size} found"
+        }
+        h.op("cold.home", "Cold start, Home's first rails: HomeResolver.load and Home.homeRails by a Cache with nothing in memory", setup = fresh, warm = 3, runs = 9) {
+            val c = cold!!
+            val coldHome = Home(c.store, c.parental, Words)
+            val data = HomeResolver(c.catalog, c.cache).load(
+                coldHome.requestLists(listOf(Home.RESUME, Home.FAV_LIVE, Home.HISTORY, Home.MYLIST)), c.store.sources().map { it.id }, 30,
+            )
+            coldHome.homeRails(data).joinToString(", ") { "${it.id} ${it.cards.size}" }
+        }
+
         // ---- title pages ----
         val detailedMovies = lib.detailedMovies(g.cache)
         val longSeries = lib.detailedSeries(g.cache).first()

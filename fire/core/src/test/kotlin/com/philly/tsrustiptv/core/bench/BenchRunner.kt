@@ -525,6 +525,9 @@ object BenchRunner {
             coldHome.homeRails(data).joinToString(", ") { "${it.id} ${it.cards.size}" }
         }
 
+        // ---- the user's lists ----
+        store(h, lib)
+
         // ---- title pages ----
         val detailedMovies = lib.detailedMovies(g.cache)
         val longSeries = lib.detailedSeries(g.cache).first()
@@ -567,6 +570,33 @@ object BenchRunner {
         var args = VodOpen(XT, kind, cat.id, cat.groupIndex, cat.groupName, groups, sort, watched = watched)
         if (cat.lazy) args = args.copy(items = g.catalog.items(XT, kind, cat.groupIndex).must("items"))
         return VodViews(g.cache, g.store, g.parental).open(args).must("view").items.size
+    }
+
+    /** The Store with every list full, in a folder of its own: the library's lists stay as they are. */
+    private suspend fun store(h: Harness, lib: BenchLibrary) {
+        if (!h.wantedAny("store")) return
+        val dir = File(lib.dir, "store-ops")
+        dir.deleteRecursively()
+        val s = Store(dir)
+        for (i in 0 until 300) s.setPosition("bx1|movie|${400000 + i}", "A film with a name of some length $i", 600 + i, 5400)
+        for (i in 0 until 1000) s.setHidden("bx1|live|${20000 + i}", "A hidden channel $i", true)
+        for (i in 0 until 500) s.setLocked("g:bx1:movie:Locked category $i", "Locked category $i", true)
+        s.setWatchedMany((0 until 5000).map { "bx1|episode|${700000 + it}" }, true)
+        s.flush()
+        h.op("store.keys", "A list filtered group by group: Store.keys of the hidden and the locked keys, once per group of 600 (Parental.filterItems)", "1,000 hidden and 500 locked keys") {
+            var n = 0
+            repeat(600) { n += s.keys(Store.HIDDEN).size + s.keys(Store.LOCKS).size }
+            "$n keys handed out"
+        }
+        h.op(
+            "store.save", "Playback: a position save and a watched mark, the caller's share (Store.setPosition, Store.setWatched)",
+            "300 positions and 5,000 watched refs; the file writes are the writer thread's", setup = { s.flush() },
+        ) { run ->
+            s.setPosition("bx1|movie|${400000 + run % 300}", "A film with a name of some length", 900 + run, 5400)
+            s.setWatched("bx1|episode|${700000 + run}", true)
+            "${s.list(Store.POSITIONS).size} positions, ${s.watched().size} watched"
+        }
+        s.flush()
     }
 
     private suspend fun streaming(h: Harness, lib: BenchLibrary, g: Graph, http: Http) {

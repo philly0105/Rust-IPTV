@@ -1,16 +1,20 @@
 // User state (docs/design.md, Store): sources, settings and the lists, a port of
 // roku/app/components/lib/Store.brs without the registry's 16 KB budget. Each section is one JSON
 // file under `dir`, loaded once by the constructor (so build the Store off the main thread), kept
-// in memory, and written atomically on a writer thread after every change.
+// in memory, and encoded and written atomically on a writer thread after a change: a setter only
+// changes memory and leaves its section's new state for the writer, and changes made while a
+// section waits for the writer go out as one write.
 //
 // Lists hold entries oldest first. A full list drops its oldest entry, except `locks` and
 // `sources`, which refuse. Every write publishes `changes`; a write to sources also bumps
 // `sourcesChanged`. All methods are safe to call from any thread and never touch the disk on the
-// caller's thread.
+// caller's thread. `list`, `keys`, `watched` and `watchedSet` hand out one view of a section,
+// made by the first read after a write and shared, unchangeable, by every reader until the next.
 package com.philly.tsrustiptv.core
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
@@ -18,9 +22,12 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.decodeFromStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -128,6 +135,19 @@ class Store(private val dir: File, async: Boolean = true) {
     private val watched = LinkedHashSet<String>()
     private var stamp = 0L
 
+    // What readers get: a section's entries, its keys and the watched refs as the last write left
+    // them. Each is copied once, by the first read after a write, not once per read.
+    private val listViews = HashMap<String, List<Entry>>()
+    private val keyViews = HashMap<String, Set<String>>()
+    private var watchedList: List<String>? = null
+    private var watchedRefs: Set<String>? = null
+
+    /**
+     * Per section changed since the writer last took it, what encodes it as its latest change left
+     * it: each has one write waiting. Not under the lock, so the writer never makes a setter wait.
+     */
+    private val unwritten = ConcurrentHashMap<String, () -> String>()
+
     /** Sections whose latest write failed. */
     private val failed: MutableSet<String> = Collections.synchronizedSet(HashSet())
 
@@ -218,14 +238,23 @@ class Store(private val dir: File, async: Boolean = true) {
 
     // ---- lists -----------------------------------------------------------------------------------
 
-    /** A list section's entries, oldest first. */
-    fun list(section: String): List<Entry> = synchronized(lock) { lists[section]?.values?.toList() ?: emptyList() }
+    /** A list section's entries, oldest first. The same list until the section is written again; it refuses changes. */
+    fun list(section: String): List<Entry> = synchronized(lock) {
+        val entries = lists[section] ?: return emptyList()
+        listViews.getOrPut(section) { Collections.unmodifiableList(ArrayList(entries.values)) }
+    }
 
     /** The same entries newest first. */
     fun newestFirst(section: String): List<Entry> = list(section).asReversed()
 
-    /** The keys (refs) of a list section, for deciding many rows at once. */
-    fun keys(section: String): Set<String> = synchronized(lock) { lists[section]?.keys?.toHashSet() ?: emptySet() }
+    /**
+     * The keys (refs) of a list section, for deciding many rows at once. The same set until the
+     * section is written again; it refuses changes.
+     */
+    fun keys(section: String): Set<String> = synchronized(lock) {
+        val entries = lists[section] ?: return emptySet()
+        keyViews.getOrPut(section) { Collections.unmodifiableSet(HashSet(entries.keys)) }
+    }
 
     fun listFind(section: String, ref: String): Entry? = synchronized(lock) { lists[section]?.get(ref) }
 
@@ -317,8 +346,15 @@ class Store(private val dir: File, async: Boolean = true) {
         saved(WATCHED)
     }
 
-    /** Every watched ref, oldest first. */
-    fun watched(): List<String> = synchronized(lock) { watched.toList() }
+    /** Every watched ref, oldest first. The same list until a watched mark changes; it refuses changes. */
+    fun watched(): List<String> = synchronized(lock) {
+        watchedList ?: Collections.unmodifiableList(ArrayList(watched)).also { watchedList = it }
+    }
+
+    /** Every watched ref as a set, for marking many rows at once. Shared like [watched]. */
+    fun watchedSet(): Set<String> = synchronized(lock) {
+        watchedRefs ?: Collections.unmodifiableSet(HashSet(watched)).also { watchedRefs = it }
+    }
 
     /**
      * Parental locks. Keys are refs or the group keys of `Parental.groupKey`. Ask `Parental`
@@ -371,19 +407,39 @@ class Store(private val dir: File, async: Boolean = true) {
 
     // ---- internals -------------------------------------------------------------------------------
 
-    /** Encodes the section as it is now and queues the write. Call with the lock held. */
+    /**
+     * A section changed: readers get new views, its write is queued unless one already waits, and
+     * `changes` says so. Call with the lock held.
+     */
     private fun saved(section: String) {
-        val text = when (section) {
-            SOURCES -> json.encodeToString(ListSerializer(Source.serializer()), sourceList)
-            SETTINGS -> json.encodeToString(JsonObject.serializer(), JsonObject(settingMap))
-            WATCHED -> json.encodeToString(ListSerializer(String.serializer()), watched.toList())
-            else -> json.encodeToString(ListSerializer(Entry.serializer()), lists.getValue(section).values.toList())
+        listViews.remove(section)
+        keyViews.remove(section)
+        if (section == WATCHED) {
+            watchedList = null
+            watchedRefs = null
         }
         val w = writer
-        if (w == null) write(section, text) else w.execute { write(section, text) }
+        if (w == null) {
+            write(section, encoder(section)())
+        } else if (unwritten.put(section, encoder(section)) == null) {
+            // On the writer thread: the section as its latest change left it, encoded there.
+            w.execute { unwritten.remove(section)?.let { encode -> write(section, encode()) } }
+        }
         stamp++
         changeFlow.value = StoreChange(section, stamp)
         if (section == SOURCES) sourcesFlow.value = sourcesFlow.value + 1
+    }
+
+    /**
+     * The section's JSON, to be worked out later: it holds the section as it is now in a form
+     * nothing changes any more (the readers' views), so the encoding needs no lock. Call with the
+     * lock held.
+     */
+    private fun encoder(section: String): () -> String = when (section) {
+        SOURCES -> sourceList.let { v -> { json.encodeToString(ListSerializer(Source.serializer()), v) } }
+        SETTINGS -> settingMap.let { v -> { json.encodeToString(JsonObject.serializer(), JsonObject(v)) } }
+        WATCHED -> watched().let { v -> { json.encodeToString(ListSerializer(String.serializer()), v) } }
+        else -> list(section).let { v -> { json.encodeToString(ListSerializer(Entry.serializer()), v) } }
     }
 
     /**
@@ -413,8 +469,9 @@ class Store(private val dir: File, async: Boolean = true) {
         if (ok) failed.remove(section) else failed.add(section)
     }
 
+    @OptIn(ExperimentalSerializationApi::class)
     private fun <T> read(section: String, serializer: kotlinx.serialization.KSerializer<T>): T? = try {
-        File(dir, "$section.json").takeIf { it.isFile }?.let { json.decodeFromString(serializer, it.readText()) }
+        File(dir, "$section.json").takeIf { it.isFile }?.let { f -> FileInputStream(f).use { json.decodeFromStream(serializer, it) } }
     } catch (e: Exception) {
         null
     }

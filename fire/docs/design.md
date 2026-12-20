@@ -385,8 +385,12 @@ What Streaming needs from the cache:
 
 ## Store (`core/Store.kt`)
 
-User state in `<filesDir>/store/{section}.json`, loaded once, kept in memory, written
-atomically (temp file, then rename) off the main thread. Sections and caps: sources (20),
+User state in `<filesDir>/store/{section}.json`, loaded once, kept in memory, and encoded and
+written atomically (temp file, then rename) on a writer thread: a setter changes memory, leaves
+the section's new state for the writer and returns, and the changes made to a section while its
+write waits go out as one write (a full watched list is 150 KB of JSON, which no longer lands on
+the main thread with each mark). The writer never takes the store's lock, so no setter or
+reader waits for it. Sections and caps: sources (20),
 settings, favorites (1,000), history (live, 50), positions (300), mylist (500), watched (5,000),
 locks (500), hidden (1,000). A full list drops its oldest entry, except `locks` and `sources`,
 which refuse. Entries are `Entry` with the Roku shape (`r` ref, `n` name, `t` unix seconds, `p`
@@ -394,13 +398,27 @@ and `d` position and duration, `g` the group index, and the episode keys `s`, `e
 set is the Roku `st_*` set as methods (`sources()`, `saveSource`, `updateSource(id) {
 it.copy(...) }`, `deleteSource`, `toggleFavorite(ref, name, g)`, `addHistory`, `setPosition(ref,
 name, position, duration, s, e)`, `continueWatching`, `toggleMyList`, `setWatchedMany`,
-`setLocked`, `setHidden`, `list`, `keys`, ...). Settings are JSON values: `setting(key)`, the
+`setLocked`, `setHidden`, `list`, `keys`, `watched`, `watchedSet`, ...). `list`, `keys`,
+`watched` and `watchedSet` hand out one view of a section, copied by the first read after a
+write and shared by every reader until the next write to that section, so asking once per row
+or per group costs nothing; a view refuses changes and never changes under its reader. Single
+tests (`isWatched`, `isFavorite`, `listHas`, `isHidden`, `position`) are lookups in the store's
+own maps. Settings are JSON values: `setting(key)`, the
 typed reads `str`, `bool`, `int`, and `setSetting(key, value)`. `Store.changes` is a
 `StateFlow<StoreChange>` (`section`, `stamp`) screens collect to redraw; `Store.sourcesChanged`
 is a `StateFlow<Int>`. Settings defaults are the Roku `st_defaultSettings` keys. The constructor
 reads the files, so the Store is built off the main thread; every method after that works in
 memory and is safe from any thread. `Store(dir, async = false)` writes before a setter returns,
 for tests.
+
+```kotlin
+// Many rows decided at once: ask for the view once (or once per row, it is the same object).
+val hidden: Set<String> = store.keys(Store.HIDDEN)
+val seen: Set<String> = store.watchedSet()            // `ref in seen` per card
+val resume: List<Entry> = store.newestFirst(Store.POSITIONS)
+// One row: no view needed.
+if (store.isWatched(ref)) { /* tick */ }
+```
 
 Passwords and MAC addresses sit in the app's private files, which other apps cannot read.
 

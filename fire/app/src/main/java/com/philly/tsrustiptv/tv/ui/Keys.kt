@@ -12,18 +12,14 @@
 // Select and Menu on a focusable come through `Modifier.focusRing(onClick, onMenu)` instead.
 package com.philly.tsrustiptv.tv.ui
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.KeyInputModifierNode
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.node.ModifierNodeElement
 
 /** A key going down (auto-repeats included; see [isRepeat]). */
 val KeyEvent.isDown: Boolean get() = type == KeyEventType.KeyDown
@@ -71,25 +67,36 @@ val KeyEvent.isDownKey: Boolean get() = key == Key.DirectionDown
  * Handles keys on the way up from the focused element. `handle` runs for key downs and answers
  * whether the key was used; the key up of a used key is consumed too, so nothing else acts on it.
  */
-fun Modifier.onKeys(handle: (KeyEvent) -> Boolean): Modifier = composed {
-    val state = remember { KeyState() }
-    val current by rememberUpdatedState(handle)
-    onKeyEvent { state.process(it, current) }
-}
+fun Modifier.onKeys(handle: (KeyEvent) -> Boolean): Modifier = this.then(KeysElement(handle, preview = false))
 
 /** [onKeys] before the focused element sees the key (for a layer that owns a key outright). */
-fun Modifier.onPreviewKeys(handle: (KeyEvent) -> Boolean): Modifier = composed {
-    val state = remember { KeyState() }
-    val current by rememberUpdatedState(handle)
-    onPreviewKeyEvent { state.process(it, current) }
+fun Modifier.onPreviewKeys(handle: (KeyEvent) -> Boolean): Modifier = this.then(KeysElement(handle, preview = true))
+
+/** Two made with the same handler are equal, so a composable handed one can be skipped. */
+private data class KeysElement(val handle: (KeyEvent) -> Boolean, val preview: Boolean) : ModifierNodeElement<KeysNode>() {
+    override fun create() = KeysNode(handle, preview)
+
+    override fun update(node: KeysNode) {
+        node.handle = handle
+        node.preview = preview
+    }
 }
 
-private class KeyState {
+private class KeysNode(var handle: (KeyEvent) -> Boolean, var preview: Boolean) : Modifier.Node(), KeyInputModifierNode {
+    /** The key whose down was used: its up is consumed. */
     private var used: Key? = null
 
-    fun process(event: KeyEvent, handle: (KeyEvent) -> Boolean): Boolean = when (event.type) {
+    override fun onKeyEvent(event: KeyEvent): Boolean = !preview && process(event)
+
+    override fun onPreKeyEvent(event: KeyEvent): Boolean = preview && process(event)
+
+    private fun process(event: KeyEvent): Boolean = when (event.type) {
         KeyEventType.KeyDown -> handle(event).also { if (it) used = event.key }
         KeyEventType.KeyUp -> (used == event.key).also { if (it) used = null }
         else -> false
+    }
+
+    override fun onReset() {
+        used = null
     }
 }

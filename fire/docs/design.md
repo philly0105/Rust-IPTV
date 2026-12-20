@@ -119,7 +119,11 @@ entrance moves from its first frame; the page beneath is composed once its pictu
 rest, and it waits there until the page's first screen is whole, so it gives way to a finished
 page. Animated values are
 read in the draw or layer phase (`graphicsLayer`, `drawBehind`), so a running animation does not
-recompose. No blur: Fire TV draws none before Android 12, so halos are stacked translucent shapes
+recompose: a focus ring, a card's growth and halo and a row's or key's fill (`focusFill`) are
+animated inside their modifier's node, and that animation is made the first time the element is
+focused. A ring starts when focus arrives; growth and fills follow a `focused` flag through one
+recomposition and so start a frame after the ring. A spinner and a caption that scrolls draw in a
+layer of their own, so each of their frames redraws that small area and not the screen. No blur: Fire TV draws none before Android 12, so halos are stacked translucent shapes
 and an entrance that blurs on the desktop scales in from slightly off size here. Nothing repeats
 forever on a screen except a spinner and a loading pulse, and animations and timers stop when
 `LocalScreenActive` turns false.
@@ -581,7 +585,8 @@ stop when `LocalScreenActive.current` turns false (it is also false while a dial
 
 Focus. Every layer (a screen, a dialog, the player) is a `FocusLayer`: the D-pad cannot leave the
 layer on top, and each `focusRing` element reports itself to its layer when it gains focus
-(`Modifier.trackFocus()` does the same for a focusable built another way). When a layer comes
+(`Modifier.trackFocus()` does the same for a focusable built another way; what the layer keeps is
+a `FocusSpot`, which can take focus again while its element is still there). When a layer comes
 back on top, focus returns to that element unless something took focus meanwhile. A new layer
 gets focus on the element marked `Modifier.defaultFocus()`, else on its first focusable; while a
 layer has nothing focusable (a list still loading), the shell holds focus itself and offers it
@@ -616,10 +621,17 @@ the player, so a finishing one whose callbacks arrive late leaves a newer one al
 ### Widgets (`ui/widgets/`)
 
 `FocusRing.kt`: `Modifier.focusRing` (the modifier every focusable uses), `FocusBox`,
-`Modifier.defaultFocus`, `Modifier.trackFocus`, and `Modifier.focusLift` (a focused card grows to
+`Modifier.defaultFocus`, `Modifier.trackFocus`, `Modifier.focusLift` (a focused card grows to
 `focusScale` and lights a halo: an accent glow on dark themes, a drop shadow on Daylight; the halo
-reaches 12 dp out, so a clipping list needs that much content padding). `TsrShape` rounds at
-`Tsr.layout.radius`. `Basics.kt`: `ActionButton` (40 dp; accent fill when focused, a raised
+reaches 12 dp out, so a clipping list needs that much content padding) and `Modifier.focusFill`
+(a background in a shape whose change of colour animates over the focus time; `FocusBox` and the
+list rows fill with it). `TsrShape` rounds at `Tsr.layout.radius`. These, `Modifier.onKeys` and
+`Modifier.focusWhen` are modifier nodes (`ModifierNodeElement`), not `composed` modifiers: made
+with the same arguments they compare equal, so a composable handed one in its `modifier` can be
+skipped, and a focusable adds nothing to the composition. Their nodes read `Tsr.colors`, `Tsr.look`
+and the focus layer where they sit (`currentValueOf`). A node that a lazy list hands to another
+item forgets the item before (`onReset`), and a colour or growth that changes before its element
+was first drawn is applied at once instead of animated. `Basics.kt`: `ActionButton` (40 dp; accent fill when focused, a raised
 surface at rest, white with an edge on Daylight), `Spinner`, `ProgressBar`, `LogoPlate`,
 `EmptyState` (an icon in a disc, a title, one line, an optional button that takes focus),
 `KeyHints` (key caps; never wider than the content area: hints that don't fit whole are left out,

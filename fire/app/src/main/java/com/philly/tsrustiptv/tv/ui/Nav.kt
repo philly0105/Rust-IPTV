@@ -223,6 +223,15 @@ class ToastMessage(val text: String, val kind: ToastKind)
 class NavResult(val from: String, val value: Any?)
 
 /**
+ * An element focus can be sent back to: what a `focusRing`, `trackFocus` or `defaultFocus`
+ * element leaves with its layer.
+ */
+interface FocusSpot {
+    /** Moves focus to the element; false when it is gone or does not take it. */
+    fun takeFocus(): Boolean
+}
+
+/**
  * A layer that holds focus: a screen, a dialog or the player. The shell fills these in:
  * `hasFocus` while focus is inside the layer, `lastFocused` the element that had it last (every
  * `focusRing` and `trackFocus` element reports itself), which is where focus returns.
@@ -230,10 +239,10 @@ class NavResult(val from: String, val value: Any?)
 open class FocusLayer {
     val focus = FocusRequester()
     var hasFocus by mutableStateOf(false)
-    var lastFocused: FocusRequester? = null
+    var lastFocused: FocusSpot? = null
 
     /** The element marked `Modifier.defaultFocus()`, where focus goes when nothing had it yet. */
-    var defaultFocus: FocusRequester? = null
+    var defaultFocus: FocusSpot? = null
 }
 
 /** A screen on the stack. */

@@ -40,7 +40,6 @@ import androidx.compose.ui.platform.LocalContext
 import com.philly.tsrustiptv.core.ServiceId
 import com.philly.tsrustiptv.tv.App
 import com.philly.tsrustiptv.tv.ui.LocalScreenActive
-import com.philly.tsrustiptv.tv.ui.home.tryFocus
 import com.philly.tsrustiptv.tv.ui.isBackKey
 import com.philly.tsrustiptv.tv.ui.streaming.look.ActiveLook
 import com.philly.tsrustiptv.tv.ui.streaming.look.Entrances
@@ -272,7 +271,7 @@ fun EntranceHost(
             while (true) {
                 withFrameNanos { }
                 val target = layer?.defaultFocus
-                if (target != null && tryFocus(target)) break
+                if (target != null && target.takeFocus()) break
                 if (!playing) break
             }
             holding = false

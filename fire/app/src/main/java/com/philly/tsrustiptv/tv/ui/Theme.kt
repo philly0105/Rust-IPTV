@@ -147,8 +147,10 @@ data class TsrLook(
 /** `style` in the look's display face; `style` itself under the default look. */
 fun TsrLook.heading(style: TextStyle): TextStyle = if (display == null) style else style.copy(fontFamily = display)
 
-private val LocalTsrColors = staticCompositionLocalOf { TsrColors() }
-private val LocalTsrLook = staticCompositionLocalOf { TsrLook() }
+// Internal, not private: the nodes of the focus modifiers read them where they sit
+// (`currentValueOf`). Composables read `Tsr.colors` and `Tsr.look`.
+internal val LocalTsrColors = staticCompositionLocalOf { TsrColors() }
+internal val LocalTsrLook = staticCompositionLocalOf { TsrLook() }
 
 object Tsr {
     /** The colours of the current theme with the current accent applied. */

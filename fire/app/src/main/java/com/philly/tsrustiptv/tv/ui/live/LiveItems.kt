@@ -6,8 +6,6 @@
 package com.philly.tsrustiptv.tv.ui.live
 
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
@@ -48,6 +46,7 @@ import com.philly.tsrustiptv.tv.ui.Tsr
 import com.philly.tsrustiptv.tv.ui.widgets.LogoPlate
 import com.philly.tsrustiptv.tv.ui.widgets.ProgressBar
 import com.philly.tsrustiptv.tv.ui.widgets.TsrShape
+import com.philly.tsrustiptv.tv.ui.widgets.focusFill
 import com.philly.tsrustiptv.tv.ui.widgets.focusRing
 
 /** Height of a group row and of a channel row. */
@@ -89,14 +88,12 @@ internal fun LiveGroupRow(
 ) {
     val colors = Tsr.colors
     var focused by remember { mutableStateOf(false) }
-    val fill by animateColorAsState(
-        when {
-            focused -> colors.accent
-            current -> colors.selected
-            else -> Color.Transparent
-        },
-        tween(Tsr.layout.focusMs), label = "group",
-    )
+    // Animated while drawing (focusFill): a focus move composes the row twice, not on every frame.
+    val fill = when {
+        focused -> colors.accent
+        current -> colors.selected
+        else -> Color.Transparent
+    }
     val ink = when {
         focused -> colors.accentFg
         current -> colors.fg
@@ -112,7 +109,7 @@ internal fun LiveGroupRow(
                 focused = it
                 if (it) onFocus()
             })
-            .background(fill, TsrShape),
+            .focusFill(fill, TsrShape),
     ) {
         if (current && !focused) EdgeBar()
         Row(Modifier.fillMaxSize().padding(start = 12.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -163,14 +160,11 @@ internal fun LiveChannelRow(
 ) {
     val colors = Tsr.colors
     var focused by remember { mutableStateOf(false) }
-    val fill by animateColorAsState(
-        when {
-            focused -> colors.selected
-            soft -> colors.surface2
-            else -> Color.Transparent
-        },
-        tween(Tsr.layout.focusMs), label = "channel",
-    )
+    val fill = when {
+        focused -> colors.selected
+        soft -> colors.surface2
+        else -> Color.Transparent
+    }
     Box(
         Modifier
             .fillMaxWidth()
@@ -180,7 +174,7 @@ internal fun LiveChannelRow(
                 focused = it
                 if (it) onFocus()
             })
-            .background(fill, TsrShape),
+            .focusFill(fill, TsrShape),
     ) {
         if (soft && !focused) EdgeBar()
         Row(Modifier.fillMaxSize().padding(start = 6.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {

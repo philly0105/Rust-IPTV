@@ -517,13 +517,19 @@ private class DefaultFocusNode : Modifier.Node(), FocusRequesterModifierNode, Co
     private var layer: FocusLayer? = null
 
     override fun onAttach() {
-        val layer = currentValueOf(LocalFocusLayer)
-        this.layer = layer
-        // The shell sends focus here when the tab bar hands it back to a screen that never had it.
-        layer?.defaultFocus = this
-        // Once the change that brought the element in is on screen.
-        coroutineScope.launch {
-            if (layer?.hasFocus != true && (layer as? ScreenEntry)?.railOpen != true) takeFocus()
+        // Once the change that attached it is applied whole. A node that a lazy list hands to
+        // another item is attached with the last item's modifiers first, and when the new item is
+        // not the default one it is gone again by then: it must not take the mark on its way.
+        sideEffect {
+            if (!isAttached) return@sideEffect
+            val layer = currentValueOf(LocalFocusLayer)
+            this.layer = layer
+            // The shell sends focus here when the tab bar hands it back to a screen that never had it.
+            layer?.defaultFocus = this
+            // Once that change is on screen.
+            coroutineScope.launch {
+                if (layer?.hasFocus != true && (layer as? ScreenEntry)?.railOpen != true) takeFocus()
+            }
         }
     }
 

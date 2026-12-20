@@ -295,14 +295,19 @@ fun ServiceWideCard(
                 },
                 modifier = modifier,
             ) {
-                if (!locked) PosterField(title.poster, colors.surface3, Modifier.fillMaxSize())
+                // One request gives the poster and the field behind the card (PosterArt).
+                val art = if (locked) null else rememberPosterArt(title.poster)
+                if (art != null) PosterField(art.field, colors.surface3, Modifier.fillMaxSize())
                 Row(Modifier.fillMaxSize()) {
-                    if (locked) {
+                    if (locked || art == null) {
                         LockedFace(Modifier.width(WidePosterW).fillMaxHeight())
                     } else {
                         Box(Modifier.width(WidePosterW).fillMaxHeight().background(colors.surface2)) {
                             if (title.poster.isNotEmpty()) {
-                                AsyncImage(model = title.poster, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                AsyncImage(
+                                    model = art.request, contentDescription = null, modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop, onSuccess = art.onPoster,
+                                )
                             }
                         }
                     }

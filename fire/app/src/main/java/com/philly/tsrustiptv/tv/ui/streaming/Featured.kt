@@ -271,15 +271,18 @@ private fun Art(state: FeaturedState, title: StreamingTitle, modifier: Modifier,
     Box(modifier) {
         if (!faded) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - shown.value }) {
-                PosterField(title.poster, colors.surface, Modifier.fillMaxSize())
+                // One request gives the upright poster and the field behind it (PosterArt).
+                val art = rememberPosterArt(title.poster)
+                PosterField(art.field, colors.surface, Modifier.fillMaxSize())
                 if (title.poster.isNotEmpty()) {
                     AsyncImage(
-                        model = title.poster, contentDescription = null, contentScale = ContentScale.Crop,
+                        model = art.request, contentDescription = null, contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(end = standEnd, top = standTop)
                             .size(STAND_W, STAND_H)
                             .clip(LocalServiceLook.current?.cardShape ?: RoundedCornerShape(Tsr.look.radius)),
+                        onSuccess = art.onPoster,
                     )
                 }
             }

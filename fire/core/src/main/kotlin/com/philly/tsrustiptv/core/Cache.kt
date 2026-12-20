@@ -407,7 +407,7 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
     @Suppress("UNCHECKED_CAST")
     private fun heldItems(sourceId: String, kind: Int, groupIndex: Int): List<CatalogItem>? {
         val f = itemFile(sourceId, Kind.catalog[kind], groupIndex)
-        return memory.get(memKey(sourceId, f.name), f.length(), f.lastModified()) as List<CatalogItem>?
+        return remembered(memKey(sourceId, f.name), f) as List<CatalogItem>?
     }
 
     // ---- sync ------------------------------------------------------------------------------------
@@ -722,14 +722,16 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
         val key = memKey(sourceId, name)
         val f = file(sourceId, name)
         @Suppress("UNCHECKED_CAST")
-        memory.get(key, f.length(), f.lastModified())?.let { return it as T }
+        remembered(key, f)?.let { return it as T }
         val stamp = memory.stamp()
         var length = 0L
         var modified = 0L
         val read = lock.read {
             // Before the read: a file replaced in between is then read again next time.
-            length = f.length()
-            modified = f.lastModified()
+            if (keep) {
+                length = f.length()
+                modified = f.lastModified()
+            }
             readJson(f, serializer)
         } ?: return null
         @Suppress("UNCHECKED_CAST")
@@ -737,6 +739,14 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
         if (keep) memory.put(key, value, length * 2 + 256, stamp, length, modified)
         return value
     }
+
+    /**
+     * What memory holds for a file, when the file is still as it was read. The file is only asked
+     * for its size and time when memory holds something for it, so a pass over many groups that
+     * nothing kept costs no more file calls than the reads themselves.
+     */
+    private fun remembered(key: String, f: File): Any? =
+        if (memory.holds(key)) memory.get(key, f.length(), f.lastModified()) else null
 
     /**
      * Runs one file operation of the Streaming index under the cache's read lock, so clearSource

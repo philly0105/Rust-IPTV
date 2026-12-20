@@ -151,17 +151,13 @@ internal object M3u {
     /** Episodes per episode-g-{n}.json file, about. */
     const val EPISODES_PER_FILE = 1500
 
-    private val json = Model.json
     private val showList = ListSerializer(M3uShow.serializer())
 
     /** Where a sync keeps the download and its spool files; removed with the source's cache. */
     fun workDir(cache: Cache, sourceId: String): File = File(cache.dir(sourceId), "m3u-work")
 
-    fun readShows(cache: Cache, sourceId: String, fileIndex: Int): List<M3uShow> = try {
-        json.decodeFromString(showList, cache.readText(sourceId, "episode-g-$fileIndex.json"))
-    } catch (e: Exception) {
-        emptyList()
-    }
+    fun readShows(cache: Cache, sourceId: String, fileIndex: Int): List<M3uShow> =
+        cache.decode(sourceId, "episode-g-$fileIndex.json", showList) ?: emptyList()
 
     // ---- import ----------------------------------------------------------------------------------
 

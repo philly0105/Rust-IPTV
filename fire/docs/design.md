@@ -302,8 +302,9 @@ reads a group through the cache directly and will read it again passes `keep = t
   they wrote. A read takes a stamp before it opens a file and what it decoded is kept only when
   no write ended since, so a reader that raced a writer never leaves the older file in memory.
   A value is also kept with its file's size and time and answers only while the file has both
-  (two `stat` calls per read from memory): a file that vanished reads as not cached, and one
-  that something wrote past the cache's writers is read again.
+  (two `stat` calls per read from memory, none for a file memory holds nothing of, so a pass
+  over every group pays nothing for the layer): a file that vanished reads as not cached, and
+  one that something wrote past the cache's writers is read again.
 - What a read hands out is shared with every other reader. Lists refuse changes
   (`Collections.unmodifiableList`) and the model classes are immutable: copy before changing
   (`toMutableList()`).
@@ -315,6 +316,15 @@ reads a group through the cache directly and will read it again passes `keep = t
 ```kotlin
 val generation = cache.generation(sourceId)
 if (memo?.generation != generation) memo = Memo(generation, resolveAgain())
+
+// Shared and decoded once while their files stand: ask again instead of holding a copy.
+val meta: Meta? = cache.meta(sourceId)
+val groups: List<Group>? = cache.groups(sourceId, Kind.MOVIE)
+// A category a screen will read again stays in memory; a pass over many groups keeps nothing.
+val open: List<CatalogItem>? = cache.items(sourceId, Kind.MOVIE, 4, keep = true)
+val passing: List<CatalogItem>? = cache.items(sourceId, Kind.MOVIE, 5)
+// A provider's own JSON file, decoded from the stream, never kept.
+val shows: List<M3uShow>? = cache.decode(sourceId, "episode-g-0.json", ListSerializer(M3uShow.serializer()))
 ```
 
 ### Reads by id (`CacheIds.kt`)

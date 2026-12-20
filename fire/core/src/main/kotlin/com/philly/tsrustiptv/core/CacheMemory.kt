@@ -23,6 +23,9 @@ internal class CacheMemory(val maxBytes: Long) {
     private val generations = HashMap<String, Long>()
     private var cleared = 0L
 
+    /** True when a value is kept for the file, whatever the file is like by now. */
+    @Synchronized fun holds(key: String): Boolean = key in held
+
     /** The value kept for a file that is `length` bytes long and was last written at `modified`, or null. */
     @Synchronized fun get(key: String, length: Long, modified: Long): Any? {
         val h = held[key] ?: return null

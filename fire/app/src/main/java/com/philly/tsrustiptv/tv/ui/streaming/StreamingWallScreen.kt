@@ -80,7 +80,10 @@ fun StreamingWallScreen() {
     val status by app.streaming.status.collectAsState()
     val unlocked by app.parental.unlocked.collectAsState()
     val change by app.store.changes.collectAsState()
-    var wall by remember { mutableStateOf<Wall?>(null) }
+    // Everything the wall's read depends on besides the index's answers; its last read is shown at
+    // once under the same, and the load below still reads it again.
+    val stamp = listOf(status.generation, unlocked, change.stamp)
+    var wall by remember { mutableStateOf(StreamingMemory.wall(stamp)) }
     var waited by remember { mutableStateOf(false) }
 
     // Where focus is on the wall, so a reload that takes the focused tile away (hidden from its
@@ -102,7 +105,7 @@ fun StreamingWallScreen() {
         if (!active) return@LaunchedEffect
         if (wall != null) delay(RELOAD_SETTLE_MS)
         val next = try {
-            withContext(Dispatchers.IO) { app.streaming.wall() }
+            withContext(Dispatchers.IO) { app.streaming.wall() }.also { StreamingMemory.keepWall(stamp, it) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

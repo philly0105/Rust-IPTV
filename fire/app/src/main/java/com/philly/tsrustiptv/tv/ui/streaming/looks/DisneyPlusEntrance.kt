@@ -22,8 +22,8 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
+import com.philly.tsrustiptv.tv.ui.streaming.WordmarkPaths
 import com.philly.tsrustiptv.tv.ui.streaming.look.EntranceArt
 import com.philly.tsrustiptv.tv.ui.streaming.look.EntranceBeats
 
@@ -76,7 +76,7 @@ val DisneyPlusEntrance: EntranceArt = { progress, look ->
     val spec = look.spec.wordmark
     val markWidth = MarkHeight * (spec.viewBoxW / spec.viewBoxH)
     val markPath = remember(spec) {
-        Path().apply { spec.paths.forEach { addPath(PathParser().parsePathString(it.d).toPath()) } }
+        Path().apply { WordmarkPaths.of(spec).forEach { addPath(it) } }
     }
     // The glint leans as the desktop's does (skewX(-18deg)), in the wordmark's own units.
     val lean = remember { Matrix().apply { values[Matrix.SkewX] = -0.325f } }

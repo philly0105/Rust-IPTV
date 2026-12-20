@@ -11,7 +11,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
@@ -93,11 +92,12 @@ fun ServiceTile(
                 .background(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.08f), Color.Transparent, Color.Transparent))),
         )
         // The mark sits a little above the middle, at 30 % of the tile's height, and shrinks to fit
-        // a long one (Paramount+, Discovery+) inside the side margins.
-        BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = MARK_SIDE).padding(bottom = 16.dp), contentAlignment = Alignment.Center) {
+        // a long one (Paramount+, Discovery+) inside the side margins. The room between them is the
+        // tile's own width less both, so nothing is measured to learn it.
+        Box(Modifier.fillMaxSize().padding(horizontal = MARK_SIDE).padding(bottom = 16.dp), contentAlignment = Alignment.Center) {
             val spec = look.wordmark
             val tall = TILE_H * 0.3f
-            val fit = maxWidth * (spec.viewBoxH / spec.viewBoxW)
+            val fit = (TILE_W - MARK_SIDE * 2) * (spec.viewBoxH / spec.viewBoxW)
             Wordmark(spec, height = minOf(tall, fit), ink = ink, mark = ink)
         }
         val count = if (loading && titles == 0) stringResource(R.string.streaming_tile_loading) else StreamingText.titleCount(context, titles)

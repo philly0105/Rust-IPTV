@@ -1206,7 +1206,10 @@ come from `StreamingText`, and service and brand names from `ServiceId.brand` an
 
 Leaving a service: Back from a title page or See all returns to the service page; Back from the
 service page to the wall in the app's theme, focus on its tile. A tab switch drops the wall's state
-as for every tab. Find other versions on a player error card opens Search, and the Guide key the
+as for every tab, but its last read is kept while the process lives (`StreamingMemory.wall`) and
+shown in the first frame when the tab opens again under the same stamp (the index generation, the
+PIN session, the Store's last write); the wall still reads it again. A wordmark's outlines are
+parsed once while the app runs (`WordmarkPaths`). Find other versions on a player error card opens Search, and the Guide key the
 Guide: both leave the service on purpose. A parental relock (on return from Home or standby, or
 while the player is open, once it closes) restarts the root plain, which is the wall again.
 

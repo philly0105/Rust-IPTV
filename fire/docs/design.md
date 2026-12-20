@@ -646,8 +646,11 @@ less: it lives on the Java heap, and ExoPlayer's default size target would not f
 device. When that allowance is 32 MB or more, the last 12 s played stay in it (back to a
 keyframe), so a 10 s rewind plays from memory instead of asking the provider for the file again;
 they come out of the same allowance, so a file of 20 Mbit/s keeps about 30 MB behind and plays
-with only a few seconds buffered ahead. The stream's own HTTP client gives a host 8 s to accept
-the connection (catalog calls keep the app's 15 s).
+with only a few seconds buffered ahead. A file whose 12 s are more than the allowance (from
+about 25 Mbit/s on a 38 MB allowance) still plays: when less than half a second is buffered
+ahead and the allowance is full, ExoPlayer drops what lies behind and loads on, so such a file
+runs its buffer down to that point about every 12 s. The stream's own HTTP client gives a host
+8 s to accept the connection (catalog calls keep the app's 15 s).
 
 ExoPlayer does not ask again when a load answers HTTP 4xx or a connection limit code such as
 509: that is the provider refusing, and asking again only counts more connections against the
@@ -721,7 +724,11 @@ its retries, the Last channel target, the stall watch, the track choices, the gu
 an error or stall afterwards is handled as on any stream. In every other case the preview stops
 first as before: another channel, a preview still waiting for its address or showing an error,
 Play from the menu after a dialog covered the screen. A player that needs the PIN before its
-first stream stops the engine, so nothing plays behind the pad.
+first stream stops the engine, so nothing plays behind the pad. On the models ExoPlayer lists
+as unable to give a running decoder another surface (older Fire TV boxes and Fire TV Edition
+sets: AFTA, AFTN, AFTR, AFTEU011, AFTEU014, AFTEUFF014, AFTJMST12, AFTKMST12, AFTSO001) the
+decoder is built again for the full-screen surface and the picture goes on from the next
+keyframe; the stream is still not asked for again.
 
 When the app leaves the front (`onStop`), the player saves the position, gives the stream and
 the relay session back, cancels a pending zap and writes the store; `MainActivity` stops the

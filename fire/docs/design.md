@@ -625,7 +625,9 @@ surface at rest, white with an edge on Daylight), `Spinner`, `ProgressBar`, `Log
 `KeyHints` (key caps; never wider than the content area: hints that don't fit whole are left out,
 so list the important ones first), `Toast`. `Items.kt`: `PosterCard` (lifts on focus; a film mark
 and the title stand in for a missing or loading image) and `ChannelRow` (accent fill, no growth:
-it spans its list). `TopTabs.kt`. `Dialogs.kt`: `ContextMenu` (with `MenuItem`), `ConfirmDialog`,
+it spans its list). `TopTabs.kt` (the tab bar: Left and Right walk the tabs, and a tab opens its
+screen once focus has rested on it for 200 ms, with focus staying in the bar; Select opens it at
+once and goes into it). `Dialogs.kt`: `ContextMenu` (with `MenuItem`), `ConfirmDialog`,
 `DialogScrim`, all on the same raised panel (light on Daylight over a darkened screen).
 `KeyboardDialog.kt`: `KeyboardDialog` (an on-screen keyboard driven by the D-pad; a paired
 keyboard types into it directly, Enter on it is Done, Play/Pause is Done, Rewind deletes) and

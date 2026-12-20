@@ -693,7 +693,10 @@ class EpgService(
 
     /** Swaps the new generation in: index.json points at it, older generations go. */
     internal fun commitIngest(job: IngestJob, urlKey: String): Outcome<IngestResult> {
-        if (!job.close()) {
+        // A write that failed may have got some of its bytes into the guide file, and the stream
+        // writes what it still holds once more: no block is sure to lie where `blocks` says. Such a
+        // generation is not kept, even when another of the guide's files was read whole.
+        if (job.writeFailed || !job.close()) {
             abortIngest(job)
             return err(ErrorCode.STORAGE, "guide write failed")
         }

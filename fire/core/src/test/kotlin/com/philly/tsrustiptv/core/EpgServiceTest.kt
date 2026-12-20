@@ -12,7 +12,11 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.OutputStream
 import java.util.Calendar
 import java.util.TimeZone
 import java.util.concurrent.CountDownLatch
@@ -319,6 +323,55 @@ class EpgServiceTest {
         assertFalse(svc.maybeIngest(source, now + Epg.INGEST_CHECK_EVERY - 1))
         assertTrue("looked at again after a minute", svc.maybeIngest(source, now + Epg.INGEST_CHECK_EVERY))
         assertEquals(2, svc.ingestNow(source.id).getOrNull()!!.channels)
+    }
+
+    /**
+     * A guide of two addresses whose second file meets a full disk. The write that failed got some
+     * of its bytes in, so no block is sure to lie where the index would say: the generation is not
+     * kept, though its first file was read whole, and the guide before it stays.
+     */
+    @Test fun aGuideWithAFailedWriteIsNotKept() = runBlocking {
+        val app = TestApp()
+        val svc = service(app)
+        val source = Source(id = "epgfull", type = "m3u", epgUrl = "http://guide/a.xml,http://guide/b.xml")
+        app.store.saveSource(source)
+        val channels = writeCatalog(app, source.id)
+        val now = steadyNow()
+        val dir = Fixtures.tempDir("guide")
+        val first = File(dir, "a.xml").apply { writeText(guideXml(now)) }
+        val second = File(dir, "b.xml").apply { writeText(guideXml(now + 7 * 3600).replace("<title>", "<title>Later ")) }
+        val before = svc.beginIngest(source.id, now, "xbefore")
+        assertTrue(svc.ingestFile(before, first).isOk)
+        assertTrue(svc.commitIngest(before, "k").isOk)
+        val wanted = svc.rangeAt(source.id, channels, now - 86400, now + 86400, false, 12, now).getOrNull()!!
+        assertTrue(wanted["c1"]!!.size > 40 && wanted["c2"]!!.size > 40)
+
+        val job = svc.beginIngest(source.id, now, "xfull")
+        assertTrue(svc.ingestFile(job, first).isOk)
+        // The disk is full for one write, which gets five of its bytes in, and has room again after it.
+        job.out!!.close()
+        val file = FileOutputStream(File(job.dir, EpgService.GUIDE_FILE), true)
+        var failed = false
+        job.out = DataOutputStream(object : OutputStream() {
+            override fun write(b: Int) = file.write(b)
+
+            override fun write(b: ByteArray, off: Int, len: Int) {
+                if (!failed) {
+                    failed = true
+                    file.write(b, off, minOf(len, 5))
+                    throw IOException("no space left")
+                }
+                file.write(b, off, len)
+            }
+
+            override fun close() = file.close()
+        })
+        assertEquals(ErrorCode.STORAGE, svc.ingestFile(job, second).errOrNull()?.code)
+        assertTrue(failed)
+        assertEquals("a good first file does not make it a guide", ErrorCode.STORAGE, svc.commitIngest(job, "k").errOrNull()?.code)
+        assertFalse(job.dir.exists())
+        svc.dropMemory()
+        assertEquals("the guide before it stays", wanted, svc.rangeAt(source.id, channels, now - 86400, now + 86400, false, 12, now).getOrNull()!!)
     }
 
     @Test fun aGuideReplacedDuringAReadIsReadFromTheNewGeneration() = runBlocking {

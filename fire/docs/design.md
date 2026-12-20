@@ -530,9 +530,12 @@ read by following its blocks back; a guide sorted by channel gives a channel one
 one sorted by time a block per batch. Committing a generation writes `index.json`, then moves
 readers to the new index, and only then deletes the older generations. A read that loses its
 file to that delete reads the new generation for the rest of its channels, that one included,
-rather than answering "no guide". An index of another `format` (before `guide.bin` a generation
-was a file per channel) reads as no guide, so that guide is downloaded again by itself and its
-folder goes with the commit.
+rather than answering "no guide". A generation with a write to `guide.bin` that failed is not
+committed, even when another of the guide's addresses was read whole: after a failed write no
+block is sure to lie where the index would say, so the ingest fails and the guide before it
+stays. An index of another `format` (before `guide.bin` a generation was a file per channel)
+reads as no guide, so that guide is downloaded again by itself and its folder goes with the
+commit.
 
 The Guide screen reads its group list again after a sync that rewrites the catalog, keeping the
 open row and channel by name and id, so a group row never loads another group's channels or

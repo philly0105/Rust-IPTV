@@ -11,6 +11,7 @@ import com.philly.tsrustiptv.tv.debug.DebugSources
 import com.philly.tsrustiptv.tv.ui.Navigator
 import com.philly.tsrustiptv.tv.ui.Shell
 import com.philly.tsrustiptv.tv.ui.TsrTheme
+import com.philly.tsrustiptv.tv.ui.startRoute
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -47,6 +48,9 @@ class MainActivity : ComponentActivity() {
                             app.parental.lock()
                             finish()
                         }
+                        // The first screen is part of the shell's first composition, so its load
+                        // starts with that frame and not after it.
+                        it.go(startRoute(app))
                         this@MainActivity.nav = it
                     }
                 }
@@ -99,7 +103,9 @@ class MainActivity : ComponentActivity() {
         val app = App.get()
         if (!isFinishing || app.foreground !== this) return
         app.foreground = null
+        // Before the graph is ready there is no player to release and no session to end.
+        if (!app.ready.isCompleted) return
         app.player.release()
-        if (app.ready.isCompleted) app.parental.lock()
+        app.parental.lock()
     }
 }

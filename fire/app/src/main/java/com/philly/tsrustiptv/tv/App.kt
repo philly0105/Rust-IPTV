@@ -8,15 +8,19 @@
 //     app.player     the one PlayerEngine  app.scope     a main-thread scope that outlives screens
 //     app.streaming  the Streaming queries app.featured  a featured title's details
 //
-// The graph is built off the main thread (the Store reads its files); `ready` completes when it
-// is there. MainActivity waits for it, so screens never see it half built.
+// The graph is built off the main thread (the Store reads its files, the HTTP client sets up
+// TLS); `ready` completes when it is there. MainActivity waits for it, so screens never see it
+// half built. Nothing of the graph may be read before `ready`.
 package com.philly.tsrustiptv.tv
 
 import android.app.Application
 import android.util.Log
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
+import coil3.bitmapFactoryMaxParallelism
+import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.serviceLoaderEnabled
 import com.philly.tsrustiptv.core.Cache
 import com.philly.tsrustiptv.core.Catalog
 import com.philly.tsrustiptv.core.EpgService
@@ -45,6 +49,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -59,6 +64,12 @@ class App : Application() {
         fun get(): App = instance
 
         private const val TAG = "Tsrust"
+
+        /** Images decoded at the same time. */
+        private const val IMAGE_DECODES = 2
+
+        /** The share of the app's heap size the image memory cache may fill. */
+        private const val IMAGE_MEMORY = 0.15
     }
 
     /** Work that must outlive a screen (a sync started from Sources, say). Main thread. */
@@ -131,25 +142,45 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
-        okHttp = OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
-            .build()
-        http = OkHttpHttp(okHttp)
-        player = PlayerEngine(this, okHttp)
         // Images load through the same client; they don't count against the provider budget.
+        // Only registered here: Coil builds the loader when the first image is asked for.
         SingletonImageLoader.setSafe { context ->
-            ImageLoader.Builder(context).components {
-                add(OkHttpNetworkFetcherFactory(callFactory = { okHttp }))
-                // Debug builds draw the demo art in code; release adds nothing.
-                DebugSources.images(this)
-            }.build()
+            ImageLoader.Builder(context)
+                // The one fetcher is added below, so the scan for more at the first image is off.
+                .serviceLoaderEnabled(false)
+                // Two decodes at a time: a row of posters scrolling in leaves two of a Stick's
+                // four cores to the main and render threads.
+                .bitmapFactoryMaxParallelism(IMAGE_DECODES)
+                // Decoded images kept after they leave the screen (the ones on screen are held
+                // apart from this and cost nothing here): a few screens of posters. Stated, and
+                // under Coil's fifth, because the player's buffer takes up to a fifth of the same
+                // heap and Fire OS 6 keeps bitmaps on it. The disk cache is Coil's own: the
+                // cache folder's coil3_disk_cache, 2% of the disk, 10 to 250 MB.
+                .memoryCache { MemoryCache.Builder().maxSizePercent(context, IMAGE_MEMORY).build() }
+                .components {
+                    add(OkHttpNetworkFetcherFactory(callFactory = { okHttp }))
+                    // Debug builds draw the demo art in code; release adds nothing.
+                    DebugSources.images(this)
+                }.build()
         }
         scope.launch {
             withContext(Dispatchers.IO) {
+                // Building the client sets up TLS, the slow part of the graph beside the Store's
+                // read: each has a thread of its own, and the main thread starts the activity
+                // meanwhile.
+                val client = async {
+                    OkHttpClient.Builder()
+                        .connectTimeout(15, TimeUnit.SECONDS)
+                        .readTimeout(20, TimeUnit.SECONDS)
+                        .build()
+                }
                 store = Store(File(filesDir, "store"))
                 cache = Cache(File(filesDir, "tsr"))
                 parental = Parental(store)
+                okHttp = client.await()
+                http = OkHttpHttp(okHttp)
+                // Costs nothing yet: the ExoPlayer and its stream client are built on first use.
+                player = PlayerEngine(this@App, okHttp)
                 catalog = Catalog(
                     store, cache, http, parental,
                     registry = ProviderRegistry.default().with(DebugSources.providers),
@@ -232,8 +263,8 @@ class App : Application() {
 
     /**
      * Syncs every source whose catalog is older than 12 hours, one after the other, and says so
-     * through `toast` (one line for the lot, then one per source). The shell runs this at start
-     * and every hour while the app is open.
+     * through `toast` (one line for the lot, then one per source). The shell runs this a few
+     * seconds after start and every hour while the app is open.
      */
     suspend fun refreshStale(toast: (text: String, kind: ToastKind) -> Unit) {
         val now = nowSec()

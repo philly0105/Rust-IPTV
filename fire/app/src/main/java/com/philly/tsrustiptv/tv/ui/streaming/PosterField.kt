@@ -93,7 +93,7 @@ fun rememberPosterArt(url: String): PosterArt {
 }
 
 /**
- * The poster shrunk to 6x9 px. It is halved until one last step of less than four to one is left,
+ * The poster shrunk to 6x9 px. It is halved until one last step of less than two to one is left,
  * so every pixel counts toward the field: a single bilinear step from a card-sized poster reads
  * four pixels a cell and skips the rest. The shrinking is done here, not left to the image loader,
  * because a fetcher that hands over a ready bitmap (the debug sample's drawn posters) is never
@@ -101,7 +101,7 @@ fun rememberPosterArt(url: String): PosterArt {
  */
 private fun shrink(poster: Bitmap): ImageBitmap {
     var small = poster
-    while (small.width >= FIELD_W * 4 && small.height >= FIELD_H * 4) {
+    while (small.width >= FIELD_W * 2 && small.height >= FIELD_H * 2) {
         small = Bitmap.createScaledBitmap(small, small.width / 2, small.height / 2, true)
     }
     return Bitmap.createScaledBitmap(small, FIELD_W, FIELD_H, true).asImageBitmap()

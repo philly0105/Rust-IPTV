@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -39,6 +40,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -324,7 +326,7 @@ private fun ServicePage(
                     Box(Modifier.offset { IntOffset(0, pageY.roundToPx()) }) {
                         val title = featured.title
                         if (hasFeatured && title != null) {
-                            val featuredAlpha by animateFloatAsState(if (moved) 0f else 1f, tween(slideMs), label = "featured")
+                            val featuredAlpha = animateFloatAsState(if (moved) 0f else 1f, tween(slideMs), label = "featured")
                             FeaturedTitle(
                                 state = featured,
                                 entrancePlaying = entrancePlaying,
@@ -332,7 +334,7 @@ private fun ServicePage(
                                 onPlay = actions::play,
                                 onMyList = actions::toggleMyList,
                                 modifier = Modifier
-                                    .alpha(featuredAlpha)
+                                    .fade(featuredAlpha)
                                     .onFocusChanged { if (it.hasFocus) rowId = FEATURED_ROW },
                                 defaultFocus = true,
                                 onMenu = { actions.menu(it, null, null) },
@@ -387,12 +389,12 @@ private fun ServicePage(
                         }
                     }
                     // Rails sliding up pass under the wordmark: a band of the page colour keeps it clear.
-                    val band by animateFloatAsState(if (moved) 1f else 0f, tween(slideMs), label = "band")
+                    val band = animateFloatAsState(if (moved) 1f else 0f, tween(slideMs), label = "band")
                     Box(
                         Modifier
                             .fillMaxWidth()
                             .height(TOP_Y)
-                            .alpha(band)
+                            .fade(band)
                             .background(Brush.verticalGradient(0.75f to colors.bg, 1f to Color.Transparent)),
                     )
                     // Rails running on under the footer fade out instead of ending in a hard cut.
@@ -417,7 +419,15 @@ private fun ServicePage(
 
 /** A row fades out (and back in) as the page moves past it. */
 @Composable
-private fun Modifier.rowAlpha(shown: Boolean): Modifier {
-    val alpha by animateFloatAsState(if (shown) 1f else 0f, tween(Tsr.look.focusMs), label = "row")
-    return alpha(alpha)
+private fun Modifier.rowAlpha(shown: Boolean): Modifier =
+    fade(animateFloatAsState(if (shown) 1f else 0f, tween(Tsr.look.focusMs), label = "row"))
+
+/**
+ * `alpha` as Modifier.alpha draws it (clipped to the box while it is below 1), read in the layer:
+ * read in composition, every frame of a fade ran the whole page again, since the page's rows are
+ * laid out by inline calls that belong to the page's own scope.
+ */
+private fun Modifier.fade(alpha: State<Float>): Modifier = graphicsLayer {
+    this.alpha = alpha.value
+    clip = alpha.value < 1f
 }

@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -37,7 +38,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -45,6 +45,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -263,10 +264,13 @@ private fun Art(state: FeaturedState, title: StreamingTitle, modifier: Modifier,
     val colors = Tsr.colors
     val backdrop = state.info?.backdrop.orEmpty().takeIf { it != title.poster }.orEmpty()
     var ready by remember(backdrop) { mutableStateOf(false) }
-    val shown by animateFloatAsState(if (ready) 1f else 0f, tween(400), label = "backdrop")
+    // The cross-fade is read in the two layers; composition only learns when it has ended, so the
+    // poster's side leaves then and the 24 frames between recompose nothing.
+    val shown = animateFloatAsState(if (ready) 1f else 0f, tween(400), label = "backdrop")
+    val faded by remember { derivedStateOf { shown.value >= 1f } }
     Box(modifier) {
-        if (shown < 1f) {
-            Box(Modifier.fillMaxSize().alpha(1f - shown)) {
+        if (!faded) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - shown.value }) {
                 PosterField(title.poster, colors.surface, Modifier.fillMaxSize())
                 if (title.poster.isNotEmpty()) {
                     AsyncImage(
@@ -283,7 +287,7 @@ private fun Art(state: FeaturedState, title: StreamingTitle, modifier: Modifier,
         if (backdrop.isNotEmpty()) {
             AsyncImage(
                 model = backdrop, contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().alpha(shown),
+                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = shown.value },
                 onSuccess = { ready = true },
             )
         }

@@ -697,8 +697,11 @@ banner or title showing, when the app comes back. Within the player the PIN is a
 mode as well as Ask mode, because a list loaded while unlocked still holds locked channels and
 episodes.
 
-A zap shows the new channel at once and asks for its stream after a short pause, or after the
-PIN. Until then the player's ref is ahead of the stream asked for, and an answer for that stream
+A zap shows the new channel at once and asks for its stream after a pause of 250 ms
+(`PlayerLogic.ZAP_PAUSE_MS`), or after the PIN. The pause turns a burst of presses into one
+tune; presses further apart than that each tune their channel, one after the other. Until the
+new stream is asked for, the player's ref is ahead of the stream asked for, and an answer for
+that stream
 is superseded: an address, a relay start (whose session is stopped at once by its sid), an error
 or the stream's end is dropped, and nothing restarts the old channel or starts the new one early;
 a start still waiting when the PIN pad opens is cancelled. Refusing the PIN goes back to the

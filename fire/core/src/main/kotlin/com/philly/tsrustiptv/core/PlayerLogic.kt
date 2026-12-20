@@ -54,8 +54,11 @@ object PlayerLogic {
     /** A relay session is pinged this often, so the relay doesn't end it as idle. */
     const val PING_MS = 15_000L
 
-    /** A zap waits this long, so a burst of presses tunes only the channel it stops on. */
-    const val ZAP_PAUSE_MS = 400L
+    /**
+     * A zap waits this long, so a burst of presses tunes only the channel it stops on. Presses in a
+     * burst come 150 to 300 ms apart; a single press pays the whole pause, so it is no longer.
+     */
+    const val ZAP_PAUSE_MS = 250L
 
     /** One seek follows this long after the last seek key. */
     const val SEEK_COMMIT_MS = 600L

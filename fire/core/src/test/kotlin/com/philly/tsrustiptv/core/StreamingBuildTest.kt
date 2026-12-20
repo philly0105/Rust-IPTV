@@ -309,6 +309,87 @@ class StreamingBuildTest {
         assertNoRequests(app)
     }
 
+    // ---- the whole output, pinned ----------------------------------------------------------------
+
+    /** Every order's title offsets, in the summary's order of orders. */
+    private fun orderOffsets(gen: Generation, service: ServiceId, orderId: String): IntArray =
+        StreamingFiles.readOrder(StreamingFiles.orderFile(gen.dir, service.id, orderId), 0, Int.MAX_VALUE)!!
+
+    /**
+     * What a generation holds for the queries, hashed in four pieces whatever files hold it: the
+     * summary's services, every title line, every order and the two record files.
+     */
+    private fun contentHashes(gen: Generation): Map<String, String> {
+        fun sha() = java.security.MessageDigest.getInstance("SHA-256")
+        fun hex(d: java.security.MessageDigest) = d.digest().take(8).joinToString("") { "%02x".format(it) }
+        val summary = sha()
+        val titles = sha()
+        val orders = sha()
+        val records = sha()
+        summary.update(gen.summary.sources.joinToString("\n").toByteArray())
+        for (digest in gen.summary.services) {
+            val service = ServiceId.entries.first { it.id == digest.id }
+            summary.update(Model.json.encodeToString(ServiceDigest.serializer(), digest.copy(orders = emptyMap())).toByteArray())
+            summary.update(digest.orders.entries.joinToString(",") { "${it.key}=${it.value}" }.toByteArray())
+            titles.update(StreamingFiles.titlesFile(gen.dir, digest.id).readBytes())
+            for (id in digest.orders.keys) {
+                orders.update(id.toByteArray())
+                for (offset in orderOffsets(gen, service, id)) orders.update(java.nio.ByteBuffer.allocate(4).putInt(offset).array())
+            }
+        }
+        records.update(StreamingFiles.refsFile(gen.dir).readBytes())
+        records.update(StreamingFiles.keysFile(gen.dir).readBytes())
+        return linkedMapOf("summary" to hex(summary), "titles" to hex(titles), "orders" to hex(orders), "records" to hex(records))
+    }
+
+    /**
+     * Two sources whose titles carry what the title rules strip (language prefixes, years, origin
+     * tags, quality words), with names repeating across categories and sources so copies merge.
+     */
+    private fun noisySources(app: TestApp) {
+        val prefixes = listOf("", "", "", "EN - ", "|FR| ", "4K - ", "NF - ", "DE: ", "[MULTI] ", "EN | ")
+        val tails = listOf("", "", " (2019)", " - 2018", " (US)", " (2017) (GB)", " FHD", " [4K]", " 1080p HEVC", "  (HD)", " - 2016 (US) FHD", " (CA)")
+        val random = java.util.Random(77)
+        for (source in listOf("na", "nb")) {
+            var t = 0
+            fun titles(kind: String, n: Int) = (0 until n).map {
+                t++
+                val name = prefixes[random.nextInt(prefixes.size)] + StreamingFixtures.title(700_000L + random.nextInt(400)) + tails[random.nextInt(tails.size)]
+                FixtureTitle(
+                    "${kind[0]}$t", name, year = if (t % 4 == 0) "${2015 + t % 5}" else "", rating = if (t % 3 == 0) "" else "${t % 9 + 1}.${t % 10}",
+                    added = if (t % 5 == 0) 0 else 1_690_000_000L + random.nextInt(1_000_000), poster = if (t % 6 == 0) "" else "https://img.example/$source/$t.jpg",
+                )
+            }
+            StreamingFixtures.writeSource(
+                app, source,
+                movies = listOf(
+                    FixtureGroup("NETFLIX MOVIES", titles(Kind.MOVIE, 300)), FixtureGroup("NETFLIX KIDS", titles(Kind.MOVIE, 120)),
+                    FixtureGroup("NETFLIX MOVIES ⁴ᴷ ³⁸⁴⁰ᴾ ᴰᵒˡᵇʸ ⱽᶦˢᶦᵒⁿ", titles(Kind.MOVIE, 80)), FixtureGroup("DISNEY+ MOVIES", titles(Kind.MOVIE, 150)),
+                    FixtureGroup("AMAZON MOVIES", titles(Kind.MOVIE, 150)), FixtureGroup("GR - NETFLIX", titles(Kind.MOVIE, 40)),
+                ),
+                series = listOf(FixtureGroup("NETFLIX  SERIES", titles(Kind.SERIES, 200)), FixtureGroup("HBO MAX SERIES", titles(Kind.SERIES, 100))),
+            )
+        }
+    }
+
+    @Test fun theIndexOfAFixedLibraryIsWhatItWasBeforeTheBuildWasMadeFaster() {
+        // The hashes below were taken from the build as it was before the title rules got their
+        // prechecks and the parts their per-category files: a faster build must write the same
+        // titles, orders and records for the same library. A change that means to alter the index
+        // (new rules, a new line format) takes new hashes here, on purpose.
+        val app = TestApp()
+        StreamingFixtures.small(app)
+        noisySources(app)
+        StreamingFixtures.large(app, sources = 4, perSource = 3_000, groups = 40, bigGroup = 400)
+        assertTrue(build(app).merged)
+        val gen = verify(app)
+        assertEquals(
+            mapOf("summary" to "d3083fdd694e0e84", "titles" to "0414a3d115118bf7", "orders" to "4c6b6e672d7e74d0", "records" to "9fc8cababe268cf6"),
+            contentHashes(gen),
+        )
+        assertNoRequests(app)
+    }
+
     @Test fun aGermanTitleInsideAnEnglishCategoryIsMarkedNonEnglish() {
         val app = TestApp()
         val small = StreamingFixtures.small(app)

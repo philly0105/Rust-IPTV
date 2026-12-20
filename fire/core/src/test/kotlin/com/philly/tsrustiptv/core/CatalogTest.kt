@@ -12,6 +12,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.InetAddress
@@ -105,6 +106,50 @@ class CatalogTest {
         app.cache.writeText("gone", "search.txt", "x")
         assertTrue(cat.forget("gone").isOk)
         assertEquals("", app.cache.readText("gone", "search.txt"))
+    }
+
+    /** What a tab reads again comes from memory, shared, until a writer changes it. */
+    @Test fun aSecondReadIsSharedAndFollowsEveryChange() = runBlocking {
+        val app = TestApp()
+        val cat = app.catalog
+        val groups = cat.groups("demo", Kind.LIVE).getOrNull()!!
+        assertSame("the group list is worked out once", groups, cat.groups("demo", Kind.LIVE).getOrNull())
+        val news = cat.items("demo", Kind.LIVE, 0).getOrNull()!!
+        assertSame("a category opened again is not decoded again", news, cat.items("demo", Kind.LIVE, 0).getOrNull())
+        for (list in listOf<List<*>>(groups, news)) {
+            @Suppress("UNCHECKED_CAST")
+            val changed = try {
+                (list as MutableList<Any?>).clear()
+                true
+            } catch (e: UnsupportedOperationException) {
+                false
+            }
+            assertFalse("a shared list refuses changes", changed)
+        }
+
+        // The Categories setting and a sync are both seen.
+        val w = app.cache.beginSync("demo")
+        w.putGroups(Kind.LIVE, listOf(Group("a", "News", 1, Kind.LIVE), Group("b", "DE | Sport", 1, Kind.LIVE)))
+        w.putItems(Kind.LIVE, 0, listOf(Channel(id = "n1", name = "New one")))
+        w.putItems(Kind.LIVE, 1, listOf(Channel(id = "n2", name = "Neu")))
+        w.putGroups(Kind.MOVIE, listOf(Group("m", "Films", 1, Kind.MOVIE)))
+        w.putItems(Kind.MOVIE, 0, listOf(Movie(id = "n1", name = "A film with a channel's id")))
+        assertTrue(w.commit(Counts(live = 2, movie = 1)))
+        assertEquals(listOf("News"), cat.groups("demo", Kind.LIVE).getOrNull()!!.map { it.name })
+        assertEquals("New one", cat.items("demo", Kind.LIVE, 0).getOrNull()!!.single().name)
+        app.store.setSetting("groupLanguage", "all")
+        val all = cat.groups("demo", Kind.LIVE).getOrNull()!!
+        assertEquals(listOf("News", "DE | Sport"), all.map { it.name })
+        assertSame(all, cat.groups("demo", Kind.LIVE).getOrNull())
+
+        // Saved refs of every kind in one call, with and without the group their entry remembers.
+        val wanted = listOf(ItemWant(Kind.MOVIE, "n1"), ItemWant(Kind.LIVE, "n2", 1), ItemWant(Kind.LIVE, "gone", 0), ItemWant(Kind.LIVE, "n1", 7))
+        val hits = cat.itemsByRefs("demo", wanted).getOrNull()!!
+        assertEquals(listOf("demo|movie|n1", "demo|live|n2", "demo|live|n1"), hits.map { it.ref })
+        assertEquals(listOf("Films", "DE | Sport", "News"), hits.map { it.group })
+        assertEquals(listOf(0, 1, 0), hits.map { it.groupIndex })
+        assertEquals("A film with a channel's id", hits[0].item.name)
+        assertEquals(ErrorCode.NOT_FOUND, code(cat.itemsByRefs("missing", wanted)))
     }
 
     @Test fun categoriesSettingAndSearchHook() = runBlocking {

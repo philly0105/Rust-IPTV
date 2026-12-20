@@ -254,7 +254,8 @@ and records `calls`.
 
 Same files as the Roku cache, under `<filesDir>/tsr/{sourceId}/`: `meta.json`,
 `{kind}-groups.json`, `{kind}-g-{n}.json`, `search.txt` (`kind\tid\tgroupIndex\tname`),
-`recent.json`, `episode-g-{n}.json` (M3U), `info-series-{id}.json`, `info-movie-{id}.json`,
+`ids.idx` (where `search.txt` lists each id, see Reads by id), `recent.json`,
+`episode-g-{n}.json` (M3U), `info-series-{id}.json`, `info-movie-{id}.json`,
 `epg/` (owned by epg; `epgDir`), and provider side files through `readText`/`writeText`/`file`.
 A sync writes into `{sourceId}~new/` through `cache.beginSync(sourceId)`, a `SyncWriter`
 (`putGroups` sets each group's `index` and cleans its name, `putItems`, `keepKind`, `dropKind`,
@@ -268,11 +269,96 @@ default) writes an empty groups list for a kind the sync wrote none for, so a re
 empty instead of syncing again; an early commit of a sync still fetching (Stalker's channels
 before its movies) passes `complete = false` and leaves it missing, which reads as not there yet.
 Reads are typed: `meta` (a `Meta`), `groups`, `items`
-(a `List<CatalogItem>` of the kind's class), `readMovieInfo`, `readSeriesInfo`, `recent`,
-`findByIds` (items by id through `search.txt`), `forEachIndexLine`. For a provider that fetches
+(a `List<CatalogItem>` of the kind's class), `readMovieInfo`, `readSeriesInfo`, `recent`, the
+reads by id below, `forEachIndexLine`, and `decode(sourceId, name, serializer)` for a provider's
+own JSON file. Every JSON read decodes straight from the file (`decodeFromStream`), never through
+the file's text as one String: for a group file of 1 MB that is 3 MB less to allocate and
+collect per read. For a provider that fetches
 groups on demand (meta `lazy`): `writeLazyItems` adds one group to the committed catalog and its
 index, `updateMeta` changes the meta. `Cache` takes the root `File` in its constructor, so tests
 run in a temp directory.
+
+### In memory (`CacheMemory.kt`)
+
+What screens read again stays decoded in memory: each source's meta, its group lists, Recently
+added, info files, and the group files a screen opens through the Catalog worker. `Catalog.items`
+(and `channels`, `movies`, `series`) passes `keep = true`; `Cache.items(sourceId, kind,
+groupIndex, keep = false)` by itself answers from memory when the list is there but leaves
+nothing behind, so a pass over many groups (the Streaming build, the guide's ingest, a sync's
+carry-over, the whole-catalog loop of Movies) pushes nothing a screen uses out. A screen that
+reads a group through the cache directly and will read it again passes `keep = true`.
+
+- The bound is an estimate of bytes: a value counts for twice its file's size (measured: a
+  decoded group holds 1.9 times its JSON), the values are kept in order of use, and the least
+  recently used go when the sum passes the bound. The bound is a thirty-second of the app's
+  heap, 2 MB at least and 8 MB at most (`Cache.memoryFor`): 6 MB under a heap limit of 192 MB
+  (the Android TV emulator's, with 2 GB of memory like a Fire TV Stick 4K Max; the app has
+  about 13 MB of heap in use after a walk through every screen). One value may take half of it
+  at most, so a category of more than about 7,000 titles (4,500 where the heap is 128 MB) is
+  decoded on every open, as before.
+- Every writer tells the memory, inside its lock: a commit and `clearSource` drop everything of
+  the source, `clearAll` everything, `writeLazyItems` the group, the kind's group list and
+  Recently added, and `markWholeEmpty`, `updateMeta`, `writeText` and the info writers the file
+  they wrote. A read takes a stamp before it opens a file and what it decoded is kept only when
+  no write ended since, so a reader that raced a writer never leaves the older file in memory.
+  A value is also kept with its file's size and time and answers only while the file has both
+  (two `stat` calls per read from memory): a file that vanished reads as not cached, and one
+  that something wrote past the cache's writers is read again.
+- What a read hands out is shared with every other reader. Lists refuse changes
+  (`Collections.unmodifiableList`) and the model classes are immutable: copy before changing
+  (`toMutableList()`).
+- `Cache.generation(sourceId)` grows each time a catalog file of the source changed (a commit,
+  an on-demand group written, the meta or a group list rewritten, the cache cleared; info files
+  do not count) and never repeats while the app runs. What a screen worked out from a catalog
+  holds while it stands still:
+
+```kotlin
+val generation = cache.generation(sourceId)
+if (memo?.generation != generation) memo = Memo(generation, resolveAgain())
+```
+
+### Reads by id (`CacheIds.kt`)
+
+A handful of titles costs what the handful costs, not what the catalog or their categories
+hold: no group file is decoded and `search.txt` is not read from the start.
+
+- `ids.idx` holds one 16-byte record per `search.txt` line (3.8 MB for 240,000 titles): a
+  64-bit hash of the line's kind and id, the group index, and how far into its group's lines
+  the line stood. Records are grouped by the top bits of the hash behind a table of where each
+  bucket starts, so an id is found with two short reads. A sync's commit writes it from the
+  staged `search.txt`; a cache that has none (written by an earlier version, or left by a
+  build that failed) gets it from the first read by id, with no re-sync. A build reads
+  `search.txt` once and sorts a share of the records at a time (spooled to `ids.tmp{n}` by
+  hash), so it holds about 1.5 MB at a time whatever the size of the catalog. The index names the `search.txt`
+  bytes it covers and a hash of the last 4 KB before that point: lines appended since
+  (`writeLazyItems`) are read as a tail of up to 256 KB, and past that, or when the bytes
+  before the point are not the ones it was built from, it is built again. It is a catalog file:
+  a commit replaces it.
+- The item itself is cut out of its group file (`ItemSlices`). The record's place among its
+  group's lines says about where the item stands in the file; the bytes `{"id":"<id>"` are
+  looked for in 16 KB around that place, then in 256 KB, then in the whole file, and the one
+  object found is decoded. `id` is the first key the encoder writes and a quote inside a JSON
+  string is always escaped, so those bytes can only be the start of an item. A file in another
+  layout is decoded whole instead. A group whose list is in memory answers from the list.
+- An id listed in several groups comes from the group the caller names when `search.txt` lists
+  it there, else from the first group that lists and holds it. `search.txt` has no line for a
+  heading row or a nameless item: those are found only in a group the caller names.
+- One call opens the index once and each group file once, so ask for everything in one call.
+
+```kotlin
+// A source's saved refs, kinds mixed, each with the group its Entry remembers (`g`) or none.
+// Answers in the order asked, each with its group index and name; what is gone is left out.
+val hits: List<ItemHit> = cache.find(sourceId, listOf(ItemWant(Kind.MOVIE, "812"), ItemWant(Kind.LIVE, "44", groupIndex = 3)))
+// The same for ids of one kind without hints (Catalog.itemsByRef).
+val shows: List<ItemHit> = cache.findByIds(sourceId, Kind.SERIES, listOf("17", "90"))
+// Which groups list an id, ascending, to choose one by a rule of the caller's (the first visible).
+val at: Map<String, List<Int>> = cache.locate(sourceId, Kind.MOVIE, listOf("812", "813"))   // {"812": [4, 19]}
+// From one known group: a single item, or several by id. Null or absent when that group does not hold it.
+val movie: CatalogItem? = cache.item(sourceId, Kind.MOVIE, 19, "812")
+val some: Map<String, CatalogItem> = cache.itemsById(sourceId, Kind.LIVE, 3, listOf("44", "45"))
+// Off the main thread through the worker.
+val out: Outcome<List<ItemHit>> = app.catalog.itemsByRefs(sourceId, wanted)
+```
 
 What Streaming needs from the cache:
 
@@ -332,9 +418,10 @@ crash at every start. Functions mirror the Roku ops:
 | function | answers |
 | --- | --- |
 | `sync(sourceId, force)` | counts; progress on `Catalog.syncProgress: StateFlow<SyncProgress?>` |
-| `groups(sourceId, kind)` | groups with `index`, names cleaned, other languages left out per the `groupLanguage` setting; a missing groups file syncs once, and a kind still without one after that answers an empty list until the next sync |
-| `items(sourceId, kind, groupIndex, yields)` | the group's items; `channels`, `movies`, `series` are the typed forms. A background fetch passes `yields = true`: any other provider call that waits or arrives cancels it (it answers `cancelled`, the request is aborted, nothing is written) |
-| `itemsByRef(sourceId, kind, ids)` | `ItemHit`s in the order asked, through `search.txt` |
+| `groups(sourceId, kind)` | groups with `index`, names cleaned, other languages left out per the `groupLanguage` setting; a missing groups file syncs once, and a kind still without one after that answers an empty list until the next sync. The answer for a group list is worked out once and shared until the groups file or the setting changes (the last twelve lists are kept); it refuses changes |
+| `items(sourceId, kind, groupIndex, yields)` | the group's items; `channels`, `movies`, `series` are the typed forms. A background fetch passes `yields = true`: any other provider call that waits or arrives cancels it (it answers `cancelled`, the request is aborted, nothing is written). The list stays in the cache's memory while it fits (Cache, In memory), so a second open decodes nothing; it is shared and refuses changes |
+| `itemsByRef(sourceId, kind, ids)` | `ItemHit`s in the order asked, through `ids.idx` and single items of the group files (Cache, Reads by id) |
+| `itemsByRefs(sourceId, wanted)` | the same for a source's refs of every kind in one call, each `ItemWant(kind, id, groupIndex?)` with the group index its saved entry remembers |
 | `recent(sourceId)` | the newest movies and series (`recent.json`) |
 | `movieInfo`, `seriesInfo` (`polite`) | `polite = true` (a featured title's details) queues behind a yielding fetch instead of cancelling it, and counts as no one waiting. Details are cached after the first answer (M3U series info rebuilt each time); Xtream series details carry the series' name and poster, marked `SeriesInfo.v = 1`, and a file cached before reads `v = 0` and is asked for again inside the provider queue: a new answer replaces it, a panel that no longer has the series (`notFound`) gets the old details marked so they are asked once only, and any other error serves the old details as they are |
 | `streamUrl(sourceId, kind, item, start?, duration?)` | `StreamAddress(url, format, headers)` |

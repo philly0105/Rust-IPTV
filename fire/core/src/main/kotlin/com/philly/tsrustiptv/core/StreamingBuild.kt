@@ -19,7 +19,7 @@
 // would mark the generation damaged, and the rebuild would write the same line again.
 package com.philly.tsrustiptv.core
 
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.StateFlow
@@ -34,7 +34,23 @@ import java.io.IOException
 import java.io.InputStreamReader
 import java.io.OutputStream
 import java.util.PriorityQueue
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
+
+/**
+ * The one thread every build runs on, at the lowest priority (which Android maps to the lowest
+ * nice value). A build is seconds of one core's work, and the user may be browsing beside it: on
+ * the IO pool it ran level with the image decoders and close to the screens. Here it gives way
+ * to both and only takes longer when the device is busy. The thread ends after five idle seconds.
+ */
+private val buildThread = ThreadPoolExecutor(0, 1, 5L, TimeUnit.SECONDS, LinkedBlockingQueue()) { task ->
+    Thread(task, "streaming-build").apply {
+        isDaemon = true
+        priority = Thread.MIN_PRIORITY
+    }
+}.asCoroutineDispatcher()
 
 /**
  * Builds the Streaming index from the cache on disk. One build at a time: StreamingIndex.refresh()
@@ -62,7 +78,7 @@ class StreamingBuilder(
      * IOException, so the caller can report "storage"; cancellation does the same with its own
      * exception.
      */
-    suspend fun build(): BuildReport = withContext(Dispatchers.IO) {
+    suspend fun build(): BuildReport = withContext(buildThread) {
         val run = Run(cleared.value)
         try {
             run.go()

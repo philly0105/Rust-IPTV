@@ -538,6 +538,19 @@ class StreamingBuildTest {
         assertNoRequests(app)
     }
 
+    @Test fun aBuildRunsOnItsOwnThreadOfTheLowestPriority() = runBlocking {
+        val app = TestApp()
+        StreamingFixtures.small(app)
+        val threads = java.util.concurrent.ConcurrentHashMap.newKeySet<Pair<String, Int>>()
+        // The gate is asked between categories and between services, on the thread that builds.
+        // (Under test the coroutine's name follows the thread's, after a space.)
+        val report = StreamingFixtures.builder(app, gate = { threads += Thread.currentThread().let { it.name.substringBefore(' ') to it.priority } }).build()
+        assertTrue(report.merged)
+        assertEquals(setOf("streaming-build" to Thread.MIN_PRIORITY), threads.toSet())
+        verify(app)
+        assertNoRequests(app)
+    }
+
     // ---- the cache changing between builds -------------------------------------------------------
 
     @Test fun anUnchangedSecondBuildRebuildsNothing() {

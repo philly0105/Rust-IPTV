@@ -231,7 +231,7 @@ internal class Graph(storeDir: File, cacheDir: File, http: Http, idle: () -> Lon
     val parental = Parental(store)
     val catalog = Catalog(store, cache, http, parental, registry = ProviderRegistry.default(), relay = { Import.relay(store) })
     val indexer = XtreamIndexer(catalog, store, cache, idleFor = idle)
-    val streamingIndex = StreamingIndex(store, cache, parental, catalog.syncProgress, catalog.cleared, indexer.revision, indexer::willFill, idleFor = idle)
+    val streamingIndex = StreamingIndex(store, cache, parental, catalog.syncProgress, catalog.cleared, indexer.revision, indexer::willFill, idleFor = idle, indexerActive = { indexer.active })
     val featured = FeaturedDetails(catalog, cache, parental, store)
     val epg = EpgService(catalog, cache, store, http)
 }

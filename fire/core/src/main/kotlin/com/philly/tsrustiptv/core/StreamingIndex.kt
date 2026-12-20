@@ -149,6 +149,7 @@ class StreamingIndex(
     private val willFill: (sourceId: String) -> Boolean,  // indexer::willFill
     private val idleFor: (() -> Long)? = null,            // App.idleMs
     private val clock: () -> Long = System::currentTimeMillis,
+    private val indexerActive: () -> Boolean = { false }, // indexer.active
 ) : StreamingQueries {
     private val statusFlow = MutableStateFlow(IndexStatus())
     override val status: StateFlow<IndexStatus> = statusFlow
@@ -195,6 +196,7 @@ class StreamingIndex(
         }
 
         var due = true                                  // start-up: the library may have changed while closed
+        var passDue = false                             // the background pass moved, or the poll came round
         var lastProgress = syncProgress.value
         var lastRevision = indexerRevision.value
         var lastSources = store.sourcesChanged.value
@@ -208,7 +210,7 @@ class StreamingIndex(
                 if (progress != null && !progress.active) due = true
                 lastProgress = progress
             }
-            indexerRevision.value.let { if (it != lastRevision) { lastRevision = it; due = true } }
+            indexerRevision.value.let { if (it != lastRevision) { lastRevision = it; passDue = true } }
             store.sourcesChanged.value.let { if (it != lastSources) { lastSources = it; due = true } }
             cleared.value.let {
                 if (it != lastCleared) {
@@ -217,7 +219,12 @@ class StreamingIndex(
                     due = true
                 }
             }
-            if (clock() - lastRefresh >= POLL_MS) due = true
+            if (clock() - lastRefresh >= POLL_MS) passDue = true
+            // A background pass moves its revision every few categories, and each refresh then
+            // builds what it fetched and merges every service again, which reloads every open
+            // Streaming screen. While the pass runs, its steps and the poll wait for
+            // PASS_REFRESH_MS since the last refresh; its end is refreshed at once.
+            if (passDue && (!indexerActive() || clock() - lastRefresh >= PASS_REFRESH_MS)) due = true
             // A query found the loaded generation damaged: rebuild at the next idle moment, not at the next poll.
             if (rebuildDue) {
                 rebuildDue = false
@@ -225,6 +232,7 @@ class StreamingIndex(
             }
             if (due && gateOpen()) {
                 due = false
+                passDue = false
                 try {
                     refresh()
                 } catch (e: CancellationException) {
@@ -1075,6 +1083,9 @@ class StreamingIndex(
 
         const val TICK_MS = 1000L
         const val POLL_MS = 60_000L
+
+        /** The least time between two refreshes that only a running background pass asked for. */
+        const val PASS_REFRESH_MS = 120_000L
         const val IDLE_MS = 3000L
         const val GATE_POLL_MS = 500L
 

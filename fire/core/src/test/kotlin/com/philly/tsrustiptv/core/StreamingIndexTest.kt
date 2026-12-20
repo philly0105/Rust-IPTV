@@ -23,7 +23,9 @@ internal fun streamingIndexOf(
     sync: StateFlow<SyncProgress?> = app.catalog.syncProgress,
     revision: StateFlow<Int> = MutableStateFlow(0),
     willFill: (String) -> Boolean = { false },
-): StreamingIndex = StreamingIndex(app.store, app.cache, app.parental, sync, app.catalog.cleared, revision, willFill)
+    clock: () -> Long = System::currentTimeMillis,
+    indexerActive: () -> Boolean = { false },
+): StreamingIndex = StreamingIndex(app.store, app.cache, app.parental, sync, app.catalog.cleared, revision, willFill, clock = clock, indexerActive = indexerActive)
 
 /** Every title of one order, page by page, checking that each cursor moves forward and the last is null. */
 internal suspend fun StreamingIndex.pageAll(service: ServiceId, rail: String, limit: Int = 7): List<StreamingTitle> {
@@ -351,6 +353,51 @@ class StreamingIndexTest {
             assertTrue(app.catalog.forget("sb").isOk)
             withTimeout(10_000) { while (index.status.value.generation == g) delay(10) }
             assertEquals(listOf("sa"), StreamingFiles.loadCurrent(app.cache)!!.second.sources)
+        } finally {
+            job.cancel()
+        }
+        assertTrue(app.http.calls.isEmpty())
+    }
+
+    @Test fun aRunningBackgroundPassRefreshesEveryTwoMinutesAndAtItsEnd() = runBlocking {
+        val app = TestApp()
+        StreamingFixtures.small(app)
+        val revision = MutableStateFlow(0)
+        val now = java.util.concurrent.atomic.AtomicLong(1_000_000L)
+        val active = java.util.concurrent.atomic.AtomicBoolean(true)
+        val index = streamingIndexOf(app, revision = revision, clock = now::get, indexerActive = active::get)
+        val job = launch(Dispatchers.Default) { index.run() }
+        // A category the pass fetched: the next refresh merges a new generation.
+        var id = 100
+        suspend fun fetchOne() {
+            withTimeout(10_000) { while (index.status.value.building) delay(10) }
+            app.cache.writeLazyItems("sb", Kind.MOVIE, 2, listOf(Movie("${id++}", "Ostrel Vane $id", added = 1_700_003_000)))
+            revision.value++
+        }
+        try {
+            // Start-up refreshes at once, pass or no pass.
+            withTimeout(10_000) { while (!index.status.value.ready) delay(10) }
+            val built = index.status.value.generation
+
+            // The pass moves: nothing is rebuilt while less than two minutes have gone by.
+            fetchOne()
+            delay(2500)
+            assertEquals("the pass's step waits", built, index.status.value.generation)
+            now.addAndGet(119_000)
+            delay(1500)
+            assertEquals("still inside the two minutes", built, index.status.value.generation)
+
+            // Two minutes after the last refresh it is.
+            now.addAndGet(1_000)
+            withTimeout(10_000) { while (index.status.value.generation == built) delay(10) }
+            val second = index.status.value.generation
+
+            // The next step waits again, and the end of the pass does not.
+            fetchOne()
+            delay(2500)
+            assertEquals(second, index.status.value.generation)
+            active.set(false)
+            withTimeout(10_000) { while (index.status.value.generation == second) delay(10) }
         } finally {
             job.cancel()
         }

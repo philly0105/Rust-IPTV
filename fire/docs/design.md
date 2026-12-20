@@ -961,7 +961,12 @@ never waits for a whole file.
 `StreamingIndex.run()` first loads the generation `current.txt` names, so the wall answers at
 once from what the last run built. Then once a second it looks for a reason to refresh: start-up,
 a sync that ended, the background index's `revision`, `store.sourcesChanged`, Clear cache
-(`Catalog.cleared`), a generation a query found damaged, and every 60 s. A refresh runs only while
+(`Catalog.cleared`), a generation a query found damaged, and every 60 s. While a background pass
+runs (`indexer.active`), the pass's `revision` and the 60 s poll refresh at most every two minutes
+(`PASS_REFRESH_MS`) and once more when the pass ends: every refresh merges all the services again
+and reloads the open Streaming screens, and the pass moves its revision every five or ten
+categories. So during a pass the wall's counts and a service's rails fill in every two minutes,
+not every few categories; the other reasons refresh at once as before. A refresh runs only while
 the idle gate is open, no sync running and 3 s since the player last held a stream or was open or
 the app was last away (`App.idleMs`); the build waits on the same gate between categories.
 `refresh()` builds and, when the build merged, loads the new summary. `status`

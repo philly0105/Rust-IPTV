@@ -500,26 +500,27 @@ XMLTV is streamed and parsed in chunks; it never holds a whole feed in memory. T
 file's bytes where they lie in its buffer (the text is taken as UTF-8): a programme of a channel
 that is not kept, or outside the kept days, makes no object, and a kept one its title and
 description. A channel or programme element with no end within 1 MB is passed over, so a tag that
-never closes cannot make the buffer hold the rest of the file. While a file is parsed the ingest's thread runs at the lowest priority, so it gives
-way to drawing and playback; it holds no lock a screen waits for meanwhile.
+never closes cannot make the buffer hold the rest of the file. While a file is parsed the ingest's
+thread runs at the lowest priority, so it gives way to drawing and playback; it holds no lock a
+screen waits for meanwhile.
 
 What `range` and `nowNext` read is held in memory, stored guide channels and provider listings
-alike: the lists used last, up to 8 MB by an estimate of what their programmes weigh that counts
-two bytes a character (`EpgService.MEM_BYTES`; plain text takes about half), the ones used
-longest ago let go first. A provider listing in memory
-still answers only while its file exists and it is fresh. After every `range` and `nowNext` the
-service looks whether the source's guide is due for an ingest; an answer of "not yet" holds for a
-minute (`Epg.INGEST_CHECK_EVERY`), so the catalog's files are not read again for every row.
+alike: the lists used last, up to 8 MB by an estimate of what their programmes weigh that counts two
+bytes a character (`EpgService.MEM_BYTES`; plain text takes about half), the ones used longest ago
+let go first. A provider listing in memory still answers only while its file exists and it is fresh.
+After every `range` and `nowNext` the service looks whether the source's guide is due for an ingest;
+an answer of "not yet" holds for a minute (`Epg.INGEST_CHECK_EVERY`), so the catalog's files are not
+read again for every row.
 
-An XMLTV ingest keeps the programmes from now - 1 day to now + 3 days of the channels in the
-loaded live groups of the cached catalog (matched by `epgId`, else by name key), written in
-batches of 8,000 programmes. With no catalog yet, or an on-demand (Xtream) catalog with no group loaded, there is
-nothing to match: the ingest is skipped, not failed, and the next ask tries again. A guide kept
-while an on-demand catalog had groups not loaded is `partial`: a channel it does not hold falls
-back to its provider listing. A guide is downloaded again after 12 hours or when the source's
-guide addresses change, and on an on-demand catalog also, no sooner than an hour after it was
-kept, once more live channels are loaded than it was kept with (a partial one also once every
-live group is loaded).
+An XMLTV ingest keeps the programmes from now - 1 day to now + 3 days of the channels in the loaded
+live groups of the cached catalog (matched by `epgId`, else by name key), written in batches of
+8,000 programmes. With no catalog yet, or an on-demand (Xtream) catalog with no group loaded, there
+is nothing to match: the ingest is skipped, not failed, and the next ask tries again. A guide kept
+while an on-demand catalog had groups not loaded is `partial`: a channel it does not hold falls back
+to its provider listing. A guide is downloaded again after 12 hours or when the source's guide
+addresses change, and on an on-demand catalog also, no sooner than an hour after it was kept, once
+more live channels are loaded than it was kept with (a partial one also once every live group is
+loaded).
 
 Each download is kept as a new generation folder named in `index.json`, holding one file,
 `guide.bin`: blocks, each the offset of the same channel's block before it (8 bytes, -1 for the

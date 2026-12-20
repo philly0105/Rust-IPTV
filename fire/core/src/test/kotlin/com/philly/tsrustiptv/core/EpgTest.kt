@@ -4,9 +4,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.TimeZone
+import kotlin.random.Random
 
 /**
  * Port of the pure half of roku/tests/epg.test.brs: guide window maths, grid cells and navigation,
@@ -185,6 +187,24 @@ class EpgTest {
         val list = listOf(prog(100, 200, "One"), Programme(200, 300, "Two", "D"))
         assertEquals(list, Epg.parseLines(Epg.formatLines(list)))
         assertEquals(emptyList<Programme>(), Epg.parseLines(""))
+
+        // Lines of every odd kind read as they did when each was split into its fields.
+        fun split(text: String): List<Programme> = text.split('\n').filter { it.isNotEmpty() }.map { it.split('\t') }.filter { it.size >= 3 }
+            .map { f -> Programme(f[0].toLongOrNull() ?: 0, f[1].toLongOrNull() ?: 0, f[2], f.getOrElse(3) { "" }) }
+        val fields = listOf("", "0", "7", "007", "1704106800", "-5", "+5", "x", "12a", "9223372036854775807", "92233720368547758070", "Title", "Ünï cödé", " ", "１２")
+        val rng = Random(11)
+        repeat(500) {
+            val text = (0 until rng.nextInt(6)).joinToString("\n") { (0 until rng.nextInt(6)).joinToString("\t") { fields[rng.nextInt(fields.size)] } } +
+                listOf("", "\n", "\n\n")[rng.nextInt(3)]
+            assertEquals(text, split(text), Epg.parseLines(text))
+        }
+        assertEquals("added to a list given", list + list, Epg.parseLines(Epg.formatLines(list), ArrayList(list)))
+
+        // A list in order comes back as it is; one that is not is put in order.
+        assertSame(list, Epg.normalize(list))
+        assertEquals(list, Epg.normalize(list.reversed()))
+        assertEquals(listOf(list[1]), Epg.normalize(listOf(prog(0, 50, "no start"), list[1])))
+        assertEquals(listOf(list[0]), Epg.normalize(listOf(list[0], prog(100, 150, "shorter"))))
     }
 
     @Test fun freshness() {

@@ -8,6 +8,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
@@ -87,19 +88,23 @@ class EpgServiceTest {
         assertEquals("channels to match", 3, job.channelCount)
         var reports = 0
         var lastDone = 0L
+        val priority = Thread.currentThread().priority
         assertTrue(svc.ingestFile(job, file) { done, total ->
             reports++
             lastDone = done
             assertEquals(file.length(), total)
+            assertEquals("the parse gives way to the screens", Thread.MIN_PRIORITY, Thread.currentThread().priority)
         }.isOk)
+        assertEquals("and hands the thread back as it was", priority, Thread.currentThread().priority)
         assertTrue("parse progress reported", reports > 10)
         assertEquals("progress ends at the file's size", file.length(), lastDone)
-        assertEquals("two channel files", setOf("bbc1.uk", "sky-s1"), job.files)
+        assertEquals("two channels kept", setOf("bbc1.uk", "sky-s1"), job.blocks.keys)
         val key = Epg.urlKey(Epg.xmltvUrls(source, false))
         val committed = svc.commitIngest(job, key).getOrNull()!!
         assertEquals(2, committed.channels)
         // 48 (now - 1 day) + 11 programmes per channel, give or take the window edges
         assertTrue("programmes kept", committed.programmes in 110..124)
+        assertEquals("the generation is one file", listOf("guide.bin"), job.dir.list()!!.toList())
         svc.chunkSize = 256 * 1024
 
         svc.dropMemory()
@@ -165,9 +170,155 @@ class EpgServiceTest {
         assertEquals(ErrorCode.FORMAT, svc.ingestFile(job, html).errOrNull()?.code)
         svc.abortIngest(job)
 
+        // A damaged guide file reads as no programmes, not as an error.
+        val guide = File(File(app.cache.epgDir(source.id), "xsecond"), "guide.bin")
+        guide.writeBytes(guide.readBytes().copyOf(40))
+        svc.dropMemory()
+        val damaged = svc.rangeAt(source.id, channels, now - 3600, now + 3600, true, 12, now).getOrNull()!!
+        assertEquals(listOf(emptyList<Programme>(), emptyList(), emptyList()), channels.map { damaged[it.id] })
+
         // A cleared cache reads as no guide.
         File(app.cache.epgDir(source.id), "xsecond").deleteRecursively()
         assertNull("vanished guide", svc.readIndex(source.id))
+    }
+
+    /**
+     * A guide sorted by time, larger than one batch of kept programmes: each channel's programmes
+     * lie in several blocks of the guide file and are read back whole and in order.
+     */
+    @Test fun aChannelInSeveralBlocks() = runBlocking {
+        val app = TestApp()
+        val svc = service(app)
+        val source = Source(id = "epgblocks", type = "m3u", epgUrl = "http://guide/x.xml")
+        app.store.saveSource(source)
+        val channels = writeCatalog(app, source.id)
+        val now = steadyNow()
+        val first = now - now % 60 - 20 * 3600
+        val each = EpgService.FLUSH_AT * 5 / 8
+        val file = File(Fixtures.tempDir("guide"), "guide.xml")
+        file.bufferedWriter().use { out ->
+            out.append("<tv>\n<channel id=\"sky-s1\"><display-name>Sky Sports 1</display-name></channel>\n")
+            for (i in 0 until each) {
+                val times = "start=\"${xmltvTime(first + i * 60L)}\" stop=\"${xmltvTime(first + (i + 1) * 60L)}\""
+                out.append("<programme $times channel=\"bbc1.uk\"><title>B $i</title></programme>\n")
+                out.append("<programme $times channel=\"sky-s1\"><title>S $i</title><desc>é $i</desc></programme>\n")
+            }
+            out.append("</tv>\n")
+        }
+        val job = svc.beginIngest(source.id, now)
+        assertTrue(svc.ingestFile(job, file).isOk)
+        assertTrue("written in more than one batch: no channel's last block is the file's first", job.blocks.values.all { it > 0 })
+        assertEquals(2 * each, svc.commitIngest(job, "k").getOrNull()!!.programmes)
+        assertEquals(listOf("guide.bin"), job.dir.list()!!.toList())
+
+        svc.dropMemory()
+        val data = svc.rangeAt(source.id, channels, first, first + each * 60L, false, 12, now).getOrNull()!!
+        assertEquals((0 until each).map { "B $it" }, data["c1"]!!.map { it.title })
+        assertEquals((0 until each).map { "S $it" }, data["c2"]!!.map { it.title })
+        assertEquals((0 until each).map { "é $it" }, data["c2"]!!.map { it.desc })
+        assertEquals((0 until each).map { first + it * 60L }, data["c2"]!!.map { it.start })
+    }
+
+    /** A guide kept as a file per channel (the layout before guide.bin) is downloaded again by itself. */
+    @Test fun aGuideOfTheOldLayoutIsReplaced() = runBlocking {
+        val app = TestApp()
+        val svc = service(app)
+        val source = Source(id = "epgold", type = "m3u", epgUrl = "http://guide.test/old.xml")
+        app.store.saveSource(source)
+        val channels = writeCatalog(app, source.id)
+        val now = steadyNow()
+        val root = app.cache.epgDir(source.id)
+        val old = File(root, "xold").apply { mkdirs() }
+        File(old, "bbc1~2euk.txt").writeText(Epg.formatLines(listOf(Programme(now - 600, now + 600, "Old"))))
+        val key = Epg.urlKey(Epg.xmltvUrls(source, false))
+        File(root, "index.json").writeText(
+            "{\"at\":$now,\"gen\":\"xold\",\"urlKey\":\"$key\",\"from\":${now - 86400},\"to\":${now + 259200},\"ids\":[\"bbc1.uk\"],\"channels\":1,\"programmes\":1,\"live\":3}",
+        )
+        assertNull("not read as a guide", svc.readIndex(source.id))
+        assertEquals("no guide meanwhile", emptyList<Programme>(), svc.rangeAt(source.id, channels, now - 3600, now + 3600, false, 12, now).getOrNull()!!["c1"])
+        assertTrue("due at once, though it is fresh by its age", svc.needsIngest(source, now))
+
+        app.http.on("old.xml", body = guideXml(now))
+        assertTrue("an ask starts the download", svc.maybeIngest(source, now))
+        assertEquals(2, svc.ingestNow(source.id).getOrNull()!!.channels)
+        assertFalse("the old generation is gone", old.exists())
+        assertEquals(5, svc.rangeAt(source.id, channels, now - 3600, now + 3600, false, 12, now).getOrNull()!!["c1"]!!.size)
+    }
+
+    /** What was read last is held in memory by weight, the lists used longest ago let go first. */
+    @Test fun memory() = runBlocking {
+        fun list(n: Int, text: String = "") = List(n) { Programme(100L + it, 200L + it, text, text) }
+        val one = ProgrammeCache.weigh(list(1))
+        assertEquals("two bytes a character", one + 2 * 2 * 10, ProgrammeCache.weigh(list(1, "0123456789")))
+        val ten = ProgrammeCache.weigh(list(10))
+        val cache = ProgrammeCache<String>(3 * ten)
+        for (key in listOf("a", "b", "c")) cache.put(key, 0, list(10))
+        assertEquals(3 * ten, cache.bytes)
+        assertNotNull("a is used", cache.get("a"))
+        cache.put("d", 7, list(10))
+        assertNull("the one used longest ago went", cache.get("b"))
+        assertEquals(listOf(true, true, true), listOf("a", "c", "d").map { cache.get(it) != null })
+        assertEquals(7L, cache.get("d")!!.at)
+        cache.put("d", 8, list(1))
+        assertEquals("a key's new list replaces its old one", 2 * ten + one, cache.bytes)
+        cache.put("e", 0, list(25))
+        assertEquals("room is made for a heavy list", listOf(false, false, true, true), listOf("a", "c", "d", "e").map { cache.get(it) != null })
+        cache.put("e", 0, list(40))
+        assertNull("a list heavier than the bound is not held, nor its older self", cache.get("e"))
+        assertEquals(one, cache.bytes)
+
+        // The service holds stored guide lists and provider listings in it, within its bound.
+        val now = 1704106800L
+        val fake = FakeListings(now)
+        val app = TestApp(ProviderRegistry(mapOf("xtream" to fake, "demo" to DemoProvider)))
+        val svc = service(app)
+        app.store.saveSource(Source(id = "epgmem", type = "xtream"))
+        val channels = (1..40).map { Channel(id = "$it", name = "Channel $it") }
+        var data = svc.rangeAt("epgmem", channels, now - 3600, now + 7200, true, 40, now).getOrNull()!!
+        assertEquals(40, fake.calls)
+        val key = EpgService.MemKey("epgmem", "", "7")
+        val held = svc.mem.get(key)!!
+        assertEquals("held as it was fetched", now, held.at)
+        assertTrue(svc.mem.bytes in 1..EpgService.MEM_BYTES)
+        assertSame("answered from memory", held.list, svc.cachedListing("epgmem", "7", now))
+        assertNull("its freshness still counts", svc.cachedListing("epgmem", "7", now + Epg.LISTING_MAX_AGE))
+        // Memory only stands in for the file: without the file there is no listing.
+        File(app.cache.epgDir("epgmem"), "p-7.json").delete()
+        data = svc.rangeAt("epgmem", channels, now - 3600, now + 7200, false, 12, now).getOrNull()!!
+        assertEquals(39, data.size)
+        assertFalse(data.containsKey("7"))
+        // A listing fetched again takes the old one's place.
+        svc.rangeAt("epgmem", listOf(channels[0]), now, now + 7200, true, 12, now + 3700)
+        assertEquals(41, fake.calls)
+        assertEquals(now + 3700, svc.mem.get(EpgService.MemKey("epgmem", "", "1"))!!.at)
+        svc.dropMemory()
+        assertEquals(0L, svc.mem.bytes)
+        assertEquals("read from its file again", 2, svc.cachedListing("epgmem", "2", now)!!.size)
+    }
+
+    /** Whether a guide is due is asked after every range; "not yet" is good for a minute. */
+    @Test fun dueIsLookedUpOnceAMinute() = runBlocking {
+        val app = TestApp()
+        val svc = service(app)
+        val source = Source(id = "epgdue", type = "m3u", epgUrl = "http://guide.test/due.xml")
+        app.store.saveSource(source)
+        writeCatalog(app, source.id)
+        val now = nowSec()
+        app.http.on("due.xml", body = guideXml(now))
+        assertEquals(2, svc.ingestNow(source.id).getOrNull()!!.channels)
+        assertFalse("fresh", svc.maybeIngest(source, now))
+
+        // The guide goes (say its folder was removed): the next look at the files is a minute on.
+        app.cache.epgDir(source.id).deleteRecursively()
+        assertTrue(svc.needsIngest(source, now + 30))
+        assertFalse("answered without a look", svc.maybeIngest(source, now + 30))
+        // A new address is a new question.
+        assertTrue(svc.maybeIngest(source.copy(epgUrl = "http://guide.test/due.xml?2"), now + 30))
+        svc.ingestNow(source.id)
+        app.cache.epgDir(source.id).deleteRecursively()
+        assertFalse(svc.maybeIngest(source, now + Epg.INGEST_CHECK_EVERY - 1))
+        assertTrue("looked at again after a minute", svc.maybeIngest(source, now + Epg.INGEST_CHECK_EVERY))
+        assertEquals(2, svc.ingestNow(source.id).getOrNull()!!.channels)
     }
 
     @Test fun aGuideReplacedDuringAReadIsReadFromTheNewGeneration() = runBlocking {

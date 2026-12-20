@@ -496,11 +496,22 @@ its answer; Live TV and the player's channel list, which mark the rows they ask 
 asked twice, ask those again in the same job while answers make progress, and a batch dropped
 before its answer unmarks its rows. A channel is then not asked again for 10 minutes (or until its
 programme ends) only once it was answered or the guide failed.
-XMLTV is streamed and parsed in chunks; it never holds a whole feed in memory.
+XMLTV is streamed and parsed in chunks; it never holds a whole feed in memory. The parser reads the
+file's bytes where they lie in its buffer (the text is taken as UTF-8): a programme of a channel
+that is not kept, or outside the kept days, makes no object, and a kept one its title and
+description. While a file is parsed the ingest's thread runs at the lowest priority, so it gives
+way to drawing and playback; it holds no lock a screen waits for meanwhile.
+
+What `range` and `nowNext` read is held in memory, stored guide channels and provider listings
+alike: the lists used last, up to 4 MB by an estimate of what their programmes weigh
+(`EpgService.MEM_BYTES`), the ones used longest ago let go first. A provider listing in memory
+still answers only while its file exists and it is fresh. After every `range` and `nowNext` the
+service looks whether the source's guide is due for an ingest; an answer of "not yet" holds for a
+minute (`Epg.INGEST_CHECK_EVERY`), so the catalog's files are not read again for every row.
 
 An XMLTV ingest keeps the programmes from now - 1 day to now + 3 days of the channels in the
-loaded live groups of the cached catalog (matched by `epgId`, else by name key), one file per
-channel. With no catalog yet, or an on-demand (Xtream) catalog with no group loaded, there is
+loaded live groups of the cached catalog (matched by `epgId`, else by name key), written in
+batches of 8,000 programmes. With no catalog yet, or an on-demand (Xtream) catalog with no group loaded, there is
 nothing to match: the ingest is skipped, not failed, and the next ask tries again. A guide kept
 while an on-demand catalog had groups not loaded is `partial`: a channel it does not hold falls
 back to its provider listing. A guide is downloaded again after 12 hours or when the source's
@@ -508,10 +519,17 @@ guide addresses change, and on an on-demand catalog also, no sooner than an hour
 kept, once more live channels are loaded than it was kept with (a partial one also once every
 live group is loaded).
 
-Each download is kept as a new generation folder named in `index.json`. Committing it writes
-`index.json`, then moves readers to the new index, and only then deletes the older generations. A
-read that loses its file to that delete reads the new generation for the rest of its channels,
-that one included, rather than answering "no guide".
+Each download is kept as a new generation folder named in `index.json`, holding one file,
+`guide.bin`: blocks, each the offset of the same channel's block before it (8 bytes, -1 for the
+first), the length of its lines (4 bytes) and the lines (`start TAB stop TAB title TAB desc`,
+UTF-8). `index.json` names for every guide channel where its last block starts, so a channel is
+read by following its blocks back; a guide sorted by channel gives a channel one block or two,
+one sorted by time a block per batch. Committing a generation writes `index.json`, then moves
+readers to the new index, and only then deletes the older generations. A read that loses its
+file to that delete reads the new generation for the rest of its channels, that one included,
+rather than answering "no guide". An index of another `format` (before `guide.bin` a generation
+was a file per channel) reads as no guide, so that guide is downloaded again by itself and its
+folder goes with the commit.
 
 The Guide screen reads its group list again after a sync that rewrites the catalog, keeping the
 open row and channel by name and id, so a group row never loads another group's channels or

@@ -535,7 +535,7 @@ committed, even when another of the guide's addresses was read whole: after a fa
 block is sure to lie where the index would say, so the ingest fails and the guide before it
 stays. An index of another `format` (before `guide.bin` a generation was a file per channel)
 reads as no guide, so that guide is downloaded again by itself and its folder goes with the
-commit.
+commit; the old index is read from its file once and held until then.
 
 The Guide screen reads its group list again after a sync that rewrites the catalog, keeping the
 open row and channel by name and id, so a group row never loads another group's channels or

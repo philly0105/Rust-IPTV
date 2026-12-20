@@ -731,12 +731,15 @@ class EpgService(
         val idx = indexes[sourceId]
             ?: readJson(File(root, "index.json"), EpgIndex.serializer())?.also { indexes[sourceId] = it }
             ?: return null
-        if (idx.format != EpgIndex.FORMAT || idx.gen.isEmpty() || !File(root, idx.gen).isDirectory) {
+        if (idx.gen.isEmpty() || !File(root, idx.gen).isDirectory) {
             // Only this index: one swapped in meanwhile stays.
             indexes.remove(sourceId, idx)
             return null
         }
-        return idx
+        // An index of another format stays held until an ingest swaps its own in: every range asks
+        // here, and a large index.json is not read and decoded again for each while that download
+        // runs (or keeps failing).
+        return idx.takeIf { it.format == EpgIndex.FORMAT }
     }
 
     /** Forgets what is held in memory (tests: read the files again). */

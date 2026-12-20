@@ -198,6 +198,57 @@ heap test out because it needs a JVM of its own size; `./gradlew :core:check` ru
 release build is signed with the debug key, which is enough for sideloading; an update must be
 signed with the same key, so keep `~/.android/debug.keystore` or uninstall first.
 
+The release build goes through R8 (`app/proguard-rules.pro`), which drops what nothing uses and
+optimises the rest across the app, `:core` and the libraries: one dex file of 5.5 MB where the
+unshrunk build had three of 32.6 MB, and an APK of 3.9 MB instead of 13.7 MB. The debug build is
+not shrunk. Names are kept, but R8 inlines methods and merges classes, so the class a stack trace
+names can be another one. To read a trace from a release build exactly, keep
+`app/build/outputs/mapping/release/mapping.txt` of the same build beside the APK and pass both
+to `retrace` (in the SDK's `cmdline-tools`):
+
+```sh
+retrace app/build/outputs/mapping/release/mapping.txt trace.txt
+```
+
+### Checking a release build
+
+R8 keeps only what it can see being used, so code reached by name alone can go missing without
+a compile error and fail on the TV. No rule of the app's own is needed today: the libraries ship
+theirs, and the app passes every JSON serializer explicitly and looks nothing up by name. After
+a change to the build, to a library version, or to what is read and written as JSON, check
+again:
+
+```sh
+./gradlew :app:assembleRelease
+sh tools/check-release.sh
+```
+
+It reads the APK's dex and fails unless every `@Serializable` class of `:core` and `:app` has
+its serializer and the companion that hands it out, the HLS and DASH sources the player loads by
+name have the constructor it calls, the classes the manifest names exist, and nothing of the
+debug build's demo code is in. `app/build/outputs/mapping/release/` also holds `usage.txt` (what
+was removed), `seeds.txt` (what a rule kept) and `resources.txt` (the resources dropped); a
+`missing_rules.txt` there means a library refers to classes the build does not have.
+
+Then try it on a TV or the emulator, with `adb logcat` open: a `ClassNotFoundException`,
+`NoSuchMethodError`, `NoSuchFieldError` or `SerializationException` is the mark of a missing
+rule.
+
+1. Install over a copy that has sources, favorites and resume points: all are still there
+   (every `Store` file read back), and the catalog shows without a sync (the cache files).
+2. Add a source and let it sync; open Home, Live TV, Guide, Movies, Series, Streaming, Search
+   and Settings (the providers' parsers, the cache writers, the indexes, images through Coil and
+   OkHttp).
+3. Play from the Demo: the channels Demo Sports 1 HD (HLS with MPEG-TS segments) and Demo News
+   FHD (HLS with fMP4 segments), and a movie. With a provider, also a plain MPEG-TS channel, a
+   DASH address if it has one, and a channel with subtitles (the subtitle view).
+4. In Movies, hold Down through the two-row poster grid: it must scroll by whole rows.
+5. Open a Streaming service page of each look, and Font licenses in Settings: the fonts and
+   the license texts load.
+6. Sources, Add from phone: the QR code draws, and the page opens on a phone.
+7. Parental controls: set a PIN, lock a category, unlock it.
+8. A private install: push an import file and start the app (above).
+
 ### Streaming without an account (debug builds)
 
 A debug build can show every Streaming service without anyone's sources. A release build has

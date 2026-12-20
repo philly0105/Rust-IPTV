@@ -187,6 +187,15 @@ class XmltvTest {
         assertEquals("every programme is read", 60_000, p.programmes)
     }
 
+    /** The search that starts at an end tag's last byte finds what the plain search finds. */
+    @Test fun endTags() {
+        val hay = "a</programme>b</programm></programme </programmee>e></programme>".toByteArray()
+        val end = "</programme>".toByteArray()
+        for (from in hay.indices) for (to in from..hay.size) {
+            assertEquals("$from..$to", Xmltv.find(hay, end, from, to), Xmltv.findFar(hay, end, Xmltv.skips(end), from, to))
+        }
+    }
+
     /** The times the parser reads from bytes are the times the text rules give. */
     @Test fun timesFromBytes() {
         val forms = listOf(

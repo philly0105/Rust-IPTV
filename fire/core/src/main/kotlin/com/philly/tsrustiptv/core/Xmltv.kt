@@ -124,7 +124,7 @@ class XmltvParser(
             val gt = Xmltv.indexOf(b, GT, lt, end)
             val whole = gt >= 0 && b[gt - 1] == SLASH
             val close = if (isProg) PROGRAMME_END else CHANNEL_END
-            val bodyEnd = if (gt < 0) -1 else if (whole) gt + 1 else Xmltv.find(b, close, gt, end)
+            val bodyEnd = if (gt < 0) -1 else if (whole) gt + 1 else Xmltv.findFar(b, close, if (isProg) PROGRAMME_SKIP else CHANNEL_SKIP, gt, end)
             if (bodyEnd < 0) {
                 // Its end has not arrived. One that is this long without an end is no element:
                 // it is passed, so a tag that never closes cannot make the buffer hold the file.
@@ -293,8 +293,10 @@ class XmltvParser(
         val TV_END = "</tv>".toByteArray()
         val PROGRAMME = "<programme".toByteArray()
         val PROGRAMME_END = "</programme>".toByteArray()
+        val PROGRAMME_SKIP = Xmltv.skips(PROGRAMME_END)
         val CHANNEL = "<channel".toByteArray()
         val CHANNEL_END = "</channel>".toByteArray()
+        val CHANNEL_SKIP = Xmltv.skips(CHANNEL_END)
         val ID = "id=".toByteArray()
         val CHANNEL_ATTR = "channel=".toByteArray()
         val START = "start=".toByteArray()
@@ -360,6 +362,30 @@ object Xmltv {
             i++
         }
         return -1
+    }
+
+    /**
+     * [find] for an element's end tag, which lies a body away: the byte under the pattern's last
+     * one says how far the pattern can move on (Horspool, `skip` from [skips]), so most of a body
+     * is not looked at. This is nearly all the work a programme that is not kept costs.
+     */
+    internal fun findFar(b: ByteArray, p: ByteArray, skip: IntArray, from: Int, to: Int): Int {
+        val tail = p.size - 1
+        val last = to - p.size
+        var i = from
+        while (i <= last) {
+            val c = b[i + tail]
+            if (c == p[tail] && startsWith(b, i, p)) return i
+            i += skip[c.toInt() and 0xFF]
+        }
+        return -1
+    }
+
+    /** For [findFar]: how far a pattern may move on when a byte lies under its last one. */
+    internal fun skips(p: ByteArray): IntArray {
+        val skip = IntArray(256) { p.size }
+        for (k in 0 until p.size - 1) skip[p[k].toInt() and 0xFF] = p.size - 1 - k
+        return skip
     }
 
     /**
@@ -523,7 +549,7 @@ object Xmltv {
     internal fun parseTime(b: ByteArray, from: Int, to: Int): Long {
         val n = to - from
         val sign = if (n == 20 && b[from + 14] == SPACE) b[from + 15].toInt().toChar() else ' '
-        if ((n == 14 || sign == '+' || sign == '-') && digits(b, from, 14) && (n == 14 || digits(b, from + 16, 4))) {
+        if (n == 14 || sign == '+' || sign == '-') {
             val y = number(b, from, 4)
             val mo = number(b, from + 4, 2)
             val d = number(b, from + 6, 2)
@@ -532,7 +558,7 @@ object Xmltv {
             val sec = number(b, from + 12, 2)
             val offH = if (n == 14) 0 else number(b, from + 16, 2)
             val offM = if (n == 14) 0 else number(b, from + 18, 2)
-            if (mo in 1..12 && d >= 1 && d <= daysInMonth(y, mo) && h <= 24 && mi <= 59 && offH <= 18 && offM <= 59) {
+            if (y >= 0 && mo in 1..12 && d >= 1 && d <= daysInMonth(y, mo) && h in 0..24 && mi in 0..59 && sec >= 0 && offH in 0..18 && offM in 0..59) {
                 val off = offH * 3600 + offM * 60
                 return daysFromCivil(y, mo, d) * 86400L + h * 3600L + mi * 60L + minOf(sec, 59) - (if (sign == '-') -off else off)
             }
@@ -540,14 +566,14 @@ object Xmltv {
         return parseTime(unescape(String(b, from, n, Charsets.UTF_8)))
     }
 
-    private fun digits(b: ByteArray, from: Int, n: Int): Boolean {
-        for (k in from until from + n) if (b[k] < '0'.code.toByte() || b[k] > '9'.code.toByte()) return false
-        return true
-    }
-
+    /** The number the `n` digits at `from` write, -1 when one of them is no digit. */
     private fun number(b: ByteArray, from: Int, n: Int): Int {
         var v = 0
-        for (k in from until from + n) v = v * 10 + (b[k] - '0'.code.toByte())
+        for (k in from until from + n) {
+            val digit = b[k] - '0'.code.toByte()
+            if (digit < 0 || digit > 9) return -1
+            v = v * 10 + digit
+        }
         return v
     }
 

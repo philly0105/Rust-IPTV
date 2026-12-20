@@ -202,12 +202,14 @@ private class FocusRingNode(
         val now = focusState.isFocused
         if (now == focused) return
         focused = now
-        if (now) {
-            layer = currentValueOf(LocalFocusLayer)?.also { it.lastFocused = this }
+        if (!now) down = false
+        if (isAttached) {
+            if (now) layer = currentValueOf(LocalFocusLayer)?.also { it.lastFocused = this }
+            if (ring || level != null) moveRing()
         } else {
-            down = false
+            // An element removed while it had focus is told so once it is gone: no scope to animate in.
+            level?.snapTo(false)
         }
-        if (ring || level != null) moveRing()
         onFocus?.invoke(now)
     }
 

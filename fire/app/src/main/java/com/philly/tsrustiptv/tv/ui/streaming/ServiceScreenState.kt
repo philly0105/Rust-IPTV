@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.philly.tsrustiptv.core.Section
 import com.philly.tsrustiptv.core.ServiceId
 import com.philly.tsrustiptv.core.ServiceRows
 import com.philly.tsrustiptv.core.StreamingQueries
@@ -32,7 +33,23 @@ internal const val ROW_ALL_SERIES = "all-series"
 internal const val ROW_ALL_MOVIES = "all-movies"
 internal const val FACET_PREFIX = "facet-"
 
+/**
+ * Rows with cards a first load shows before it has read the rest: the opening screen holds at most
+ * three (three wide rails under the wordmark when there is no featured title, one under it when
+ * there is).
+ */
+private const val FIRST_ROWS = 3
+
 enum class ServicePhase { LOADING, READY, FEW, EMPTY }
+
+/**
+ * Everything a page's read depends on besides the index's answers: the index's generation, the
+ * parental session, the store's last write and whether the look numbers its top row. A read is
+ * kept, shown again and left standing only under an equal stamp; the wall builds the same one to
+ * read a page ahead.
+ */
+internal fun serviceStamp(generation: Int, unlocked: Boolean, storeStamp: Long, numberAllowed: Boolean): Any =
+    listOf(generation, unlocked, storeStamp, numberAllowed)
 
 class ServiceScreenState(val service: ServiceId) {
     var phase by mutableStateOf(ServicePhase.LOADING)
@@ -62,6 +79,12 @@ class ServiceScreenState(val service: ServiceId) {
 
     /** Numbered top rows draw only at the Full look level; the screen sets this before each load. */
     var numberAllowed: Boolean = false
+
+    /**
+     * What the rows on screen were read under (the stamp, and the screen's count of forced
+     * reloads): the screen reads again only under something else.
+     */
+    internal var readUnder: Any? = null
 
     /**
      * The rails whose heading shows on the opening screen, set by the page each time it lays out;
@@ -94,32 +117,134 @@ class ServiceScreenState(val service: ServiceId) {
     /** A service's last read and the stamp it was read under. */
     private class Kept(val stamp: Any, val read: Read)
 
-    private companion object {
+    /**
+     * One read of a service's page under way, in the order the page needs it: `open` reads what
+     * decides the page (the rails and their counts, the featured title) and lines up the sections
+     * in display order, a query each; `rows` then reads them until enough have cards. No provider
+     * request.
+     */
+    private class Reading(private val index: StreamingQueries, private val service: ServiceId, private val numbers: Boolean) {
+        private var phase = ServicePhase.LOADING
+        private var featured: StreamingTitle? = null
+        private var partial = false
+        private var titles = 0
+        private val rows = ArrayList<Row>()
+        private val todo = ArrayDeque<suspend () -> Row>()
+
+        /** True once every section has been read. */
+        val done: Boolean get() = todo.isEmpty()
+
+        suspend fun open() {
+            val info = index.rails(service)
+            if (!index.status.value.ready || (info.empty && info.pending)) return
+            if (info.empty) {
+                phase = ServicePhase.EMPTY
+                return
+            }
+            titles = info.movies + info.series
+            partial = info.pending
+            if (titles < FEW_TITLES) {
+                phase = ServicePhase.FEW
+                // Every title fits one rail per kind, so there is no See all tile.
+                todo.add { saved(ROW_CONTINUE) }
+                todo.add { saved(ROW_MY_LIST) }
+                todo.add { Row(ROW_ALL_SERIES, index.page(service, ROW_ALL_SERIES, 0, FEW_TITLES).titles.map(RailCard::of), false, false, info.series) }
+                todo.add { Row(ROW_ALL_MOVIES, index.page(service, ROW_ALL_MOVIES, 0, FEW_TITLES).titles.map(RailCard::of), false, false, info.movies) }
+            } else {
+                phase = ServicePhase.READY
+                val counts = info.rails.associate { it.spec.id to it.count }
+                for (section in ServiceRows.sections(service, info.rails.map { it.spec })) todo.add { row(section, counts) }
+            }
+            featured = index.featured(service).firstOrNull()
+        }
+
+        /** Reads sections until `upTo` rows have cards, or to the last one. */
+        suspend fun rows(upTo: Int) {
+            while (rows.size < upTo) {
+                val row = (todo.removeFirstOrNull() ?: return)()
+                if (row.cards.isNotEmpty()) rows.add(row)
+            }
+        }
+
+        /** What has been read so far. */
+        fun read(): Read = Read(phase, rows.toList(), featured, partial, titles)
+
+        private suspend fun saved(id: String): Row {
+            val limit = ServiceRows.ROW_LIMIT
+            val list = if (id == ROW_CONTINUE) index.continueWatching(service, limit + 1) else index.myList(service, limit + 1)
+            // The extra entry only says there are more: it is not drawn.
+            return Row(id, list.take(limit).map(RailCard::of), list.size > limit, numbered = false, count = 0)
+        }
+
+        private suspend fun row(section: Section, counts: Map<String, Int>): Row = when (section.id) {
+            ROW_CONTINUE, ROW_MY_LIST -> saved(section.id)
+            ROW_BRANDS -> Row(ROW_BRANDS, section.brands.mapNotNull { rail -> rail.facet?.let(RailCard::of) }, false, false, 0)
+            else -> {
+                val numbered = section.numbered && numbers
+                val page = index.page(service, section.id, 0, ServiceRows.ROW_LIMIT).titles
+                val shown = if (numbered) page.take(ServiceRows.NUMBERED_LIMIT) else page
+                val count = counts[section.id] ?: page.size
+                Row(section.id, shown.map(RailCard::of), count > shown.size, numbered, count)
+            }
+        }
+    }
+
+    companion object {
         /**
          * The last read of each service while the app process lives: twelve at most, each a few
          * hundred titles of rail cards. Gone with the process, like the entrances.
          */
-        val kept: MutableMap<ServiceId, Kept> = Collections.synchronizedMap(EnumMap(ServiceId::class.java))
+        private val kept: MutableMap<ServiceId, Kept> = Collections.synchronizedMap(EnumMap(ServiceId::class.java))
+
+        /**
+         * Reads a service's page before it is opened and keeps it under `stamp`, as a load does,
+         * so the page shows it in its first frame (`restore`). The wall calls it for the tile
+         * focus rests on. From the index only, like every read here: no provider request.
+         */
+        suspend fun warm(index: StreamingQueries, service: ServiceId, stamp: Any, numbers: Boolean) {
+            if (kept.get(service)?.stamp == stamp) return
+            val read = withContext(Dispatchers.IO) {
+                val reading = Reading(index, service, numbers)
+                reading.open()
+                reading.rows(Int.MAX_VALUE)
+                reading.read()
+            }
+            if (read.phase != ServicePhase.LOADING) kept.put(service, Kept(stamp, read))
+        }
     }
 
     /**
      * Reads everything from part B's queries; no provider request. Keeps focus by card key.
-     * `stamp` names everything the read depends on outside the index's own answers (the index's
-     * generation, the parental session, the store's last write, the look level); the read is kept
-     * under it for the next time the service opens.
+     * `stamp` names everything the read depends on outside the index's own answers (`serviceStamp`);
+     * the read is kept under it for the next time the service opens.
+     *
+     * The first load of a page goes on screen in two steps: the featured title and the first rows
+     * as soon as they are read, then all of it. A page is a query a section, a dozen or more, and
+     * until the last had answered the page showed only its wordmark, though the opening screen
+     * holds the featured title and a rail or two. A reload shows nothing until it is whole: its
+     * first rows alone would take the rails below from under the focus.
      */
     suspend fun load(index: StreamingQueries, stamp: Any) {
-        val numbers = numberAllowed
-        val read = withContext(Dispatchers.IO) { read(index, numbers) }
+        val reading = Reading(index, service, numberAllowed)
+        val first = !loaded
+        withContext(Dispatchers.IO) {
+            reading.open()
+            if (first) reading.rows(FIRST_ROWS)
+        }
+        if (first && !reading.done) apply(reading.read())
+        val read = withContext(Dispatchers.IO) {
+            reading.rows(Int.MAX_VALUE)
+            reading.read()
+        }
         if (read.phase != ServicePhase.LOADING) kept.put(service, Kept(stamp, read))
         apply(read)
     }
 
     /**
-     * Shows at once what the service showed when it was last open, when nothing it depends on has
-     * changed since (same `stamp`). Without it a service opened a second time showed only its
-     * wordmark until its first load came back. A lock, an unlock or any other write gives a new
-     * stamp, so a kept read never shows a title the rules hide now. True when it showed one.
+     * Shows at once what the service showed when it was last open, or what the wall read ahead,
+     * when nothing it depends on has changed since (same `stamp`). Without it a service showed
+     * only its wordmark until its first load came back. A lock, an unlock or any other write gives
+     * a new stamp, so a kept read never shows a title the rules hide now. True when it showed one.
      */
     fun restore(stamp: Any): Boolean {
         val keep = kept.get(service) ?: return false
@@ -128,52 +253,14 @@ class ServiceScreenState(val service: ServiceId) {
         return true
     }
 
-    private suspend fun read(index: StreamingQueries, numbers: Boolean): Read {
-        val info = index.rails(service)
-        if (!index.status.value.ready || (info.empty && info.pending)) return Read(ServicePhase.LOADING)
-        if (info.empty) return Read(ServicePhase.EMPTY)
-        val total = info.movies + info.series
-        val few = total < FEW_TITLES
-        val limit = ServiceRows.ROW_LIMIT
-        val rows = ArrayList<Row>()
-
-        suspend fun saved(id: String) {
-            val list = if (id == ROW_CONTINUE) index.continueWatching(service, limit + 1) else index.myList(service, limit + 1)
-            // The extra entry only says there are more: it is not drawn.
-            rows.add(Row(id, list.take(limit).map(RailCard::of), list.size > limit, numbered = false, count = 0))
-        }
-
-        if (few) {
-            // Every title fits one rail per kind, so there is no See all tile.
-            saved(ROW_CONTINUE)
-            saved(ROW_MY_LIST)
-            rows.add(Row(ROW_ALL_SERIES, index.page(service, ROW_ALL_SERIES, 0, FEW_TITLES).titles.map(RailCard::of), false, false, info.series))
-            rows.add(Row(ROW_ALL_MOVIES, index.page(service, ROW_ALL_MOVIES, 0, FEW_TITLES).titles.map(RailCard::of), false, false, info.movies))
-        } else {
-            val counts = info.rails.associate { it.spec.id to it.count }
-            for (section in ServiceRows.sections(service, info.rails.map { it.spec })) {
-                when (section.id) {
-                    ROW_CONTINUE, ROW_MY_LIST -> saved(section.id)
-                    ROW_BRANDS -> rows.add(
-                        Row(ROW_BRANDS, section.brands.mapNotNull { rail -> rail.facet?.let(RailCard::of) }, false, false, 0),
-                    )
-                    else -> {
-                        val numbered = section.numbered && numbers
-                        val page = index.page(service, section.id, 0, limit).titles
-                        val shown = if (numbered) page.take(ServiceRows.NUMBERED_LIMIT) else page
-                        val count = counts[section.id] ?: page.size
-                        rows.add(Row(section.id, shown.map(RailCard::of), count > shown.size, numbered, count))
-                    }
-                }
-            }
-        }
-        return Read(
-            phase = if (few) ServicePhase.FEW else ServicePhase.READY,
-            rows = rows.filter { it.cards.isNotEmpty() },
-            featured = index.featured(service).firstOrNull(),
-            partial = info.pending,
-            titles = total,
-        )
+    /**
+     * Asks again whether more titles may still arrive, the one part of a read that can change
+     * under an equal stamp: a sync or a background pass starts and ends without a store write or
+     * a new generation. One query, answered from counts the index holds in memory.
+     */
+    suspend fun refreshPartial(index: StreamingQueries) {
+        val pending = withContext(Dispatchers.IO) { index.rails(service).pending }
+        partial = pending && phase != ServicePhase.EMPTY
     }
 
     private fun apply(read: Read) {

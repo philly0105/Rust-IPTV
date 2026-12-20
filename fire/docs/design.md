@@ -1111,7 +1111,7 @@ process lives: a relock or a return from standby does not replay it) and the sys
 duration scale is not 0. It is decided when the page first composes. The host marks the
 service entered as the overlay starts, so Back during it does not bring it back next time.
 `ServiceScreen` starts the page's read from the index when the page is pushed, on the IO pool, so
-it runs while the entrance plays.
+it runs while the entrance plays; when the wall has read the page ahead, the page starts from that.
 
 The entrance has its own clock (`EntranceClock`), not a tween. It starts in the frame that pushes
 the page, over the overlay drawn alone, and each frame moves it on by the time since the last
@@ -1172,9 +1172,20 @@ Select opens a title, Play plays a movie from its resume point or resumes a Cont
 entry, Menu opens the title's menu (Details, Play for a movie, My List, Mark watched or unwatched,
 See all in the row). Back returns to the wall. States (`ServicePhase`): loading (the wordmark, a
 spinner and a line) while there are no titles yet and a pass can still bring them; empty, with
-Back to Streaming; few titles; and ready, with a slim line while more may arrive. A service opened
-a second time shows its last read in its first frame, while the stamp it was read under (the index
-generation, the PIN session, the Store's last write, whether numbering is allowed) still matches.
+Back to Streaming; few titles; and ready, with a slim line while more may arrive.
+
+A page's read is a query a section. Its first load goes on screen in two steps: the featured title
+and the first three rows with cards as soon as they are read (all the opening screen holds), then
+the whole page; a reload shows nothing until it is whole, so no rail leaves from under the focus.
+The last read of each service is kept while the process lives, under a stamp of everything it
+depends on besides the index's answers (`serviceStamp`: the index generation, the PIN session, the
+Store's last write, whether numbering is allowed), and a service opened again shows it in its
+first frame while the stamp still matches. The wall reads ahead the same way: 250 ms after focus
+rests on a tile (before any tile has focus, the one focus will land on) it reads that service's
+page from the index into the kept reads and loads the look's font files, off the main thread and
+without a provider or image request, so a first opening also starts from a read. A read standing
+under an equal stamp is not made again: only the more-coming line is asked again, one query of
+counts held in memory.
 
 See all (`ServiceGridScreen`). One row as a grid in the same look, six posters or four wide cards a
 line (Continue watching uses the look's continue kind, every other grid its card kind). An order
@@ -1199,7 +1210,9 @@ service page on the card it left. Play opens the player in its own theme over ev
 Back from it returns to the title page in its look.
 
 Screens reload on the index's `generation`, `parental.unlocked` and every Store write (after a
-short settle, since writes come in bursts). Everything a Streaming screen says lives in
+short settle, since writes come in bursts). A service page or a See all grid that comes back to
+the front with none of these changed (from a title page or the player) keeps what it shows and
+reads nothing. Everything a Streaming screen says lives in
 `strings_streaming.xml`; data-dependent words (row titles, counts through `Sources.formatCount`)
 come from `StreamingText`, and service and brand names from `ServiceId.brand` and
 `ServiceFacet.brandName`, passed as `%1$s`.
@@ -1323,8 +1336,9 @@ behaviour against the desktop. Titles in every other Streaming test are invented
 - App side: `LooksTest` (one look per service in `ServiceId` order, timings and focus in range,
   wordmarks drawable, faces and weights, capitals and numerals as the desktop sets them),
   `LookContrastTest` (the contrast rule above), `ThemeTest` (the default `TsrLook` is today's
-  values), `EntranceTest` (the entrance clock), `NavigatorTest` (the Streaming routes and the
-  paths out of a service), and in `testDebug` `StreamingDemoProviderTest` and
+  values), `EntranceTest` (the entrance clock), `ServiceScreenStateTest` (a page's read: the two
+  steps of a first load, the kept read, the read ahead), `NavigatorTest` (the Streaming routes and
+  the paths out of a service), and in `testDebug` `StreamingDemoProviderTest` and
   `DemoPosterFetcherTest`.
 - Run only the tests that cover your change while you work; run the whole `:core:test` once
   before handing off.

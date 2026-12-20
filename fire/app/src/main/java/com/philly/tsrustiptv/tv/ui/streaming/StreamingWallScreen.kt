@@ -7,6 +7,7 @@
 // can. The wall draws in the app's theme; only the tiles carry brand colours.
 package com.philly.tsrustiptv.tv.ui.streaming
 
+import android.content.Context
 import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +36,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.res.ResourcesCompat
 import com.philly.tsrustiptv.core.ServiceId
 import com.philly.tsrustiptv.core.SettingsModel
 import com.philly.tsrustiptv.core.Wall
@@ -51,6 +53,8 @@ import com.philly.tsrustiptv.tv.ui.ToastKind
 import com.philly.tsrustiptv.tv.ui.Tsr
 import com.philly.tsrustiptv.tv.ui.TsrLook
 import com.philly.tsrustiptv.tv.ui.TsrScope
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookLevel
+import com.philly.tsrustiptv.tv.ui.streaming.look.LookSpec
 import com.philly.tsrustiptv.tv.ui.streaming.look.Looks
 import com.philly.tsrustiptv.tv.ui.widgets.EmptyState
 import com.philly.tsrustiptv.tv.ui.widgets.MenuItem
@@ -70,6 +74,9 @@ private const val SPINNER_DELAY_MS = 300L
 
 /** After the first load, a reload waits this long: store writes come in bursts. */
 private const val RELOAD_SETTLE_MS = 300L
+
+/** How long focus rests on a tile before its page is read ahead: a tile passed over costs nothing. */
+private const val AHEAD_REST_MS = 250L
 
 @Composable
 fun StreamingWallScreen() {
@@ -120,6 +127,28 @@ fun StreamingWallScreen() {
 
     val current = wall
     val tiles = current?.tiles.orEmpty()
+
+    // The page of the tile focus rests on (before any has focus, the one it will land on) is read
+    // ahead and kept under the stamp the page will ask with, so its first frame shows its rows
+    // instead of a wordmark waiting for them; the look's font files are loaded with it, off the
+    // main thread. From the index and the app's resources only: no provider or image request.
+    // Leaving the wall or moving on ends it.
+    val aheadId = (focusedId ?: StreamingMemory.lastService?.id ?: tiles.firstOrNull()?.service?.id)
+        ?.takeIf { id -> tiles.any { it.service.id == id } }
+    LaunchedEffect(active, aheadId, stamp) {
+        val service = ServiceId.parse(aheadId ?: return@LaunchedEffect) ?: return@LaunchedEffect
+        if (!active) return@LaunchedEffect
+        delay(AHEAD_REST_MS)
+        try {
+            val full = LookLevel.of(app.store.str("streamingLook")) == LookLevel.FULL
+            ServiceScreenState.warm(app.streaming, service, serviceStamp(status.generation, unlocked, change.stamp, full), numbers = full)
+            if (full) Looks.get(service.id)?.let { loadFaces(context, it) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("StreamingWall", "read ahead failed: ${e.javaClass.simpleName}")
+        }
+    }
 
     // The focused tile left the wall: focus moves to the tile now in its place (or the last one).
     LaunchedEffect(refocus, tiles) {
@@ -245,13 +274,24 @@ private fun WallTileItem(
     )
 }
 
+/**
+ * Loads a look's font files with the call Compose makes for a bundled font, so the typefaces are
+ * in that call's cache when the page lays out its first title: the first load of each file
+ * otherwise runs on the main thread in the page's first frames.
+ */
+private suspend fun loadFaces(context: Context, look: LookSpec) = withContext(Dispatchers.IO) {
+    for (face in listOfNotNull(look.type.face, look.type.numerals)) {
+        for (file in face.files) ResourcesCompat.getFont(context, file.res)
+    }
+}
+
 private fun open(nav: Navigator, service: ServiceId) {
     StreamingMemory.lastService = service
     nav.push(Route.Service(service.id))
 }
 
 /** Menu on a tile: Open, or hide the service (Settings > Streaming brings it back). */
-private fun tileMenu(nav: Navigator, context: android.content.Context, service: ServiceId) {
+private fun tileMenu(nav: Navigator, context: Context, service: ServiceId) {
     val items = listOf(
         MenuItem("open", context.getString(R.string.streaming_menu_open)),
         MenuItem("hide", context.getString(R.string.streaming_menu_hide)),

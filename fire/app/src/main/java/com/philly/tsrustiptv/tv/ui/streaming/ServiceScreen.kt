@@ -112,8 +112,12 @@ fun ServiceScreen(route: Route.Service) {
 
 /**
  * Loads the page's read on the reload triggers (contract C 5, Reloading), whether or not the page
- * is composed yet. A service opened again shows its last read at once, while this visit's first
- * load runs.
+ * is composed yet. A service opened again, or one the wall read ahead, shows that read at once.
+ *
+ * A read is made only under a new stamp (or when an action asked for a reload). Coming back from
+ * a title page or the player with nothing changed used to read the whole page again, a query a
+ * rail, while the user was already moving; so did a page that had just shown its kept read. Under
+ * an equal stamp only the more-coming line can be out of date, and it is asked on its own.
  */
 @Composable
 private fun ServiceLoad(service: ServiceId, look: ActiveLook?, state: ServiceScreenState, reloadTick: Int) {
@@ -123,21 +127,27 @@ private fun ServiceLoad(service: ServiceId, look: ActiveLook?, state: ServiceScr
     val unlocked by app.parental.unlocked.collectAsState()
     val change by app.store.changes.collectAsState()
     val numberAllowed = look?.level == LookLevel.FULL
-    // Everything a read depends on besides the index's answers: a kept read is shown only under the same.
-    val stamp = listOf(status.generation, unlocked, change.stamp, numberAllowed)
-    var restored by remember(service) {
+    // A kept read is shown only under the same stamp.
+    val stamp = serviceStamp(status.generation, unlocked, change.stamp, numberAllowed)
+    val readKey = stamp to reloadTick
+    remember(service) {
         state.numberAllowed = numberAllowed
-        mutableStateOf(state.restore(stamp))
+        if (state.restore(stamp)) state.readUnder = readKey
     }
 
     LaunchedEffect(active, status.generation, unlocked, change.stamp, reloadTick) {
         if (!active) return@LaunchedEffect
-        // Writes come in bursts: wait for the last one. A restored read is refreshed at once.
-        if (state.loaded && !restored) delay(300)
-        restored = false
+        val standing = state.readUnder == readKey && (state.phase == ServicePhase.READY || state.phase == ServicePhase.FEW)
+        // Writes come in bursts: wait for the last one.
+        if (state.loaded && !standing) delay(300)
         state.numberAllowed = numberAllowed
         try {
-            state.load(app.streaming, stamp)
+            if (standing) {
+                state.refreshPartial(app.streaming)
+            } else {
+                state.load(app.streaming, stamp)
+                state.readUnder = readKey
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

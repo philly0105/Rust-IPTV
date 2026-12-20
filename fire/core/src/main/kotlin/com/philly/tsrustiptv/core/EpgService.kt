@@ -626,9 +626,10 @@ class EpgService(
         val parser = XmltvParser(job.ids, job.fromSec, job.toSec, chunkSize)
         parser.nameKeys = job.nameKeys
         val total = file.length()
-        // Reading a guide is minutes of work for one core of a Stick, and somebody is browsing
-        // meanwhile: this thread gives way to the ones that draw and play. It holds no lock a
-        // screen waits for while it reads (the catalog was read before, the index is swapped after).
+        // Reading a guide keeps one core of a Stick busy for a good while, and somebody is
+        // browsing meanwhile: this thread gives way to the ones that draw and play. It holds no
+        // lock a screen waits for while it reads (the catalog was read before it, the index is
+        // swapped after it).
         val thread = Thread.currentThread()
         val priority = thread.priority
         thread.priority = Thread.MIN_PRIORITY

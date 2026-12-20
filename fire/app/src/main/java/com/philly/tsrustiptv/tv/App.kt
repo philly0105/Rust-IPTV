@@ -170,6 +170,7 @@ class App : Application() {
                 importSources()
             }
             ready.complete(Unit)
+            scope.launch { player.warmUp { inFront } }
             // Beside the background index, not inside it: a long Streaming build never delays the
             // provider work that loop schedules, and neither stopping stops the other.
             launch(Dispatchers.IO) {

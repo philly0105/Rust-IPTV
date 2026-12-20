@@ -638,11 +638,33 @@ keyboard types into it directly, Enter on it is Done, Play/Pause is Done, Rewind
 draws it. Live TV's preview and the full-screen `PlayerScreen` both use it; only one plays at a
 time: `engine.play(address, startMs)` replaces whatever played, `engine.stop()` gives the
 connection back, `engine.player` is the ExoPlayer for listeners and tracks, `engine.streaming`
-is true while a stream is loaded. The buffer holds up to 50 s or a fifth of the heap (16 to
-48 MB), whichever is less: it lives on the Java heap, and ExoPlayer's default size target would
-not fit on the device. ExoPlayer does not ask again when a load answers HTTP 4xx or a connection
-limit code such as 509: that is the provider refusing, and asking again only counts more
-connections against the account, so the error is reported at once.
+is true while a stream is loaded. A stream starts playing with 1 s of media buffered, and after
+a stall with 3 s. The buffer holds up to 50 s or a fifth of the heap (16 to 48 MB), whichever is
+less: it lives on the Java heap, and ExoPlayer's default size target would not fit on the
+device. When that allowance is 32 MB or more, the last 12 s played stay in it (back to a
+keyframe), so a 10 s rewind plays from memory instead of asking the provider for the file again;
+they come out of the same allowance, so a file of 20 Mbit/s keeps about 30 MB behind and plays
+with only a few seconds buffered ahead. The stream's own HTTP client gives a host 8 s to accept
+the connection (catalog calls keep the app's 15 s).
+
+ExoPlayer does not ask again when a load answers HTTP 4xx or a connection limit code such as
+509: that is the provider refusing, and asking again only counts more connections against the
+account, so the error is reported at once. Until a stream has played (reached ready once), the
+playback plan below is the retry layer and ExoPlayer is not a second one: a failed load is asked
+for once more, at once, and then reported, and a progressive stream answered with any other bad
+status (a 5xx) is reported without another ask (`PlayerLogic.answerIsFinal`, `loadRetries`). A
+channel that is down so shows Trying again after one or two requests and the error card after
+two to four, in well under a second, where ExoPlayer's own count took eight requests and six
+seconds; a host that never answers reaches the card in about 32 s (four connection attempts of
+8 s). Once a stream has played, ExoPlayer reconnects as it does by default (three more asks, six
+for live MPEG-TS), so a drop in the middle is ridden out as before.
+
+`engine.warmUp` runs once, three seconds after the app's graph is ready and only while the app
+is in front and no stream has started: off the main thread it reads the device's decoder list
+for the usual formats and builds the ExoPlayer, which the first Select of a run would otherwise
+wait for. It asks no provider for anything. With `adb shell setprop log.tag.TsrPlayer DEBUG` the
+engine logs a count of the streams it starts and the requests it makes for them, and how long
+the player and each video decoder took to build; never an address.
 
 The player asks `Catalog.streamUrl` and plays the address as `PlayerEngine.typeOf(address)` says:
 `.m3u8` is HLS, `.mpd` is DASH, `.ts` and the file containers are progressive (ExoPlayer tells

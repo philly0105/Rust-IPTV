@@ -177,6 +177,28 @@ class PlayerLogicTest {
         assertEquals(StreamError.UNKNOWN, PlayerLogic.streamError(ErrorCode.STORAGE))
     }
 
+    @Test fun failedLoadsBeforeAndAfterTheStreamPlayed() {
+        // A refusal is final whatever the stream is and whenever it comes.
+        for (status in listOf(401, 403, 404, 429, 458, 509)) {
+            for (progressive in listOf(true, false)) {
+                for (played in listOf(true, false)) {
+                    assertTrue("$status $progressive $played", PlayerLogic.answerIsFinal(status, progressive, played))
+                }
+            }
+        }
+        // A channel that is down: the plan retries with a fresh address, the platform player doesn't.
+        assertTrue(PlayerLogic.answerIsFinal(503, progressive = true, played = false))
+        assertTrue(PlayerLogic.answerIsFinal(502, progressive = true, played = false))
+        assertFalse("a stream that has played reconnects as before", PlayerLogic.answerIsFinal(503, progressive = true, played = true))
+        assertFalse("HLS and DASH keep their own handling", PlayerLogic.answerIsFinal(503, progressive = false, played = false))
+        assertFalse(PlayerLogic.answerIsFinal(503, progressive = false, played = true))
+
+        assertEquals("before it has played: asked once more, then reported", 1, PlayerLogic.loadRetries(played = false, own = 3))
+        assertEquals(1, PlayerLogic.loadRetries(played = false, own = 6))
+        assertEquals("afterwards the platform player's own count", 3, PlayerLogic.loadRetries(played = true, own = 3))
+        assertEquals(6, PlayerLogic.loadRetries(played = true, own = 6))
+    }
+
     @Test fun searchTitle() {
         assertEquals("Heat", PlayerLogic.searchTitle("EN - Heat (1995)"))
         assertEquals("Heat", PlayerLogic.searchTitle("  Heat [1995] "))

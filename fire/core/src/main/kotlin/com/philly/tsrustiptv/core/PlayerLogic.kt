@@ -315,6 +315,25 @@ object PlayerLogic {
     fun isRefusal(error: StreamError): Boolean =
         error == StreamError.AUTH || error == StreamError.REFUSED || error == StreamError.NOT_FOUND || error == StreamError.LIMIT
 
+    /**
+     * True when the platform player must not ask again after a load answered HTTP `status`. A 4xx or
+     * a connection limit code is the provider refusing, whenever it comes: asking again only counts
+     * more connections against the account. Any other bad status (a 5xx: the channel is down) is
+     * final too for a progressive stream that has not played yet, because the plan retries that
+     * once with a fresh address; one that has played reconnects as the platform player does, and
+     * HLS and DASH keep their own handling.
+     */
+    fun answerIsFinal(status: Int, progressive: Boolean, played: Boolean): Boolean =
+        status in 400..499 || isRefusal(streamError(status, PlayerFault.OTHER)) || (progressive && !played)
+
+    /**
+     * How many failed loads in a row the platform player rides out before it reports the error.
+     * Before the stream has played: one (it asks once more, at once), then the plan decides, so a
+     * dead channel is reported after two requests instead of four spread over three seconds. Once it
+     * has played: `own`, the platform player's count, so a drop mid-stream reconnects as before.
+     */
+    fun loadRetries(played: Boolean, own: Int): Int = if (played) own else 1
+
     /** The player's code for a catalog or relay call that failed. */
     fun streamError(code: ErrorCode): StreamError = when (code) {
         ErrorCode.AUTH, ErrorCode.EXPIRED -> StreamError.AUTH

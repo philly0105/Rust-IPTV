@@ -425,9 +425,16 @@ private class FocusLiftNode(private var focused: Boolean, private var shape: Sha
     private val level = FocusLevel(focused)
     private var drawn = false
 
+    /** The scale at full lift, as last read while attached. */
+    private var full = 1f
+
+    // The layer outlives the node's attachment: a lazy list keeps an item that scrolled away for
+    // its next one, nodes detached and layers in place, and Compose runs this block again when the
+    // level it read changes, which the reset of a card that was still growing or shrinking does.
+    // The look can only be read while attached, so the last scale read is kept for that run.
     private val grow: GraphicsLayerScope.() -> Unit = {
-        val to = if (scale.isNaN()) currentValueOf(LocalTsrLook).focusScale else scale
-        val s = 1f + (to - 1f) * level.value
+        if (isAttached) full = if (scale.isNaN()) currentValueOf(LocalTsrLook).focusScale else scale
+        val s = 1f + (full - 1f) * level.value
         scaleX = s
         scaleY = s
     }

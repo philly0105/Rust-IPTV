@@ -631,8 +631,9 @@ with the same arguments they compare equal, so a composable handed one in its `m
 skipped, and a focusable adds nothing to the composition. Their nodes read `Tsr.colors`, `Tsr.look`
 and the focus layer where they sit (`currentValueOf`); the ring's node leaves automatic
 invalidation on, which is what redraws it when the colours or the look change. A node that a lazy
-list hands to another item forgets the item before (`onReset`), and a colour or growth that changes
-before its element
+list hands to another item forgets the item before (`onReset`); while the list keeps it, detached,
+its layer stays and Compose may run the layer's block, so that block reads nothing from the
+composition then. A colour or growth that changes before its element
 was first drawn is applied at once instead of animated. `Basics.kt`: `ActionButton` (40 dp; accent fill when focused, a raised
 surface at rest, white with an edge on Daylight), `Spinner`, `ProgressBar`, `LogoPlate`,
 `EmptyState` (an icon in a disc, a title, one line, an optional button that takes focus),

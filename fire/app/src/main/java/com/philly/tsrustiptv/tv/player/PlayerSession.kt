@@ -5,6 +5,8 @@
 //
 // One stream at a time: every start releases the stream before it asks the catalog or the relay
 // for anything, and a zap waits a moment so a burst of presses tunes only the channel it stops on.
+// The one stream that is kept is Live TV's preview of the channel the player opens with: it is
+// taken over as it plays (takeOver), and nothing is asked for.
 // Nothing here logs an address; the log gets error codes and positions only.
 package com.philly.tsrustiptv.tv.player
 
@@ -178,7 +180,6 @@ class PlayerSession(
     private var vod: VodState? = null
     private var plan: PlaybackPlan? = null
     private var relaySourceId = ""
-    private var format = ""
 
     // ---- what the screen draws -------------------------------------------------------------------
 
@@ -604,20 +605,49 @@ class PlayerSession(
         }
         prevPending = false
         if (pinNeeded(it)) {
+            // This player has started nothing yet: a preview Live TV handed over stops, so nothing
+            // plays behind the pad.
+            if (plan == null) engine.stop()
             // No stream is asked for behind the pad, so the guide may go ahead (not while away).
             if (!stopped) askNowNext(fetch = true)
             askPin()
             return
         }
         Log.i(TAG, "tune ${index + 1} of ${list.size} (${it.javaClass.simpleName})")
-        requestStream(0)
+        if (plan == null && !stopped && engine.holds(ref)) takeOver(it) else requestStream(0)
     }
 
     // ---- the stream ------------------------------------------------------------------------------
 
     /** Ends what plays and starts the current item direct from `at` seconds. */
     private fun requestStream(at: Int) {
-        val it = item ?: return
+        run(newPlan(item ?: return, at))
+    }
+
+    /**
+     * Live TV's preview already plays this channel (it opened the player with its stream still
+     * loaded): that stream goes on, on this screen's surface, instead of being ended and asked for
+     * again, which would cost a whole tune and count a second connection in a row at the provider.
+     * Everything else is as if this player had started it: the plan, the Last channel target, the
+     * start checks, and whatever the stream reports from here on.
+     */
+    private fun takeOver(it: Playable) {
+        // The plan's steps are left out: what they would end and ask for is the stream that plays.
+        newPlan(it, 0)
+        Log.i(TAG, "took over the preview's stream")
+        newStream(context.getString(R.string.player_loading, PlayerLogic.itemName(it)))
+        clearTrackChoices()
+        // A stream that plays already reports nothing new: its tracks and state are read here.
+        listener.onTracksChanged(player.currentTracks)
+        onState()
+        askNowNext(fetch = true)
+    }
+
+    /**
+     * The bookkeeping of a new stream of `it`, the current item, from `at` seconds: its plan, and
+     * what is known of the stream before it. Answers the steps that end what plays and start it.
+     */
+    private fun newPlan(it: Playable, at: Int): List<PlayerAction> {
         val old = plan?.stop(posNow()) ?: emptyList()
         pendingPrev?.let { p ->
             val old = PlayerMemory.previous
@@ -636,7 +666,7 @@ class PlayerSession(
         statusShown = false
         vod?.start = at
         resumeAt = at
-        run(old + next.start(at))
+        return old + next.start(at)
     }
 
     /** Ends the stream and its relay session, keeping the item. */
@@ -737,11 +767,6 @@ class PlayerSession(
                 val address = out.data
                 var type = PlayerEngine.typeOf(address)
                 if (action.otherType) type = if (type == StreamType.HLS) StreamType.PROGRESSIVE else StreamType.HLS
-                format = when (type) {
-                    StreamType.HLS -> "hls"
-                    StreamType.DASH -> "dash"
-                    StreamType.PROGRESSIVE -> address.format.takeIf { f -> f.isNotEmpty() && f != "hls" && f != "dash" }.orEmpty()
-                }
                 clearTrackChoices()
                 engine.play(address, action.startSec * 1000L, type, playSpeed())
             }
@@ -806,7 +831,6 @@ class PlayerSession(
     private fun playRelay(action: PlayerAction.PlayRelay) {
         if (stopped) return
         val stream = action.stream
-        format = "hls"
         relayed = true
         vod?.start = stream.offset
         clearTrackChoices()
@@ -1859,7 +1883,7 @@ class PlayerSession(
             audioCodec = audio?.sampleMimeType ?: audio?.codecs.orEmpty(),
             streamBitrate = listOfNotNull(video?.bitrate, audio?.bitrate).filter { it > 0 }.sumOf { it.toLong() },
             measuredBitrate = DefaultBandwidthMeter.getSingletonInstance(context).bitrateEstimate,
-            format = format.ifEmpty { container },
+            format = engine.format.ifEmpty { container },
         )
     }
 

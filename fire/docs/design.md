@@ -48,8 +48,10 @@ web remote, IPTVnator backups, watch statistics, languages other than English.
 - Provider connection budget: panels count open requests against the account's connection
   limit. All provider API traffic goes through `Catalog`, one request at a time per app (a
   `Mutex`); guide downloads go through `EpgService`, one at a time; the player holds at most one
-  stream. A preview stops before full-screen playback starts and the other way round. No
-  speculative stream requests, and no second player instance for thumbnails.
+  stream. A preview stops before full-screen playback starts and the other way round, except
+  that full screen for the channel being previewed takes the preview's stream over as it is
+  (one connection, never closed and opened again). No speculative stream requests, and no
+  second player instance for thumbnails.
 - User-facing text lives in Android string resources, one file per area
   (`res/values/strings_<area>.xml`), never inline in Kotlin. `:core` returns codes and data, not
   sentences; `ui/Text.kt` maps `ErrorCode` to the what-to-do sentences of `str_errorText`.
@@ -706,6 +708,19 @@ shows now and next from cached listings only, and fetches the channel's listing 
 address is answered (or when the PIN pad is up and no stream is asked, unless the app is away). Live TV's preview drops
 the listings in flight before asking for its address and asks the guide again once it is
 answered.
+
+Full screen from Live TV's preview keeps the stream. The preview names its channel when it
+starts the engine (`engine.play(..., ref)`). Select on the previewed channel while that stream
+is loaded (`engine.holds(ref)`, playing or buffering) lets go of the preview without stopping
+the engine, and the player that opens finds the stream and takes it over
+(`PlayerSession.takeOver`) instead of ending it and tuning the same channel again: the picture
+moves to the full-screen surface, the provider sees one connection throughout, and nothing is
+asked a second time. The player sets up everything a start of its own sets up (the plan with
+its retries, the Last channel target, the stall watch, the track choices, the guide fetch), so
+an error or stall afterwards is handled as on any stream. In every other case the preview stops
+first as before: another channel, a preview still waiting for its address or showing an error,
+Play from the menu after a dialog covered the screen. A player that needs the PIN before its
+first stream stops the engine, so nothing plays behind the pad.
 
 When the app leaves the front (`onStop`), the player saves the position, gives the stream and
 the relay session back, cancels a pending zap and writes the store; `MainActivity` stops the
@@ -1441,7 +1456,7 @@ nav.play(PlayRequest(mode = "live", sourceId = sourceId, item = channel, list = 
 val engine = app.player                                         // player/PlayerEngine.kt
 if (LocalScreenActive.current) VideoSurface(engine, Modifier.size(320.dp, 180.dp))
 when (val out = app.catalog.streamUrl(sourceId, Kind.LIVE, channel)) {
-    is Outcome.Ok -> engine.play(out.data)
+    is Outcome.Ok -> engine.play(out.data)                      // ref = ... when the player may take it over
     is Outcome.Err -> ...
 }
 DisposableEffect(Unit) { onDispose { engine.stop() } }           // and when LocalScreenActive turns false

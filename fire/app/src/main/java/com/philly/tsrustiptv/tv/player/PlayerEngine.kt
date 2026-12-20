@@ -1,11 +1,13 @@
 // The one ExoPlayer of the app (docs/design.md, Playback) and the surface it draws on. Live TV's
 // preview and the full-screen player both use `App.get().player`, so only one stream ever plays:
-// starting one replaces the other. Use it on the main thread only.
+// starting one replaces the other, and a preview that plays the channel going full screen is
+// taken over as it is (`holds`). Use it on the main thread only.
 //
 //     val engine = App.get().player
 //     engine.play(address, startMs = 0)       // an Outcome.Ok of Catalog.streamUrl
 //     VideoSurface(engine, Modifier.fillMaxSize())
 //     engine.player.addListener(...)          // state, errors, tracks: the ExoPlayer itself
+//     engine.holds(ref)                       // the stream play(..., ref = ref) started still plays
 //     engine.stop()                           // releases the stream (before asking the relay)
 //     engine.awaitClosed()                    // suspends until its connections are really closed
 //
@@ -243,10 +245,11 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
      * Origin) go on every request of the stream. `startMs` is where a movie or episode resumes.
      * `type` is read from the address; pass the other one to retry a stream that failed to open.
      * `speed` is the playback speed (pitch stays natural); every stream starts at the one given, so
-     * a caller that names none (Live TV's preview) always plays at normal speed.
+     * a caller that names none (Live TV's preview) always plays at normal speed. `ref` names what
+     * plays for [holds]; only a caller whose stream another may take over gives one.
      */
     @OptIn(UnstableApi::class)
-    fun play(address: StreamAddress, startMs: Long = 0, type: StreamType = typeOf(address), speed: Float = 1f) {
+    fun play(address: StreamAddress, startMs: Long = 0, type: StreamType = typeOf(address), speed: Float = 1f, ref: String = "") {
         val http = OkHttpDataSource.Factory(streamClient)
         val headers = address.headers
         headers?.userAgent?.takeIf { it.isNotEmpty() }?.let { http.setUserAgent(it) }
@@ -279,7 +282,13 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
         p.stop()
         cancelCalls()
         openConnections.set(0)
+        held = ref
         played = false
+        format = when (type) {
+            StreamType.HLS -> "hls"
+            StreamType.DASH -> "dash"
+            StreamType.PROGRESSIVE -> address.format.takeIf { f -> f.isNotEmpty() && f != "hls" && f != "dash" }.orEmpty()
+        }
         starts++
         debug { "stream $starts starts ($type)" }
         if (startMs > 0) p.setMediaSource(source, startMs) else p.setMediaSource(source)
@@ -297,7 +306,18 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
             it.clearMediaItems()
         }
         cancelCalls()
+        held = ""
         streaming = false
+    }
+
+    /**
+     * True while the stream that [play] was given `ref` for is loaded, playing or buffering. Live
+     * TV's preview names its channel so, and the full-screen player takes that stream over as it
+     * is instead of ending it and asking the provider for the same channel again.
+     */
+    fun holds(ref: String): Boolean {
+        val state = created?.playbackState
+        return ref.isNotEmpty() && held == ref && (state == Player.STATE_READY || state == Player.STATE_BUFFERING)
     }
 
     /**
@@ -317,6 +337,7 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
     fun release() {
         created?.release()
         created = null
+        held = ""
         streaming = false
     }
 
@@ -328,9 +349,19 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
     var streaming = false
         private set
 
+    /** The `ref` [play] was given for the stream that is loaded, "" when it got none. */
+    private var held = ""
+
     /** True once the stream that is loaded has played. Set on the main thread, read by ExoPlayer's loader. */
     @Volatile
     private var played = false
+
+    /**
+     * How the stream that is loaded is read, for the stream info: "hls", "dash", or for a
+     * progressive stream the format its address names ("" when it names none).
+     */
+    var format = ""
+        private set
 
     /**
      * ExoPlayer asks again when a load fails. An HTTP 4xx, or one of the connection limit codes

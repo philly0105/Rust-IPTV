@@ -1416,21 +1416,27 @@ object TitleBounds {
 
     /** The display name a card shows: cut to NAME_BYTES with an ellipsis when longer. */
     fun name(display: String): String {
-        if (jsonBytes(display) <= NAME_BYTES) return display
+        if (fits(display, NAME_BYTES)) return display
         return display.substring(0, prefix(display, NAME_BYTES - ELLIPSIS_BYTES)).trimEnd() + ELLIPSIS
     }
 
     /** A merge key (KeyInput.base), cut to its first KEY_BYTES. Keys that agree that far are one title. */
-    fun key(base: String): String = if (jsonBytes(base) <= KEY_BYTES) base else base.substring(0, prefix(base, KEY_BYTES))
+    fun key(base: String): String = if (fits(base, KEY_BYTES)) base else base.substring(0, prefix(base, KEY_BYTES))
 
     /** Whether an item's id is short enough to index. */
-    fun idFits(id: String): Boolean = jsonBytes(id) <= ID_BYTES
+    fun idFits(id: String): Boolean = fits(id, ID_BYTES)
 
     /** A poster address, or "" when it is too long to keep. */
-    fun poster(url: String): String = if (jsonBytes(url) <= POSTER_BYTES) url else ""
+    fun poster(url: String): String = if (fits(url, POSTER_BYTES)) url else ""
 
     /** A rating as the provider gave it, or "" when it is too long to be one. */
-    fun rating(text: String): String = if (jsonBytes(text) <= RATING_BYTES) text else ""
+    fun rating(text: String): String = if (fits(text, RATING_BYTES)) text else ""
+
+    /**
+     * Whether `s` takes at most `budget` bytes. A character takes six at most, so nearly every
+     * string of a catalog is short enough to fit without being read.
+     */
+    private fun fits(s: String, budget: Int): Boolean = s.length * 6L <= budget || jsonBytes(s) <= budget
 
     /**
      * The copies a row keeps, from copies sorted preferred first: all of them up to COPIES_MAX;

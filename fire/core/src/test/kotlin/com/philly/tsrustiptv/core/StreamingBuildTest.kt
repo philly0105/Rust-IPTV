@@ -1518,6 +1518,32 @@ class StreamingBuildTest {
         assertEquals(fnv64("movie\u0002velmor tide"), StreamingFiles.keyHash(Kind.MOVIE, "velmor tide"))
     }
 
+    @Test fun aBoundIsTheSameWhetherAShortStringIsReadOrNot() {
+        // A string short enough to fit whatever it holds is not read. Around every bound, in the
+        // characters that take one, two, three, four (a pair) and six bytes, the answer is the
+        // one the byte count gives.
+        for (unit in listOf("a", "\"", "é", "東", "🎬", "\u0001")) {
+            for (bound in listOf(TitleBounds.NAME_BYTES, TitleBounds.KEY_BYTES, TitleBounds.ID_BYTES, TitleBounds.POSTER_BYTES, TitleBounds.RATING_BYTES)) {
+                val each = TitleBounds.jsonBytes(unit).toInt()
+                for (count in listOf(0, 1, bound / 6 / unit.length - 1, bound / 6 / unit.length, bound / 6 / unit.length + 1, bound / each - 1, bound / each, bound / each + 1)) {
+                    if (count < 0) continue
+                    val s = unit.repeat(count)
+                    val fits = TitleBounds.jsonBytes(s) <= bound
+                    when (bound) {
+                        TitleBounds.ID_BYTES -> assertEquals(s, fits, TitleBounds.idFits(s))
+                        TitleBounds.POSTER_BYTES -> assertEquals(if (fits) s else "", TitleBounds.poster(s))
+                        TitleBounds.RATING_BYTES -> assertEquals(if (fits) s else "", TitleBounds.rating(s))
+                        // NAME_BYTES and KEY_BYTES are one number.
+                        else -> {
+                            assertEquals(s, fits, TitleBounds.name(s) == s)
+                            assertEquals(s, fits, TitleBounds.key(s) == s)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     @Test fun aRowKeepsEachCategorysBestCopyThenTheBestOfTheRest() {
         // 90 copies in category 0, then one in each of categories 1 to 10, best first.
         val copies = List(90) { 0 to it } + List(10) { (it + 1) to (90 + it) }

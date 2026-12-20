@@ -40,6 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
@@ -426,7 +427,13 @@ fun VodBackdrop(url: String, dim: Float = 0f) {
             val request = remember(url) { ImageRequest.Builder(context).data(url).size(1280, 720).build() }
             AsyncImage(
                 model = request, contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha },
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    this.alpha = alpha
+                    // The layer holds one picture and nothing over it, so its alpha goes onto the
+                    // picture as it is drawn. Left to itself a fading layer is first drawn into a
+                    // buffer the size of the screen, on every frame of the fade.
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                },
                 onSuccess = { loaded = true },
             )
         }

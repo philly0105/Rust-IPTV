@@ -285,15 +285,43 @@ sample state should apply to screens already open.
 1. **Turn on ADB debugging.** On the Fire TV open Settings, My Fire TV, About, and press Select
    on the device name seven times to show Developer options. In Developer options turn on ADB
    debugging. The TV's address is under About, Network.
-2. **Install.** On a computer on the same network:
+2. **Install.** On a computer on the same network, with the Android SDK (`ANDROID_HOME` set, or
+   Android Studio's own SDK folder for the PowerShell script):
 
    ```sh
-   adb connect <tv address>:5555     # accept the prompt on the TV the first time
-   adb install -r app/build/outputs/apk/release/app-release.apk
+   sh tools/install.sh app/build/outputs/apk/release/app-release.apk <tv address>:5555
    ```
+
+   ```powershell
+   tools\install.ps1 app\build\outputs\apk\release\app-release.apk <tv address>:5555
+   ```
+
+   Accept the prompt on the TV the first time, then run it again. The script connects, installs
+   over the copy on the TV (`adb install -r`), has the TV compile the app, and prints what the
+   TV now holds, which should read `status=speed`.
 
 3. The app appears under Your Apps as Tsrust IPTV. For a private install, push the import file
    (above) before the first start.
+
+Why a script and not `adb install`: a sideloaded app is not compiled. It starts on the
+interpreter, the TV compiles the parts it saw used only on some later night while it idles, and
+every update throws that away. So after a plain install each screen's first opening, the first
+scroll of each list and the first channel change run several times slower than they need to.
+`cmd package compile`, which the script runs, does that work at install time. It works for the
+adb shell user from Android 7, so on Fire OS 6, 7 and 8; if a TV refuses it, the script says so
+and the app still runs, interpreted.
+
+The script compiles everything (`-m speed`). On the Android TV emulator that cut the app's own
+work per frame while scrolling to a third (the poster grid's 90th percentile went from 25.9 ms
+to 5.5 ms) and needed no start of the app first. Compiled code takes memory: 45 MB on the
+unshrunk build measured then, and about a sixth of that on the shrunk one by the size of its
+dex, which a 2 GB Stick has room for. A third argument, `speed-profile`, compiles only what the
+baseline profile names instead: the app's own rules in `app/src/main/baseline-prof.txt` (the app,
+`:core`, and the serialization, coroutine, OkHttp, Okio, Coil and player code they run through)
+and the rules Compose and the other androidx libraries ship. That is less code in memory, and
+whatever the profile misses stays interpreted until it has run often. It is also what the TV
+uses by itself when it compiles in the background, after a Fire OS update or an install made
+without the script, which is why the profile is in the APK either way.
 
 ## How it fits together
 

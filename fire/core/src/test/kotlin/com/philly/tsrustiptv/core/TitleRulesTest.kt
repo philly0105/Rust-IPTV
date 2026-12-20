@@ -499,6 +499,158 @@ class TitleRulesTest {
         if (misses.isNotEmpty()) fail(misses.joinToString("\n"))
     }
 
+    // ---- the faster rules against the rules before them ------------------------------------------------
+
+    /** Every string in a JSON tree, keys left out. */
+    private fun strings(e: kotlinx.serialization.json.JsonElement, into: MutableCollection<String>) {
+        when (e) {
+            is kotlinx.serialization.json.JsonPrimitive -> if (e.isString) into += e.content
+            is kotlinx.serialization.json.JsonArray -> e.forEach { strings(it, into) }
+            is kotlinx.serialization.json.JsonObject -> e.values.forEach { strings(it, into) }
+        }
+    }
+
+    /** What the shared fixtures hold: every string of every JSON file and every line of every playlist, whole and after its last comma. */
+    private fun fixtureNames(): Set<String> {
+        val out = LinkedHashSet<String>()
+        Fixtures.root.walkTopDown().filter { it.isFile }.forEach { f ->
+            when (f.extension.lowercase()) {
+                "json" -> try {
+                    strings(Model.json.parseToJsonElement(f.readText()), out)
+                } catch (e: Exception) {
+                    // A fixture that is broken JSON on purpose still gives its lines.
+                    out += f.readLines()
+                }
+                "m3u", "m3u8", "txt" -> f.readLines().forEach { line ->
+                    out += line
+                    out += line.substringAfterLast(',')
+                }
+            }
+        }
+        return out
+    }
+
+    private val decorPrefixes = listOf(
+        "", "", "", "EN - ", "EN-US - ", "4K - ", "4K-EN - ", "D+ - ", "NF - ", "EN | ", "EN| ", "|EN| ", "[EN] ", "(EN) ", "|FR| - ", "EN: ", "VOD: ", "CSI: ",
+        "DE - ", "AR - ", "A+ - ", "UHD - ", "  ", "EN -", "EN  -  ", "en - ", "EN – ", "2019 - ", "1917 - ", "X - ", "ENGL - ", "E1 - ", "4K: ", "LAT: ",
+    )
+    private val decorTails = listOf(
+        "", "", "", " (2019)", " (1987)", " [2021]", " - 2019", " – 2005", " -2019", " (2019) (US)", " (US)", " (GB)", " (XX)", " (us)", " (USA)", " - 2019 (US)",
+        " - 2019 (US) FHD", " FHD", " HD", " 4K", " [4K]", " (4K)", " (HD)", " HEVC", " 1080p HEVC", " x264", " h.264", " H264", " multi-sub", " MULTI SUB",
+        " (MULTI)", " (dual audio)", " 3D", " IMAX", ".hd", "_fhd", " |HEVC", "  ", " -", " (2099)", " (1850)", " ( 2019 )", " (2019) [MULTI-SUB]", " hdr10",
+        " Part 2", " II", " 2", " vost", " VOSTFR", " sub", " multi", " 265", " h.265 ", " (US) ", " (2019) HD ", ": The Return", " - The Return", " [x]",
+    )
+
+    @Test
+    fun theFasterRulesAnswerAsTheRulesBeforeThem() {
+        // The rules run each pattern only on a title that can match it, through one matcher per
+        // thread. TitleRulesBefore is what they were before that: every pattern on every title.
+        // The index stores the answers and merges on them, so they must be the same answers.
+        val names = LinkedHashSet<String>()
+        val random = java.util.Random(20261220)
+        fun <T> pick(list: List<T>): T = list[random.nextInt(list.size)]
+
+        // 1. The fixtures, as they are and decorated the way providers decorate titles.
+        val fixtures = fixtureNames()
+        assertTrue("the shared fixtures hold names (${fixtures.size})", fixtures.size > 1000)
+        names += fixtures
+        for (raw in fixtures) {
+            if (raw.length > 200) continue
+            repeat(4) { names += pick(decorPrefixes) + raw + pick(decorTails) }
+            names += raw.uppercase()
+            names += raw.lowercase()
+            names += raw.replace(" ", "  ")
+            names += raw.replace(' ', ' ')
+            names += " $raw "
+        }
+        // 2. Invented titles with the decorations, stacked up to twice: the bulk of a real library.
+        repeat(150_000) { i ->
+            val title = StreamingFixtures.title(i * 7919L)
+            val prefix = pick(decorPrefixes) + if (random.nextInt(8) == 0) pick(decorPrefixes) else ""
+            val tail = pick(decorTails) + if (random.nextInt(4) == 0) pick(decorTails) else ""
+            names += prefix + title + tail
+        }
+        // 3. Random strings of the pieces the patterns look at, which a provider would never send.
+        val pieces = decorPrefixes + decorTails + listOf(
+            "Quillon", "Bay", "x", "IT", "EN", "D+", "4K", "4K-EN", "ZORB", "1917", "2019", "2005", "1850", "2099",
+            " ", "  ", " ", "　", "\n", "\t", "-", "–", " - ", "|", ":", ".", "_", ",", "+", "#", "###", "=== ", "~~~",
+            "[", "]", "(", ")", "[EN]", "|FR|", "(US)", "(GB)", "(II)", "(TV)", "(4K)", "[MULTI-SUB]",
+            "HD", "fhd", "HEVC", "x264", "h.264", "multi-sub", "MULTI SUB", "3D", "Kk", "Οδός", "東京", "🎬",
+            "IMAX", "İMAX", "ımax", "(MULTİ)", "(multı-sub)", "(4K)", "4K", "(HK)", " 4K", " ſd", ".ſD",
+            "(ſd)", "ſd", "(dual audio)", "(DUAL AUDIO)", "(ſubſ)", "ＨＤ", " multı", " ſub", " multiſub", " MULTIſUB",
+            " - 2019[", " - 2019(", "[x]", "(x)", " hd", ".hd", "-x264", " h.264", " hdr10", "..", "hd", "4k", "Kk", "sub", "264", "h", "multi",
+        )
+        repeat(320_000) {
+            names += buildString { repeat(1 + random.nextInt(10)) { append(pick(pieces)) } }
+        }
+        // 4. Long titles: many dash years, many quality words, long runs.
+        repeat(60) {
+            names += buildString {
+                append("Quillon")
+                repeat(100 + random.nextInt(300)) { append(pick(pieces)) }
+            }
+        }
+        for (k in listOf(1, 2, 3, 7, 50, 2_000)) {
+            for (tail in listOf(" -2019[", " - 2019 [x]", " - 2019 (x", " hd", ".fhd", " - 2019 hd", " hd [x]", " ", ".", "(", "[", " (US)")) {
+                val title = "Quillon" + tail.repeat(k)
+                names += listOf(title, "$title x", "$title [y]", "$title (US)", "EN - $title", "$title hd")
+            }
+        }
+        // 5. Every character of the basic plane, doubled inside a title, single at its end and in
+        // front of a quality word: the hand-written space, separator and edge tests against the
+        // patterns' classes.
+        for (code in 0..0xFFFF) {
+            val c = code.toChar()
+            names += "Quillon$c${c}Bay"
+            names += "Quillon Bay$c"
+            names += "Quillon${c}hd"
+        }
+        assertTrue("the set is large (${names.size})", names.size > 600_000)
+
+        val misses = ArrayList<String>()
+        fun compare(list: List<String>) {
+            for (name in list) {
+                val base = TitleRules.base(name)
+                val wantBase = TitleRulesBefore.base(name)
+                val got = TitleRules.name(name)
+                val want = TitleRulesBefore.name(name)
+                if (base != wantBase || got != want) {
+                    synchronized(misses) {
+                        if (misses.size < 20) misses += "${q(name.take(200))}: got $base and $got, before $wantBase and $want"
+                    }
+                }
+            }
+        }
+        val all = names.toList()
+        compare(all)
+        // Four threads at once over the same names: each thread has matchers of its own.
+        val slice = all.filterIndexed { i, _ -> i % 8 == 0 }
+        val threads = (0 until 4).map { Thread { compare(slice) }.apply { start() } }
+        threads.forEach { it.join() }
+        if (misses.isNotEmpty()) fail("${misses.size} of ${all.size} names differ, among them:\n" + misses.joinToString("\n"))
+    }
+
+    @Test
+    fun theYearOfAnInstantIsTheCalendars() {
+        // plausibleYear reads the clock for every title with a year, so the year comes from
+        // arithmetic on the milliseconds instead of a Calendar each time.
+        val calendar = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+        fun year(ms: Long): Int = calendar.apply { timeInMillis = ms }.get(java.util.Calendar.YEAR)
+        val day = 86_400_000L
+        val random = java.util.Random(7)
+        val instants = ArrayList<Long>()
+        // Around every turn of the year from 1970 to 2200, to the millisecond, and any instant in between.
+        for (y in 1970..2200) {
+            calendar.clear()
+            calendar.set(y, 0, 1)
+            val start = calendar.timeInMillis
+            instants += listOf(start - 1, start, start + 1, start - day, start + day, start + 59 * day, start + 60 * day, start + 365 * day)
+        }
+        repeat(20_000) { instants += (random.nextDouble() * 7.3e12).toLong() }
+        instants += listOf(0L, 1L, day - 1, System.currentTimeMillis())
+        for (ms in instants) assertEquals("the year of $ms", year(ms), TitleRules.utcYear(ms))
+    }
+
     /** title.rs and index.rs:127 as Rust spells them, with only the substitutions of contract A 4.3. */
     private object RustShapes {
         private const val M = "\\t\\n\\u000B\\f\\r \\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000"

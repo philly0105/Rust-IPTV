@@ -312,7 +312,7 @@ class StreamingBuilder(
          * the merge's blocks and keys.bin all see the same values.
          */
         private fun copyOf(sourceId: String, kind: String, item: CatalogItem, group: Int, o: Int, category: Int): PartCopy? {
-            if (item.id.isEmpty() || !TitleBounds.idFits(item.id) || isSeparatorName(item.name)) return null
+            if (item.id.isEmpty() || !TitleBounds.idFits(item.id) || isHeading(item.name)) return null
             val (year, poster, rating, added) = when (item) {
                 is Movie -> Fields(item.year, item.poster, item.rating, item.added)
                 is Series -> Fields(item.year, item.poster, item.rating, item.added)
@@ -328,6 +328,15 @@ class StreamingBuilder(
                 kind, TitleBounds.key(key.base), TitleBounds.name(name.display), key.year, key.tag, key.pyear, group, o,
                 item.id, TitleBounds.poster(poster), added, TitleBounds.rating(rating), ne,
             )
+        }
+
+        /**
+         * isSeparatorName, asked only of a name that holds one of the marks a heading row is drawn
+         * with: nearly no title does, and the pattern costs a matcher each time it is asked.
+         */
+        private fun isHeading(name: String): Boolean {
+            for (c in name) if (c == '#' || c == '=' || c == '*' || c == '~' || c == '_') return isSeparatorName(name)
+            return false
         }
 
         /**

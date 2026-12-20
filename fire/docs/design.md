@@ -858,7 +858,13 @@ accents folded through a table copied from the desktop, punctuation kept (`CSI: 
 quality marks and a trailing year. The patterns are written for a backtracking engine (possessive
 runs, end-anchored patterns searched only near the end) and spell every case-insensitive letter
 out, because the JVM's and Android's engines differ from Rust's on both speed and the dotted and
-dotless i; a differential test holds them to the Rust shapes. `M3u.titleBase` is an older port of
+dotless i; a differential test holds them to the Rust shapes. The index build asks the rules of
+every title, so a pattern is asked only of a title holding the characters a match needs (a
+bracket for a tag, a dash for a dash year, a quality word at the end), through one matcher per
+thread, and spaces are collapsed and the current year read without one; a plain title asks no
+pattern. A second differential test holds the answers to the rules as they were without those
+checks (`TitleRulesBefore`, in the tests) over 600,000 fixture and generated names.
+`M3u.titleBase` is an older port of
 the same rules and stays as it is: M3U series ids hash its output. `TitleMerge` merges copies of
 one base across sources: with fewer than two distinct origin tags every copy keys on the base,
 with two or more a tagged copy keys on base and tag; years come from the titles, else from

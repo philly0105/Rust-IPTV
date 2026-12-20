@@ -504,8 +504,9 @@ never closes cannot make the buffer hold the rest of the file. While a file is p
 way to drawing and playback; it holds no lock a screen waits for meanwhile.
 
 What `range` and `nowNext` read is held in memory, stored guide channels and provider listings
-alike: the lists used last, up to 4 MB by an estimate of what their programmes weigh
-(`EpgService.MEM_BYTES`), the ones used longest ago let go first. A provider listing in memory
+alike: the lists used last, up to 8 MB by an estimate of what their programmes weigh that counts
+two bytes a character (`EpgService.MEM_BYTES`; plain text takes about half), the ones used
+longest ago let go first. A provider listing in memory
 still answers only while its file exists and it is fresh. After every `range` and `nowNext` the
 service looks whether the source's guide is due for an ingest; an answer of "not yet" holds for a
 minute (`Epg.INGEST_CHECK_EVERY`), so the catalog's files are not read again for every row.

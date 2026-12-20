@@ -249,8 +249,12 @@ class EpgService(
     private val unknownSource = err(ErrorCode.NOT_FOUND, "unknown source")
 
     internal companion object {
-        /** What [mem] may hold, by [ProgrammeCache.weigh]: about sixty channels with a full guide. */
-        const val MEM_BYTES = 4L * 1024 * 1024
+        /**
+         * What [mem] may hold, by [ProgrammeCache.weigh]: about 120 channels with a full guide, or
+         * the 17 rows Live TV asks for twice over when each is a provider's whole listing with
+         * long descriptions (200 KB by that count).
+         */
+        const val MEM_BYTES = 8L * 1024 * 1024
 
         /** A generation's one data file, and the bytes before a block's lines in it. */
         const val GUIDE_FILE = "guide.bin"

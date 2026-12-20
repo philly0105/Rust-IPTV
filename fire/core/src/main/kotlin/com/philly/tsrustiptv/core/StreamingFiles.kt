@@ -63,6 +63,8 @@ data class PartStamp(
      * builtAt stay out, so a part that comes back the same after a sync hashes as it did.
      */
     val hash: Long = 0,
+    /** The year the title rules counted as now when the copies were made: a build of another year makes them all again. */
+    val year: Int = 0,
 )
 
 /** One matched category of the source. */

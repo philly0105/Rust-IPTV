@@ -294,6 +294,8 @@ class StreamingBuilder(
     private val gate: suspend () -> Unit = {},
     /** Copies files a service's merge holds open at once. Tests lower it to merge through run files. */
     private val cursorMax: Int = CURSOR_MAX,
+    /** The clock a build takes its year from. Tests move it into another year. */
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
     /**
      * Steps 1 and 2 below: builds the copies of the categories that changed and, when step 2 is
@@ -358,9 +360,10 @@ class StreamingBuilder(
 
         /**
          * The year the title rules count as now: a title's year is read up to two years past it,
-         * so it is part of every copies key and a new year makes the copies again.
+         * so it is part of every copies key, and a stamp of another year hands no copies on
+         * ([part]): a new year makes them all again.
          */
-        private val year = TitleRules.utcYear(System.currentTimeMillis())
+        private val year = TitleRules.utcYear(clock())
 
         /**
          * The items file being read: one buffer for every category of the build, as long as the
@@ -436,7 +439,10 @@ class StreamingBuilder(
                 val whole = if (old != null && intact(dir, old)) SourcePart(sourceId, dir, old) else null
                 if (whole != null && old!!.fp == plan.fp) return whole
                 val fresh = ArrayList<File>()
-                val stamp = buildPart(sourceId, plan, dir, old, fresh) ?: return whole
+                // Nor are copies made in another year, and their items files' sizes and times,
+                // which a new year leaves as they were, do not tell them: every category is read
+                // again. Until that is done the old part is still the source's titles.
+                val stamp = buildPart(sourceId, plan, dir, old?.takeIf { it.year == year }, fresh) ?: return whole
                 val now = cache.meta(sourceId)
                 if (now == null || now.syncedAt != plan.meta.syncedAt) {
                     discard(fresh)
@@ -615,7 +621,7 @@ class StreamingBuilder(
             for (g in groups) {
                 hash.field(g.k).field(g.id).field(g.gi).field(g.n).field(g.raw).field(g.s).field(g.f).field(g.l).field(g.st).field(g.c).field(g.key)
             }
-            return PartStamp(STREAMING_INDEX_VERSION, StreamingFiles.RULES, plan.meta.syncedAt, plan.fp, nowSec(), groups, hash.value)
+            return PartStamp(STREAMING_INDEX_VERSION, StreamingFiles.RULES, plan.meta.syncedAt, plan.fp, nowSec(), groups, hash.value, year)
         }
 
         /**

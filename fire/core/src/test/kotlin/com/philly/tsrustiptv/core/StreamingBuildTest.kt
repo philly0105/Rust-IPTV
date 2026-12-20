@@ -1071,6 +1071,32 @@ class StreamingBuildTest {
         assertNoRequests(app)
     }
 
+    @Test fun aNewYearMakesEveryCategorysCopiesAgain() = runBlocking {
+        // The title rules read a year up to two years past this one, so a name's answer can change
+        // when the year does. The items files are as they were, sizes and times: the stamp of
+        // last year must not hand their copies on.
+        val app = TestApp()
+        StreamingFixtures.small(app)
+        var now = System.currentTimeMillis()
+        fun builder() = StreamingBuilder(app.store, app.cache, app.catalog.cleared, clock = { now })
+        assertTrue(builder().build().merged)
+        val first = verify(app)
+        val sources = listOf("sa", "sb")
+        val categories = sources.sumOf { s -> assertPartIsWhatItsStampSays(app, s).groups.count { it.st == StreamingFiles.ITEMS } }
+        assertTrue(categories > 0)
+        assertEquals("the same year: nothing is read", 0, builder().build().partsBuilt)
+
+        now += 366L * 86_400_000
+        val report = builder().build()
+        assertEquals("every category with items", categories, report.categoriesBuilt)
+        val gen = verify(app)
+        for (s in sources) assertPartIsWhatItsStampSays(app, s)
+        // The rules themselves read the real clock, so the titles came out as they were.
+        assertEquals(contentHashes(first), contentHashes(gen))
+        assertEquals("and the year after that one is settled", 0, builder().build().partsBuilt)
+        assertNoRequests(app)
+    }
+
     @Test fun twoCategoriesWithTheSameItemsUnderTheSameNameEachHaveTheirCopies() {
         val app = TestApp()
         val items = listOf(FixtureTitle("1", "Velmor Tide", added = 3))

@@ -900,8 +900,8 @@ Files, under the cache root (`STREAMING_INDEX_VERSION` is 4; a part or generatio
 version is rebuilt):
 
 - `{sourceId}/svc-part/`: one part per source. `stamp.json` (`PartStamp`: the format and rules
-  versions, the meta's `syncedAt`, a fingerprint of the cache as the part was built, a hash of the
-  groups, and every matched category (`PartGroup`) with its state `items`, `empty` or `unknown`,
+  versions, the year, the meta's `syncedAt`, a fingerprint of the cache as the part was built, a
+  hash of the groups, and every matched category (`PartGroup`) with its state `items`, `empty` or `unknown`,
   the key and length of its copies file and the size and time of its items file) and one copies
   file per category that holds a copy, `c-{key}.bin`: its `PartCopy` records in binary, sorted by
   title base. The key is a hash of everything the copies are made from: the items file's bytes,
@@ -936,7 +936,8 @@ own at the lowest priority so the screens and the image decoders go first):
    the meta (`syncedAt`, `lazy`, `wholeIndexed`, `matchedIndexed`) and every matched category (id,
    position, both names, 4K flag, count, its items file's size and time, and `wholeEmpty`). An
    equal fingerprint and copies files of the lengths the stamp gives keep the part, and nothing
-   is read. Otherwise the part is brought up to date one category at a time. A category whose
+   is read. Otherwise the part is brought up to date one category at a time. A stamp of other
+   rules or of another year hands no copies on: every category is made again. A category whose
    items file has the size and time the stamp recorded keeps its key. Any other items file is
    read and hashed: when the stamp already holds copies under that key (a sync wrote the same
    items again) nothing is made; when not, the items are read, each goes through the title

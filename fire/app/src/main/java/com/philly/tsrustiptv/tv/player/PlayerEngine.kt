@@ -20,8 +20,8 @@
 // is reported after one more ask (LoadErrors).
 //
 // `adb shell setprop log.tag.TsrPlayer DEBUG` makes it count in the log: every stream started,
-// every request made for one, how long the player and a video decoder took to build. Never an
-// address.
+// every request made for one, how long the player and a video decoder took to build, each first
+// frame drawn on a surface. Never an address.
 package com.philly.tsrustiptv.tv.player
 
 import android.content.Context
@@ -216,6 +216,9 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
                         initializedTimestampMs: Long,
                         initializationDurationMs: Long,
                     ) = debug { "video decoder ready in $initializationDurationMs ms" }
+
+                    override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) =
+                        debug { "first frame on a surface" }
                 })
                 debug { "player built in ${SystemClock.elapsedRealtime() - began} ms" }
             }

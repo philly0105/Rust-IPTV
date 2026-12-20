@@ -665,8 +665,9 @@ for live MPEG-TS), so a drop in the middle is ridden out as before.
 is in front and no stream has started: off the main thread it reads the device's decoder list
 for the usual formats and builds the ExoPlayer, which the first Select of a run would otherwise
 wait for. It asks no provider for anything. With `adb shell setprop log.tag.TsrPlayer DEBUG` the
-engine logs a count of the streams it starts and the requests it makes for them, and how long
-the player and each video decoder took to build; never an address.
+engine logs a count of the streams it starts and the requests it makes for them, how long the
+player and each video decoder took to build, and each first frame drawn on a surface; never an
+address.
 
 The player asks `Catalog.streamUrl` and plays the address as `PlayerEngine.typeOf(address)` says:
 `.m3u8` is HLS, `.mpd` is DASH, `.ts` and the file containers are progressive (ExoPlayer tells

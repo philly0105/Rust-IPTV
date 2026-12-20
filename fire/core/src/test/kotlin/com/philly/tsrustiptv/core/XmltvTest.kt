@@ -166,6 +166,27 @@ class XmltvTest {
         }
     }
 
+    /**
+     * A channel element that never closes is passed once it is longer than any element is, and
+     * the programmes after it are read: the parser does not gather the rest of the file for it.
+     */
+    @Test fun anElementWithoutEnd() {
+        val programme = "<programme start=\"20240101100000\" stop=\"20240101110000\" channel=\"a\"><title>T</title></programme>\n"
+        val doc = "<tv><channel id=\"a\"><display-name>A</display-name>\n" + programme.repeat(60_000) + "</tv>"
+        assertTrue(doc.length > 5 * 1024 * 1024)
+        val p = XmltvParser(listOf("a"), 0, Int.MAX_VALUE.toLong())
+        val input = ByteArrayInputStream(doc.toByteArray(Charsets.UTF_8))
+        var early = false
+        while (p.feed(input)) {
+            if (p.seen > 0 && input.available() > 1024 * 1024) early = true
+            p.take()
+        }
+        assertTrue("programmes were read while most of the file was still to come", early)
+        assertTrue(p.finish().isOk)
+        assertEquals("the channel element is not counted", 0, p.channels)
+        assertEquals("every programme is read", 60_000, p.programmes)
+    }
+
     /** The times the parser reads from bytes are the times the text rules give. */
     @Test fun timesFromBytes() {
         val forms = listOf(

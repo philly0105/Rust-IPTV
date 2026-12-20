@@ -499,7 +499,8 @@ programme ends) only once it was answered or the guide failed.
 XMLTV is streamed and parsed in chunks; it never holds a whole feed in memory. The parser reads the
 file's bytes where they lie in its buffer (the text is taken as UTF-8): a programme of a channel
 that is not kept, or outside the kept days, makes no object, and a kept one its title and
-description. While a file is parsed the ingest's thread runs at the lowest priority, so it gives
+description. A channel or programme element with no end within 1 MB is passed over, so a tag that
+never closes cannot make the buffer hold the rest of the file. While a file is parsed the ingest's thread runs at the lowest priority, so it gives
 way to drawing and playback; it holds no lock a screen waits for meanwhile.
 
 What `range` and `nowNext` read is held in memory, stored guide channels and provider listings

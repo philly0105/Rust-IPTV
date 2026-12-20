@@ -12,7 +12,9 @@
 //
 // Tolerated, like the desktop parser: the XML and common HTML entities, CDATA, dates with or
 // without seconds and with any common offset form, programmes without stop (the next programme on
-// the channel ends them, else one hour), elements split across pieces at any byte.
+// the channel ends them, else one hour), elements split across pieces at any byte. A channel or
+// programme element with no end within 1 MB is passed over, so the buffer stays small whatever
+// the file holds.
 package com.philly.tsrustiptv.core
 
 import java.io.InputStream
@@ -120,22 +122,20 @@ class XmltvParser(
                 continue
             }
             val gt = Xmltv.indexOf(b, GT, lt, end)
-            if (gt < 0) {
+            val whole = gt >= 0 && b[gt - 1] == SLASH
+            val close = if (isProg) PROGRAMME_END else CHANNEL_END
+            val bodyEnd = if (gt < 0) -1 else if (whole) gt + 1 else Xmltv.find(b, close, gt, end)
+            if (bodyEnd < 0) {
+                // Its end has not arrived. One that is this long without an end is no element:
+                // it is passed, so a tag that never closes cannot make the buffer hold the file.
+                if (end - lt > MAX_ELEMENT) {
+                    i = lt + 1
+                    continue
+                }
                 keep = lt
                 break
             }
-            var bodyEnd = gt + 1
-            if (b[gt - 1] == SLASH) {
-                i = gt + 1
-            } else {
-                val close = if (isProg) PROGRAMME_END else CHANNEL_END
-                bodyEnd = Xmltv.find(b, close, gt, end)
-                if (bodyEnd < 0) {
-                    keep = lt
-                    break
-                }
-                i = bodyEnd + close.size
-            }
+            i = if (whole) bodyEnd else bodyEnd + close.size
             if (isProg) onProgramme(lt, gt, bodyEnd) else onChannel(lt, gt, bodyEnd)
         }
         if (keep < end) b.copyInto(b, 0, keep, end)
@@ -284,6 +284,9 @@ class XmltvParser(
         const val LT = '<'.code.toByte()
         const val GT = '>'.code.toByte()
         const val SLASH = '/'.code.toByte()
+
+        /** The longest a channel or programme element may be, in bytes. */
+        const val MAX_ELEMENT = 1024 * 1024
 
         // What the parser looks for is ASCII, and in UTF-8 no byte of another character is.
         val TV = "<tv".toByteArray()

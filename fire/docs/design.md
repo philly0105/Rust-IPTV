@@ -1294,7 +1294,12 @@ after 10 wrong codes, no outside connections. The pages are the Roku's (`Sources
   handing off.
 - `./gradlew :app:testDebugUnitTest` runs the app's JVM tests (`app/src/test`, and
   `app/src/testDebug` for debug-only code): navigation rules and other app code that needs no
-  device (`NavigatorTest`).
+  device (`NavigatorTest`). Three of them stand in for what only a device shows of recomposition
+  and focus motion: `FocusModifiersTest` (the focus and key modifiers compare equal when made with
+  the same arguments, which is what lets a composable handed one be skipped), `FocusLevelTest` (a
+  focus animation moves frame for frame as the `animateFloatAsState` it replaced did, a turn back
+  included) and `GuideRowTest` (what a guide row and its cells are handed when focus moves
+  sideways: nothing new, but for the two cells focus left and reached).
 - Device checks run on the Android TV emulator and on the Fire TV over `adb` (`fire/README.md`).
 
 Streaming's rules are pinned by the desktop's own cases, exported into

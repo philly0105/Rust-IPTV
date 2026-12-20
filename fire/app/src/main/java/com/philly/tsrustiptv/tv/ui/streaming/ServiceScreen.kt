@@ -422,8 +422,8 @@ private fun ServicePage(
                                 Modifier.offset(layout.safeX, noteY).width(layout.screenW - layout.safeX * 2).rowAlpha(!moved),
                             )
                         }
-                        rails.forEachIndexed { i, rail ->
-                            if (i !in window) return@forEachIndexed
+                        for (i in maxOf(window.first, 0)..minOf(window.last, rails.lastIndex)) {
+                            val rail = rails[i]
                             val top = rowY.getValue(rail.rowId)
                             val rowTitle = StreamingText.rowTitle(context, service, rail.rowId)
                             val seeAll = { nav.push(Route.ServiceGrid(service.id, rail.rowId)) }

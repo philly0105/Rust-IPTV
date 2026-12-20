@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -156,29 +157,40 @@ fun SearchScreen(query: String) {
     var fieldFocused by remember { mutableStateOf(false) }
     var recentFocused by remember { mutableStateOf(false) }
 
-    val visible = searchRails.map { it.first }.filter { states.getValue(it).cards.isNotEmpty() }
-    // Before anything is typed, the right side lists the recent searches.
-    val showRecents = ui.phase == "prompt" && recents.isNotEmpty()
+    /**
+     * The result rows on screen, top to bottom (empty rails are hidden). The functions below call
+     * this when a key arrives instead of holding the list of one composition: what they capture
+     * then never changes, so the handlers given to the keys stay the same objects and the keys are
+     * skipped when the screen recomposes.
+     */
+    fun shownRails(): List<String> = searchRails.map { it.first }.filter { states.getValue(it).cards.isNotEmpty() }
 
-    fun resultRow(): Int = visible.indexOfFirst { states.getValue(it).hasFocus }
+    /** Before anything is typed, the right side lists the recent searches. */
+    fun recentsShown(): Boolean = ui.phase == "prompt" && recents.isNotEmpty()
+
+    val visible = shownRails()
+    val showRecents = recentsShown()
+
+    fun resultRow(): Int = shownRails().indexOfFirst { states.getValue(it).hasFocus }
 
     fun focusKeys() {
         keyFocus[lastKey]?.let { tryFocus(it) }
     }
 
     fun focusResult(index: Int) {
-        if (visible.isEmpty()) return
-        val i = index.coerceIn(0, visible.size - 1)
+        val shown = shownRails()
+        if (shown.isEmpty()) return
+        val i = index.coerceIn(0, shown.size - 1)
         row = i
-        val state = states.getValue(visible[i])
+        val state = states.getValue(shown[i])
         scope.launch { state.focusAt(state.focusIndex, 1) }
     }
 
     /** Right from the keys: to the results, else to the recent search focus was on last. */
     fun focusRight() {
         when {
-            visible.isNotEmpty() -> focusResult(row)
-            showRecents -> (recentFocus[lastRecent] ?: recentFocus[recents.first()])?.let { tryFocus(it) }
+            shownRails().isNotEmpty() -> focusResult(row)
+            recentsShown() -> (recentFocus[lastRecent] ?: recentFocus[recents.first()])?.let { tryFocus(it) }
         }
     }
 
@@ -294,7 +306,11 @@ fun SearchScreen(query: String) {
     // ---- hints ----
 
     val focusedRow = resultRow()
-    val focusedCard = visible.getOrNull(focusedRow)?.let { states.getValue(it).focused }
+    // What Select does on the focused result, null with focus elsewhere. Derived, so moving along
+    // a row of results composes the screen again only when the label changes.
+    val okLabel by remember(actions) {
+        derivedStateOf { shownRails().firstOrNull { states.getValue(it).hasFocus }?.let { states.getValue(it).focused }?.let(actions::okLabel) }
+    }
     val back = stringResource(R.string.hint_back)
     val backToKeys = Hint(back, stringResource(R.string.home_search_keyboard_hint))
     val toRight = when {
@@ -307,8 +323,8 @@ fun SearchScreen(query: String) {
     // The footer keeps its hints while a menu is open over the screen.
     if (active) ScreenHints(
         *when {
-            focusedCard != null -> listOf(
-                Hint(stringResource(R.string.hint_ok), actions.okLabel(focusedCard)),
+            okLabel != null -> listOf(
+                Hint(stringResource(R.string.hint_ok), okLabel ?: ""),
                 Hint(stringResource(R.string.hint_options), stringResource(R.string.hint_options_label)),
                 backToKeys,
             )
@@ -414,42 +430,16 @@ fun SearchScreen(query: String) {
                 onFocus = { fieldFocused = it },
             )
             Spacer(Modifier.height(10.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(KEY_GAP.dp)) {
-                for (letters in keyRows) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(KEY_GAP.dp)) {
-                        letters.forEachIndexed { column, ch ->
-                            val id = ch.toString()
-                            SearchKey(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .then(if (column == letters.length - 1) toRightKey else Modifier)
-                                    .focusRequester(keyFocus.getOrPut(id) { FocusRequester() })
-                                    .defaultFocus(id == "a"),
-                                onClick = { setText(ui.query + id) },
-                                onMenu = ::openKeyboard,
-                                onFocus = { lastKey = id },
-                            ) { ink -> Text(id, style = Tsr.type.title, color = ink, textAlign = TextAlign.Center) }
-                        }
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(KEY_GAP.dp)) {
-                    SearchKey(
-                        Modifier.weight(1f).focusRequester(keyFocus.getOrPut("space") { FocusRequester() }),
-                        onClick = { if (ui.query.isNotEmpty() && !ui.query.endsWith(" ")) setText(ui.query + " ") },
-                        onMenu = ::openKeyboard, onFocus = { lastKey = "space" },
-                    ) { ink -> Text(stringResource(R.string.home_search_space), style = Tsr.type.body, color = ink, maxLines = 1) }
-                    SearchKey(
-                        Modifier.weight(1f).focusRequester(keyFocus.getOrPut("delete") { FocusRequester() }),
-                        onClick = { setText(ui.query.dropLast(1)) },
-                        onMenu = ::openKeyboard, onFocus = { lastKey = "delete" },
-                    ) { ink -> Icon(painterResource(R.drawable.ic_backspace), contentDescription = stringResource(R.string.home_search_delete), modifier = Modifier.size(20.dp), tint = ink) }
-                    SearchKey(
-                        Modifier.weight(1f).then(toRightKey).focusRequester(keyFocus.getOrPut("clear") { FocusRequester() }),
-                        onClick = { setText("") },
-                        onMenu = ::openKeyboard, onFocus = { lastKey = "clear" },
-                    ) { ink -> Text(stringResource(R.string.home_search_clear), style = Tsr.type.body, color = ink, maxLines = 1) }
-                }
-            }
+            SearchKeys(
+                keyFocus = keyFocus,
+                toRightKey = toRightKey,
+                onType = { setText(ui.query + it) },
+                onSpace = { if (ui.query.isNotEmpty() && !ui.query.endsWith(" ")) setText(ui.query + " ") },
+                onDelete = { setText(ui.query.dropLast(1)) },
+                onClear = { setText("") },
+                onMenu = { openKeyboard() },
+                onFocus = { lastKey = it },
+            )
         }
 
         // ---- the right side ----
@@ -581,6 +571,59 @@ private fun SearchField(text: String, onClick: () -> Unit, modifier: Modifier, o
                 // The end of the text stays in view, with a caret after it.
                 Text(text.takeLast(20) + "▏", style = Tsr.type.title, color = colors.fg, maxLines = 1, softWrap = false)
             }
+        }
+    }
+}
+
+/**
+ * The keys under the field: letters and digits, then Space, Delete and Clear. Nothing it is given
+ * changes with what is typed or found, so a letter or a new set of results composes the field and
+ * the results and leaves the 39 keys as they are. `keyFocus` gets a requester per key id (the
+ * letter or digit, "space", "delete", "clear"); `toRightKey` goes on the keys of the right edge;
+ * `onFocus` gets the id of the key focus came to.
+ */
+@Composable
+private fun SearchKeys(
+    keyFocus: MutableMap<String, FocusRequester>,
+    toRightKey: Modifier,
+    onType: (String) -> Unit,
+    onSpace: () -> Unit,
+    onDelete: () -> Unit,
+    onClear: () -> Unit,
+    onMenu: () -> Unit,
+    onFocus: (String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(KEY_GAP.dp)) {
+        for (letters in keyRows) {
+            Row(horizontalArrangement = Arrangement.spacedBy(KEY_GAP.dp)) {
+                letters.forEachIndexed { column, ch ->
+                    val id = ch.toString()
+                    SearchKey(
+                        modifier = Modifier
+                            .weight(1f)
+                            .then(if (column == letters.length - 1) toRightKey else Modifier)
+                            .focusRequester(keyFocus.getOrPut(id) { FocusRequester() })
+                            .defaultFocus(id == "a"),
+                        onClick = { onType(id) },
+                        onMenu = onMenu,
+                        onFocus = { onFocus(id) },
+                    ) { ink -> Text(id, style = Tsr.type.title, color = ink, textAlign = TextAlign.Center) }
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(KEY_GAP.dp)) {
+            SearchKey(
+                Modifier.weight(1f).focusRequester(keyFocus.getOrPut("space") { FocusRequester() }),
+                onClick = onSpace, onMenu = onMenu, onFocus = { onFocus("space") },
+            ) { ink -> Text(stringResource(R.string.home_search_space), style = Tsr.type.body, color = ink, maxLines = 1) }
+            SearchKey(
+                Modifier.weight(1f).focusRequester(keyFocus.getOrPut("delete") { FocusRequester() }),
+                onClick = onDelete, onMenu = onMenu, onFocus = { onFocus("delete") },
+            ) { ink -> Icon(painterResource(R.drawable.ic_backspace), contentDescription = stringResource(R.string.home_search_delete), modifier = Modifier.size(20.dp), tint = ink) }
+            SearchKey(
+                Modifier.weight(1f).then(toRightKey).focusRequester(keyFocus.getOrPut("clear") { FocusRequester() }),
+                onClick = onClear, onMenu = onMenu, onFocus = { onFocus("clear") },
+            ) { ink -> Text(stringResource(R.string.home_search_clear), style = Tsr.type.body, color = ink, maxLines = 1) }
         }
     }
 }

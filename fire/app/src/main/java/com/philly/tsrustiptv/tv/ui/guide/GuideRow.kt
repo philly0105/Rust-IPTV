@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,7 +37,6 @@ import com.philly.tsrustiptv.core.Epg
 import com.philly.tsrustiptv.core.EpgGuide
 import com.philly.tsrustiptv.core.GuideCell
 import com.philly.tsrustiptv.core.GuideView
-import com.philly.tsrustiptv.core.Programme
 import com.philly.tsrustiptv.core.ProgrammeWhen
 import com.philly.tsrustiptv.core.clockText
 import com.philly.tsrustiptv.tv.R
@@ -76,22 +74,38 @@ internal object GuideDims {
     fun width(seconds: Long): Dp = timeW * (seconds.toFloat() / EpgGuide.SPAN)
 }
 
+/** The `focusTime` of a row that does not hold focus: no cell holds it. */
+internal const val NO_FOCUS = Long.MIN_VALUE
+
 /**
- * `programmes` null means the row's guide isn't loaded yet. `focused` is true for the row holding
- * focus; its cell under `view.focusTime` is filled with the accent.
+ * What a row is told of where focus is: the view's focus time for the row holding focus, and one
+ * constant for every other row. Left and Right change `view.focusTime` alone, so only the focused
+ * row is composed again, and in it only the cell focus left and the one it reached.
+ */
+internal fun rowFocusTime(focused: Boolean, view: GuideView): Long = if (focused) view.focusTime else NO_FOCUS
+
+/** True for the cell that holds `focusTime`. */
+internal fun GuideCell.holds(focusTime: Long): Boolean = s <= focusTime && focusTime < e
+
+/**
+ * `cells` are the row's cells over the view (`EpgGuide.viewCells`), `viewStart` and `now` the
+ * view's. `loading` means the row's guide isn't here yet. `focusTime` is [rowFocusTime]: the cell
+ * holding it is filled with the accent, and the row holding focus marks its channel.
  */
 @Composable
 internal fun GuideRow(
     channel: Channel,
     favorite: Boolean,
-    programmes: List<Programme>?,
-    view: GuideView,
-    focused: Boolean,
-    ingesting: Boolean,
+    cells: List<GuideCell>,
+    loading: Boolean,
+    viewStart: Long,
+    now: Long,
+    focusTime: Long,
     use24h: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = Tsr.colors
+    val focused = focusTime != NO_FOCUS
     Box(modifier.size(GuideDims.gridW, GuideDims.cellH)) {
         // The channel column: number, logo, name; the focused row is marked with an accent bar.
         Box(Modifier.size(GuideDims.chanW, GuideDims.cellH).clip(GuideDims.cellShape).background(if (focused) colors.selected else colors.surface)) {
@@ -114,15 +128,9 @@ internal fun GuideRow(
             }
         }
 
-        val cells = remember(programmes, view.viewStart, view.tz) { EpgGuide.viewCells(view, programmes) }
-        // While the guide downloads, a row without programmes is still waiting for them.
-        val loading = programmes == null || (ingesting && programmes.isEmpty())
         Box(Modifier.offset(x = GuideDims.timeX).size(GuideDims.timeW, GuideDims.cellH)) {
             for (cell in cells) {
-                GuideCellBox(
-                    cell, channel, view, loading, use24h,
-                    focused = focused && cell.s <= view.focusTime && view.focusTime < cell.e,
-                )
+                GuideCellBox(cell, channel, viewStart, now, loading, use24h, focused = cell.holds(focusTime))
             }
         }
     }
@@ -134,12 +142,12 @@ internal fun GuideRow(
  * background with an outline and one quiet line.
  */
 @Composable
-private fun GuideCellBox(cell: GuideCell, channel: Channel, view: GuideView, loading: Boolean, use24h: Boolean, focused: Boolean) {
+private fun GuideCellBox(cell: GuideCell, channel: Channel, viewStart: Long, now: Long, loading: Boolean, use24h: Boolean, focused: Boolean) {
     val width = GuideDims.width(cell.e - cell.s) - 3.dp
     if (width < 2.dp) return
     val colors = Tsr.colors
     val p = cell.p
-    val at = p?.let { Epg.whenOf(it, view.now) }
+    val at = p?.let { Epg.whenOf(it, now) }
     val fill = when {
         focused -> colors.accent
         p == null -> null
@@ -160,7 +168,7 @@ private fun GuideCellBox(cell: GuideCell, channel: Channel, view: GuideView, loa
     val pad = if (width < 30.dp) 3.dp else 8.dp
     Box(
         Modifier
-            .offset(x = GuideDims.width(cell.s - view.viewStart))
+            .offset(x = GuideDims.width(cell.s - viewStart))
             .size(width, GuideDims.cellH)
             .clip(GuideDims.cellShape)
             .background(fill ?: colors.bg)
@@ -188,7 +196,7 @@ private fun GuideCellBox(cell: GuideCell, channel: Channel, view: GuideView, loa
                                 style = Tsr.type.caption, color = timeInk, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                             // Catch-up plays this one.
-                            if (width >= 80.dp && at != ProgrammeWhen.FUTURE && Epg.canCatchUp(channel, p, view.now)) {
+                            if (width >= 80.dp && at != ProgrammeWhen.FUTURE && Epg.canCatchUp(channel, p, now)) {
                                 Icon(painterResource(R.drawable.ic_live_catchup), contentDescription = null, modifier = Modifier.size(12.dp), tint = timeInk)
                             }
                         }
@@ -197,7 +205,7 @@ private fun GuideCellBox(cell: GuideCell, channel: Channel, view: GuideView, loa
             }
         }
         if (p != null && at == ProgrammeWhen.NOW) {
-            val progress = Epg.progress(p, view.now).toFloat()
+            val progress = Epg.progress(p, now).toFloat()
             if (progress > 0f) {
                 Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(progress).height(3.dp).background(if (focused) colors.accentFg else colors.accent))
             }

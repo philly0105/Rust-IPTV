@@ -22,7 +22,11 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8 shrinks and optimises the app, :core and every library into one dex file, and
+            // drops the resources nothing reaches. The rules and what they cost: proguard-rules.pro.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // A sideloaded private app: the debug key keeps updates installable over each other.
             signingConfig = signingConfigs.getByName("debug")
         }
@@ -46,6 +50,9 @@ dependencies {
     implementation(libs.activity.compose)
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.lifecycle.viewmodel.compose)
+    // Compose brings this in already. Named because the app relies on it: it writes the baseline
+    // profile (src/main/baseline-prof.txt) where the system's compiler reads it.
+    implementation(libs.profileinstaller)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.exoplayer.hls)
     implementation(libs.media3.exoplayer.dash)

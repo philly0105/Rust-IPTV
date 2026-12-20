@@ -1,0 +1,29 @@
+# The app's own baseline profile rules, merged at build time with the ones the libraries ship
+# (Compose, lifecycle and the rest of androidx). AGP expands the wildcards against the release
+# classes and R8 rewrites the result, so a rule can only name code that exists. They cover what
+# no library profile does: the app and :core, and the libraries the start, a sync and a zap run
+# through. Read by the system when it compiles with the speed-profile filter: the background
+# compile after a Fire OS update or an install made without tools/install, and tools/install in
+# its speed-profile mode. README.md, "Install on a Fire TV", has the rest.
+#
+# H, S and P: hot, used at start-up, used after start-up. A line starting with L is a class.
+HSPLcom/philly/tsrustiptv/**->**(**)**
+Lcom/philly/tsrustiptv/**;
+HSPLkotlinx/serialization/json/**->**(**)**
+Lkotlinx/serialization/json/**;
+HSPLkotlinx/serialization/internal/**->**(**)**
+Lkotlinx/serialization/internal/**;
+HSPLkotlinx/coroutines/**->**(**)**
+Lkotlinx/coroutines/**;
+HSPLokio/**->**(**)**
+Lokio/**;
+HSPLokhttp3/**->**(**)**
+Lokhttp3/**;
+HSPLcoil3/**->**(**)**
+Lcoil3/**;
+HSPLandroidx/media3/exoplayer/**->**(**)**
+Landroidx/media3/exoplayer/**;
+HSPLandroidx/media3/extractor/ts/**->**(**)**
+Landroidx/media3/extractor/ts/**;
+HSPLandroidx/media3/datasource/**->**(**)**
+Landroidx/media3/datasource/**;

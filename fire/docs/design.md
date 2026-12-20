@@ -54,7 +54,12 @@ web remote, IPTVnator backups, watch statistics, languages other than English.
   (`res/values/strings_<area>.xml`), never inline in Kotlin. `:core` returns codes and data, not
   sentences; `ui/Text.kt` maps `ErrorCode` to the what-to-do sentences of `str_errorText`.
 - Images load through Coil with the app's shared `OkHttpClient`; they do not count against the
-  provider budget (they are plain files on other hosts), as on Roku.
+  provider budget (they are plain files on other hosts), as on Roku. The loader (`App.onCreate`)
+  decodes two images at a time, so a row of posters scrolling in leaves two of a Stick's four
+  cores to the main and render threads; keeps decoded images that left the screen in a memory
+  cache of 15% of the app's heap size; and keeps downloaded files in Coil's own disk cache (2% of
+  the disk, 10 to 250 MB, in the app's cache folder). Its only fetcher is the one added there:
+  Coil's service loader is off.
 - No new third-party service. The Privacy section of `fire/README.md` lists every outside
   connection.
 
@@ -382,9 +387,11 @@ Error codes (`ErrorCode`, with the Roku name in `id`): `network`, `auth`, `expir
 `format`, `unsupported`, `parse`, `storage`, `limit`, `cancelled` (the caller went away; never
 shown), `unknown`.
 
-After a successful sync the worker stores `lastSync` and `counts` on the source. At start-up
-and every hour while the app is in front, sources older than 12 hours sync in the background
-(`App.refreshStale`, run by the shell); no new round starts while the app is away.
+After a successful sync the worker stores `lastSync` and `counts` on the source. Ten seconds
+after start-up and every hour while the app is in front, sources older than 12 hours sync in the
+background (`App.refreshStale`, run by the shell); no new round starts while the app is away. The
+first round waits those ten seconds so the first screen loads and comes to rest without a sync
+beside it; Home still syncs a source that has no catalog at once.
 
 Search matching and ranking (`Search.kt`, home) reads `search.txt` through the cache
 (`cache.forEachIndexLine`, `parseIndexLine`); the worker exposes it as `search(query, limit)` by
@@ -606,8 +613,11 @@ sample while it is on), `featured` (the `FeaturedQueries` for a featured title's
 `scope` (a main-thread scope that outlives screens). Screens read `streaming` and `featured`,
 never `streamingIndex`. `App` runs `streamingIndex.run()` on an IO coroutine of its own beside
 the background index, so neither delays nor stops the other. The graph is built off the main
-thread; `MainActivity` shows the shell once
-`App.ready` completes. `MainActivity` is the one activity, launch mode `singleTask`, so every
+thread, the `OkHttpClient` (its TLS set-up) on one IO thread while the `Store` reads its files on
+another, and nothing of it may be read before `App.ready` completes; `App.onCreate` itself only
+registers the image loader. `MainActivity` shows the shell once `App.ready` completes, with the
+first screen (`startRoute`) already on the navigator, so that screen's load starts with the
+shell's first frame. `MainActivity` is the one activity, launch mode `singleTask`, so every
 launcher route reuses it. `App.foreground` is the instance that started last: only it touches
 the player, so a finishing one whose callbacks arrive late leaves a newer one alone.
 `App.inFront` is true while it is started, and `App.playerOpen` while the player screen is open

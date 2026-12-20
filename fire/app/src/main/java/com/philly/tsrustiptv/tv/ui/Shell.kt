@@ -125,10 +125,14 @@ fun Shell(nav: Navigator) {
         if (nav.stack.isEmpty()) nav.go(startRoute(app))
     }
 
-    // Sources whose catalog is older than 12 hours refresh at start and every hour while the app
-    // is in front. No new round starts while it is away; one already running finishes.
+    // Sources whose catalog is older than 12 hours refresh 10 s after start and every hour while
+    // the app is in front. No new round starts while it is away; one already running finishes.
+    // The first round waits those 10 s so the first screen has loaded and come to rest: a sync
+    // beside it would take the cores and the cache's lock from that load, and its commit would
+    // start the load again.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(Unit) {
+        delay(10_000)
         while (true) {
             lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.STARTED) }
             app.refreshStale { text, kind -> nav.toast(text, kind) }

@@ -198,6 +198,57 @@ heap test out because it needs a JVM of its own size; `./gradlew :core:check` ru
 release build is signed with the debug key, which is enough for sideloading; an update must be
 signed with the same key, so keep `~/.android/debug.keystore` or uninstall first.
 
+The release build goes through R8 (`app/proguard-rules.pro`), which drops what nothing uses and
+optimises the rest across the app, `:core` and the libraries: one dex file of 5.5 MB where the
+unshrunk build had three of 32.6 MB, and an APK of 3.9 MB instead of 13.7 MB. The debug build is
+not shrunk. Names are kept, but R8 inlines methods and merges classes, so the class a stack trace
+names can be another one. To read a trace from a release build exactly, keep
+`app/build/outputs/mapping/release/mapping.txt` of the same build beside the APK and pass both
+to `retrace` (in the SDK's `cmdline-tools`):
+
+```sh
+retrace app/build/outputs/mapping/release/mapping.txt trace.txt
+```
+
+### Checking a release build
+
+R8 keeps only what it can see being used, so code reached by name alone can go missing without
+a compile error and fail on the TV. No rule of the app's own is needed today: the libraries ship
+theirs, and the app passes every JSON serializer explicitly and looks nothing up by name. After
+a change to the build, to a library version, or to what is read and written as JSON, check
+again:
+
+```sh
+./gradlew :app:assembleRelease
+sh tools/check-release.sh
+```
+
+It reads the APK's dex and fails unless every `@Serializable` class of `:core` and `:app` has
+its serializer and the companion that hands it out, the HLS and DASH sources the player loads by
+name have the constructor it calls, the classes the manifest names exist, and nothing of the
+debug build's demo code is in. `app/build/outputs/mapping/release/` also holds `usage.txt` (what
+was removed), `seeds.txt` (what a rule kept) and `resources.txt` (the resources dropped); a
+`missing_rules.txt` there means a library refers to classes the build does not have.
+
+Then try it on a TV or the emulator, with `adb logcat` open: a `ClassNotFoundException`,
+`NoSuchMethodError`, `NoSuchFieldError` or `SerializationException` is the mark of a missing
+rule.
+
+1. Install over a copy that has sources, favorites and resume points: all are still there
+   (every `Store` file read back), and the catalog shows without a sync (the cache files).
+2. Add a source and let it sync; open Home, Live TV, Guide, Movies, Series, Streaming, Search
+   and Settings (the providers' parsers, the cache writers, the indexes, images through Coil and
+   OkHttp).
+3. Play from the Demo: the channels Demo Sports 1 HD (HLS with MPEG-TS segments) and Demo News
+   FHD (HLS with fMP4 segments), and a movie. With a provider, also a plain MPEG-TS channel, a
+   DASH address if it has one, and a channel with subtitles (the subtitle view).
+4. In Movies, hold Down through the two-row poster grid: it must scroll by whole rows.
+5. Open a Streaming service page of each look, and Font licenses in Settings: the fonts and
+   the license texts load.
+6. Sources, Add from phone: the QR code draws, and the page opens on a phone.
+7. Parental controls: set a PIN, lock a category, unlock it.
+8. A private install: push an import file and start the app (above).
+
 ### Streaming without an account (debug builds)
 
 A debug build can show every Streaming service without anyone's sources. A release build has
@@ -234,15 +285,49 @@ sample state should apply to screens already open.
 1. **Turn on ADB debugging.** On the Fire TV open Settings, My Fire TV, About, and press Select
    on the device name seven times to show Developer options. In Developer options turn on ADB
    debugging. The TV's address is under About, Network.
-2. **Install.** On a computer on the same network:
+2. **Install.** On a computer on the same network, with the Android SDK (`ANDROID_HOME` set, or
+   Android Studio's own SDK folder for the PowerShell script):
 
    ```sh
-   adb connect <tv address>:5555     # accept the prompt on the TV the first time
-   adb install -r app/build/outputs/apk/release/app-release.apk
+   sh tools/install.sh app/build/outputs/apk/release/app-release.apk <tv address>:5555
    ```
+
+   ```powershell
+   tools\install.ps1 app\build\outputs\apk\release\app-release.apk <tv address>:5555
+   ```
+
+   Accept the prompt on the TV the first time, then run it again. The script connects, installs
+   over the copy on the TV (`adb install -r`), has the TV compile the app, and prints what the
+   TV now holds, which should read `status=speed`.
 
 3. The app appears under Your Apps as Tsrust IPTV. For a private install, push the import file
    (above) before the first start.
+
+Why a script and not `adb install`: a sideloaded app is not compiled. It starts on the
+interpreter, the TV compiles the parts it saw used only on some later night while it idles, and
+every update throws that away. So after a plain install the app's own code runs slower than it
+needs to, most of all while a list scrolls (measured below). `cmd package compile`, which the
+script runs, does that work at install time. It works for the adb shell user from Android 7, so on
+Fire OS 6, 7 and 8; if a TV refuses it, the script says so and the app still runs, interpreted.
+
+The script compiles everything (`-m speed`). On the Android TV emulator that cut the app's own
+work per frame while scrolling to a third (the poster grid's 90th percentile went from 25.9 ms to
+5.5 ms) and needed no start of the app first. It did not shorten the start or the opening of a
+screen there: the first frame of a cold start came after 325 ms instead of 266 ms, Home stood
+still after 1.4 s instead of 1.5 s, and a screen opened at most a tenth sooner. Compiled code
+takes memory: 45 MB on the unshrunk build measured then, and about a sixth of that on the shrunk
+one by the size of its dex (an estimate, not yet measured), which a 2 GB Stick has room for. A
+third argument, `speed-profile`, compiles only what the baseline profile names instead: the app's
+own rules in `app/src/main/baseline-prof.txt` (the app, `:core`, and the serialization, coroutine,
+OkHttp, Okio, Coil and player code they run through) and the rules Compose and the other androidx
+libraries ship. That is less code in memory, and whatever the profile misses stays interpreted
+until it has run often. In that mode the script first has the app write its profile where the TV's
+compiler reads it, and stops when the app does not answer that it did: without the profile a TV up
+to Fire OS 8 compiles nothing and still reports `speed-profile`. On the emulator, with the profile
+of one walk through the app, it gave the shortest cold start of the three (first frame after 256
+ms, Home still after 1.3 s); scrolling was not measured under it. It is also what the TV uses by
+itself when it compiles in the background, after a Fire OS update or an install made without the
+script, which is why the profile is in the APK either way.
 
 ## How it fits together
 

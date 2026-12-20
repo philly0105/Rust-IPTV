@@ -35,6 +35,7 @@ if command -v adb >/dev/null 2>&1; then adb=adb; else adb=$sdk/platform-tools/ad
 
 # -PidSuffix builds have a package name of their own.
 pkg=$("$aapt2" dump packagename "$apk" | tr -d '\r')
+[ -n "$pkg" ] || { echo "Could not read the package name from $apk." >&2; exit 2; }
 echo "Installing $pkg on $tv"
 
 "$adb" connect "$tv"
@@ -44,8 +45,15 @@ echo "Installing $pkg on $tv"
 if [ "$mode" = speed-profile ]; then
     # The system does not read the profile of an APK that adb installed: the app's profile
     # installer copies it to where the compiler looks. A just installed app counts as stopped.
-    "$adb" -s "$tv" shell am broadcast --include-stopped-packages \
-        -a androidx.profileinstaller.action.INSTALL_PROFILE "$pkg/androidx.profileinstaller.ProfileInstallReceiver"
+    sent=$("$adb" -s "$tv" shell am broadcast --include-stopped-packages \
+        -a androidx.profileinstaller.action.INSTALL_PROFILE "$pkg/androidx.profileinstaller.ProfileInstallReceiver" | tr -d '\r')
+    echo "$sent"
+    # result=1 is the installer's answer that the profile is written (2: it already was). Without
+    # one a TV up to Fire OS 8 compiles nothing and still reports speed-profile below.
+    if ! echo "$sent" | grep -E -q 'result=[12]([^0-9]|$)'; then
+        echo "The app is installed, but its baseline profile was not, so speed-profile would compile nothing: run this again with speed." >&2
+        exit 1
+    fi
 fi
 echo "Compiling ($mode); this takes up to a minute on a Stick"
 # A refusal shows in the state read below.

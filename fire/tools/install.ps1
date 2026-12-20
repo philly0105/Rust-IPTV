@@ -48,8 +48,15 @@ Invoke-Adb -s $Tv install -r $Apk
 if ($Mode -eq 'speed-profile') {
     # The system does not read the profile of an APK that adb installed: the app's profile
     # installer copies it to where the compiler looks. A just installed app counts as stopped.
-    Invoke-Adb -s $Tv shell am broadcast --include-stopped-packages `
+    $sent = & $adb -s $Tv shell am broadcast --include-stopped-packages `
         -a androidx.profileinstaller.action.INSTALL_PROFILE "$pkg/androidx.profileinstaller.ProfileInstallReceiver"
+    $sent | ForEach-Object { Write-Host $_ }
+    # result=1 is the installer's answer that the profile is written (2: it already was). Without
+    # one a TV up to Fire OS 8 compiles nothing and still reports speed-profile below.
+    if (-not ($sent -match 'result=[12](\D|$)')) {
+        Write-Warning "The app is installed, but its baseline profile was not, so speed-profile would compile nothing: run this again with speed."
+        exit 1
+    }
 }
 Write-Host "Compiling ($Mode); this takes up to a minute on a Stick"
 # A refusal shows in the state read below.

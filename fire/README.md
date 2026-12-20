@@ -305,23 +305,29 @@ sample state should apply to screens already open.
 
 Why a script and not `adb install`: a sideloaded app is not compiled. It starts on the
 interpreter, the TV compiles the parts it saw used only on some later night while it idles, and
-every update throws that away. So after a plain install each screen's first opening, the first
-scroll of each list and the first channel change run several times slower than they need to.
-`cmd package compile`, which the script runs, does that work at install time. It works for the
-adb shell user from Android 7, so on Fire OS 6, 7 and 8; if a TV refuses it, the script says so
-and the app still runs, interpreted.
+every update throws that away. So after a plain install the app's own code runs slower than it
+needs to, most of all while a list scrolls (measured below). `cmd package compile`, which the
+script runs, does that work at install time. It works for the adb shell user from Android 7, so on
+Fire OS 6, 7 and 8; if a TV refuses it, the script says so and the app still runs, interpreted.
 
 The script compiles everything (`-m speed`). On the Android TV emulator that cut the app's own
-work per frame while scrolling to a third (the poster grid's 90th percentile went from 25.9 ms
-to 5.5 ms) and needed no start of the app first. Compiled code takes memory: 45 MB on the
-unshrunk build measured then, and about a sixth of that on the shrunk one by the size of its
-dex, which a 2 GB Stick has room for. A third argument, `speed-profile`, compiles only what the
-baseline profile names instead: the app's own rules in `app/src/main/baseline-prof.txt` (the app,
-`:core`, and the serialization, coroutine, OkHttp, Okio, Coil and player code they run through)
-and the rules Compose and the other androidx libraries ship. That is less code in memory, and
-whatever the profile misses stays interpreted until it has run often. It is also what the TV
-uses by itself when it compiles in the background, after a Fire OS update or an install made
-without the script, which is why the profile is in the APK either way.
+work per frame while scrolling to a third (the poster grid's 90th percentile went from 25.9 ms to
+5.5 ms) and needed no start of the app first. It did not shorten the start or the opening of a
+screen there: the first frame of a cold start came after 325 ms instead of 266 ms, Home stood
+still after 1.4 s instead of 1.5 s, and a screen opened at most a tenth sooner. Compiled code
+takes memory: 45 MB on the unshrunk build measured then, and about a sixth of that on the shrunk
+one by the size of its dex (an estimate, not yet measured), which a 2 GB Stick has room for. A
+third argument, `speed-profile`, compiles only what the baseline profile names instead: the app's
+own rules in `app/src/main/baseline-prof.txt` (the app, `:core`, and the serialization, coroutine,
+OkHttp, Okio, Coil and player code they run through) and the rules Compose and the other androidx
+libraries ship. That is less code in memory, and whatever the profile misses stays interpreted
+until it has run often. In that mode the script first has the app write its profile where the TV's
+compiler reads it, and stops when the app does not answer that it did: without the profile a TV up
+to Fire OS 8 compiles nothing and still reports `speed-profile`. On the emulator, with the profile
+of one walk through the app, it gave the shortest cold start of the three (first frame after 256
+ms, Home still after 1.3 s); scrolling was not measured under it. It is also what the TV uses by
+itself when it compiles in the background, after a Fire OS update or an install made without the
+script, which is why the profile is in the APK either way.
 
 ## How it fits together
 

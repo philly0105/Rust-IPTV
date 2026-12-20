@@ -115,9 +115,9 @@ focused card grows to at most 1.08. Screens switch without animation. The only e
 service's (see Streaming, Entrance): about a second of the service's own choreography over its
 page, once per service while the app runs, skipped by any key, and off with Settings > Streaming
 > Opening animation, a look level below Full, or a system animator duration scale of 0. An
-entrance moves from its first frame; the page beneath is composed once its picture has come to
-rest, and it waits there until the page's first screen is whole, so it gives way to a finished
-page. Animated values are
+entrance moves from its first frame; the page beneath builds its first screen a step a frame
+while the opening plays, and the picture waits at its rest only when that screen is not whole
+yet, so it gives way to a finished page. Animated values are
 read in the draw or layer phase (`graphicsLayer`, `drawBehind`), so a running animation does not
 recompose. No blur: Fire TV draws none before Android 12, so halos are stacked translucent shapes
 and an entrance that blurs on the desktop scales in from slightly off size here. Nothing repeats
@@ -1118,12 +1118,20 @@ the page, over the overlay drawn alone, and each frame moves it on by the time s
 frame, at most `ENTRANCE_STEP_MS` (120 ms, `entranceStep`), so a long frame slows it instead of
 jumping past a beat. Each look names two points of its entrance (`EntranceBeats` in its
 `<Name>Entrance.kt`): `rest`, where its picture stands still (the wordmark whole), and `reveal`,
-where it first lets the page show. The page is not composed before the rest. There the clock holds
-while the page composes and draws its first screen beneath the cover, until
+where it first lets the page show; the overlay covers the whole screen until `reveal`.
+
+The page is composed beneath the overlay once the overlay has drawn its first frame, and builds
+its first screen there while the opening plays (`EntranceStage.OPENING`): one step in each frame that
+follows a frame on time, a step being a part of the featured title (its text, its buttons, its
+art), a rail's empty row or one card. A frame is on time when it came within 20 ms of the one
+before, or within 1.5 times the shortest gap the build has seen (`ON_TIME_MS`, `ON_TIME_SLACK`),
+so a step that ran long is followed by a frame the motion has to itself. The page is ready once
 `ServiceScreenState.firstScreenWhole()` has been true for two frames (`WHOLE_FRAMES`) and a frame
 comes within 50 ms of the one before (`QUIET_MS`, so the hand-over does not start on the long
-frames of pictures still arriving), or until 2.5 s have passed (`REST_LIMIT_MS`), and then plays
-the rest of the entrance over a page that is ready.
+frames of pictures still arriving). A clock that reaches `rest` with the page ready plays straight
+on, and the entrance lasts the look's own length. Otherwise it holds at `rest` while the page
+finishes beneath the cover, six steps a frame, until the page is ready or 2.5 s have passed
+(`REST_LIMIT_MS`), and then plays the rest of the entrance over the page.
 A slow device shows the wordmark standing a little longer. The overlay fades out over its last
 200 ms.
 Any key down ends it at once, also before the page exists: Back is passed on and pops to the wall,
@@ -1143,10 +1151,10 @@ step per frame, nearest the focused row first: a step is a rail's empty row or o
 steps a frame with the page in sight), a rail is done once the cards in its view are there, and a
 card not shown yet is an empty box of its exact size, so nothing moves when it arrives. Rails in
 sight are built at once; the others of the window wait until no key has gone down for 250 ms, so
-nothing is built beside a slide it is not part of. Under an entrance only the rails whose heading
-shows on the first screen are built, six steps a frame while the picture rests, each as far as the
-cards in its view; nothing arrives once the entrance shows the page, and the other rails follow
-when it has ended.
+nothing is built beside a slide it is not part of. Under an entrance only the featured title and
+the rails whose heading shows on the first screen are built, as the entrance's section says, each
+rail as far as the cards in its view; nothing arrives once the entrance shows the page, and the
+other rails follow when it has ended.
 Focus or a key on a rail shows it whole at once. Composing every card of every rail in one frame
 held the main thread for seconds on a first open, and composing every rail of a page, even a step
 at a time, kept it building and loading posters for seconds after it showed.

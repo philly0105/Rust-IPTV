@@ -110,6 +110,16 @@ private const val KEY_SETTLE_NS = 250_000_000L
  */
 private const val BUILD_STEP = 6
 
+/**
+ * While an entrance's opening plays, the page builds one step in a frame that follows a frame on
+ * time: one that came within ON_TIME_MS of the one before, or within ON_TIME_SLACK times the
+ * shortest gap this build has seen, for a display or a renderer whose own pace is slower than
+ * 60 Hz. A step that ran long is thus followed by frames with no step, and the motion above gets
+ * them to itself.
+ */
+private const val ON_TIME_MS = 20f
+private const val ON_TIME_SLACK = 1.5f
+
 @Composable
 fun ServiceScreen(route: Route.Service) {
     val service = ServiceId.parse(route.serviceId)
@@ -120,8 +130,9 @@ fun ServiceScreen(route: Route.Service) {
         return
     }
     val look = LocalServiceLook.current
-    // The read starts here, as the page is pushed, and runs on the IO pool while an entrance plays:
-    // under an entrance the page itself composes only once the picture has come to rest.
+    // The read starts here, as the page is pushed (or is the one the wall made ahead), and runs on
+    // the IO pool while an entrance plays; the page composes beneath the entrance once its overlay
+    // has drawn, and builds its first screen there.
     val state = rememberServiceScreenState(service)
     var reloadTick by remember(service) { mutableIntStateOf(0) }
     ServiceLoad(service, look, state, reloadTick)
@@ -302,24 +313,37 @@ private fun ServicePage(
     // once the cards in its view are there (a LazyRow composes none past the view). With the page
     // in sight, REVEAL_STEP a frame: the rails in sight at once, the others of the window once no
     // key has gone down for a moment, so nothing is built beside a slide it is not part of.
-    // Under an entrance only the first screen is built: BUILD_STEP a frame while the picture rests.
-    // Once the entrance shows the page nothing more arrives until it has ended; the other rails
-    // follow then. Focus or a key on a rail shows it whole at once (ServiceRailState.showAll).
-    LaunchedEffect(state.rails, railAt) {
+    // Under an entrance only the first screen is built, the featured title's parts first: a step
+    // in each frame that follows one on time while the opening plays, and BUILD_STEP a frame if the
+    // picture has to rest for it. Once the entrance shows the page nothing more arrives until it
+    // has ended; the other rails follow then. Focus or a key on a rail shows it whole at once
+    // (ServiceRailState.showAll).
+    LaunchedEffect(state.rails, railAt, hasFeatured) {
         val all = state.rails
         val near = window.filter { it in all.indices }.sortedBy { kotlin.math.abs(it - railAt) * 2 + if (it < railAt) 1 else 0 }.map { all[it] }
+        var last = 0L
+        var best = Float.MAX_VALUE
         while (true) {
-            if (near.all { it.complete }) break
+            if (near.all { it.complete } && (stage() == EntranceStage.NONE || state.featuredBuilt())) break
             val frame = withFrameNanos { it }
+            val gap = if (last == 0L) null else (frame - last) / 1_000_000f
+            last = frame
+            if (gap != null && gap < best) best = gap
             val now = stage()
             val first = state.firstScreen.orEmpty()
             val settled = frame - lastKey[0] >= KEY_SETTLE_NS
             var budget = when (now) {
                 EntranceStage.NONE -> REVEAL_STEP
+                EntranceStage.OPENING -> if (gap != null && gap <= maxOf(ON_TIME_MS, best * ON_TIME_SLACK)) 1 else 0
                 EntranceStage.RESTING -> BUILD_STEP
                 // The rest's limit passed before the first screen was whole: finish it while still covered.
                 EntranceStage.COVERED -> if (state.firstScreenWhole()) 0 else 1
                 EntranceStage.SHOWING -> 0
+            }
+            if (now != EntranceStage.NONE && featured.title != null) {
+                val add = minOf(budget, FEATURED_PARTS - featured.parts).coerceAtLeast(0)
+                featured.parts += add
+                budget -= add
             }
             for (rail in near) {
                 if (budget == 0) break
@@ -335,7 +359,7 @@ private fun ServicePage(
                 }
                 if (rail.shown < 0) {
                     // In sight an empty row is a frame's work on its own: its list lays out for the
-                    // first time. Under a resting entrance it is one step, and its cards may follow.
+                    // first time. Under an entrance it is one step, and its cards may follow.
                     rail.begin()
                     if (now == EntranceStage.NONE) break
                     budget--

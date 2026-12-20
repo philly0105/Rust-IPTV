@@ -1,13 +1,17 @@
 // A service's entrance: about a second of the look's own choreography over its page, the first
 // time the service opens while the app runs. Any key ends it.
 //
-// Motion first, work while the picture rests. The entrance moves from the frame that pushes the
-// page, over an overlay drawn alone, which is cheap. The page is not composed until the picture
-// has come to rest (each look names that point: its wordmark standing whole); the clock then waits
-// there while the page composes and draws its first screen beneath the cover, and plays the rest,
-// the hand-over included, over a page that is whole. A slow device shows the mark standing a little
-// longer, never a beat that stalls half way or a page that builds in sight. The page's read from
-// the index does not wait for any of this: ServiceScreen starts it when the page is pushed.
+// Motion and work side by side, a little work at a time. The entrance moves from the frame that
+// pushes the page, over an overlay that covers the screen until the look's reveal point. The page
+// beneath is composed once the overlay has drawn and builds its first screen a small step a frame
+// while the opening plays, and only in a frame that follows one on time, so a step that runs long
+// costs the motion a frame and never a stall. When the page is whole as the picture comes to rest
+// (each look names that point: its wordmark standing whole) the entrance plays straight on and
+// ends at the look's own length. When it is not, the clock waits there while the page finishes
+// beneath the cover, and then plays the rest, the hand-over included, over a page that is whole:
+// a slow device shows the mark standing a little longer, never a page that builds in sight. The
+// page's read from the index does not wait for any of this: ServiceScreen starts it when the page
+// is pushed, or shows the read the wall made ahead.
 //
 // The clock is the host's own, not a tween: each frame moves it on by the time since the last
 // frame, but never by more than ENTRANCE_STEP_MS, so a long frame slows the entrance for a moment
@@ -62,17 +66,18 @@ internal const val MAX_MS = 1200
 internal const val ENTRANCE_STEP_MS = 120f
 
 /**
- * Frames in a row the page must report its first screen whole before the rest ends. The frame
- * that composes the last card draws it after the clock has run, so the second frame is the first
- * that knows the card has been drawn (and its pictures uploaded) beneath the cover.
+ * Frames in a row the page must report its first screen whole before the picture may leave its
+ * rest. The frame that composes the last card draws it after the clock has run, so the second
+ * frame is the first that knows the card has been drawn (and its pictures uploaded) beneath the
+ * cover.
  */
 internal const val WHOLE_FRAMES = 2
 
 /**
- * The rest ends on a quiet frame: one that came at most this many ms after the one before. Work
- * that lands just after the first screen is whole (its pictures arriving) makes long frames, and a
- * hand-over that started on them would show its 200 ms fade in a frame or two. A device that keeps
- * up meets this at once.
+ * The picture leaves its rest on a quiet frame: one that came at most this many ms after the one
+ * before. Work that lands just after the first screen is whole (its pictures arriving) makes long
+ * frames, and a hand-over that started on them would show its 200 ms fade in a frame or two. A
+ * device that keeps up meets this at once.
  */
 internal const val QUIET_MS = 50f
 
@@ -88,10 +93,13 @@ internal const val REST_LIMIT_MS = 2500f
 internal fun entranceStep(lastNanos: Long, nowNanos: Long): Float =
     ((nowNanos - lastNanos) / 1_000_000f).coerceIn(0f, ENTRANCE_STEP_MS)
 
-/** What the page beneath sees of its entrance. The page is not composed before the rest. */
+/** What the page beneath sees of its entrance. */
 enum class EntranceStage {
     /** No entrance, or it has ended: the page is in sight. */
     NONE,
+
+    /** The opening plays over the page: build the first screen a step at a time, beside the motion. */
+    OPENING,
 
     /** The picture rests over the page: build the first screen as fast as frames allow. */
     RESTING,
@@ -111,9 +119,11 @@ internal enum class EntrancePhase { OPENING, RESTING, CLOSING, DONE }
  * `reveal` are the look's two points as shares of its length (Entrances.beats).
  *
  * The first frame starts it at progress 0. Each later frame moves it on by the real time since the
- * frame before, at most ENTRANCE_STEP_MS, until it reaches `rest`; no step carries past that
- * point. There it holds until the page has been whole for WHOLE_FRAMES frames in a row and a frame
- * comes on time (QUIET_MS), or until `limitMs` of real time have passed, and then runs on to the end.
+ * frame before, at most ENTRANCE_STEP_MS. The page is ready once it has been whole for
+ * WHOLE_FRAMES frames in a row and a frame comes on time (QUIET_MS). A clock that reaches `rest`
+ * with the page ready runs straight on, so the entrance lasts exactly its own length. Otherwise
+ * it holds at `rest` (no step carries past that point) until the page is ready, or until `limitMs`
+ * of real time have passed, and then runs on to the end.
  */
 internal class EntranceClock(
     durationMs: Int,
@@ -141,7 +151,8 @@ internal class EntranceClock(
     /** The stage the page sees at this point of the clock. */
     val stage: EntranceStage
         get() = when (phase) {
-            EntrancePhase.OPENING, EntrancePhase.DONE -> EntranceStage.NONE
+            EntrancePhase.OPENING -> EntranceStage.OPENING
+            EntrancePhase.DONE -> EntranceStage.NONE
             EntrancePhase.RESTING -> EntranceStage.RESTING
             EntrancePhase.CLOSING -> if (progress < reveal) EntranceStage.COVERED else EntranceStage.SHOWING
         }
@@ -157,28 +168,36 @@ internal class EntranceClock(
         val gapMs = (nowNanos - last) / 1_000_000f
         val step = entranceStep(last, nowNanos)
         last = nowNanos
+        // Counted through the opening too: the page builds beneath it and is often whole before the rest.
+        wholeFrames = if (pageWhole) wholeFrames + 1 else 0
+        val ready = wholeFrames >= WHOLE_FRAMES && gapMs <= QUIET_MS
         when (phase) {
-            EntrancePhase.OPENING -> {
-                elapsed = minOf(elapsed + step, restMs)
-                if (elapsed >= restMs) {
+            EntrancePhase.OPENING -> when {
+                elapsed + step < restMs -> elapsed += step
+                // Nothing to rest for: the picture plays on past its rest in the same step.
+                ready -> {
+                    phase = EntrancePhase.CLOSING
+                    close(step)
+                }
+                else -> {
+                    elapsed = restMs
                     phase = EntrancePhase.RESTING
                     restFrom = nowNanos
-                    wholeFrames = 0
                 }
             }
             EntrancePhase.RESTING -> {
-                wholeFrames = if (pageWhole) wholeFrames + 1 else 0
                 val rested = (nowNanos - restFrom) / 1_000_000f
-                val ready = wholeFrames >= WHOLE_FRAMES && gapMs <= QUIET_MS
                 if (ready || rested >= limitMs) phase = EntrancePhase.CLOSING
             }
-            EntrancePhase.CLOSING -> {
-                elapsed = minOf(elapsed + step, durationMs)
-                if (elapsed >= durationMs) phase = EntrancePhase.DONE
-            }
+            EntrancePhase.CLOSING -> close(step)
             EntrancePhase.DONE -> Unit
         }
         progress = elapsed / durationMs
+    }
+
+    private fun close(step: Float) {
+        elapsed = minOf(elapsed + step, durationMs)
+        if (elapsed >= durationMs) phase = EntrancePhase.DONE
     }
 
     /** A key ended it. */
@@ -188,11 +207,12 @@ internal class EntranceClock(
 }
 
 /**
- * Plays the look's entrance when it is due and composes `content` beneath it once the picture has
- * come to rest; without an entrance `content` composes at once, as it always has. `content`
- * receives whether the entrance still plays and a reader of the stage it is under; the stage is
- * read where it is used (not in composition), so the steps of a closing entrance recompose nothing.
- * `pageWhole` tells the clock when the page's first screen is composed and can be shown.
+ * Plays the look's entrance when it is due and composes `content` beneath it once the overlay has
+ * drawn its first frame, which is the overlay's alone; without an entrance `content` composes at
+ * once, as it always has. `content` receives whether the entrance still plays and a reader of
+ * the stage it is under; the stage is read where it is used (not in composition), so the steps of
+ * an entrance recompose nothing. `pageWhole` tells the clock when the page's first screen is
+ * composed and can be shown.
  */
 @Composable
 fun EntranceHost(
@@ -222,9 +242,10 @@ fun EntranceHost(
         }
     }
     var playing by remember(service) { mutableStateOf(clock != null) }
-    // The page is composed from the rest on (at once without an entrance, or once a key ended it).
+    // The page is composed once the overlay has drawn its first frame (at once without an entrance,
+    // or once a key ended it): the frame that pushes the page composes the overlay alone.
     var composed by remember(service) { mutableStateOf(clock == null) }
-    var stage by remember(service) { mutableStateOf(EntranceStage.NONE) }
+    var stage by remember(service) { mutableStateOf(clock?.stage ?: EntranceStage.NONE) }
     val stageOf = remember(service) { { if (playing) stage else EntranceStage.NONE } }
     // Read only in the overlay's layer and draw lambdas, so a frame of the entrance recomposes nothing.
     var progress by remember(service) { mutableFloatStateOf(0f) }
@@ -252,7 +273,7 @@ fun EntranceHost(
                 progress = clock.progress
                 if (clock.phase == EntrancePhase.DONE) {
                     playing = false
-                } else if (clock.phase != EntrancePhase.OPENING) {
+                } else {
                     stage = clock.stage
                     composed = true
                 }

@@ -93,13 +93,17 @@ class ServiceScreenState(val service: ServiceId) {
     internal var firstScreen: Set<String>? = null
 
     /**
-     * True once the page has composed, its read has landed and every rail on the opening screen
-     * shows the cards in its view. LOADING and EMPTY have no rails, so they count once loaded.
+     * True once the page has composed, its read has landed, the featured title is built and every
+     * rail on the opening screen shows the cards in its view: what an entrance waits for. LOADING
+     * and EMPTY have neither, so they count once loaded.
      */
     fun firstScreenWhole(): Boolean {
         val first = firstScreen ?: return false
-        return loaded && rails.all { it.rowId !in first || it.firstScreenShown }
+        return loaded && featuredBuilt() && rails.all { it.rowId !in first || it.firstScreenShown }
     }
+
+    /** True when an entrance's page has every part of its featured title, or has none. */
+    internal fun featuredBuilt(): Boolean = featured.title == null || featured.parts >= FEATURED_PARTS
 
     private val byId = HashMap<String, ServiceRailState>()
 

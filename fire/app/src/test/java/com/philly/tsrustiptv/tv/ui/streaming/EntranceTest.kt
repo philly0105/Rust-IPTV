@@ -64,9 +64,45 @@ class EntranceTest {
         // The frame that composes the clock draws 0; the very next frame moves.
         assertEquals(0f, run.clock.progress, 0f)
         assertEquals(EntrancePhase.OPENING, run.clock.phase)
-        assertEquals(EntranceStage.NONE, run.clock.stage)
+        // The page builds beneath the opening from the start.
+        assertEquals(EntranceStage.OPENING, run.clock.stage)
         run.frame(16.0)
         assertEquals(0.016f, run.clock.progress, 0.0001f)
+        assertEquals(EntranceStage.OPENING, run.clock.stage)
+    }
+
+    @Test fun aPageWholeBeforeTheRestPlaysStraightOnAtTheLooksOwnLength() {
+        val run = Run(duration = 1000, rest = 0.8f, reveal = 0.8f)
+        // The page was built beneath the opening: 63 frames of 16 ms are the 1000 ms, with no rest.
+        while (run.clock.phase != EntrancePhase.DONE) {
+            run.frame(16.0, whole = true)
+            assertTrue("rested at frame ${run.frames}", run.clock.phase != EntrancePhase.RESTING)
+        }
+        assertEquals(63, run.frames)
+        assertEquals(1f, run.clock.progress, 0f)
+    }
+
+    @Test fun aPageWholeForOneFrameAtTheRestStillRests() {
+        val run = Run(duration = 1000, rest = 0.5f)
+        repeat(24) { run.frame(20.0) }
+        // The frame that reaches the rest is the first to report the page whole: one frame is not two.
+        run.frame(20.0, whole = true)
+        assertEquals(EntrancePhase.RESTING, run.clock.phase)
+        assertEquals(0.5f, run.clock.progress, 0f)
+        run.frame(20.0, whole = true)
+        assertEquals(EntrancePhase.CLOSING, run.clock.phase)
+    }
+
+    @Test fun aLongFrameAtTheRestHoldsThePictureThere() {
+        val run = Run(duration = 1000, rest = 0.5f)
+        repeat(24) { run.frame(20.0, whole = true) }
+        assertEquals(0.48f, run.clock.progress, 0.0001f)
+        // Whole for long, but this frame came late: the hand-over does not start on it.
+        run.frame(80.0, whole = true)
+        assertEquals(EntrancePhase.RESTING, run.clock.phase)
+        assertEquals(0.5f, run.clock.progress, 0f)
+        run.frame(20.0, whole = true)
+        assertEquals(EntrancePhase.CLOSING, run.clock.phase)
     }
 
     @Test fun itOpensToTheRestAndHoldsThereWhileThePageIsNotWhole() {
@@ -148,8 +184,9 @@ class EntranceTest {
 
     @Test fun onTimeFramesPlayTheWholeLengthBesideTheRest() {
         val run = Run(duration = 1000, rest = 0.8f, reveal = 0.8f)
-        // 50 frames of 16 ms open to 800 ms; two whole frames end the rest; 13 more close it.
-        run.runWhile(EntrancePhase.OPENING, 16.0, whole = true)
+        // 50 frames of 16 ms open to 800 ms over a page not whole yet; two whole frames end the
+        // rest; 13 more close it.
+        run.runWhile(EntrancePhase.OPENING, 16.0)
         assertEquals(50, run.frames)
         run.runWhile(EntrancePhase.RESTING, 16.0, whole = true)
         assertEquals(52, run.frames)
@@ -194,7 +231,7 @@ class EntranceTest {
             assertTrue("${look.id} rest ${beats.rest}", beats.rest > 0f)
             assertTrue("${look.id} rest ${beats.rest} after reveal ${beats.reveal}", beats.rest <= beats.reveal)
             assertTrue("${look.id} reveal ${beats.reveal} after the fade's start $fade", beats.reveal <= fade + 0.0001f)
-            // At least half the choreography plays before the page is composed: the motion comes first.
+            // At least half the choreography plays before the picture can rest for the page: the motion comes first.
             assertTrue("${look.id} rests at ${beats.rest}", beats.rest >= 0.5f)
         }
     }

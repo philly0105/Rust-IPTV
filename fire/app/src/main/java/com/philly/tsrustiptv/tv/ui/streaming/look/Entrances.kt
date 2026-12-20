@@ -44,9 +44,10 @@ typealias EntranceArt = @Composable BoxScope.(progress: () -> Float, look: Activ
 
 /**
  * Two points of an entrance, as shares of its length. At `rest` its picture stands still (the
- * wordmark whole, nothing half way): the host composes the page there and holds the clock until
- * the page's first screen is whole. At `reveal` the entrance first lets the page show, through its
- * own reveal or the host's closing fade; `rest <= reveal`, and nothing of the page may arrive after it.
+ * wordmark whole, nothing half way): the host holds the clock there when the page's first screen,
+ * built beneath the opening, is not whole yet. At `reveal` the entrance first lets the page show,
+ * through its own reveal or the host's closing fade; `rest <= reveal`, the overlay covers the whole
+ * screen until then, and nothing of the page may arrive after it.
  */
 data class EntranceBeats(val rest: Float, val reveal: Float)
 
@@ -60,7 +61,7 @@ val FadeEntrance: EntranceArt = { progress, look ->
     androidx.compose.foundation.layout.Box(
         Modifier
             .fillMaxSize()
-            // Whole until the middle: the page beneath is composed there and must not show before.
+            // Whole until the middle: the page beneath is being built and must not show before.
             .drawBehind { drawRect(bg, alpha = (2f - 2f * progress()).coerceIn(0f, 1f)) },
     )
     Wordmark(

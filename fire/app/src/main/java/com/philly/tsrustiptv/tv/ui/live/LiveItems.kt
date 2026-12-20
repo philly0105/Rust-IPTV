@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -121,8 +122,9 @@ internal fun LiveGroupRow(
             }
             Text(
                 name,
-                // The focused row's name scrolls when it is too long to show.
-                Modifier.weight(1f).then(if (focused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier),
+                // The focused row's name scrolls when it is too long to show, in a layer of its own:
+                // each step redraws the name, not the screen around it.
+                Modifier.weight(1f).then(if (focused) Modifier.graphicsLayer().basicMarquee(iterations = Int.MAX_VALUE) else Modifier),
                 style = Tsr.type.body,
                 fontWeight = if (current || focused) FontWeight.SemiBold else FontWeight.Normal,
                 color = ink,

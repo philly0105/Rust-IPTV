@@ -113,6 +113,12 @@ private fun BoxScope.Marks(progress: Float, watched: Boolean, tick: Dp = 20.dp) 
 }
 
 /**
+ * In front of `basicMarquee`: the scrolling line gets a layer of its own, so each step redraws
+ * the line and not the whole screen around it.
+ */
+private fun Modifier.ownLayer(): Modifier = graphicsLayer()
+
+/**
  * Grows a card by the look's focus scale and draws the 3 dp `accent` ring inside it in the look's
  * shape as `focus` (0..1, animated) rises, with the look's dark band just inside the ring when it
  * has one. Read only while drawing, so the animation never recomposes the card. Under the default
@@ -178,7 +184,7 @@ fun VodPosterCell(
         Column(Modifier.fillMaxWidth().height(VodCaptionH - 6.dp)) {
             if (focused && meta.isNotEmpty()) {
                 Text(
-                    title, Modifier.basicMarquee(iterations = Int.MAX_VALUE), style = Tsr.type.caption,
+                    title, Modifier.ownLayer().basicMarquee(iterations = Int.MAX_VALUE), style = Tsr.type.caption,
                     fontWeight = FontWeight.Medium, color = colors.fg, maxLines = 1,
                 )
                 Text(meta, style = Tsr.type.caption, color = colors.fgMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -225,7 +231,7 @@ fun VodCategoryRow(
         Row(Modifier.padding(start = 12.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 name,
-                Modifier.weight(1f).then(if (focused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier),
+                Modifier.weight(1f).then(if (focused) Modifier.ownLayer().basicMarquee(iterations = Int.MAX_VALUE) else Modifier),
                 style = Tsr.type.body,
                 fontWeight = if (active || focused) FontWeight.Medium else FontWeight.Normal,
                 color = when {
@@ -296,7 +302,7 @@ fun VodEpisodeCard(
         Spacer(Modifier.height(8.dp))
         Text(
             title,
-            if (focused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier,
+            if (focused) Modifier.ownLayer().basicMarquee(iterations = Int.MAX_VALUE) else Modifier,
             style = Tsr.type.body, fontWeight = FontWeight.Medium, color = if (focused) colors.fg else colors.fgMuted,
             maxLines = 1, overflow = if (focused) TextOverflow.Clip else TextOverflow.Ellipsis,
         )

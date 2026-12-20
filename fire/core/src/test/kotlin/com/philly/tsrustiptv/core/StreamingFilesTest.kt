@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import java.io.DataOutputStream
 import java.io.File
@@ -55,20 +56,33 @@ class StreamingFilesTest {
         assertEquals(Fnv64().field(5).value, Fnv64().field(5L).value)
     }
 
-    @Test fun partCopyRoundTripsWithDefaultsLeftOut() {
-        val plain = PartCopy(k = Kind.MOVIE, f = "velmor tide", n = "Velmor Tide", g = 0, o = 3, i = "101")
-        val text = Model.json.encodeToString(PartCopy.serializer(), plain)
-        assertEquals("""{"k":"movie","f":"velmor tide","n":"Velmor Tide","g":0,"o":3,"i":"101"}""", text)
-        assertEquals(plain, Model.json.decodeFromString(PartCopy.serializer(), text))
-        // The build skips movie lines by this prefix without decoding them.
-        assertTrue(text.startsWith("{\"k\":\"movie\""))
-
-        val full = PartCopy(Kind.SERIES, "\u0001sa|series|7", "Brennhal", 2019, "US", 2020, 4, 9, "7", "p.jpg", 1_700_000_000, "7.5", ne = true)
-        val fullText = Model.json.encodeToString(PartCopy.serializer(), full)
-        assertTrue(fullText.contains("\"ne\":true"))
-        assertTrue(fullText.contains("\\u0001"))
-        assertFalse(fullText.contains("\n"))
-        assertEquals(full, Model.json.decodeFromString(PartCopy.serializer(), fullText))
+    @Test fun partCopiesComeBackFromTheirFileAsWritten() {
+        fun fields(c: PartCopy) = listOf(c.f, c.n, c.y, c.t, c.py, c.o, c.i, c.p, c.a, c.r, c.ne)
+        val copies = listOf(
+            PartCopy("velmor tide", "Velmor Tide", 0, null, 0, 3, "101", "", 0, "", false),
+            PartCopy("\u0001sa|series|7", "Brennhal", 2019, "US", 2020, 9, "7", "p.jpg", 1_700_000_000, "7.5", true),
+            // What a provider may send: a line break, a quote, another script, a character outside the basic plane, the longest name.
+            PartCopy("οδός\n\"東京\" 🎬", "Οδός\n\"東京\" 🎬", 1900, "JP", 2100, Int.MAX_VALUE, "id\t\u0000", "https://img.example/p?a=1&b=2", Long.MAX_VALUE, "9.9", true),
+            PartCopy(TitleBounds.key("é".repeat(600)), TitleBounds.name("東".repeat(600)), 0, null, 0, 0, "\"".repeat(128), "\u0001".repeat(170), -1, "\\".repeat(16), false),
+        )
+        val bytes = java.io.ByteArrayOutputStream()
+        DataOutputStream(bytes).use { out -> copies.forEach { it.write(out) } }
+        val input = java.io.DataInputStream(bytes.toByteArray().inputStream())
+        for (c in copies) assertEquals(fields(c), fields(PartCopy.read(input)))
+        // The end of the file, and a copy cut short, are an IOException to whoever reads on.
+        try {
+            PartCopy.read(input)
+            fail("read past the end")
+        } catch (e: java.io.IOException) {
+            // As it should.
+        }
+        val cut = java.io.DataInputStream(bytes.toByteArray().copyOf(20).inputStream())
+        try {
+            PartCopy.read(cut)
+            fail("read a copy cut short")
+        } catch (e: java.io.IOException) {
+            // As it should.
+        }
     }
 
     @Test fun titleRowRoundTripsWithDefaultsLeftOut() {
@@ -366,12 +380,18 @@ class StreamingFilesTest {
         val text = Model.json.encodeToString(IndexSummary.serializer(), summary)
         assertTrue(text.contains("""{"s":"sa","h":-3}"""))
         assertEquals(summary, Model.json.decodeFromString(IndexSummary.serializer(), text))
-        val stamp = PartStamp(STREAMING_INDEX_VERSION, 1, 2, 3, 4, emptyList(), hash = 99, lengths = mapOf("netflix" to 1234L))
+        val group = PartGroup(Kind.MOVIE, "137", 6, "NETFLIX MOVIES", s = "netflix", st = StreamingFiles.ITEMS, c = 12, key = -77, len = 1234, size = 5000, time = 1_700_000_000_000)
+        val stamp = PartStamp(STREAMING_INDEX_VERSION, 1, 2, 3, 4, listOf(group), hash = 99)
         val stampText = Model.json.encodeToString(PartStamp.serializer(), stamp)
-        assertTrue(stampText.contains(""""lengths":{"netflix":1234}"""))
+        assertTrue(stampText.contains(""""key":-77,"len":1234,"size":5000,"time":1700000000000"""))
         assertEquals(stamp, Model.json.decodeFromString(PartStamp.serializer(), stampText))
-        // The format changed in review round 1 (parts, lengths, hash): generations of the first format are rebuilt.
-        assertTrue(STREAMING_INDEX_VERSION >= 2)
+        // A category without an items file names no copies file and no size.
+        val none = PartGroup(Kind.MOVIE, "138", 7, "NETFLIX KIDS", s = "netflix", st = StreamingFiles.UNKNOWN)
+        assertFalse(Model.json.encodeToString(PartGroup.serializer(), none).contains("key"))
+        assertEquals(none, Model.json.decodeFromString(PartGroup.serializer(), Model.json.encodeToString(PartGroup.serializer(), none)))
+        // 4: a part is one copies file per category and a service's orders are one file. Parts
+        // and generations of the formats before it are rebuilt.
+        assertEquals(4, STREAMING_INDEX_VERSION)
     }
 
     @Test fun aSyncedWriteLeavesTheWholeFile() {
@@ -392,7 +412,9 @@ class StreamingFilesTest {
         assertEquals(File(cache.dir("s|1"), "svc-part"), StreamingFiles.partDir(cache, "s|1"))
         assertEquals(File(cache.dir("s|1"), "svc-part.tmp"), StreamingFiles.partTmp(cache, "s|1"))
         val g = StreamingFiles.generation(cache, 2)
-        assertEquals(File(cache.root, "~services/g2/s-netflix/order-facet-uhd.bin"), StreamingFiles.orderFile(g, "netflix", "facet-uhd"))
+        assertEquals(File(cache.root, "~services/g2/s-netflix/orders.bin"), StreamingFiles.ordersFile(g, "netflix"))
+        assertEquals(File(cache.dir("s|1"), "svc-part/c-00000000000000ff.bin"), StreamingFiles.partFile(StreamingFiles.partDir(cache, "s|1"), 255))
+        assertEquals(File(cache.dir("s|1"), "svc-part/c-ffffffffffffffff.bin"), StreamingFiles.partFile(StreamingFiles.partDir(cache, "s|1"), -1))
         assertEquals(File(cache.root, "~services/g2/s-disney-plus/titles.jsonl"), StreamingFiles.titlesFile(g, "disney-plus"))
         // No source folder can be named like the index's: safeName writes "~" only before hex digits.
         assertFalse(safeName("~services") == StreamingFiles.ROOT)

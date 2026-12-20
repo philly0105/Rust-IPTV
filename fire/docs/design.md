@@ -888,7 +888,7 @@ row (`numberedTop`), ten titles (`NUMBERED_LIMIT`), at look level Full only. A r
 titles (`ROW_LIMIT`) and ends in a See all tile when it holds more. A service with fewer than 24
 visible titles (`FEW_TITLES`) shows instead one rail of every series and one of every movie
 (orders `all-series`, `all-movies`), with a line saying it has few titles. `inRail` says which
-titles an order file holds; a facet rail counts a Dolby Vision category as 4K (`hasFacet`).
+titles an order holds; a facet rail counts a Dolby Vision category as 4K (`hasFacet`).
 
 ### The index (`StreamingFiles.kt`, `StreamingBuild.kt`)
 
@@ -896,24 +896,29 @@ The Streaming index is built from the catalog cache and the Store only. `Streami
 `StreamingIndex` hold no `Catalog`, `Http` or provider, so building it and reading it cost no
 provider request; the tests assert that the fake HTTP layer records no call.
 
-Files, under the cache root (`STREAMING_INDEX_VERSION` is 3; a part or generation of another
+Files, under the cache root (`STREAMING_INDEX_VERSION` is 4; a part or generation of another
 version is rebuilt):
 
 - `{sourceId}/svc-part/`: one part per source. `stamp.json` (`PartStamp`: the format and rules
-  versions, the meta's `syncedAt`, a fingerprint of what the part was built from, every matched
-  category with its state `items`, `empty` or `unknown`, the length of each file and a hash of the
-  part's bytes) and `{service}.jsonl`, one `PartCopy` line per copy, sorted by kind and title base.
-  `svc-part.tmp/` is a part being built.
+  versions, the meta's `syncedAt`, a fingerprint of the cache as the part was built, a hash of the
+  groups, and every matched category (`PartGroup`) with its state `items`, `empty` or `unknown`,
+  the key and length of its copies file and the size and time of its items file) and one copies
+  file per category that holds a copy, `c-{key}.bin`: its `PartCopy` records in binary, sorted by
+  title base. The key is a hash of everything the copies are made from: the items file's bytes,
+  the category's id, kind and names, the rules and the year (a title's year counts up to two
+  years ahead). A category's place and service are in the stamp, not in the file. `stamp.tmp` is
+  a stamp on its way to replace `stamp.json`.
 - `~services/current.txt` names the generation readers use (`g{n}`). In `g{n}/`: `summary.json`
   (`IndexSummary`: the sources and part hashes merged, and per service its categories, title
-  counts by the set of categories a title sits in (`Combo`) and the size of each order), which the
-  index keeps in memory; `s-{service}/titles.jsonl`, one `TitleRow` per merged title with its
-  copies, preferred first; `s-{service}/order-{id}.bin`, title byte offsets per order (`all`,
-  `all-movies`, `all-series`, `new`, `top`, `new-movies`, `new-series`, and `facet-{id}` per facet
-  with a member); `refs.bin` and `keys.bin`, 13-byte records sorted by hash (`fnv64`) that say which
-  service holds a ref or a merge key, and where. `g{n}.tmp/` is a generation being built, and
-  `damaged` marks a generation a reader found broken. `~services` can never be a source folder:
-  `safeName` writes `~` only before two hex digits.
+  counts by the set of categories a title sits in (`Combo`), and the size and start of each
+  order), which the index keeps in memory; `s-{service}/titles.jsonl`, one `TitleRow` per merged
+  title with its copies, preferred first; `s-{service}/orders.bin`, the service's orders one after
+  another, each the title byte offsets of one order (`all`, `all-movies`, `all-series`, `new`,
+  `top`, `new-movies`, `new-series`, and `facet-{id}` per facet with a member); `refs.bin` and
+  `keys.bin`, 13-byte records sorted by hash (`fnv64`) that say which service holds a ref or a
+  merge key, and where. `g{n}.tmp/` is a generation being built, and `damaged` marks a generation
+  a reader found broken. `~services` can never be a source folder: `safeName` writes `~` only
+  before two hex digits.
 
 A title row is bounded (`TitleBounds`), counted in UTF-8 bytes after JSON escaping: a name over
 512 bytes is cut with an ellipsis, a key is cut to 512 bytes (keys that agree that far are one
@@ -921,36 +926,51 @@ title), a poster address over 1,024 bytes and a rating over 32 bytes are dropped
 is over 256 bytes is not indexed, and a row keeps at most 32 copies (`COPIES_MAX`: the best of each
 category first). The writer checks every line against `TITLE_LINE_WRITE_MAX` (48 KB); the reader
 reads at most `TITLE_LINE_MAX` (64 KB) from an offset, so a zero-filled file can never make it
-read to the end. Every cut is made once, when the part is written, so the hash, the merge, the
-row and the card agree.
+read to the end. Every cut is made once, when the copies are made, so the merge, the row and the
+card agree.
 
-A build (`StreamingBuilder.build()`, one at a time under the index's mutex):
+A build (`StreamingBuilder.build()`, one at a time under the index's mutex, on a thread of its
+own at the lowest priority so the screens and the image decoders go first):
 
-1. Per saved source, in Store order, a fingerprint over the format and rules versions, the meta
-   (`syncedAt`, `lazy`, `wholeIndexed`, `matchedIndexed`) and every matched category (id, position,
-   both names, 4K flag, count, whether its items file exists with its size and time, and
-   `wholeEmpty`). An equal fingerprint and a part whose files have the lengths its stamp gives keep
-   the part. Otherwise the part is built in `svc-part.tmp/` one category at a time, its files synced
-   to disk, then its stamp, then it is renamed into place. A sync that commits during the build
-   makes it build that source once more. A deleted source's folder is never recreated.
+1. Per saved source, in Store order, a fingerprint over the format and rules versions, the year,
+   the meta (`syncedAt`, `lazy`, `wholeIndexed`, `matchedIndexed`) and every matched category (id,
+   position, both names, 4K flag, count, its items file's size and time, and `wholeEmpty`). An
+   equal fingerprint and copies files of the lengths the stamp gives keep the part, and nothing
+   is read. Otherwise the part is brought up to date one category at a time. A category whose
+   items file has the size and time the stamp recorded keeps its key. Any other items file is
+   read and hashed: when the stamp already holds copies under that key (a sync wrote the same
+   items again) nothing is made; when not, the items are decoded, each goes through the title
+   rules, and the copies are written to `c-{key}.bin` and synced. Then the new stamp is synced
+   and renamed over the old one, and the files it does not name are deleted. So a sync that
+   brought nothing new costs reading the items once, and one that changed three categories
+   makes three. A copies file that is not as long as its stamp says is made again. A sync that
+   commits during the build makes it build that source once more. A deleted source's folder is
+   never recreated. `BuildReport.partsBuilt` counts the stamps written, `categoriesBuilt` the
+   categories whose copies were made.
 2. A merge is due when the parts on disk (the sources with a part, in Store order, each with its
    stamp's hash) differ from `summary.parts`, or when no usable generation is on disk. No clock is
    compared: a merge the app was killed in is made up at the next start, and a re-sync that leaves
-   a source's categories as they were rebuilds its part with the same hash and merges nothing.
-   The merge reads every part one service at a time, takes each block of equal base across
-   sources, resolves keys with `TitleMerge.resolveBase` and writes titles in (key, year, kind)
-   order, so a title's line number is its tie rank in every rail. Every file of the new
-   generation is synced, the folder renamed into place, `current.txt` written and synced, and
-   every generation older than the previous one deleted (readers may still hold the previous).
+   a source's categories as they were keeps its part's hash and merges nothing. The hash covers
+   what a merge reads of each category: its names, place, service, state, count and copies key.
+   The merge reads every part one service at a time through one cursor per copies file, takes
+   each block of equal base across them, resolves keys with `TitleMerge.resolveBase` and writes
+   titles in (key, year, kind) order, so a title's line number is its tie rank in every rail. A
+   service fed by more than 256 copies files (`CURSOR_MAX`) has them merged into run files
+   first, 256 at a time, so the open files stay bounded. Every file of the new generation is
+   synced, the folder renamed into place, `current.txt` written and synced, and every generation
+   older than the previous one deleted (readers may still hold the previous).
 
-Memory. A build holds at most one decoded group file, one service's copies from one source, one
-block of equal base across sources, about 18 bytes per title of the service being merged and 16
-bytes per ref and key record. It never holds a source's titles as a list. `:core:heapTest`
-proves it: 200,000 titles from four sources of 50,000 and from one source of 200,000, in a 48 MB
-JVM with `-XX:-CompactStrings` (Fire OS 6 stores two bytes per character). An `OutOfMemoryError`
-in a build removes its temporary folders, keeps the last generation and reports `outOfMemory`.
+Memory. A build holds at most one category's items file with its decoded items and copies, one
+open copies file with a 4 KB buffer per category of the service being merged (256 at most), one
+block of equal base across sources, about 18 bytes per title of the service being merged (12
+more while its orders are written) and 16 bytes per ref and key record. It never holds a
+source's or a service's titles as a list. `:core:heapTest` proves it: 200,000 titles from four
+sources of 50,000 and from one source of 200,000, in a 48 MB JVM with `-XX:-CompactStrings` (Fire
+OS 6 stores two bytes per character). An `OutOfMemoryError` in a build removes what it had not
+finished, keeps the last generation and reports `outOfMemory`.
 
-Failures. A storage error removes the temporary folders and the last generation keeps answering
+Failures. A storage error removes the files and folders the build had not finished and the last
+generation keeps answering
 (`IndexStatus.lastError = "storage"`, `"memory"` after running out of memory; never shown as
 text). Clear cache or Reset during a build abandons it with nothing new left behind. Every file
 operation of the build goes through `Cache.underReadLock`, one buffer at a time, so Clear cache
@@ -974,7 +994,7 @@ the app was last away (`App.idleMs`); the build waits on the same gate between c
 `generation` only ever rises, also when Clear cache drops the index and the folders restart at
 `g1`. Clear cache drops the summary in memory the moment `cleared` moves, so screens see "not
 ready" before the next tick. A generation whose files do not read back as its summary says (a short
-order file, a title line missing or not decoding, a missing title file, a torn `refs.bin` or
+orders file, a title line missing or not decoding, a missing title file, a torn `refs.bin` or
 `keys.bin`) is
 damaged: `StreamingFiles.markDamaged` marks it, it is dropped from memory, every query answers as
 if nothing were loaded, and the next refresh merges a new one. A file gone because a swap

@@ -50,11 +50,17 @@ class StreamingBuildTest {
 
         fun rows(service: ServiceId): List<TitleRow> = lines(service).map { it.row }
 
-        /** The shown names along an order file. */
+        /** An order's title offsets: its entries of the service's orders file, from where the digest says it starts. */
+        fun offsets(service: ServiceId, orderId: String): IntArray? {
+            val d = digest(service) ?: return null
+            val entries = d.orders[orderId] ?: return null
+            return StreamingFiles.readOrder(StreamingFiles.ordersFile(dir, service.id), d.at.getValue(orderId), entries)
+        }
+
+        /** The shown names along an order. */
         fun order(service: ServiceId, orderId: String): List<String> {
             val byOffset = lines(service).associate { it.offset to it.row }
-            val offsets = StreamingFiles.readOrder(StreamingFiles.orderFile(dir, service.id, orderId), 0, Int.MAX_VALUE) ?: return emptyList()
-            return offsets.map { byOffset.getValue(it).n }
+            return (offsets(service, orderId) ?: return emptyList()).map { byOffset.getValue(it).n }
         }
 
         fun refOf(service: ServiceId, row: TitleRow, copy: CopyRow): String {
@@ -230,12 +236,19 @@ class StreamingBuildTest {
             assertEquals(expectedOrders.keys, digest.orders.keys)
             assertTrue("no year orders", digest.orders.keys.none { it.startsWith("year-") })
             val names = StreamingFiles.serviceDir(gen.dir, service.id).list()!!.toSet()
-            assertEquals(setOf(StreamingFiles.TITLES) + digest.orders.keys.map { "order-$it.bin" }, names)
+            assertEquals(setOf(StreamingFiles.TITLES, StreamingFiles.ORDERS), names)
+            // The orders lie one after another in orders.bin, in the digest's order, and fill it.
+            var next = 0
+            for ((id, entries) in digest.orders) {
+                assertEquals("${service.id} $id starts where the one before ends", next, digest.at[id])
+                next += entries
+            }
+            assertEquals(digest.orders.keys, digest.at.keys)
+            assertEquals(next, StreamingFiles.orderSize(StreamingFiles.ordersFile(gen.dir, service.id)))
             val offsetOf = lines.associate { it.row to it.offset }
             for ((id, members) in expectedOrders) {
                 assertEquals("${service.id} $id", members.size, digest.orders[id])
-                val offsets = StreamingFiles.readOrder(StreamingFiles.orderFile(gen.dir, service.id, id), 0, Int.MAX_VALUE)!!
-                assertEquals("${service.id} $id", members.map { offsetOf.getValue(it) }, offsets.toList())
+                assertEquals("${service.id} $id", members.map { offsetOf.getValue(it) }, gen.offsets(service, id)!!.toList())
             }
 
             // refs.bin finds each copy's title in this service; keys.bin finds each title by its block key.
@@ -266,6 +279,29 @@ class StreamingBuildTest {
     }
 
     private fun build(app: TestApp): BuildReport = runBlocking { StreamingFixtures.builder(app).build() }
+
+    /** The copies file of a source's first category that feeds `service` and holds a copy. */
+    private fun copiesFile(app: TestApp, source: String, service: ServiceId): File {
+        val part = StreamingFiles.partDir(app.cache, source)
+        val group = StreamingFiles.readStamp(part)!!.groups.first { it.s == service.id && it.c > 0 }
+        return StreamingFiles.partFile(part, group.key)
+    }
+
+    /** Checks that a part's folder holds its stamp and the copies files the stamp names, each of its length, and nothing else. */
+    private fun assertPartIsWhatItsStampSays(app: TestApp, source: String): PartStamp {
+        val part = StreamingFiles.partDir(app.cache, source)
+        val stamp = StreamingFiles.readStamp(part)!!
+        val named = HashSet<String>()
+        for (g in stamp.groups) {
+            assertEquals("${g.n}: a file exactly when it has a copy", g.c > 0, g.len > 0)
+            if (g.len == 0L) continue
+            val file = StreamingFiles.partFile(part, g.key)
+            assertEquals(g.n, g.len, file.length())
+            named += file.name
+        }
+        assertEquals(named + StreamingFiles.STAMP, part.list()!!.toSet())
+        return stamp
+    }
 
     // ---- the small catalog -----------------------------------------------------------------------
 
@@ -311,10 +347,6 @@ class StreamingBuildTest {
 
     // ---- the whole output, pinned ----------------------------------------------------------------
 
-    /** Every order's title offsets, in the summary's order of orders. */
-    private fun orderOffsets(gen: Generation, service: ServiceId, orderId: String): IntArray =
-        StreamingFiles.readOrder(StreamingFiles.orderFile(gen.dir, service.id, orderId), 0, Int.MAX_VALUE)!!
-
     /**
      * What a generation holds for the queries, hashed in four pieces whatever files hold it: the
      * summary's services, every title line, every order and the two record files.
@@ -329,12 +361,12 @@ class StreamingBuildTest {
         summary.update(gen.summary.sources.joinToString("\n").toByteArray())
         for (digest in gen.summary.services) {
             val service = ServiceId.entries.first { it.id == digest.id }
-            summary.update(Model.json.encodeToString(ServiceDigest.serializer(), digest.copy(orders = emptyMap())).toByteArray())
+            summary.update(Model.json.encodeToString(ServiceDigest.serializer(), digest.copy(orders = emptyMap(), at = emptyMap())).toByteArray())
             summary.update(digest.orders.entries.joinToString(",") { "${it.key}=${it.value}" }.toByteArray())
             titles.update(StreamingFiles.titlesFile(gen.dir, digest.id).readBytes())
             for (id in digest.orders.keys) {
                 orders.update(id.toByteArray())
-                for (offset in orderOffsets(gen, service, id)) orders.update(java.nio.ByteBuffer.allocate(4).putInt(offset).array())
+                for (offset in gen.offsets(service, id)!!) orders.update(java.nio.ByteBuffer.allocate(4).putInt(offset).array())
             }
         }
         records.update(StreamingFiles.refsFile(gen.dir).readBytes())
@@ -463,7 +495,7 @@ class StreamingBuildTest {
         val gen = verify(app)
         val tie = listOf("Avalo Peak" to Kind.MOVIE, "Avalo Peak" to Kind.SERIES, "Avalo Peak" to Kind.MOVIE, "Bramble Coss" to Kind.MOVIE)
         val rows = gen.lines(ServiceId.NETFLIX).associate { it.offset to it.row }
-        fun named(order: String) = StreamingFiles.readOrder(StreamingFiles.orderFile(gen.dir, "netflix", order), 0, 100)!!.map { rows.getValue(it) }
+        fun named(order: String) = gen.offsets(ServiceId.NETFLIX, order)!!.map { rows.getValue(it) }
         // Equal dates: key, then year (1990 before 2005), then kind (movie before series).
         val new = named("new")
         assertEquals(listOf("Dask Merrow" to Kind.MOVIE) + tie, new.map { it.n to it.k })
@@ -563,10 +595,11 @@ class StreamingBuildTest {
         // A new builder (the app restarted) agrees.
         assertEquals(BuildReport(0, 0, merged = false, titles = 0, outOfMemory = false), build(app))
 
-        // One category opened by hand: only that source's part is built again.
+        // One category opened by hand: only that source's part is built again, and of it only that category.
         app.cache.writeLazyItems("sb", Kind.MOVIE, 2, listOf(Movie("14", "Ostrel Vane", added = 1_700_003_000)))
         val report = build(app)
         assertEquals(1, report.partsBuilt)
+        assertEquals(1, report.categoriesBuilt)
         assertTrue(report.merged)
         val gen = verify(app)
         assertEquals(2, gen.n)
@@ -831,18 +864,84 @@ class StreamingBuildTest {
         StreamingFixtures.writeSource(app, "rs", groups)
         app.cache.updateMeta("rs") { it.copy(syncedAt = it.syncedAt + 60) }
         val report = build(app)
-        assertEquals("the part is rebuilt (its fingerprint holds syncedAt)", 1, report.partsBuilt)
-        assertFalse("but it hashes as it did, so nothing is merged", report.merged)
+        assertEquals("the part's stamp is written again (its fingerprint holds syncedAt and the files' times)", 1, report.partsBuilt)
+        assertEquals("but every category's items are the ones its copies were made from", 0, report.categoriesBuilt)
+        assertFalse("and the part hashes as it did, so nothing is merged", report.merged)
         assertEquals(before.n, current(app).n)
         verify(app)
+        assertPartIsWhatItsStampSays(app, "rs")
 
         // One title's rating changes: that is a change.
         StreamingFixtures.writeSource(app, "rs", listOf(groups[0].copy(items = listOf(groups[0].items!![0].copy(rating = "7.6"), groups[0].items!![1])), groups[1]))
         app.cache.updateMeta("rs") { it.copy(syncedAt = it.syncedAt + 60) }
         val changed = build(app)
+        assertEquals("the category with the new rating, and not the other", 1, changed.categoriesBuilt)
         assertTrue(changed.merged)
         assertEquals(before.n + 1, verify(app).n)
+        assertPartIsWhatItsStampSays(app, "rs")
         assertNoRequests(app)
+    }
+
+    @Test fun aCategoryThatMovesOrIsRenamedForAnotherServiceKeepsItsCopies() {
+        val app = TestApp()
+        val netflix = FixtureGroup("NETFLIX MOVIES", listOf(FixtureTitle("1", "Velmor Tide", added = 3), FixtureTitle("2", "Harrow Fen", added = 4)), id = "a")
+        val disney = FixtureGroup("DISNEY+ MOVIES", listOf(FixtureTitle("4", "Corrin Vale", added = 6)), id = "c")
+        StreamingFixtures.writeSource(app, "mv", listOf(netflix, disney))
+        assertEquals(2, build(app).categoriesBuilt)
+        val first = verify(app)
+
+        // The categories change places and one that feeds nothing comes first: the indexes move,
+        // the items do not.
+        val plain = FixtureGroup("IR - PERSIAN SUB/DUB", listOf(FixtureTitle("9", "Ammoran Vell")), id = "p")
+        StreamingFixtures.writeSource(app, "mv", listOf(plain, disney, netflix))
+        val moved = build(app)
+        assertEquals(1, moved.partsBuilt)
+        assertEquals("no copies are made again", 0, moved.categoriesBuilt)
+        assertTrue("a category's place is part of a copy's rank, so the part's hash moved", moved.merged)
+        val gen = verify(app)
+        assertEquals(first.n + 1, gen.n)
+        assertEquals(listOf(2), gen.digest(ServiceId.NETFLIX)!!.groups.map { it.gi })
+
+        // A category that went leaves its copies file with it.
+        StreamingFixtures.writeSource(app, "mv", listOf(plain, disney))
+        val gone = build(app)
+        assertEquals(0, gone.categoriesBuilt)
+        assertTrue(gone.merged)
+        assertNull(verify(app).digest(ServiceId.NETFLIX))
+        assertEquals(1, assertPartIsWhatItsStampSays(app, "mv").groups.size)
+        assertNoRequests(app)
+    }
+
+    @Test fun twoCategoriesWithTheSameItemsUnderTheSameNameEachHaveTheirCopies() {
+        val app = TestApp()
+        val items = listOf(FixtureTitle("1", "Velmor Tide", added = 3))
+        // The provider lists the category twice, under two ids.
+        StreamingFixtures.writeSource(app, "tw", listOf(FixtureGroup("NETFLIX MOVIES", items, id = "a"), FixtureGroup("NETFLIX MOVIES", items, id = "b")))
+        build(app)
+        val gen = verify(app)
+        val stamp = assertPartIsWhatItsStampSays(app, "tw")
+        assertEquals("the id is part of the key, so each has a file of its own", 2, stamp.groups.map { it.key }.toSet().size)
+        assertEquals(1, gen.rows(ServiceId.NETFLIX).size)
+        assertEquals(2, gen.rows(ServiceId.NETFLIX).single().c.size)
+        assertNoRequests(app)
+    }
+
+    @Test fun moreCategoriesThanAMergeHoldsOpenGoThroughRunFilesToTheSameIndex() = runBlocking {
+        // The pinned library again, merged with two copies files open at a time: every service
+        // with three or more goes through run files, some of them runs of runs.
+        val plain = TestApp()
+        val narrow = TestApp()
+        for (app in listOf(plain, narrow)) {
+            StreamingFixtures.small(app)
+            noisySources(app)
+            StreamingFixtures.large(app, sources = 4, perSource = 3_000, groups = 40, bigGroup = 400)
+        }
+        assertTrue(StreamingFixtures.builder(plain).build().merged)
+        assertTrue(StreamingBuilder(narrow.store, narrow.cache, narrow.catalog.cleared, cursorMax = 2).build().merged)
+        val gen = verify(narrow)
+        assertEquals(contentHashes(current(plain)), contentHashes(gen))
+        assertEquals("no run file stays", emptyList<String>(), gen.dir.list()!!.filter { it.startsWith("run-") })
+        assertNoRequests(narrow)
     }
 
     @Test fun anXtreamReSyncThatChangesNothingMergesNothing() = runBlocking {
@@ -857,6 +956,7 @@ class StreamingBuildTest {
         assertEquals(groupsBefore, listOf(Kind.MOVIE, Kind.SERIES).associateWith { app.cache.groups(lazy.sourceId, it) })
         app.http.calls.clear()
         val report = StreamingFixtures.builder(app).build()
+        assertEquals("every category it kept still has its copies", 0, report.categoriesBuilt)
         assertFalse("an unchanged re-sync merges nothing (B 4.5)", report.merged)
         assertEquals(before.n, current(app).n)
         verify(app)
@@ -900,14 +1000,16 @@ class StreamingBuildTest {
         val first = verify(app)
         val before = first.rows(ServiceId.NETFLIX).size
         // A power cut left the file empty while stamp.json still reads.
-        StreamingFiles.partFile(StreamingFiles.partDir(app.cache, "sa"), ServiceId.NETFLIX.id).writeBytes(ByteArray(0))
+        copiesFile(app, "sa", ServiceId.NETFLIX).writeBytes(ByteArray(0))
         // Another source changes, so a merge runs and reads every part.
         app.cache.writeLazyItems("sb", Kind.MOVIE, 2, listOf(Movie("14", "Ostrel Vane", added = 1_700_003_000)))
         val report = build(app)
         assertEquals("the damaged part and the changed one", 2, report.partsBuilt)
+        assertEquals("of each, the one category", 2, report.categoriesBuilt)
         assertTrue(report.merged)
         val gen = verify(app)
         assertEquals("no Netflix title lost", before, gen.rows(ServiceId.NETFLIX).size)
+        assertPartIsWhatItsStampSays(app, "sa")
         assertNoRequests(app)
     }
 
@@ -916,37 +1018,43 @@ class StreamingBuildTest {
         StreamingFixtures.small(app)
         build(app)
         val first = verify(app)
-        val part = StreamingFiles.partDir(app.cache, "sa")
-        val netflix = StreamingFiles.partFile(part, ServiceId.NETFLIX.id)
+        val netflix = copiesFile(app, "sa", ServiceId.NETFLIX)
 
-        // Shortened by its last line's end: the stamp's length no longer matches.
+        // Shortened by its last copy's end: the stamp's length no longer matches.
         netflix.writeBytes(netflix.readBytes().let { it.copyOf(it.size - 3) })
         val shortened = build(app)
         assertEquals(1, shortened.partsBuilt)
-        // The part comes back with the bytes the generation was merged from, so it stays.
+        assertEquals(1, shortened.categoriesBuilt)
+        // The part comes back with the copies the generation was merged from, so it stays.
         assertFalse(shortened.merged)
         assertEquals(first.n, verify(app).n)
 
         // The same with a file gone.
-        assertTrue(StreamingFiles.partFile(part, ServiceId.VIAPLAY.id).delete())
-        assertEquals(1, build(app).partsBuilt)
-        val stamp = StreamingFiles.readStamp(part)!!
-        for ((service, length) in stamp.lengths) assertEquals(service, length, StreamingFiles.partFile(part, service).length())
+        assertTrue(copiesFile(app, "sa", ServiceId.VIAPLAY).delete())
+        val gone = build(app)
+        assertEquals(1, gone.partsBuilt)
+        assertEquals(1, gone.categoriesBuilt)
+        assertPartIsWhatItsStampSays(app, "sa")
         assertEquals(first.n, verify(app).n)
         assertNoRequests(app)
     }
 
-    @Test fun aStampHoldsItsFilesLengthsAndAHashOfTheirBytes() {
+    @Test fun aStampHoldsEachCategorysCopiesFileItsLengthAndAHashOfTheGroups() {
         val app = TestApp()
         StreamingFixtures.small(app)
         build(app)
         val gen = verify(app)
         for (source in listOf("sa", "sb")) {
-            val part = StreamingFiles.partDir(app.cache, source)
-            val stamp = StreamingFiles.readStamp(part)!!
-            val services = stamp.groups.filter { it.c > 0 }.map { it.s }.toSet()
-            assertEquals(services, stamp.lengths.keys)
-            for ((service, length) in stamp.lengths) assertEquals(length, StreamingFiles.partFile(part, service).length())
+            val stamp = assertPartIsWhatItsStampSays(app, source)
+            // A category with an items file has a key and that file's size and time; the copies
+            // files are as many as the categories that hold a copy.
+            for (g in stamp.groups) {
+                val items = app.cache.file(source, "${g.k}-g-${g.gi}.json")
+                assertEquals(g.n, items.length(), g.size)
+                assertEquals(g.n, items.lastModified(), g.time)
+                assertTrue(g.n, g.key != 0L)
+            }
+            assertEquals(stamp.groups.count { it.c > 0 }, stamp.groups.filter { it.c > 0 }.map { it.key }.toSet().size)
         }
         // The generation names every part it was merged from, with its hash, in store order.
         assertEquals(
@@ -989,7 +1097,10 @@ class StreamingBuildTest {
             }.build()
         }
         withTimeout(10_000) { reached.await() }
-        assertTrue(StreamingFiles.partTmp(app.cache, "sa").isDirectory)
+        // The first category's copies are written; no stamp vouches for them yet.
+        val part = StreamingFiles.partDir(app.cache, "sa")
+        assertEquals(1, part.list()!!.size)
+        assertFalse(File(part, StreamingFiles.STAMP).exists())
         job.cancel()
         try {
             job.await()
@@ -998,6 +1109,7 @@ class StreamingBuildTest {
             // As it should.
         }
         assertNoTemporaryFolders(app)
+        assertEquals("the copies it had written are gone", emptyList<String>(), part.list()!!.toList())
         assertNull(StreamingFiles.loadCurrent(app.cache))
         // The next build does the whole job.
         assertEquals(2, StreamingFixtures.builder(app).build().partsBuilt)
@@ -1033,8 +1145,28 @@ class StreamingBuildTest {
         // A stamp of another format version: that part is built again.
         val stamp = File(StreamingFiles.partDir(app.cache, "sa"), StreamingFiles.STAMP)
         stamp.writeText(stamp.readText().replace("\"v\":$STREAMING_INDEX_VERSION", "\"v\":${STREAMING_INDEX_VERSION + 1}"))
-        assertEquals(1, build(app).partsBuilt)
+        val again = build(app)
+        assertEquals(1, again.partsBuilt)
+        assertEquals("none of its copies is trusted", StreamingFiles.readStamp(StreamingFiles.partDir(app.cache, "sa"))!!.groups.count { it.key != 0L }, again.categoriesBuilt)
         verify(app)
+        assertNoRequests(app)
+    }
+
+    @Test fun whatAPartOfTheFormatBeforeLeftBehindGoesWithTheFirstBuild() {
+        val app = TestApp()
+        StreamingFixtures.small(app)
+        // Format 3: a file of lines per service beside a stamp of that version, and the folder a
+        // part was being built in when the app was last closed.
+        val part = StreamingFiles.partDir(app.cache, "sa").apply { mkdir() }
+        File(part, StreamingFiles.STAMP).writeText("""{"v":3,"rules":${StreamingFiles.RULES},"syncedAt":1,"fp":2,"builtAt":3,"groups":[],"hash":4,"lengths":{"netflix":9}}""")
+        File(part, "netflix.jsonl").writeText("{\"k\":\"movie\"}\n")
+        val building = StreamingFiles.partTmp(app.cache, "sa").apply { mkdir() }
+        File(building, "disney-plus.jsonl").writeText("{\"k\":\"movie\"}\n")
+
+        assertEquals(2, build(app).partsBuilt)
+        verify(app)
+        assertPartIsWhatItsStampSays(app, "sa")
+        assertFalse(building.exists())
         assertNoRequests(app)
     }
 

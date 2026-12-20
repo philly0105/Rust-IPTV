@@ -698,8 +698,9 @@ class StreamingIndexTest {
         index.refresh()
         val n = StreamingFiles.readCurrent(app.cache)!!
         val total = index.rails(netflix).let { it.movies + it.series }
-        val order = StreamingFiles.orderFile(currentDir(app), netflix.id, StreamingFiles.ORDER_ALL)
-        RandomAccessFile(order, "rw").use { it.setLength(it.length() / 2) }
+        // Every order of the service is in orders.bin, and "all", every title by date, comes first.
+        val orders = StreamingFiles.ordersFile(currentDir(app), netflix.id)
+        RandomAccessFile(orders, "rw").use { it.setLength(total * 4L / 2) }
 
         // pageAll fails when a cursor does not move forward: the paging must end.
         val seen = index.pageAll(netflix, StreamingFiles.ORDER_ALL, limit = 40)

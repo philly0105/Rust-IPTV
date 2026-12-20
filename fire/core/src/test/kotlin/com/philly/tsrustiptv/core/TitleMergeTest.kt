@@ -211,6 +211,20 @@ class TitleMergeTest {
     // ---- resolveBase and keyYears beyond the desktop's cases ----------------------------------------
 
     @Test
+    fun aBaseWithOneCopyResolvesAsTheRulesForSeveralWould() {
+        // resolveBase answers one copy without its sets and maps. The same copy twice goes
+        // through them and is one title with the same key and year, so the two must agree.
+        for (tag in listOf(null, "US")) for (year in listOf(0, 1990, 2019)) for (pyear in listOf(0, 1989, 2018, 2019, 2020)) {
+            val copy = KeyInput("velmora drift", tag, year, pyear)
+            val one = TitleMerge.resolveBase(listOf(copy))
+            assertEquals("$copy", listOf(ResolvedKey("velmora drift", if (year != 0) year else pyear)), one)
+            assertEquals("$copy", TitleMerge.resolveBase(listOf(copy, copy)).distinct(), one)
+        }
+        val own = KeyInput(TitleRules.TAG_SEPARATOR + "sa|movie|7", null, 0, 2001)
+        assertEquals(TitleMerge.resolveBase(listOf(own, own)).distinct(), TitleMerge.resolveBase(listOf(own)))
+    }
+
+    @Test
     fun resolveBaseEdges() {
         assertEquals(emptyList<ResolvedKey>(), TitleMerge.resolveBase(emptyList()))
         // One tag: the tagged copy keys on the base and meets the untagged one.

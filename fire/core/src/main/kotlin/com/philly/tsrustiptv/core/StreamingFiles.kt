@@ -3,19 +3,24 @@
 //
 // Under the cache root:
 //   {source}/svc-part/stamp.json          PartStamp: what the part was built from
-//   {source}/svc-part/{service}.jsonl     PartCopy lines, sorted by (k, f)
-//   {source}/svc-part.tmp/                a part being built
+//   {source}/svc-part/c-{key}.bin         one matched category's copies (PartCopy), sorted by f
+//   {source}/svc-part/stamp.tmp           a stamp on its way to replace stamp.json
 //   ~services/current.txt                 "g{n}": the generation readers use
 //   ~services/g{n}/summary.json           IndexSummary, kept in memory by the index
 //   ~services/g{n}/s-{service}/titles.jsonl        TitleRow lines
-//   ~services/g{n}/s-{service}/order-{order}.bin   Int byte offsets into titles.jsonl
+//   ~services/g{n}/s-{service}/orders.bin          every order of the service, one after another:
+//                                                  Int byte offsets into titles.jsonl
 //   ~services/g{n}/refs.bin, keys.bin     13-byte records sorted by hash, then service
 //   ~services/g{n}/damaged                present when a reader found the generation's files damaged
 //   ~services/g{n}.tmp/                   a generation being built
 //
-// Every file is synced to disk before anything that vouches for it is written: a part's files
-// before its stamp, a generation's files before current.txt names it. A power cut can then lose
-// only work that nothing points at yet.
+// A copies file is named by a hash of what its copies were made from (the category's items file,
+// byte for byte, and the names the language rule reads), so a category whose items come back the
+// same after a sync keeps its file and is not read through the title rules again.
+//
+// Every file is synced to disk before anything that vouches for it is written: a part's copies
+// files before its stamp, a generation's files before current.txt names it. A power cut can then
+// lose only work that nothing points at yet.
 //
 // A titles.jsonl line is at most TITLE_LINE_WRITE_MAX bytes (48 KB), its newline included, and the
 // reader reads up to TITLE_LINE_MAX (64 KB). The build cuts what a line carries to get there
@@ -28,6 +33,8 @@ package com.philly.tsrustiptv.core
 import kotlinx.serialization.Serializable
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
+import java.io.DataInput
+import java.io.DataOutput
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -36,8 +43,10 @@ import java.io.RandomAccessFile
 /**
  * Goes up whenever a file format below changes; a generation or part of another version is rebuilt.
  * 3: parts and lines carry the values TitleBounds cut, and keys.bin hashes the cut key.
+ * 4: a part is one copies file per category, named by what it was made from, and a service's
+ * orders are one file.
  */
-const val STREAMING_INDEX_VERSION = 3
+const val STREAMING_INDEX_VERSION = 4
 
 /** svc-part/stamp.json: what one source's part was built from. */
 @Serializable
@@ -45,16 +54,18 @@ data class PartStamp(
     val v: Int,                 // STREAMING_INDEX_VERSION
     val rules: Int,             // ServiceDetect.VERSION * 1000 + TitleRules.VERSION
     val syncedAt: Long,         // meta.syncedAt read before and after the build
-    val fp: Long,               // fingerprint of the cache the part was built from
+    val fp: Long,               // fingerprint of the cache as it was: while it is the same, nothing is read
     val builtAt: Long,          // nowSec(), information only: no decision reads it
     val groups: List<PartGroup>,
-    /** A hash of the part's bytes taken while they were written: its .jsonl files, then its groups. */
+    /**
+     * A hash of the groups as a merge reads them: each one's names, place, service and state, and
+     * the key of its copies. The fingerprint, the items files' sizes and times, syncedAt and
+     * builtAt stay out, so a part that comes back the same after a sync hashes as it did.
+     */
     val hash: Long = 0,
-    /** Service id -> bytes of its {serviceId}.jsonl. A file of any other length is not this part's. */
-    val lengths: Map<String, Long> = emptyMap(),
 )
 
-/** One matched category of the source. Copies point at it by position in PartStamp.groups. */
+/** One matched category of the source. */
 @Serializable
 data class PartGroup(
     val k: String,              // Kind.MOVIE or Kind.SERIES
@@ -66,26 +77,67 @@ data class PartGroup(
     val f: Int = 0,             // ServiceMatch.facets.bits
     val l: String? = null,      // ServiceMatch.lang
     val st: String,             // "items" | "empty" | "unknown"
-    val c: Int = 0,             // copies written
+    val c: Int = 0,             // copies in its file
+    /** Names its copies file c-{key}.bin: a hash of what the copies were made from. 0 without an items file. */
+    val key: Long = 0,
+    /** Bytes of that file, 0 when the category has no copy and so no file. A file of another length is not this part's. */
+    val len: Long = 0,
+    /** The items file's length and time when the key was taken, -1 without one: a file that still has both is not read again. */
+    val size: Long = -1,
+    val time: Long = -1,
 )
 
-/** svc-part/{serviceId}.jsonl: one line per copy, sorted by (k, f) with String.compareTo. */
-@Serializable
-data class PartCopy(
-    val k: String,              // Kind.MOVIE or Kind.SERIES
+/**
+ * One copy of svc-part/c-{key}.bin. The file holds its category's copies sorted by `f` with
+ * String.compareTo, each as these fields in this order through DataOutput (strings as writeUTF
+ * writes them; TitleBounds keeps every one far below its 64 KB). The kind and the category are
+ * the file's, so a copy names neither.
+ */
+class PartCopy(
     val f: String,              // KeyInput.base: TitleName.key, or TAG_SEPARATOR + ref when the key is empty
     val n: String,              // TitleName.display
-    val y: Int = 0,             // KeyInput.year, 0 for none
-    val t: String? = null,      // KeyInput.tag
-    val py: Int = 0,            // KeyInput.pyear, 0 for none
-    val g: Int,                 // position in PartStamp.groups
+    val y: Int,                 // KeyInput.year, 0 for none
+    val t: String?,             // KeyInput.tag
+    val py: Int,                // KeyInput.pyear, 0 for none
     val o: Int,                 // item position in its group file
     val i: String,              // item id
-    val p: String = "",         // poster
-    val a: Long = 0,            // added
-    val r: String = "",         // rating as the provider gave it
-    val ne: Boolean = false,    // per-title English verdict; written only when true
-)
+    val p: String,              // poster
+    val a: Long,                // added
+    val r: String,              // rating as the provider gave it
+    val ne: Boolean,            // per-title English verdict
+) {
+    fun write(out: DataOutput) {
+        out.writeUTF(f)
+        out.writeUTF(n)
+        out.writeInt(y)
+        // A tag is two capitals, never empty: "" stands for none.
+        out.writeUTF(t ?: "")
+        out.writeInt(py)
+        out.writeInt(o)
+        out.writeUTF(i)
+        out.writeUTF(p)
+        out.writeLong(a)
+        out.writeUTF(r)
+        out.writeBoolean(ne)
+    }
+
+    companion object {
+        /** The next copy of a copies file. Throws IOException at its end or on bytes that are no copy. */
+        fun read(input: DataInput): PartCopy = PartCopy(
+            f = input.readUTF(),
+            n = input.readUTF(),
+            y = input.readInt(),
+            t = input.readUTF().ifEmpty { null },
+            py = input.readInt(),
+            o = input.readInt(),
+            i = input.readUTF(),
+            p = input.readUTF(),
+            a = input.readLong(),
+            r = input.readUTF(),
+            ne = input.readBoolean(),
+        )
+    }
+}
 
 /** g{n}/summary.json: everything the wall and the rail list need. Loaded into memory. */
 @Serializable
@@ -110,7 +162,8 @@ data class ServiceDigest(
     val groups: List<GroupRow>,         // every matched group feeding the service, any state
     val combos: List<Combo>,            // titles counted by the set of groups their copies sit in
     val titles: Int,                    // lines in titles.jsonl
-    val orders: Map<String, Int>,       // order id -> entries in order-{id}.bin
+    val orders: Map<String, Int>,       // order id -> its entries in orders.bin
+    val at: Map<String, Int> = emptyMap(),  // order id -> the entry of orders.bin it starts at
 )
 
 @Serializable
@@ -225,6 +278,14 @@ internal class Fnv64 {
 
     fun field(b: Boolean?): Fnv64 = byte(if (b == null) NULL else if (b) 1 else 0).byte(SEP)
 
+    /** Feeds a whole file's bytes; a length field after them keeps two files apart. */
+    fun bytes(b: ByteArray): Fnv64 {
+        var v = value
+        for (x in b) v = (v xor (x.toLong() and 0xff)) * PRIME
+        value = v
+        return field(b.size.toLong())
+    }
+
     private companion object {
         const val OFFSET = -0x340d631b7bdddcdbL   // 0xcbf29ce484222325
         const val PRIME = 0x100000001b3L
@@ -237,12 +298,16 @@ internal class Fnv64 {
 object StreamingFiles {
     const val ROOT = "~services"
     const val PART = "svc-part"
+
+    /** Where a part of format 3 was built before it was renamed to svc-part. A build removes what one left. */
     const val PART_TMP = "svc-part.tmp"
     const val STAMP = "stamp.json"
+    const val STAMP_TMP = "stamp.tmp"
     const val CURRENT = "current.txt"
     const val CURRENT_TMP = "current.tmp"
     const val SUMMARY = "summary.json"
     const val TITLES = "titles.jsonl"
+    const val ORDERS = "orders.bin"
     const val REFS = "refs.bin"
     const val KEYS = "keys.bin"
     const val DAMAGED = "damaged"
@@ -293,8 +358,7 @@ object StreamingFiles {
 
     fun titlesFile(generation: File, serviceId: String): File = File(serviceDir(generation, serviceId), TITLES)
 
-    fun orderFile(generation: File, serviceId: String, orderId: String): File =
-        File(serviceDir(generation, serviceId), "order-$orderId.bin")
+    fun ordersFile(generation: File, serviceId: String): File = File(serviceDir(generation, serviceId), ORDERS)
 
     fun refsFile(generation: File): File = File(generation, REFS)
 
@@ -306,7 +370,8 @@ object StreamingFiles {
 
     fun partTmp(cache: Cache, sourceId: String): File = File(cache.dir(sourceId), PART_TMP)
 
-    fun partFile(part: File, serviceId: String): File = File(part, "$serviceId.jsonl")
+    /** A category's copies file: `key` as 16 hex digits. */
+    fun partFile(part: File, key: Long): File = File(part, "c-" + java.lang.Long.toHexString(key).padStart(16, '0') + ".bin")
 
     /**
      * The keys.bin hash of a title's block key: its kind and its KeyInput.base as TitleBounds.key
@@ -392,12 +457,14 @@ object StreamingFiles {
         }
     }
 
-    /** Entries in an order file, or null when the file is missing. */
+    /** Entries in an orders file, or null when the file is missing. */
     fun orderSize(file: File): Int? = if (file.isFile) (file.length() / 4).toInt() else null
 
     /**
-     * Up to `count` title offsets of an order file from entry `from`; fewer at the end, empty past
-     * it, null when the file is missing (the caller reloads current.txt and retries once).
+     * Up to `count` title offsets of an orders file from its entry `from`; fewer at the file's end,
+     * empty past it, null when the file is missing (the caller reloads current.txt and retries
+     * once). An order is the `ServiceDigest.orders` entries from `ServiceDigest.at`: the caller
+     * adds the order's start to `from` and asks for no more than the order has left.
      */
     fun readOrder(file: File, from: Int, count: Int): IntArray? {
         if (from < 0 || count < 0) return IntArray(0)

@@ -45,8 +45,9 @@ import com.philly.tsrustiptv.tv.ui.Tsr
 import kotlinx.coroutines.delay
 
 /**
- * How long focus rests on a tab before its screen opens, in milliseconds: long enough that walking
- * the bar with a held key (a repeat every 50 ms or so) opens nothing on the way.
+ * How long focus rests on a tab before its screen opens, in milliseconds. A held key repeats every
+ * 50 ms or so, so the tabs it passes stay shut; the first tab of a hold does open, because a key
+ * waits about 400 ms before it starts to repeat.
  */
 private const val SWITCH_MS = 200L
 

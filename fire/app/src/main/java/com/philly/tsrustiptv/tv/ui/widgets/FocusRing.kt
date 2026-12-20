@@ -22,8 +22,8 @@ package com.philly.tsrustiptv.tv.ui.widgets
 
 import androidx.compose.animation.VectorConverter
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.AnimationVector4D
-import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
@@ -101,26 +101,29 @@ private fun Shape.orLook(look: TsrLook): Shape = if (this === TsrShape) look.sha
 /**
  * How far into focus an element is, 0 (at rest) to 1. A modifier node owns one and moves it from
  * its own scope; the value is read while drawing or in a layer block, so the animation recomposes
- * nothing.
+ * nothing. It moves as `animateFloatAsState` with a tween moved it (FocusLevelTest compares the
+ * two frame by frame), but what animates it is made at the first move, so an element that is never
+ * focused carries one small state and no animation.
  */
 internal class FocusLevel(focused: Boolean = false) {
     private val level = mutableFloatStateOf(if (focused) 1f else 0f)
+    private var moving: Animatable<Float, AnimationVector1D>? = null
     private var job: Job? = null
 
     val value: Float get() = level.floatValue
 
     /** Moves to 1 (`focused`) or 0 over `ms`, from wherever it is. */
     fun moveTo(focused: Boolean, ms: Int, scope: CoroutineScope) {
-        job?.cancel()
-        job = scope.launch {
-            animate(level.floatValue, if (focused) 1f else 0f, animationSpec = tween(ms)) { value, _ -> level.floatValue = value }
-        }
+        val moving = moving ?: Animatable(level.floatValue).also { moving = it }
+        // A move that is under way gives way to this one, which goes on from its last frame.
+        job = scope.launch { moving.animateTo(if (focused) 1f else 0f, tween(ms)) { level.floatValue = value } }
     }
 
     /** There at once. */
     fun snapTo(focused: Boolean) {
         job?.cancel()
         job = null
+        moving = null
         level.floatValue = if (focused) 1f else 0f
     }
 }

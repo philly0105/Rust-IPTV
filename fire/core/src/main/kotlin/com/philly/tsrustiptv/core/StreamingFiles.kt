@@ -444,12 +444,12 @@ internal class Fnv64 {
 
     fun field(b: Boolean?): Fnv64 = byte(if (b == null) NULL else if (b) 1 else 0).byte(SEP)
 
-    /** Feeds a whole file's bytes; a length field after them keeps two files apart. */
-    fun bytes(b: ByteArray): Fnv64 {
+    /** Feeds a whole file's bytes, the first `n` of `b`; a length field after them keeps two files apart. */
+    fun bytes(b: ByteArray, n: Int): Fnv64 {
         var v = value
-        for (x in b) v = (v xor (x.toLong() and 0xff)) * PRIME
+        for (i in 0 until n) v = (v xor (b[i].toLong() and 0xff)) * PRIME
         value = v
-        return field(b.size.toLong())
+        return field(n.toLong())
     }
 
     private companion object {

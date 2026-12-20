@@ -939,8 +939,13 @@ own at the lowest priority so the screens and the image decoders go first):
    is read. Otherwise the part is brought up to date one category at a time. A category whose
    items file has the size and time the stamp recorded keeps its key. Any other items file is
    read and hashed: when the stamp already holds copies under that key (a sync wrote the same
-   items again) nothing is made; when not, the items are decoded, each goes through the title
-   rules, and the copies are written to `c-{key}.bin` and synced. Then the new stamp is synced
+   items again) nothing is made; when not, the items are read, each goes through the title
+   rules, and the copies are written to `c-{key}.bin` and synced. The items are read from the
+   file's bytes in place (`PartItemReader`): only the six fields a copy is made from become
+   strings. It reads the one shape the cache writes and gives up at anything else (white space,
+   a nested value such as a playlist item's headers, a file cut short); such a file is decoded
+   by the serializer as before, and a test holds the two readers to the same items over
+   generated and damaged files. Then the new stamp is synced
    and renamed over the old one, and the files it does not name are deleted. So a sync that
    brought nothing new costs reading the items once, and one that changed three categories
    makes three. A copies file that is not as long as its stamp says is made again. A sync that
@@ -960,7 +965,8 @@ own at the lowest priority so the screens and the image decoders go first):
    synced, the folder renamed into place, `current.txt` written and synced, and every generation
    older than the previous one deleted (readers may still hold the previous).
 
-Memory. A build holds at most one category's items file with its decoded items and copies, one
+Memory. A build holds at most one buffer as long as the longest items file it read (let go
+before the merge), one category's items and copies, one
 open copies file with a 4 KB buffer per category of the service being merged (256 at most), one
 block of equal base across sources, about 18 bytes per title of the service being merged (12
 more while its orders are written) and 16 bytes per ref and key record. It never holds a

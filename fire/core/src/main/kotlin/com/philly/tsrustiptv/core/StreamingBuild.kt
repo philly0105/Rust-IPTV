@@ -8,8 +8,8 @@
 // changed goes through the title rules again, and a build that finds every file's size and time
 // as they were reads nothing at all.
 //
-// Memory stays bounded whatever the library's size (4.7): one category's items file with its
-// decoded items and copies, and during the merge one open copies file with a 4 KB buffer per
+// Memory stays bounded whatever the library's size (4.7): one buffer as long as the longest items
+// file, one category's items and copies, and during the merge one open copies file with a 4 KB buffer per
 // category of the service being merged (CURSOR_MAX at most: past that they are merged into run
 // files first), one block of equal title keys across sources, about 18 bytes per title of that
 // service (12 more while its orders are written) and 16 bytes per ref and key record. No title
@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.DataInputStream
@@ -68,7 +69,7 @@ private val buildThread = ThreadPoolExecutor(0, 1, 5L, TimeUnit.SECONDS, LinkedB
  * them with. The rest of an item (its address, its headers, its extension) is skipped undecoded.
  */
 @Serializable
-private class PartItem(
+internal class PartItem(
     val id: String,
     val name: String = "",
     val poster: String = "",
@@ -76,6 +77,208 @@ private class PartItem(
     val rating: String = "",
     val added: Long = 0,
 )
+
+/**
+ * Reads the items of a category file from its bytes, the first [n] of [b], making only the
+ * strings a PartItem keeps. Model.json wants the file as one String and makes a String of every
+ * member name and every value it skips, and a decoder per item: together close to half of what a
+ * build from nothing allocated.
+ *
+ * It reads one shape, the one the cache writes: an array of objects without white space, member
+ * names without escapes, the kept fields as strings and a whole number, the skipped ones strings,
+ * whole numbers, true, false or null. At anything else (white space, a nested value such as a
+ * playlist item's headers, a field twice, an item without an id, a file cut short) [items] answers
+ * null and the build decodes the file with Model.json. So no file is read differently from how the
+ * serializer reads it, and a file that is no item list is still the serializer's to refuse:
+ * StreamingBuildTest holds the two together over generated, damaged and hand-made files.
+ */
+internal class PartItemReader(private val b: ByteArray, private val n: Int) {
+    private var i = 0
+
+    /** The string [string] read last, when it was asked to keep it. */
+    private var text = ""
+
+    /** The number [number] read last. */
+    private var value = 0L
+
+    fun items(): ArrayList<PartItem>? {
+        if (n < 2 || b[0] != OPEN_LIST) return null
+        val out = ArrayList<PartItem>()
+        if (b[1] == CLOSE_LIST) return if (n == 2) out else null
+        i = 1
+        while (true) {
+            out += item() ?: return null
+            if (i >= n) return null
+            val c = b[i++]
+            if (c == COMMA) continue
+            return if (c == CLOSE_LIST && i == n) out else null
+        }
+    }
+
+    private fun item(): PartItem? {
+        if (i >= n || b[i] != OPEN) return null
+        i++
+        var id: String? = null
+        var name = ""
+        var poster = ""
+        var year = ""
+        var rating = ""
+        var added = 0L
+        var seen = 0
+        while (true) {
+            // A member name holds no escape, so its bytes are its text. An empty object stops
+            // here too: it has no id.
+            if (i >= n || b[i] != QUOTE) return null
+            val start = i + 1
+            var end = start
+            while (end < n && b[end] != QUOTE) {
+                if (b[end] == BACKSLASH) return null
+                end++
+            }
+            if (end + 1 >= n || b[end + 1] != COLON) return null
+            i = end + 2
+            val field = field(start, end - start)
+            if (field < 0) {
+                if (!skip()) return null
+            } else {
+                if (seen and (1 shl field) != 0) return null
+                seen = seen or (1 shl field)
+                if (field == ADDED) {
+                    if (!number()) return null
+                    added = value
+                } else {
+                    if (!string(keep = true)) return null
+                    when (field) {
+                        ID -> id = text
+                        NAME -> name = text
+                        POSTER -> poster = text
+                        YEAR -> year = text
+                        else -> rating = text
+                    }
+                }
+            }
+            if (i >= n) return null
+            val c = b[i++]
+            if (c == COMMA) continue
+            if (c != CLOSE) return null
+            return PartItem(id ?: return null, name, poster, year, rating, added)
+        }
+    }
+
+    /** Which kept field the member name at [start] is, -1 for any other. */
+    private fun field(start: Int, length: Int): Int {
+        for (f in FIELDS.indices) {
+            val name = FIELDS[f]
+            if (name.size != length) continue
+            var k = 0
+            while (k < length && b[start + k] == name[k]) k++
+            if (k == length) return f
+        }
+        return -1
+    }
+
+    /**
+     * Reads the string that starts at i, into [text] when it is kept. A string with an escape is
+     * handed to the serializer, kept or not: it reads the escape, or refuses one that is none.
+     */
+    private fun string(keep: Boolean): Boolean {
+        if (i >= n || b[i] != QUOTE) return false
+        val start = i + 1
+        var end = start
+        var ascii = true
+        var escaped = false
+        while (true) {
+            if (end >= n) return false
+            val c = b[end]
+            if (c == QUOTE) break
+            if (c == BACKSLASH) {
+                escaped = true
+                end++
+            } else if (c < 0) {
+                ascii = false
+            }
+            end++
+        }
+        i = end + 1
+        if (escaped) {
+            val read = try {
+                Model.json.decodeFromString(String.serializer(), String(b, start - 1, end + 2 - start, Charsets.UTF_8))
+            } catch (e: Exception) {
+                return false
+            }
+            if (keep) text = read
+        } else if (keep) {
+            text = if (end == start) "" else String(b, start, end - start, if (ascii) Charsets.ISO_8859_1 else Charsets.UTF_8)
+        }
+        return true
+    }
+
+    /**
+     * Reads the whole number at i into [value], as Long.toString writes one: digits behind an
+     * optional minus, no leading zero, 18 digits at most so it cannot overflow.
+     */
+    private fun number(): Boolean {
+        var at = i
+        val negative = at < n && b[at] == MINUS
+        if (negative) at++
+        val first = at
+        var v = 0L
+        while (at < n && b[at] >= ZERO && b[at] <= NINE && at - first < 19) {
+            v = v * 10 + (b[at] - ZERO)
+            at++
+        }
+        val digits = at - first
+        if (digits == 0 || digits > 18 || (digits > 1 && b[first] == ZERO) || (negative && v == 0L)) return false
+        value = if (negative) -v else v
+        i = at
+        return true
+    }
+
+    /** Skips the value of a field no copy is made from. */
+    private fun skip(): Boolean {
+        if (i >= n) return false
+        return when (b[i]) {
+            QUOTE -> string(keep = false)
+            TRUE[0] -> word(TRUE)
+            FALSE[0] -> word(FALSE)
+            NULL[0] -> word(NULL)
+            else -> number()
+        }
+    }
+
+    private fun word(word: ByteArray): Boolean {
+        if (i + word.size > n) return false
+        for (k in word.indices) if (b[i + k] != word[k]) return false
+        i += word.size
+        return true
+    }
+
+    private companion object {
+        const val OPEN_LIST: Byte = 0x5b
+        const val CLOSE_LIST: Byte = 0x5d
+        const val OPEN: Byte = 0x7b
+        const val CLOSE: Byte = 0x7d
+        const val QUOTE: Byte = 0x22
+        const val BACKSLASH: Byte = 0x5c
+        const val COLON: Byte = 0x3a
+        const val COMMA: Byte = 0x2c
+        const val MINUS: Byte = 0x2d
+        const val ZERO: Byte = 0x30
+        const val NINE: Byte = 0x39
+
+        /** PartItem's fields under the names the cache writes, each at its number below. */
+        val FIELDS = listOf("id", "name", "poster", "year", "rating", "added").map { it.toByteArray(Charsets.US_ASCII) }
+        const val ID = 0
+        const val NAME = 1
+        const val POSTER = 2
+        const val YEAR = 3
+        const val ADDED = 5
+
+        val TRUE = "true".toByteArray(Charsets.US_ASCII)
+        val FALSE = "false".toByteArray(Charsets.US_ASCII)
+        val NULL = "null".toByteArray(Charsets.US_ASCII)
+    }
+}
 
 /**
  * Builds the Streaming index from the cache on disk. One build at a time: StreamingIndex.refresh()
@@ -159,6 +362,12 @@ class StreamingBuilder(
          */
         private val year = TitleRules.utcYear(System.currentTimeMillis())
 
+        /**
+         * The items file being read: one buffer for every category of the build, as long as the
+         * longest of them, where each read made an array of its own.
+         */
+        private var items = ByteArray(0)
+
         fun clearedMoved(): Boolean = cleared.value != clearedAtStart
 
         fun report(merged: Boolean, titles: Int, outOfMemory: Boolean = false): BuildReport =
@@ -187,6 +396,8 @@ class StreamingBuilder(
                 checkCleared()
                 part(source.id)?.let(parts::add)
             }
+            // The merge reads no items file.
+            items = ByteArray(0)
             checkCleared()
             val onDisk = StreamingFiles.loadCurrent(cache)
             // Due when the parts on disk (in store order, each with its hash) are not the ones the
@@ -361,10 +572,10 @@ class StreamingBuilder(
                 // names it had, is not read again.
                 val was = before[p.kind + GROUP_SEPARATOR + g.id]
                 var key = if (was != null && p.size >= 0 && was.size == p.size && was.time == p.time && was.n == g.name && was.raw == g.raw) was.key else 0L
-                var bytes: ByteArray? = null
+                var read = -1
                 if (p.size >= 0 && have[key] == null) {
-                    bytes = itemBytes(sourceId, p)
-                    key = if (bytes != null) copiesKey(p, bytes) else 0L
+                    read = readItems(sourceId, p)
+                    key = if (read >= 0) copiesKey(p, read) else 0L
                 }
                 val made = have[key]
                 var decoded = false
@@ -375,9 +586,8 @@ class StreamingBuilder(
                     decoded = made.st == StreamingFiles.ITEMS
                     count = made.c
                     length = made.len
-                } else if (bytes != null) {
-                    val copies = copiesOf(sourceId, p, bytes)
-                    bytes = null
+                } else if (read >= 0) {
+                    val copies = copiesOf(sourceId, p, read)
                     if (copies != null) {
                         decoded = true
                         count = copies.size
@@ -408,44 +618,62 @@ class StreamingBuilder(
             return PartStamp(STREAMING_INDEX_VERSION, StreamingFiles.RULES, plan.meta.syncedAt, plan.fp, nowSec(), groups, hash.value)
         }
 
-        /** A category's items file as it is now, or null when it is gone (a sync took it since the plan). */
-        private fun itemBytes(sourceId: String, p: Planned): ByteArray? = cache.underReadLock {
+        /**
+         * Reads a category's items file as it is now into [items] and answers its length, or -1
+         * when it is gone (a sync took it since the plan).
+         */
+        private fun readItems(sourceId: String, p: Planned): Int = cache.underReadLock {
             try {
-                cache.file(sourceId, "${p.kind}-g-${p.group.index}.json").readBytes()
+                FileInputStream(cache.file(sourceId, "${p.kind}-g-${p.group.index}.json")).use { input ->
+                    // Room for the length the plan saw and one byte more, so the end of a file
+                    // that did not grow is seen without growing the buffer.
+                    if (items.size <= p.size) items = ByteArray((p.size + 1).coerceAtMost(Int.MAX_VALUE - 8L).toInt())
+                    var length = 0
+                    while (true) {
+                        if (length == items.size) items = items.copyOf(items.size * 2)
+                        val more = input.read(items, length, items.size - length)
+                        if (more < 0) break
+                        length += more
+                    }
+                    length
+                }
             } catch (e: IOException) {
-                null
+                -1
             }
         }
 
         /**
-         * The name of a category's copies: everything [copiesOf] reads. The items' bytes, the
+         * The name of a category's copies: everything [copiesOf] reads. The items' bytes (the
+         * first `length` of [items]), the
          * names the category's language is read from, the kind and the rules. The category's id
          * keeps two categories' files apart; its place and its service are the stamp's, not the
          * file's, so a category that moves keeps its copies.
          */
-        private fun copiesKey(p: Planned, bytes: ByteArray): Long {
+        private fun copiesKey(p: Planned, length: Int): Long {
             val key = Fnv64()
                 .field(STREAMING_INDEX_VERSION).field(StreamingFiles.RULES).field(year)
                 .field(p.kind).field(p.group.id).field(p.group.raw).field(p.group.name)
-                .bytes(bytes).value
+                .bytes(items, length).value
             // 0 stands for a category without an items file.
             return if (key == 0L) 1L else key
         }
 
         /**
-         * The copies of one category from its items file's bytes, sorted by base; null when the
-         * bytes are no item list, which the cache reads as a category not fetched.
+         * The copies of one category from its items file's bytes, the first `length` of [items],
+         * sorted by base; null when the bytes are no item list, which the cache reads as a
+         * category not fetched.
          */
-        private fun copiesOf(sourceId: String, p: Planned, bytes: ByteArray): ArrayList<PartCopy>? {
-            val items = try {
-                Model.json.decodeFromString(ITEMS, String(bytes, Charsets.UTF_8))
+        private fun copiesOf(sourceId: String, p: Planned, length: Int): ArrayList<PartCopy>? {
+            // A file in the shape the cache writes is read in place; any other is the serializer's.
+            val list = PartItemReader(items, length).items() ?: try {
+                Model.json.decodeFromString(ITEMS, String(items, 0, length, Charsets.UTF_8))
             } catch (e: Exception) {
                 return null
             }
             // The category half of the language verdict is read once per group (index.rs:733).
             val category = ServiceLanguage.categoryVerdict(ServiceDetect.input(p.group.raw, p.group.name))
-            val copies = ArrayList<PartCopy>(items.size)
-            items.forEachIndexed { o, item -> copyOf(sourceId, p.kind, item, o, category)?.let(copies::add) }
+            val copies = ArrayList<PartCopy>(list.size)
+            list.forEachIndexed { o, item -> copyOf(sourceId, p.kind, item, o, category)?.let(copies::add) }
             copies.sortWith(COPY_ORDER_IN_FILE)
             return copies
         }

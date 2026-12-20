@@ -4,6 +4,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.builtins.ListSerializer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -418,6 +419,164 @@ class StreamingBuildTest {
         assertEquals(
             mapOf("summary" to "d3083fdd694e0e84", "titles" to "0414a3d115118bf7", "orders" to "4c6b6e672d7e74d0", "records" to "9fc8cababe268cf6"),
             contentHashes(gen),
+        )
+        assertNoRequests(app)
+    }
+
+    // ---- reading an items file -------------------------------------------------------------------
+
+    private fun serializerItems(bytes: ByteArray): List<PartItem>? = try {
+        Model.json.decodeFromString(ListSerializer(PartItem.serializer()), String(bytes, Charsets.UTF_8))
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun shown(items: List<PartItem>?): String? =
+        items?.joinToString("\n") { listOf(it.id, it.name, it.poster, it.year, it.rating, it.added.toString()).joinToString("\u0001") }
+
+    /** What PartItemReader read is what the serializer reads; it may give a file up, never read it differently. */
+    private fun assertReadAsTheSerializerReads(bytes: ByteArray): Boolean {
+        // The buffer a build reads into is longer than the file and holds what the last file left.
+        val buffer = bytes + "\"}],{\"id\":\"left\"}]".toByteArray()
+        val read = PartItemReader(buffer, bytes.size).items() ?: return false
+        val expected = serializerItems(bytes)
+        if (expected == null || shown(expected) != shown(read)) {
+            fail("read differently from the serializer: ${String(bytes, Charsets.UTF_8)}\nserializer: ${shown(expected)}\nreader:     ${shown(read)}")
+        }
+        return true
+    }
+
+    @Test fun anItemsFileIsReadAsTheSerializerReadsIt() {
+        val random = java.util.Random(20261220)
+        val alphabet = listOf(
+            "a", "Z", "7", " ", "\"", "\\", "/", "\n", "\t", "\b", "\u000c", "\r", "\u0000", "\u001f", "\u007f", "\u0080", "é", "\u07ff", "\u0800",
+            "東", "\uFFFF", "🎬", "\uD83C", "\uDFAC", "\u2028", "{", "}", "[", "]", ",", ":", "null", "true", "\\u0041", "id",
+        )
+        fun text(max: Int = 24): String = buildString { repeat(random.nextInt(max)) { append(alphabet[random.nextInt(alphabet.size)]) } }
+        fun maybe(): String = if (random.nextBoolean()) text() else ""
+        // Any number of up to 18 digits: the reader leaves a longer one to the serializer (a
+        // date in seconds has ten).
+        fun added(): Long = when (random.nextInt(5)) {
+            0 -> 0
+            1 -> random.nextLong() / 10
+            2 -> 999_999_999_999_999_999L
+            3 -> -random.nextInt(1000).toLong()
+            else -> 1_600_000_000L + random.nextInt(100_000_000)
+        }
+        fun movies(n: Int): ByteArray = Model.json.encodeToString(
+            ListSerializer(Movie.serializer()),
+            List(n) {
+                Movie(
+                    text(), maybe(), maybe(), maybe(), maybe(), maybe(), added(), maybe(), if (random.nextBoolean()) text() else null,
+                    cmd = if (random.nextInt(4) == 0) text() else null, hasFiles = if (random.nextInt(4) == 0) random.nextBoolean() else null,
+                )
+            },
+        ).toByteArray()
+        fun series(n: Int): ByteArray = Model.json.encodeToString(
+            ListSerializer(Series.serializer()),
+            List(n) { Series(text(), maybe(), maybe(), maybe(), maybe(), maybe(), added(), if (random.nextInt(3) == 0) random.nextInt() else null) },
+        ).toByteArray()
+
+        // What the cache writes is read here, every file of it: the serializer's own output for
+        // movies and series of any text, with and without each field.
+        repeat(3_000) {
+            val bytes = if (it % 2 == 0) movies(random.nextInt(5)) else series(random.nextInt(5))
+            assertTrue("a file the cache wrote was given up: ${String(bytes, Charsets.UTF_8)}", assertReadAsTheSerializerReads(bytes))
+        }
+        // A catalog's items files, as the fixtures write them through the cache.
+        val app = TestApp()
+        StreamingFixtures.small(app)
+        noisySources(app)
+        var files = 0
+        for (source in app.store.sources()) {
+            for (file in app.cache.dir(source.id).listFiles { f -> f.name.startsWith("movie-g-") || f.name.startsWith("series-g-") }.orEmpty()) {
+                assertTrue(file.name, assertReadAsTheSerializerReads(file.readBytes()))
+                files++
+            }
+        }
+        assertTrue(files > 20)
+
+        // Files in other shapes: each is read as the serializer reads it or given up, and the
+        // ones the serializer refuses are given up.
+        val shapes = listOf(
+            "[]", "[{}]", "", "[", "]", "{}", "null", "[null]", "[[]]", "[] ", " []", "[]]", "\uFEFF[]",
+            """[{"id":"1"}]""", """[{"id":"1"},{"id":"2","name":"b"}]""", """[{"id":"1"},]""", """[{"id":"1",}]""", """[{"id":"1"}{"id":"2"}]""",
+            """[{"name":"no id"}]""", """[{"id":"1","id":"2"}]""", """[{"id":"1","name":"a","name":"b"}]""", """[{"id":"1","x":1,"x":2}]""",
+            """[{"id": "1"}]""", """[ {"id":"1"}]""", """[{"id":"1"} ]""", "[{\"id\":\"1\"}]\n", "[{\"id\":\"1\",\n\"name\":\"a\"}]",
+            """[{"i\u0064":"1"}]""", """[{"id":"1","n\u0061me":"a"}]""", """[{"id":"1","name":"\u0041\n\"\\\/"}]""", """[{"id":"1","name":"\q"}]""",
+            """[{"id":"1","url":"\q"}]""", """[{"id":"1","url":"a\"b"}]""", """[{"id":"1","name":"\ud83c"}]""", """[{"id":"1","name":"\u00"}]""",
+            """[{"id":"1","name":null}]""", """[{"id":null}]""", """[{"id":1}]""", """[{"id":"1","name":7}]""", """[{"id":"1","year":2019}]""",
+            """[{"id":"1","added":5}]""", """[{"id":"1","added":-5}]""", """[{"id":"1","added":0}]""", """[{"id":"1","added":-0}]""",
+            """[{"id":"1","added":05}]""", """[{"id":"1","added":"5"}]""", """[{"id":"1","added":5.0}]""", """[{"id":"1","added":5e3}]""",
+            """[{"id":"1","added":999999999999999999}]""", """[{"id":"1","added":9223372036854775807}]""", """[{"id":"1","added":9223372036854775808}]""", """[{"id":"1","added":-9223372036854775808}]""",
+            """[{"id":"1","added":-}]""", """[{"id":"1","added":}]""", """[{"id":"1","added":null}]""", """[{"id":"1","added":true}]""",
+            """[{"id":"1","headers":{"userAgent":"x"}}]""", """[{"id":"1","headers":{"userAgent":}}]""", """[{"id":"1","list":[1,2]}]""", """[{"id":"1","x":{}}]""",
+            """[{"id":"1","x":true}]""", """[{"id":"1","x":false}]""", """[{"id":"1","x":null}]""", """[{"id":"1","x":tru}]""", """[{"id":"1","x":nullx}]""",
+            """[{"id":"1","x":12}]""", """[{"id":"1","x":-12}]""", """[{"id":"1","x":1.5}]""", """[{"id":"1","x":abc}]""", """[{"id":"1","x":}]""",
+            """[{"id":"1","":"empty name"}]""", """[{"id":"1" "name":"a"}]""", """[{"id":"1","name"}]""", """[{"id":"1","name":}]""", """[{"id":"1","name":"a}]""",
+            """[{"id":"1","name":"a\"}]""", """[{"id":"1","name":"a\\"}]""", """[{id:"1"}]""", """[{"id":'1'}]""", """{"id":"1"}""", """["id"]""",
+            "[{\"id\":\"1\",\"name\":\"a\tb\nc\u0000d\"}]", "[{\"id\":\"1\",\"x\":\"a\tb\nc\"}]", "[{\"id\":\"1\",\"a\tb\":\"c\"}]",
+        ).map { it.toByteArray() } + listOf(
+            // Bytes that are no UTF-8, in a kept string, a skipped one and a member name.
+            "[{\"id\":\"1\",\"name\":\"a".toByteArray() + byteArrayOf(0xE2.toByte(), 0x82.toByte()) + "\"}]".toByteArray(),
+            "[{\"id\":\"1\",\"name\":\"".toByteArray() + byteArrayOf(0xF0.toByte(), 0x9F.toByte(), 0x8E.toByte()) + "\"}]".toByteArray(),
+            "[{\"id\":\"1\",\"name\":\"".toByteArray() + byteArrayOf(0xC0.toByte(), 0xA2.toByte(), 0xFF.toByte(), 0x80.toByte()) + "b\"}]".toByteArray(),
+            "[{\"id\":\"1\",\"url\":\"".toByteArray() + byteArrayOf(0xFF.toByte()) + "\"}]".toByteArray(),
+            "[{\"id\":\"1\",\"".toByteArray() + byteArrayOf(0xE2.toByte()) + "\":\"v\"}]".toByteArray(),
+        )
+        for (bytes in shapes) assertReadAsTheSerializerReads(bytes)
+        for (shape in listOf("[]", """[{"id":"1"},{"id":"2","name":"b"}]""", """[{"id":"1","added":-5}]""", """[{"id":"1","x":true}]""")) {
+            assertTrue(shape, assertReadAsTheSerializerReads(shape.toByteArray()))
+        }
+
+        // Every file above cut short at each length, and with bytes changed, put in and taken out:
+        // a damaged file is the serializer's to refuse.
+        val marks = "[]{}\",:\\ \n0123456789-.eutrnfalsid".toByteArray()
+        val seeds = shapes + List(60) { if (it % 2 == 0) movies(1 + random.nextInt(3)) else series(1 + random.nextInt(3)) }
+        var damaged = 0
+        var readDamaged = 0
+        for (seed in seeds) {
+            for (cut in 0 until seed.size) {
+                damaged++
+                if (assertReadAsTheSerializerReads(seed.copyOf(cut))) readDamaged++
+            }
+            repeat(400) {
+                var bytes = seed
+                repeat(1 + random.nextInt(3)) {
+                    val at = if (bytes.isEmpty()) 0 else random.nextInt(bytes.size)
+                    val byte = if (random.nextInt(4) == 0) random.nextInt(256).toByte() else marks[random.nextInt(marks.size)]
+                    bytes = when (if (bytes.isEmpty()) 1 else random.nextInt(3)) {
+                        0 -> bytes.copyOf().also { it[at] = byte }
+                        1 -> bytes.copyOfRange(0, at) + byte + bytes.copyOfRange(at, bytes.size)
+                        else -> bytes.copyOfRange(0, at) + bytes.copyOfRange(at + 1, bytes.size)
+                    }
+                }
+                damaged++
+                if (assertReadAsTheSerializerReads(bytes)) readDamaged++
+            }
+        }
+        assertTrue("$damaged damaged files", damaged > 50_000)
+        assertTrue("some damage leaves a file the reader still reads ($readDamaged)", readDamaged > 1_000)
+    }
+
+    @Test fun aCategorysCopiesAreNamedByItsOwnItemsWhateverWasReadBeforeIt() {
+        // One buffer holds every items file a build reads, so a short file is read after a long
+        // one into bytes the long one left. The same category must get the same key (a hash of its
+        // items) and the same copies behind a long category as alone.
+        val app = TestApp()
+        val short = FixtureGroup("DISNEY+ MOVIES", listOf(FixtureTitle("4", "Corrin Vale", added = 6), FixtureTitle("5", "Ammoran Vell (2019)", rating = "6.1")), id = "c")
+        val long = FixtureGroup("AMAZON MOVIES", (0 until 400).map { FixtureTitle("a$it", StreamingFixtures.title(900_000L + it), added = 9) }, id = "l")
+        StreamingFixtures.writeSource(app, "behind", listOf(long, short))
+        StreamingFixtures.writeSource(app, "alone", listOf(short))
+        assertEquals(3, build(app).categoriesBuilt)
+        verify(app)
+        val behind = assertPartIsWhatItsStampSays(app, "behind").groups.single { it.id == "c" }
+        val alone = assertPartIsWhatItsStampSays(app, "alone").groups.single { it.id == "c" }
+        assertEquals(alone.key, behind.key)
+        assertEquals(alone.len, behind.len)
+        assertTrue(
+            StreamingFiles.partFile(StreamingFiles.partDir(app.cache, "alone"), alone.key).readBytes()
+                .contentEquals(StreamingFiles.partFile(StreamingFiles.partDir(app.cache, "behind"), behind.key).readBytes()),
         )
         assertNoRequests(app)
     }

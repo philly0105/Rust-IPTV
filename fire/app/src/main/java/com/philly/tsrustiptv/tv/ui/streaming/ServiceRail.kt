@@ -99,13 +99,20 @@ class ServiceRailState(val rowId: String) {
     }
 
     /**
-     * Cards the rail composes so far. A page that opens composes its rails one step a frame
-     * (ServiceScreen's reveal) instead of all of them in one frame that stalls the screen: at -1
-     * the rail is not composed at all, at 0 it is an empty row of its full size, then its cards
-     * come in. Nothing moves meanwhile, because the page places every rail by its own offset. Any
-     * focus or key on the rail shows it whole at once.
+     * Cards the rail composes so far, counted from `revealFrom`. A page composes its rails one
+     * step a frame (ServiceScreen's reveal) instead of all of them in one frame that stalls the
+     * screen: at -1 the rail is not composed at all, at 0 it is an empty row of its full size,
+     * then its cards come in. Nothing moves meanwhile, because the page places every rail by its
+     * own offset. Any focus or key on the rail shows it whole at once.
      */
     var shown by mutableIntStateOf(Int.MAX_VALUE)
+
+    /**
+     * The first item of the rail's view when its reveal began. A rail the page dropped (far from
+     * focus) and builds again has kept its place along the row, and the cards to bring in are the
+     * ones in its view, not the first ones of the row.
+     */
+    internal var revealFrom = 0
 
     /** True once every card and the See all tile are composed. */
     val complete: Boolean get() = shown >= itemCount
@@ -114,11 +121,23 @@ class ServiceRailState(val rowId: String) {
      * True once the cards in the rail's view are composed: the whole ones and the one cut at the end.
      * The row composes nothing past them until it scrolls, so this is all of the rail anyone sees.
      */
-    val firstScreenShown: Boolean get() = shown >= minOf(itemCount, visible + 1)
+    val firstScreenShown: Boolean get() = shown >= minOf(itemCount - revealFrom, visible + 1)
 
     /** Composes the whole rail from the next frame on. */
     fun showAll() {
         if (shown != Int.MAX_VALUE) shown = Int.MAX_VALUE
+    }
+
+    /** The reveal's first step: the rail's empty row, its cards counted from the first in its view. */
+    fun begin() {
+        revealFrom = list.firstVisibleItemIndex
+        shown = 0
+    }
+
+    /** Not composed until its reveal begins again: the page has dropped the rail, far from focus. */
+    fun hide() {
+        shown = -1
+        revealFrom = 0
     }
 
     private val requesters = HashMap<String, FocusRequester>()
@@ -341,7 +360,7 @@ fun ServiceRail(
  */
 @Composable
 private fun Revealed(state: ServiceRailState, index: Int, width: Dp, kind: CardKind, ranked: Boolean, content: @Composable () -> Unit) {
-    val shown by remember(state, index) { derivedStateOf { index < state.shown } }
+    val shown by remember(state, index) { derivedStateOf { index - state.revealFrom < state.shown } }
     if (shown) {
         content()
     } else {

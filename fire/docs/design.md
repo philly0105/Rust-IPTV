@@ -120,9 +120,9 @@ focused card grows to at most 1.08. Screens switch without animation. The only e
 service's (see Streaming, Entrance): about a second of the service's own choreography over its
 page, once per service while the app runs, skipped by any key, and off with Settings > Streaming
 > Opening animation, a look level below Full, or a system animator duration scale of 0. An
-entrance moves from its first frame; the page beneath is composed once its picture has come to
-rest, and it waits there until the page's first screen is whole, so it gives way to a finished
-page. Animated values are
+entrance moves from its first frame; the page beneath builds its first screen a step a frame
+while the opening plays, and the picture waits at its rest only when that screen is not whole
+yet, so it gives way to a finished page. Animated values are
 read in the draw or layer phase (`graphicsLayer`, `drawBehind`), so a running animation does not
 recompose. No blur: Fire TV draws none before Android 12, so halos are stacked translucent shapes
 and an entrance that blurs on the desktop scales in from slightly off size here. Nothing repeats
@@ -1121,19 +1121,27 @@ process lives: a relock or a return from standby does not replay it) and the sys
 duration scale is not 0. It is decided when the page first composes. The host marks the
 service entered as the overlay starts, so Back during it does not bring it back next time.
 `ServiceScreen` starts the page's read from the index when the page is pushed, on the IO pool, so
-it runs while the entrance plays.
+it runs while the entrance plays; when the wall has read the page ahead, the page starts from that.
 
 The entrance has its own clock (`EntranceClock`), not a tween. It starts in the frame that pushes
 the page, over the overlay drawn alone, and each frame moves it on by the time since the last
 frame, at most `ENTRANCE_STEP_MS` (120 ms, `entranceStep`), so a long frame slows it instead of
 jumping past a beat. Each look names two points of its entrance (`EntranceBeats` in its
 `<Name>Entrance.kt`): `rest`, where its picture stands still (the wordmark whole), and `reveal`,
-where it first lets the page show. The page is not composed before the rest. There the clock holds
-while the page composes and draws its first screen beneath the cover, until
+where it first lets the page show; the overlay covers the whole screen until `reveal`.
+
+The page is composed beneath the overlay once the overlay has drawn its first frame, and builds
+its first screen there while the opening plays (`EntranceStage.OPENING`): one step in each frame that
+follows a frame on time, a step being a part of the featured title (its text, its buttons, its
+art), a rail's empty row or one card. A frame is on time when it came within 20 ms of the one
+before, or within 1.5 times the shortest gap the build has seen (`ON_TIME_MS`, `ON_TIME_SLACK`),
+so a step that ran long is followed by a frame the motion has to itself. The page is ready once
 `ServiceScreenState.firstScreenWhole()` has been true for two frames (`WHOLE_FRAMES`) and a frame
 comes within 50 ms of the one before (`QUIET_MS`, so the hand-over does not start on the long
-frames of pictures still arriving), or until 2.5 s have passed (`REST_LIMIT_MS`), and then plays
-the rest of the entrance over a page that is ready.
+frames of pictures still arriving). A clock that reaches `rest` with the page ready plays straight
+on, and the entrance lasts the look's own length. Otherwise it holds at `rest` while the page
+finishes beneath the cover, six steps a frame, until the page is ready or 2.5 s have passed
+(`REST_LIMIT_MS`), and then plays the rest of the entrance over the page.
 A slow device shows the wordmark standing a little longer. The overlay fades out over its last
 200 ms.
 Any key down ends it at once, also before the page exists: Back is passed on and pops to the wall,
@@ -1145,14 +1153,21 @@ The featured title waits for it to end before its rest timer starts. Each `<Name
 draws only from `progress()` read inside draw or layer lambdas, with the look's wordmark, colours
 and shapes: no images, no blur, no text. `FadeEntrance` is the plain one.
 
-After the load, a service page's rails come in a step per frame, top rail first: a step is a
-rail's empty row or one card (three steps a frame with the page in sight), and a card not shown
-yet is an empty box of its exact size, so nothing moves when it arrives. Under an entrance only the
-rails whose heading shows on the first screen are built, six steps a frame while the picture
-rests, each as far as the cards in its view; nothing arrives once the entrance shows the page, and
-the rails below follow when it has ended.
+A service page composes only the rails around the one focus is on: two behind it and three ahead
+(`RAILS_BEHIND`, `RAILS_AHEAD`), so the rails in sight after a step Up or Down are already built.
+A rail that leaves this window is dropped, with its cards and their posters, and comes back
+through the reveal at the place along its row its state has kept. The window's rails come in a
+step per frame, nearest the focused row first: a step is a rail's empty row or one card (three
+steps a frame with the page in sight), a rail is done once the cards in its view are there, and a
+card not shown yet is an empty box of its exact size, so nothing moves when it arrives. Rails in
+sight are built at once; the others of the window wait until no key has gone down for 250 ms, so
+nothing is built beside a slide it is not part of. Under an entrance only the featured title and
+the rails whose heading shows on the first screen are built, as the entrance's section says, each
+rail as far as the cards in its view; nothing arrives once the entrance shows the page, and the
+other rails follow when it has ended.
 Focus or a key on a rail shows it whole at once. Composing every card of every rail in one frame
-held the main thread for seconds on a first open.
+held the main thread for seconds on a first open, and composing every rail of a page, even a step
+at a time, kept it building and loading posters for seconds after it showed.
 
 ### Screens and the remote (`ui/streaming/`)
 
@@ -1182,9 +1197,21 @@ Select opens a title, Play plays a movie from its resume point or resumes a Cont
 entry, Menu opens the title's menu (Details, Play for a movie, My List, Mark watched or unwatched,
 See all in the row). Back returns to the wall. States (`ServicePhase`): loading (the wordmark, a
 spinner and a line) while there are no titles yet and a pass can still bring them; empty, with
-Back to Streaming; few titles; and ready, with a slim line while more may arrive. A service opened
-a second time shows its last read in its first frame, while the stamp it was read under (the index
-generation, the PIN session, the Store's last write, whether numbering is allowed) still matches.
+Back to Streaming; few titles; and ready, with a slim line while more may arrive.
+
+A page's read is a query a section. Its first load goes on screen in two steps: the featured title
+and the first three rows with cards as soon as they are read (all the opening screen holds), then
+the whole page; a reload shows nothing until it is whole, so no rail leaves from under the focus.
+The last read of each service is kept while the process lives, under a stamp of everything it
+depends on besides the index's answers (`serviceStamp`: the index generation, the PIN session, the
+Store's last write, whether numbering is allowed), and a service opened again shows it in its
+first frame while the stamp still matches. The wall reads ahead the same way: 250 ms after focus
+rests on a tile (before any tile has focus, the one focus will land on) it reads that service's
+page from the index into the kept reads and, at Full, loads the look's font files, off the main
+thread and without a provider or image request, so a first opening also starts from a read. A read
+standing under an equal stamp is not made again: only the more-coming line is asked again, with
+one `rails` query. Its counts are held in memory; it opens the index's files only for titles
+hidden one by one (or locked one by one in Hide mode), to take them out of the counts.
 
 See all (`ServiceGridScreen`). One row as a grid in the same look, six posters or four wide cards a
 line (Continue watching uses the look's continue kind, every other grid its card kind). An order
@@ -1209,14 +1236,19 @@ service page on the card it left. Play opens the player in its own theme over ev
 Back from it returns to the title page in its look.
 
 Screens reload on the index's `generation`, `parental.unlocked` and every Store write (after a
-short settle, since writes come in bursts). Everything a Streaming screen says lives in
+short settle, since writes come in bursts). A service page or a See all grid that comes back to
+the front with none of these changed (from a title page or the player) keeps what it shows and
+reads nothing. Everything a Streaming screen says lives in
 `strings_streaming.xml`; data-dependent words (row titles, counts through `Sources.formatCount`)
 come from `StreamingText`, and service and brand names from `ServiceId.brand` and
 `ServiceFacet.brandName`, passed as `%1$s`.
 
 Leaving a service: Back from a title page or See all returns to the service page; Back from the
 service page to the wall in the app's theme, focus on its tile. A tab switch drops the wall's state
-as for every tab. Find other versions on a player error card opens Search, and the Guide key the
+as for every tab, but its last read is kept while the process lives (`StreamingMemory.wall`) and
+shown in the first frame when the tab opens again under the same stamp (the index generation, the
+PIN session, the Store's last write); the wall still reads it again. A wordmark's outlines are
+parsed once while the app runs (`WordmarkPaths`). Find other versions on a player error card opens Search, and the Guide key the
 Guide: both leave the service on purpose. A parental relock (on return from Home or standby, or
 while the player is open, once it closes) restarts the root plain, which is the wall again.
 
@@ -1330,8 +1362,9 @@ behaviour against the desktop. Titles in every other Streaming test are invented
 - App side: `LooksTest` (one look per service in `ServiceId` order, timings and focus in range,
   wordmarks drawable, faces and weights, capitals and numerals as the desktop sets them),
   `LookContrastTest` (the contrast rule above), `ThemeTest` (the default `TsrLook` is today's
-  values), `EntranceTest` (the entrance clock), `NavigatorTest` (the Streaming routes and the
-  paths out of a service), and in `testDebug` `StreamingDemoProviderTest` and
+  values), `EntranceTest` (the entrance clock), `ServiceScreenStateTest` (a page's read: the two
+  steps of a first load, the kept read, the read ahead), `NavigatorTest` (the Streaming routes and
+  the paths out of a service), and in `testDebug` `StreamingDemoProviderTest` and
   `DemoPosterFetcherTest`.
 - Run only the tests that cover your change while you work; run the whole `:core:test` once
   before handing off.

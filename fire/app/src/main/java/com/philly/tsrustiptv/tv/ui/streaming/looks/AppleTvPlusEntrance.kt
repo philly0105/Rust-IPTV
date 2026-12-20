@@ -19,8 +19,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
+import com.philly.tsrustiptv.tv.ui.streaming.WordmarkPaths
 import com.philly.tsrustiptv.tv.ui.streaming.look.EntranceArt
 import com.philly.tsrustiptv.tv.ui.streaming.look.EntranceBeats
 
@@ -68,7 +68,7 @@ val AppleTvPlusEntrance: EntranceArt = { progress, look ->
     val spec = look.spec.wordmark
     val markWidth = MarkHeight * (spec.viewBoxW / spec.viewBoxH)
     val markPath = remember(spec) {
-        Path().apply { spec.paths.forEach { addPath(PathParser().parsePathString(it.d).toPath()) } }
+        Path().apply { WordmarkPaths.of(spec).forEach { addPath(it) } }
     }
 
     // The room: black, fading and growing a little at the end as the page comes up through it.

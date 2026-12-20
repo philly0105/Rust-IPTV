@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -37,7 +38,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -45,6 +45,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -85,6 +86,9 @@ import kotlinx.coroutines.withContext
 /** The featured area's height: art and text above the first rail, in dp. */
 internal val FEATURED_H = 304.dp
 
+/** The parts the block is built in under an entrance: the text, the buttons, the art. */
+internal const val FEATURED_PARTS = 3
+
 /** Where the art of a BILLBOARD starts, from the left edge (16:9 to the right edge). */
 private val BILLBOARD_X = 288.dp
 
@@ -102,6 +106,12 @@ class FeaturedState {
     var info by mutableStateOf<FeaturedInfo?>(null)
 
     var hasFocus by mutableStateOf(false)
+
+    /**
+     * Parts built so far while an entrance covers the page, of FEATURED_PARTS; the page's reveal
+     * counts them up. Not read once the entrance has ended.
+     */
+    var parts by mutableIntStateOf(0)
 
     /** Play, Details, My List: one requester each, and which had focus last. */
     internal val buttons = List(3) { FocusRequester() }
@@ -158,8 +168,17 @@ fun FeaturedTitle(
             artDue = true
         }
     }
+    // Under an entrance the block comes in parts, each a step of the page's build (ServiceScreen's
+    // reveal): composed whole it was the longest frame of an opening, and beneath the cover nobody
+    // sees it arrive. Without an entrance, or once it has ended, all of it is there.
+    val parts = if (entrancePlaying) state.parts else FEATURED_PARTS
+    val art = artDue && parts >= 3
     Box(modifier.size(Tsr.layout.screenW, FEATURED_H)) {
-        if (framed) Framed(state, title, artDue, defaultFocus, onOpen, onPlay, onMyList, onMenu) else Billboard(state, title, artDue, defaultFocus, onOpen, onPlay, onMyList, onMenu)
+        if (framed) {
+            Framed(state, title, art, parts >= 1, parts >= 2, defaultFocus, onOpen, onPlay, onMyList, onMenu)
+        } else {
+            Billboard(state, title, art, parts >= 1, parts >= 2, defaultFocus, onOpen, onPlay, onMyList, onMenu)
+        }
     }
 }
 
@@ -179,6 +198,8 @@ private fun BoxScope.Billboard(
     state: FeaturedState,
     title: StreamingTitle,
     artDue: Boolean,
+    text: Boolean,
+    buttons: Boolean,
     defaultFocus: Boolean,
     onOpen: (StreamingTitle) -> Unit,
     onPlay: (StreamingTitle) -> Unit,
@@ -201,7 +222,7 @@ private fun BoxScope.Billboard(
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.4f to Color.Transparent, 0.8f to colors.bg)))
     }
     Copy(
-        state, title, defaultFocus, onOpen, onPlay, onMyList, onMenu,
+        state, title, text, buttons, defaultFocus, onOpen, onPlay, onMyList, onMenu,
         Modifier.align(Alignment.BottomStart).padding(start = layout.safeX, bottom = 14.dp),
         width = 480.dp, plotLines = 2,
     )
@@ -213,6 +234,8 @@ private fun BoxScope.Framed(
     state: FeaturedState,
     title: StreamingTitle,
     artDue: Boolean,
+    text: Boolean,
+    buttons: Boolean,
     defaultFocus: Boolean,
     onOpen: (StreamingTitle) -> Unit,
     onPlay: (StreamingTitle) -> Unit,
@@ -247,7 +270,7 @@ private fun BoxScope.Framed(
             ),
         )
         Copy(
-            state, title, defaultFocus, onOpen, onPlay, onMyList, onMenu,
+            state, title, text, buttons, defaultFocus, onOpen, onPlay, onMyList, onMenu,
             Modifier.align(Alignment.BottomStart).padding(start = 28.dp, bottom = 18.dp),
             width = 440.dp, plotLines = 1,
         )
@@ -263,19 +286,25 @@ private fun Art(state: FeaturedState, title: StreamingTitle, modifier: Modifier,
     val colors = Tsr.colors
     val backdrop = state.info?.backdrop.orEmpty().takeIf { it != title.poster }.orEmpty()
     var ready by remember(backdrop) { mutableStateOf(false) }
-    val shown by animateFloatAsState(if (ready) 1f else 0f, tween(400), label = "backdrop")
+    // The cross-fade is read in the two layers; composition only learns when it has ended, so the
+    // poster's side leaves then and the 24 frames between recompose nothing.
+    val shown = animateFloatAsState(if (ready) 1f else 0f, tween(400), label = "backdrop")
+    val faded by remember { derivedStateOf { shown.value >= 1f } }
     Box(modifier) {
-        if (shown < 1f) {
-            Box(Modifier.fillMaxSize().alpha(1f - shown)) {
-                PosterField(title.poster, colors.surface, Modifier.fillMaxSize())
+        if (!faded) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - shown.value }) {
+                // One request gives the upright poster and the field behind it (PosterArt).
+                val art = rememberPosterArt(title.poster)
+                PosterField(art.field, colors.surface, Modifier.fillMaxSize())
                 if (title.poster.isNotEmpty()) {
                     AsyncImage(
-                        model = title.poster, contentDescription = null, contentScale = ContentScale.Crop,
+                        model = art.request, contentDescription = null, contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(end = standEnd, top = standTop)
                             .size(STAND_W, STAND_H)
                             .clip(LocalServiceLook.current?.cardShape ?: RoundedCornerShape(Tsr.look.radius)),
+                        onSuccess = art.onPoster,
                     )
                 }
             }
@@ -283,18 +312,23 @@ private fun Art(state: FeaturedState, title: StreamingTitle, modifier: Modifier,
         if (backdrop.isNotEmpty()) {
             AsyncImage(
                 model = backdrop, contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().alpha(shown),
+                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = shown.value },
                 onSuccess = { ready = true },
             )
         }
     }
 }
 
-/** Kicker, title, meta, plot and the three buttons, laid out upwards from the buttons. */
+/**
+ * Kicker, title, meta, plot and the three buttons, laid out upwards from the buttons. `text` and
+ * `buttons` say which of the two are built yet (FeaturedState.parts).
+ */
 @Composable
 private fun Copy(
     state: FeaturedState,
     title: StreamingTitle,
+    text: Boolean,
+    buttons: Boolean,
     defaultFocus: Boolean,
     onOpen: (StreamingTitle) -> Unit,
     onPlay: (StreamingTitle) -> Unit,
@@ -317,12 +351,12 @@ private fun Copy(
     val brand = title.service.brand
 
     Column(modifier.width(width)) {
-        Text(
+        if (text) Text(
             look.cased(TextPart.KICKER, if (resume) stringResource(R.string.streaming_featured_resume) else stringResource(R.string.streaming_featured_new, brand)),
             style = look.tracked(TextPart.KICKER, Tsr.type.caption), fontWeight = FontWeight.Bold, color = colors.accentText, maxLines = 1,
         )
         Spacer(Modifier.height(4.dp))
-        Text(
+        if (text) Text(
             look.cased(TextPart.TITLE, title.name),
             style = look?.display() ?: Tsr.type.display,
             color = colors.fg,
@@ -332,14 +366,14 @@ private fun Copy(
         )
         val meta = listOf(title.year.ifEmpty { info?.year.orEmpty() }, title.rating.ifEmpty { info?.rating.orEmpty() }, info?.genre.orEmpty())
             .filter { it.isNotEmpty() }
-        if (meta.isNotEmpty()) {
+        if (text && meta.isNotEmpty()) {
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 meta.forEach { Text(it, style = Tsr.type.body, color = colors.fgMuted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
         }
         val plot = info?.plot.orEmpty()
-        if (plot.isNotEmpty()) {
+        if (text && plot.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
             Text(
                 plot, style = Tsr.type.body, color = colors.fgMuted,
@@ -356,7 +390,7 @@ private fun Copy(
         )
         val icons = listOf(R.drawable.ic_play, if (series) R.drawable.ic_series else null, if (inList) R.drawable.ic_check else R.drawable.ic_library)
         val acts = listOf({ onPlay(title) }, { onOpen(title) }, { onMyList(title) })
-        Row(
+        if (buttons) Row(
             Modifier
                 .onFocusChanged { state.hasFocus = it.hasFocus }
                 .onKeys { key ->

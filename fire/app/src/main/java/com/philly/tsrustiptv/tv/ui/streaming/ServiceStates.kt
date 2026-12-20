@@ -2,6 +2,7 @@
 // service with few titles, and a page whose rails may still grow.
 package com.philly.tsrustiptv.tv.ui.streaming
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,18 +10,25 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
 import com.philly.tsrustiptv.tv.R
+import com.philly.tsrustiptv.tv.ui.LocalScreenActive
 import com.philly.tsrustiptv.tv.ui.Tsr
 import com.philly.tsrustiptv.tv.ui.streaming.look.LocalServiceLook
 import com.philly.tsrustiptv.tv.ui.widgets.EmptyState
@@ -83,11 +91,39 @@ fun FewTitlesNote(name: String, count: Int, modifier: Modifier = Modifier) {
     )
 }
 
+/**
+ * The app's Spinner beside a more-coming line while its screen is the one in front, and its arc
+ * standing still otherwise. The shell keeps a covered screen composed, and "more coming" can last
+ * as long as a background pass: under a title page or the player the turning arc still asked for
+ * a frame every vsync. The still arc is drawn as Spinner draws its own.
+ */
+@Composable
+internal fun MoreComingSpinner(size: Dp, text: String = "") {
+    if (LocalScreenActive.current) {
+        Spinner(size = size, text = text)
+        return
+    }
+    val colors = Tsr.colors
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Canvas(Modifier.size(size)) {
+            val stroke = (this.size.minDimension / 10).coerceAtLeast(2.dp.toPx())
+            val inset = stroke / 2
+            val arcSize = Size(this.size.width - stroke, this.size.height - stroke)
+            drawArc(colors.surface3, 0f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(stroke))
+            drawArc(colors.accent, -90f, 130f, false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+        }
+        if (text.isNotEmpty()) {
+            Spacer(Modifier.width(12.dp))
+            Text(text, style = Tsr.type.body, color = colors.fgMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
 /** READY with partial = true: a slim line under the wordmark. */
 @Composable
 fun MoreComingNote(modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Start) {
-        Spinner(size = 12.dp)
+        MoreComingSpinner(size = 12.dp)
         Spacer(Modifier.width(8.dp))
         Text(stringResource(R.string.streaming_more_coming), style = Tsr.type.caption, color = Tsr.colors.fgMuted, maxLines = 1)
     }

@@ -163,12 +163,19 @@ private fun GridPage(service: ServiceId, rowId: String) {
     val kind = if (rowId == ROW_CONTINUE) look?.continueKind ?: CardKind.POSTER else look?.cardKind ?: CardKind.POSTER
     val columns = if (kind == CardKind.WIDE) 4 else 6
 
+    // What the cards on screen were read under. Back from a title page or the player with none of
+    // it changed, the grid stands as it is: it used to read every page it held again, 60 titles
+    // at a time, while the user was already moving.
+    val readKey = listOf(status.generation, unlocked, change.stamp, reloadTick)
+    var readUnder by remember { mutableStateOf<Any?>(null) }
+
     LaunchedEffect(active, status.generation, unlocked, change.stamp, reloadTick) {
-        if (!active) return@LaunchedEffect
+        if (!active || readUnder == readKey) return@LaunchedEffect
         if (loaded) delay(300)
         val focusedKey = cards.getOrNull(focusIndex)?.key
         try {
             val data = readGrid(app.streaming, service, rowId, cards.size)
+            readUnder = readKey
             cards = data.cards
             next = data.next
             count = data.count

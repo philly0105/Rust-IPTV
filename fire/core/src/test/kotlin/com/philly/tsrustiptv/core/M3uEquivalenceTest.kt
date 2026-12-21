@@ -186,6 +186,16 @@ class M3uEquivalenceTest {
             "#EXTINF:-1 catchup-days=1234567 tvg-chno=2000000000,Over it\nhttp://h/7\n#EXTINF:-1 \u00A0tvg-id=\"n\" \u001Ctvg-name=\"c\" TVG-\u0130D=\"i\" \u212Aey=1,Odd names\nhttp://h/8\n" +
             "#EXTINF:-0 radio=TRUE,Minus zero\nhttp://h/9\n#EXTINF:+7. radio=\u0054rue,Dot\nhttp://h/10\n#EXTVLCOPT\u00DF:http-user-agent=x\n#EXTGRP\u0131:g\nhttp://h/11\n"
         assertSameParse("rare", rare.toByteArray())
+        // Every character below U+0100 around a value, a name and a line: what is trimmed is what String.trim trims.
+        val edges = StringBuilder("#EXTM3U\n")
+        for (c in 0 until 256) {
+            if (c == 10 || c == 13) continue
+            val ch = c.toChar()
+            edges.append("#EXTINF:").append(ch).append("-1 tvg-id=\"").append(ch).append("id").append(c).append(ch).append("\" group-title=").append(ch).append("g").append(ch)
+                .append(',').append(ch).append("Name ").append(c).append(ch).append('\n').append(ch).append("http://h/").append(c).append(ch).append('\n')
+        }
+        assertSameParse("edges", edges.toString().toByteArray())
+        assertSameParse("edges, one byte a character", edges.toString().toByteArray(Charsets.ISO_8859_1))
         assertEquals("the dotless i is read as the patterns read it", 11, M3uParser.parseText(rare).entries.size)
         assertEquals(listOf("Dotless", "Small dotless"), M3uParser.parseText(rare).entries.take(2).map { it.name })
         val r = Random(20261220)

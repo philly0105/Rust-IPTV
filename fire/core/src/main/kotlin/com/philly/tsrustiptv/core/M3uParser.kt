@@ -52,7 +52,12 @@ internal class M3uLines(private val input: InputStream, private val maxLine: Int
             val n = input.read(buf)
             if (n < 0) break
             var start = 0
-            for (i in 0 until n) {
+            var i = 0
+            while (true) {
+                // On to the next line break. Nearly every byte of a playlist is above CR, and
+                // one question of each is all this loop, the innermost of an import, asks.
+                while (i < n && (buf[i].toInt() and 0xFF) > 13) i++
+                if (i == n) break
                 val c = buf[i]
                 if (c == LF || c == CR) {
                     val count = i - start
@@ -65,6 +70,7 @@ internal class M3uLines(private val input: InputStream, private val maxLine: Int
                     }
                     start = i + 1
                 }
+                i++
             }
             append(start, n)
         }
@@ -315,7 +321,7 @@ internal class M3uParser(private val emit: (M3uEntry) -> Unit) {
         private fun extinf(line: String, from: Int): M3uEntry {
             val n = line.length
             var at = from
-            while (at < n && line[at].isWhitespace()) at++
+            while (at < n && isWhite(line[at])) at++
             val e = M3uEntry()
             // The duration is the run of digits, signs and dots the text starts with, when that is a number.
             var i = at
@@ -384,10 +390,14 @@ internal class M3uParser(private val emit: (M3uEntry) -> Unit) {
         private fun trimmed(line: String, from: Int, to: Int): String {
             var a = from
             var b = to
-            while (a < b && line[a].isWhitespace()) a++
-            while (b > a && line[b - 1].isWhitespace()) b--
+            while (a < b && isWhite(line[a])) a++
+            while (b > a && isWhite(line[b - 1])) b--
             return if (a == b) "" else line.substring(a, b)
         }
+
+        /** Char.isWhitespace, which String.trim asks; for ASCII without the two table reads it makes. */
+        private fun isWhite(c: Char): Boolean =
+            if (c < '\u0080') c == ' ' || c in '\t'..'\r' || c in '\u001C'..'\u001F' else c.isWhitespace()
 
         /** True for a number as durations and channel numbers are written: 12, -1, +3.5, 7. and .5 */
         private fun isNumber(s: String, from: Int, to: Int): Boolean {

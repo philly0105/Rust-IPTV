@@ -440,15 +440,25 @@ object BenchRunner {
                     .open(VodOpen(XT, kind, "continue", groups = groups, sort = sort, watched = marks.watched, order = marks.continueRefs)).must("view")
                 "${view.items.size} of ${marks.continueRefs.size} titles"
             }
+            h.op("$tab.open.mylist", "$screen: My List on the account (VodViews.open reads the saved titles by id)", warm = 3, runs = 9) {
+                val view = VodViews(g.cache, g.store, g.parental)
+                    .open(VodOpen(XT, kind, "mylist", groups = groups, sort = sort, watched = marks.watched, order = marks.myListRefs)).must("view")
+                "${view.items.size} of ${marks.myListRefs.size} titles"
+            }
             h.op("$tab.open.first", "$screen: the first provider category (Catalog.items, then VodViews.open)") {
-                "${openCategory(g, kind, firstCat, groups, sort, marks.watched)} titles"
+                "${openCategory(g, VodViews(g.cache, g.store, g.parental), kind, firstCat, groups, sort, marks.watched)} titles"
             }
             h.op("$tab.open.largest", "$screen: the largest category (Catalog.items, then VodViews.open)") {
-                "${openCategory(g, kind, largestCat, groups, sort, marks.watched)} titles"
+                "${openCategory(g, VodViews(g.cache, g.store, g.parental), kind, largestCat, groups, sort, marks.watched)} titles"
             }
             val otherSort = if (kind == Kind.MOVIE) "name" else "rating"
-            h.op("$tab.sort", "$screen: a sort change on the largest category, to $otherSort (the view is read and built again)") {
-                "${openCategory(g, kind, largestCat, groups, otherSort, marks.watched)} titles"
+            // The screen's own worker, with the category open as it is when the sort changes.
+            val screenViews = VodViews(g.cache, g.store, g.parental)
+            h.op(
+                "$tab.sort", "$screen: a sort change on the largest category, to $otherSort (the view is built again from the category the screen holds)",
+                setup = { openCategory(g, screenViews, kind, largestCat, groups, sort, marks.watched) },
+            ) {
+                "${openCategory(g, screenViews, kind, largestCat, groups, otherSort, marks.watched)} titles"
             }
 
             val listGroups = vodGroups(g, M3U, kind)
@@ -576,11 +586,17 @@ object BenchRunner {
     private suspend fun vodGroups(g: Graph, sourceId: String, kind: String): List<Group> =
         g.parental.filterGroups(g.catalog.groups(sourceId, kind).must("groups"), sourceId, kind).filter { it.count != 0 }
 
-    /** VodBrowseModel.open of a provider category: an on-demand one goes through the Catalog first. */
-    private suspend fun openCategory(g: Graph, kind: String, cat: VodCategory, groups: List<Group>, sort: String, watched: Set<String>): Int {
+    /**
+     * VodBrowseModel.open of a provider category by the screen's worker `views`: an on-demand one
+     * goes through the Catalog first, unless the worker holds it from its last open.
+     */
+    private suspend fun openCategory(g: Graph, views: VodViews, kind: String, cat: VodCategory, groups: List<Group>, sort: String, watched: Set<String>): Int {
         var args = VodOpen(XT, kind, cat.id, cat.groupIndex, cat.groupName, groups, sort, watched = watched)
-        if (cat.lazy) args = args.copy(items = g.catalog.items(XT, kind, cat.groupIndex).must("items"))
-        return VodViews(g.cache, g.store, g.parental).open(args).must("view").items.size
+        if (cat.lazy && !views.holds(XT, kind, cat.groupIndex)) {
+            val at = g.cache.generation(XT)
+            args = args.copy(items = g.catalog.items(XT, kind, cat.groupIndex).must("items"), itemsAt = at)
+        }
+        return views.open(args).must("view").items.size
     }
 
     /** The Store with every list full, in a folder of its own: the library's lists stay as they are. */

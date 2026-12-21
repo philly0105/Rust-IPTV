@@ -477,6 +477,166 @@ class VodTest {
         assertEquals("Action", v.items[0].groupName)
     }
 
+    // ---- reads by id and in parallel against the walk they replace -----------------------------------
+
+    /**
+     * What `VodViews.titles` answered for a special category before reads by id: a walk through
+     * every group file in the order of the screen's list, one after the other.
+     */
+    private fun walked(app: TestApp, args: VodOpen): List<VodTitle> {
+        val savedOnly = args.category == "continue" || args.category == "mylist"
+        val wanted = HashSet<String>()
+        if (savedOnly) {
+            for (r in args.order) parseRef(r)?.let { if (it.sourceId == args.sourceId && it.kind == args.kind) wanted.add(it.id) }
+            if (wanted.isEmpty()) return emptyList()
+        }
+        val out = ArrayList<VodTitle>()
+        val seen = HashSet<String>()
+        for (g in args.groups) {
+            val list = app.cache.items(args.sourceId, args.kind, g.index) ?: continue
+            for (item in app.parental.filterItems(list, args.sourceId, args.kind, g.name)) {
+                if ((savedOnly && item.id !in wanted) || !seen.add(item.id)) continue
+                out.add(VodTitle(item, g.name))
+            }
+        }
+        return out
+    }
+
+    /** "id@group name" of each title a view shows, in its order. */
+    private fun shown(titles: List<VodTitle>, args: VodOpen): List<String> =
+        Vod.buildView(titles, VodViewOptions(args.sourceId, args.kind, args.category, args.order, args.sort)).items.map { "${it.item.id}@${it.groupName}" }
+
+    /**
+     * Twelve groups of thirty movies. Every third title is listed in a second group too and every
+     * ninth in a third; one group was fetched again since and lost titles search.txt still lists
+     * there.
+     */
+    private fun overlapping(): TestApp {
+        val app = TestApp()
+        val w = app.cache.beginSync("demo")
+        w.putGroups(Kind.MOVIE, (0 until 12).map { Group("g$it", "Group $it", 30) })
+        val lists = List(12) { ArrayList<CatalogItem>() }
+        for (n in 0 until 360) {
+            val movie = Movie(id = "m$n", name = "Title \"$n\" {\"id\":\"m${n + 1}\"}", year = (1960 + n % 60).toString(), added = 1_700_000_000L + n * 7919L % 1000)
+            lists[n / 30].add(movie)
+            if (n % 3 == 0) lists[(n / 30 + 5) % 12].add(movie)
+            if (n % 9 == 0) lists[(n / 30 + 2) % 12].add(movie)
+        }
+        for (g in 0 until 12) w.putItems(Kind.MOVIE, g, lists[g])
+        assertTrue(w.commit(Counts(movie = 360)))
+        assertTrue(app.cache.writeLazyItems("demo", Kind.MOVIE, 5, lists[5].filter { it.id.removePrefix("m").toInt() % 4 != 0 }))
+        return app
+    }
+
+    private fun compareWithTheWalk(app: TestApp, what: String) {
+        val all = app.cache.groups("demo", Kind.MOVIE)!!
+        val random = java.util.Random(what.hashCode().toLong())
+        repeat(30) { round ->
+            // The screen's list: some groups left out, and not always in the cache's order.
+            var groups = all.filter { random.nextInt(4) != 0 }
+            if (round % 3 == 2) groups = groups.shuffled(random)
+            if (round % 2 == 0) groups = app.parental.filterGroups(groups, "demo", Kind.MOVIE)
+            val order = (0 until 1 + random.nextInt(25)).map { "demo|movie|m${random.nextInt(380)}" }.distinct() + "demo|series|m1" + "other|movie|m1"
+            for (category in listOf("continue", "mylist")) {
+                val args = VodOpen("demo", Kind.MOVIE, category, groups = groups, order = order)
+                val views = VodViews(app.cache, app.store, app.parental)
+                assertEquals("$what, $category, round $round", shown(walked(app, args), args), shown(views.titles(args).getOrNull()!!, args))
+                assertFalse(views.holdsCatalog)
+            }
+            val args = VodOpen("demo", Kind.MOVIE, if (round % 2 == 0) "all" else "recent", groups = groups, sort = "name")
+            val titles = VodViews(app.cache, app.store, app.parental).titles(args).getOrNull()!!
+            assertEquals("$what, ${args.category}, round $round", walked(app, args).map { "${it.item.id}@${it.groupName}" }, titles.map { "${it.item.id}@${it.groupName}" })
+        }
+    }
+
+    @Test fun savedTitlesAndTheWholeCatalogReadAsAWalkThroughTheGroups() {
+        compareWithTheWalk(overlapping(), "nothing hidden")
+
+        val hidden = overlapping()
+        hidden.store.setHidden(Parental.groupKey("demo", Kind.MOVIE, "Group 3"), "Group 3", true)
+        hidden.store.setHidden(Parental.groupKey("demo", Kind.MOVIE, "Group 8"), "Group 8", true)
+        for (n in listOf(0, 9, 45, 100, 207)) hidden.store.setHidden("demo|movie|m$n", "m$n", true)
+        compareWithTheWalk(hidden, "hidden groups and titles")
+
+        val locked = overlapping()
+        locked.parental.setPin("2468")
+        locked.store.setLocked(Parental.groupKey("demo", Kind.MOVIE, "Group 1"), "Group 1", true)
+        for (n in listOf(3, 18, 90, 333)) locked.store.setLocked("demo|movie|m$n", "m$n", true)
+        locked.store.setHidden("demo|movie|m27", "m27", true)
+        compareWithTheWalk(locked, "locks in Hide mode")
+    }
+
+    @Test fun aSavedTitleComesFromTheFirstGroupOfTheScreensList() {
+        val app = overlapping()
+        val all = app.cache.groups("demo", Kind.MOVIE)!!
+        val views = VodViews(app.cache, app.store, app.parental)
+        // m9 is listed in groups 0, 5 and 2; m0 in 0, 5 and 2, but group 5 was fetched again without it.
+        fun from(groups: List<Group>, id: String): String? =
+            views.titles(VodOpen("demo", Kind.MOVIE, "mylist", groups = groups, order = listOf("demo|movie|$id"))).getOrNull()!!.firstOrNull()?.groupName
+        assertEquals("Group 0", from(all, "m9"))
+        assertEquals("Group 2", from(all.drop(1), "m9"))
+        assertEquals("the screen's order, not the cache's", "Group 5", from(listOf(all[5], all[2], all[0]), "m9"))
+        assertEquals("a group that lists it but no longer holds it is passed", "Group 2", from(listOf(all[5], all[2], all[0]), "m0"))
+        assertNull("no group of the screen's list holds it", from(listOf(all[7], all[8]), "m9"))
+        app.store.setHidden(Parental.groupKey("demo", Kind.MOVIE, "Group 5"), "Group 5", true)
+        assertEquals("a hidden group is passed", "Group 2", from(listOf(all[5], all[2], all[0]), "m9"))
+        app.store.setHidden("demo|movie|m9", "m9", true)
+        assertNull("a hidden title stays out", from(all, "m9"))
+    }
+
+    @Test fun aProviderCategoryIsKeptUntilTheCatalogChanges() = runBlocking {
+        val app = synced()
+        val views = VodViews(app.cache, app.store, app.parental)
+        val shorts = base.copy(category = "g1", groupIndex = 1, groupName = "Shorts")
+        assertFalse(views.holds("demo", Kind.MOVIE, 1))
+        assertEquals(3, views.open(shorts).getOrNull()!!.items.size)
+        assertTrue("the category on screen is kept", views.holds("demo", Kind.MOVIE, 1))
+        assertFalse(views.holds("demo", Kind.MOVIE, 0))
+        assertFalse(views.holds("demo", Kind.SERIES, 1))
+        assertEquals("a sort change reads nothing", "For Bigger Fun", views.open(shorts.copy(sort = "added")).getOrNull()!!.items[0].item.name)
+
+        // The category was written again: the kept list is not the catalog's any more.
+        assertTrue(app.cache.writeLazyItems("demo", Kind.MOVIE, 1, listOf(Movie(id = "new", name = "New short"))))
+        assertFalse(views.holds("demo", Kind.MOVIE, 1))
+        assertEquals("New short", viewNames(views.open(shorts).getOrNull()!!))
+        assertTrue(views.holds("demo", Kind.MOVIE, 1))
+
+        // Another category takes its place, and a special category or a reset leaves none.
+        views.open(base.copy(category = "g0", groupIndex = 0, groupName = "Open movies")).getOrNull()!!
+        assertFalse(views.holds("demo", Kind.MOVIE, 1))
+        assertTrue(views.holds("demo", Kind.MOVIE, 0))
+        views.open(base.copy(category = "mylist", order = listOf("demo|movie|d-m-1"))).getOrNull()!!
+        assertFalse("only the category on screen is kept", views.holds("demo", Kind.MOVIE, 0))
+        views.open(shorts).getOrNull()!!
+        views.reset()
+        assertFalse(views.holds("demo", Kind.MOVIE, 1))
+    }
+
+    @Test fun itemsTheCallerFetchedAreKeptWithTheGenerationItReadThemAt() = runBlocking {
+        val app = TestApp()
+        val views = VodViews(app.cache, app.store, app.parental)
+        val fetched = listOf(Movie(id = "1", name = "B"), Movie(id = "2", name = "A"))
+        val args = VodOpen(sourceId = "panel", kind = Kind.MOVIE, category = "g3", groupIndex = 3, groupName = "Action", sort = "name")
+        views.open(args.copy(items = fetched)).getOrNull()!!
+        assertFalse("without the generation they were read at, nothing is kept", views.holds("panel", Kind.MOVIE, 3))
+
+        val at = app.cache.generation("panel")
+        views.open(args.copy(items = fetched, itemsAt = at)).getOrNull()!!
+        assertTrue(views.holds("panel", Kind.MOVIE, 3))
+        assertEquals("the next open needs no items", "A,B", viewNames(views.open(args).getOrNull()!!))
+
+        // A write between the caller's read and the open: the items may be the older ones.
+        app.cache.writeText("panel", "meta.json", "{\"lazy\":true}")
+        views.open(args.copy(items = fetched, itemsAt = at)).getOrNull()!!
+        assertFalse(views.holds("panel", Kind.MOVIE, 3))
+    }
+
+    @Test fun marksShareTheStoresWatchedSet() {
+        val app = TestApp()
+        app.store.setWatched("demo|movie|d-m-3", true)
+        assertSame("no copy per read", app.store.watchedSet(), Vod.marks(app.store, Kind.MOVIE, "demo").watched)
+    }
+
     @Test fun bigCatalog() = runBlocking {
         val app = TestApp()
         val w = app.cache.beginSync("demo")

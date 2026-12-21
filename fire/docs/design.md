@@ -600,6 +600,36 @@ source's categories: a saved Xtream on-demand source, not stopped, with a whole 
 language and not given up, or (relay source only) its matched pass not done and not given up.
 Streaming shows a category not fetched yet as loading while this is true, and as empty after.
 
+## Movies and Series (`core/Vod.kt`, `ui/vod/`)
+
+`VodViews` builds the poster grid off the main thread from the catalog files: parental filter,
+the category, Hide watched, the decade and the sort (`Vod.buildView`). It asks no provider; an
+on-demand category comes from `Catalog.items` first. One per browse screen. What an open costs:
+
+- A provider category is one group file, kept in the cache's memory while it fits (`keep = true`).
+  The worker also keeps the items of the category on screen, with `Cache.generation` as it was
+  before they were read, so a sort, a decade, Hide watched or a marks refresh decodes nothing,
+  also for a category too large for the cache's memory. It is one category at most (the one
+  whose titles the grid shows anyway); a special category or `reset()` lets it go.
+  `VodViews.holds(sourceId, kind, groupIndex)` says the screen need not ask the Catalog, and
+  `VodOpen.itemsAt` carries the generation the screen read before it did.
+- Continue watching and My List are read by id (Cache, Reads by id): `Cache.locate` says which
+  groups list each saved id, one `Cache.find` reads every title from the first group of the
+  screen's list that lists it, and a title that group no longer holds or hides is asked of the
+  next groups that list it, in the list's order. That is the group a walk through every group
+  file in the list's order would show it from, at the cost of the titles saved, not of the
+  catalog. A title `search.txt` has no line for (no name, a heading row) is not found. On an
+  Xtream source Continue watching still rebuilds what no group file holds from the saved
+  position and the cached details.
+- All and Recently added (sources that are not on demand) read every group file of the kind and
+  keep the titles while the screen lives and the catalog and the list of groups stand. The files
+  are decoded on up to three threads (the cores but one), at most that many groups ahead of the
+  thread that filters and merges them in the list's order, so the result is that of reading them
+  one after the other. This still holds the whole kind in memory while the screen is open; an
+  `OutOfMemoryError` there lets go of what was read and answers an error.
+- `Vod.marks` takes the Store's shared watched set (`watchedSet`), and a sort lowercases a name
+  only when two titles tie on the sort's number.
+
 ## Parental controls (`core/Parental.kt`)
 
 The Roku `par_*` set on one `Parental(store)`: `isLocked`, `isHidden`, `needsPin`,

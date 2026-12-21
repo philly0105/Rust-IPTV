@@ -89,7 +89,8 @@ class CacheWritesTest {
         val moves = listOf(
             // Reordered, with the unopened group in the middle.
             Move(Kind.MOVIE, listOf(5, 4, 0, 1, 2, 3)),
-            Move(Kind.SERIES, listOf(0, 1, 2)),
+            // Two groups trade places.
+            Move(Kind.SERIES, listOf(1, 0, 2)),
             Move(Kind.LIVE, listOf(2, 1, 0)),
         )
         val a = Cache(Fixtures.tempDir("carry-a"))
@@ -99,18 +100,22 @@ class CacheWritesTest {
         val stamp = 1_600_000_000_000L
         assertTrue(b.file("s", "movie-g-5.json").setLastModified(stamp))
         val before = a.items("s", Kind.MOVIE, 5)
+        // Left by a commit or a run that was cut off: the next commit clears them away.
+        for (stray in listOf("movie-g-9.json.keep", "movie-g-0.json.keep", "series-g-3.json.tmp")) b.file("s", stray).writeText("[]")
         resyncByDecoding(a, "s", moves)
         resyncByCarrying(b, "s", moves)
         sameCatalog(a, b, "s")
+        assertEquals(a.dir("s").list()!!.sorted(), b.dir("s").list()!!.sorted())
+        assertFalse(java.io.File(b.root, "s~new").exists())
         assertEquals(before, b.items("s", Kind.MOVIE, 0))
         assertEquals("a carried file keeps its time", stamp, b.file("s", "movie-g-0.json").lastModified())
         assertFalse("an unopened group has no file after it either", b.hasItems("s", Kind.MOVIE, 1))
         assertEquals(RECENT_MAX, b.recent("s").movie.size)
 
         // Reads by id find the titles at their new indexes, heading rows through a hint.
-        val hits = b.find("s", listOf(ItemWant(Kind.MOVIE, "5x3"), ItemWant(Kind.MOVIE, "0x7"), ItemWant(Kind.SERIES, "2y1"), ItemWant(Kind.MOVIE, "h3", 5), ItemWant(Kind.LIVE, "1c4")))
-        assertEquals(listOf(0, 2, 2, 5, 1), hits.map { it.groupIndex })
-        assertEquals(listOf("Movies 5", "Movies 0", "Series 2", "Movies 3", "Live 1"), hits.map { it.group })
+        val hits = b.find("s", listOf(ItemWant(Kind.MOVIE, "5x3"), ItemWant(Kind.MOVIE, "0x7"), ItemWant(Kind.SERIES, "1y1"), ItemWant(Kind.MOVIE, "h3", 5), ItemWant(Kind.LIVE, "1c4")))
+        assertEquals(listOf(0, 2, 0, 5, 1), hits.map { it.groupIndex })
+        assertEquals(listOf("Movies 5", "Movies 0", "Series 1", "Movies 3", "Live 1"), hits.map { it.group })
     }
 
     /** Titles further down move up when a category that held one of the newest is gone. */
@@ -169,6 +174,19 @@ class CacheWritesTest {
         assertEquals(listOf("movie\tn1\t0\tMovie n1 \"of\" n"), searchLines(cache, "s"))
         assertEquals(listOf("n1"), cache.recent("s").movie.map { it.item.id })
         assertNull(cache.items("s", Kind.MOVIE, 1))
+    }
+
+    /** A catalog whose search.txt is gone gets its lines again from the items of the groups carried. */
+    @Test fun aMissingIndexIsWrittenAgainFromTheItems() {
+        val cache = Cache(Fixtures.tempDir("noindex"))
+        library(cache, "s")
+        val lines = linesByGroup(cache, "s")
+        assertTrue(cache.file("s", "search.txt").delete())
+        val w = cache.beginSync("s")
+        for (kind in Kind.catalog) w.keepKind(kind)
+        assertTrue(w.commit(Counts()) { it.copy(lazy = true) })
+        assertEquals(lines, linesByGroup(cache, "s"))
+        assertEquals(3, cache.findByIds("s", Kind.MOVIE, listOf("3x4")).single().groupIndex)
     }
 
     /** A run of on-demand groups leaves what writing them one by one left. */

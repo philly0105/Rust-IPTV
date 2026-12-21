@@ -1,11 +1,12 @@
 // The background index of on-demand (Xtream) catalogs (providers area), a port of the catw_bg*
 // part of roku/app/components/tasks/CatalogTask.brs. An Xtream sync fetches category lists only,
 // so search knows nothing of a category nobody opened. This fetches the rest. First, unlike the
-// Roku, the whole series list and then the whole movie list, each in one request
-// (`Catalog.indexWhole`), sorted into every category not fetched yet: a large account has
-// hundreds of categories, and movies had no index at all. Then one category at a time through
-// `Catalog.items` (so each fetch waits its turn in the provider queue): the series of the shown
-// categories the whole list left out, then the live channels. When every live group is in, the
+// Roku, the whole live list, the whole series list and then the whole movie list, each in one
+// request (`Catalog.indexWhole`), sorted into every category not fetched yet: a large account
+// has hundreds of categories of each, and movies had no index at all. Then one category at a
+// time through `Catalog.items` (so each fetch waits its turn in the provider queue): the series
+// and then the live channels of the shown categories their whole list left out, which is few or
+// none. When every live group is in, the
 // source gets its real channel count. The relay's source skips the whole lists: the relay
 // searches it. Streaming still needs that source's service categories on disk, so after its
 // series pass a matched plan fetches the movie categories that name a streaming service (and the
@@ -17,7 +18,8 @@
 //
 // The app (App.kt) runs one for its lifetime on an IO thread and passes `idleFor`: the time since
 // a stream last played, the player was last open or the app was last in the background. A fetch
-// starts only once that is past the plan's `idleMs` (3 s for series, 20 s for live). Without
+// starts only once that is past the plan's `idleMs` (3 s for the whole lists and series, 20 s for
+// a live category). Without
 // `idleFor`, a fetch runs every `idleMs`. `run` and `step` belong to that one thread; `current`,
 // `active` and `revision` may be read from any thread.
 //
@@ -136,13 +138,14 @@ class XtreamIndexer(
         if (sourceId in stopped) return false
         val lang = store.str("groupLanguage")
         val relay = catalog.relaySearches(sourceId)
-        if (!relay && WHOLE_KINDS.any { it !in meta.wholeIndexed.orEmpty() && "$sourceId|$it" !in wholeFailed }) return true
+        // Streaming lists movies and series: the live list still to come fills none of its categories.
+        if (!relay && WHOLE_KINDS.any { it != Kind.LIVE && it !in meta.wholeIndexed.orEmpty() && "$sourceId|$it" !in wholeFailed }) return true
         if (meta.seriesIndexed.orEmpty() != lang && "$sourceId|$lang" !in seriesGaveUp) return true
         return relay && meta.matchedIndexed.orEmpty() != lang && "$sourceId|$lang" !in matchedGaveUp
     }
 
     /**
-     * Picks what to index next: the first on-demand source with a whole list (series, then
+     * Picks what to index next: the first on-demand source with a whole list (live, series, then
      * movies) not sorted in yet, or whose series aren't indexed in the current Categories
      * language, or (the relay's source only) whose streaming service categories aren't, or whose
      * live channels aren't. Series and service categories come before live. A source the
@@ -320,9 +323,10 @@ class XtreamIndexer(
     }
 
     /**
-     * Sorts the plan's whole list into the categories. The download stops when a stream starts,
-     * the player opens or the app goes away, and the Catalog stops it when a browsing request
-     * needs the provider; either way it starts over 30 s later, from the start of the list.
+     * Sorts the plan's whole list into the categories. The pass stops when a stream starts, the
+     * player opens or the app goes away, and the Catalog stops it when a browsing request needs
+     * the provider; either way it is taken up 30 s later where it stood: a list that had come in
+     * whole is not asked for again, and the categories written stay written.
      */
     private suspend fun stepWhole(bg: Plan, source: Source) {
         val out = coroutineScope {
@@ -453,8 +457,11 @@ class XtreamIndexer(
     }
 
     private companion object {
-        /** The kinds sorted in from one whole-list request, in order. */
-        val WHOLE_KINDS = listOf(Kind.SERIES, Kind.MOVIE)
+        /**
+         * The kinds sorted in from one whole-list request, in order. Live comes first: its list
+         * is the smallest, and it replaces a request per live category, twenty seconds apart.
+         */
+        val WHOLE_KINDS = listOf(Kind.LIVE, Kind.SERIES, Kind.MOVIE)
 
         /** Waits after give-ways in a row of one matched category; the last repeats. */
         val GIVE_WAY_WAITS = longArrayOf(5_000, 30_000, 120_000)

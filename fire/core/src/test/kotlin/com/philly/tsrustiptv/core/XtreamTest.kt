@@ -615,8 +615,8 @@ class XtreamTest {
 
     /**
      * The whole-list pass marks the categories the list held nothing for, so Streaming can tell
-     * "empty" from "never fetched". An interrupted pass marks nothing, and the mark is no file:
-     * opening such a category still asks the panel.
+     * "empty" from "never fetched". A failed or an interrupted pass marks nothing, and the mark is
+     * no file: opening such a category still asks the panel.
      */
     @Test fun theWholeListMarksTheCategoriesItHadNothingFor() {
         val app = TestApp()
@@ -631,7 +631,14 @@ class XtreamTest {
         // Opened by hand and found empty: it has its file, so it is fetched, not marked.
         assertTrue(app.cache.writeLazyItems(s.id, Kind.MOVIE, 3, emptyList()))
 
-        // Interrupted (the pass gave way): nothing written, nothing marked.
+        // Failed: nothing marked, nothing left behind.
+        panel.fail["get_vod_streams"] = 404
+        assertTrue(xt.indexWhole(s, Kind.MOVIE, app.env) is Outcome.Err)
+        assertTrue(app.cache.groups(s.id, Kind.MOVIE)!!.all { it.wholeEmpty == null })
+        assertFalse(app.cache.file(s.id, "xt-whole-movie.json").exists())
+        panel.fail.clear()
+
+        // Interrupted (the pass gave way): nothing written, nothing marked. The list had come in.
         Thread.currentThread().interrupt()
         val cut = try {
             xt.indexWhole(s, Kind.MOVIE, app.env)
@@ -644,13 +651,12 @@ class XtreamTest {
         assertTrue(app.cache.groups(s.id, Kind.MOVIE)!!.all { it.wholeEmpty == null })
         assertFalse(app.cache.hasItems(s.id, Kind.MOVIE, 0))
 
-        // Failed: nothing marked either.
-        panel.fail["get_vod_streams"] = 404
-        assertTrue(xt.indexWhole(s, Kind.MOVIE, app.env) is Outcome.Err)
-        assertTrue(app.cache.groups(s.id, Kind.MOVIE)!!.all { it.wholeEmpty == null })
-        panel.fail.clear()
-
+        // The pass again sorts the list it kept: the panel is not asked a second time.
+        val lists = panel.callsTo("get_vod_streams")
         assertEquals(2, xt.indexWhole(s, Kind.MOVIE, app.env).getOrNull())
+        assertEquals(lists, panel.callsTo("get_vod_streams"))
+        assertFalse(app.cache.file(s.id, "xt-whole-movie.json").exists())
+        assertFalse(app.cache.file(s.id, "xt-spill-movie").exists())
         val groups = app.cache.groups(s.id, Kind.MOVIE)!!
         assertEquals(listOf(null, null, true, null), groups.map { it.wholeEmpty })
         assertEquals(listOf(1, 1, -1, 0), groups.map { it.count })

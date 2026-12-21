@@ -555,7 +555,8 @@ The answers are those of that earlier search, hit for hit and in the same order:
 the test sources (`SearchBefore.kt`) and `SearchTest` asks both the same texts on a generated
 library, typed letter by letter, taken back and unrelated, with the files cut in one, three and
 many shares. One case can differ: a group file that holds the same id twice answers with the
-copy nearest the item's place in the index, where the decoded group gave the last.
+copy a read by id finds (the one nearest the line's place, or the first of a list in memory),
+where the decoded group gave the last.
 
 The Search screen starts a search 150 ms after the last letter (`TYPING_WAIT_MS`; it was 350 ms
 while a search took that long itself): a letter on the remote takes 300 to 600 ms, so each

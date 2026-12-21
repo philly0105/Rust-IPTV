@@ -155,7 +155,9 @@ fun SeriesDetailScreen(params: Route.SeriesDetail) {
     var wantTab by remember { mutableStateOf(false) }
     var wantResume by remember { mutableStateOf(false) }
     var wantRetry by remember { mutableStateOf(false) }
-    // The episode that had focus last (its index in the play order).
+    // The episode that had focus last (its index in the play order). It changes with every Left
+    // and Right along the row, so the page itself never reads it while it composes: the plot line
+    // does (EpisodePlot), and the rest reads it when a key asks.
     var lastEpisode by remember { mutableIntStateOf(-1) }
 
     val change by app.store.changes.collectAsState()
@@ -163,7 +165,7 @@ fun SeriesDetailScreen(params: Route.SeriesDetail) {
     val inMyList = remember(change) { app.store.inMyList(seriesRef) }
     val target = remember(order, marks) { Vod.resumeTarget(order, marks.positions, marks.watched, sourceId) }
     val season = seasons.getOrNull(seasonIndex)
-    val seasonWatched = season != null && Vod.allWatched(season.episodes, marks.watched, sourceId)
+    val seasonWatched = remember(season, marks) { season != null && Vod.allWatched(season.episodes, marks.watched, sourceId) }
 
     /** The season (index into `seasons`) holding order[index]. */
     fun seasonOf(index: Int): Int = seasonStart.indexOfLast { index >= it }.coerceAtLeast(0)
@@ -341,17 +343,16 @@ fun SeriesDetailScreen(params: Route.SeriesDetail) {
             Column(Modifier.weight(1f)) {
                 Text(look.cased(TextPart.TITLE, shownTitle), style = look?.display() ?: Tsr.type.display, color = colors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val year = Vod.yearOf(details?.year?.ifEmpty { null } ?: series.year)
+                val seasonCount = when {
+                    details == null || seasons.isEmpty() -> null
+                    seasons.size == 1 -> stringResource(R.string.vod_one_season)
+                    else -> stringResource(R.string.vod_seasons, seasons.size)
+                }
+                // The same lists while their words stand, so the chips are skipped when the page composes again.
                 VodChips(
-                    facts = listOfNotNull(
-                        if (year > 0) year.toString() else null,
-                        when {
-                            details == null || seasons.isEmpty() -> null
-                            seasons.size == 1 -> stringResource(R.string.vod_one_season)
-                            else -> stringResource(R.string.vod_seasons, seasons.size)
-                        },
-                    ),
+                    facts = remember(year, seasonCount) { listOfNotNull(if (year > 0) year.toString() else null, seasonCount) },
                     rating = Vod.ratingText(details?.rating?.ifEmpty { null } ?: series.rating),
-                    genres = genreList(details?.genre ?: ""),
+                    genres = remember(details?.genre) { genreList(details?.genre ?: "") },
                     modifier = Modifier.padding(top = 8.dp),
                 )
                 Column(Modifier.padding(top = 10.dp).widthIn(max = 640.dp)) {
@@ -516,17 +517,24 @@ fun SeriesDetailScreen(params: Route.SeriesDetail) {
                             .size(contentW + RowPad * 2, VodEpisodeCardH),
                     )
                     // The focused episode's plot.
-                    val plot = if (area == SeriesArea.Episodes) order.getOrNull(lastEpisode)?.episode?.plot ?: "" else ""
-                    if (plot.isNotEmpty()) {
-                        Text(
-                            plot, Modifier.offset(y = EpisodePlotTop - SeasonsTop).widthIn(max = 720.dp), style = Tsr.type.body,
-                            color = colors.fgMuted, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    EpisodePlot(
+                        plot = { if (area == SeriesArea.Episodes) order.getOrNull(lastEpisode)?.episode?.plot ?: "" else "" },
+                        modifier = Modifier.offset(y = EpisodePlotTop - SeasonsTop).widthIn(max = 720.dp),
+                    )
                 }
             }
         }
     }
+}
+
+/**
+ * The plot under the episode row. `plot` is asked here, so the state it reads (which episode has
+ * focus) composes this line again on a move along the row, and nothing else of the page.
+ */
+@Composable
+private fun EpisodePlot(plot: () -> String, modifier: Modifier) {
+    val text = plot()
+    if (text.isNotEmpty()) Text(text, modifier, style = Tsr.type.body, color = Tsr.colors.fgMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
 }
 
 /**

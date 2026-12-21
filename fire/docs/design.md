@@ -662,6 +662,10 @@ A grid that was empty, larger than `KEPT_MAX` (All of a large playlist) or still
 kept: the tab then opens on the kept category and loads it. A source that is gone drops
 everything kept, and the tab opens on its default category.
 
+On the series page the index of the focused episode changes with every Left and Right, so only
+the plot line under the row reads it while composing (`EpisodePlot`); the page reads it when a
+key asks (Menu, Down from the seasons).
+
 ## Parental controls (`core/Parental.kt`)
 
 The Roku `par_*` set on one `Parental(store)`: `isLocked`, `isHidden`, `needsPin`,

@@ -357,16 +357,16 @@ internal object Xt {
      * Reads a list answer saved to `file` one row at a time: an array, an object keyed by index
      * ({"0": {...}}), or nothing (empty, false, a number or a string). A web page, the JSON null
      * or text that isn't JSON is a FORMAT error, as [XtreamProvider.decode] answers. Answers how
-     * many rows were read.
+     * many rows were read, the first `skip` rows, which are passed over, aside.
      */
-    internal inline fun forEachRow(file: File, label: String, each: (JsonElement) -> Unit): Outcome<Int> {
+    internal inline fun forEachRow(file: File, label: String, skip: Int = 0, each: (JsonElement) -> Unit): Outcome<Int> {
         var n = 0
         try {
             file.scanJson { js ->
                 when (js.peek()) {
                     -1 -> {}
                     '<'.code -> return err(ErrorCode.FORMAT, "$label: the server answered with a web page")
-                    '['.code, '{'.code -> js.rows {
+                    '['.code, '{'.code -> js.rows(skip) {
                         n++
                         each(it)
                     }
@@ -429,7 +429,7 @@ internal object Xt {
 
 /** Runs `block` with a [JsonScanner] over a saved answer (UTF-8, past a byte order mark). */
 internal inline fun <T> File.scanJson(block: (JsonScanner) -> T): T =
-    InputStreamReader(FileInputStream(this), Charsets.UTF_8).buffered(64 * 1024).use { r ->
+    InputStreamReader(FileInputStream(this), Charsets.UTF_8).use { r ->
         val js = JsonScanner(r)
         js.skipBom()
         block(js)
@@ -440,41 +440,58 @@ internal inline fun <T> File.scanJson(block: (JsonScanner) -> T): T =
  * list is a 20 MB body and well over 100 MB as one tree. The scanner only finds where each value
  * ends; a row is then parsed on its own by [Model.json], so rows read exactly as they would in a
  * whole answer. Text that isn't JSON throws [NotJson].
+ *
+ * It reads `input` into a buffer of its own, 16,000 characters at a time, and walks that by index:
+ * a reader takes a lock for every call, which was once per character of the answer. A row that
+ * lies whole in the buffer becomes its text in one copy.
  */
 internal class JsonScanner(private val input: Reader) {
     class NotJson : Exception("not JSON")
 
-    /** A character read but not taken, -2 when there is none. */
-    private var ahead = -2
+    /** Read from `input` and not taken yet: buf[at, end). */
+    private val buf = CharArray(BUFFER)
+    private var at = 0
+    private var end = 0
+    private var ended = false
+
+    /** Where the value being kept starts in the buffer, -1 while none is; [kept] holds what came before the buffer. */
+    private var from = -1
+    private val kept = StringBuilder()
     private var rowsRead = 0
 
-    private fun read(): Int {
-        val c = ahead
-        if (c != -2) {
-            ahead = -2
-            return c
+    /** Reads on once buf[at, end) is used up; false at the end of the input. */
+    private fun fill(): Boolean {
+        if (ended) return false
+        if (from >= 0) {
+            kept.append(buf, from, end - from)
+            from = 0
         }
-        return input.read()
+        var n = 0
+        while (n == 0) n = input.read(buf, 0, buf.size)
+        at = 0
+        end = maxOf(n, 0)
+        ended = n < 0
+        return !ended
     }
 
     /** The next character that isn't white space, left unread; -1 at the end. */
     fun peek(): Int {
         while (true) {
-            val c = read()
-            if (c == ' '.code || c == '\n'.code || c == '\r'.code || c == '\t'.code) continue
-            ahead = c
-            return c
+            if (at == end && !fill()) return -1
+            val c = buf[at]
+            if (c != ' ' && c != '\n' && c != '\r' && c != '\t') return c.code
+            at++
         }
     }
 
     fun skipBom() {
-        if (peek() == 0xFEFF) ahead = -2
+        if (peek() == 0xFEFF) at++
     }
 
     /** Takes `mark` (after white space), else throws. */
     fun take(mark: Char) {
         if (peek() != mark.code) throw NotJson()
-        ahead = -2
+        at++
     }
 
     /**
@@ -483,7 +500,7 @@ internal class JsonScanner(private val input: Reader) {
      */
     fun more(close: Char, first: Boolean): Boolean {
         if (peek() == close.code) {
-            ahead = -2
+            at++
             return false
         }
         if (!first) take(',')
@@ -496,11 +513,13 @@ internal class JsonScanner(private val input: Reader) {
     }
 
     /** Skips the next value. */
-    fun skip() = scan(null)
+    fun skip() {
+        scan(keep = false)
+    }
 
     /** The next value as a tree: one row. */
     fun element(): JsonElement {
-        val text = StringBuilder().also { scan(it) }.toString()
+        val text = scan(keep = true)
         return try {
             Model.json.parseToJsonElement(text)
         } catch (e: Exception) {
@@ -538,13 +557,15 @@ internal class JsonScanner(private val input: Reader) {
 
     /**
      * Each row of the list that comes next, as `Xt.list` reads one: an array's elements, an
-     * object's values ({"0": {...}}), none for null, false, a number or a string. A worker that is
+     * object's values ({"0": {...}}), none for null, false, a number or a string. The first `skip`
+     * rows are passed over unparsed (a pass that picks up where it stopped). A worker that is
      * interrupted stops between rows.
      */
-    inline fun rows(each: (JsonElement) -> Unit) {
+    inline fun rows(skip: Int = 0, each: (JsonElement) -> Unit) {
+        var left = skip
         when (peek()) {
-            '['.code -> elements { each(row()) }
-            '{'.code -> members { each(row()) }
+            '['.code -> elements { if (left > 0) left -= passRow() else each(row()) }
+            '{'.code -> members { if (left > 0) left -= passRow() else each(row()) }
             else -> scalar()
         }
     }
@@ -555,67 +576,80 @@ internal class JsonScanner(private val input: Reader) {
         return element()
     }
 
+    /** Passes over one row without parsing it; answers 1. */
+    fun passRow(): Int {
+        if (++rowsRead % 256 == 0 && Thread.currentThread().isInterrupted) throw InterruptedException()
+        skip()
+        return 1
+    }
+
     /** Reads a value that holds no rows; a bare word is not JSON, nor null unless `nullOk`. */
     fun scalar(nullOk: Boolean = true) {
-        val text = StringBuilder().also { scan(it) }.toString()
+        val text = scan(keep = true)
         if ((!nullOk || text != "null") && Xt.parseJson(text) == null) throw NotJson()
     }
 
-    /** Reads the next value, into `out` when given. Containers are only bracket-matched here. */
-    private fun scan(out: StringBuilder?) {
+    /**
+     * Reads the next value and answers its text when `keep` asks for it ("" otherwise): a string
+     * with its quotes and escapes, a container with everything between its brackets. Containers
+     * are only bracket-matched here.
+     */
+    private fun scan(keep: Boolean): String {
         val first = peek()
         if (first < 0) throw NotJson()
-        if (first == '"'.code) {
-            ahead = -2
-            string(out)
-            return
-        }
-        if (first == '{'.code || first == '['.code) {
-            var depth = 0
-            while (true) {
-                val c = read()
-                if (c < 0) throw NotJson()
-                if (c == '"'.code) {
-                    string(out)
-                    continue
+        kept.setLength(0)
+        from = if (keep) at else -1
+        try {
+            if (first == '"'.code) {
+                at++
+                string()
+            } else if (first == '{'.code || first == '['.code) {
+                var depth = 0
+                while (true) {
+                    if (at == end && !fill()) throw NotJson()
+                    val c = buf[at++]
+                    if (c == '"') {
+                        string()
+                    } else if (c == '{' || c == '[') {
+                        depth++
+                    } else if (c == '}' || c == ']') {
+                        if (--depth == 0) break
+                    }
                 }
-                out?.append(c.toChar())
-                if (c == '{'.code || c == '['.code) {
-                    depth++
-                } else if (c == '}'.code || c == ']'.code) {
-                    if (--depth == 0) return
+            } else {
+                // A number, true, false or null: up to the next mark or white space.
+                var n = 0
+                while (at < end || fill()) {
+                    val c = buf[at]
+                    if (c <= ' ' || c == ',' || c == ':' || c == '}' || c == ']') break
+                    at++
+                    n++
                 }
+                if (n == 0) throw NotJson()
             }
+            if (!keep) return ""
+            return if (kept.isEmpty()) String(buf, from, at - from) else kept.append(buf, from, at - from).toString()
+        } finally {
+            from = -1
         }
-        // A number, true, false or null: up to the next mark or white space.
-        var n = 0
-        while (true) {
-            val c = read()
-            if (c < 0 || c <= ' '.code || c == ','.code || c == ':'.code || c == '}'.code || c == ']'.code) {
-                ahead = c
-                break
-            }
-            out?.append(c.toChar())
-            n++
-        }
-        if (n == 0) throw NotJson()
     }
 
-    /** The rest of a string after its opening quote; `out` gets it whole, quotes and escapes included. */
-    private fun string(out: StringBuilder?) {
-        out?.append('"')
+    /** The rest of a string after its opening quote. */
+    private fun string() {
         while (true) {
-            val c = read()
-            if (c < 0) throw NotJson()
-            out?.append(c.toChar())
-            if (c == '\\'.code) {
-                val e = read()
-                if (e < 0) throw NotJson()
-                out?.append(e.toChar())
-            } else if (c == '"'.code) {
+            if (at == end && !fill()) throw NotJson()
+            val c = buf[at++]
+            if (c == '\\') {
+                if (at == end && !fill()) throw NotJson()
+                at++
+            } else if (c == '"') {
                 return
             }
         }
+    }
+
+    private companion object {
+        const val BUFFER = 16_000
     }
 }
 
@@ -1029,27 +1063,28 @@ object XtreamProvider : Provider {
         if (groups == null || groupIndex !in groups.indices) return err(ErrorCode.NOT_FOUND, "no such group")
         val catId = groups[groupIndex].id
         val action = listAction(kind)
-        // The answer is read from a file twice: once to see whether the panel ignored category_id.
         val file = listFile(env.cache, source.id)
         try {
             fetchList(env, cfg, action, listOf("category_id" to catId), 120000, file).orElse { return it }
-            // Mostly entries of other categories: the panel ignored category_id.
+            // One read of the answer: the category's items are built while its rows are counted.
+            // Entries without a category count as its own; duplicate ids keep the first.
             var matching = 0
             var foreign = 0
-            Xt.forEachRow(file, action) { r ->
-                if (r is JsonObject && hasCategory(r)) {
-                    if (inCategory(r, catId)) matching++ else foreign++
-                }
-            }.orElse { return it }
-            if (foreign > matching) return spreadWhole(env.cache, source.id, kind, groups, groupIndex, file, action)
-            // Entries without a category count as its own; duplicate ids keep the first.
             val byId = LinkedHashMap<String, CatalogItem>()
             Xt.forEachRow(file, action) { r ->
-                if (r is JsonObject && (!hasCategory(r) || inCategory(r, catId))) {
-                    val item = item(kind, r, catId)
-                    if (item != null && item.id !in byId) byId[item.id] = item
+                if (r is JsonObject) {
+                    val named = hasCategory(r)
+                    val own = named && inCategory(r, catId)
+                    if (own) matching++ else if (named) foreign++
+                    if (own || !named) {
+                        val item = item(kind, r, catId)
+                        if (item != null && item.id !in byId) byId[item.id] = item
+                    }
                 }
             }.orElse { return it }
+            // Mostly entries of other categories: the panel ignored category_id, and the answer
+            // is read once more, into every category.
+            if (foreign > matching) return spreadWhole(env.cache, source.id, kind, groups, groupIndex, file, action)
             val items = byId.values.toList()
             if (!env.cache.writeLazyItems(source.id, kind, groupIndex, items)) return err(ErrorCode.STORAGE, "the category could not be saved")
             return Outcome.Ok(items)

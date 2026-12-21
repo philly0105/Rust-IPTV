@@ -416,8 +416,10 @@ class Navigator {
     }
 
     /**
-     * Opens the player over everything. The screen below turns inactive first, so its preview
-     * stops before playback starts; it gets a "player" result when the player closes.
+     * Opens the player over everything. The screen below turns inactive first, so a preview it
+     * still holds stops before playback starts. Live TV's preview of the channel being opened is
+     * not held any more by then: it was handed over, and the player goes on with its stream
+     * (LiveState.playFull). The screen gets a "player" result when the player closes.
      */
     fun play(request: PlayRequest) {
         closeDialogs()

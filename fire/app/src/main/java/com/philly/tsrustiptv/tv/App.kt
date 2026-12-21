@@ -179,7 +179,8 @@ class App : Application() {
                 parental = Parental(store)
                 okHttp = client.await()
                 http = OkHttpHttp(okHttp)
-                // Costs nothing yet: the ExoPlayer and its stream client are built on first use.
+                // Costs nothing yet: the ExoPlayer is built by warmUp below, 3 s after the start,
+                // or by a stream that starts sooner, and the stream client with the first stream.
                 player = PlayerEngine(this@App, okHttp)
                 catalog = Catalog(
                     store, cache, http, parental,

@@ -143,7 +143,7 @@ class BenchLibraryTest {
             "detail.series.playlist", "streaming.wall", "streaming.service", "streaming.grid.first", "streaming.grid.scroll",
             "streaming.resolve", "streaming.build.nochange", "streaming.build.resync", "streaming.build.category", "streaming.build.scratch",
             "guide.ingest", "guide.open", "guide.window",
-            "live.nownext", "m3u.parse", "m3u.sync", "xtream.sync.first", "xtream.index.series", "xtream.index.movies",
+            "live.nownext", "m3u.parse", "m3u.sync", "m3u.resync", "xtream.sync.first", "xtream.index.series", "xtream.index.movies",
             "xtream.group.live", "xtream.resync",
         )) {
             assertTrue("no operation $name", name in names)

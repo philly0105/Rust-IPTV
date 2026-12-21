@@ -3,10 +3,14 @@
 // M3uParser.kt, the catch-up address builder in M3uCatchup.kt. Never logs addresses, names or
 // headers.
 //
-// A sync downloads the playlist to a work folder inside the source's cache folder, reads it line
-// by line (gunzipped when its first bytes say gzip, whatever its name) and spools each parsed
-// item to a file per group there, so memory holds one group at a time, never the playlist. The
-// catalog is then written group by group through the Cache. An empty or unreadable playlist keeps
+// A sync downloads the playlist to a work folder inside the source's cache folder. When its bytes
+// are the ones the catalog in the cache was made from (a SHA-256 of them is kept beside the
+// catalog, in m3u-import.json), the sync ends there: nothing is read, written or reloaded.
+// Otherwise the file is read line by line (gunzipped when its first bytes say gzip, whatever its
+// name) and each parsed item goes to a file per group in the work folder, so memory holds a few
+// megabytes of them, never the playlist. A channel or movie is spooled as the JSON its group file
+// holds, so the catalog is those files moved into place; only episodes, which wait for the end of
+// the playlist to be sorted into their shows, are read back. An empty or unreadable playlist keeps
 // the previous catalog. The header's url-tvg / x-tvg-url / tvg-url becomes source.epgUrl when the
 // user left it empty (source.epgAuto holds hash8 of the address the playlist set, so a later
 // playlist address replaces it but one the user typed never is).
@@ -23,13 +27,20 @@
 // Ids: groups hash8(group-title); channels and movies hash16(url LF name) (the desktop's
 // item_id), with "#n" rehashes for exact duplicates; episodes hash their season and episode
 // numbers (or name) with the series id, never the URL, so rotating tokens keep them.
+//
+// M3uReference.kt in the tests is the import as it was before it was made fast (a pattern for
+// every part of a line and a title, items decoded and encoded again on their way to the catalog);
+// M3uEquivalenceTest holds this one to the same catalog files, byte for byte.
 package com.philly.tsrustiptv.core
 
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.encodeToStream
 import java.io.BufferedInputStream
+import java.io.Closeable
 import java.io.EOFException
 import java.io.File
 import java.io.FileInputStream
@@ -37,9 +48,8 @@ import java.io.FileOutputStream
 import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import java.security.MessageDigest
-import java.util.Calendar
-import java.util.TimeZone
 import java.util.zip.GZIPInputStream
 import java.util.zip.ZipException
 
@@ -64,7 +74,10 @@ object M3uProvider : Provider {
                 progress.report("connect", (read / 1024).toInt(), if (total > 0) (total / 1024).toInt() else 0)
             }
             res.error?.let { return it }
-            return M3u.importFile(source, file, dir, env, progress)
+            val digest = M3u.fileDigest(file)
+            // The playlist the catalog was made from: the catalog stands, and the sync ends here.
+            M3u.unchanged(source.id, digest, env)?.let { return Outcome.Ok(it) }
+            return M3u.importFile(source, file, dir, env, progress, digest = digest)
         } finally {
             dir.deleteRecursively()
         }
@@ -131,7 +144,6 @@ internal data class M3uShow(val id: String, val seasons: List<Season> = emptyLis
  * season and episode, `t` title, `nm` the entry's name, `sd` the id seed, `u` address, `x`
  * extension, `d` seconds, `p` still, `h` headers.
  */
-@Serializable
 internal data class M3uEpisodeRow(
     val k: Int,
     val s: Int,
@@ -146,10 +158,37 @@ internal data class M3uEpisodeRow(
     val h: StreamHeaders? = null,
 )
 
+/**
+ * m3u-import.json, a side file of the source's cache folder: what the catalog there was imported
+ * from. `digest` is the SHA-256 of the playlist's bytes as downloaded, `syncedAt` the meta's time
+ * of the catalog it was written for, `year` the year the import read title years in, `v` the
+ * importer's [M3u.IMPORT_VERSION], `episodeFiles` how many episode-g-{n}.json files the catalog
+ * has and `epg` the guide addresses of the playlist's header.
+ */
+@Serializable
+internal data class M3uStamp(
+    val v: Int = 0,
+    val digest: String = "",
+    val syncedAt: Long = 0,
+    val year: Int = 0,
+    val episodeFiles: Int = 0,
+    val epg: List<String> = emptyList(),
+)
+
 /** The import, and the rules it shares with the tests. */
 internal object M3u {
     /** Episodes per episode-g-{n}.json file, about. */
     const val EPISODES_PER_FILE = 1500
+
+    /**
+     * Raise it whenever the import would make another catalog of the same playlist (a rule of
+     * classification, titles or ids changed): a playlist that did not change is then imported
+     * once more instead of being passed over.
+     */
+    const val IMPORT_VERSION = 1
+
+    /** The side file holding the [M3uStamp]. */
+    const val STAMP_FILE = "m3u-import.json"
 
     private val showList = ListSerializer(M3uShow.serializer())
 
@@ -163,7 +202,9 @@ internal object M3u {
 
     /**
      * Parses a downloaded playlist file and writes the catalog. Separate from sync so tests run it
-     * on fixture files. `workDir` holds the spool files; `maxLine` is the longest line kept.
+     * on fixture files. `workDir` holds the spool files; `maxLine` is the longest line kept;
+     * `digest` is the file's [fileDigest] when the caller wants the import remembered for
+     * [unchanged], "" for an import that is not.
      */
     fun importFile(
         source: Source,
@@ -172,8 +213,10 @@ internal object M3u {
         env: ProviderEnv,
         progress: SyncReporter?,
         maxLine: Int = M3uLines.MAX_LINE,
+        digest: String = "",
     ): Outcome<Counts> {
-        val builder = M3uBuilder(M3uSpool(workDir))
+        val year = thisYear
+        val builder = M3uBuilder(M3uSpool(workDir), year)
         val parser = M3uParser(builder::add)
         try {
             val sizeKb = (file.length() / 1024).toInt()
@@ -206,8 +249,14 @@ internal object M3u {
                 w.abort()
                 throw e
             }
+            // The stamp names the catalog it was written for, so it goes before that catalog does.
+            env.cache.file(source.id, STAMP_FILE).delete()
             if (!w.commit(counts)) return err(ErrorCode.STORAGE, "cache write failed")
             saveEpgUrl(source.id, parser.epgUrls, env.store)
+            if (digest.isNotEmpty()) {
+                val stamp = M3uStamp(IMPORT_VERSION, digest, env.cache.meta(source.id)?.syncedAt ?: 0, year, builder.episodeFiles, parser.epgUrls)
+                env.cache.writeText(source.id, STAMP_FILE, Model.json.encodeToString(M3uStamp.serializer(), stamp))
+            }
             return Outcome.Ok(counts)
         } catch (e: ZipException) {
             return err(ErrorCode.FORMAT, "damaged gzip playlist")
@@ -220,6 +269,51 @@ internal object M3u {
         } finally {
             file.delete()
         }
+    }
+
+    /** The SHA-256 of a file's bytes in hex, "" when it can't be read. */
+    fun fileDigest(file: File): String {
+        val sha = MessageDigest.getInstance("SHA-256")
+        try {
+            FileInputStream(file).use { input ->
+                val buf = ByteArray(65536)
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    sha.update(buf, 0, n)
+                    checkCancelled()
+                }
+            }
+        } catch (e: IOException) {
+            return ""
+        }
+        val hex = StringBuilder(64)
+        for (b in sha.digest()) hex.append("0123456789abcdef"[(b.toInt() shr 4) and 15]).append("0123456789abcdef"[b.toInt() and 15])
+        return hex.toString()
+    }
+
+    /**
+     * The counts of the catalog in the cache when it was imported from a playlist with this
+     * [fileDigest] and an import now would write the same files again: the stamp is this importer's
+     * and this year's, the catalog is the one it was written for, and none of its files is
+     * missing (a category file can vanish by itself, and only an import brings it back). Null
+     * when the playlist has to be imported. The guide address is looked after as an import does.
+     */
+    fun unchanged(sourceId: String, digest: String, env: ProviderEnv): Counts? {
+        if (digest.isEmpty()) return null
+        val cache = env.cache
+        val stamp = cache.decode(sourceId, STAMP_FILE, M3uStamp.serializer()) ?: return null
+        if (stamp.v != IMPORT_VERSION || stamp.digest != digest || stamp.year != thisYear) return null
+        val meta = cache.meta(sourceId) ?: return null
+        if (meta.syncedAt != stamp.syncedAt) return null
+        for (kind in Kind.catalog) {
+            val groups = cache.groups(sourceId, kind) ?: return null
+            for (g in groups) if (!cache.hasItems(sourceId, kind, g.index)) return null
+        }
+        for (n in 0 until stamp.episodeFiles) if (!cache.file(sourceId, "episode-g-$n.json").isFile) return null
+        if (!cache.file(sourceId, "search.txt").isFile) return null
+        saveEpgUrl(sourceId, stamp.epg, env.store)
+        return meta.counts
     }
 
     /**
@@ -278,12 +372,14 @@ internal object M3u {
 
     // ---- classification (importer.rs) ------------------------------------------------------------
 
-    /** "radio", "movie" or "live". Movies may still be series episodes ([detect]). */
-    fun classify(e: M3uEntry): String {
+    /**
+     * "radio", "movie" or "live". Movies may still be series episodes ([detect]). `path` is the
+     * entry's [urlPathLower], for a caller that has it already.
+     */
+    fun classify(e: M3uEntry, path: String = urlPathLower(e.url)): String {
         if (e.radio) return "radio"
-        val path = urlPathLower(e.url)
         if (path.contains("/movie/") || path.contains("/series/")) return "movie"
-        if (listOf(".mkv", ".avi", ".mov", ".m4v").any { path.endsWith(it) }) return "movie"
+        if (path.endsWith(".mkv") || path.endsWith(".avi") || path.endsWith(".mov") || path.endsWith(".m4v")) return "movie"
         if (hasMovieExtension(e.url)) {
             val g = e.group.lowercase()
             if (g.contains("movie") || g.contains("vod") || g.contains("film")) return "movie"
@@ -293,24 +389,31 @@ internal object M3u {
 
     /** The lowercased path of a URL (no scheme, host, query or fragment). */
     fun urlPathLower(url: String): String {
-        var s = M3uParser.beforeQuery(url)
-        val at = s.indexOf("://")
-        if (at >= 0) s = s.substring(at + 3)
-        val slash = s.indexOf('/')
-        return if (slash < 0) "" else s.substring(slash).lowercase()
+        val end = queryStart(url)
+        val scheme = url.indexOf("://")
+        val slash = url.indexOf('/', if (scheme in 0 until end) scheme + 3 else 0)
+        return if (slash < 0 || slash >= end) "" else url.substring(slash, end).lowercase()
+    }
+
+    /** Where a URL's query or fragment starts, its length when it has neither. */
+    private fun queryStart(url: String): Int {
+        var end = url.indexOf('?')
+        if (end < 0) end = url.length
+        val hash = url.indexOf('#')
+        return if (hash in 0 until end) hash else end
     }
 
     private fun hasMovieExtension(url: String): Boolean {
-        val path = M3uParser.beforeQuery(url).lowercase()
-        return listOf(".mp4", ".mkv", ".avi", ".m4v", ".mov").any { path.endsWith(it) }
+        val path = url.substring(0, queryStart(url)).lowercase()
+        return path.endsWith(".mp4") || path.endsWith(".mkv") || path.endsWith(".avi") || path.endsWith(".m4v") || path.endsWith(".mov")
     }
 
     /** The container extension of a URL's last path segment ("mkv"): 1 to 5 letters or digits, else "". */
     fun urlExt(url: String): String {
-        val last = M3uParser.beforeQuery(url).substringAfterLast('/')
-        val dot = last.lastIndexOf('.')
-        if (dot < 0) return ""
-        val ext = last.substring(dot + 1).lowercase()
+        val end = queryStart(url)
+        val dot = url.lastIndexOf('.', end - 1)
+        if (dot < 0 || dot < url.lastIndexOf('/', end - 1)) return ""
+        val ext = url.substring(dot + 1, end).lowercase()
         if (ext.isEmpty() || ext.length > 5 || !ext.all { it in 'a'..'z' || it in '0'..'9' }) return ""
         return ext
     }
@@ -320,33 +423,128 @@ internal object M3u {
     /** An episode marker: the title's characters before it, up to its end, and its numbers. */
     class Marker(val start: Int, val finish: Int, val season: Int, val episode: Int)
 
-    private const val BEFORE_MARKER = "^(|.*?[^A-Za-z0-9])"
-    private val markers = listOf(
-        Regex(BEFORE_MARKER + "(s([0-9]{1,3})[ ._-]*e(?:p[ .]?)?([0-9]{1,4}))(?:[^0-9]|$)", RegexOption.IGNORE_CASE),
-        Regex(BEFORE_MARKER + "(([0-9]{1,2})x([0-9]{2,3}))(?:[^A-Za-z0-9]|$)", RegexOption.IGNORE_CASE),
-        Regex(BEFORE_MARKER + "(season\\s*([0-9]{1,3})[\\s,.:-]{0,3}episode\\s*([0-9]{1,4}))(?:[^0-9]|$)", RegexOption.IGNORE_CASE),
-    )
-
-    /** The episode marker of a title: S01E02, then 1x02, then "Season 1 Episode 2"; or null. */
+    /**
+     * The episode marker of a title: S01E02, then 1x02, then "Season 1 Episode 2"; or null. Each
+     * form is looked for through the whole title before the next, and the first place a form
+     * fits is its marker. A marker starts the title or follows a character that is no letter or
+     * digit of ASCII. Its letters count in either case, and as the patterns this was written from
+     * folded them on the JVM: "ſ" is an s, "ı" and "İ" are an i, and those and the Kelvin sign are
+     * letters. (Those patterns read the title before the marker with ".", which stops at a line
+     * break: no marker starts more than one character past the first of those.)
+     */
     fun marker(title: String): Marker? {
-        for (re in markers) {
-            val g = re.find(title)?.groupValues ?: continue
-            return Marker(g[1].length, g[1].length + g[2].length, g[3].toInt(), g[4].toInt())
+        val n = title.length
+        var last = n - 1
+        for (i in 0 until n) {
+            val c = title[i]
+            if (c == '\n' || c == '\r' || c == '\u0085' || c == ' ' || c == ' ') {
+                last = minOf(last, i + 1)
+                break
+            }
+        }
+        for (form in 0..2) {
+            for (at in 0..last) {
+                if (at > 0 && isAlnum(title[at - 1])) continue
+                val found = when (form) {
+                    0 -> seasonEpisode(title, at)
+                    1 -> seasonXEpisode(title, at)
+                    else -> seasonWords(title, at)
+                }
+                if (found != null) return found
+            }
         }
         return null
+    }
+
+    /** A letter or digit of ASCII, or a letter beyond it that changes case into one. */
+    private fun isAlnum(c: Char): Boolean {
+        if (c < '') return c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9'
+        val capital = Character.toUpperCase(c)
+        return capital in 'A'..'Z' || Character.toLowerCase(capital) in 'a'..'z'
+    }
+
+    /** True when `c` is the small ASCII letter `small` in either case. */
+    private fun isLetter(c: Char, small: Char): Boolean =
+        c == small || c + 32 == small || (c >= '' && Character.toLowerCase(Character.toUpperCase(c)) == small)
+
+    /** True when `s` holds `word`, small ASCII letters, at `at` in either case. */
+    private fun holdsWord(s: String, at: Int, word: String): Boolean {
+        if (at + word.length > s.length) return false
+        for (k in word.indices) if (!isLetter(s[at + k], word[k])) return false
+        return true
+    }
+
+    /** Where the run of digits at `at` ends. */
+    private fun digitsEnd(s: String, at: Int): Int {
+        var i = at
+        while (i < s.length && M3uParser.isDigit(s[i])) i++
+        return i
+    }
+
+    /** The number written in s[from, to), a few digits. */
+    private fun digits(s: String, from: Int, to: Int): Int {
+        var v = 0
+        for (i in from until to) v = v * 10 + (s[i] - '0')
+        return v
+    }
+
+    /** "S01E02", "s1.e2", "S01 Ep 03", "S02-E10" at `at`, or null: up to three digits, then up to four. */
+    private fun seasonEpisode(s: String, at: Int): Marker? {
+        val n = s.length
+        if (at >= n || !isLetter(s[at], 's')) return null
+        val season = digitsEnd(s, at + 1)
+        if (season - (at + 1) !in 1..3) return null
+        var i = season
+        while (i < n && (s[i] == ' ' || s[i] == '.' || s[i] == '_' || s[i] == '-')) i++
+        if (i >= n || !isLetter(s[i], 'e')) return null
+        i++
+        if (i < n && isLetter(s[i], 'p')) {
+            i++
+            if (i < n && (s[i] == ' ' || s[i] == '.')) i++
+        }
+        val episode = digitsEnd(s, i)
+        if (episode - i !in 1..4) return null
+        return Marker(at, episode, digits(s, at + 1, season), digits(s, i, episode))
+    }
+
+    /** "1x02", "10x115" at `at`, or null: one or two digits, an x, two or three digits, then no letter or digit. */
+    private fun seasonXEpisode(s: String, at: Int): Marker? {
+        val n = s.length
+        val season = digitsEnd(s, at)
+        if (season - at !in 1..2 || season >= n || !isLetter(s[season], 'x')) return null
+        val episode = digitsEnd(s, season + 1)
+        if (episode - (season + 1) !in 2..3 || (episode < n && isAlnum(s[episode]))) return null
+        return Marker(at, episode, digits(s, at, season), digits(s, season + 1, episode))
+    }
+
+    /** "Season 1 Episode 2", "season 3, episode 4" at `at`, or null: up to three spaces, commas, dots, colons or dashes between. */
+    private fun seasonWords(s: String, at: Int): Marker? {
+        val n = s.length
+        if (!holdsWord(s, at, "season")) return null
+        val number = skipSpaces(s, at + 6)
+        val season = digitsEnd(s, number)
+        if (season - number !in 1..3) return null
+        var k = season
+        while (k < n && (M3uParser.isSpace(s[k]) || s[k] == ',' || s[k] == '.' || s[k] == ':' || s[k] == '-')) k++
+        if (k - season > 3 || !holdsWord(s, k, "episode")) return null
+        k = skipSpaces(s, k + 7)
+        val episode = digitsEnd(s, k)
+        if (episode - k !in 1..4) return null
+        return Marker(at, episode, digits(s, number, season), digits(s, k, episode))
     }
 
     class Detected(val show: String, val numbered: Boolean, val season: Int, val episode: Int, val title: String)
 
     /**
      * Whether a movie-classified entry is a series episode: a title with an episode marker or a
-     * /series/ URL. Null when it is a movie.
+     * /series/ URL. Null when it is a movie. `path` is the entry's [urlPathLower], for a caller
+     * that has it already.
      */
-    fun detect(e: M3uEntry): Detected? {
+    fun detect(e: M3uEntry, path: String? = null): Detected? {
         val mk = marker(e.name)
         val name = e.name.trim()
         if (mk == null) {
-            return if (urlPathLower(e.url).contains("/series/")) Detected(name, false, 0, 0, name) else null
+            return if ((path ?: urlPathLower(e.url)).contains("/series/")) Detected(name, false, 0, 0, name) else null
         }
         val rest = e.name.substring(mk.finish).trimStart { it.isWhitespace() || it in "-–—:|.,_)]" }.trim()
         var show = cleanShow(e.name.substring(0, mk.start))
@@ -397,27 +595,28 @@ internal object M3u {
     /** `year` is 0 for none. */
     class TitleBase(val base: String, val year: Int)
 
-    /** A provider title without language prefixes, quality tags and year. */
+    /**
+     * A provider title without language prefixes, quality tags and year. The import asks it of
+     * each show once, and a movie only [titleYear]. The prefixes are read by hand, and a pattern
+     * is only asked of a title that holds what a match of it needs (a bracket for a tag, a dash
+     * for a dash year, a quality word at the end): a plain title asks none.
+     */
     fun titleBase(title: String): TitleBase {
         val original = title.trim()
         var s = original
         var year = 0
 
-        for (attempt in 1..3) {
-            val before = s.length
-            bracketPrefix.find(s)?.value?.let { if (it.isNotEmpty() && it.length < s.length) s = s.substring(it.length) }
-            dashPrefix.find(s)?.value?.let { if (it.length < s.length) s = s.substring(it.length) }
-            colonPrefix.find(s)?.let { if (it.value.length < s.length && it.groupValues[1] in colonCodes) s = s.substring(it.value.length) }
-            if (s.length == before) break
-        }
+        afterPrefixes(s).let { if (it > 0) s = s.substring(it) }
 
-        plausibleYear(parenYear.find(s)?.groupValues?.get(1)).let {
-            if (it > 0) {
-                year = it
-                s = parenYear.replaceFirst(s, " ")
+        if (s.indexOf('(') >= 0 || s.indexOf('[') >= 0) {
+            plausibleYear(parenYear.find(s)?.groupValues?.get(1)).let {
+                if (it > 0) {
+                    year = it
+                    s = parenYear.replaceFirst(s, " ")
+                }
             }
         }
-        if (year == 0) {
+        if (year == 0 && (s.indexOf('-') >= 0 || s.indexOf('–') >= 0)) {
             plausibleYear(dashYear.find(s)?.groupValues?.get(1)).let {
                 if (it > 0) {
                     year = it
@@ -426,22 +625,207 @@ internal object M3u {
             }
         }
 
-        s = parenTag.replace(bracketTag.replace(s, " "), " ")
-        while (true) {
+        if (s.indexOf('[') >= 0) s = bracketTag.replace(s, " ")
+        if (s.indexOf('(') >= 0) s = parenTag.replace(s, " ")
+        while (mayEndInQuality(s)) {
             val next = trailingQuality.replaceFirst(s, "")
             if (next.length == s.length || next.isBlank()) break
             s = next
         }
-        s = spaces.replace(s, " ")
-        s = trailingSeps.replaceFirst(leadingSeps.replaceFirst(s, ""), "")
+        s = collapseSpaces(s)
+        if (s.isNotEmpty() && isSeparator(s[0])) s = leadingSeps.replaceFirst(s, "")
+        // The pattern's "$" also stands before a line break that ends the title.
+        if (s.isNotEmpty() && (isSeparator(s[s.length - 1]) || isLineEnd(s[s.length - 1]))) s = trailingSeps.replaceFirst(s, "")
         return TitleBase(s.ifEmpty { original }, year)
     }
 
-    private val thisYear: Int get() = Calendar.getInstance(TimeZone.getTimeZone("UTC")).get(Calendar.YEAR)
+    /** One of the separators [leadingSeps] and [trailingSeps] strip. */
+    private fun isSeparator(c: Char): Boolean =
+        M3uParser.isSpace(c) || c == '-' || c == '–' || c == ':' || c == '|' || c == '_' || c == '.' || c == ','
+
+    /** A line break that is no space to a pattern: the end-of-text mark of a pattern also stands before one. */
+    private fun isLineEnd(c: Char): Boolean = c == '\u0085' || c == '\u2028' || c == '\u2029'
+
+    /** s with each run of spaces as one space (the [spaces] pattern), s itself when it has no other run. */
+    private fun collapseSpaces(s: String): String {
+        for (i in s.indices) {
+            if (!M3uParser.isSpace(s[i])) continue
+            if (s[i] != ' ' || (i + 1 < s.length && M3uParser.isSpace(s[i + 1]))) return spaces.replace(s, " ")
+        }
+        return s
+    }
+
+    /**
+     * False when [trailingQuality] cannot match: the last two characters before the spaces that
+     * end s are not the last two of a quality word (4k, hd, sd, hdr, hdr10, 1080p, hevc, x264,
+     * multi, multi-sub, vostfr, vost, dual, imax, 3d). A character beyond ASCII may fold to a
+     * letter of one, so it leaves the answer to the pattern.
+     */
+    private fun mayEndInQuality(s: String): Boolean {
+        var end = s.length
+        while (end > 0 && (M3uParser.isSpace(s[end - 1]) || isLineEnd(s[end - 1]))) end--
+        if (end < 2) return false
+        var a = s[end - 2]
+        var b = s[end - 1]
+        if (a >= '\u0080' || b >= '\u0080') return true
+        if (a in 'A'..'Z') a += 32
+        if (b in 'A'..'Z') b += 32
+        return when (b) {
+            'k' -> a == '4'
+            'd' -> a == 'h' || a == 's' || a == '3'
+            'r' -> a == 'd' || a == 'f'
+            '0' -> a == '1'
+            'p' -> a == '0'
+            'c' -> a == 'v'
+            '4', '5' -> a == '6'
+            'i' -> a == 't'
+            'b' -> a == 'u'
+            't' -> a == 's'
+            'l', 'x' -> a == 'a'
+            else -> false
+        }
+    }
+
+    /** The UTC year now, by arithmetic: a Calendar made for every title with a year was slow on a TV. */
+    val thisYear: Int get() = TitleRules.utcYear(System.currentTimeMillis())
 
     private fun plausibleYear(text: String?): Int {
         val y = text?.toIntOrNull() ?: return 0
         return if (y in 1900..thisYear + 2) y else 0
+    }
+
+    /**
+     * The year [titleBase] reads in a title, 0 for none, when the year now is `thisYear`: the
+     * first year in brackets after the language prefixes, else a year after a dash at the end,
+     * and neither later than two years from now. Read by hand, since every movie of a playlist
+     * asks: the patterns of [titleBase] took a dozen matchers a title.
+     */
+    fun titleYear(title: String, thisYear: Int): Int {
+        val s = title.trim()
+        val n = s.length
+        val from = afterPrefixes(s)
+        for (i in from until n) {
+            if (s[i] != '(' && s[i] != '[') continue
+            var k = i + 1
+            while (k < n && M3uParser.isSpace(s[k])) k++
+            if (!isYear(s, k)) continue
+            var close = k + 4
+            while (close < n && M3uParser.isSpace(s[close])) close++
+            if (close >= n || (s[close] != ')' && s[close] != ']')) continue
+            // Only the first year in brackets counts; one too far ahead leaves the dash year to try.
+            val year = digits(s, k, k + 4)
+            if (year <= thisYear + 2) return year
+            break
+        }
+        // "Title - 1999": the year ends the title (the pattern's "$" also stood before a line
+        // break that ends it, and NEL is one that trim leaves).
+        var end = n
+        if (end > from && (s[end - 1] == '\u0085' || s[end - 1] == ' ' || s[end - 1] == ' ')) end--
+        while (end > from && M3uParser.isSpace(s[end - 1])) end--
+        val k = end - 4
+        if (k < from || !isYear(s, k)) return 0
+        var dash = k
+        while (dash > from && M3uParser.isSpace(s[dash - 1])) dash--
+        if (dash - 2 < from || (s[dash - 1] != '-' && s[dash - 1] != '–') || !M3uParser.isSpace(s[dash - 2])) return 0
+        val year = digits(s, k, k + 4)
+        return if (year <= thisYear + 2) year else 0
+    }
+
+    /** True when s holds a year of the 1900s or 2000s at `at`. */
+    private fun isYear(s: String, at: Int): Boolean =
+        at + 4 <= s.length && ((s[at] == '1' && s[at + 1] == '9') || (s[at] == '2' && s[at + 1] == '0')) &&
+            M3uParser.isDigit(s[at + 2]) && M3uParser.isDigit(s[at + 3])
+
+    /**
+     * Where a trimmed title goes on once its language prefixes are passed over, as [titleBase]
+     * strips them: up to three rounds of a bracket prefix, a dash prefix and a colon prefix, none
+     * of which may take the whole of what is left.
+     */
+    private fun afterPrefixes(s: String): Int {
+        val n = s.length
+        var from = 0
+        for (attempt in 1..3) {
+            val before = from
+            afterBracketPrefix(s, from).let { if (it in from + 1 until n) from = it }
+            afterDashPrefix(s, from).let { if (it in from + 1 until n) from = it }
+            afterColonPrefix(s, from).let { if (it in from + 1 until n) from = it }
+            if (from == before) break
+        }
+        return from
+    }
+
+    private fun skipSpaces(s: String, from: Int): Int {
+        var i = from
+        while (i < s.length && M3uParser.isSpace(s[i])) i++
+        return i
+    }
+
+    private fun isCapital(c: Char): Boolean = c in 'A'..'Z'
+
+    /** Where s goes on after "|EN| ", "[FR] - " or "(DE): " at `from` (the [bracketPrefix] pattern), or -1. */
+    private fun afterBracketPrefix(s: String, from: Int): Int {
+        val n = s.length
+        var i = skipSpaces(s, from)
+        if (i >= n) return -1
+        when (s[i]) {
+            '|', '[' -> {
+                // One to eight characters (a pair of surrogates is one) that are no space and not the closing mark.
+                val close = if (s[i] == '|') '|' else ']'
+                var count = 0
+                i++
+                while (i < n && s[i] != close && !M3uParser.isSpace(s[i])) {
+                    i += if (s[i].isHighSurrogate() && i + 1 < n && s[i + 1].isLowSurrogate()) 2 else 1
+                    count++
+                }
+                if (count !in 1..8 || i >= n || s[i] != close) return -1
+                i++
+            }
+            '(' -> {
+                var k = i + 1
+                while (k < n && (isCapital(s[k]) || s[k] in 'a'..'z')) k++
+                if (k - (i + 1) !in 2..3 || k >= n || s[k] != ')') return -1
+                i = k + 1
+            }
+            else -> return -1
+        }
+        i = skipSpaces(s, i)
+        if (i < n && (s[i] == '-' || s[i] == ':' || s[i] == '|')) i++
+        return skipSpaces(s, i)
+    }
+
+    /** Where s goes on after "EN - ", "4K-EN - " or "DE | " at `from` (the [dashPrefix] pattern), or -1. */
+    private fun afterDashPrefix(s: String, from: Int): Int {
+        val n = s.length
+        val code = skipSpaces(s, from)
+        var i = code
+        while (i < n && (isCapital(s[i]) || M3uParser.isDigit(s[i]))) i++
+        // Two to four capitals and digits, the last a capital.
+        if (i - code !in 2..4 || !isCapital(s[i - 1])) return -1
+        if (i < n && (s[i] == '-' || s[i] == '_')) {
+            var k = i + 1
+            while (k < n && isCapital(s[k])) k++
+            if (k - (i + 1) !in 2..4) return -1
+            i = k
+        }
+        // A dash needs a space before it, a bar does not; a space follows either.
+        val mark = skipSpaces(s, i)
+        if (mark >= n || (s[mark] != '|' && (s[mark] != '-' || mark == i))) return -1
+        val rest = skipSpaces(s, mark + 1)
+        return if (rest == mark + 1) -1 else rest
+    }
+
+    /** Where s goes on after "EN: " at `from`, the code one of [colonCodes] (the [colonPrefix] pattern), or -1. */
+    private fun afterColonPrefix(s: String, from: Int): Int {
+        val n = s.length
+        val code = skipSpaces(s, from)
+        var i = code
+        while (i < n && (isCapital(s[i]) || M3uParser.isDigit(s[i]))) i++
+        if (i - code !in 2..4) return -1
+        val colon = skipSpaces(s, i)
+        if (colon >= n || s[colon] != ':') return -1
+        val rest = skipSpaces(s, colon + 1)
+        if (rest == colon + 1 || s.substring(code, i) !in colonCodes) return -1
+        return rest
     }
 
     /**
@@ -450,6 +834,7 @@ internal object M3u {
      */
     fun countryTags(title: String): List<String> {
         val t = title.trim()
+        if (t.indexOf('[') < 0) return emptyList()
         return codeTag.findAll(t).filter { it.range.first > 0 }
             .map { it.groupValues[1].uppercase() }.filter { it in countries }.toList()
     }
@@ -464,7 +849,7 @@ internal object M3u {
      */
     fun showTitle(show: String): ShowTitle {
         val tb = titleBase(show)
-        val norm = StringBuilder(spaces.replace(tb.base, " ").trim().lowercase())
+        val norm = StringBuilder(collapseSpaces(tb.base).trim().lowercase())
         for (tag in countryTags(show)) norm.append(" (").append(tag.lowercase()).append(")")
         return ShowTitle(norm.toString(), tb.year)
     }
@@ -533,41 +918,168 @@ internal object M3u {
 }
 
 /**
- * Items waiting in files of JSON lines, one file per group (`key`), in the work folder: memory
- * holds a few megabytes of them, not the playlist.
+ * The files of the work folder that items wait in while the playlist is read. What is added to a
+ * file waits in memory, and everything waiting is written out once it comes to a few megabytes:
+ * memory holds that much, not the playlist.
  */
 internal class M3uSpool(private val dir: File) {
-    private val bufs = HashMap<String, StringBuilder>()
-    private var buffered = 0
-    private val written = HashSet<String>()
+    private val parts = ArrayList<Part>()
+    private var waiting = 0
 
-    fun <T> add(key: String, serializer: KSerializer<T>, value: T) {
-        val line = Model.json.encodeToString(serializer, value)
-        bufs.getOrPut(key) { StringBuilder() }.append(line).append('\n')
-        buffered += line.length + 1
-        if (buffered >= FLUSH_CHARS) flush()
-    }
+    /** A new file of the work folder. */
+    fun part(name: String): Part = Part(File(dir, name)).also { parts.add(it) }
 
+    /** Writes everything that waits to its file. */
     fun flush() {
-        for ((key, text) in bufs) {
-            FileOutputStream(File(dir, "$key.jsonl"), true).use { it.write(text.toString().toByteArray(Charsets.UTF_8)) }
-            written.add(key)
-        }
-        bufs.clear()
-        buffered = 0
+        for (p in parts) p.drain()
+        waiting = 0
     }
 
-    /** The items of spool file `key`, in the order added; none when it was never written. */
-    fun <T> read(key: String, serializer: KSerializer<T>): List<T> {
-        if (key !in written) return emptyList()
-        return File(dir, "$key.jsonl").useLines { lines ->
-            lines.filter { it.isNotEmpty() }.map { Model.json.decodeFromString(serializer, it) }.toList()
+    /**
+     * One file: bytes are added at its end with the writes of a stream (an item's JSON, as the
+     * cache's encoder writes it) or with [int] and [string], which [M3uSpoolReader] reads back.
+     */
+    inner class Part(val file: File) : OutputStream() {
+        private var buf = NONE
+        private var n = 0
+        private var written = false
+
+        override fun write(b: Int) {
+            room(1)
+            buf[n++] = b.toByte()
+            added(1)
+        }
+
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            room(len)
+            System.arraycopy(b, off, buf, n, len)
+            n += len
+            added(len)
+        }
+
+        /** Four bytes, the high one first. */
+        fun int(v: Int) {
+            room(4)
+            put(n, v)
+            n += 4
+            added(4)
+        }
+
+        /** The text's length in UTF-8 bytes as an [int], then those bytes. */
+        fun string(s: String) {
+            // Three bytes a character at most (a pair of surrogates makes four of two).
+            room(4 + s.length * 3)
+            val start = n
+            var at = n + 4
+            val b = buf
+            var i = 0
+            while (i < s.length) {
+                val c = s[i++].code
+                if (c < 0x80) {
+                    b[at++] = c.toByte()
+                } else if (c < 0x800) {
+                    b[at++] = (0xC0 or (c shr 6)).toByte()
+                    b[at++] = (0x80 or (c and 0x3F)).toByte()
+                } else if (c in 0xD800..0xDFFF) {
+                    val low = if (c < 0xDC00 && i < s.length) s[i].code else 0
+                    if (low in 0xDC00..0xDFFF) {
+                        i++
+                        val point = 0x10000 + ((c - 0xD800) shl 10) + (low - 0xDC00)
+                        b[at++] = (0xF0 or (point shr 18)).toByte()
+                        b[at++] = (0x80 or ((point shr 12) and 0x3F)).toByte()
+                        b[at++] = (0x80 or ((point shr 6) and 0x3F)).toByte()
+                        b[at++] = (0x80 or (point and 0x3F)).toByte()
+                    } else {
+                        // Half a pair, which text decoded from a playlist never holds: as String.toByteArray writes it.
+                        b[at++] = '?'.code.toByte()
+                    }
+                } else {
+                    b[at++] = (0xE0 or (c shr 12)).toByte()
+                    b[at++] = (0x80 or ((c shr 6) and 0x3F)).toByte()
+                    b[at++] = (0x80 or (c and 0x3F)).toByte()
+                }
+            }
+            put(start, at - start - 4)
+            n = at
+            added(at - start)
+        }
+
+        private fun put(at: Int, v: Int) {
+            buf[at] = (v ushr 24).toByte()
+            buf[at + 1] = (v ushr 16).toByte()
+            buf[at + 2] = (v ushr 8).toByte()
+            buf[at + 3] = v.toByte()
+        }
+
+        /** Makes room for `count` more bytes. */
+        private fun room(count: Int) {
+            if (n + count > buf.size) buf = buf.copyOf(maxOf(buf.size * 2, n + count, 256))
+        }
+
+        private fun added(count: Int) {
+            waiting += count
+            if (waiting >= FLUSH_BYTES) this@M3uSpool.flush()
+        }
+
+        /**
+         * Appends what waits to the file (the first time, to a new file: a work folder used
+         * before may hold one of its name); the memory it took goes with it.
+         */
+        fun drain() {
+            if (n == 0) return
+            FileOutputStream(file, written).use { it.write(buf, 0, n) }
+            written = true
+            buf = NONE
+            n = 0
         }
     }
 
     private companion object {
-        const val FLUSH_CHARS = 4 * 1024 * 1024
+        const val FLUSH_BYTES = 4 * 1024 * 1024
+        val NONE = ByteArray(0)
     }
+}
+
+/**
+ * Reads a spool file's [M3uSpool.Part.int]s and [M3uSpool.Part.string]s back, in the order
+ * written. `buf` is its read buffer, for a caller that reads many files one after another.
+ */
+internal class M3uSpoolReader(file: File, private var buf: ByteArray = ByteArray(65536)) : Closeable {
+    private val input = FileInputStream(file)
+    private var at = 0
+    private var end = 0
+
+    fun int(): Int {
+        need(4)
+        val v = ((buf[at].toInt() and 0xFF) shl 24) or ((buf[at + 1].toInt() and 0xFF) shl 16) or
+            ((buf[at + 2].toInt() and 0xFF) shl 8) or (buf[at + 3].toInt() and 0xFF)
+        at += 4
+        return v
+    }
+
+    fun string(): String {
+        val len = int()
+        if (len == 0) return ""
+        need(len)
+        return String(buf, at, len, Charsets.UTF_8).also { at += len }
+    }
+
+    /** Brings the next `count` bytes into the buffer; a file that ends before them is a broken work file. */
+    private fun need(count: Int) {
+        if (end - at >= count) return
+        if (count < 0) throw IOException("spool")
+        if (count > buf.size) buf = buf.copyOf(count)
+        System.arraycopy(buf, at, buf, 0, end - at)
+        end -= at
+        at = 0
+        while (end < count) {
+            val n = input.read(buf, end, buf.size - end)
+            if (n < 0) throw IOException("spool")
+            end += n
+        }
+    }
+
+    override fun close() = input.close()
 }
 
 /** A set of longs in one array (open addressing): the ids of a million-entry playlist in 16 MB. */
@@ -602,10 +1114,23 @@ internal class LongSet {
     }
 }
 
-/** Builds the catalog from parsed entries (importer.rs RowBuilder, series.rs SeriesGrouper). */
-internal class M3uBuilder(private val spool: M3uSpool) {
+/**
+ * Builds the catalog from parsed entries (importer.rs RowBuilder, series.rs SeriesGrouper).
+ * `thisYear` is the year title years are read in, taken once for the import.
+ */
+internal class M3uBuilder(private val spool: M3uSpool, private val thisYear: Int = M3u.thisYear) {
     private class GroupAcc(val id: String, val name: String) {
         var count = 0
+
+        /** Channels and movies: the group's file as the catalog holds it, less its closing bracket. */
+        var items: M3uSpool.Part? = null
+
+        /** Channels and movies: the id and name of each item, for its search line. */
+        var names: M3uSpool.Part? = null
+
+        /** Series groups: the group's episodes ([addEpisode] writes a row, [readRows] reads them), and how many. */
+        var rows: M3uSpool.Part? = null
+        var rowCount = 0
 
         /** Series groups: the indexes of the group's shows, in first-seen order. */
         val shows = ArrayList<Int>()
@@ -621,6 +1146,12 @@ internal class M3uBuilder(private val spool: M3uSpool) {
         var unnumbered = 0
     }
 
+    /** A show name as episodes write it, with its grouping title and the show it was in the group seen last. */
+    private class Named(val title: M3u.ShowTitle) {
+        var group = -1
+        var show = -1
+    }
+
     private val live = KindAcc(Kind.LIVE)
     private val movie = KindAcc(Kind.MOVIE)
     private val series = KindAcc(Kind.SERIES)
@@ -628,17 +1159,25 @@ internal class M3uBuilder(private val spool: M3uSpool) {
     private var counter = 0
     private val shows = ArrayList<Show>()
     private val showKeys = HashMap<String, Int>()
-    private val titles = HashMap<String, M3u.ShowTitle>()
+    private val titles = HashMap<String, Named>()
+
+    /** The read buffer of every spool file read back, one after another. */
+    private val readBuffer = ByteArray(65536)
 
     /** Entries taken so far. */
     var items = 0
         private set
 
+    /** How many episode-g-{n}.json files [writeCatalog] wrote. */
+    var episodeFiles = 0
+        private set
+
     /** Adds a parsed entry to the catalog being built. */
     fun add(e: M3uEntry) {
-        val kind = M3u.classify(e)
+        val path = M3u.urlPathLower(e.url)
+        val kind = M3u.classify(e, path)
         if (kind == "movie") {
-            val found = M3u.detect(e)
+            val found = M3u.detect(e, path)
             if (found != null) addEpisode(e, found) else addMovie(e)
         } else {
             addChannel(e, kind == "radio")
@@ -663,23 +1202,37 @@ internal class M3uBuilder(private val spool: M3uSpool) {
         }
         val channel = Channel(
             id = id, name = e.name, num = if (e.hasChno) e.chno else counter, logo = e.logo, groupId = g.id, epgId = e.tvgId,
-            archive = catchup != null, archiveDays = days, url = e.url, headers = entryHeaders(e),
+            archive = catchup != null, archiveDays = days, quality = quality(e.name), url = e.url, headers = entryHeaders(e),
             radio = if (radio) true else null, catchup = catchup, tvgShift = e.shift.ifEmpty { null }, fmt = kodiFormat(e.kodi),
-        ).withQuality()
-        spool.add("live-$gi", Channel.serializer(), channel)
-        g.count++
+        )
+        put(g, live, gi, Channel.serializer(), channel)
     }
 
     private fun addMovie(e: M3uEntry) {
         val id = uniqueId(e.url, e.name)
         val gi = groupIndex(movie, e.group)
         val g = movie.groups[gi]
-        val year = M3u.titleBase(e.name).year
+        val year = M3u.titleYear(e.name, thisYear)
         val item = Movie(
             id = id, name = e.name, poster = e.logo, groupId = g.id, year = if (year > 0) year.toString() else "",
             ext = M3u.urlExt(e.url), url = e.url, headers = entryHeaders(e), fmt = kodiFormat(e.kodi),
         )
-        spool.add("movie-$gi", Movie.serializer(), item)
+        put(g, movie, gi, Movie.serializer(), item)
+    }
+
+    /**
+     * Adds an item to its group's file in the work folder, as the bytes the catalog's group file
+     * holds for it: "[" before the first item of a group, a comma before each other, and
+     * [writeCatalog] closes the bracket.
+     */
+    @OptIn(ExperimentalSerializationApi::class)
+    private fun <T : CatalogItem> put(g: GroupAcc, k: KindAcc, gi: Int, serializer: KSerializer<T>, item: T) {
+        val file = g.items ?: spool.part("${k.kind}-$gi.json").also { g.items = it }
+        val names = g.names ?: spool.part("${k.kind}-$gi.names").also { g.names = it }
+        file.write(if (g.count == 0) '['.code else ','.code)
+        Model.json.encodeToStream(serializer, item, file)
+        names.string(item.id)
+        names.string(item.name)
         g.count++
     }
 
@@ -690,41 +1243,76 @@ internal class M3uBuilder(private val spool: M3uSpool) {
     private fun addEpisode(e: M3uEntry, found: M3u.Detected) {
         val gi = groupIndex(series, e.group)
         val g = series.groups[gi]
-        val title = titles.getOrPut(found.show) { M3u.showTitle(found.show) }
-        val key = g.id + "\u0001" + title.norm + "\u0001" + title.year
-        val si = showKeys.getOrPut(key) {
-            var sid = g.id + M3u.hash8("series\n$key")
-            var n = 2
-            while (!seen.add(java.lang.Long.parseUnsignedLong(sid, 16))) {
-                sid = g.id + M3u.hash8("series\n$key\n#$n")
-                n++
+        val named = titles.getOrPut(found.show) { Named(M3u.showTitle(found.show)) }
+        // A show's episodes mostly follow one another: the show found for this name in this group last time is it.
+        if (named.group != gi) {
+            val title = named.title
+            val key = g.id + "\u0001" + title.norm + "\u0001" + title.year
+            named.show = showKeys.getOrPut(key) {
+                var sid = g.id + M3u.hash8("series\n$key")
+                var n = 2
+                while (!seen.add(java.lang.Long.parseUnsignedLong(sid, 16))) {
+                    sid = g.id + M3u.hash8("series\n$key\n#$n")
+                    n++
+                }
+                shows.add(Show(sid, found.show, title.year))
+                g.shows.add(shows.size - 1)
+                g.count++
+                shows.size - 1
             }
-            shows.add(Show(sid, found.show, title.year))
-            g.shows.add(shows.size - 1)
-            g.count++
-            shows.size - 1
+            named.group = gi
         }
+        val si = named.show
         val show = shows[si]
         val season: Int
         val episode: Int
-        val seed: String
         if (found.numbered) {
             season = found.season
             episode = found.episode
-            seed = "S${season}E$episode"
         } else {
             show.unnumbered++
             season = 1
             episode = show.unnumbered
-            seed = e.name
         }
         if (show.poster.isEmpty()) show.poster = e.logo
-        val row = M3uEpisodeRow(
-            k = si, s = season, n = episode, t = found.title, nm = e.name, sd = seed, u = e.url, x = M3u.urlExt(e.url),
-            d = if (e.hasDuration && e.duration >= 1) minOf(e.duration, 1e9).toInt() else 0,
-            p = if (e.logo != show.poster) e.logo else "", h = entryHeaders(e),
-        )
-        spool.add("series-$gi", M3uEpisodeRow.serializer(), row)
+        // A row: the show, season, episode, seconds, whether the marker numbered it, then title,
+        // name, address, still and the three headers.
+        val rows = g.rows ?: spool.part("series-$gi.rows").also { g.rows = it }
+        rows.int(si)
+        rows.int(season)
+        rows.int(episode)
+        rows.int(if (e.hasDuration && e.duration >= 1) minOf(e.duration, 1e9).toInt() else 0)
+        rows.int(if (found.numbered) 1 else 0)
+        rows.string(found.title)
+        rows.string(e.name)
+        rows.string(e.url)
+        rows.string(if (e.logo != show.poster) e.logo else "")
+        rows.string(e.userAgent)
+        rows.string(e.referrer)
+        rows.string(e.origin)
+        g.rowCount++
+    }
+
+    /** The episodes of a series group, in playlist order. The id seed of a numbered one is "S1E2", else its name. */
+    private fun readRows(g: GroupAcc): List<M3uEpisodeRow> {
+        val part = g.rows ?: return emptyList()
+        val out = ArrayList<M3uEpisodeRow>(g.rowCount)
+        M3uSpoolReader(part.file, readBuffer).use { r ->
+            repeat(g.rowCount) {
+                val k = r.int()
+                val s = r.int()
+                val n = r.int()
+                val d = r.int()
+                val numbered = r.int() == 1
+                val t = r.string()
+                val nm = r.string()
+                val u = r.string()
+                val p = r.string()
+                val h = headers(r.string(), r.string(), r.string())
+                out.add(M3uEpisodeRow(k, s, n, t, nm, if (numbered) "S${s}E$n" else nm, u, M3u.urlExt(u), d, p, h))
+            }
+        }
+        return out
     }
 
     /** The index of a group of a kind, created on first sight (groups keep first-seen order). */
@@ -745,9 +1333,11 @@ internal class M3uBuilder(private val spool: M3uSpool) {
         return M3u.hex16(id)
     }
 
-    private fun entryHeaders(e: M3uEntry): StreamHeaders? {
-        if (e.userAgent.isEmpty() && e.referrer.isEmpty() && e.origin.isEmpty()) return null
-        return StreamHeaders(e.userAgent.ifEmpty { null }, e.referrer.ifEmpty { null }, e.origin.ifEmpty { null })
+    private fun entryHeaders(e: M3uEntry): StreamHeaders? = headers(e.userAgent, e.referrer, e.origin)
+
+    private fun headers(userAgent: String, referrer: String, origin: String): StreamHeaders? {
+        if (userAgent.isEmpty() && referrer.isEmpty() && origin.isEmpty()) return null
+        return StreamHeaders(userAgent.ifEmpty { null }, referrer.ifEmpty { null }, origin.ifEmpty { null })
     }
 
     /** "dash" or "hls" from #KODIPROP inputstream.adaptive.manifest_type, else null. */
@@ -757,8 +1347,34 @@ internal class M3uBuilder(private val spool: M3uSpool) {
         else -> null
     }
 
+    /**
+     * Puts a group of channels or movies whose file the spool already holds. The cache writes a
+     * group's search lines from its items, so it is handed stand-ins that carry what a search
+     * line reads, an id and a name, and the file it encodes from them is replaced by the real
+     * one. (A put of an encoded file with its lines, in Cache.SyncWriter, would save the
+     * stand-ins: see the wave-two report of the m3u slice.)
+     */
+    private fun putEncoded(w: Cache.SyncWriter, kind: String, gi: Int, g: GroupAcc) {
+        val stand = ArrayList<CatalogItem>(g.count)
+        M3uSpoolReader(g.names!!.file, readBuffer).use { r ->
+            repeat(g.count) {
+                val id = r.string()
+                val name = r.string()
+                stand.add(if (kind == Kind.LIVE) Channel(id = id, name = name) else Movie(id = id, name = name))
+            }
+        }
+        w.putItems(kind, gi, stand)
+        if (!w.ok) return
+        val from = g.items!!.file
+        val to = w.file("$kind-g-$gi.json")
+        // A rename replaces the file where the system lets it (not on Windows, where the tests also run).
+        if (!from.renameTo(to) && !(to.delete() && from.renameTo(to))) from.copyTo(to, overwrite = true)
+    }
+
     /** Writes groups and items of every kind, and the episode files. Answers the counts. */
+    @OptIn(ExperimentalSerializationApi::class)
     fun writeCatalog(w: Cache.SyncWriter, progress: SyncReporter?): Counts {
+        for (k in listOf(live, movie)) for (g in k.groups) g.items?.write(']'.code)
         spool.flush()
         var counts = Counts()
         for (k in listOf(live, movie)) {
@@ -766,9 +1382,8 @@ internal class M3uBuilder(private val spool: M3uSpool) {
             var total = 0
             for (gi in k.groups.indices) {
                 M3u.checkCancelled()
-                val items: List<CatalogItem> = if (k === live) spool.read("live-$gi", Channel.serializer()) else spool.read("movie-$gi", Movie.serializer())
-                w.putItems(k.kind, gi, items)
-                total += items.size
+                putEncoded(w, k.kind, gi, k.groups[gi])
+                total += k.groups[gi].count
                 progress?.report(k.kind, gi + 1, k.groups.size)
             }
             counts = counts.with(k.kind, total)
@@ -781,7 +1396,7 @@ internal class M3uBuilder(private val spool: M3uSpool) {
         var chunkEpisodes = 0
         var total = 0
         fun writeChunk() {
-            w.file("episode-g-$fileIndex.json").writeText(Model.json.encodeToString(showList, chunk))
+            FileOutputStream(w.file("episode-g-$fileIndex.json")).buffered().use { Model.json.encodeToStream(showList, chunk, it) }
             fileIndex++
             chunk = ArrayList()
             chunkEpisodes = 0
@@ -789,7 +1404,7 @@ internal class M3uBuilder(private val spool: M3uSpool) {
         for (gi in series.groups.indices) {
             M3u.checkCancelled()
             val g = series.groups[gi]
-            val byShow = spool.read("series-$gi", M3uEpisodeRow.serializer()).groupBy { it.k }
+            val byShow = readRows(g).groupBy { it.k }
             val items = ArrayList<Series>()
             for (si in g.shows) {
                 val show = shows[si]
@@ -806,6 +1421,7 @@ internal class M3uBuilder(private val spool: M3uSpool) {
             progress?.report(Kind.SERIES, gi + 1, series.groups.size)
         }
         if (chunk.isNotEmpty()) writeChunk()
+        episodeFiles = fileIndex
         return counts.with(Kind.SERIES, total)
     }
 }

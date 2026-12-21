@@ -227,6 +227,27 @@ class CacheReadsTest {
         assertEquals(emptyList<ItemHit>(), cache.findByIds("big", Kind.MOVIE, listOf("m97")))
     }
 
+    /** Many ids a group no longer holds (titles the provider dropped), asked beside ones it holds: the answers are the same as for a few. */
+    @Test fun manyIdsAGroupLacksLeaveTheOthersFound() {
+        val items = (0 until 3000).map { Movie(id = "m$it", name = "Movie $it", poster = "http://img.invalid/" + "p".repeat(80), added = it.toLong()) }
+        val w = cache.beginSync("s1")
+        w.putGroups(Kind.MOVIE, listOf(Group("a", "A", items.size, Kind.MOVIE), Group("b", "B", 2, Kind.MOVIE)))
+        w.putItems(Kind.MOVIE, 0, items)
+        w.putItems(Kind.MOVIE, 1, listOf(Movie(id = "other", name = "Elsewhere"), Movie(id = "m7", name = "Movie 7 again")))
+        assertTrue(w.commit(Counts(movie = items.size + 2)))
+        // Gone and held ids mixed, the held ones before, between and after the gone ones.
+        val ids = (0 until 90).map { if (it % 3 == 0) "m${it * 31}" else "gone-$it" } + "other" + "m2999"
+        val held = ids.filter { it.startsWith("m") }
+        assertEquals(held.associateWith { items[it.substring(1).toInt()] }, cache.itemsById("s1", Kind.MOVIE, 0, ids))
+        val hits = cache.find("s1", ids.map { ItemWant(Kind.MOVIE, it, 0) })
+        // A hint that no longer holds falls back to where search.txt lists the id.
+        assertEquals(ids.filter { !it.startsWith("gone") }, hits.map { it.item.id })
+        assertEquals(1, hits.single { it.item.id == "other" }.groupIndex)
+        for (h in hits) if (h.item.id != "other") assertEquals(0 to items[h.item.id.substring(1).toInt()], h.groupIndex to h.item)
+        assertEquals(emptyMap<String, CatalogItem>(), cache.itemsById("s1", Kind.MOVIE, 1, (0 until 40).map { "gone-$it" }))
+        assertEquals("Movie 7 again", cache.itemsById("s1", Kind.MOVIE, 1, (0 until 40).map { "gone-$it" } + "m7").getValue("m7").name)
+    }
+
     /** A search.txt long enough for a build in several parts: the index lists every line, and the lines appended after it. */
     @Test fun anIndexBuiltInPartsListsEveryLine() {
         val dir = Fixtures.tempDir("cache-index")

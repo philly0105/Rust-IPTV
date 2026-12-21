@@ -351,7 +351,11 @@ hold: no group file is decoded and `search.txt` is not read from the start.
   looked for in 16 KB around that place, then in 256 KB, then in the whole file, and the one
   object found is decoded. `id` is the first key the encoder writes and a quote inside a JSON
   string is always escaped, so those bytes can only be the start of an item. A file in another
-  layout is decoded whole instead. A group whose list is in memory answers from the list.
+  layout is decoded whole instead. A group whose list is in memory answers from the list. An
+  id the file does not hold (a saved title the provider dropped) is a look through the whole
+  file, so after four of those in one file the file is decoded once and answers the rest of
+  the call: saved refs that are gone cost four looks and one decode of their category at
+  most, not a look through it each.
 - An id listed in several groups comes from the group the caller names when `search.txt` lists
   it there, else from the first group that lists and holds it. `search.txt` has no line for a
   heading row or a nameless item: those are found only in a group the caller names.

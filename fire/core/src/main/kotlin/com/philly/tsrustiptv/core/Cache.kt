@@ -367,14 +367,21 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
                 try {
                     ItemSlices(itemFile(sourceId, kindName, groupIndex), buf).use { file ->
                         if (asks.size > 1) file.preload(asks.size)
-                        for (a in asks) {
+                        var missed = 0
+                        for ((i, a) in asks.withIndex()) {
                             val item = file.find(ItemSlices.needle(a.id), a.tries[round].frac)?.let { json.decodeFromString(serializer, it) }
                             if (item != null && item.id == a.id) {
                                 a.item = item
                                 a.group = groupIndex
+                            } else if (++missed >= MISSES_MAX && i < asks.lastIndex) {
+                                // An id the file lacks (a title the provider dropped) is a look through the
+                                // whole file, a quarter or so of what decoding it costs: past a few, the
+                                // decoded list answers the rest, so misses never cost much more than one decode.
+                                whole = true
+                                break
                             }
                         }
-                        whole = asks.any { it.item == null } && !file.plain()
+                        if (!whole) whole = missed > 0 && !file.plain()
                     }
                 } catch (e: FileNotFoundException) {
                     return
@@ -803,6 +810,9 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
     }
 
     companion object {
+        /** Ids one group file may turn out not to hold, each looked for through the whole file, before a read by id decodes it instead. */
+        private const val MISSES_MAX = 4
+
         /**
          * How much decoded catalog a cache keeps in memory for a heap of `maxHeap` bytes: a
          * thirty-second of it, 2 MB at least and 8 MB at most. Under a heap limit of 192 MB (the

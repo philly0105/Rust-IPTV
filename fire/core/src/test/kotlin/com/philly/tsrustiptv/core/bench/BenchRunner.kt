@@ -34,6 +34,7 @@ import com.philly.tsrustiptv.core.HomeResolver
 import com.philly.tsrustiptv.core.HomeWords
 import com.philly.tsrustiptv.core.Http
 import com.philly.tsrustiptv.core.Import
+import com.philly.tsrustiptv.core.ItemWant
 import com.philly.tsrustiptv.core.Kind
 import com.philly.tsrustiptv.core.Live
 import com.philly.tsrustiptv.core.M3uLines
@@ -497,6 +498,12 @@ object BenchRunner {
         }
         h.op("reopen.category", "A category opened again (a sort change, a return to the tab): Catalog.items of the largest movie category, read before") {
             "${g.catalog.items(XT, Kind.MOVIE, bigGroup).must("items").size} titles"
+        }
+        // A Cache of its own: the screens' one may hold the category's list, which would answer at once.
+        val unread = Cache(lib.cacheDir)
+        val dropped = (0 until 40).map { ItemWant(Kind.MOVIE, "dropped-$it", bigGroup) }
+        h.op("refs.gone40", "Saved refs of titles the provider dropped, asked with the category they were saved from: Cache.find for 40 movies the largest category no longer holds") {
+            "${unread.find(XT, dropped).size} of ${dropped.size} found"
         }
         var cold: Graph? = null
         val fresh: suspend (Int) -> Unit = { cold = Graph(lib.storeDir, lib.cacheDir, http, IDLE) }

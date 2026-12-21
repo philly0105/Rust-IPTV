@@ -6,9 +6,10 @@
 //   XMLTV, when the source has one (`epgUrl`, which M3U sync fills from url-tvg / x-tvg-url and
 //   may list several addresses separated by commas; Xtream xmltv.php only when the `xtreamXmltv`
 //   setting is on). An ingest downloads it, reads it in chunks (gzipped or not) and keeps only the
-//   source's channels and now - 1 day .. now + 3 days, one file per channel under
-//   `cache.epgDir(sourceId)/{generation}/`, with index.json naming the current generation.
-//   Refreshed every 12 hours, one download at a time.
+//   source's channels and now - 1 day .. now + 3 days, in one file per generation,
+//   `cache.epgDir(sourceId)/{generation}/guide.bin`: blocks of programme lines, a channel's blocks
+//   chained from its last one back, with index.json naming the current generation and where each
+//   channel's last block starts. Refreshed every 12 hours, one download at a time.
 //   Otherwise provider listings, one channel at a time through `Catalog.shortEpg` (so the guide
 //   never opens a provider connection of its own), cached per channel for 6 hours in
 //   `p-{channelId}.json` (an empty one for 1 hour, a failure not at all). M3U has none.
@@ -17,6 +18,9 @@
 // background. Within 30 minutes of a failure no ingest downloads again unless forced (Refresh
 // guide); it answers the failure. One ingest per source at a time: a second call, forced or not,
 // joins the one queued or running. An ingest outlives the caller that started it.
+//
+// What was read last is held in memory, stored guide lists and provider listings alike, up to
+// [EpgService.MEM_BYTES]; the files stay the truth.
 //
 // Channels are matched against the cached catalog. With no catalog yet, or an on-demand one
 // (Xtream) where no group is loaded, an ingest has nothing to match: it is skipped, not a failure.
@@ -41,12 +45,15 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.DataOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
-import java.io.InputStreamReader
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.GZIPInputStream
 
@@ -74,9 +81,12 @@ data class EpgProgress(
 data class IngestResult(val channels: Int = 0, val programmes: Int = 0, val fresh: Boolean = false, val skipped: Boolean = false)
 
 /**
- * A source's stored XMLTV guide: `ids` are the XMLTV channel ids it holds (lowercased), `names`
- * name key to id. `live` is how many catalog channels were loaded when it was kept, `partial` that
- * the catalog was on-demand and not fully loaded then.
+ * A source's stored XMLTV guide: `blocks` are the XMLTV channel ids it holds (lowercased), each
+ * with where its last block starts in the generation's guide file; `names` name key to id. `live`
+ * is how many catalog channels were loaded when it was kept, `partial` that the catalog was
+ * on-demand and not fully loaded then. `format` says how the generation is stored: an index of
+ * another format (a file per channel, as guides were kept before) reads as no guide, so that
+ * guide is downloaded again by itself.
  */
 @Serializable
 internal data class EpgIndex(
@@ -85,13 +95,18 @@ internal data class EpgIndex(
     val urlKey: String = "",
     val from: Long = 0,
     val to: Long = 0,
-    val ids: Set<String> = emptySet(),
+    val blocks: Map<String, Long> = emptyMap(),
     val names: Map<String, String> = emptyMap(),
     val channels: Int = 0,
     val programmes: Int = 0,
     val live: Int = 0,
     val partial: Boolean = false,
-)
+    val format: Int = 1,
+) {
+    companion object {
+        const val FORMAT = 2
+    }
+}
 
 @Serializable
 internal data class CachedListing(val at: Long = 0, val list: List<Programme> = emptyList())
@@ -108,11 +123,75 @@ internal class IngestJob(val sourceId: String, val root: File, val gen: String, 
     var cancelled: () -> Boolean = { false }
     val fromSec = now - Epg.PAST
     val toSec = now + Epg.FUTURE
-    val files = HashSet<String>()
+
+    /** The generation's guide file, opened by the first block written, and how long it is. */
+    var out: DataOutputStream? = null
+    var written = 0L
+    val lines = StringBuilder()
+
+    /** Guide channel id (lowercased) to where its last block starts in the guide file. */
+    val blocks = HashMap<String, Long>()
     val names = HashMap<String, String>()
     var channels = 0
     var programmes = 0
     var writeFailed = false
+
+    /** Closes the guide file; false when what was still buffered could not be written. */
+    fun close(): Boolean = try {
+        out?.close()
+        true
+    } catch (e: IOException) {
+        false
+    } finally {
+        out = null
+    }
+}
+
+/**
+ * The guide lists read last, by key, the ones used longest ago let go first. Bounded by an
+ * estimate of the bytes their programmes hold, so a channel counts for what its listing weighs.
+ * `at` is when a provider listing was fetched (its freshness is still checked on every read).
+ */
+internal class ProgrammeCache<K : Any>(private val maxBytes: Long) {
+    class Entry(val at: Long, val list: List<Programme>, val bytes: Long)
+
+    private val map = LinkedHashMap<K, Entry>(64, 0.75f, true)
+
+    /** What the held lists weigh. */
+    var bytes = 0L
+        private set
+
+    @Synchronized fun get(key: K): Entry? = map[key]
+
+    /** Holds a list in place of the key's earlier one. A list heavier than the whole bound is not held. */
+    @Synchronized fun put(key: K, at: Long, list: List<Programme>): Entry {
+        val entry = Entry(at, list, weigh(list))
+        map.remove(key)?.let { bytes -= it.bytes }
+        if (entry.bytes <= maxBytes) {
+            map[key] = entry
+            bytes += entry.bytes
+            val eldest = map.values.iterator()
+            while (bytes > maxBytes) {
+                bytes -= eldest.next().bytes
+                eldest.remove()
+            }
+        }
+        return entry
+    }
+
+    @Synchronized fun clear() {
+        map.clear()
+        bytes = 0
+    }
+
+    companion object {
+        /** Two bytes a character (a device may store text so) and the objects around a programme. */
+        fun weigh(list: List<Programme>): Long {
+            var n = 64L
+            for (p in list) n += 72 + 2L * (p.title.length + p.desc.length)
+            return n
+        }
+    }
 }
 
 class EpgService(
@@ -131,7 +210,14 @@ class EpgService(
     private val fetchLock = Mutex()
     private val pending = HashMap<String, Pending>()
     private val indexes = ConcurrentHashMap<String, EpgIndex>()
-    private val mem = HashMap<String, List<Programme>>()
+
+    /** A list in [mem]: a stored guide channel (`gen` and its XMLTV id) or a provider listing (`gen` empty, the channel id). */
+    internal data class MemKey(val sourceId: String, val gen: String, val id: String)
+
+    internal val mem = ProgrammeCache<MemKey>(MEM_BYTES)
+
+    /** A source whose guide needed no ingest when last looked at: the key of its addresses, and when. */
+    private val notDue = ConcurrentHashMap<String, Pair<String, Long>>()
     private var progressAt = 0L
 
     /** Raised by [reset]: an ingest started before it stops and writes nothing. */
@@ -161,6 +247,22 @@ class EpgService(
     internal var chunkSize = 256 * 1024
 
     private val unknownSource = err(ErrorCode.NOT_FOUND, "unknown source")
+
+    internal companion object {
+        /**
+         * What [mem] may hold, by [ProgrammeCache.weigh]: about 120 channels with a full guide, or
+         * the 17 rows Live TV asks for twice over when each is a provider's whole listing with
+         * long descriptions (200 KB by that count).
+         */
+        const val MEM_BYTES = 8L * 1024 * 1024
+
+        /** A generation's one data file, and the bytes before a block's lines in it. */
+        const val GUIDE_FILE = "guide.bin"
+        const val BLOCK_HEAD = 12
+
+        /** Kept programmes are written once this many wait (a few MB at most). */
+        const val FLUSH_AT = 8000
+    }
 
     // ---- range and nowNext -----------------------------------------------------------------------
 
@@ -261,9 +363,19 @@ class EpgService(
     private fun listingFile(sourceId: String, channelId: String): File =
         File(cache.epgDir(sourceId), "p-" + safeName(channelId) + ".json")
 
-    /** A channel's cached provider listing while it is fresh, else null. */
-    internal fun cachedListing(sourceId: String, channelId: String, now: Long): List<Programme>? =
-        readJson(listingFile(sourceId, channelId), CachedListing.serializer())?.takeIf { Epg.listingFresh(it.at, it.list, now) }?.list
+    /**
+     * A channel's cached provider listing while it is fresh, else null. One read before is
+     * answered from memory while its file is still there (Clear cache removes the file), which
+     * saves decoding a whole listing for every look at a row.
+     */
+    internal fun cachedListing(sourceId: String, channelId: String, now: Long): List<Programme>? {
+        val file = listingFile(sourceId, channelId)
+        val key = MemKey(sourceId, "", channelId)
+        val held = mem.get(key)?.takeIf { file.isFile }
+            ?: readJson(file, CachedListing.serializer())?.let { mem.put(key, it.at, it.list) }
+            ?: return null
+        return held.list.takeIf { Epg.listingFresh(held.at, it, now) }
+    }
 
     /**
      * A channel's provider listing: from the cache, else fetched when `fetch`. Null when not
@@ -279,7 +391,9 @@ class EpgService(
             when (val res = withTimeoutOrNull(45_000) { catalog.shortEpg(source.id, channel) }) {
                 is Outcome.Ok -> {
                     val list = Epg.normalize(res.data)
-                    writeJson(listingFile(source.id, channel.id), CachedListing.serializer(), CachedListing(now, list))
+                    if (writeJson(listingFile(source.id, channel.id), CachedListing.serializer(), CachedListing(now, list))) {
+                        mem.put(MemKey(source.id, "", channel.id), now, list)
+                    }
                     Listing(list, true)
                 }
                 else -> Listing(emptyList(), true)
@@ -341,8 +455,17 @@ class EpgService(
     /** Starts a background ingest when the source's XMLTV guide is missing or stale. True when it did. */
     internal fun maybeIngest(source: Source, now: Long): Boolean {
         val urls = xmltvUrls(source)
-        if (urls.isEmpty() || recentFailure(source.id, Epg.urlKey(urls), now) != null) return false
-        if (!needsIngest(source, now)) return false
+        if (urls.isEmpty()) return false
+        val key = Epg.urlKey(urls)
+        if (recentFailure(source.id, key, now) != null) return false
+        // This runs after every range and nowNext. While an ingest is on its way, and for a
+        // minute after the guide was found good, the answer needs no look at the catalog's files.
+        if (synchronized(pending) { pending[source.id]?.job?.isActive == true }) return false
+        notDue[source.id]?.let { (k, at) -> if (k == key && now - at in 0 until Epg.INGEST_CHECK_EVERY) return false }
+        if (!needsIngest(source, now)) {
+            notDue[source.id] = key to now
+            return false
+        }
         synchronized(pending) {
             if (pending[source.id]?.job?.isActive == true) return false
             startIngest(source, false)
@@ -366,11 +489,9 @@ class EpgService(
         if (meta.lazy != true) return idx.partial
         val groups = cache.groups(source.id, Kind.LIVE) ?: return false
         if (idx.partial && groups.none { it.count < 0 }) return true
-        return loadedLive(source.id) > idx.live
+        // Live channels whose group is loaded, by the counts in the groups file (-1 for not loaded).
+        return groups.sumOf { if (it.count > 0) it.count else 0 } > idx.live
     }
-
-    /** Live channels whose group is loaded, by the counts in the groups file (-1 for not loaded). */
-    private fun loadedLive(sourceId: String): Int = cache.groups(sourceId, Kind.LIVE)?.sumOf { if (it.count > 0) it.count else 0 } ?: 0
 
     /** The source's last failure while it is recent and for the same addresses, else null. */
     private fun recentFailure(sourceId: String, key: String, now: Long): Outcome.Err? {
@@ -498,65 +619,90 @@ class EpgService(
     }
 
     /**
-     * Reads one downloaded XMLTV file into the job's folder in chunks. A gzipped file (magic bytes
-     * 1F 8B) is unpacked as it is read. `report(bytesRead, fileSize)` runs after every chunk.
+     * Reads one downloaded XMLTV file into the job's guide file in chunks. A gzipped file (magic
+     * bytes 1F 8B) is unpacked as it is read. `report(bytesRead, fileSize)` runs after every chunk.
      */
     internal fun ingestFile(job: IngestJob, file: File, report: ((done: Long, total: Long) -> Unit)? = null): Outcome<Unit> {
-        val parser = XmltvParser(job.ids, job.fromSec, job.toSec)
+        val parser = XmltvParser(job.ids, job.fromSec, job.toSec, chunkSize)
         parser.nameKeys = job.nameKeys
         val total = file.length()
+        // Reading a guide keeps one core of a Stick busy for a good while, and somebody is
+        // browsing meanwhile: this thread gives way to the ones that draw and play. It holds no
+        // lock a screen waits for while it reads (the catalog was read before it, the index is
+        // swapped after it).
+        val thread = Thread.currentThread()
+        val priority = thread.priority
+        thread.priority = Thread.MIN_PRIORITY
         try {
             val counting = Counting(file.inputStream())
-            val raw = BufferedInputStream(counting, 64 * 1024)
-            raw.mark(2)
-            val gzip = raw.read() == 0x1F && raw.read() == 0x8B
-            raw.reset()
-            InputStreamReader(if (gzip) GZIPInputStream(raw, 64 * 1024) else raw, Charsets.UTF_8).use { reader ->
-                val buf = CharArray(chunkSize)
-                while (parser.error == null) {
-                    if (job.cancelled()) return cancelled
-                    val n = reader.read(buf)
-                    if (n < 0) break
-                    parser.feed(String(buf, 0, n))
-                    if (parser.count >= 2000) writeTaken(job, parser.take())
-                    report?.invoke(counting.read, total)
+            BufferedInputStream(counting, 64 * 1024).use { raw ->
+                raw.mark(2)
+                val gzip = raw.read() == 0x1F && raw.read() == 0x8B
+                raw.reset()
+                (if (gzip) GZIPInputStream(raw, 64 * 1024) else raw).use { input ->
+                    while (parser.error == null) {
+                        if (job.cancelled()) return cancelled
+                        if (!parser.feed(input)) break
+                        if (parser.count >= FLUSH_AT) writeTaken(job, parser.take())
+                        report?.invoke(counting.read, total)
+                    }
                 }
             }
         } catch (e: IOException) {
             // A gzip stream that ends early, or a file that can't be read.
             return err(ErrorCode.PARSE, "the guide download was cut off")
+        } finally {
+            thread.priority = priority
         }
         when (val fin = parser.finish()) {
             is Outcome.Err -> return fin
             is Outcome.Ok -> writeTaken(job, fin.data)
         }
         if (job.writeFailed) return err(ErrorCode.STORAGE, "guide write failed")
-        for ((id, key) in parser.byName) if (id in job.files) job.names[key] = id
+        for ((id, key) in parser.byName) if (job.blocks.containsKey(id)) job.names[key] = id
         job.channels += parser.channels
         return Outcome.Ok(Unit)
     }
 
-    /** Appends kept programmes to their channel files (`{gen}/{xmltvId}.txt`, ids lowercased). */
+    /**
+     * Appends kept programmes to the generation's guide file, a block per channel: the offset of
+     * the channel's block before (-1 for its first), the length of its lines in bytes, the lines
+     * ([Epg.formatLines]). A guide sorted by channel gives a channel one block or two, one sorted
+     * by time a block per batch; either way the ingest opens one file, not one per channel.
+     */
     private fun writeTaken(job: IngestJob, taken: Map<String, List<Programme>>) {
         for ((id, list) in taken) {
             if (list.isEmpty()) continue
             try {
-                FileOutputStream(File(job.dir, safeName(id) + ".txt"), id in job.files).use {
-                    it.write(Epg.formatLines(list).toByteArray(Charsets.UTF_8))
-                }
+                val out = job.out
+                    ?: DataOutputStream(BufferedOutputStream(FileOutputStream(File(job.dir, GUIDE_FILE)), 64 * 1024)).also { job.out = it }
+                job.lines.setLength(0)
+                Epg.formatLines(list, job.lines)
+                val lines = job.lines.toString().toByteArray(Charsets.UTF_8)
+                out.writeLong(job.blocks[id] ?: -1L)
+                out.writeInt(lines.size)
+                out.write(lines)
+                job.blocks[id] = job.written
+                job.written += BLOCK_HEAD + lines.size
             } catch (e: IOException) {
                 job.writeFailed = true
             }
-            job.files.add(id)
             job.programmes += list.size
         }
     }
 
     /** Swaps the new generation in: index.json points at it, older generations go. */
     internal fun commitIngest(job: IngestJob, urlKey: String): Outcome<IngestResult> {
+        // A write that failed may have got some of its bytes into the guide file, and the stream
+        // writes what it still holds once more: no block is sure to lie where `blocks` says. Such a
+        // generation is not kept, even when another of the guide's files was read whole.
+        if (job.writeFailed || !job.close()) {
+            abortIngest(job)
+            return err(ErrorCode.STORAGE, "guide write failed")
+        }
         val index = EpgIndex(
-            job.now, job.gen, urlKey, job.fromSec, job.toSec, job.files.toSet(), job.names.toMap(), job.files.size, job.programmes,
-            live = job.channelCount, partial = job.partial,
+            job.now, job.gen, urlKey, job.fromSec, job.toSec, job.blocks.toMap(), job.names.toMap(), job.blocks.size, job.programmes,
+            live = job.channelCount, partial = job.partial, format = EpgIndex.FORMAT,
         )
         if (!writeJson(File(job.root, "index.json"), EpgIndex.serializer(), index)) {
             abortIngest(job)
@@ -564,12 +710,13 @@ class EpgService(
         }
         // Readers move to the new generation before the old one is deleted under them.
         indexes[job.sourceId] = index
-        synchronized(mem) { mem.clear() }
+        mem.clear()
         job.root.listFiles()?.forEach { if (it.isDirectory && it.name.startsWith("x") && it.name != job.gen) it.deleteRecursively() }
         return Outcome.Ok(IngestResult(index.channels, index.programmes))
     }
 
     internal fun abortIngest(job: IngestJob) {
+        job.close()
         job.dir.deleteRecursively()
     }
 
@@ -577,7 +724,7 @@ class EpgService(
 
     /**
      * The source's guide index, kept in memory; a guide whose folder vanished (the cache was
-     * cleared) reads as missing.
+     * cleared) or that is stored in another format reads as missing.
      */
     internal fun readIndex(sourceId: String): EpgIndex? {
         val root = cache.epgDir(sourceId)
@@ -589,13 +736,17 @@ class EpgService(
             indexes.remove(sourceId, idx)
             return null
         }
-        return idx
+        // An index of another format stays held until an ingest swaps its own in: every range asks
+        // here, and a large index.json is not read and decoded again for each while that download
+        // runs (or keeps failing).
+        return idx.takeIf { it.format == EpgIndex.FORMAT }
     }
 
     /** Forgets what is held in memory (tests: read the files again). */
     internal fun dropMemory() {
         indexes.clear()
-        synchronized(mem) { mem.clear() }
+        mem.clear()
+        notDue.clear()
     }
 
     /**
@@ -630,31 +781,53 @@ class EpgService(
      */
     private fun xmltvIdOf(idx: EpgIndex, channel: Channel): String {
         val e = channel.epgId.lowercase()
-        if (e.isNotEmpty() && e in idx.ids) return e
+        if (e.isNotEmpty() && idx.blocks.containsKey(e)) return e
         val key = Xmltv.nameKey(channel.name)
         return if (key.isNotEmpty()) idx.names[key] ?: "" else ""
     }
 
     /**
-     * The stored XMLTV programmes (sorted) of guide channel `xid`, empty for "". Null when its file
-     * can't be read: every id of a generation has a file, so the generation was replaced (or the
-     * cache cleared) meanwhile. Nothing is kept then.
+     * The stored XMLTV programmes (sorted) of guide channel `xid`, empty for "". Null when the
+     * guide file can't be read: every generation named by an index has one, so the generation was
+     * replaced (or the cache cleared) meanwhile. Nothing is kept then.
      */
     private fun xmltvList(sourceId: String, idx: EpgIndex, xid: String): List<Programme>? {
-        if (xid.isEmpty()) return emptyList()
-        val file = File(File(cache.epgDir(sourceId), idx.gen), safeName(xid) + ".txt")
-        synchronized(mem) { mem[file.path] }?.let { return it }
-        val text = try {
-            file.readText(Charsets.UTF_8)
+        val last = idx.blocks[xid] ?: return emptyList()
+        val key = MemKey(sourceId, idx.gen, xid)
+        mem.get(key)?.let { return it.list }
+        val list = try {
+            Epg.normalize(readBlocks(File(File(cache.epgDir(sourceId), idx.gen), GUIDE_FILE), last))
         } catch (e: IOException) {
             return null
         }
-        val list = Epg.normalize(Epg.parseLines(text))
-        synchronized(mem) {
-            if (mem.size >= 300) mem.clear()
-            mem[file.path] = list
-        }
+        mem.put(key, 0, list)
         return list
+    }
+
+    /**
+     * A channel's programmes in a guide file, in the order they were written: its blocks are
+     * followed from the last one back ([writeTaken]) and read first to last.
+     */
+    private fun readBlocks(file: File, last: Long): List<Programme> {
+        val parts = ArrayList<ByteArray>()
+        RandomAccessFile(file, "r").use { raf ->
+            val size = raf.length()
+            val head = ByteBuffer.allocate(BLOCK_HEAD)
+            var at = last
+            while (at >= 0) {
+                raf.seek(at)
+                raf.readFully(head.array())
+                val before = head.getLong(0)
+                val length = head.getInt(8)
+                // A damaged file must neither loop nor ask for an array of any size.
+                if (before >= at || length < 0 || length > size - at - BLOCK_HEAD) throw IOException("damaged guide file")
+                parts.add(ByteArray(length).also { raf.readFully(it) })
+                at = before
+            }
+        }
+        val out = ArrayList<Programme>()
+        for (i in parts.indices.reversed()) Epg.parseLines(String(parts[i], Charsets.UTF_8), out)
+        return out
     }
 
     // ---- files -----------------------------------------------------------------------------------

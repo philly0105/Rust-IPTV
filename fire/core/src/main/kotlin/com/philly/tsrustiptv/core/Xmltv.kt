@@ -5,16 +5,26 @@
 //
 //     val p = XmltvParser(channelIds, fromSec, toSec)   // ids match case-insensitively
 //     p.nameKeys = setOf(Xmltv.nameKey(name))           // optional: also keep channels by name
-//     p.feed(chunk)                                     // any split point works, even mid-tag
-//     if (p.count >= 2000) write(p.take())              // kept programmes, in batches
+//     while (p.feed(input)) {                           // the file's bytes, a buffer at a time;
+//         if (p.count >= 8000) write(p.take())          // kept programmes, in batches
+//     }                                                 // (p.feed(text) takes a piece as text)
 //     val rest = p.finish()                             // what take() hasn't returned, sorted
 //
 // Tolerated, like the desktop parser: the XML and common HTML entities, CDATA, dates with or
 // without seconds and with any common offset form, programmes without stop (the next programme on
-// the channel ends them, else one hour), elements split across chunks.
+// the channel ends them, else one hour), elements split across pieces at any byte. A channel or
+// programme element with no end within 1 MB is passed over, so the buffer stays small whatever
+// the file holds.
 package com.philly.tsrustiptv.core
 
-class XmltvParser(channelIds: Collection<String>, private val fromSec: Long, private val toSec: Long) {
+import java.io.InputStream
+
+class XmltvParser(
+    channelIds: Collection<String>,
+    private val fromSec: Long,
+    private val toSec: Long,
+    bufferSize: Int = 256 * 1024,
+) {
     private val ids: Set<String> = channelIds.mapTo(HashSet()) { it.lowercase() }
 
     /**
@@ -28,9 +38,20 @@ class XmltvParser(channelIds: Collection<String>, private val fromSec: Long, pri
 
     private var out = HashMap<String, MutableList<Programme>>()
     private val pending = HashMap<String, Programme>()
-    private var rest = ""
+
+    // The bytes of the file not parsed yet are buf[0 until end): after a feed, the start of an
+    // element whose end has not arrived. Elements are read where they lie, so a programme that is
+    // not kept costs no object at all, and a kept one its title and description.
+    private var buf = ByteArray(maxOf(bufferSize, 16))
+    private var end = 0
     private var sawTv = false
     private var tvClosed = false
+
+    // The channel attribute of the programme before, as it stands in the file, and the id it
+    // gave: feeds list a channel's programmes in a row, so most ids need no new String.
+    private var lastRaw = ByteArray(64)
+    private var lastLen = -1
+    private var lastId = ""
 
     /** Programmes waiting for [take]. */
     var count = 0
@@ -49,113 +70,166 @@ class XmltvParser(channelIds: Collection<String>, private val fromSec: Long, pri
     var error: Outcome.Err? = null
         private set
 
-    /** The next piece of the file. */
-    fun feed(chunk: String) {
-        if (error != null || chunk.isEmpty()) return
-        val buf = rest + chunk
-        rest = ""
-        if (!sawTv) sawTv = hasTv(buf)
-
-        var i = 0
-        var posP = buf.indexOf("<programme")
-        var posC = buf.indexOf("<channel")
-        while (true) {
-            if (posP in 0 until i) posP = buf.indexOf("<programme", i)
-            if (posC in 0 until i) posC = buf.indexOf("<channel", i)
-            var at = posP
-            var isProg = true
-            if (posC >= 0 && (at < 0 || posC < at)) {
-                at = posC
-                isProg = false
-            }
-            if (at < 0) break
-
-            val gt = buf.indexOf('>', at)
-            if (gt < 0) {
-                rest = buf.substring(at)
-                return
-            }
-            val name = if (isProg) "programme" else "channel"
-            // "<channels" or "<programmes" would be another element: skip past it.
-            if (!isNameEnd(buf[at + name.length + 1])) {
-                i = at + 1
-                continue
-            }
-            val startTag = buf.substring(at, gt + 1)
-            val body: String
-            if (buf[gt - 1] == '/') {
-                body = ""
-                i = gt + 1
-            } else {
-                val closeAt = buf.indexOf("</$name>", gt)
-                if (closeAt < 0) {
-                    rest = buf.substring(at)
-                    return
-                }
-                body = buf.substring(gt + 1, closeAt)
-                i = closeAt + name.length + 3
-            }
-            if (isProg) onProgramme(startTag, body) else onChannel(startTag, body)
-        }
-
-        var tail = buf.substring(i)
-        if (tail.contains("</tv>")) tvClosed = true
-        // Keep enough of the tail to find an element start or "</tv>" split across chunks.
-        if (tail.length > 16) tail = tail.takeLast(16)
-        rest = tail
+    /**
+     * Reads the next piece of the file from `input` into the parser's buffer and parses it; false
+     * at the end of the file. The text is taken as UTF-8.
+     */
+    fun feed(input: InputStream): Boolean {
+        // Room for a good read; an element larger than the buffer makes it grow.
+        room(maxOf(buf.size / 4, 1))
+        val n = input.read(buf, end, buf.size - end)
+        if (n < 0) return false
+        end += n
+        if (error == null) parse()
+        return true
     }
 
-    private fun hasTv(buf: String): Boolean {
-        var at = buf.indexOf("<tv")
+    /** The next piece of the file as text. */
+    fun feed(chunk: String) {
+        if (error != null || chunk.isEmpty()) return
+        val bytes = chunk.toByteArray(Charsets.UTF_8)
+        room(bytes.size)
+        bytes.copyInto(buf, end)
+        end += bytes.size
+        parse()
+    }
+
+    private fun room(n: Int) {
+        if (buf.size - end < n) buf = buf.copyOf(maxOf(buf.size * 2, end + n))
+    }
+
+    /** Parses every whole element in the buffer and moves what is left to its start. */
+    private fun parse() {
+        val b = buf
+        val end = end
+        if (!sawTv) sawTv = hasTv(b, end)
+
+        var i = 0
+        var keep = end
+        while (true) {
+            val lt = Xmltv.indexOf(b, LT, i, end)
+            if (lt < 0) break
+            // Too close to the end to tell what starts here: the next piece will.
+            if (end - lt <= PROGRAMME.size) {
+                keep = lt
+                break
+            }
+            // "<channels" or "<programmes" would be another element.
+            val isProg = Xmltv.startsWith(b, lt, PROGRAMME) && isNameEnd(b[lt + PROGRAMME.size])
+            if (!isProg && !(Xmltv.startsWith(b, lt, CHANNEL) && isNameEnd(b[lt + CHANNEL.size]))) {
+                if (Xmltv.startsWith(b, lt, TV_END)) tvClosed = true
+                i = lt + 1
+                continue
+            }
+            val gt = Xmltv.indexOf(b, GT, lt, end)
+            val whole = gt >= 0 && b[gt - 1] == SLASH
+            val close = if (isProg) PROGRAMME_END else CHANNEL_END
+            val bodyEnd = if (gt < 0) -1 else if (whole) gt + 1 else Xmltv.findFar(b, close, if (isProg) PROGRAMME_SKIP else CHANNEL_SKIP, gt, end)
+            if (bodyEnd < 0) {
+                // Its end has not arrived. One that is this long without an end is no element:
+                // it is passed, so a tag that never closes cannot make the buffer hold the file.
+                if (end - lt > MAX_ELEMENT) {
+                    i = lt + 1
+                    continue
+                }
+                keep = lt
+                break
+            }
+            i = if (whole) bodyEnd else bodyEnd + close.size
+            if (isProg) onProgramme(lt, gt, bodyEnd) else onChannel(lt, gt, bodyEnd)
+        }
+        if (keep < end) b.copyInto(b, 0, keep, end)
+        this.end = end - keep
+    }
+
+    private fun hasTv(b: ByteArray, end: Int): Boolean {
+        var at = Xmltv.find(b, TV, 0, end)
         while (at >= 0) {
-            val c = buf.getOrNull(at + 3)
-            if (c != null && isNameEnd(c)) return true
-            at = buf.indexOf("<tv", at + 1)
+            if (at + TV.size < end && isNameEnd(b[at + TV.size])) return true
+            at = Xmltv.find(b, TV, at + 1, end)
         }
         return false
     }
 
-    private fun onChannel(startTag: String, body: String) {
-        val id = Xmltv.attr(startTag, "id")
-        if (id.isEmpty()) return
+    /** A channel element: its start tag is buf[tag..gt], its body buf[gt + 1 until bodyEnd). */
+    private fun onChannel(tag: Int, gt: Int, bodyEnd: Int) {
+        val id = Xmltv.attr(buf, tag, gt + 1, ID)
+        if (id < 0) return
         channels++
         val keys = nameKeys ?: return
-        val lid = id.lowercase()
+        val lid = Xmltv.unescape(text(id)).lowercase()
         if (lid in ids) return
-        val name = Xmltv.clean(Xmltv.child(body, "display-name"), Xmltv.MAX_TITLE)
+        val name = Xmltv.clean(text(Xmltv.child(buf, gt + 1, bodyEnd, DISPLAY_NAME, DISPLAY_NAME_END)), Xmltv.MAX_TITLE)
         if (name.isEmpty()) return
         val key = Xmltv.nameKey(name)
         if (key.isNotEmpty() && key in keys) byName[lid] = key
     }
 
-    private fun onProgramme(startTag: String, body: String) {
+    /** A programme element, laid out as in [onChannel]. */
+    private fun onProgramme(tag: Int, gt: Int, bodyEnd: Int) {
         seen++
-        val ch = Xmltv.attr(startTag, "channel").lowercase()
-        if (ch.isEmpty()) {
+        val b = buf
+        val chAt = Xmltv.attr(b, tag, gt + 1, CHANNEL_ATTR)
+        if (chAt < 0) {
             skipped++
             return
         }
+        val ch = channelId(Xmltv.from(chAt), Xmltv.to(chAt))
         if (ch !in ids && !byName.containsKey(ch)) return
-        val start = Xmltv.parseTime(Xmltv.attr(startTag, "start"))
+        val startAt = Xmltv.attr(b, tag, gt + 1, START)
+        val start = if (startAt < 0) 0 else Xmltv.parseTime(b, Xmltv.from(startAt), Xmltv.to(startAt))
         if (start <= 0) {
             skipped++
             return
         }
-        val stopText = Xmltv.attr(startTag, "stop")
+        val stopAt = Xmltv.attr(b, tag, gt + 1, STOP)
+        val hasStop = stopAt >= 0
         var stop = 0L
-        if (stopText.isNotEmpty()) {
-            stop = Xmltv.parseTime(stopText)
+        if (hasStop) {
+            stop = Xmltv.parseTime(b, Xmltv.from(stopAt), Xmltv.to(stopAt))
             if (stop <= 0) {
                 skipped++
                 return
             }
         }
-        val prog = Programme(
-            start, stop,
-            Xmltv.clean(Xmltv.child(body, "title"), Xmltv.MAX_TITLE),
-            Xmltv.clean(Xmltv.child(body, "desc"), Xmltv.MAX_DESC),
-        )
-        accept(ch, prog, stopText.isNotEmpty())
+        // A guide lists a week or two and four days are kept: title and description are read
+        // only for a programme accept() can keep (one without stop gets its end later).
+        val kept = if (hasStop) stop > start && stop > fromSec && start < toSec else start < toSec
+        val prog = if (kept) {
+            Programme(
+                start, stop,
+                Xmltv.clean(text(Xmltv.child(b, gt + 1, bodyEnd, TITLE, TITLE_END)), Xmltv.MAX_TITLE),
+                Xmltv.clean(text(Xmltv.child(b, gt + 1, bodyEnd, DESC, DESC_END)), Xmltv.MAX_DESC),
+            )
+        } else {
+            Programme(start, stop)
+        }
+        accept(ch, prog, hasStop)
+    }
+
+    /** The channel id (entities decoded, lowercased) of the attribute value buf[from until to). */
+    private fun channelId(from: Int, to: Int): String {
+        val b = buf
+        val n = to - from
+        if (n == lastLen) {
+            var k = 0
+            while (k < n && b[from + k] == lastRaw[k]) k++
+            if (k == n) return lastId
+        }
+        val id = Xmltv.unescape(String(b, from, n, Charsets.UTF_8)).lowercase()
+        if (n <= lastRaw.size) {
+            b.copyInto(lastRaw, 0, from, to)
+            lastLen = n
+            lastId = id
+        }
+        return id
+    }
+
+    /** The text of a range [Xmltv.attr] or [Xmltv.child] answered, "" for none. */
+    private fun text(range: Long): String {
+        val from = Xmltv.from(range)
+        val to = Xmltv.to(range)
+        return if (range < 0 || to <= from) "" else String(buf, from, to - from, Charsets.UTF_8)
     }
 
     /**
@@ -194,7 +268,7 @@ class XmltvParser(channelIds: Collection<String>, private val fromSec: Long, pri
      */
     fun finish(): Outcome<Map<String, List<Programme>>> {
         error?.let { return it }
-        if (rest.contains("</tv>")) tvClosed = true
+        if (Xmltv.find(buf, TV_END, 0, end) >= 0) tvClosed = true
         for ((ch, prog) in pending) emit(ch, prog.copy(stop = prog.start + Xmltv.DEFAULT_DURATION))
         pending.clear()
         if (!sawTv && channels == 0 && seen == 0) return fail(ErrorCode.FORMAT, "not an XMLTV guide")
@@ -204,7 +278,36 @@ class XmltvParser(channelIds: Collection<String>, private val fromSec: Long, pri
 
     private fun fail(code: ErrorCode, message: String): Outcome.Err = err(code, message).also { error = it }
 
-    private fun isNameEnd(c: Char): Boolean = c == ' ' || c == '>' || c == '/' || c == '\t' || c == '\n' || c == '\r'
+    private fun isNameEnd(c: Byte): Boolean = c == GT || c == SLASH || Xmltv.isSpace(c)
+
+    private companion object {
+        const val LT = '<'.code.toByte()
+        const val GT = '>'.code.toByte()
+        const val SLASH = '/'.code.toByte()
+
+        /** The longest a channel or programme element may be, in bytes. */
+        const val MAX_ELEMENT = 1024 * 1024
+
+        // What the parser looks for is ASCII, and in UTF-8 no byte of another character is.
+        val TV = "<tv".toByteArray()
+        val TV_END = "</tv>".toByteArray()
+        val PROGRAMME = "<programme".toByteArray()
+        val PROGRAMME_END = "</programme>".toByteArray()
+        val PROGRAMME_SKIP = Xmltv.skips(PROGRAMME_END)
+        val CHANNEL = "<channel".toByteArray()
+        val CHANNEL_END = "</channel>".toByteArray()
+        val CHANNEL_SKIP = Xmltv.skips(CHANNEL_END)
+        val ID = "id=".toByteArray()
+        val CHANNEL_ATTR = "channel=".toByteArray()
+        val START = "start=".toByteArray()
+        val STOP = "stop=".toByteArray()
+        val DISPLAY_NAME = "<display-name".toByteArray()
+        val DISPLAY_NAME_END = "</display-name".toByteArray()
+        val TITLE = "<title".toByteArray()
+        val TITLE_END = "</title".toByteArray()
+        val DESC = "<desc".toByteArray()
+        val DESC_END = "</desc".toByteArray()
+    }
 }
 
 /** The pieces of the XMLTV parser that stand alone: elements, text, times, channel name keys. */
@@ -214,43 +317,129 @@ object Xmltv {
     const val MAX_TITLE = 200
     const val MAX_DESC = 300
 
-    private fun isSpace(c: Char?): Boolean = c == ' ' || c == '\t' || c == '\n' || c == '\r'
-
     // ---- elements --------------------------------------------------------------------------------
+
+    // The parser reads elements in the file's bytes, `b[from until to)`. A place in them is
+    // answered as one Long, its first byte in the high half and the byte after its last in the low
+    // half ([from], [to]), or -1 for none, so finding one makes no object.
+
+    private const val GT = '>'.code.toByte()
+    private const val SLASH = '/'.code.toByte()
+    private const val SPACE = ' '.code.toByte()
+
+    internal fun isSpace(c: Byte): Boolean = c == SPACE || c == '\t'.code.toByte() || c == '\n'.code.toByte() || c == '\r'.code.toByte()
+
+    internal fun from(range: Long): Int = (range ushr 32).toInt()
+
+    internal fun to(range: Long): Int = range.toInt()
+
+    private fun range(from: Int, to: Int): Long = (from.toLong() shl 32) or to.toLong()
+
+    /** Where byte `c` first is in `b[from until to)`, -1 when it isn't. */
+    internal fun indexOf(b: ByteArray, c: Byte, from: Int, to: Int): Int {
+        var i = from
+        while (i < to) {
+            if (b[i] == c) return i
+            i++
+        }
+        return -1
+    }
+
+    /** True when `b` holds `p` at `at`; the caller knows that many bytes are there. */
+    internal fun startsWith(b: ByteArray, at: Int, p: ByteArray): Boolean {
+        var k = 0
+        while (k < p.size && b[at + k] == p[k]) k++
+        return k == p.size
+    }
+
+    /** Where `p` first lies whole in `b[from until to)`, -1 when it doesn't. */
+    internal fun find(b: ByteArray, p: ByteArray, from: Int, to: Int): Int {
+        val first = p[0]
+        val last = to - p.size
+        var i = from
+        while (i <= last) {
+            if (b[i] == first && startsWith(b, i, p)) return i
+            i++
+        }
+        return -1
+    }
+
+    /**
+     * [find] for an element's end tag, which lies a body away: the byte under the pattern's last
+     * one says how far the pattern can move on (Horspool, `skip` from [skips]), so most of a body
+     * is not looked at. This is nearly all the work a programme that is not kept costs.
+     */
+    internal fun findFar(b: ByteArray, p: ByteArray, skip: IntArray, from: Int, to: Int): Int {
+        val tail = p.size - 1
+        val last = to - p.size
+        var i = from
+        while (i <= last) {
+            val c = b[i + tail]
+            if (c == p[tail] && startsWith(b, i, p)) return i
+            i += skip[c.toInt() and 0xFF]
+        }
+        return -1
+    }
+
+    /** For [findFar]: how far a pattern may move on when a byte lies under its last one. */
+    internal fun skips(p: ByteArray): IntArray {
+        val skip = IntArray(256) { p.size }
+        for (k in 0 until p.size - 1) skip[p[k].toInt() and 0xFF] = p.size - 1 - k
+        return skip
+    }
+
+    /**
+     * Where the value of an attribute lies in the start tag `b[from until to)`; `name` is its name
+     * with the "=" (`id=`), the value in either kind of quotes. -1 when absent or empty.
+     */
+    internal fun attr(b: ByteArray, from: Int, to: Int, name: ByteArray): Long {
+        var at = from
+        while (true) {
+            at = find(b, name, at, to)
+            if (at < 0) return -1
+            if (at > from && isSpace(b[at - 1])) break
+            at++
+        }
+        val open = at + name.size
+        if (open >= to) return -1
+        val q = b[open]
+        if (q != '"'.code.toByte() && q != '\''.code.toByte()) return -1
+        val closeAt = indexOf(b, q, open + 1, to)
+        return if (closeAt > open + 1) range(open + 1, closeAt) else -1
+    }
+
+    /**
+     * Where the raw text of the first child element lies in an element's body `b[from until to)`;
+     * `open` is its start as far as the name (`<title`), `close` its end the same way (`</title`).
+     * -1 when absent or self-closing.
+     */
+    internal fun child(b: ByteArray, from: Int, to: Int, open: ByteArray, close: ByteArray): Long {
+        var at = find(b, open, from, to)
+        while (at >= 0) {
+            val after = at + open.size
+            if (after < to && (b[after] == GT || b[after] == SLASH || isSpace(b[after]))) break
+            at = find(b, open, at + 1, to)
+        }
+        if (at < 0) return -1
+        val gt = indexOf(b, GT, at, to)
+        if (gt < 0 || b[gt - 1] == SLASH) return -1
+        val closeAt = find(b, close, gt, to)
+        return if (closeAt < 0) -1 else range(gt + 1, closeAt)
+    }
+
+    private fun text(b: ByteArray, range: Long): String =
+        if (range < 0) "" else String(b, from(range), to(range) - from(range), Charsets.UTF_8)
 
     /** An attribute's value in a start tag (`name="v"` or `name='v'`), entities decoded; "" when absent. */
     fun attr(startTag: String, name: String): String {
-        var at = 0
-        while (true) {
-            at = startTag.indexOf("$name=", at)
-            if (at < 0) return ""
-            if (at > 0 && isSpace(startTag[at - 1])) break
-            at++
-        }
-        val open = at + name.length + 1
-        val q = startTag.getOrNull(open)
-        if (q != '"' && q != '\'') return ""
-        val closeAt = startTag.indexOf(q, open + 1)
-        if (closeAt < 0) return ""
-        return unescape(startTag.substring(open + 1, closeAt))
+        val b = startTag.toByteArray(Charsets.UTF_8)
+        return unescape(text(b, attr(b, 0, b.size, "$name=".toByteArray(Charsets.UTF_8))))
     }
 
     /** The raw text of the first child element `name` in an element's body ("" when absent or empty). */
     fun child(body: String, name: String): String {
-        if (body.isEmpty()) return ""
-        val open = "<$name"
-        var at = body.indexOf(open)
-        while (at >= 0) {
-            val c = body.getOrNull(at + open.length)
-            if (c == '>' || c == '/' || isSpace(c)) break
-            at = body.indexOf(open, at + 1)
-        }
-        if (at < 0) return ""
-        val gt = body.indexOf('>', at)
-        if (gt < 0 || body[gt - 1] == '/') return ""
-        val closeAt = body.indexOf("</$name", gt)
-        if (closeAt < 0) return ""
-        return body.substring(gt + 1, closeAt)
+        val b = body.toByteArray(Charsets.UTF_8)
+        return text(b, child(b, 0, b.size, "<$name".toByteArray(Charsets.UTF_8), "</$name".toByteArray(Charsets.UTF_8)))
     }
 
     /**
@@ -350,6 +539,42 @@ object Xmltv {
         val mi = if (digits >= 12) s.substring(10, 12).toInt() else 0
         val sec = if (digits >= 14) s.substring(12, 14).toInt() else 0
         return toUnix(y, mo, d, h, mi, sec, dropFraction(s.substring(digits).trim()).trim())
+    }
+
+    /**
+     * [parseTime] of the text in `b[from until to)`. The two forms nearly every guide writes,
+     * "YYYYMMDDHHmmss" and "YYYYMMDDHHmmss +HHMM", are read from the bytes without a String;
+     * anything else, and any value those rules refuse, goes the long way.
+     */
+    internal fun parseTime(b: ByteArray, from: Int, to: Int): Long {
+        val n = to - from
+        val sign = if (n == 20 && b[from + 14] == SPACE) b[from + 15].toInt().toChar() else ' '
+        if (n == 14 || sign == '+' || sign == '-') {
+            val y = number(b, from, 4)
+            val mo = number(b, from + 4, 2)
+            val d = number(b, from + 6, 2)
+            val h = number(b, from + 8, 2)
+            val mi = number(b, from + 10, 2)
+            val sec = number(b, from + 12, 2)
+            val offH = if (n == 14) 0 else number(b, from + 16, 2)
+            val offM = if (n == 14) 0 else number(b, from + 18, 2)
+            if (y >= 0 && mo in 1..12 && d >= 1 && d <= daysInMonth(y, mo) && h in 0..24 && mi in 0..59 && sec >= 0 && offH in 0..18 && offM in 0..59) {
+                val off = offH * 3600 + offM * 60
+                return daysFromCivil(y, mo, d) * 86400L + h * 3600L + mi * 60L + minOf(sec, 59) - (if (sign == '-') -off else off)
+            }
+        }
+        return parseTime(unescape(String(b, from, n, Charsets.UTF_8)))
+    }
+
+    /** The number the `n` digits at `from` write, -1 when one of them is no digit. */
+    private fun number(b: ByteArray, from: Int, n: Int): Int {
+        var v = 0
+        for (k in from until from + n) {
+            val digit = b[k] - '0'.code.toByte()
+            if (digit < 0 || digit > 9) return -1
+            v = v * 10 + digit
+        }
+        return v
     }
 
     /** ".250+01:00" without its fraction. */

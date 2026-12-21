@@ -36,6 +36,12 @@ object Epg {
      */
     const val PARTIAL_MAX_AGE = 3600L
 
+    /**
+     * Every range and nowNext asks whether the guide is due for an ingest; an answer of "not yet"
+     * holds this long, so the catalog's files are not read for it more than once a minute.
+     */
+    const val INGEST_CHECK_EVERY = 60L
+
     // ---- time maths ------------------------------------------------------------------------------
 
     /** The device's local offset from UTC at `sec`, in seconds (east positive). */
@@ -94,6 +100,9 @@ object Epg {
 
     /** Programmes with stop after start, sorted by start, one per start time (the longer stays). */
     fun normalize(list: List<Programme>): List<Programme> {
+        // A stored guide channel is nearly always in order already: then the list is the answer.
+        var last = 0L
+        if (list.all { p -> (p.stop > p.start && p.start > last).also { last = p.start } }) return list
         val out = ArrayList<Programme>()
         for (p in list.filter { it.stop > it.start && it.start > 0 }.sortedBy { it.start }) {
             val last = out.lastOrNull()
@@ -251,18 +260,49 @@ object Epg {
 
     // ---- stored programme lines: start TAB stop TAB title TAB desc ----------------------------------
 
-    fun formatLines(list: List<Programme>): String = buildString {
-        for (p in list) append(p.start).append('\t').append(p.stop).append('\t').append(p.title).append('\t').append(p.desc).append('\n')
+    fun formatLines(list: List<Programme>): String = StringBuilder().also { formatLines(list, it) }.toString()
+
+    /** The lines added to `out`: an ingest empties one builder for every channel instead of growing a new one. */
+    fun formatLines(list: List<Programme>, out: StringBuilder) {
+        for (p in list) out.append(p.start).append('\t').append(p.stop).append('\t').append(p.title).append('\t').append(p.desc).append('\n')
     }
 
-    fun parseLines(text: String): List<Programme> {
-        val out = ArrayList<Programme>()
-        for (line in text.split('\n')) {
-            if (line.isEmpty()) continue
-            val f = line.split('\t')
-            if (f.size < 3) continue
-            out.add(Programme(f[0].toLongOrNull() ?: 0, f[1].toLongOrNull() ?: 0, f[2], f.getOrElse(3) { "" }))
+    /**
+     * The programmes of stored lines, added to `out`. A line with fewer than three fields is
+     * skipped and an unreadable time is 0. Read in place: a guide row costs its programmes, not a
+     * list of fields for every line.
+     */
+    fun parseLines(text: String, out: MutableList<Programme> = ArrayList()): List<Programme> {
+        var at = 0
+        while (at < text.length) {
+            val end = text.indexOf('\n', at).let { if (it < 0) text.length else it }
+            val t1 = tabIn(text, at, end)
+            val t2 = if (t1 < 0) -1 else tabIn(text, t1 + 1, end)
+            if (t2 >= 0) {
+                val t3 = tabIn(text, t2 + 1, end)
+                val desc = when {
+                    t3 < 0 -> ""
+                    else -> text.substring(t3 + 1, tabIn(text, t3 + 1, end).let { if (it < 0) end else it })
+                }
+                out.add(Programme(longIn(text, at, t1), longIn(text, t1 + 1, t2), text.substring(t2 + 1, if (t3 < 0) end else t3), desc))
+            }
+            at = end + 1
         }
         return out
+    }
+
+    private fun tabIn(text: String, from: Int, end: Int): Int = text.indexOf('\t', from).let { if (it >= end) -1 else it }
+
+    /** The whole number in text[from until end), 0 when it is none (as `toLongOrNull() ?: 0` reads it). */
+    private fun longIn(text: String, from: Int, end: Int): Long {
+        val n = end - from
+        // What the ingest writes: up to 18 digits, read without a String.
+        if (n in 1..18) {
+            var v = 0L
+            var k = from
+            while (k < end && text[k] in '0'..'9') v = v * 10 + (text[k++] - '0')
+            if (k == end) return v
+        }
+        return text.substring(from, end).toLongOrNull() ?: 0
     }
 }

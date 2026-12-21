@@ -110,6 +110,8 @@ class XtreamSyncTest {
     private fun indexed(app: TestApp, s: Source) {
         assertTrue(xt.sync(s, app.env, quiet).isOk)
         for (kind in listOf(Kind.LIVE, Kind.SERIES, Kind.MOVIE)) assertTrue(xt.indexWhole(s, kind, app.env).isOk)
+        // The live category pass: the categories the list had nothing for are asked for one by one.
+        for (i in app.cache.groups(s.id, Kind.LIVE)!!.indices) if (!app.cache.hasItems(s.id, Kind.LIVE, i)) assertTrue(xt.loadGroup(s, Kind.LIVE, i, app.env).isOk)
         val live = app.cache.groups(s.id, Kind.LIVE)!!.sumOf { maxOf(it.count, 0) }
         assertTrue(app.cache.updateMeta(s.id) { it.copy(wholeIndexed = listOf(Kind.LIVE, Kind.SERIES, Kind.MOVIE), seriesIndexed = "english", liveIndexed = true, counts = it.counts.with(Kind.LIVE, live)) })
     }
@@ -338,12 +340,12 @@ class XtreamSyncTest {
      * Runs the movie pass on its own thread and interrupts it once `whenTrue` holds, as the
      * worker does when the pass gives way. True when the interrupt stopped it.
      */
-    private fun cutPass(app: TestApp, s: Source, whenTrue: () -> Boolean): Boolean {
+    private fun cutPass(app: TestApp, s: Source, kind: String = Kind.MOVIE, whenTrue: () -> Boolean): Boolean {
         val ended = AtomicReference<Any?>()
         val pass = thread {
             ended.set(
                 try {
-                    xt.indexWhole(s, Kind.MOVIE, app.env)
+                    xt.indexWhole(s, kind, app.env)
                 } catch (e: InterruptedException) {
                     e
                 },
@@ -530,6 +532,99 @@ class XtreamSyncTest {
         assertTrue(xt.sync(s, other.env, quiet).isOk)
         assertEquals(3, xt.indexWhole(s, Kind.LIVE, other.env).getOrNull())
         assertEquals(listOf("501"), other.cache.items(s.id, Kind.LIVE, 3)!!.map { it.id })
+    }
+
+    /**
+     * A pass that gave way is taken up for the categories it was sorting into. A live category the
+     * Categories setting shows only since (the panel renamed it) was not one of them: taken up
+     * where the pass stood, it would get the rows of the rest of the list and pass for fetched.
+     */
+    @Test fun aLivePassTakenUpAgainLeavesNoCategoryShort() {
+        val s = source()
+        var cut = 0
+        for (attempt in 0 until 5) {
+            val app = TestApp()
+            val panel = Panel(app.http)
+            val cats = panel.categories.getValue(Kind.LIVE)
+            cats.clear()
+            for (i in 0 until 9) cats.add("${10 + i}" to "Channels $i")
+            cats.add("50" to "Ελληνικά")
+            val rows = panel.rows.getValue(Kind.LIVE)
+            rows.clear()
+            for (i in 0 until 60_000) rows.add(Row(100_000 + i, "Channel $i of the list", listOf(if (i % 10 == 9) "50" else "${10 + i % 10}")))
+            panel.bodies["get_live_streams"] = panel.list(Kind.LIVE)
+            assertTrue(xt.sync(s, app.env, quiet).isOk)
+            val spill = app.cache.file(s.id, "xt-spill-live")
+            if (!cutPass(app, s, Kind.LIVE) { spill.list()?.isNotEmpty() == true }) continue
+            if (!app.cache.file(s.id, "xt-whole-live.json").isFile) continue // cut after the sort
+            cut++
+            assertFalse(app.cache.hasItems(s.id, Kind.LIVE, 9))
+
+            cats[9] = "50" to "More Channels"
+            assertTrue(xt.sync(s, app.env, quiet).isOk)
+            assertEquals(10, xt.indexWhole(s, Kind.LIVE, app.env).getOrNull())
+            assertEquals("every channel of the category shown since", 6000, app.cache.items(s.id, Kind.LIVE, 9)!!.size)
+            assertEquals(List(9) { 6000 }, (0 until 9).map { app.cache.items(s.id, Kind.LIVE, it)!!.size })
+            assertEquals("one request for the list in all", listOf(""), panel.lists("get_live_streams"))
+            break
+        }
+        assertEquals("a pass was cut while sorting", 1, cut)
+    }
+
+    /**
+     * The live category pass stays on record through a sync only while it has nothing left to ask
+     * for. A category the Categories setting shows since the pass (or one whose request failed)
+     * has no file: the sync takes the record back, and the pass fetches it, as it did when every
+     * sync started the pass again.
+     */
+    @Test fun aLiveCategoryShownSinceThePassIsFetchedAfterTheNextSync() = runBlocking {
+        val app = TestApp()
+        val panel = Panel(app.http)
+        panel.categories.getValue(Kind.LIVE).add("5" to "Ελληνικά")
+        panel.rows.getValue(Kind.LIVE).add(Row(501, "ERT1", listOf("5")))
+        val s = source()
+        app.store.saveSource(s)
+        assertTrue(app.catalog.sync(s.id, force = true).isOk)
+        var now = 1_000_000L
+        val idx = XtreamIndexer(app.catalog, app.store, app.cache, clock = { now })
+        suspend fun index() {
+            idx.plan()
+            var steps = 0
+            while (idx.active && steps < 30) {
+                idx.step()
+                now += 31_000
+                steps++
+            }
+            assertFalse(idx.active)
+        }
+        index()
+        assertEquals(true, app.cache.meta(s.id)!!.liveIndexed)
+        assertEquals(6, app.store.source(s.id)!!.counts.live)
+        assertFalse("hidden: left to be opened", app.cache.hasItems(s.id, Kind.LIVE, 3))
+
+        // Every shown category is in: a sync leaves the record, and nothing is asked.
+        assertTrue(app.catalog.sync(s.id, force = true).isOk)
+        assertEquals(true, app.cache.meta(s.id)!!.liveIndexed)
+
+        app.store.setSetting("groupLanguage", "all")
+        index()
+        app.http.calls.clear()
+        val generation = app.cache.generation(s.id)
+        assertTrue(app.catalog.sync(s.id, force = true).isOk)
+        assertNull(app.cache.meta(s.id)!!.liveIndexed)
+        assertEquals("the count stands until the pass has the new one", 6, app.store.source(s.id)!!.counts.live)
+        assertNotEquals(generation, app.cache.generation(s.id))
+        index()
+        assertEquals("the one category, not the list again", listOf("5"), panel.lists("get_live_streams"))
+        assertEquals(listOf("501"), app.cache.items(s.id, Kind.LIVE, 3)!!.map { it.id })
+        assertEquals(true, app.cache.meta(s.id)!!.liveIndexed)
+        assertEquals(7, app.store.source(s.id)!!.counts.live)
+
+        // And from then on a sync writes nothing again.
+        val after = app.cache.generation(s.id)
+        assertTrue(app.catalog.sync(s.id, force = true).isOk)
+        assertEquals(after, app.cache.generation(s.id))
+        assertEquals(true, app.cache.meta(s.id)!!.liveIndexed)
     }
 
     /** The background index asks for live channels once, then only for the categories that list left out. */

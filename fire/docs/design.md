@@ -579,23 +579,29 @@ unchanged, since it keeps its rows either way) and that catalog still has its `s
 `recent.json`, the sync ends there: no file is written, not
 even `meta.json`, so `syncedAt`, `wholeIndexed`, `seriesIndexed` and `liveIndexed` stand, the
 Streaming index finds its fingerprint as it was, and the worker saves the source's time
-without telling the screens (above). That is the sync of most days. Only the counts can still
-move, when the background index has filled categories since the last sync: then `meta.json`
-alone is written, once. `xt-meta.json` is written only when the server's clock offset or the
+without telling the screens (above). That is the sync of most days. Two things can still
+move: the counts, when the background index has filled categories since the last sync, and
+`liveIndexed` (below); then `meta.json` alone is written, once. `xt-meta.json` is written only
+when the server's clock offset or the
 output formats changed. When the categories did change, the ones kept keep their items as files
 (`SyncWriter.carry`, see Cache): a kept category costs a rename at most, not a decode and an
 encode of its titles. The new meta carries `wholeIndexed` and `matchedIndexed` over, and
 `liveIndexed` and `seriesIndexed` for a kind whose categories are as they were, whose category
 pass then has nothing to come back for; a kind with a category added, removed, moved or renamed
-gets its pass again.
+gets its pass again. `liveIndexed` has no language on its record as `seriesIndexed` has, so it
+is carried only while every live category the Categories setting shows has its file
+(`liveFetched`): a sync that finds one without (its request failed three times, or the setting
+shows it only since the pass) takes the record back, and the live pass asks for those
+categories after it. The live count stands meanwhile.
 
 Requests per sync: a first sync 4 and a re-sync 4, as before (one more for each kind the panel
 has no categories for). What changed is what follows a re-sync. It used to drop `seriesIndexed`
 and `liveIndexed`, so both category passes ran again after every sync: they found nearly every
 category on disk and asked only for the shown ones whose fetch had failed before. Now a pass
-runs again only for a kind whose categories changed. A series round that could not finish was
-never recorded, so it still gets its next round after the sync; a live category whose fetch
-failed waits until it is opened.
+runs again only for a kind whose categories changed or that has such a category left: a series
+round that could not finish was never recorded, so it still gets its next round after the
+sync, and a live category without its file brings the live pass back as above. The requests
+that follow a sync are the ones that followed it before.
 
 Search knows nothing of a category nobody opened.
 `XtreamIndexer` (providers) fetches the rest in the background. First the whole lists, live,
@@ -637,9 +643,11 @@ indexer cancels it when a stream starts, the player opens or the app goes away. 
 - The rows already in the spill files are passed over without being parsed (the scanner only
   matches their brackets), and the sorting goes on behind them. This holds within one run of
   the app and for the same categories: where the pass stood is kept in memory, by spill folder,
-  with the list's size and time and a hash of the category ids in order. After a restart, or
-  once a sync or the Categories setting has changed the categories to fill, the kept list is
-  sorted again from its first row.
+  with the list's size and time and a hash of the category ids in order and of which of them
+  the pass fills (for live, those the setting shows). After a restart, or once a sync or the
+  Categories setting has changed the categories to fill (a renamed live category that is shown
+  only since counts), the kept list is sorted again from its first row: a category that joined
+  halfway would get the rest of the list and lack the rows passed over.
 - A category written has its file and is not written again; the list is deleted once it is
   sorted, the spill folder once every category is written.
 

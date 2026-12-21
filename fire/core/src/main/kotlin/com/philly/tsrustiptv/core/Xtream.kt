@@ -1052,12 +1052,18 @@ object XtreamProvider : Provider {
 
             val old = cache.meta(source.id)
             for (p in pending) counts = counts.with(p.kind, count(cache, source.id, p, old))
+            // The categories kept keep their items, so a kind whose categories are as they were
+            // does not need its category pass again. The live pass has no language on its record:
+            // it stays done only while every live category shown has its file.
+            val sameKinds = pending.filter { it.same }.map { it.kind }
+            val liveIndexed = if (old?.liveIndexed == true && Kind.LIVE in sameKinds && liveFetched(env, source.id)) true else null
             // A catalog that lost its index or its Recently added is written again, which makes them.
             val whole = cache.file(source.id, "search.txt").isFile && cache.file(source.id, "recent.json").isFile
             if (w == null && old?.lazy == true && whole && pending.all { it.same }) {
                 // The catalog is as the panel has it. Only its counts can have moved, when the
-                // background index has filled categories since the last sync.
-                if (counts != old.counts) cache.updateMeta(source.id) { it.copy(counts = counts) }
+                // background index has filled categories since the last sync, and the record of
+                // the live pass, when it has a category to fetch.
+                if (counts != old.counts || liveIndexed != old.liveIndexed) cache.updateMeta(source.id) { it.copy(counts = counts, liveIndexed = liveIndexed) }
                 return Outcome.Ok(counts)
             }
 
@@ -1074,15 +1080,13 @@ object XtreamProvider : Provider {
                 }
             }
             // The categories kept keep their items, so the whole-list index stays done, and so does
-            // the relay source's matched-category pass: a re-sync does not ask for them again. Nor
-            // does a kind whose categories are as they were need its category pass again.
-            val sameKinds = pending.filter { it.same }.map { it.kind }
+            // the relay source's matched-category pass: a re-sync does not ask for them again.
             val committed = writer.commit(counts) {
                 it.copy(
                     lazy = true,
                     wholeIndexed = old?.wholeIndexed,
                     matchedIndexed = old?.matchedIndexed,
-                    liveIndexed = old?.liveIndexed.takeIf { Kind.LIVE in sameKinds },
+                    liveIndexed = liveIndexed,
                     seriesIndexed = old?.seriesIndexed.takeIf { Kind.SERIES in sameKinds },
                 )
             }
@@ -1109,6 +1113,18 @@ object XtreamProvider : Provider {
             is Found.Whole -> 0
             is Found.Categories -> p.lazy!!.groups.let { groups -> if (groups.all { it.count >= 0 }) groups.sumOf { it.count } else -1 }
         }
+    }
+
+    /**
+     * True when every live category of the committed catalog that the Categories setting shows has
+     * its file: the live category pass (XtreamIndexer) would find nothing to ask for. False sends
+     * it round again after this sync, as every sync did before one could leave the catalog as it
+     * was: for a category whose request failed, and for those the setting shows since the pass.
+     */
+    private fun liveFetched(env: ProviderEnv, sourceId: String): Boolean {
+        val groups = env.cache.groups(sourceId, Kind.LIVE) ?: return true
+        val every = env.store.str("groupLanguage") == "all"
+        return groups.indices.all { i -> (!every && !isEnglishGroup(groups[i].name)) || env.cache.hasItems(sourceId, Kind.LIVE, i) }
     }
 
     /**
@@ -1305,11 +1321,15 @@ object XtreamProvider : Provider {
             // listings for every channel on disk, and would read and keep them for the hidden
             // ones too. A hidden category is still fetched when it is opened.
             val every = kind != Kind.LIVE || env.store.str("groupLanguage") == "all"
+            val shown = BooleanArray(groups.size) { every || isEnglishGroup(groups[it].name) }
             val slot = HashMap<String, Int>()
-            groups.forEachIndexed { i, g -> if ((every || isEnglishGroup(g.name)) && !cache.hasItems(source.id, kind, i)) slot.putIfAbsent(g.id, i) }
+            groups.forEachIndexed { i, g -> if (shown[i] && !cache.hasItems(source.id, kind, i)) slot.putIfAbsent(g.id, i) }
             if (slot.isEmpty()) return Outcome.Ok(0)
 
-            val key = Fnv64().field(every).also { h -> groups.forEach { h.field(it.id) } }.value
+            // The categories and which of them are filled: a pass is taken up only for those it
+            // was sorting into. One that is shown since (the panel renamed it, the setting
+            // changed) would get the rest of the list and none of the rows passed over.
+            val key = Fnv64().also { h -> groups.forEachIndexed { i, g -> h.field(g.id).field(shown[i]) } }.value
             var state = sortings[spill.path]?.takeIf {
                 it.groups == key && spill.isDirectory && (it.sorted || (list.length() == it.listBytes && list.lastModified() == it.listTime))
             }

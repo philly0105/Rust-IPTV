@@ -507,11 +507,16 @@ class M3uTest {
         /** Syncs, and says whether the catalog was written again. */
         suspend fun imported(want: Counts = counts): Boolean {
             val before = cache.generation("p1")
+            val had = app.store.source("p1")!!.counts
             val calls = app.http.calls.size
             assertEquals(want, cat.sync("p1", force = true).getOrNull())
             assertEquals("one download a sync", calls + 1, app.http.calls.size)
             assertFalse("work folder removed", M3u.workDir(cache, "p1").exists())
-            return cache.generation("p1") != before
+            val written = cache.generation("p1") != before
+            // What tells the worker that no screen has a list to read again: no catalog file
+            // written, and the counts the source already had.
+            if (!written) assertEquals("a playlist passed over answers the source's counts", had, want)
+            return written
         }
 
         assertTrue("the first sync imports", imported())
@@ -522,6 +527,9 @@ class M3uTest {
         val written = files()
         val meta = cache.meta("p1")
         val channel = cache.items("p1", Kind.LIVE, 0)!![0]
+        val streaming = streamingIndexOf(app)
+        assertEquals("the Streaming index reads the catalog", 1, streaming.refresh().partsBuilt)
+        val generation = streaming.status.value.generation
 
         // The same bytes again: downloaded, and nothing else. No file is touched and nothing staged.
         assertFalse("the same playlist is not imported", imported())
@@ -531,6 +539,9 @@ class M3uTest {
         assertFalse(File(cache.root, "p1~new").exists())
         assertEquals(channel, cache.items("p1", Kind.LIVE, 0)!![0])
         assertTrue("the sync still counts as one", app.store.source("p1")!!.lastSync > 0)
+        // The Streaming index, which looks again after every sync, finds nothing to build.
+        streaming.refresh().let { assertTrue("built $it", it.partsBuilt == 0 && it.categoriesBuilt == 0 && !it.merged) }
+        assertEquals("the Streaming screens keep what they show", generation, streaming.status.value.generation)
 
         // The guide address is looked after as an import does: emptied by the user, it is the playlist's again.
         app.store.updateSource("p1") { it.copy(epgUrl = "", epgAuto = "") }

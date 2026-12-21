@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.KeyEvent
 import com.philly.tsrustiptv.core.CellMove
 import com.philly.tsrustiptv.core.Channel
+import com.philly.tsrustiptv.core.Entry
 import com.philly.tsrustiptv.core.Epg
 import com.philly.tsrustiptv.core.EpgGuide
 import com.philly.tsrustiptv.core.EpgProgress
@@ -25,7 +26,10 @@ import com.philly.tsrustiptv.core.Group
 import com.philly.tsrustiptv.core.GuideAction
 import com.philly.tsrustiptv.core.GuideCell
 import com.philly.tsrustiptv.core.GuideView
+import com.philly.tsrustiptv.core.ItemWant
 import com.philly.tsrustiptv.core.Kind
+import com.philly.tsrustiptv.core.Live
+import com.philly.tsrustiptv.core.LiveRef
 import com.philly.tsrustiptv.core.Outcome
 import com.philly.tsrustiptv.core.Programme
 import com.philly.tsrustiptv.core.ProgrammeWhen
@@ -72,7 +76,8 @@ internal class GuideGroup(
     val name: String,
     val index: Int = -1,
     val count: Int = 0,
-    val refs: List<String> = emptyList(),
+    /** Favorites and Recently watched: the saved channels' ids, each with the group it was saved from. */
+    val refs: List<LiveRef> = emptyList(),
     /** The provider group's id: a sync may move another group to `index`. */
     val id: String = "",
 ) {
@@ -265,9 +270,9 @@ internal class GuideState(
                         return@launch
                     }
                     val list = ArrayList<GuideGroup>()
-                    val favorites = refsFor(app.store.newestFirst(Store.FAVORITES).map { it.r }, s.id)
+                    val favorites = refsFor(app.store.newestFirst(Store.FAVORITES), s.id)
                     if (favorites.isNotEmpty()) list.add(GuideGroup("fav", t(R.string.guide_favorites), refs = favorites))
-                    val recent = refsFor(app.store.history().map { it.r }, s.id)
+                    val recent = refsFor(app.store.history(), s.id)
                     if (recent.isNotEmpty()) list.add(GuideGroup("recent", t(R.string.guide_recent), refs = recent))
                     real.mapTo(list) { GuideGroup("group", it.name, it.index, it.count, id = it.id) }
                     groups = list
@@ -344,11 +349,9 @@ internal class GuideState(
         return used.all { g -> now.firstOrNull { it.index == g.index }?.let { it.id == g.id && cleanLabel(it.name) == g.name } == true }
     }
 
-    /** The ids, in order, of the live entries of this source among refs. */
-    private fun refsFor(refs: List<String>, sourceId: String): List<String> {
-        val prefix = "$sourceId|${Kind.LIVE}|"
-        return refs.filter { it.startsWith(prefix) }.map { it.substring(prefix.length) }
-    }
+    /** The live entries of this source among `entries`, in order: each one's id and group hint. */
+    private fun refsFor(entries: List<Entry>, sourceId: String): List<LiveRef> =
+        Live.entryRefs(Live.sourceEntries(entries, sourceId, Kind.LIVE))
 
     fun onGroupFocused(i: Int) {
         area = GuideArea.GROUPS
@@ -427,20 +430,22 @@ internal class GuideState(
             val found: Outcome<VirtualList> = if (g.isGroup) {
                 app.catalog.channels(s.id, g.index).map { VirtualList(app.parental.filterItems(it, s.id, Kind.LIVE, g.name), emptyMap()) }
             } else {
-                // Favorites and Recently watched look their channels up through the search index.
-                // Channels of groups this guide doesn't list (hidden by parental controls) are left out.
-                app.catalog.itemsByRef(s.id, Kind.LIVE, g.refs).map { hits ->
+                // Favorites and Recently watched read each channel by its id, from the group it was
+                // saved in, as Live TV does (Live.loadRefs). Channels of groups this guide doesn't
+                // list (hidden by parental controls) are left out.
+                val listed = realGroups.associateBy { it.index }
+                app.catalog.itemsByRefs(s.id, g.refs.map { ItemWant(Kind.LIVE, it.id, it.g) }).map { hits ->
                     val byId = HashMap<String, Channel>()
                     val groupOf = HashMap<String, Group>()
                     for (hit in hits) {
                         val channel = hit.item as? Channel ?: continue
-                        val group = realGroups.firstOrNull { it.index == hit.groupIndex } ?: continue
+                        val group = listed[hit.groupIndex] ?: continue
                         if (!app.parental.isHidden(ref(s.id, Kind.LIVE, channel.id), group.name)) {
                             byId[channel.id] = channel
                             groupOf[channel.id] = group
                         }
                     }
-                    VirtualList(g.refs.mapNotNull { byId[it] }, groupOf)
+                    VirtualList(g.refs.mapNotNull { byId[it.id] }, groupOf)
                 }
             }
             // Another group now sits at an index used (a commit under this screen, Stalker's first

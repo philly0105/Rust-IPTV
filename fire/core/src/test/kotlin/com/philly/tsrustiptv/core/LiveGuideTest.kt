@@ -1,29 +1,41 @@
 package com.philly.tsrustiptv.core
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.random.Random
 
 /**
  * Live TV's now/next lines (LiveGuide) against a fake guide, in virtual time: what is read at
  * once, the order and the pace of the provider fetches, and what a focus move, a jump and a drop
- * leave behind.
+ * leave behind. The last test asks the guide service itself, through the provider queue.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class LiveGuideTest {
     private val channels = List(200) { Channel(id = "c$it", name = "Channel $it") }
 
-    /** A guide that holds the listings of `cached` and fetches any other in `fetchMs`. */
-    private class FakeGuide(val cached: MutableSet<String> = HashSet(), val fetchMs: Long = 100) {
+    /** A guide that holds the listings of `cached` (read in `readMs`) and fetches any other in `fetchMs`. */
+    private class FakeGuide(val cached: MutableSet<String> = HashSet(), val fetchMs: Long = 100, val readMs: Long = 0) {
         val reads = ArrayList<List<String>>()
         val started = ArrayList<String>()
         val fetched = ArrayList<String>()
@@ -35,6 +47,7 @@ class LiveGuideTest {
             if (failing) return null
             if (!fetch) {
                 reads += asked.map { it.id }
+                if (readMs > 0) delay(readMs)
                 return asked.filter { it.id in cached }.associate { it.id to on(it.id) }
             }
             started += asked.map { it.id }
@@ -222,5 +235,138 @@ class LiveGuideTest {
         s.rows.ask()
         advanceUntilIdle()
         assertTrue("not asked again while the mark is fresh", guide.reads.isEmpty() && guide.started.isEmpty())
+    }
+
+    /**
+     * Random moves, jumps, a held key, ticks, drops, hidden rows and a list put in another order,
+     * with reads and requests of every length: once the screen is left alone no row keeps a mark
+     * without an answer, the rows around focus all show their line, no channel was fetched twice
+     * and the provider never saw two requests at once.
+     */
+    @Test fun nothingIsStrandedWhateverHappens() {
+        for (seed in 1..200) strandedNowhere(seed)
+    }
+
+    private fun strandedNowhere(seed: Int) = runTest {
+        val random = Random(seed)
+        val guide = FakeGuide(
+            cached = channels.take(120).filter { random.nextInt(3) == 0 }.mapTo(HashSet()) { it.id },
+            fetchMs = listOf(20L, 100L, 900L)[random.nextInt(3)],
+            readMs = listOf(0L, 5L, 40L)[random.nextInt(3)],
+        )
+        val s = Screen(this, LiveList(channels.take(120)), guide)
+        repeat(300) {
+            when (random.nextInt(10)) {
+                0, 1, 2 -> s.moveTo((s.focus + random.nextInt(-3, 4)).coerceIn(0, s.list.size - 1))
+                3 -> s.moveTo(random.nextInt(s.list.size))
+                // A held key: rows pass, the ask waits for focus to stop.
+                4 -> {
+                    s.focus = (s.focus + 1).coerceAtMost(s.list.size - 1)
+                    s.rows.rest()
+                }
+                // The 30 s tick.
+                5 -> s.rows.ask()
+                6 -> s.rows.drop()
+                7 -> if (s.list.size > 40) {
+                    s.list = s.list.without(s.list.items[random.nextInt(s.list.size)].id)
+                    s.focus = s.focus.coerceAtMost(s.list.size - 1)
+                }
+                8 -> {
+                    s.list = s.list.reordered(s.list.items.map { it.id }.shuffled(random))
+                    s.moveTo(s.focus)
+                }
+            }
+            advanceTimeBy(listOf(0L, 10L, 60L, 200L, 500L)[random.nextInt(5)])
+            runCurrent()
+        }
+        s.moveTo(s.focus)
+        advanceUntilIdle()
+        assertTrue("seed $seed: two requests at once", guide.most <= 1)
+        assertEquals("seed $seed: rows marked as asked and never answered", emptySet<String>(), s.lines.keys - s.shown())
+        val around = Live.window(s.focus, s.list.size, LiveGuide.BEFORE, LiveGuide.AFTER).map { s.list.items[it].id }
+        assertEquals("seed $seed: rows around focus without their line", emptyList<String>(), around.filter { it !in s.shown() })
+        assertEquals("seed $seed: a channel fetched twice", guide.fetched.distinct(), guide.fetched)
+    }
+
+    /** Listings from a provider that counts its open requests; the request for `hold` hangs until it is aborted. */
+    private class HeldListings : UnsupportedProvider() {
+        val asked: MutableList<String> = Collections.synchronizedList(ArrayList())
+        val open = AtomicInteger()
+        val most = AtomicInteger()
+
+        @Volatile var hold = ""
+        val held = CountDownLatch(1)
+
+        override fun shortEpg(source: Source, channel: Channel, env: ProviderEnv): Outcome<List<Programme>> {
+            asked += channel.id
+            most.accumulateAndGet(open.incrementAndGet()) { a, b -> maxOf(a, b) }
+            try {
+                if (channel.id == hold) {
+                    held.countDown()
+                    Thread.sleep(60_000)
+                }
+                val now = nowSec()
+                return Outcome.Ok(listOf(Programme(now - 600, now + 600, "On ${channel.id}"), Programme(now + 600, now + 1200, "Later")))
+            } finally {
+                open.decrementAndGet()
+            }
+        }
+    }
+
+    /**
+     * The same through the guide service and the provider queue, asked as LiveState asks: one
+     * listing a request, the focused row first, and a request given up for a row left behind is
+     * aborted at the provider before the next one starts and leaves nothing cached.
+     */
+    @Test fun overTheGuideService() = runBlocking {
+        val provider = HeldListings()
+        val app = TestApp(ProviderRegistry(mapOf("xtream" to provider)))
+        val epg = EpgService(app.catalog, app.cache, app.store, app.http).apply { autoIngest = false }
+        app.store.saveSource(Source(id = "s", type = "xtream"))
+        val list = LiveList(channels.take(40))
+        var focus = 10
+        val lines = HashMap<String, NowEntry>()
+        val jobs = Job(coroutineContext.job)
+        val rows = LiveGuide(CoroutineScope(coroutineContext + jobs), lines, { list }, { focus }, { 0L }) { asked, fetch ->
+            epg.nowNext("s", asked, fetch, fetchMax = 1).getOrNull()
+        }
+        suspend fun idle() {
+            while (jobs.children.any()) jobs.children.toList().joinAll()
+        }
+        fun shown(): Set<String> = lines.filterValues { it.now != null }.keys
+
+        provider.hold = "c10"
+        rows.ask()
+        assertTrue(withContext(Dispatchers.IO) { provider.held.await(20, TimeUnit.SECONDS) })
+        assertEquals("the focused row is the first request", listOf("c10"), provider.asked.toList())
+
+        focus = 30
+        rows.ask()
+        idle()
+        assertEquals(
+            "the request left behind is given up, then the rows here, outwards",
+            listOf("c10", "c30", "c31", "c29", "c32", "c28", "c33", "c27", "c34", "c26", "c35", "c36", "c37", "c38", "c39"),
+            provider.asked.toList(),
+        )
+        assertEquals("never two requests at the provider", 1, provider.most.get())
+        assertEquals(ids(26..39).toSet(), shown())
+        assertEquals("the rows left behind keep no mark", ids(26..39).toSet(), lines.keys)
+        assertNull("an aborted request caches no listing", epg.cachedListing("s", "c10", nowSec()))
+
+        provider.hold = ""
+        focus = 10
+        rows.ask()
+        idle()
+        assertEquals("back there, every row is asked and answered", ids(6..22).toSet() + ids(26..39), shown())
+        assertEquals(1, provider.most.get())
+        val requests = provider.asked.size
+
+        rows.drop()
+        lines.clear()
+        rows.ask()
+        idle()
+        assertEquals("cached listings are read, not fetched again", requests, provider.asked.size)
+        assertEquals(ids(6..22).toSet(), shown())
+        jobs.cancel()
     }
 }

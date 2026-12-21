@@ -819,7 +819,8 @@ life of the process; it holds what the rails show, see the limits above). A tab 
 Home's screen, so a Home opened again builds its first frame from that load when
 `kept.stamp.showsUnder(now)` (the same sources, no Clear cache since) and it has any card: no
 spinner, the rails and the hero are there at once, built under the parental rules of that
-moment. Then the rule above applies: the same stamp reads nothing, a moved one loads at once
+moment (the hero's details as last shown are kept beside the load, for the same card only, and
+a locked title still shows none). Then the rule above applies: the same stamp reads nothing, a moved one loads at once
 (without the 300 ms wait) and the answer is applied in place, so for that moment a card's
 order or progress can be one load old. With no kept load, or one that may not be shown, Home
 opens on its wait as before. Sources without a catalog are still synced once per screen, and

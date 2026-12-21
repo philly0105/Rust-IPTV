@@ -202,7 +202,8 @@ fun HomeScreen() {
     var reloadTick by remember { mutableIntStateOf(seed?.first?.stamp?.tick ?: 0) }
     var hero by remember { mutableStateOf(seed?.let { Home.pickHero(it.second) }) }
     var heroActions by remember { mutableStateOf(hero?.let { home.heroActions(it.card) } ?: emptyList()) }
-    var heroInfo by remember { mutableStateOf<Pair<String, HeroInfo>?>(null) }
+    // The hero's details as they were last shown: a Home opened again has its backdrop and plot at once.
+    var heroInfo by remember { mutableStateOf(if (seed != null) HomeMemory.heroInfo else null) }
     var heroIndex by remember { mutableIntStateOf(0) }
     val heroButtons = remember { List(2) { FocusRequester() } }
     var tileIndex by remember { mutableIntStateOf(0) }
@@ -300,7 +301,7 @@ fun HomeScreen() {
         if (!active) return@LaunchedEffect
         val ids = app.store.sources().map { it.id }
         // Taken before the load: a catalog write that lands during it counts against the stamp.
-        val stamp = resolver.stamp(change.stamp, sourcesChanged, unlocked, reloadTick, ids)
+        var stamp = resolver.stamp(change.stamp, sourcesChanged, unlocked, reloadTick, ids)
         val last = onScreen[0]
         if (last != null && last.stamp == stamp && !resolver.detailsArrived(last.load)) {
             // Nothing a load reads has changed (a menu closed, a title page was left, Home was
@@ -309,7 +310,10 @@ fun HomeScreen() {
             return@LaunchedEffect
         }
         // Writes come in bursts: wait for the last one. Rails from memory are brought up to date at once.
-        if (loadedHere[0]) delay(300)
+        if (loadedHere[0]) {
+            delay(300)
+            stamp = resolver.stamp(change.stamp, sourcesChanged, unlocked, reloadTick, ids)
+        }
         val data = resolver.load(home.requestLists(listOf(Home.RESUME, Home.FAV_LIVE, Home.HISTORY, Home.MYLIST)), ids, 30, Home.railLimits, home::shows)
         show(data)
         loadedHere[0] = true
@@ -388,7 +392,10 @@ fun HomeScreen() {
             card.kind == Kind.EPISODE && card.seriesId.isNotEmpty() -> app.catalog.seriesInfo(card.sourceId, card.seriesId).getOrNull()?.hero()
             else -> null
         }
-        if (info != null) heroInfo = card.key to info
+        if (info != null) {
+            heroInfo = card.key to info
+            HomeMemory.heroInfo = heroInfo
+        }
     }
 
     // ---- state: content, a wait, or the empty state ----

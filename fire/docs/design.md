@@ -1634,7 +1634,10 @@ behaviour against the desktop. Titles in every other Streaming test are invented
   show titles over 400,000 generated titles; the catalog files of whole imports, 400 of damaged
   playlists among them. `M3uTest` has the playlist that did not change: no file written, the
   source's counts answered, nothing for the Streaming index to build, and what makes it be
-  imported after all (a byte, a missing catalog file, another importer's stamp).
+  imported after all (a byte, a missing catalog file, another importer's stamp). It also holds
+  the catalog files an import of the fixture writes to `M3u.IMPORT_VERSION` by a hash of them,
+  so a change to an import rule or to what the cache writes fails there until the version is
+  raised; without that, a playlist that never changes would keep the catalog of the old rules.
 - `ServiceRowsTest`: each rail threshold one below and at its value, rail membership, the section
   order of every service. `ServiceScenarioTest`: the desktop's catalog scenarios end to end.
 - `StreamingGroupsTest`: which of a real account's categories feed a service, under each language.

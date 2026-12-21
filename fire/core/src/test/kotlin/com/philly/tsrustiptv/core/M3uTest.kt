@@ -595,6 +595,27 @@ class M3uTest {
         assertFalse(imported())
     }
 
+    /**
+     * A playlist that did not change is passed over only while the catalog in the cache is the one
+     * this importer would write, and [M3u.IMPORT_VERSION] is all that says so. The catalog files of
+     * the fixture are held to the version here: a change to a rule of the import, or to what the
+     * cache writes for an item, a group or a search line, shows up as another hash. The version
+     * and the hash then go up together, so every playlist is imported once more.
+     */
+    @Test fun theImportVersionNamesWhatAnImportWrites() {
+        val app = TestApp()
+        app.store.saveSource(m3uSource("v1"))
+        assertTrue(importPlaylist(app, "v1", sample).isOk)
+        val dir = app.cache.dir("v1")
+        val files = dir.list()!!.filter { it.endsWith("-groups.json") || it.contains("-g-") || it == "search.txt" || it == "recent.json" }.sorted()
+        assertEquals("3 group lists, 11 groups, 1 episode file, search.txt and recent.json", 17, files.size)
+        val wrote = M3u.hash16(files.joinToString("\n") { it + " " + M3u.fileDigest(File(dir, it)) })
+        assertEquals(
+            "the import writes another catalog of the same playlist: raise M3u.IMPORT_VERSION and put it here with the new hash",
+            "1 71967d4a777748b1", "${M3u.IMPORT_VERSION} $wrote",
+        )
+    }
+
     @Test fun bigPlaylistInReasonableTimeAndMemory() {
         val entries = 200_000
         val shows = 1000

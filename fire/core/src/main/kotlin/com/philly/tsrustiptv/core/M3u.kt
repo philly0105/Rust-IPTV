@@ -184,7 +184,9 @@ internal object M3u {
     /**
      * Raise it whenever the import would make another catalog of the same playlist (a rule of
      * classification, titles or ids changed, or what the cache writes for an item): a playlist
-     * that did not change is then imported once more instead of being passed over.
+     * that did not change is then imported once more instead of being passed over. M3uTest
+     * holds the catalog files of the fixture to the version: a change that shows there fails
+     * until the version is raised.
      */
     const val IMPORT_VERSION = 1
 

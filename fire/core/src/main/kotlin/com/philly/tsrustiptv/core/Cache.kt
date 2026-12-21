@@ -18,7 +18,12 @@
 //   val w = cache.beginSync(source.id)
 //   val groups = w.putGroups(Kind.LIVE, groups)     // sets each group's index, cleans names
 //   w.putItems(Kind.LIVE, 0, channels)
+//   w.carry(Kind.MOVIE, 4, 5)                       // the last catalog's group 4 is group 5 now, unread
 //   if (!w.commit(Counts(live = 120))) return err(ErrorCode.STORAGE)
+//
+// On-demand groups go into the committed catalog one by one (writeLazyItems) or as a run:
+//   val run = cache.lazyWriter(source.id, Kind.MOVIE)
+//   try { for ((index, items) in categories) run.put(index, items) } finally { run.close() }
 package com.philly.tsrustiptv.core
 
 import kotlinx.serialization.ExperimentalSerializationApi

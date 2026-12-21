@@ -161,6 +161,12 @@ class XtreamSyncTest {
         assertEquals(3, xt.sync(s, app.env, quiet).getOrNull()!!.movie)
         assertEquals(listOf("meta.json"), files(app.cache, s.id).filter { before[it.key] != it.value }.keys.toList())
         assertEquals(meta.syncedAt, app.cache.meta(s.id)!!.syncedAt)
+
+        // A catalog that lost its search index is not as it should be: the sync writes it again.
+        assertTrue(app.cache.file(s.id, "search.txt").delete())
+        assertTrue(xt.sync(s, app.env, quiet).isOk)
+        assertEquals(listOf(0, 1), app.cache.findByIds(s.id, Kind.MOVIE, listOf("301", "302")).map { it.groupIndex })
+        assertEquals(listOf(0, 1, 0), app.cache.findByIds(s.id, Kind.LIVE, listOf("101", "201", "102")).map { it.groupIndex })
     }
 
     /** A panel without series answers an empty list for them every time: still nothing to write. */

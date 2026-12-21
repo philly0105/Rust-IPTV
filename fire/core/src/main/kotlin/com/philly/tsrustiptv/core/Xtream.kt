@@ -7,14 +7,16 @@
 //
 // A sync fetches the three category lists only; a category's items are fetched the first time it
 // is opened (`loadGroup`). Counts are -1 while unknown. XtreamIndexer.kt fetches the rest in the
-// background.
+// background. A sync that finds the lists as the catalog has them writes nothing.
 //
 // Item lists (get_live_streams, get_vod_streams, get_series) can hold tens of thousands of rows:
 // they are saved to a file and read back a row at a time (`JsonScanner`), never held as one String
 // or one tree. Stalker.kt reads get_all_channels the same way.
 //
 // What a sync remembers besides the catalog: xt-meta.json in the source's cache folder (the server
-// clock offset for catch-up and guide times, the account's allowed output formats).
+// clock offset for catch-up and guide times, the account's allowed output formats). The whole-list
+// pass keeps its own files there while it is under way: xt-whole-{kind}.json (the downloaded list)
+// and xt-spill-{kind}/ (its rows sorted by category).
 //
 // Never logs or returns addresses, user names or passwords in messages.
 package com.philly.tsrustiptv.core
@@ -1050,7 +1052,9 @@ object XtreamProvider : Provider {
 
             val old = cache.meta(source.id)
             for (p in pending) counts = counts.with(p.kind, count(cache, source.id, p, old))
-            if (w == null && old?.lazy == true && pending.all { it.same }) {
+            // A catalog that lost its index or its Recently added is written again, which makes them.
+            val whole = cache.file(source.id, "search.txt").isFile && cache.file(source.id, "recent.json").isFile
+            if (w == null && old?.lazy == true && whole && pending.all { it.same }) {
                 // The catalog is as the panel has it. Only its counts can have moved, when the
                 // background index has filled categories since the last sync.
                 if (counts != old.counts) cache.updateMeta(source.id) { it.copy(counts = counts) }
@@ -1364,8 +1368,8 @@ object XtreamProvider : Provider {
     /**
      * Sorts the rows of the kept list from row `state.rows` on into the spill files of their
      * categories. `state.rows` moves only once the rows it counts are in the files, so a pass
-     * that is interrupted in between sorts a few rows twice and never leaves one out; the
-     * duplicates go when a category is written.
+     * that is interrupted loses the rows it held in memory (4 MB of them at most) and reads
+     * those again, never one too few.
      */
     private fun sortWhole(kind: String, groups: List<Group>, slot: Map<String, Int>, list: File, spill: File, state: Sorting, action: String): Outcome<Unit> {
         val staged = HashMap<Int, StringBuilder>()

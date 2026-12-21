@@ -540,7 +540,8 @@ class Catalog(
      * of the source without items is written from one request for the kind's whole list. It
      * queues as any provider call but gives way: another provider call that is waiting or
      * arrives while it runs cancels it, and it answers CANCELLED, so a download of minutes never
-     * holds up browsing.
+     * holds up browsing. The provider keeps what it had (a list that came in whole, the rows
+     * sorted, the categories written), so the next call goes on from there.
      */
     suspend fun indexWhole(sourceId: String, kind: String): Outcome<Int> {
         val source = store.source(sourceId) ?: return unknownSource

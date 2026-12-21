@@ -723,7 +723,9 @@ asked a second time. The player sets up everything a start of its own sets up (t
 its retries, the Last channel target, the stall watch, the track choices, the guide fetch), so
 an error or stall afterwards is handled as on any stream. In every other case the preview stops
 first as before: another channel, a preview still waiting for its address or showing an error,
-Play from the menu after a dialog covered the screen. A player that needs the PIN before its
+a preview that was paused under it (ExoPlayer pauses when the audio output is unplugged or
+audio focus is lost for good; taken over, the player would open paused and behind the
+broadcast), Play from the menu after a dialog covered the screen. A player that needs the PIN before its
 first stream stops the engine, so nothing plays behind the pad. On the models ExoPlayer lists
 as unable to give a running decoder another surface (older Fire TV boxes and Fire TV Edition
 sets: AFTA, AFTN, AFTR, AFTEU011, AFTEU014, AFTEUFF014, AFTJMST12, AFTKMST12, AFTSO001) the

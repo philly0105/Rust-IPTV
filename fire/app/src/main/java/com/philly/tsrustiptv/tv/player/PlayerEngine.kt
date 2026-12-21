@@ -169,7 +169,7 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
         calls.toList().forEach { it.cancel() }
     }
 
-    /** The ExoPlayer, built on first use. Add listeners to it; don't release it. */
+    /** The ExoPlayer, built on first use or ahead of it by [warmUp]. Add listeners to it; don't release it. */
     val player: ExoPlayer
         get() = created ?: build().also { created = it }
 
@@ -316,11 +316,14 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
     /**
      * True while the stream that [play] was given `ref` for is loaded, playing or buffering. Live
      * TV's preview names its channel so, and the full-screen player takes that stream over as it
-     * is instead of ending it and asking the provider for the same channel again.
+     * is instead of ending it and asking the provider for the same channel again. Not a stream
+     * that was paused under its caller (the audio output unplugged, audio focus lost for good):
+     * taken over it would open paused and behind the broadcast, so it is started again instead.
      */
     fun holds(ref: String): Boolean {
-        val state = created?.playbackState
-        return ref.isNotEmpty() && held == ref && (state == Player.STATE_READY || state == Player.STATE_BUFFERING)
+        val p = created ?: return false
+        val state = p.playbackState
+        return ref.isNotEmpty() && held == ref && p.playWhenReady && (state == Player.STATE_READY || state == Player.STATE_BUFFERING)
     }
 
     /**

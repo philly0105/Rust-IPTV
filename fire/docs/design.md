@@ -661,8 +661,10 @@ the first poster in view. `VodBrowseModel.restore` runs while the screen is firs
 the first frame draws that grid, scrolled where it stood. Focus goes where it was (the poster,
 or the category) unless the tab bar holds it, which is how a tab is usually opened: Down from
 the bar then lands on the active category, as on any visit, and Right from there on the poster
-that had focus. Two checks decide what follows, both against a `VodBasis` taken before the
-groups were last read:
+that had focus. Two checks decide what follows, both against the `VodBasis` the kept titles were
+read under (`titlesAt`): the one taken before the groups were read that their view was asked
+with. While a reload's view is on its way that is the older one, so a screen left in that moment
+does not pass its old titles off as read under the new basis:
 
 - The kept grid is shown only if the parental rules still decide by the same things (controls
   on, the mode, auto-lock, the session's unlock, the hidden and the locked keys) and the cache

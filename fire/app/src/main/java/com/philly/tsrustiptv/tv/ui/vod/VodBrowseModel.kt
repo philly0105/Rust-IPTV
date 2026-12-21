@@ -169,8 +169,15 @@ class VodBrowseModel(
 
     private var groups: List<Group> = emptyList()
 
-    /** What `groups`, the marks and the view were read under: taken before the groups were read. */
+    /** What `groups` and the marks were read under: taken before the groups were read. */
     private var basis: VodBasis? = null
+
+    /**
+     * What the titles on screen were read under: `basis` as it was when their view was asked for.
+     * It is the older of the two while a reload's view is still on its way, and the kept grid
+     * goes by it, so a screen left in that moment reads again on the next visit.
+     */
+    private var titlesAt: VodBasis? = null
 
     /** True when [restore] put a kept grid on screen that nothing has changed under since. */
     private var keptCurrent = false
@@ -238,6 +245,7 @@ class VodBrowseModel(
         gridIndex = view.gridIndex.coerceIn(0, titles.size - 1)
         gridFirst = view.gridFirst
         basis = view.basis
+        titlesAt = view.basis
         keptCurrent = view.basis == now
         // Focus goes where it was; what is read again behind the grid does not move it.
         userMoved = true
@@ -254,7 +262,7 @@ class VodBrowseModel(
     /** The screen is leaving: what it shows is kept for the tab's next visit. */
     fun leave() {
         val s = source
-        val at = basis
+        val at = titlesAt
         if (s == null || catId.isEmpty()) {
             kept.remove(kind)
             return
@@ -493,6 +501,7 @@ class VodBrowseModel(
                 else -> emptyList()
             },
         )
+        val at = basis
         viewJob = scope.launch {
             var items = args
             // A group fetched on demand: the Catalog fetches it first (from its cache when it
@@ -516,11 +525,11 @@ class VodBrowseModel(
             val out = views.open(items) { done, total ->
                 if (!quiet && total > 0) spinner = text(R.string.vod_loading_titles_percent, done * 100 / total)
             }
-            onOpened(out)
+            onOpened(out, at)
         }
     }
 
-    private fun onOpened(out: Outcome<VodView>) {
+    private fun onOpened(out: Outcome<VodView>, at: VodBasis?) {
         spinner = ""
         when (out) {
             is Outcome.Err -> {
@@ -536,6 +545,7 @@ class VodBrowseModel(
                 missingRetry = 0
                 val hadFocus = area == VodArea.Grid
                 titles = out.data.items
+                titlesAt = at
                 decades = out.data.decades
                 viewReady = true
                 categories = buildCategories()

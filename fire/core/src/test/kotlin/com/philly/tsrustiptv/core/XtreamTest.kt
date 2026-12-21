@@ -109,6 +109,35 @@ class XtreamTest {
         assertEquals("rtmp", xt.catchupExtension(listOf("rtmp")))
     }
 
+    /** The checks made by hand for every row answer as the patterns they stand in for. */
+    @Test fun handChecksAnswerAsTheirPatterns() {
+        val random = java.util.Random(5)
+        fun text(alphabet: String, max: Int): String = buildString { repeat(random.nextInt(max + 1)) { append(alphabet[random.nextInt(alphabet.length)]) } }
+        var numbers = 0
+        repeat(200_000) {
+            val s = text("+-..eE0123456789 a", 7)
+            val expected = Xt.floatText.matches(s)
+            if (expected) numbers++
+            assertEquals(s, expected, Xt.isFloatText(s))
+        }
+        assertTrue("$numbers numbers among them", numbers > 5000)
+        for (s in listOf("7.5", "7.", ".5", "-0", "+1e9", "1E-3", "", ".", "e5", "1e", "1e+", "--1", "1.2.3", "٣", "7.5\n")) assertEquals(s, Xt.floatText.matches(s), Xt.isFloatText(s))
+
+        val separator = Regex("^\\s*[#=*~_]{3,}|[#=*~_]{3,}\\s*$")
+        var headings = 0
+        repeat(100_000) {
+            val s = text("#=*~_  \taB1", 9)
+            val expected = separator.containsMatchIn(s)
+            if (expected) headings++
+            assertEquals(s, expected, isSeparatorName(s))
+        }
+        assertTrue("$headings headings among them", headings > 5000)
+
+        for (s in listOf("", "201", " 19", "2019", "2019-05-01", "01/05/1999", "x2019", "20190", "N/A", "0000-00-00", " 2019 ")) {
+            assertEquals(s, Regex("(?:^|[^0-9])((?:19|20)[0-9]{2}|2100)(?=[^0-9]|$)").find(s.trim())?.groupValues?.get(1)?.toIntOrNull() ?: 0, Xt.year(s))
+        }
+    }
+
     @Test fun readers() {
         assertEquals("101", Xt.s(p(101)))
         assertEquals("", Xt.s(p("  ")))
@@ -615,8 +644,8 @@ class XtreamTest {
 
     /**
      * The whole-list pass marks the categories the list held nothing for, so Streaming can tell
-     * "empty" from "never fetched". An interrupted pass marks nothing, and the mark is no file:
-     * opening such a category still asks the panel.
+     * "empty" from "never fetched". A failed or an interrupted pass marks nothing, and the mark is
+     * no file: opening such a category still asks the panel.
      */
     @Test fun theWholeListMarksTheCategoriesItHadNothingFor() {
         val app = TestApp()
@@ -631,7 +660,14 @@ class XtreamTest {
         // Opened by hand and found empty: it has its file, so it is fetched, not marked.
         assertTrue(app.cache.writeLazyItems(s.id, Kind.MOVIE, 3, emptyList()))
 
-        // Interrupted (the pass gave way): nothing written, nothing marked.
+        // Failed: nothing marked, nothing left behind.
+        panel.fail["get_vod_streams"] = 404
+        assertTrue(xt.indexWhole(s, Kind.MOVIE, app.env) is Outcome.Err)
+        assertTrue(app.cache.groups(s.id, Kind.MOVIE)!!.all { it.wholeEmpty == null })
+        assertFalse(app.cache.file(s.id, "xt-whole-movie.json").exists())
+        panel.fail.clear()
+
+        // Interrupted (the pass gave way): nothing written, nothing marked. The list had come in.
         Thread.currentThread().interrupt()
         val cut = try {
             xt.indexWhole(s, Kind.MOVIE, app.env)
@@ -644,13 +680,12 @@ class XtreamTest {
         assertTrue(app.cache.groups(s.id, Kind.MOVIE)!!.all { it.wholeEmpty == null })
         assertFalse(app.cache.hasItems(s.id, Kind.MOVIE, 0))
 
-        // Failed: nothing marked either.
-        panel.fail["get_vod_streams"] = 404
-        assertTrue(xt.indexWhole(s, Kind.MOVIE, app.env) is Outcome.Err)
-        assertTrue(app.cache.groups(s.id, Kind.MOVIE)!!.all { it.wholeEmpty == null })
-        panel.fail.clear()
-
+        // The pass again sorts the list it kept: the panel is not asked a second time.
+        val lists = panel.callsTo("get_vod_streams")
         assertEquals(2, xt.indexWhole(s, Kind.MOVIE, app.env).getOrNull())
+        assertEquals(lists, panel.callsTo("get_vod_streams"))
+        assertFalse(app.cache.file(s.id, "xt-whole-movie.json").exists())
+        assertFalse(app.cache.file(s.id, "xt-spill-movie").exists())
         val groups = app.cache.groups(s.id, Kind.MOVIE)!!
         assertEquals(listOf(null, null, true, null), groups.map { it.wholeEmpty })
         assertEquals(listOf(1, 1, -1, 0), groups.map { it.count })

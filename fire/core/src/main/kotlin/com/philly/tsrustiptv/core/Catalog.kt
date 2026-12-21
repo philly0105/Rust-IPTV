@@ -97,12 +97,17 @@ class Catalog(
         publish(SyncProgress(current.id, "connect", 0, 0, true), always = true)
         var closed = false
         try {
+            val before = cache.generation(current.id)
             val out = registry.get(current.type).sync(current, env) { stage, done, total ->
                 publish(SyncProgress(current.id, stage, done, total, true), always = false)
             }
             when (out) {
                 is Outcome.Ok -> {
-                    store.updateSource(current.id) { it.copy(lastSync = nowSec(), counts = out.data) }
+                    // A sync that found the provider's catalog as it was wrote no catalog file
+                    // (an Xtream account's on most days). Only the time of the sync is new then,
+                    // and that is saved without telling the screens: none has a list to read again.
+                    val same = cache.generation(current.id) == before && current.lastSync > 0 && current.counts == out.data
+                    store.updateSource(current.id, quiet = same) { it.copy(lastSync = nowSec(), counts = out.data) }
                     publish(SyncProgress(current.id, "done", 1, 1, false), always = true)
                 }
                 is Outcome.Err -> publish(SyncProgress(current.id, "error", 0, 0, false), always = true)
@@ -535,7 +540,8 @@ class Catalog(
      * of the source without items is written from one request for the kind's whole list. It
      * queues as any provider call but gives way: another provider call that is waiting or
      * arrives while it runs cancels it, and it answers CANCELLED, so a download of minutes never
-     * holds up browsing.
+     * holds up browsing. The provider keeps what it had (a list that came in whole, the rows
+     * sorted, the categories written), so the next call goes on from there.
      */
     suspend fun indexWhole(sourceId: String, kind: String): Outcome<Int> {
         val source = store.source(sourceId) ?: return unknownSource

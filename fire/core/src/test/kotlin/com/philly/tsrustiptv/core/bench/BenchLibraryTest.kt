@@ -144,7 +144,7 @@ class BenchLibraryTest {
             "streaming.resolve", "streaming.build.nochange", "streaming.build.resync", "streaming.build.category", "streaming.build.scratch",
             "guide.ingest", "guide.open", "guide.window",
             "live.nownext", "m3u.parse", "m3u.sync", "xtream.sync.first", "xtream.index.series", "xtream.index.movies",
-            "xtream.group.live", "xtream.resync",
+            "xtream.group.live", "xtream.resync", "xtream.index.live", "xtream.resync.changed", "xtream.index.resumed",
         )) {
             assertTrue("no operation $name", name in names)
         }

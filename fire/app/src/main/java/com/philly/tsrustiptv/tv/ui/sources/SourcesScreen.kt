@@ -200,8 +200,10 @@ fun SourcesScreen() {
     val model = remember { SourcesModel(app, nav, context) }
 
     val stamp by app.store.sourcesChanged.collectAsState()
-    val sources = remember(stamp) { app.store.sources() }
     val progress by app.catalog.syncProgress.collectAsState()
+    // Read again when a sync ends too: one that found nothing new moves only the source's
+    // "Updated" time, which sourcesChanged does not announce.
+    val sources = remember(stamp, progress?.active) { app.store.sources() }
     val max = Sources.maxSources
     val full = sources.size >= max
     val hasDemo = sources.any { it.id == demoSource().id }

@@ -18,7 +18,12 @@
 //   val w = cache.beginSync(source.id)
 //   val groups = w.putGroups(Kind.LIVE, groups)     // sets each group's index, cleans names
 //   w.putItems(Kind.LIVE, 0, channels)
+//   w.carry(Kind.MOVIE, 4, 5)                       // the last catalog's group 4 is group 5 now, unread
 //   if (!w.commit(Counts(live = 120))) return err(ErrorCode.STORAGE)
+//
+// On-demand groups go into the committed catalog one by one (writeLazyItems) or as a run:
+//   val run = cache.lazyWriter(source.id, Kind.MOVIE)
+//   try { for ((index, items) in categories) run.put(index, items) } finally { run.close() }
 package com.philly.tsrustiptv.core
 
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -32,6 +37,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
+import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.ReentrantReadWriteLock
@@ -81,7 +87,11 @@ data class ItemWant(val kind: String, val id: String, val groupIndex: Int? = nul
 private val separatorName = Regex("^\\s*[#=*~_]{3,}|[#=*~_]{3,}\\s*$")
 
 /** A provider's heading row, not a channel: a run of 3+ of # = * ~ _ at either end. */
-fun isSeparatorName(name: String): Boolean = separatorName.containsMatchIn(name)
+fun isSeparatorName(name: String): Boolean {
+    // Asked of every item written: the pattern is only run for a name that holds one of the marks.
+    for (c in name) if (c == '#' || c == '=' || c == '*' || c == '~' || c == '_') return separatorName.containsMatchIn(name)
+    return false
+}
 
 /** One search.txt line for an item, or "" when it can't be indexed (no id, a heading row). */
 fun indexLine(kind: String, item: CatalogItem, groupIndex: Int): String {
@@ -436,6 +446,9 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
         private val recentMovies = ArrayList<RecentMovie>()
         private val recentSeries = ArrayList<RecentSeries>()
 
+        /** Per kind, the groups carried over from the committed catalog: its index there to the index here. */
+        private val carried = HashMap<String, HashMap<Int, Int>>()
+
         init {
             dir.deleteRecursively()
             ok = dir.mkdirs()
@@ -451,11 +464,7 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
          * tags there). Returns them.
          */
         fun putGroups(kind: String, groups: List<Group>): List<Group> {
-            val out = groups.mapIndexed { i, g ->
-                val is4k = if (kind != Kind.LIVE && g.name.contains("⁴ᴷ")) true else g.is4k
-                val clean = cleanLabel(g.name)
-                g.copy(index = i, name = clean, raw = if (clean != g.name) g.name else g.raw, is4k = is4k)
-            }
+            val out = indexed(kind, groups)
             write(file("$kind-groups.json"), json.encodeToString(ListSerializer(Group.serializer()), out))
             return out
         }
@@ -470,6 +479,21 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
         }
 
         /**
+         * Carries the group at `from` of the committed catalog over as the group at `to` without
+         * reading it. Nothing happens to its file before the commit, which leaves it where it is
+         * or renames it to its new index: no copy is made, and the file keeps its time (the
+         * Streaming index knows a category it has read by its file's size and time). Its
+         * search.txt lines and its Recently added entries follow it to the new index. False, and
+         * nothing carried, when the committed catalog has no file for that group. Carry a group
+         * once, and put nothing at the index it goes to.
+         */
+        fun carry(kind: String, from: Int, to: Int): Boolean {
+            if (!itemFile(sourceId, kind, from).isFile) return false
+            carried.getOrPut(kind) { HashMap() }[from] = to
+            return true
+        }
+
+        /**
          * Carries a kind over from the committed catalog unchanged (same group indexes), for a
          * provider that didn't fetch it this time. Returns its item count, 0 when not cached.
          */
@@ -477,11 +501,7 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
             val groups = groups(sourceId, kind) ?: return 0
             var total = 0
             for (i in groups.indices) {
-                val items = items(sourceId, kind, i)
-                if (items != null) {
-                    copy(itemFile(sourceId, kind, i), file("$kind-g-$i.json"))
-                    addToIndex(kind, i, items)
-                }
+                carry(kind, i, i)
                 if (groups[i].count > 0) total += groups[i].count
             }
             copy(this@Cache.file(sourceId, "$kind-groups.json"), file("$kind-groups.json"))
@@ -500,6 +520,7 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
                     Kind.MOVIE -> recentMovies.clear()
                     Kind.SERIES -> recentSeries.clear()
                 }
+                carried.remove(kind)
                 index?.close()
                 index = null
                 val f = file("search.txt")
@@ -528,8 +549,11 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
 
         /**
          * Swaps the staged catalog in: the old catalog files go (info caches, epg/ and provider
-         * side files stay), the staged files move in with search.txt and recent.json, meta.json is
-         * written last. On a sync's final commit (`complete`), a kind the provider wrote no groups
+         * side files stay; so do the files of carried groups, under their new indexes), the staged
+         * files move in with search.txt and recent.json, meta.json is written last. The group
+         * lists move in after everything they name, so a swap that is cut off never leaves a
+         * list beside files of other indexes: what the next sync finds there, it can keep.
+         * On a sync's final commit (`complete`), a kind the provider wrote no groups
          * for gets an empty list, so a reader does not take it for a missing file and sync again;
          * an earlier commit of a sync that is still fetching passes `complete = false` and leaves
          * it missing. False (and the old catalog kept) when any staged write failed. `extra` may
@@ -537,8 +561,9 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
          */
         fun commit(counts: Counts, complete: Boolean = true, extra: (Meta) -> Meta = { it }): Boolean {
             try {
-                (index ?: file("search.txt").bufferedWriter()).close()
+                (index ?: file("search.txt").bufferedWriter()).use { carryIndex(it) }
                 index = null
+                carryRecent()
                 write(file("recent.json"), json.encodeToString(Recent.serializer(), Recent(recentMovies, recentSeries)))
                 if (complete) for (kind in Kind.catalog) if (!file("$kind-groups.json").isFile) write(file("$kind-groups.json"), "[]")
             } catch (e: Exception) {
@@ -556,11 +581,29 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
                     val target = dir(sourceId)
                     target.mkdirs()
                     File(target, "meta.json").delete()
-                    target.listFiles()?.forEach { if (it.isFile && isCatalogFile(it.name)) it.delete() }
-                    dir.listFiles()?.forEach { staged ->
-                        val dest = File(target, staged.name)
-                        if (!staged.renameTo(dest)) staged.copyTo(dest, overwrite = true)
+                    // A carried group's file stays, or goes to its new index by way of a name no
+                    // group has: two groups may be trading places.
+                    val kept = HashSet<String>()
+                    val parked = ArrayList<Pair<File, File>>()
+                    for ((kind, moved) in carried) {
+                        for ((from, to) in moved) {
+                            val dest = File(target, "$kind-g-$to.json")
+                            if (from == to) {
+                                kept.add(dest.name)
+                                continue
+                            }
+                            val park = File(target, dest.name + ".keep")
+                            park.delete()
+                            if (!File(target, "$kind-g-$from.json").renameTo(park)) throw IOException("a carried group could not be moved")
+                            kept.add(park.name)
+                            parked.add(park to dest)
+                        }
                     }
+                    target.listFiles()?.forEach { if (it.isFile && isCatalogFile(it.name) && it.name !in kept) it.delete() }
+                    val (lists, others) = dir.listFiles().orEmpty().partition { it.name.endsWith("-groups.json") }
+                    for (staged in others) moveIn(staged, File(target, staged.name))
+                    for ((park, dest) in parked) if (!park.renameTo(dest)) throw IOException("a carried group could not be moved")
+                    for (staged in lists) moveIn(staged, File(target, staged.name))
                     dir.deleteRecursively()
                     File(target, "meta.json").writeText(json.encodeToString(Meta.serializer(), extra(Meta(nowSec(), counts))))
                     true
@@ -593,14 +636,86 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
                         w.write(line)
                         w.write("\n")
                     }
-                    when (item) {
-                        is Movie -> keepRecent(recentMovies, RecentMovie(groupIndex, item)) { it.item.added }
-                        is Series -> keepRecent(recentSeries, RecentSeries(groupIndex, item)) { it.item.added }
-                        is Channel -> {}
-                    }
+                    addToRecent(groupIndex, item)
                 }
             } catch (e: Exception) {
                 ok = false
+            }
+        }
+
+        private fun addToRecent(groupIndex: Int, item: CatalogItem) {
+            when (item) {
+                is Movie -> keepRecent(recentMovies, RecentMovie(groupIndex, item)) { it.item.added }
+                is Series -> keepRecent(recentSeries, RecentSeries(groupIndex, item)) { it.item.added }
+                is Channel -> {}
+            }
+        }
+
+        /**
+         * The committed search.txt's lines of the carried groups, each with its group's new index,
+         * after the lines of the groups put: one pass over the text instead of a decode of every
+         * item. A group's lines stay in their order, which is the order of its file (ids.idx
+         * counts on it).
+         */
+        private fun carryIndex(out: BufferedWriter) {
+            if (carried.isEmpty()) return
+            val old = this@Cache.file(sourceId, "search.txt")
+            lock.read {
+                if (!old.isFile) {
+                    // No index to take the lines from: the groups' items say them once more.
+                    for ((kind, moved) in carried) {
+                        for ((from, to) in moved.entries.sortedBy { it.value }) {
+                            for (item in items(sourceId, kind, from).orEmpty()) {
+                                val line = indexLine(kind, item, to)
+                                if (line.isNotEmpty()) {
+                                    out.write(line)
+                                    out.write("\n")
+                                }
+                            }
+                        }
+                    }
+                    return
+                }
+                old.bufferedReader().use { r ->
+                    while (true) {
+                        val line = r.readLine() ?: break
+                        // kind \t id \t groupIndex \t name, as parseIndexLine reads it.
+                        val a = line.indexOf('\t')
+                        val b = line.indexOf('\t', a + 1)
+                        val c = line.indexOf('\t', b + 1)
+                        if (a <= 0 || b < 0 || c < 0) continue
+                        val moved = carried.entries.firstOrNull { it.key.length == a && line.startsWith(it.key) }?.value ?: continue
+                        val to = moved[line.substring(b + 1, c).trim().toIntOrNull() ?: 0] ?: continue
+                        out.write(line, 0, b + 1)
+                        out.write(to.toString())
+                        out.write(line, c, line.length - c)
+                        out.write("\n")
+                    }
+                }
+            }
+        }
+
+        /**
+         * Recently added of the carried groups. While every title recent.json lists is of a group
+         * that came along, the list is the committed one with the new indexes. When one is not (a
+         * category the provider dropped held one of the newest), titles further down move up, and
+         * only the groups' items can say which: the carried groups of that kind are read for it.
+         */
+        private fun carryRecent() {
+            if (carried.isEmpty()) return
+            val listed = this@Cache.file(sourceId, "recent.json").isFile
+            val old = recent(sourceId)
+            for ((kind, moved) in carried) {
+                val entries: List<Pair<Int, CatalogItem>> = when (kind) {
+                    Kind.MOVIE -> old.movie.map { it.groupIndex to it.item }
+                    Kind.SERIES -> old.series.map { it.groupIndex to it.item }
+                    else -> continue
+                }
+                if (listed && entries.all { it.first in moved }) {
+                    for ((from, item) in entries) addToRecent(moved.getValue(from), item)
+                } else {
+                    for ((from, to) in moved.entries.sortedBy { it.value }) items(sourceId, kind, from)?.forEach { addToRecent(to, it) }
+                }
             }
         }
 
@@ -619,6 +734,10 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
                 ok = false
             }
         }
+
+        private fun moveIn(staged: File, dest: File) {
+            if (!staged.renameTo(dest)) staged.copyTo(dest, overwrite = true)
+        }
     }
 
     // ---- on-demand groups ------------------------------------------------------------------------
@@ -628,34 +747,124 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
      * the groups file (clearing [Group.wholeEmpty]: it has a file now) and adds it to search.txt
      * and recent.json.
      */
-    fun writeLazyItems(sourceId: String, kind: String, groupIndex: Int, items: List<CatalogItem>): Boolean = lock.write {
-        try {
-            if (!writeItems(itemFile(sourceId, kind, groupIndex), kind, items)) return@write false
-            val groups = groups(sourceId, kind)
-            if (groups != null && groupIndex in groups.indices) {
-                val updated = groups.toMutableList().also { it[groupIndex] = it[groupIndex].copy(count = items.size, wholeEmpty = null) }
-                file(sourceId, "$kind-groups.json").writeText(json.encodeToString(ListSerializer(Group.serializer()), updated))
+    fun writeLazyItems(sourceId: String, kind: String, groupIndex: Int, items: List<CatalogItem>): Boolean {
+        val w = lazyWriter(sourceId, kind)
+        val put = w.put(groupIndex, items)
+        return w.close() && put
+    }
+
+    /** Starts a run of on-demand groups of one kind written into the committed catalog. */
+    fun lazyWriter(sourceId: String, kind: String): LazyWriter = LazyWriter(sourceId, kind)
+
+    /**
+     * Writes on-demand groups of one kind into the committed catalog one after the other (the
+     * whole-list pass writes hundreds). [put] makes a group readable at once: its file is in
+     * place and its lines are in search.txt. Its count in the groups file and its titles in
+     * recent.json follow with the next flush, every [LAZY_FLUSH] groups and at [close], so those
+     * two files are decoded and written once per batch instead of once per group. The write lock
+     * is held for a rename and an append, not for the encoding of a category. Close it in a
+     * `finally`, so a run that is cut off still records what it wrote.
+     */
+    inner class LazyWriter internal constructor(val sourceId: String, val kind: String) {
+        /** The counts of the groups written since the last flush, by group index. */
+        private val counts = LinkedHashMap<Int, Int>()
+
+        /** The newest titles of those groups: what recent.json may take in. */
+        private val movies = ArrayList<RecentMovie>()
+        private val series = ArrayList<RecentSeries>()
+
+        /**
+         * Writes the items of the group at `groupIndex`, replacing its file when it has one. False
+         * when it could not be written; nothing of it is recorded then.
+         */
+        fun put(groupIndex: Int, items: List<CatalogItem>): Boolean {
+            val dest = itemFile(sourceId, kind, groupIndex)
+            // Encoded beside it with no lock held: readers wait for the rename only.
+            val staged = File(dest.path + ".tmp")
+            if (!writeItems(staged, kind, items)) return false
+            val lines = StringBuilder()
+            for (item in items) {
+                val line = indexLine(kind, item, groupIndex)
+                if (line.isNotEmpty()) lines.append(line).append('\n')
             }
-            val lines = items.map { indexLine(kind, it, groupIndex) }.filter { it.isNotEmpty() }
-            if (lines.isNotEmpty()) file(sourceId, "search.txt").appendText(lines.joinToString("\n", postfix = "\n"))
-            if (kind != Kind.LIVE) {
-                val recent = recent(sourceId)
-                val movies = recent.movie.toMutableList()
-                val series = recent.series.toMutableList()
-                for (item in items) {
-                    when (item) {
-                        is Movie -> keepRecent(movies, RecentMovie(groupIndex, item)) { it.item.added }
-                        is Series -> keepRecent(series, RecentSeries(groupIndex, item)) { it.item.added }
-                        is Channel -> {}
-                    }
+            val placed = lock.write {
+                try {
+                    dest.delete()
+                    if (staged.renameTo(dest) && lines.isNotEmpty()) file(sourceId, "search.txt").appendText(lines.toString())
+                    dest.isFile
+                } catch (e: Exception) {
+                    false
+                } finally {
+                    staged.delete()
+                    memory.wrote(dir(sourceId).name, dest.name, catalog = true)
                 }
-                file(sourceId, "recent.json").writeText(json.encodeToString(Recent.serializer(), Recent(movies, series)))
             }
-            true
-        } catch (e: Exception) {
-            false
-        } finally {
-            for (name in listOf("$kind-g-$groupIndex.json", "$kind-groups.json", "recent.json")) memory.wrote(dir(sourceId).name, name, catalog = true)
+            if (!placed) return false
+            return record(groupIndex, items)
+        }
+
+        /**
+         * Takes in a group that has its file but no count in the groups file (a run cut off
+         * between two flushes left it so): its count and its newest titles, without writing the
+         * group or its search.txt lines again. False when the file does not read.
+         */
+        fun adopt(groupIndex: Int): Boolean = record(groupIndex, items(sourceId, kind, groupIndex) ?: return false)
+
+        private fun record(groupIndex: Int, items: List<CatalogItem>): Boolean {
+            for (item in items) {
+                when (item) {
+                    is Movie -> keepRecent(movies, RecentMovie(groupIndex, item)) { it.item.added }
+                    is Series -> keepRecent(series, RecentSeries(groupIndex, item)) { it.item.added }
+                    is Channel -> {}
+                }
+            }
+            counts[groupIndex] = items.size
+            return counts.size < LAZY_FLUSH || close()
+        }
+
+        /**
+         * Records what was put since the last flush: each group's count in the groups file
+         * (clearing [Group.wholeEmpty]: it has a file now) and the newest titles in recent.json.
+         * Both files are read as they are now, so another writer's change between two flushes is
+         * kept. The writer can go on after it.
+         */
+        fun close(): Boolean {
+            if (counts.isEmpty()) return true
+            return lock.write {
+                var wroteGroups = false
+                var wroteRecent = false
+                try {
+                    val groups = groups(sourceId, kind)
+                    if (groups != null && counts.keys.any { it in groups.indices }) {
+                        val updated = groups.toMutableList()
+                        for ((i, n) in counts) if (i in updated.indices) updated[i] = updated[i].copy(count = n, wholeEmpty = null)
+                        wroteGroups = true
+                        file(sourceId, "$kind-groups.json").writeText(json.encodeToString(groupList, updated))
+                    }
+                    if (movies.isNotEmpty() || series.isNotEmpty()) {
+                        val old = recent(sourceId)
+                        val m = old.movie.toMutableList()
+                        val s = old.series.toMutableList()
+                        // A group written again does not list its titles twice.
+                        for (e in movies) if (m.none { it.groupIndex == e.groupIndex && it.item.id == e.item.id }) keepRecent(m, e) { it.item.added }
+                        for (e in series) if (s.none { it.groupIndex == e.groupIndex && it.item.id == e.item.id }) keepRecent(s, e) { it.item.added }
+                        val merged = Recent(m, s)
+                        if (merged != old) {
+                            wroteRecent = true
+                            file(sourceId, "recent.json").writeText(json.encodeToString(Recent.serializer(), merged))
+                        }
+                    }
+                    true
+                } catch (e: Exception) {
+                    false
+                } finally {
+                    counts.clear()
+                    movies.clear()
+                    series.clear()
+                    if (wroteGroups) memory.wrote(dir(sourceId).name, "$kind-groups.json", catalog = true)
+                    if (wroteRecent) memory.wrote(dir(sourceId).name, "recent.json", catalog = true)
+                }
+            }
         }
     }
 
@@ -814,6 +1023,12 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
         private const val MISSES_MAX = 4
 
         /**
+         * On-demand groups a [LazyWriter] writes before it records their counts and newest titles:
+         * the most a category's count in the groups file runs behind its file.
+         */
+        const val LAZY_FLUSH = 50
+
+        /**
          * How much decoded catalog a cache keeps in memory for a heap of `maxHeap` bytes: a
          * thirty-second of it, 2 MB at least and 8 MB at most. Under a heap limit of 192 MB (the
          * Android TV emulator's, with 2 GB of memory like a Fire TV Stick 4K Max) that is 6 MB,
@@ -832,6 +1047,16 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
             if (name == "meta.json" || name == "search.txt" || name == "recent.json" || name.startsWith("ids.")) return true
             if (name.endsWith("-groups.json")) return true
             return listOf(Kind.LIVE, Kind.MOVIE, Kind.SERIES, Kind.EPISODE).any { name.startsWith("$it-g-") }
+        }
+
+        /**
+         * A kind's groups as [SyncWriter.putGroups] writes them: what a provider compares the
+         * committed groups with to see whether a sync would change them.
+         */
+        internal fun indexed(kind: String, groups: List<Group>): List<Group> = groups.mapIndexed { i, g ->
+            val is4k = if (kind != Kind.LIVE && g.name.contains("⁴ᴷ")) true else g.is4k
+            val clean = cleanLabel(g.name)
+            g.copy(index = i, name = clean, raw = if (clean != g.name) g.name else g.raw, is4k = is4k)
         }
 
         /** Inserts into a newest-first list capped at [RECENT_MAX]; items without a time stay out. */

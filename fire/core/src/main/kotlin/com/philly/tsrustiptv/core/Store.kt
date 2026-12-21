@@ -186,12 +186,16 @@ class Store(private val dir: File, async: Boolean = true) {
         true
     }
 
-    /** Changes a saved source, e.g. `{ it.copy(lastSync = now, counts = counts) }`. False when unknown. */
-    fun updateSource(id: String, change: (Source) -> Source): Boolean = synchronized(lock) {
+    /**
+     * Changes a saved source, e.g. `{ it.copy(lastSync = now, counts = counts) }`. False when unknown.
+     * `quiet` saves the change without moving `changes` or `sourcesChanged`: for the time of a sync
+     * that found nothing new, which gives no list a reason to load again.
+     */
+    fun updateSource(id: String, quiet: Boolean = false, change: (Source) -> Source): Boolean = synchronized(lock) {
         val at = sourceList.indexOfFirst { it.id == id }
         if (at < 0) return false
         sourceList = sourceList.toMutableList().also { it[at] = change(it[at]).copy(id = id) }
-        saved(SOURCES)
+        saved(SOURCES, quiet)
         true
     }
 
@@ -409,9 +413,9 @@ class Store(private val dir: File, async: Boolean = true) {
 
     /**
      * A section changed: readers get new views, its write is queued unless one already waits, and
-     * `changes` says so. Call with the lock held.
+     * `changes` says so, unless the change is `quiet`. Call with the lock held.
      */
-    private fun saved(section: String) {
+    private fun saved(section: String, quiet: Boolean = false) {
         listViews.remove(section)
         keyViews.remove(section)
         if (section == WATCHED) {
@@ -425,6 +429,7 @@ class Store(private val dir: File, async: Boolean = true) {
             // On the writer thread: the section as its latest change left it, encoded there.
             w.execute { unwritten.remove(section)?.let { encode -> write(section, encode()) } }
         }
+        if (quiet) return
         stamp++
         changeFlow.value = StoreChange(section, stamp)
         if (section == SOURCES) sourcesFlow.value = sourcesFlow.value + 1

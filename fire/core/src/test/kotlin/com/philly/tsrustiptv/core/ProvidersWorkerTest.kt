@@ -80,8 +80,8 @@ class ProvidersWorkerTest {
         val order = idx.order(listOf(Group("a", "Netflix"), Group("b", "DE - Series"), Group("c", "English Series")), Kind.SERIES)
         assertEquals("main English series first, the foreign group skipped", listOf(2, 0), order)
         assertEquals("wx", idx.current?.sourceId)
-        assertEquals("series come first", Kind.SERIES, idx.current?.kind)
-        for (i in 0..10) {
+        assertTrue("the whole lists come first, live ahead of series", idx.current!!.whole && idx.current!!.kind == Kind.LIVE)
+        for (i in 0..15) {
             if (!idx.active) break
             idx.step()
         }
@@ -134,7 +134,7 @@ class ProvidersWorkerTest {
         val idx = w.indexer
         assertTrue(w.app.catalog.sync("wx", force = true).isOk)
         // The category passes (wholeListPass covers the whole lists).
-        w.app.cache.updateMeta("wx") { it.copy(wholeIndexed = listOf(Kind.SERIES, Kind.MOVIE)) }
+        w.app.cache.updateMeta("wx") { it.copy(wholeIndexed = listOf(Kind.LIVE, Kind.SERIES, Kind.MOVIE)) }
         idx.plan()
         w.panel.fail["get_series"] = 0
         idx.step()
@@ -209,13 +209,18 @@ class ProvidersWorkerTest {
 
         val idx = w.indexer
         idx.plan()
+        assertTrue("the whole live list comes first", idx.current!!.whole && idx.current!!.kind == Kind.LIVE)
+        idx.step()
+        val live = w.panel.calls.filter { ProviderFakes.queryParam(it.url, "action") == "get_live_streams" }
+        assertEquals("one request for every live channel", listOf(""), live.map { ProviderFakes.queryParam(it.url, "category_id") })
+        assertEquals(listOf(Kind.LIVE), w.app.cache.meta("wx")!!.wholeIndexed)
         assertEquals(Kind.SERIES, idx.current?.kind)
-        assertTrue("the whole series list comes first", idx.current!!.whole)
+        assertTrue("then the whole series list", idx.current!!.whole)
         idx.step()
         val asked = w.panel.calls.filter { ProviderFakes.queryParam(it.url, "action") == "get_series" }
         assertEquals("one request", 1, asked.size)
         assertEquals("for the whole list", "", ProviderFakes.queryParam(asked[0].url, "category_id"))
-        assertEquals(listOf(Kind.SERIES), w.app.cache.meta("wx")!!.wholeIndexed)
+        assertEquals(listOf(Kind.LIVE, Kind.SERIES), w.app.cache.meta("wx")!!.wholeIndexed)
         assertTrue("the next pass is the movies' whole list", idx.current!!.whole && idx.current!!.kind == Kind.MOVIE)
         assertTrue(idx.revision.value >= 1)
 
@@ -232,11 +237,12 @@ class ProvidersWorkerTest {
         assertEquals(40000, w.app.cache.items("wx", Kind.SERIES, seriesGroups.indexOfFirst { it.id == "156" })!!.size - 1)
         val empty = seriesGroups.indexOfFirst { it.id == "2072" }
         assertFalse("a category the list has nothing for stays unfetched", w.app.cache.hasItems("wx", Kind.SERIES, empty))
-        assertFalse(w.app.cache.file("wx", "xt-spill").exists())
-        assertFalse(w.app.cache.file("wx", "xt-list.tmp").exists())
+        assertFalse(w.app.cache.file("wx", "xt-spill-series").exists())
+        assertFalse(w.app.cache.file("wx", "xt-whole-series.json").exists())
+        assertFalse(w.app.cache.file("wx", "xt-whole-series.tmp").exists())
 
         idx.step()
-        assertEquals(listOf(Kind.SERIES, Kind.MOVIE), w.app.cache.meta("wx")!!.wholeIndexed)
+        assertEquals(listOf(Kind.LIVE, Kind.SERIES, Kind.MOVIE), w.app.cache.meta("wx")!!.wholeIndexed)
         assertTrue("then the category passes", idx.current?.whole == false)
         val movie = cat.search("stranger things", 30).getOrNull()!!.single { it.kind == Kind.MOVIE }
         assertEquals("NETFLIX DOCU-MOVIES", movie.group)
@@ -250,7 +256,7 @@ class ProvidersWorkerTest {
 
         // A re-sync keeps the categories and the record of the pass.
         assertTrue(cat.sync("wx", force = true).isOk)
-        assertEquals(listOf(Kind.SERIES, Kind.MOVIE), w.app.cache.meta("wx")!!.wholeIndexed)
+        assertEquals(listOf(Kind.LIVE, Kind.SERIES, Kind.MOVIE), w.app.cache.meta("wx")!!.wholeIndexed)
         assertTrue(cat.search("stranger things", 30).getOrNull()!!.any { it.ref == "wx|series|1" })
         idx.plan()
         assertTrue(idx.current?.whole == false)
@@ -281,7 +287,8 @@ class ProvidersWorkerTest {
         var now = 1_000_000L
         val idx = XtreamIndexer(w.app.catalog, w.app.store, w.app.cache, idleFor = { idle }, clock = { now }, tickMs = 5)
         idx.plan()
-        idx.step() // the series list: the panel answers at once
+        idx.step() // the live list: the panel answers at once
+        idx.step() // the series list too
         assertEquals(Kind.MOVIE, idx.current?.kind)
         val again = CountDownLatch(1)
         w.app.http.on("action=get_vod_streams") {
@@ -293,7 +300,7 @@ class ProvidersWorkerTest {
         assertTrue(again.await(5, TimeUnit.SECONDS))
         idle = 0 // a stream starts
         withTimeout(5000) { step.join() }
-        assertEquals("not done", listOf(Kind.SERIES), w.app.cache.meta("wx")!!.wholeIndexed)
+        assertEquals("not done", listOf(Kind.LIVE, Kind.SERIES), w.app.cache.meta("wx")!!.wholeIndexed)
         assertEquals("tried again later", Kind.MOVIE, idx.current?.kind)
         assertEquals(0, idx.current!!.fails)
         assertTrue(idx.current!!.waitUntil > now)
@@ -460,12 +467,9 @@ class ProvidersWorkerTest {
         // A re-sync keeps the categories and the record: the pass is not repeated.
         assertTrue(w.app.catalog.sync("wx", force = true).isOk)
         assertEquals("english", w.app.cache.meta("wx")!!.matchedIndexed)
-        // A sync does not carry the series record over (as before Streaming): that pass runs again
-        // over the categories it has no file for, and the service categories do not follow it.
-        idx.plan()
-        assertEquals(Kind.SERIES, idx.current?.kind)
-        assertFalse(idx.current!!.matched)
-        w.app.cache.updateMeta("wx") { it.copy(seriesIndexed = "english") }
+        // It found the categories as they were, so the series record stands as well: neither
+        // that pass nor the service categories run again, and live is next as it was.
+        assertEquals("english", w.app.cache.meta("wx")!!.seriesIndexed)
         idx.plan()
         assertEquals(Kind.LIVE, idx.current?.kind)
         assertFalse(idx.current!!.matched)
@@ -490,7 +494,7 @@ class ProvidersWorkerTest {
 
         // Without the relay the source gets its whole lists, never this plan.
         w.app.relay = null
-        w.app.cache.updateMeta("wx") { it.copy(wholeIndexed = listOf(Kind.SERIES, Kind.MOVIE), matchedIndexed = null, liveIndexed = null) }
+        w.app.cache.updateMeta("wx") { it.copy(wholeIndexed = listOf(Kind.LIVE, Kind.SERIES, Kind.MOVIE), matchedIndexed = null, liveIndexed = null) }
         idx.plan()
         assertEquals(Kind.LIVE, idx.current?.kind)
         assertFalse(idx.current!!.matched)
@@ -644,7 +648,7 @@ class ProvidersWorkerTest {
         assertTrue(w.app.catalog.sync("wx", force = true).isOk)
         assertTrue("the whole lists are to come", idx.willFill("wx"))
 
-        // Both whole lists fail three times while the series pass is not done: still true.
+        // The series and movie lists fail three times while the series pass is not done: still true.
         w.panel.fail["get_series"] = 404
         w.panel.fail["get_vod_streams"] = 404
         idx.plan()
@@ -655,7 +659,7 @@ class ProvidersWorkerTest {
             steps++
         }
         assertFalse("both whole lists gave up", idx.current?.whole == true)
-        assertNull(w.app.cache.meta("wx")!!.wholeIndexed)
+        assertEquals("the live list came in", listOf(Kind.LIVE), w.app.cache.meta("wx")!!.wholeIndexed)
         assertTrue("the series pass still runs", idx.willFill("wx"))
         w.app.cache.updateMeta("wx") { it.copy(seriesIndexed = "english") }
         assertFalse("nothing left that fills categories (live does not count)", idx.willFill("wx"))
@@ -699,7 +703,7 @@ class ProvidersWorkerTest {
         assertEquals("the first source is asked once, and refuses", 1, refused())
         assertFalse(idx.willFill("wx"))
         assertEquals("english", w.app.cache.meta("wy")!!.seriesIndexed)
-        assertEquals(listOf(Kind.SERIES, Kind.MOVIE), w.app.cache.meta("wy")!!.wholeIndexed)
+        assertEquals(listOf(Kind.LIVE, Kind.SERIES, Kind.MOVIE), w.app.cache.meta("wy")!!.wholeIndexed)
 
         // Another source's sync ends, and Search asks for one of the refused source's categories.
         idx.fetchLater("wx", Kind.MOVIE, movieGroup)
@@ -963,7 +967,7 @@ class ProvidersWorkerTest {
         val w = Worker()
         val idx = w.indexer
         assertTrue(w.app.catalog.sync("wx", force = true).isOk)
-        w.app.cache.updateMeta("wx") { it.copy(wholeIndexed = listOf(Kind.SERIES, Kind.MOVIE)) }
+        w.app.cache.updateMeta("wx") { it.copy(wholeIndexed = listOf(Kind.LIVE, Kind.SERIES, Kind.MOVIE)) }
         idx.plan()
         assertTrue(idx.willFill("wx"))
         w.panel.fail["get_series"] = 404

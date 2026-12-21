@@ -1264,7 +1264,7 @@ the app was last away (`App.idleMs`); the build waits on the same gate between c
 `refresh()` builds and, when the build merged, loads the new summary. Once per loaded
 generation, behind the same gate and after the refresh that may replace it, the loop asks the
 cache what the saved rows of a service page would ask it (`fillSavedAhead`, see Queries): the
-first page opened then waits for none of it. `status`
+first page opened then waits for none of what the cache holds. `status`
 (`IndexStatus`: `generation`, `ready`, `building`, `lastError`) is what screens watch;
 `generation` only ever rises, also when Clear cache drops the index and the folders restart at
 `g1`. Clear cache drops the summary in memory the moment `cleared` moves, so screens see "not
@@ -1311,7 +1311,10 @@ services (`streamingHidden`) leave the wall only.
   else, for the newest 100, by the cached item's full name through `keys.bin`, remembered per
   generation. The cached items are read by id, no category decoded: one `Cache.find` per source
   for both kinds (Cache, Reads by id). The run loop asks for the newest 100 of both lists
-  ahead, once per generation (Run time), so a page asks only for what was saved since. One card
+  ahead, once per generation (Run time), so a page asks only for what was saved since and for
+  what the cache did not hold then: the look ahead remembers no miss, because a category that
+  feeds no service can be fetched later without a new generation, and only a page's own miss
+  stands until the next one. One card
   per title; the entry's own copy is shown when it is visible, so resume finds
   its position. A saved entry is judged by the parental rules alone, on its own copy (for an
   episode also its series ref) and the category that copy sits in: hidden or Hide-locked, it is

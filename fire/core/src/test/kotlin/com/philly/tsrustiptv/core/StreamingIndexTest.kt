@@ -563,6 +563,29 @@ class StreamingIndexTest {
         assertTrue(app.http.calls.isEmpty())
     }
 
+    @Test fun aSavedTitleCachedAfterTheLookAheadIsStillFound() = runBlocking {
+        // An on-demand category that feeds no service is not in the cache when the generation is
+        // loaded and the saved titles are looked up ahead. Fetching it later builds no new
+        // generation, so what the look-ahead did not find must not stand for the page's answer.
+        val app = TestApp()
+        StreamingFixtures.small(app)
+        StreamingFixtures.writeSource(
+            app, "sc",
+            movies = listOf(
+                FixtureGroup(StreamingFixtures.category(Kind.MOVIE, "NETFLIX MOVIES"), listOf(FixtureTitle("n1", "Zorvanel Quintessa (2004)", added = 1_700_005_000))),
+                FixtureGroup(StreamingFixtures.category(Kind.MOVIE, "IR - PERSIAN SUB/DUB"), null),
+            ),
+            type = "xtream", lazy = true,
+        )
+        app.store.setPosition(ref("sc", Kind.MOVIE, "p1"), "Zorvanel Quintessa (2004)", 700, 7000)
+        val index = streamingIndexOf(app)
+        index.refresh()
+        index.fillSavedAhead()
+        assertTrue(app.cache.writeLazyItems("sc", Kind.MOVIE, 1, listOf(Movie(id = "p1", name = "Zorvanel Quintessa (2004)", groupId = "movie-1"))))
+        assertFalse("the category feeds no service: no new generation", index.refresh().merged)
+        assertEquals(listOf("Zorvanel Quintessa"), index.continueWatching(netflix).map { it.title.name })
+    }
+
     @Test fun theLoopLooksSavedTitlesUpAheadOncePerGeneration() = runBlocking {
         val app = TestApp()
         val (watched, listed) = savedOutsideAService(app)

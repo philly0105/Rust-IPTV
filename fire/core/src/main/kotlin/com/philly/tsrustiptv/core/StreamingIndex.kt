@@ -794,12 +794,14 @@ class StreamingIndex(
      * the newest [SAVED_KEY_MAX] entries of Continue watching and of My List, the ones [saved]
      * matches by title when their ref is not in the service. Whichever service is opened, most
      * entries belong to another, so nearly all of them are asked for. Cache reads only, for
-     * both lists in one read per source; no provider request.
+     * both lists in one read per source; no provider request. Only what the cache holds is
+     * remembered: a title of a category not fetched yet may be there by the time a page opens,
+     * and a category that feeds no service brings no new generation to forget the miss.
      */
     internal fun fillSavedAhead() {
         val rules = ReadRules(store, parental)
         val entries = store.continueWatching().take(SAVED_KEY_MAX) + store.newestFirst(Store.MYLIST).take(SAVED_KEY_MAX)
-        fillSavedKeys(entries.mapNotNull { entry -> target(entry, rules)?.let { entry to it } })
+        fillSavedKeys(entries.mapNotNull { entry -> target(entry, rules)?.let { entry to it } }, misses = false)
     }
 
     /**
@@ -807,16 +809,20 @@ class StreamingIndex(
      * source for both kinds, each item read by its id and no category decoded (Cache, Reads by
      * id). An entry that remembers its group is looked for there first; positions and My List
      * entries are saved without one. The saved 40-character name is never used; the cached
-     * item's full name is.
+     * item's full name is. `misses`: a ref the cache does not hold is remembered as not found,
+     * which is what a page does; the look ahead leaves it open for the page to ask again.
      */
-    private fun fillSavedKeys(wanted: List<Pair<Entry, Target>>) {
+    private fun fillSavedKeys(wanted: List<Pair<Entry, Target>>, misses: Boolean = true) {
         val open = wanted.filter { (_, t) -> savedKeys[t.ref] == null }
         if (open.isEmpty()) return
         for ((sourceId, asked) in open.groupBy { (_, t) -> t.sourceId }) {
             val wants = asked.map { (entry, t) -> ItemWant(t.kind, t.id, entry.g.takeIf { t.ref == entry.r }) }
             // The group a hit names is the saved copy's own: its locks and hides key on it.
             val hits = cache.find(sourceId, wants).associateBy { it.ref }
-            for ((_, t) in asked) savedKeys[t.ref] = hits[t.ref]?.let { keyOf(t, it.item, it.group, it.groupIndex) } ?: NOT_FOUND
+            for ((_, t) in asked) {
+                val hit = hits[t.ref]
+                if (hit != null) savedKeys[t.ref] = keyOf(t, hit.item, hit.group, hit.groupIndex) else if (misses) savedKeys[t.ref] = NOT_FOUND
+            }
         }
     }
 

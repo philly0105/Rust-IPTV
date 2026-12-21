@@ -520,10 +520,37 @@ background (`App.refreshStale`, run by the shell); no new round starts while the
 first round waits those ten seconds so the first screen loads and comes to rest without a sync
 beside it; Home still syncs a source that has no catalog at once.
 
-Search matching and ranking (`Search.kt`, home) reads `search.txt` through the cache
-(`cache.forEachIndexLine`, `parseIndexLine`); the worker exposes it as `search(query, limit)` by
-calling its `SearchEngine`, `search(query, sources, limit, cache, keep)`, where
-`keep(ref, groupName)` refuses what parental controls and the Categories setting hide.
+Search matching and ranking (`Search.kt`, home): the worker exposes it as `search(query, limit)`
+by calling its `SearchEngine`, `search(query, sources, limit, cache, keep)`, where
+`keep(ref, groupName)` refuses what parental controls and the Categories setting hide. A search
+goes in three steps:
+
+- Reading. Every source's `search.txt` is read as bytes, the files laid end to end and cut into
+  shares of 256 KB or more, one thread each: the caller's and up to two of the search's own
+  pool, so three at most and one core left to the screen. A share starts at the first line that
+  begins in it, and the shares' matches are joined in file order, so equal ranks still go by
+  catalog order. A name of plain ASCII that does not hold the query's longest word is left
+  after one pass over its bytes; every other name is folded and scored.
+- The next letter. The lines whose name holds every word of the query somewhere are all a
+  longer query can match. They are kept as the index holds them, their bytes and places within
+  1 MB (`KEPT_BYTES`); a query that matches more keeps none. A query that can only match among
+  the kept lines (each word of the last query is inside one of its words: a letter more, a word
+  more) is asked of them and reads no file, as long as no source's index changed
+  (`Cache.generation` and the size and time of `search.txt`, taken before the read). Anything
+  else reads the files again: a letter taken back, another list of sources, a category the
+  background index wrote.
+- Results. The best lines of each kind are read again by offset and `keep` is asked; only the
+  lines that may be shown, as many as the limit still misses, have their items read, in one
+  `Cache.find` per source for the three kinds together, each item cut out of the group its
+  line names (Cache, Reads by id). A line whose group no longer holds its item is skipped and
+  the next best lines are asked in another round. The items of the last results (256) stay at
+  hand by ref and group for as long as their source's generation stands, so a letter more reads
+  only the titles it brings.
+
+A search whose caller was cancelled stops: its threads look every 4,096 lines, the result step
+before each read. Measured on the benchmark library (170,000 lines in 7.4 MB of `search.txt`,
+desktop JVM): three letters answer in 10 ms where reading on one thread and decoding
+every result's category took 46 ms, and the fourth letter after them in 2 ms instead of 39.
 
 An Xtream sync fetches category lists only, so search knows nothing of a category nobody opened.
 `XtreamIndexer` (providers) fetches the rest in the background. First the whole lists, series

@@ -7,11 +7,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.random.Random
 
 /**
  * A port of roku/tests/search.test.brs: normalisation, the index file, matching tiers, ranking,
  * the substring fallback and per-kind limits, against tests/fixtures/search-catalog.json; plus
- * the speed of a search over 300,000 lines.
+ * the speed of a search over 300,000 lines, and the search held to the answers of the one before
+ * it (SearchBefore.kt) on a generated library.
  */
 class SearchTest {
     private val fixture = Fixtures.json("search-catalog.json")
@@ -196,15 +198,247 @@ class SearchTest {
         assertEquals("m7", cache.recent("fx").movie[0].item.id)
     }
 
-    @Test fun openGroupsAreBounded() {
-        // By items as well as by groups; the newest group always stays.
-        fun group(size: Int) = CatalogSearch.OpenGroup("", 0, emptyMap(), size)
-        val groups = mutableListOf(group(15000), group(4000), group(3000), group(10))
-        CatalogSearch.trimGroups(groups, 24, 20000)
-        assertEquals(2, groups.size)
-        val one = mutableListOf(group(50000))
-        CatalogSearch.trimGroups(one, 24, 20000)
-        assertEquals(1, one.size)
+    // ---- the search before, and the next letter -----------------------------------------------------
+
+    private val firstWords = listOf(
+        "The", "The", "The", "Star", "Stark", "Start", "Stars", "Station", "Harbor", "Harbour", "Hard", "Hart", "Last", "Lost", "Léon",
+        "Élan", "Über", "BBC", "Sky", "Night", "Knight", "Silent", "Silence", "Dragon", "Dragons", "Winter", "Return", "A",
+    )
+    private val moreWords = listOf(
+        "the", "of", "Last", "Star", "Wars", "Warsaw", "Ward", "News", "Newsroom", "Sports", "Sport", "Harbor", "Straße", "Café", "One",
+        "Two", "Story", "Storm", "Night", "Winter", "Wind", "King", "Kingdom", "Is", "II", "2", "24", "HD", "4K", "(2019)",
+    )
+    private val frontTags = listOf("", "", "", "", "UK | ", "US: ", "[FR] ", "4K - ")
+
+    /** An invented name of words that share beginnings, so a text typed letter by letter keeps matching. */
+    private fun inventedName(r: Random): String {
+        val words = ArrayList<String>()
+        words += firstWords[r.nextInt(firstWords.size)]
+        repeat(r.nextInt(4)) { words += moreWords[r.nextInt(moreWords.size)] }
+        return frontTags[r.nextInt(frontTags.size)] + words.joinToString(" ")
+    }
+
+    private fun inventedItem(kind: String, id: String, name: String, n: Int): CatalogItem = when (kind) {
+        Kind.LIVE -> Channel(id = id, name = name)
+        Kind.MOVIE -> Movie(id = id, name = name, year = (1980 + n % 45).toString(), added = n.toLong())
+        else -> Series(id = id, name = name, added = n.toLong())
+    }
+
+    /**
+     * Two sources of about 18,000 and 12,000 invented titles in groups of very different sizes.
+     * Some titles sit in two groups of their kind, some ids hold spaces, bars and accents, the
+     * largest group of films was written again without half its titles (the index still lists
+     * them) and one group was written twice (the index lists its titles twice).
+     */
+    private fun generatedLibrary(): Pair<Cache, List<Source>> {
+        val cache = Cache(Fixtures.tempDir("search-generated"))
+        val r = Random(20261220)
+        var n = 0
+        for ((sid, sizes) in listOf("ga" to listOf(4000, 10000, 4000), "gb" to listOf(3000, 6000, 3000))) {
+            val w = cache.beginSync(sid)
+            var counts = Counts()
+            for ((k, kind) in Kind.catalog.withIndex()) {
+                val groups = ArrayList<MutableList<CatalogItem>>()
+                var left = sizes[k]
+                while (left > 0) {
+                    val size = minOf(left, listOf(30, 150, 400, 1200, 2500)[r.nextInt(5)])
+                    left -= size
+                    groups += MutableList(size) {
+                        n++
+                        val id = when (n % 97) {
+                            0 -> "id $n"
+                            1 -> "x|$n"
+                            2 -> "é$n"
+                            else -> "$n"
+                        }
+                        inventedItem(kind, id, inventedName(r), n)
+                    }
+                }
+                // A title of two categories is listed in both groups under one id, each copy with its group's id.
+                for (g in 1 until groups.size) {
+                    groups[g] += groups[g - 1].filterIndexed { i, _ -> i % 40 == 7 }.map { item ->
+                        when (item) {
+                            is Channel -> item.copy(groupId = "$kind-$g")
+                            is Movie -> item.copy(groupId = "$kind-$g")
+                            is Series -> item.copy(groupId = "$kind-$g")
+                        }
+                    }
+                }
+                w.putGroups(kind, groups.mapIndexed { g, items -> Group("$kind-$g", "$kind group $g", items.size, kind) })
+                for ((g, items) in groups.withIndex()) w.putItems(kind, g, items)
+                counts = counts.with(kind, sizes[k])
+            }
+            assertTrue(w.commit(counts))
+        }
+        val largest = cache.groups("ga", Kind.MOVIE)!!.maxByOrNull { it.count }!!.index
+        val films = cache.items("ga", Kind.MOVIE, largest)!!
+        assertTrue(cache.writeLazyItems("ga", Kind.MOVIE, largest, films.filterIndexed { i, _ -> i % 2 == 0 } + Movie(id = "late", name = "The Last Harbor Story")))
+        val shows = cache.items("gb", Kind.SERIES, 1)!!
+        assertTrue(cache.writeLazyItems("gb", Kind.SERIES, 1, shows))
+        assertTrue(cache.writeLazyItems("gb", Kind.SERIES, 1, shows))
+        return cache to listOf(Source(id = "none", type = "m3u"), Source(id = "ga", type = "xtream"), Source(id = "", type = "m3u"), Source(id = "gb", type = "m3u"))
+    }
+
+    /** Each text of a person typing `text`: a letter more each time, then a few letters taken back. */
+    private fun typed(text: String): List<String> =
+        (1..text.length).map { text.take(it) } + (1..minOf(3, text.length - 1)).map { text.dropLast(it) }
+
+    /**
+     * The search as it was (SearchBefore.kt) and the search as it is answer the same hits in the
+     * same order, item for item: for texts typed letter by letter (where the next letter is asked
+     * of the lines the last one kept), taken back, and unrelated to the one before; under each
+     * limit and with groups and titles hidden; with the files read in one share, in three and in
+     * many short ones; and again after a group was written between two letters.
+     */
+    @Test fun theSameHitsAsTheSearchBefore() {
+        val (cache, sources) = generatedLibrary()
+        val keeps = listOf<(String, String) -> Boolean>(
+            { _, _ -> true },
+            { _, group -> group.last() !in "147" },
+            { ref, group -> ref.hashCode() % 3 != 0 && !group.endsWith("group 0") },
+        )
+        val limits = listOf(30, 5, 1, 200)
+        val texts = ArrayList<String>()
+        for (text in listOf("the last", "star wars", "harbor", "strasse", "léon", "bbc news", "sky sports 2", "knight", "tation", "arbor st", "zzzz", "uk the", "4k", "a is")) {
+            texts += typed(text)
+        }
+        // Texts unrelated to the one before: pieces cut out of invented names.
+        val r = Random(7)
+        repeat(60) {
+            val name = inventedName(r)
+            val from = r.nextInt(name.length)
+            texts += name.substring(from, minOf(name.length, from + 2 + r.nextInt(7)))
+        }
+        val threads = CatalogSearch.scanThreads
+        val share = CatalogSearch.shareMin
+        val reads = CatalogSearch.indexReads.get()
+        var searches = 0
+        var overflowed = false
+        try {
+            for ((round, shape) in listOf(threads to share, 1 to share, 7 to 4096).withIndex()) {
+                CatalogSearch.scanThreads = shape.first
+                CatalogSearch.shareMin = shape.second
+                for ((i, text) in texts.withIndex()) {
+                    val keep = keeps[(i + round) % keeps.size]
+                    val limit = limits[(i / 2 + round) % limits.size]
+                    assertEquals("\"$text\", limit $limit, round $round", SearchBefore.search(text, sources, limit, cache, keep), search(cache, text, sources, limit, keep))
+                    searches++
+                    if (CatalogSearch.keptBytes() == 0L) overflowed = true
+                    // A group arrives between two letters: the letter after it reads the files again.
+                    if (text == "the la") {
+                        assertTrue(cache.writeLazyItems("gb", Kind.MOVIE, 0, cache.items("gb", Kind.MOVIE, 0)!! + Movie(id = "new$round", name = "The Last Word $round")))
+                    }
+                }
+            }
+        } finally {
+            CatalogSearch.scanThreads = threads
+            CatalogSearch.shareMin = share
+        }
+        // The test means nothing unless both ways were taken: lines kept and asked again, and too many to keep.
+        assertTrue("every search read the files", CatalogSearch.indexReads.get() - reads < searches * 2 / 3)
+        assertTrue("no search matched more lines than are kept", overflowed)
+    }
+
+    @Test fun sharesCutAnywhereFindTheSameLines() {
+        // Two index files of invented names read in two to forty-eight shares: the cuts fall on
+        // line breaks, on first bytes and inside lines, and no line may be lost or change place.
+        val cache = Cache(Fixtures.tempDir("search-shares"))
+        val r = Random(11)
+        val sources = listOf(Source(id = "sa", type = "m3u"), Source(id = "sb", type = "m3u"))
+        for ((s, source) in sources.withIndex()) {
+            val w = cache.beginSync(source.id)
+            w.putGroups(Kind.MOVIE, listOf(Group("g", "Films", 1500, Kind.MOVIE)))
+            w.putItems(Kind.MOVIE, 0, List(1500) { Movie(id = "$s-$it", name = inventedName(r)) })
+            assertTrue(w.commit(Counts(movie = 1500)))
+        }
+        val threads = CatalogSearch.scanThreads
+        val share = CatalogSearch.shareMin
+        try {
+            CatalogSearch.shareMin = 64
+            for (text in listOf("s", "the")) {
+                val want = SearchBefore.search(text, sources, 100_000, cache) { _, _ -> true }
+                assertTrue(want.size > 300)
+                for (shares in 1..48) {
+                    CatalogSearch.scanThreads = shares
+                    // Another text in between, so that each count of shares reads the files.
+                    search(cache, "zz", sources, 1)
+                    assertEquals("\"$text\" in $shares shares", want, search(cache, text, sources, 100_000))
+                }
+            }
+        } finally {
+            CatalogSearch.scanThreads = threads
+            CatalogSearch.shareMin = share
+        }
+    }
+
+    @Test fun aTitleItsGroupDroppedComesFromTheGroupThatHoldsIt() {
+        val cache = Cache(Fixtures.tempDir("search-twins"))
+        val source = listOf(Source(id = "tw", type = "xtream"))
+        val w = cache.beginSync("tw")
+        w.putGroups(Kind.MOVIE, listOf(Group("1", "First", 1, Kind.MOVIE), Group("2", "Second", 2, Kind.MOVIE)))
+        w.putItems(Kind.MOVIE, 0, listOf(Movie(id = "a", name = "Twin Harbor", year = "2001")))
+        w.putItems(Kind.MOVIE, 1, listOf(Movie(id = "a", name = "Twin Harbor", year = "2002"), Movie(id = "b", name = "Other Harbor")))
+        assertTrue(w.commit(Counts(movie = 3)))
+        // The first group is fetched again without the title; the index still lists it there.
+        assertTrue(cache.writeLazyItems("tw", Kind.MOVIE, 0, listOf(Movie(id = "c", name = "Third Thing"))))
+        for (engine in listOf(SearchBefore, CatalogSearch)) {
+            val hits = engine.search("twin", source, 10, cache) { _, _ -> true }
+            assertEquals(listOf("tw|movie|a"), hits.map { it.ref })
+            assertEquals(1, hits[0].groupIndex)
+            assertEquals("Second", hits[0].group)
+            assertEquals("2002", (hits[0].item as Movie).year)
+            // With the group that holds it hidden, the line of the group that dropped it shows nothing.
+            assertEquals(0, engine.search("twin", source, 10, cache) { _, group -> group != "Second" }.size)
+        }
+    }
+
+    @Test fun aLetterMoreReadsNoFile() {
+        val cache = fixtureCache()
+        fun reads(block: () -> Unit): Int {
+            val before = CatalogSearch.indexReads.get()
+            block()
+            return CatalogSearch.indexReads.get() - before
+        }
+        assertEquals(1, reads { assertEquals(listOf("Toy Story", "Toy Story 2", "Toy Story 4"), names(search(cache, "to", sources, 10))) })
+        assertEquals(0, reads { assertEquals(listOf("Toy Story", "Toy Story 2", "Toy Story 4"), names(search(cache, "toy", sources, 10))) })
+        assertEquals(0, reads { assertEquals(listOf("Toy Story 4"), names(search(cache, "toy story 4", sources, 10))) })
+        // A word more in front, with the words in another order.
+        assertEquals(0, reads { assertEquals(listOf("Toy Story 4"), names(search(cache, "4 toy story", sources, 10))) })
+        // A letter less matches lines that were not kept.
+        assertEquals(1, reads { assertEquals(listOf("Toy Story", "Toy Story 2", "Toy Story 4"), names(search(cache, "toy stor", sources, 10))) })
+        // Other sources, or the same in another order: the kept lines name sources by their place.
+        assertEquals(1, reads { assertEquals(listOf("Toy Story", "Toy Story 4", "Toy Story 2"), names(search(cache, "toy story", listOf(fx2, fx), 10))) })
+        // A write to any source that was read: the files are read again.
+        assertEquals(0, reads { search(cache, "toy story 2", listOf(fx2, fx), 10) })
+        assertTrue(cache.writeLazyItems("fx2", Kind.MOVIE, 0, listOf(Movie(id = "t9", name = "Toy Story 2 Again"))))
+        assertEquals(1, reads { assertEquals(listOf("Toy Story 2", "Toy Story 2 Again"), names(search(cache, "toy story 2", listOf(fx2, fx), 10))) })
+    }
+
+    @Test fun onlyAsManyLinesAsAreMissingAreLookedAt() {
+        // Hidden titles are refused before any item is read, and the look stops at the limit.
+        val cache = fixtureCache()
+        val asked = ArrayList<String>()
+        val hits = search(cache, "toy", sources, 2) { ref, _ ->
+            asked.add(ref)
+            ref != "fx|movie|m5"
+        }
+        assertEquals(listOf("Toy Story 2", "Toy Story 4"), names(hits))
+        assertEquals(3, asked.size)
+        assertEquals("fx|movie|m5", asked[0])
+    }
+
+    @Test fun aSearchThatWasReplacedStops() {
+        val cache = fixtureCache()
+        Thread.currentThread().interrupt()
+        try {
+            search(cache, "bbc", sources, 10)
+            org.junit.Assert.fail("the search went on")
+        } catch (e: InterruptedException) {
+            // Stopped, as Catalog.search expects of a cancelled caller.
+        } finally {
+            Thread.interrupted()
+        }
+        assertEquals(listOf("BBC One", "BBC Two", "BBC One HD", "BBC One London", "UK | BBC News"), names(search(cache, "bbc", sources, 10)))
     }
 
     @Test fun aLineLongerThanTheReadBufferIsRead() {

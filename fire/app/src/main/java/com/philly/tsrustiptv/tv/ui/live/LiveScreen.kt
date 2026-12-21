@@ -1,7 +1,8 @@
 // Live TV (live area), a port of the Roku LiveScreen: a groups column (Favorites and Recently
 // watched first, then the source's groups), the channel list of the open group, a preview player
 // and the focused channel's details. Select on a channel previews it; Select again (or Play) goes
-// full screen through nav.play; the preview stops first, so a source never sees two streams.
+// full screen through nav.play: the player takes the preview's stream over when it plays that
+// channel, and in every other case the preview stops first, so a source never sees two streams.
 // With several sources a source button heads the groups column (Up from its first group). Up from
 // the top of the channel list goes to the tab bar; Back from the channels goes to the groups, and
 // from the groups on to the shell, which focuses the tabs. Menu opens the channel or group menu:

@@ -775,6 +775,33 @@ the player, so a finishing one whose callbacks arrive late leaves a newer one al
 `App.inFront` is true while it is started, and `App.playerOpen` while the player screen is open
 (setting a stream up included); the shell sets it.
 
+### Home and Library (`core/Home.kt`, `core/HomeData.kt`, `ui/home/`)
+
+The Store's lists hold refs, so a screen asks `HomeResolver.load` for the catalog entries behind
+them, off the main thread, and `Home` turns the answer into cards (parental rules are applied
+there, when the cards are built).
+
+- One read by id per source (`Catalog.itemsByRefs`) answers every ref of a load, kinds mixed,
+  each with the group its entry remembers (`g`) as the hint. The series of every episode entry
+  go into that same call; a series' info file and a source's `recent.json` are read once per
+  load. No category is decoded.
+- Home's four Store rails show 60, 30, 20 and 30 cards (`Home.railLimits`). A list with a limit
+  is resolved from its newest entry on, the limit and ten more at a time, and only while fewer
+  entries became cards than the rail shows (`Home.shows` decides, so a title that is gone or
+  hidden does not count); its answer ends with the entry that fills the rail. A full Continue
+  watching list (300) or My List (500) so costs what a rail of it shows. Library passes no
+  limits: its tabs show whole lists.
+- `Home.requestLists` marks a resume point of an Xtream title for restoring (rebuilt from its
+  saved name when the catalog dropped it) only when no hidden category could hold it,
+  `Parental.canRestore`, asked once per source and kind. A rebuilt entry is marked
+  (`HomeRes.restored`) and the same rule is asked again when its card is built.
+
+```kotlin
+val lists = home.requestLists(listOf(Home.RESUME, Home.FAV_LIVE, Home.HISTORY, Home.MYLIST))
+val data = resolver.load(lists, sourceIds, recentLimit = 30, limits = Home.railLimits, shows = home::shows)
+val rails = home.homeRails(data)
+```
+
 ### Widgets (`ui/widgets/`)
 
 `FocusRing.kt`: `Modifier.focusRing` (the modifier every focusable uses), `FocusBox`,

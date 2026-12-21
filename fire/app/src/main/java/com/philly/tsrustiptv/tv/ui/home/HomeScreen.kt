@@ -197,7 +197,10 @@ fun HomeScreen() {
         }
     }
     var loaded by remember { mutableStateOf(seed != null) }
-    var applied by remember { mutableIntStateOf(if (seed != null) 1 else 0) }
+    // Counts the loads applied, and starts at 0 for rails from memory too: what's on is asked once
+    // the load below has answered or found the rails standing. Asked from the first frame, its
+    // listing request would be aborted by the load that follows at once, and sent again.
+    var applied by remember { mutableIntStateOf(0) }
     // Goes on from the kept load's count, so a Home opened again finds its stamp standing.
     var reloadTick by remember { mutableIntStateOf(seed?.first?.stamp?.tick ?: 0) }
     var hero by remember { mutableStateOf(seed?.let { Home.pickHero(it.second) }) }
@@ -305,8 +308,10 @@ fun HomeScreen() {
         val last = onScreen[0]
         if (last != null && last.stamp == stamp && !resolver.detailsArrived(last.load)) {
             // Nothing a load reads has changed (a menu closed, a title page was left, Home was
-            // opened again): the rails stand. A source without a catalog is still synced once.
+            // opened again): the rails stand. A source without a catalog is still synced once,
+            // and rails from memory get their what's on.
             syncMissing(last.load.missing)
+            if (applied == 0) applied = 1
             return@LaunchedEffect
         }
         // Writes come in bursts: wait for the last one. Rails from memory are brought up to date at once.

@@ -824,7 +824,9 @@ a locked title still shows none). Then the rule above applies: the same stamp re
 (without the 300 ms wait) and the answer is applied in place, so for that moment a card's
 order or progress can be one load old. With no kept load, or one that may not be shown, Home
 opens on its wait as before. Sources without a catalog are still synced once per screen, and
-the details of rebuilt titles asked once per screen, from the kept load too.
+the details of rebuilt titles asked once per screen, from the kept load too. What's on for the
+channel rails is asked once the load has answered or found nothing to load, not from the first
+frame: a listing request started there would be aborted by the load's answer and sent again.
 
 Home composes a rail from the moment the page, placed for the focused row, has the rail's top
 above the footer, and keeps it composed from then on; 400 ms after the view last changed it

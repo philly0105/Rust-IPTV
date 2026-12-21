@@ -420,6 +420,11 @@ object BenchRunner {
             Home.libraryTabs.joinToString(", ") { tab -> "$tab ${home.librarySections(tab, data).sumOf { it.cards.size }}" }
         }
 
+        h.op("library.first", "Library opens: HomeResolver.load of the one list its first section shows (Favorites), then that section's rails", "the other three lists follow once these rails are on screen") {
+            val data = resolver.load(home.requestLists(listOf(Home.tabList("favorites"))), emptyList(), 0)
+            "favorites ${home.librarySections("favorites", data).sumOf { it.cards.size }}"
+        }
+
         // ---- Live TV ----
         val liveGroups = g.parental.filterGroups(g.catalog.groups(XT, Kind.LIVE).must("live groups"), XT, Kind.LIVE)
         val favEntries = Live.sourceEntries(g.store.list(Store.FAVORITES), XT, Kind.LIVE)

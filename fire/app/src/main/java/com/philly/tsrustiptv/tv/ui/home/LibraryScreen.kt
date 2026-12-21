@@ -225,14 +225,18 @@ fun LibraryScreen() {
         val shown = data
         // Nothing a load reads has changed (a menu closed, a title page was left): the rails stand.
         if (shown != null && loadedUnder[0] == stamp && !resolver.detailsArrived(shown)) return@LaunchedEffect
+        val names = listOf(Home.FAVORITES, Home.MYLIST, Home.RESUME, Home.HISTORY)
         if (shown == null) {
-            // The section the person came for first: its rails don't wait for the other three lists.
-            show(resolver.load(home.requestLists(listOf(Home.tabList(tab))), emptyList(), 0))
-        } else if (loadedUnder[0] != null) {
-            // Writes come in bursts: wait for the last one.
-            delay(300)
+            // The section the person came for first: its rails don't wait for the other three
+            // lists, which are resolved after it and put beside it.
+            val first = resolver.load(home.requestLists(listOf(Home.tabList(tab))), emptyList(), 0)
+            show(first)
+            show(HomeLoad(first.lists + resolver.load(home.requestLists(names - first.lists.keys), emptyList(), 0).lists))
+        } else {
+            // Writes come in bursts: wait for the last one (not when only the first section is in yet).
+            if (loadedUnder[0] != null) delay(300)
+            show(resolver.load(home.requestLists(names), emptyList(), 0))
         }
-        show(resolver.load(home.requestLists(listOf(Home.FAVORITES, Home.MYLIST, Home.RESUME, Home.HISTORY)), emptyList(), 0))
         loadedUnder[0] = stamp
     }
 

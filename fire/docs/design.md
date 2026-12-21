@@ -836,8 +836,9 @@ derived state of the focused card, so moving along a rail composes the screen ag
 the label changes, and the fades of Home's hero and rows are read in their layers
 (`graphicsLayer { alpha = ... }`), so a fade composes nothing; those layers do not clip.
 
-Library opens with the load of the section it opens on, shows it, then loads all four lists;
-a section chosen before the second load is in shows the wait, not its empty state.
+Library opens with the load of the one list its section is made from (`Home.tabList`), shows
+it, then resolves the other three and puts them beside it; a section chosen before those are
+in shows the wait, not its empty state. Later loads resolve all four together.
 
 ### Widgets (`ui/widgets/`)
 

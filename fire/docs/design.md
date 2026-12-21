@@ -1255,7 +1255,10 @@ categories. So during a pass the wall's counts and a service's rails fill in eve
 not every few categories; the other reasons refresh at once as before. A refresh runs only while
 the idle gate is open, no sync running and 3 s since the player last held a stream or was open or
 the app was last away (`App.idleMs`); the build waits on the same gate between categories.
-`refresh()` builds and, when the build merged, loads the new summary. `status`
+`refresh()` builds and, when the build merged, loads the new summary. Once per loaded
+generation, behind the same gate and after the refresh that may replace it, the loop asks the
+cache what the saved rows of a service page would ask it (`fillSavedAhead`, see Queries): the
+first page opened then waits for none of it. `status`
 (`IndexStatus`: `generation`, `ready`, `building`, `lastError`) is what screens watch;
 `generation` only ever rises, also when Clear cache drops the index and the folders restart at
 `g1`. Clear cache drops the summary in memory the moment `cleared` moves, so screens see "not
@@ -1300,7 +1303,10 @@ services (`streamingHidden`) leave the wall only.
   120 entries were examined, or after 600. Never a locked title; titles with posters first.
 - Continue watching and My List find an entry by ref in `refs.bin` (an episode by its series),
   else, for the newest 100, by the cached item's full name through `keys.bin`, remembered per
-  generation. One card per title; the entry's own copy is shown when it is visible, so resume finds
+  generation. The cached items are read by id, no category decoded: one `Cache.find` per source
+  for both kinds (Cache, Reads by id). The run loop asks for the newest 100 of both lists
+  ahead, once per generation (Run time), so a page asks only for what was saved since. One card
+  per title; the entry's own copy is shown when it is visible, so resume finds
   its position. A saved entry is judged by the parental rules alone, on its own copy (for an
   episode also its series ref) and the category that copy sits in: hidden or Hide-locked, it is
   left out; locked in Ask mode, it is listed locked with progress 0 and an empty label, whatever
@@ -1308,8 +1314,9 @@ services (`streamingHidden`) leave the wall only.
   theirs.
 - `servicesOf(ref)` counts only a copy the lists show, and checks that the title line holds the
   ref itself, so a 64-bit hash collision cannot answer wrongly.
-- `resolve(copy)` reads the cached item from the cache only: from the category with the indexed
-  id, wherever a re-sync moved it, else through `search.txt`. A deleted source resolves to nothing.
+- `resolve(copy)` reads the cached item from the cache only: the one item cut out of the file of
+  the category with the indexed id (`Cache.item`), wherever a re-sync moved it, else through
+  `ids.idx`. A deleted source resolves to nothing.
 
 Featured details (`FeaturedDetails.kt`). Opening a service asks nothing. `cached(title)` answers
 details already in the cache. `afterRest(title)` is called once focus rests on the featured title,

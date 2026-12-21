@@ -529,6 +529,67 @@ class StreamingIndexTest {
         assertTrue(app.http.calls.isEmpty())
     }
 
+    /** Two films saved from a category that feeds no service, each offered by Netflix under the same name. */
+    private fun savedOutsideAService(app: TestApp): List<String> {
+        StreamingFixtures.small(app)
+        StreamingFixtures.writeSource(
+            app, "sc",
+            movies = listOf(
+                FixtureGroup(
+                    StreamingFixtures.category(Kind.MOVIE, "NETFLIX MOVIES"),
+                    listOf(FixtureTitle("n1", "Zorvanel Quintessa (2004)", added = 1_700_005_000), FixtureTitle("n2", "Marrowind Hallowmere (2011)", added = 1_700_005_100)),
+                ),
+                FixtureGroup(
+                    StreamingFixtures.category(Kind.MOVIE, "IR - PERSIAN SUB/DUB"),
+                    listOf(FixtureTitle("p1", "Zorvanel Quintessa (2004)"), FixtureTitle("p2", "Marrowind Hallowmere (2011)")),
+                ),
+            ),
+        )
+        app.store.setPosition(ref("sc", Kind.MOVIE, "p1"), "Zorvanel Quintessa (2004)", 700, 7000)
+        app.store.toggleMyList(ref("sc", Kind.MOVIE, "p2"), "Marrowind Hallowmere (2011)")
+        return listOf("Zorvanel Quintessa", "Marrowind Hallowmere")
+    }
+
+    @Test fun savedTitlesLookedUpAheadCostTheFirstPageNoCacheRead() = runBlocking {
+        val app = TestApp()
+        val (watched, listed) = savedOutsideAService(app)
+        val index = streamingIndexOf(app)
+        index.refresh()
+        index.fillSavedAhead()
+        // The cache no longer finds either title: the rows still do, from what was asked ahead.
+        assertTrue(app.cache.file("sc", "search.txt").delete())
+        assertEquals(listOf(watched), index.continueWatching(netflix).map { it.title.name })
+        assertEquals(listOf(listed), index.myList(netflix).map { it.title.name })
+        assertTrue(app.http.calls.isEmpty())
+    }
+
+    @Test fun theLoopLooksSavedTitlesUpAheadOncePerGeneration() = runBlocking {
+        val app = TestApp()
+        val (watched, listed) = savedOutsideAService(app)
+        val revision = MutableStateFlow(0)
+        val index = streamingIndexOf(app, revision = revision)
+        val job = launch(Dispatchers.Default) { index.run() }
+        try {
+            withTimeout(10_000) { while (index.savedAhead.get() == 0) delay(10) }
+            assertTrue(index.status.value.ready)
+            // Several ticks later it was not asked again.
+            delay(2500)
+            assertEquals(1, index.savedAhead.get())
+            assertTrue(app.cache.file("sc", "search.txt").delete())
+            assertEquals(listOf(watched), index.continueWatching(netflix).map { it.title.name })
+            assertEquals(listOf(listed), index.myList(netflix).map { it.title.name })
+
+            // A new generation forgets what the last one found, and is asked once itself.
+            StreamingFixtures.writeSource(app, "sd", movies = listOf(FixtureGroup(StreamingFixtures.category(Kind.MOVIE, "APPLE+ MOVIES"), listOf(FixtureTitle("1", "Orlen Bask")))))
+            revision.value++
+            withTimeout(10_000) { while (index.savedAhead.get() == 1) delay(10) }
+            assertTrue("the cache no longer finds them", index.continueWatching(netflix).isEmpty())
+        } finally {
+            job.cancel()
+        }
+        assertTrue(app.http.calls.isEmpty())
+    }
+
     @Test fun aSavedNameOverTheKeyLimitFindsItsOwnTitleAmongSameYearCandidates() = runBlocking {
         val app = TestApp()
         StreamingFixtures.small(app)

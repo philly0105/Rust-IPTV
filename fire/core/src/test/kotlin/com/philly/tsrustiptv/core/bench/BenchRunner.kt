@@ -658,10 +658,12 @@ object BenchRunner {
         var first: Graph? = null
         h.op(
             "streaming.service.first", "The first service page after the app starts: the saved rows find their titles in the cache (Continue watching, My List)",
-            "a new index object before each run, the generation on disk loaded, nothing of the catalog in memory", warm = 2, runs = 9,
+            "a new index object before each run, the generation on disk loaded and the loop's idle moment over, nothing of the catalog in memory", warm = 2, runs = 9,
             setup = {
                 first = Graph(lib.storeDir, lib.cacheDir, http, IDLE)
                 first!!.streamingIndex.refresh()
+                // What StreamingIndex.run does at its first idle moment, three seconds after the start.
+                first!!.streamingIndex.fillSavedAhead()
             },
         ) { servicePage(first!!.streamingIndex, service) }
         h.op("streaming.grid.first", "See all: the first page of a service's grid (StreamingQueries.page, 60 titles)") {

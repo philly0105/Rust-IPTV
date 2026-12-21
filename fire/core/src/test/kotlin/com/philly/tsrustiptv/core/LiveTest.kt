@@ -36,10 +36,8 @@ class LiveTest {
         )
         val mine = Live.sourceEntries(entries, "s1", "live")
         assertEquals(4, mine.size)
-        assertEquals(listOf("a", "c", "d", "e"), Live.entryIds(mine))
         assertEquals(listOf(LiveRef("a", 1), LiveRef("c", 0), LiveRef("d", 1), LiveRef("e", 9)), Live.entryRefs(mine))
         assertEquals(listOf(LiveRef("b")), Live.entryRefs(listOf(Entry("s2|live|b", "B"))))
-        assertEquals("group hints distinct, in range", listOf(1, 0), Live.groupHints(mine, 3))
 
         val wanted = setOf("a", "c", "d")
         val found = HashMap<String, Pair<Channel, Int>>()
@@ -111,6 +109,20 @@ class LiveTest {
         assertEquals("B", Live.cachedNext(entry, 50)?.title)
         assertNull("next once started", Live.cachedNext(entry, 150))
         assertNull(Live.cachedNow(null, 1))
+    }
+
+    @Test fun outwardsFromTheFocusedRow() {
+        val ids = listOf("a", "b", "c", "d", "e", "f", "g")
+        val index = ids.withIndex().associate { (i, id) -> id to i }
+        assertEquals(
+            "the focused row, then the row below before the row above, a step further each time",
+            listOf("d", "e", "c", "f", "b", "g", "a"), Live.outwards(ids.reversed(), index, 3, 0..6),
+        )
+        assertEquals("rows outside the window are left out", listOf("e", "f", "d"), Live.outwards(ids, index, 4, 3..5))
+        assertEquals("focus need not be among them", listOf("c", "b", "a"), Live.outwards(listOf("a", "b", "c"), index, 6, 0..6))
+        assertEquals("a row the list no longer has is left out", listOf("b"), Live.outwards(listOf("zz", "b"), index, 0, 0..6))
+        assertTrue(Live.outwards(ids, index, 0, IntRange.EMPTY).isEmpty())
+        assertTrue(Live.outwards(emptyList(), index, 0, 0..6).isEmpty())
     }
 
     /** A guide answer through a fake, as the screen keeps it: asked rows are not asked again. */
@@ -218,6 +230,83 @@ class LiveTest {
         val after = Live.loadRefs(app.catalog, app.cache, app.parental, "demo", entries, "all").getOrNull()!!
         assertEquals("a channel of a hidden group is left out", listOf("d-l-1", "d-l-7"), after.items.map { it.id })
         assertEquals(0, Live.loadRefs(app.catalog, app.cache, app.parental, "demo", emptyList(), "all").getOrNull()!!.size)
+    }
+
+    @Test fun reordered() {
+        val list = LiveList(chans, mapOf("a" to 1, "c" to 2), mapOf("a" to "News", "c" to "Kids"))
+        val next = list.reordered(listOf("c", "gone", "a", "c"))
+        assertEquals("the order asked, without what the list lacks, each once", listOf("c", "a"), next.items.map { it.id })
+        assertEquals(1, next.indexById["a"])
+        assertNull(next.indexById["b"])
+        assertEquals("each keeps its group", "Kids", next.groupNameOf("c"))
+        assertEquals(1, next.groupIndexOf("a"))
+        assertEquals(0, list.reordered(emptyList()).size)
+    }
+
+    /**
+     * Two groups that share a channel, and a third fetched on demand. `lazy` is what the catalog's
+     * meta says: only then may a group without a file be asked of the provider.
+     */
+    private class SharedProvider(private val lazy: Boolean) : UnsupportedProvider() {
+        var fetched = 0
+
+        override fun sync(source: Source, env: ProviderEnv, progress: SyncReporter): Outcome<Counts> {
+            val w = env.cache.beginSync(source.id)
+            w.putGroups(
+                Kind.LIVE,
+                listOf(Group("g0", "First", 2, Kind.LIVE), Group("g1", "Second", 2, Kind.LIVE), Group("g2", "Later", -1, Kind.LIVE, lazy = true)),
+            )
+            w.putItems(Kind.LIVE, 0, listOf(Channel(id = "x", name = "Shared"), Channel(id = "a", name = "A")))
+            w.putItems(Kind.LIVE, 1, listOf(Channel(id = "b", name = "B"), Channel(id = "x", name = "Shared")))
+            val counts = Counts(live = 4)
+            return if (w.commit(counts) { it.copy(lazy = if (lazy) true else null) }) Outcome.Ok(counts) else err(ErrorCode.STORAGE)
+        }
+
+        override fun loadGroup(source: Source, kind: String, groupIndex: Int, env: ProviderEnv): Outcome<List<CatalogItem>> {
+            fetched++
+            if (groupIndex != 2) return err(ErrorCode.NOT_FOUND, "no such group")
+            val items = listOf(Channel(id = "late", name = "Late"), Channel(id = "later", name = "Later"))
+            env.cache.writeLazyItems(source.id, kind, groupIndex, items)
+            return Outcome.Ok(items)
+        }
+    }
+
+    @Test fun savedChannelsAreReadById() = runBlocking {
+        val provider = SharedProvider(lazy = false)
+        val app = TestApp(ProviderRegistry(mapOf("demo" to provider)))
+        app.catalog.groups("demo", Kind.LIVE)
+        val entries = listOf(
+            Entry("demo|live|x", "Shared", g = 1), Entry("demo|live|a", "A", g = 0), Entry("demo|live|b", "B"),
+            Entry("demo|live|late", "Late", g = 2), Entry("demo|live|x", "Shared", g = 0),
+        )
+        // The catalog's meta and group list are held from here on; a group's channels would add to them.
+        app.cache.meta("demo")
+        val held = app.cache.memoryHeld
+        val list = Live.loadRefs(app.catalog, app.cache, app.parental, "demo", entries, "all").getOrNull()!!
+        assertEquals("entry order, each id once, what the catalog lacks left out", listOf("x", "a", "b"), list.items.map { it.id })
+        assertEquals("a channel of two groups comes from the one it was saved in", 1, list.groupIndexOf("x"))
+        assertEquals("Second", list.groupNameOf("x"))
+        assertEquals("First", list.groupNameOf("a"))
+        assertEquals("no hint: where the index lists it", 1, list.groupIndexOf("b"))
+        assertEquals("no group's list was decoded to stay in memory", held, app.cache.memoryHeld)
+        assertEquals("a group without a file is not asked of a provider that has every group", 0, provider.fetched)
+    }
+
+    @Test fun savedChannelOfAGroupNotFetchedYet() = runBlocking {
+        val provider = SharedProvider(lazy = true)
+        val app = TestApp(ProviderRegistry(mapOf("demo" to provider)))
+        app.catalog.groups("demo", Kind.LIVE)
+        val unhinted = listOf(Entry("demo|live|a", "A", g = 0), Entry("demo|live|late", "Late"))
+        assertEquals(listOf("a"), Live.loadRefs(app.catalog, app.cache, app.parental, "demo", unhinted, "all").getOrNull()!!.items.map { it.id })
+        assertEquals("nothing says which group to fetch", 0, provider.fetched)
+
+        val entries = listOf(Entry("demo|live|late", "Late", g = 2), Entry("demo|live|a", "A", g = 0), Entry("demo|live|later", "Later", g = 2))
+        val list = Live.loadRefs(app.catalog, app.cache, app.parental, "demo", entries, "all").getOrNull()!!
+        assertEquals(listOf("late", "a", "later"), list.items.map { it.id })
+        assertEquals("Later", list.groupNameOf("late"))
+        assertEquals("the group is fetched once for both its channels", 1, provider.fetched)
+        Live.loadRefs(app.catalog, app.cache, app.parental, "demo", entries, "all")
+        assertEquals("and read from the cache after that", 1, provider.fetched)
     }
 
     /** A source with one group of 20,000 channels. */

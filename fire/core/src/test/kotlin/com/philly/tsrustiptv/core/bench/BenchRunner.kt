@@ -412,8 +412,37 @@ object BenchRunner {
             val address = g.catalog.streamUrl(XT, Kind.LIVE, zapChannels[run % zapChannels.size]).must("stream address")
             "format ${address.format.ifEmpty { "none" }}"
         }
-        h.op("live.favorites", "Live TV: Favorites (Live.loadRefs: group files by hint, the rest through search.txt)") {
+        h.op("live.favorites", "Live TV: Favorites (Live.loadRefs: each channel read by its id from the group it was saved in)") {
             "${Live.loadRefs(g.catalog, g.cache, g.parental, XT, favEntries, quality).must("favourites").size} of ${favEntries.size} channels"
+        }
+        // A Cache of its own each run: the screens' one holds what the runs before read.
+        var started: Graph? = null
+        h.op(
+            "live.favorites.first", "Live TV: Favorites the first time after a start (Live.loadRefs by a Cache with nothing in memory)",
+            setup = { started = Graph(lib.storeDir, lib.cacheDir, http, IDLE) },
+        ) {
+            val c = started!!
+            "${Live.loadRefs(c.catalog, c.cache, c.parental, XT, favEntries, quality).must("favourites").size} of ${favEntries.size} channels"
+        }
+        val recentEntries = Live.sourceEntries(g.store.history(), XT, Kind.LIVE)
+        h.op("live.recent", "Live TV: Recently watched (Live.loadRefs over the history)") {
+            "${Live.loadRefs(g.catalog, g.cache, g.parental, XT, recentEntries, quality).must("recent").size} of ${recentEntries.size} channels"
+        }
+        val recentList = Live.loadRefs(g.catalog, g.cache, g.parental, XT, recentEntries, quality).must("recent")
+        val recentIds = recentList.items.map { it.id }
+        h.op(
+            "live.recent.return", "Live TV: back from the player to Recently watched, the channel that played now first (LiveState.applyStoreChange: LiveList.reordered)",
+            "the list on screen in the new order; nothing is read",
+        ) { run ->
+            val played = recentIds[run % recentIds.size]
+            "${recentList.reordered(listOf(played) + (recentIds - played)).size} channels"
+        }
+        h.op("guide.favorites", "Guide opens on Favorites: Catalog.itemsByRefs for the favourite channels, each with the group it was saved in, kept when the guide lists that group (GuideState.selectGroup)") {
+            val refs = Live.entryRefs(Live.sourceEntries(g.store.newestFirst(Store.FAVORITES), XT, Kind.LIVE))
+            val hits = g.catalog.itemsByRefs(XT, refs.map { ItemWant(Kind.LIVE, it.id, it.g) }).must("favourites")
+            val byIndex = liveGroups.associateBy { it.index }
+            val shown = hits.count { hit -> byIndex[hit.groupIndex]?.let { !g.parental.isHidden(hit.ref, it.name) } == true }
+            "$shown of ${refs.size} channels"
         }
 
         // ---- Movies and Series ----

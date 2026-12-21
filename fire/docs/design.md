@@ -330,9 +330,9 @@ What screens read again stays decoded in memory: each source's meta, its group l
 added, info files, and the group files a screen opens through the Catalog worker. `Catalog.items`
 (and `channels`, `movies`, `series`) passes `keep = true`; `Cache.items(sourceId, kind,
 groupIndex, keep = false)` by itself answers from memory when the list is there but leaves
-nothing behind, so a pass over many groups (the Streaming build, the guide's ingest, a sync's
-carry-over, the whole-catalog loop of Movies) pushes nothing a screen uses out. A screen that
-reads a group through the cache directly and will read it again passes `keep = true`.
+nothing behind, so a pass over many groups (the Streaming build, the guide's ingest, the
+whole-catalog loop of Movies) pushes nothing a screen uses out. A screen that reads a group
+through the cache directly and will read it again passes `keep = true`.
 
 - The bound is an estimate of bytes: a value counts for twice its file's size (measured: a
   decoded group holds 1.9 times its JSON), the values are kept in order of use, and the least
@@ -346,8 +346,9 @@ reads a group through the cache directly and will read it again passes `keep = t
   the source, `clearAll` everything, `writeLazyItems` the group, the kind's group list and
   Recently added, and `markWholeEmpty`, `updateMeta`, `writeText` and the info writers the file
   they wrote (a run of on-demand groups, `lazyWriter`, tells it of each group as it is put and
-  of the group list and Recently added at each flush). A read takes a stamp before it opens a file and what it decoded is kept only when
-  no write ended since, so a reader that raced a writer never leaves the older file in memory.
+  of the group list and Recently added at each flush). A read takes a stamp before it opens a
+  file and what it decoded is kept only when no write ended since, so a reader that raced a
+  writer never leaves the older file in memory.
   A value is also kept with its file's size and time and answers only while the file has both
   (two `stat` calls per read from memory, none for a file memory holds nothing of, so a pass
   over every group pays nothing for the layer): a file that vanished reads as not cached, and
@@ -435,9 +436,9 @@ What Streaming needs from the cache:
 - `Group.wholeEmpty` says the whole-list pass listed no title for an on-demand group. It is a flag,
   not an empty items file, so opening the group still asks the provider. `markWholeEmpty` sets it
   (one rewrite of the groups file, under the write lock), `writeLazyItems` and a `lazyWriter`
-  flush clear it, and an Xtream re-sync carries it to the group's new position. Streaming reads a lazy group's state from it: an
-  items file means titles, no file and `wholeEmpty` means empty, no file otherwise means not
-  fetched yet.
+  flush clear it, and an Xtream re-sync carries it to the group's new position. Streaming reads
+  a lazy group's state from it: an items file means titles, no file and `wholeEmpty` means
+  empty, no file otherwise means not fetched yet.
 - `Meta.matchedIndexed` is the Categories language the relay source's service categories were
   fetched in (see the background index below). An Xtream sync carries it over like `wholeIndexed`.
 - `underReadLock(block)` runs one file operation of the Streaming index under the cache's read
@@ -1673,6 +1674,13 @@ after 10 wrong codes, no outside connections. The pages are the Roku's (`Sources
   property (`Fixtures.text("xtream/...")`, `Fixtures.json`, `Fixtures.bytes`, `Fixtures.tempDir()`
   in `core/src/test`). Network code is tested against `FakeHttp`. `TestApp()` is a store, cache,
   parental and catalog in temp folders with the demo source saved and a `FakeHttp`.
+- What a faster path replaced is kept where it can be compared: `JsonScannerTest` holds the row
+  scanner to the one before it (`JsonScannerBefore`) over generated answers read in pieces of
+  every size, `CacheWritesTest` holds a carried group to one decoded and put again and a run of
+  on-demand groups to the same groups written one by one, and `XtreamSyncTest` counts the
+  requests of every sync and pass it runs (an unchanged account, changed categories, a whole-list
+  pass cut while it sorts and while it writes, the live list against the categories' own
+  answers).
 - `./gradlew :app:assembleDebug` must build with no warnings turned into errors; run it before
   handing off.
 - `./gradlew :app:testDebugUnitTest` runs the app's JVM tests (`app/src/test`, and

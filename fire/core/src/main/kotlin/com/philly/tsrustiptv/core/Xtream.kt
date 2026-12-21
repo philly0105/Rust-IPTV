@@ -1249,13 +1249,16 @@ object XtreamProvider : Provider {
         return Outcome.Ok(buckets[groupIndex])
     }
 
-    /** Where a whole-list pass that gave way stands, by the path of its spill folder: see [indexWhole]. */
+    /**
+     * Where a whole-list pass that gave way stands, by the path of its spill folder: see
+     * [indexWhole]. One pass runs at a time; the next may run on another thread.
+     */
     private class Sorting(val groups: Long, val listBytes: Long, val listTime: Long) {
         /** Rows of the list that are in the spill files. */
-        var rows = 0
+        @Volatile var rows = 0
 
         /** Every row is: the list is gone, and the categories are being written. */
-        var sorted = false
+        @Volatile var sorted = false
     }
 
     private val sortings = java.util.concurrent.ConcurrentHashMap<String, Sorting>()

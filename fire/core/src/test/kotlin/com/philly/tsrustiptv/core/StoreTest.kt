@@ -143,6 +143,15 @@ class StoreTest {
         store.saveSource(src("s1"))
         store.updateSource("s1") { it.copy(lastSync = 5) }
         assertEquals(bumped + 2, store.sourcesChanged.value)
+
+        // A quiet change is saved like any other and announced by neither flow.
+        val change = store.changes.value
+        assertTrue(store.updateSource("s1", quiet = true) { it.copy(lastSync = 9) })
+        assertEquals(9, store.source("s1")!!.lastSync)
+        assertEquals(bumped + 2, store.sourcesChanged.value)
+        assertEquals(change, store.changes.value)
+        assertTrue(store.persisted(Store.SOURCES))
+        assertEquals(9, Store(dir, async = false).source("s1")!!.lastSync)
     }
 
     @Test fun readersShareOneViewUntilTheNextWrite() {

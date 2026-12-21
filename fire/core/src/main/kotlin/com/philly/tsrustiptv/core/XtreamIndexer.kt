@@ -6,9 +6,9 @@
 // has hundreds of categories of each, and movies had no index at all. Then one category at a
 // time through `Catalog.items` (so each fetch waits its turn in the provider queue): the series
 // and then the live channels of the shown categories their whole list left out, which is few or
-// none. When every live group is in, the
-// source gets its real channel count. The relay's source skips the whole lists: the relay
-// searches it. Streaming still needs that source's service categories on disk, so after its
+// none. When every live group is in, the source gets its real channel count. The relay's source
+// skips the whole lists: the relay searches it (its live channels still come one category at a
+// time). Streaming still needs that source's service categories on disk, so after its
 // series pass a matched plan fetches the movie categories that name a streaming service (and the
 // service series categories the series pass hid), one at a time after 5 s idle, at most
 // MATCHED_MAX per Categories language, once: every fetch gives way to any other provider call,
@@ -19,9 +19,8 @@
 // The app (App.kt) runs one for its lifetime on an IO thread and passes `idleFor`: the time since
 // a stream last played, the player was last open or the app was last in the background. A fetch
 // starts only once that is past the plan's `idleMs` (3 s for the whole lists and series, 20 s for
-// a live category). Without
-// `idleFor`, a fetch runs every `idleMs`. `run` and `step` belong to that one thread; `current`,
-// `active` and `revision` may be read from any thread.
+// a live category). Without `idleFor`, a fetch runs every `idleMs`. `run` and `step` belong to
+// that one thread; `current`, `active` and `revision` may be read from any thread.
 //
 // With a relay, Search asks the relay for the relay source (Catalog.search). `run` tells the relay
 // to start its index when it starts, raises `revision` once a relay that was still building has it

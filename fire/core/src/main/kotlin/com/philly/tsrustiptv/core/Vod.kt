@@ -350,9 +350,7 @@ object Vod {
         // A sort by date has few, so there a name is lowercased when a comparison first needs it
         // (measured on 40,000 titles: a third less time by date; by year or rating, where most
         // titles tie, waiting costs up to a tenth more than lowercasing them all first).
-        class Keyed(val value: T, val rank: Long, private val of: CatalogItem, private var lower: String?) {
-            fun name(): String = lower ?: of.name.lowercase().also { lower = it }
-        }
+        class Keyed(val value: T, val rank: Long, var name: String?)
         val byDate = key != "name" && key != "year" && key != "rating"
         val keyed = list.map { v ->
             val c = item(v)
@@ -362,10 +360,11 @@ object Vod {
                 "rating" -> -Math.round(ratingOf(c.rating) * 100)
                 else -> -c.added.coerceAtLeast(0)
             }
-            Keyed(v, rank, c, if (byDate) null else c.name.lowercase())
+            Keyed(v, rank, if (byDate) null else c.name.lowercase())
         }
+        fun name(k: Keyed): String = k.name ?: item(k.value).name.lowercase().also { k.name = it }
         // One comparator on the numbers themselves: compareBy would box two of them per comparison.
-        return keyed.sortedWith { a, b -> if (a.rank != b.rank) a.rank.compareTo(b.rank) else a.name().compareTo(b.name()) }.map { it.value }
+        return keyed.sortedWith { a, b -> if (a.rank != b.rank) a.rank.compareTo(b.rank) else name(a).compareTo(name(b)) }.map { it.value }
     }
 
     /** The index a Rewind / Fast forward page jump lands on in a grid: whole rows, clamped to the list. */

@@ -39,10 +39,13 @@ import com.philly.tsrustiptv.core.Import
 import com.philly.tsrustiptv.core.ItemWant
 import com.philly.tsrustiptv.core.Kind
 import com.philly.tsrustiptv.core.Live
+import com.philly.tsrustiptv.core.LiveGuide
+import com.philly.tsrustiptv.core.LiveList
 import com.philly.tsrustiptv.core.M3uLines
 import com.philly.tsrustiptv.core.M3uParser
 import com.philly.tsrustiptv.core.Model
 import com.philly.tsrustiptv.core.Movie
+import com.philly.tsrustiptv.core.NowEntry
 import com.philly.tsrustiptv.core.Outcome
 import com.philly.tsrustiptv.core.Parental
 import com.philly.tsrustiptv.core.ProviderRegistry
@@ -446,8 +449,37 @@ object BenchRunner {
             val address = g.catalog.streamUrl(XT, Kind.LIVE, zapChannels[run % zapChannels.size]).must("stream address")
             "format ${address.format.ifEmpty { "none" }}"
         }
-        h.op("live.favorites", "Live TV: Favorites (Live.loadRefs: group files by hint, the rest through search.txt)") {
+        h.op("live.favorites", "Live TV: Favorites (Live.loadRefs: each channel read by its id from the group it was saved in)") {
             "${Live.loadRefs(g.catalog, g.cache, g.parental, XT, favEntries, quality).must("favourites").size} of ${favEntries.size} channels"
+        }
+        // A Cache of its own each run: the screens' one holds what the runs before read.
+        var started: Graph? = null
+        h.op(
+            "live.favorites.first", "Live TV: Favorites the first time after a start (Live.loadRefs by a Cache with nothing in memory)",
+            setup = { started = Graph(lib.storeDir, lib.cacheDir, http, IDLE) },
+        ) {
+            val c = started!!
+            "${Live.loadRefs(c.catalog, c.cache, c.parental, XT, favEntries, quality).must("favourites").size} of ${favEntries.size} channels"
+        }
+        val recentEntries = Live.sourceEntries(g.store.history(), XT, Kind.LIVE)
+        h.op("live.recent", "Live TV: Recently watched (Live.loadRefs over the history)") {
+            "${Live.loadRefs(g.catalog, g.cache, g.parental, XT, recentEntries, quality).must("recent").size} of ${recentEntries.size} channels"
+        }
+        val recentList = Live.loadRefs(g.catalog, g.cache, g.parental, XT, recentEntries, quality).must("recent")
+        val recentIds = recentList.items.map { it.id }
+        h.op(
+            "live.recent.return", "Live TV: back from the player to Recently watched, the channel that played now first (LiveState.applyStoreChange: LiveList.reordered)",
+            "the list on screen in the new order; nothing is read",
+        ) { run ->
+            val played = recentIds[run % recentIds.size]
+            "${recentList.reordered(listOf(played) + (recentIds - played)).size} channels"
+        }
+        h.op("guide.favorites", "Guide opens on Favorites: Catalog.itemsByRefs for the favourite channels, each with the group it was saved in, kept when the guide lists that group (GuideState.selectGroup)") {
+            val refs = Live.entryRefs(Live.sourceEntries(g.store.newestFirst(Store.FAVORITES), XT, Kind.LIVE))
+            val hits = g.catalog.itemsByRefs(XT, refs.map { ItemWant(Kind.LIVE, it.id, it.g) }).must("favourites")
+            val byIndex = liveGroups.associateBy { it.index }
+            val shown = hits.count { hit -> byIndex[hit.groupIndex]?.let { !g.parental.isHidden(hit.ref, it.name) } == true }
+            "$shown of ${refs.size} channels"
         }
 
         // ---- Movies and Series ----
@@ -891,14 +923,28 @@ object BenchRunner {
             "guide.window", "Guide scrolls a page down: EpgService.range for the next rows (GuideState.loadVisible)",
             "rows not read before", setup = { g.epg.dropMemory() },
         ) { run -> rows(((run + 1) * EpgGuide.ROWS).coerceAtMost(maxOf(channels.size - EpgGuide.ROWS, 0))) }
+        val list = LiveList(channels.distinctBy { it.id })
         h.op(
-            "live.nownext", "Live TV: now and next for the rows around the focused channel (EpgService.nowNext, 17 channels)",
+            "live.nownext", "Live TV: now and next for the rows around the focused channel, as LiveGuide asks: six rows at a time from the focused one outwards (EpgService.nowNext, 17 channels)",
             "on the playlist source, from the XMLTV guide", setup = { g.epg.dropMemory() },
         ) { run ->
-            val w = Live.window((run * 20).coerceAtMost(channels.size - 1), channels.size, 4, 12)
-            val ask: List<Channel> = channels.subList(w.first, w.last + 1)
-            val data = g.epg.nowNext(M3U, ask, fetch = false).must("now and next")
-            "${ask.size} channels, ${data.values.count { it.now != null }} with a programme on now"
+            val focus = (run * 20).coerceAtMost(list.size - 1)
+            val lines = HashMap<String, NowEntry>()
+            // Returns once every part was read: a playlist source has nothing to fetch.
+            coroutineScope {
+                LiveGuide(this, lines, { list }, { focus }, { 0L }) { asked, fetch -> g.epg.nowNext(M3U, asked, fetch, fetchMax = 1).getOrNull() }.ask()
+            }
+            "${lines.size} channels, ${lines.values.count { it.now != null }} with a programme on now"
+        }
+        h.op(
+            "live.nownext.first", "Live TV: the lines that show first, the focused row and its five neighbours (the first part LiveGuide reads)",
+            "on the playlist source, from the XMLTV guide", setup = { g.epg.dropMemory() },
+        ) { run ->
+            val focus = (run * 20).coerceAtMost(list.size - 1)
+            val w = Live.window(focus, list.size, LiveGuide.BEFORE, LiveGuide.AFTER)
+            val first = Live.outwards(w.map { list.items[it].id }, list.indexById, focus, w).take(LiveGuide.PART).map { list.items[list.indexById.getValue(it)] }
+            val data = g.epg.nowNext(M3U, first, fetch = false).must("now and next")
+            "${first.size} channels, ${data.values.count { it.now != null }} with a programme on now"
         }
     }
 

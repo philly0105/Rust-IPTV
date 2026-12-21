@@ -1295,11 +1295,12 @@ object XtreamProvider : Provider {
      * An interrupt (the caller gave way) stops the pass between rows, and the next call picks it
      * up instead of starting over:
      * - the downloaded list stays (`xt-whole-{kind}.json`) and is asked for again only when it is
-     *   over a day old or does not read as JSON, so giving way costs the provider nothing;
+     *   over a day old, older than the catalog (a sync has written it since) or does not read as
+     *   JSON, so giving way costs the provider nothing;
      * - the rows already in the spill files are passed over unparsed (the spill is taken up again
-     *   only by the process that wrote it and for the same categories: after a restart, or once a
-     *   sync or the Categories setting has changed the categories, the kept list is sorted from
-     *   its first row);
+     *   only by the process that wrote it and for the same categories: after a restart, or once
+     *   the Categories setting has changed the categories to fill, the kept list is sorted from
+     *   its first row, and once a sync has changed them the list is asked for again);
      * - a category written before has its file and is not written again.
      * A pass that fails starts clean the next time.
      */
@@ -1336,7 +1337,14 @@ object XtreamProvider : Provider {
             if (state == null) {
                 sortings.remove(spill.path)
                 spill.deleteRecursively()
-                if (!list.isFile || System.currentTimeMillis() - list.lastModified() !in 0..WHOLE_KEEP_MS) {
+                // The one folder every kind was sorted into before: a pass of that version that
+                // was killed left it behind, and nothing else would take it away.
+                cache.file(source.id, "xt-spill").deleteRecursively()
+                // A kept list serves while no sync has written the catalog since it came in. One
+                // from before that sync knows nothing of a category it brought: the category
+                // would be marked as holding nothing, and no later pass comes for it.
+                val written = (cache.meta(source.id)?.syncedAt ?: 0) * 1000
+                if (!list.isFile || list.lastModified() < written || System.currentTimeMillis() - list.lastModified() !in 0..WHOLE_KEEP_MS) {
                     fetchList(env, cfg, action, emptyList(), WHOLE_TIMEOUT_MS, download).orElse { return it }
                     list.delete()
                     if (!download.renameTo(list)) return err(ErrorCode.STORAGE, "the list could not be kept")

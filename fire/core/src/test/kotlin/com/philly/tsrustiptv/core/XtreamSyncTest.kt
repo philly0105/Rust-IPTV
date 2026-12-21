@@ -431,19 +431,36 @@ class XtreamSyncTest {
                 Thread.interrupted()
             }
         }
+        // The version before sorted into one folder for every kind; a pass of it that was killed
+        // left the folder behind, and a pass that starts clean takes it away.
+        val leftover = app.cache.file(s.id, "xt-spill")
+        assertTrue(leftover.mkdirs())
+        File(leftover, "0").writeText("{}\n")
         interrupted()
+        assertFalse(leftover.exists())
         val list = app.cache.file(s.id, "xt-whole-movie.json")
         assertTrue(list.isFile)
         assertEquals(listOf(""), panel.lists("get_vod_streams"))
 
-        // A sync changes the categories meanwhile: the list still serves, for the new indexes.
+        // A sync that finds the account as it was leaves the catalog its time: the list, which
+        // came in after that, still serves.
+        assertTrue(xt.sync(s, app.env, quiet).isOk)
+        interrupted()
+        assertEquals(listOf(""), panel.lists("get_vod_streams"))
+
+        // A minute later a sync brings a category the panel has added, with a title in it. The
+        // kept list is from before that category: sorted now, it would leave it marked as
+        // holding nothing, and no later pass comes for it. The panel is asked again.
+        assertTrue(list.setLastModified(list.lastModified() - 60_000))
         panel.categories.getValue(Kind.MOVIE).add(0, "13" to "New Arrivals")
+        panel.rows.getValue(Kind.MOVIE).add(Row(305, "Fresh Title", listOf("13"), added = 1_700_000_400))
         assertTrue(xt.sync(s, app.env, quiet).isOk)
         assertTrue("a provider side file: the sync leaves it", list.isFile)
-        assertEquals(2, xt.indexWhole(s, Kind.MOVIE, app.env).getOrNull())
-        assertEquals(listOf(""), panel.lists("get_vod_streams"))
-        assertEquals(listOf(-1, 2, 1, -1), app.cache.groups(s.id, Kind.MOVIE)!!.map { it.count })
-        assertEquals(listOf(true, null, null, true), app.cache.groups(s.id, Kind.MOVIE)!!.map { it.wholeEmpty })
+        assertEquals(3, xt.indexWhole(s, Kind.MOVIE, app.env).getOrNull())
+        assertEquals(listOf("", ""), panel.lists("get_vod_streams"))
+        assertEquals(listOf(1, 2, 1, -1), app.cache.groups(s.id, Kind.MOVIE)!!.map { it.count })
+        assertEquals(listOf(null, null, null, true), app.cache.groups(s.id, Kind.MOVIE)!!.map { it.wholeEmpty })
+        assertEquals(listOf("305"), app.cache.items(s.id, Kind.MOVIE, 0)!!.map { it.id })
         assertFalse(list.exists())
 
         // A list kept for over a day is not sorted: the panel is asked again.
@@ -536,8 +553,9 @@ class XtreamSyncTest {
 
     /**
      * A pass that gave way is taken up for the categories it was sorting into. A live category the
-     * Categories setting shows only since (the panel renamed it) was not one of them: taken up
-     * where the pass stood, it would get the rows of the rest of the list and pass for fetched.
+     * Categories setting shows only since was not one of them: taken up where the pass stood, it
+     * would get the rows of the rest of the list and pass for fetched. (The setting changes it
+     * here. A sync that renamed it would write the catalog, and the list is then asked for again.)
      */
     @Test fun aLivePassTakenUpAgainLeavesNoCategoryShort() {
         val s = source()
@@ -560,8 +578,7 @@ class XtreamSyncTest {
             cut++
             assertFalse(app.cache.hasItems(s.id, Kind.LIVE, 9))
 
-            cats[9] = "50" to "More Channels"
-            assertTrue(xt.sync(s, app.env, quiet).isOk)
+            app.store.setSetting("groupLanguage", "all")
             assertEquals(10, xt.indexWhole(s, Kind.LIVE, app.env).getOrNull())
             assertEquals("every channel of the category shown since", 6000, app.cache.items(s.id, Kind.LIVE, 9)!!.size)
             assertEquals(List(9) { 6000 }, (0 until 9).map { app.cache.items(s.id, Kind.LIVE, it)!!.size })

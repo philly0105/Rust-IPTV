@@ -638,21 +638,27 @@ indexer cancels it when a stream starts, the player opens or the app goes away. 
 30 s later where it stood:
 
 - A list that came in whole is kept and is not asked for again: giving way costs the provider
-  nothing. It is asked for again only when it is over a day old or does not read as JSON (a
-  download cut short by a power cut), and a download that was itself interrupted starts over.
+  nothing. It is asked for again only when it is over a day old, when a sync has written the
+  catalog since it came in (it is older than `syncedAt`: a category that sync brought is not in
+  it, and sorting it would mark the category as holding nothing, for good) or when it does not
+  read as JSON (a download cut short by a power cut), and a download that was itself
+  interrupted starts over. A sync that wrote nothing leaves `syncedAt`, and so the list.
 - The rows already in the spill files are passed over without being parsed (the scanner only
   matches their brackets), and the sorting goes on behind them. This holds within one run of
   the app and for the same categories: where the pass stood is kept in memory, by spill folder,
   with the list's size and time and a hash of the category ids in order and of which of them
-  the pass fills (for live, those the setting shows). After a restart, or once a sync or the
-  Categories setting has changed the categories to fill (a renamed live category that is shown
-  only since counts), the kept list is sorted again from its first row: a category that joined
-  halfway would get the rest of the list and lack the rows passed over.
+  the pass fills (for live, those the setting shows). After a restart, or once the
+  Categories setting has changed the categories to fill, the kept list is sorted again from
+  its first row: a category that joined halfway would get the rest of the list and lack the
+  rows passed over. A sync that changed them (a renamed live category that is shown only since
+  counts) has the list asked for again, as above.
 - A category written has its file and is not written again; the list is deleted once it is
   sorted, the spill folder once every category is written.
 
 A pass that fails (the list is not JSON, the storage is full) deletes all three and starts
-clean. After three failures a kind is left to the category passes until the app restarts. A
+clean. A pass that starts clean also removes `xt-spill/`, the one folder the version before
+sorted every kind into, which a pass of that version left behind when it was killed. After
+three failures a kind is left to the category passes until the app restarts. A
 source deleted or a cache cleared takes the files along with the folder. Then one category at
 a time through `Catalog.items` (so each fetch waits its turn in the provider queue): the series
 and then the live channels of the shown categories their whole list left out. For live that is

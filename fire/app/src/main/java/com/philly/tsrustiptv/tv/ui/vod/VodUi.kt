@@ -140,11 +140,29 @@ private class FocusWhenNode(private var wanted: Boolean, private var done: () ->
 
     private fun take() {
         wish = coroutineScope.launch {
-            // After the frame that placed it.
-            withFrameNanos { }
-            if ((currentValueOf(LocalFocusLayer) as? ScreenEntry)?.railOpen != true) requestFocus()
-            done()
+            takeWish(
+                focus = { if ((currentValueOf(LocalFocusLayer) as? ScreenEntry)?.railOpen != true) requestFocus() },
+                done = { done() },
+            )
         }
+    }
+}
+
+/**
+ * Takes a wish after the frame that placed its element, then says `done`, which withdraws it: the
+ * composition of the next frame tells the node so (`update`), and that cancels this. A wish made
+ * again for the same element before that composition (a page key held at the end of a list makes
+ * one between two frames) reads there as no change, so nothing tells the node, and the wish would
+ * stand untaken for as long as the screen lives: the next wish for that element changes nothing
+ * either (Back from the posters did not reach the column), and a new list gives focus to the
+ * element at that index by itself. So a wish that still stands a frame after `done` is taken again.
+ */
+internal suspend fun takeWish(focus: () -> Unit, done: () -> Unit) {
+    withFrameNanos { }
+    while (true) {
+        focus()
+        done()
+        withFrameNanos { }
     }
 }
 

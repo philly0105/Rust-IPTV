@@ -551,6 +551,11 @@ A search whose caller was cancelled stops: its threads look every 4,096 lines, t
 before each read. Measured on the benchmark library (170,000 lines in 7.4 MB of `search.txt`,
 desktop JVM): three letters answer in 10 ms where reading on one thread and decoding
 every result's category took 46 ms, and the fourth letter after them in 2 ms instead of 39.
+The answers are those of that earlier search, hit for hit and in the same order: it is kept in
+the test sources (`SearchBefore.kt`) and `SearchTest` asks both the same texts on a generated
+library, typed letter by letter, taken back and unrelated, with the files cut in one, three and
+many shares. One case can differ: a group file that holds the same id twice answers with the
+copy nearest the item's place in the index, where the decoded group gave the last.
 
 The Search screen starts a search 150 ms after the last letter (`TYPING_WAIT_MS`; it was 350 ms
 while a search took that long itself): a letter on the remote takes 300 to 600 ms, so each

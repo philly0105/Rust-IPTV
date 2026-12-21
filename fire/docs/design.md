@@ -571,6 +571,39 @@ background (`App.refreshStale`, run by the shell); no new round starts while the
 first round waits those ten seconds so the first screen loads and comes to rest without a sync
 beside it; Home still syncs a source that has no catalog at once.
 
+An M3U sync (`M3u.kt`, `M3uParser.kt`) is one download into a work folder inside the source's
+cache folder (`m3u-work/`, removed when the sync ends) and then an import of that file. It first
+takes the SHA-256 of the file's bytes (`M3u.fileDigest`) and asks `M3u.unchanged`: when the
+side file `m3u-import.json` (an `M3uStamp`) names that digest, this importer
+(`M3u.IMPORT_VERSION`, raised whenever a rule of the import, or what the cache writes for an
+item, changes what a playlist becomes), this year
+(title years are read against it) and the `syncedAt` of the catalog in the cache, and every
+group list, group file, episode file and `search.txt` of that catalog is still there and they
+come to the size in bytes the stamp holds (`M3u.catalogBytes`: a file that went missing or was
+cut short, as a power cut can leave one, is written again by an import), the sync answers the
+catalog's counts and writes nothing: no file changes, `Cache.generation` stands still, the
+Streaming index finds its part current and builds nothing, and the counts are the ones the
+source has. That is the refresh of most days, and it costs the download and one read of the
+file for the digest. The generation and the counts are what the worker goes by to save the time
+of a sync without telling the screens (above), so no list loads again after such a refresh; the
+lists used to, every 12 hours, after a rewrite of the whole catalog. The playlist's guide
+address is still looked after as an import does, and a guide address that changed is a change
+the screens hear of. Any other playlist is imported whole: `M3uLines` cuts the file into lines (a line
+that lies whole in one read is decoded where it is), `M3uParser` reads each `#EXTINF` line by
+hand, a character at a time, and `M3uBuilder` sorts the entries into kinds and groups. An entry
+waits as a row (numbers and text with their lengths, no JSON) in its group's part of the spool
+(`M3uSpool`: what waits is written out whenever it comes to 4 MB, every part's rows one after
+another at the end of one work file, so memory holds that much and never the playlist, and a
+playlist of a few thousand entries makes no work file). At the end the catalog is written group by group
+through the `SyncWriter`: a group's rows are read back into its channels or movies, the episodes
+of a series group are sorted into their shows, and one group's items are in memory at a time.
+Episode markers, the year of a movie title and
+the language prefixes of a title are read by hand too; `M3u.titleBase`, asked once per show, asks
+a pattern only of a title holding what a match of it needs. `M3uReference.kt` in the tests is
+the import as it was before all of that (a pattern for every part of a line and a title, every
+item decoded and encoded again), and `M3uEquivalenceTest` holds the import to the same entries,
+markers, years and titles and to the same catalog files byte for byte.
+
 Search matching and ranking (`Search.kt`, home): the worker exposes it as `search(query, limit)`
 by calling its `SearchEngine`, `search(query, sources, limit, cache, keep)`, where
 `keep(ref, groupName)` refuses what parental controls and the Categories setting hide. A search
@@ -1955,6 +1988,16 @@ behaviour against the desktop. Titles in every other Streaming test are invented
 - `TitleRulesTest`, `TitleMergeTest`: the 222 title cases, origin tags and years, the fold table,
   the patterns against the Rust shapes on generated titles, hostile long titles under a time
   limit; the merge key and copy rank.
+- `M3uEquivalenceTest`: the M3U import against `M3uReference.kt`, the import as it was before
+  it was made fast: the parser over the fixture, the benchmark's generated playlist, one that
+  uses every attribute and directive and 6,000 damaged copies of them; markers, years, base and
+  show titles over 400,000 generated titles; the catalog files of whole imports, 400 of damaged
+  playlists among them. `M3uTest` has the playlist that did not change: no file written, the
+  source's counts answered, nothing for the Streaming index to build, and what makes it be
+  imported after all (a byte, a catalog file missing or cut short, another importer's stamp). It also holds
+  the catalog files an import of the fixture writes to `M3u.IMPORT_VERSION` by a hash of them,
+  so a change to an import rule or to what the cache writes fails there until the version is
+  raised; without that, a playlist that never changes would keep the catalog of the old rules.
 - `ServiceRowsTest`: each rail threshold one below and at its value, rail membership, the section
   order of every service. `ServiceScenarioTest`: the desktop's catalog scenarios end to end.
 - `StreamingGroupsTest`: which of a real account's categories feed a service, under each language.

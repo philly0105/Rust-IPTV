@@ -43,6 +43,7 @@ import com.philly.tsrustiptv.core.Kind
 import com.philly.tsrustiptv.core.Live
 import com.philly.tsrustiptv.core.LiveGuide
 import com.philly.tsrustiptv.core.LiveList
+import com.philly.tsrustiptv.core.M3u
 import com.philly.tsrustiptv.core.M3uLines
 import com.philly.tsrustiptv.core.M3uParser
 import com.philly.tsrustiptv.core.Model
@@ -974,9 +975,24 @@ object BenchRunner {
             parser.end()
             "$entries entries of ${lib.playlist.length() shr 20} MB"
         }
-        h.op("m3u.sync", "Playlist sync: Catalog.sync of an M3U source (copy, parse, sort into groups, write the catalog and search.txt)", "the download is a file copy", warm = 1, runs = 5) {
+        // What the last import was made from is forgotten before each run, so the playlist is imported whole each time.
+        val forget: suspend (Int) -> Unit = { File(s.cache.dir(sm), M3u.STAMP_FILE).delete() }
+        h.op(
+            "m3u.sync", "Playlist sync: Catalog.sync of an M3U source (copy, parse, sort into groups, write the catalog and search.txt)",
+            "the download is a file copy", warm = 1, runs = 5, setup = forget,
+        ) {
             val counts = s.catalog.sync(sm, force = true).must("playlist sync")
             "${counts.live} channels, ${counts.movie} movies, ${counts.series} series"
+        }
+        if (h.wanted("m3u.resync")) s.catalog.sync(sm, force = true).must("playlist sync")
+        h.op(
+            "m3u.resync", "Playlist refresh that finds the playlist it imported last: Catalog.sync downloads it and writes nothing (every 12 hours)",
+            "the download is a file copy", warm = 1, runs = 7,
+        ) {
+            val before = s.cache.generation(sm)
+            val counts = s.catalog.sync(sm, force = true).must("playlist refresh")
+            check(s.cache.generation(sm) == before) { "the catalog was written again" }
+            "${counts.live} channels, ${counts.movie} movies, ${counts.series} series left as they are"
         }
 
         if (!h.wantedAny("xtream")) return

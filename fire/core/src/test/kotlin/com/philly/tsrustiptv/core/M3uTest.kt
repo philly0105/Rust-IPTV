@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -162,19 +163,57 @@ class M3uTest {
     }
 
     @Test fun spoolFiles() {
-        val spool = M3uSpool(Fixtures.tempDir("m3u-spool"))
-        fun put(key: String, n: Int, name: String = "") = spool.add(key, Channel.serializer(), Channel(id = "c$n", name = name))
-        put("live-0", 1)
-        put("live-0", 2)
-        spool.flush()
-        put("live-0", 3, "a, b\nc")
-        put("live-1", 4)
-        spool.flush()
-        val read = spool.read("live-0", Channel.serializer())
-        assertEquals("spool appends in order", listOf("c1", "c2", "c3"), read.map { it.id })
-        assertEquals("a, b\nc", read[2].name)
-        assertEquals(1, spool.read("live-1", Channel.serializer()).size)
-        assertEquals("unwritten spool", 0, spool.read("live-9", Channel.serializer()).size)
+        val dir = Fixtures.tempDir("m3u-spool")
+        val texts = listOf("", "plain", "a, b\nc\r\td", "Télé Café 日本 Ünï", "😀 two halves", "x".repeat(70_000))
+        M3uSpool(dir).use { spool ->
+            // A work file left by an import before is written over, not added to.
+            spool.file.writeText("left over")
+            val a = spool.part()
+            val b = spool.part()
+            a.int(7)
+            a.string(texts[0])
+            b.long(Long.MIN_VALUE)
+            spool.flush()
+            assertEquals("what waited is in the work file", 16L, spool.file.length())
+            a.int(-2)
+            spool.flush()
+            a.long(-0x0123456789ABCDEFL)
+            b.int(Int.MAX_VALUE)
+            spool.flush()
+            // The rest stays in memory: a part is read from its pieces of the file, then from there.
+            for (t in texts) a.string(t)
+            M3uSpoolReader(a.open()).use { r ->
+                assertEquals(7, r.int())
+                assertEquals("", r.string())
+                assertEquals("a part's pieces in the order written", -2, r.int())
+                assertEquals(-0x0123456789ABCDEFL, r.long())
+                assertEquals("text comes back as written, longer than a read buffer too", texts, texts.map { r.string() })
+            }
+            M3uSpoolReader(b.open()).use { r ->
+                assertEquals(Long.MIN_VALUE, r.long())
+                assertEquals(Int.MAX_VALUE, r.int())
+            }
+            // Far more than is kept in memory: it is written out on the way.
+            val big = spool.part()
+            repeat(100) { big.string(texts[5]) }
+            assertTrue("written before the end", spool.file.length() > 4_000_000)
+            M3uSpoolReader(big.open()).use { r -> repeat(100) { assertEquals(70_000, r.string().length) } }
+            // Rows that end early are a broken work file, not the end of the rows.
+            M3uSpoolReader(b.open()).use { r ->
+                assertEquals(Long.MIN_VALUE, r.long())
+                assertEquals(Int.MAX_VALUE, r.int())
+                assertTrue(runCatching { r.int() }.exceptionOrNull() is java.io.IOException)
+            }
+        }
+        assertTrue("closed: the work folder can go", dir.deleteRecursively())
+        // What fits in memory makes no work file.
+        val small = Fixtures.tempDir("m3u-spool")
+        M3uSpool(small).use { spool ->
+            val part = spool.part()
+            part.string("stays in memory")
+            M3uSpoolReader(part.open()).use { assertEquals("stays in memory", it.string()) }
+            assertFalse(spool.file.exists())
+        }
     }
 
     @Test fun wholeImportOfTheFixture() {
@@ -453,6 +492,143 @@ class M3uTest {
         assertTrue(running.await().isOk)
         src = app.store.source("p1")!!
         assertEquals(13, src.counts.live)
+    }
+
+    @Test fun anUnchangedPlaylistIsNotImportedAgain() = runBlocking {
+        val app = TestApp()
+        val cat = app.catalog
+        val cache = app.cache
+        app.store.saveSource(m3uSource("p1").copy(url = "http://playlist.example/get.php"))
+        val text = Fixtures.text("m3u/sample.m3u")
+        app.http.on("get.php", body = text)
+        val counts = Counts(live = 13, movie = 3, series = 4)
+        val dir = cache.dir("p1")
+        fun files(): Map<String, Long> = dir.listFiles()!!.filter { it.isFile }.associate { it.name to it.lastModified() }
+
+        /** Syncs, and says whether the catalog was written again. */
+        suspend fun imported(want: Counts = counts): Boolean {
+            val before = cache.generation("p1")
+            val had = app.store.source("p1")!!.counts
+            val calls = app.http.calls.size
+            assertEquals(want, cat.sync("p1", force = true).getOrNull())
+            assertEquals("one download a sync", calls + 1, app.http.calls.size)
+            assertFalse("work folder removed", M3u.workDir(cache, "p1").exists())
+            val written = cache.generation("p1") != before
+            // What tells the worker that no screen has a list to read again: no catalog file
+            // written, and the counts the source already had.
+            if (!written) assertEquals("a playlist passed over answers the source's counts", had, want)
+            return written
+        }
+
+        assertTrue("the first sync imports", imported())
+        val stamp = cache.decode("p1", M3u.STAMP_FILE, M3uStamp.serializer())!!
+        assertEquals(64, stamp.digest.length)
+        assertEquals(cache.meta("p1")!!.syncedAt, stamp.syncedAt)
+        assertEquals(1, stamp.episodeFiles)
+        val written = files()
+        val meta = cache.meta("p1")
+        val channel = cache.items("p1", Kind.LIVE, 0)!![0]
+        val streaming = streamingIndexOf(app)
+        assertEquals("the Streaming index reads the catalog", 1, streaming.refresh().partsBuilt)
+        val generation = streaming.status.value.generation
+
+        // The same bytes again: downloaded, and nothing else. No file is touched and nothing staged.
+        val told = app.store.sourcesChanged.value
+        val change = app.store.changes.value
+        assertFalse("the same playlist is not imported", imported())
+        assertFalse(imported())
+        assertEquals("no screen is told to load its lists again", told, app.store.sourcesChanged.value)
+        assertEquals(change, app.store.changes.value)
+        assertEquals("no file written", written, files())
+        assertEquals(meta, cache.meta("p1"))
+        assertFalse(File(cache.root, "p1~new").exists())
+        assertEquals(channel, cache.items("p1", Kind.LIVE, 0)!![0])
+        assertTrue("the sync still counts as one", app.store.source("p1")!!.lastSync > 0)
+        // The Streaming index, which looks again after every sync, finds nothing to build.
+        streaming.refresh().let { assertTrue("built $it", it.partsBuilt == 0 && it.categoriesBuilt == 0 && !it.merged) }
+        assertEquals("the Streaming screens keep what they show", generation, streaming.status.value.generation)
+
+        // The guide address is looked after as an import does: emptied by the user, it is the playlist's again.
+        app.store.updateSource("p1") { it.copy(epgUrl = "", epgAuto = "") }
+        assertFalse(imported())
+        assertEquals("http://epg.example/guide.xml.gz", app.store.source("p1")!!.epgUrl)
+
+        // One byte more is another playlist; then the first one again is another again.
+        app.http.on("get.php", body = "$text#EXTINF:-1 group-title=\"News, UK\",Late arrival\nhttp://panel.example:8080/live/user/pass/999.ts\n")
+        assertTrue("a changed playlist is imported", imported(counts.copy(live = 14)))
+        assertFalse(imported(counts.copy(live = 14)))
+        app.http.on("get.php", body = text)
+        assertTrue(imported())
+        assertFalse(imported())
+
+        // A catalog file that went missing comes back with an import: the stamp alone is not believed.
+        for (name in listOf("movie-g-1.json", "series-groups.json", "episode-g-0.json", "search.txt", "meta.json")) {
+            assertTrue(File(dir, name).delete())
+            assertTrue("imported again without $name", imported())
+            assertTrue(File(dir, name).isFile)
+            assertFalse(imported())
+        }
+
+        // So does one that is cut short, as a power cut can leave a file: the stamp holds the size of the files it was written for.
+        for (name in listOf("live-g-0.json", "live-groups.json", "episode-g-0.json", "search.txt")) {
+            val whole = File(dir, name).readBytes()
+            File(dir, name).writeBytes(if (name == "search.txt") whole.copyOf(whole.size - 40) else ByteArray(0))
+            assertTrue("imported again over a short $name", imported())
+            assertArrayEquals(name, whole, File(dir, name).readBytes())
+            assertFalse(imported())
+        }
+        assertTrue(cache.decode("p1", M3u.STAMP_FILE, M3uStamp.serializer())!!.bytes > 0)
+
+        // A stamp of another importer, of another year or for another catalog is not believed either.
+        fun restamp(change: (M3uStamp) -> M3uStamp) {
+            val now = cache.decode("p1", M3u.STAMP_FILE, M3uStamp.serializer())!!
+            assertTrue(cache.writeText("p1", M3u.STAMP_FILE, Model.json.encodeToString(M3uStamp.serializer(), change(now))))
+        }
+        restamp { it.copy(v = it.v - 1) }
+        assertTrue("another importer's stamp", imported())
+        restamp { it.copy(year = it.year - 1) }
+        assertTrue("last year's stamp", imported())
+        restamp { it.copy(syncedAt = it.syncedAt - 5) }
+        assertTrue("another catalog's stamp", imported())
+        assertFalse(imported())
+
+        // An import that is not remembered (no digest) takes the stamp of the one before it away.
+        val work = Fixtures.tempDir("m3u-work")
+        val file = File(work, "playlist.m3u").apply { writeText("#EXTM3U\n#EXTINF:-1,A\nhttp://h/a.m3u8\n") }
+        assertEquals(Counts(live = 1), M3u.importFile(app.store.source("p1")!!, file, work, app.env, null).getOrNull())
+        assertFalse(File(dir, M3u.STAMP_FILE).exists())
+        assertTrue("the fixture replaces what that import wrote", imported())
+
+        // Clear cache: the stamp goes with the catalog.
+        cache.clearSource("p1")
+        assertTrue(imported())
+        assertFalse(imported())
+
+        // A gzipped playlist is known by the bytes as they were sent.
+        app.http.onBytes("get.php", gzip(sample))
+        assertTrue(imported())
+        assertFalse(imported())
+    }
+
+    /**
+     * A playlist that did not change is passed over only while the catalog in the cache is the one
+     * this importer would write, and [M3u.IMPORT_VERSION] is all that says so. The catalog files of
+     * the fixture are held to the version here: a change to a rule of the import, or to what the
+     * cache writes for an item, a group or a search line, shows up as another hash. The version
+     * and the hash then go up together, so every playlist is imported once more.
+     */
+    @Test fun theImportVersionNamesWhatAnImportWrites() {
+        val app = TestApp()
+        app.store.saveSource(m3uSource("v1"))
+        assertTrue(importPlaylist(app, "v1", sample).isOk)
+        val dir = app.cache.dir("v1")
+        val files = dir.list()!!.filter { it.endsWith("-groups.json") || it.contains("-g-") || it == "search.txt" || it == "recent.json" }.sorted()
+        assertEquals("3 group lists, 11 groups, 1 episode file, search.txt and recent.json", 17, files.size)
+        val wrote = M3u.hash16(files.joinToString("\n") { it + " " + M3u.fileDigest(File(dir, it)) })
+        assertEquals(
+            "the import writes another catalog of the same playlist: raise M3u.IMPORT_VERSION and put it here with the new hash",
+            "1 71967d4a777748b1", "${M3u.IMPORT_VERSION} $wrote",
+        )
     }
 
     @Test fun bigPlaylistInReasonableTimeAndMemory() {

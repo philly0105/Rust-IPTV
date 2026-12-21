@@ -643,7 +643,7 @@ row, four above it and twelve below. It marks the rows it asks, as the player do
 - What the guide holds (XMLTV, a cached listing) is read with `fetch = false` as soon as a list
   opens, the screen comes back or the 30 s tick runs, and 80 ms after focus stops on a row. The
   rows are read six at a time, the focused row and its neighbours first, and each part is shown
-  when it is read. Nothing waits 350 ms after a list opens any more.
+  when it is read.
 - A row left out of that answer needs the provider. Those rows are fetched one request at a time
   (`fetchMax = 1`), the row nearest the focused one first (the row below before the row above),
   and each line is shown with its own answer.
@@ -651,10 +651,12 @@ row, four above it and twelve below. It marks the rows it asks, as the player do
   after a focus move, a list opening, the screen coming back, a preview's address answered), so a
   held key fetches nothing for the rows it passes.
 - A focus move does not stop the request in flight when its row is still among the seventeen; the
-  next request starts from where focus is then. A request for a row that is no longer among them
-  is cancelled, and waiting rows that left are unmarked, to be asked again when they come back.
+  next request starts from where focus is then. Once focus stops, a request for a row that is no
+  longer among them is cancelled, and waiting rows that left are unmarked, to be asked again when
+  they come back.
 - Covering the screen, opening another group or source and asking for a preview's address stop
   all of it and unmark the waiting rows at once.
+
 XMLTV is streamed and parsed in chunks; it never holds a whole feed in memory. The parser reads the
 file's bytes where they lie in its buffer (the text is taken as UTF-8): a programme of a channel
 that is not kept, or outside the kept days, makes no object, and a kept one its title and

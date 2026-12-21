@@ -76,12 +76,42 @@ internal object Xt {
     private fun whole(d: Double): Int =
         if (d.isNaN() || d >= 2147483647.0 || d <= -2147483647.0) 0 else floor(d).toInt()
 
-    private val floatText = Regex("^[+-]?([0-9]+\\.?[0-9]*|\\.[0-9]+)([eE][+-]?[0-9]+)?$")
+    /** A number as text. [isFloatText] is what reads it; the tests hold the two together. */
+    internal val floatText = Regex("^[+-]?([0-9]+\\.?[0-9]*|\\.[0-9]+)([eE][+-]?[0-9]+)?$")
+
+    /**
+     * What [floatText] matches, read by hand: every row of a list asks it twice (its ratings),
+     * and a pattern costs a call into native code on the device each time.
+     */
+    internal fun isFloatText(s: String): Boolean {
+        val n = s.length
+        var i = 0
+        if (i < n && (s[i] == '+' || s[i] == '-')) i++
+        val whole = i
+        while (i < n && s[i] in '0'..'9') i++
+        val hasWhole = i > whole
+        if (i < n && s[i] == '.') {
+            i++
+            val fraction = i
+            while (i < n && s[i] in '0'..'9') i++
+            if (!hasWhole && i == fraction) return false
+        } else if (!hasWhole) {
+            return false
+        }
+        if (i < n && (s[i] == 'e' || s[i] == 'E')) {
+            i++
+            if (i < n && (s[i] == '+' || s[i] == '-')) i++
+            val exponent = i
+            while (i < n && s[i] in '0'..'9') i++
+            if (i == exponent) return false
+        }
+        return i == n
+    }
 
     /** A float from a numeric string ("7.5", "7,5"); 0 for "N/A", "" and anything else. */
     fun f(text: String): Double {
         val s = text.trim().replace(',', '.')
-        if (s.isEmpty() || !floatText.matches(s)) return 0.0
+        if (s.isEmpty() || !isFloatText(s)) return 0.0
         return s.toDoubleOrNull() ?: 0.0
     }
 
@@ -226,7 +256,7 @@ internal object Xt {
     private val yearInText = Regex("(?:^|[^0-9])((?:19|20)[0-9]{2}|2100)(?=[^0-9]|$)")
 
     /** The first standalone 4-digit year 1900..2100 in a date text ("2019-05-01", "01/05/1999"), or 0. */
-    fun year(text: String): Int = yearInText.find(text.trim())?.groupValues?.get(1)?.toIntOrNull() ?: 0
+    fun year(text: String): Int = if (text.length < 4) 0 else yearInText.find(text.trim())?.groupValues?.get(1)?.toIntOrNull() ?: 0
 
     /** A year field: the number when it is 1900..2100, else the year in the text. */
     fun yearOf(v: JsonElement?): Int {

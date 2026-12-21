@@ -82,7 +82,11 @@ data class ItemWant(val kind: String, val id: String, val groupIndex: Int? = nul
 private val separatorName = Regex("^\\s*[#=*~_]{3,}|[#=*~_]{3,}\\s*$")
 
 /** A provider's heading row, not a channel: a run of 3+ of # = * ~ _ at either end. */
-fun isSeparatorName(name: String): Boolean = separatorName.containsMatchIn(name)
+fun isSeparatorName(name: String): Boolean {
+    // Asked of every item written: the pattern is only run for a name that holds one of the marks.
+    for (c in name) if (c == '#' || c == '=' || c == '*' || c == '~' || c == '_') return separatorName.containsMatchIn(name)
+    return false
+}
 
 /** One search.txt line for an item, or "" when it can't be indexed (no id, a heading row). */
 fun indexLine(kind: String, item: CatalogItem, groupIndex: Int): String {

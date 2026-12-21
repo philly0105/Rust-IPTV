@@ -109,6 +109,35 @@ class XtreamTest {
         assertEquals("rtmp", xt.catchupExtension(listOf("rtmp")))
     }
 
+    /** The checks made by hand for every row answer as the patterns they stand in for. */
+    @Test fun handChecksAnswerAsTheirPatterns() {
+        val random = java.util.Random(5)
+        fun text(alphabet: String, max: Int): String = buildString { repeat(random.nextInt(max + 1)) { append(alphabet[random.nextInt(alphabet.length)]) } }
+        var numbers = 0
+        repeat(200_000) {
+            val s = text("+-..eE0123456789 a", 7)
+            val expected = Xt.floatText.matches(s)
+            if (expected) numbers++
+            assertEquals(s, expected, Xt.isFloatText(s))
+        }
+        assertTrue("$numbers numbers among them", numbers > 5000)
+        for (s in listOf("7.5", "7.", ".5", "-0", "+1e9", "1E-3", "", ".", "e5", "1e", "1e+", "--1", "1.2.3", "٣", "7.5\n")) assertEquals(s, Xt.floatText.matches(s), Xt.isFloatText(s))
+
+        val separator = Regex("^\\s*[#=*~_]{3,}|[#=*~_]{3,}\\s*$")
+        var headings = 0
+        repeat(100_000) {
+            val s = text("#=*~_  \taB1", 9)
+            val expected = separator.containsMatchIn(s)
+            if (expected) headings++
+            assertEquals(s, expected, isSeparatorName(s))
+        }
+        assertTrue("$headings headings among them", headings > 5000)
+
+        for (s in listOf("", "201", " 19", "2019", "2019-05-01", "01/05/1999", "x2019", "20190", "N/A", "0000-00-00", " 2019 ")) {
+            assertEquals(s, Regex("(?:^|[^0-9])((?:19|20)[0-9]{2}|2100)(?=[^0-9]|$)").find(s.trim())?.groupValues?.get(1)?.toIntOrNull() ?: 0, Xt.year(s))
+        }
+    }
+
     @Test fun readers() {
         assertEquals("101", Xt.s(p(101)))
         assertEquals("", Xt.s(p("  ")))

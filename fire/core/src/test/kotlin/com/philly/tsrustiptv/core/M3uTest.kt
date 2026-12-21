@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -563,6 +564,16 @@ class M3uTest {
             assertTrue(File(dir, name).isFile)
             assertFalse(imported())
         }
+
+        // So does one that is cut short, as a power cut can leave a file: the stamp holds the size of the files it was written for.
+        for (name in listOf("live-g-0.json", "live-groups.json", "episode-g-0.json", "search.txt")) {
+            val whole = File(dir, name).readBytes()
+            File(dir, name).writeBytes(if (name == "search.txt") whole.copyOf(whole.size - 40) else ByteArray(0))
+            assertTrue("imported again over a short $name", imported())
+            assertArrayEquals(name, whole, File(dir, name).readBytes())
+            assertFalse(imported())
+        }
+        assertTrue(cache.decode("p1", M3u.STAMP_FILE, M3uStamp.serializer())!!.bytes > 0)
 
         // A stamp of another importer, of another year or for another catalog is not believed either.
         fun restamp(change: (M3uStamp) -> M3uStamp) {

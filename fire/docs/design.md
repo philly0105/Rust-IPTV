@@ -527,7 +527,9 @@ side file `m3u-import.json` (an `M3uStamp`) names that digest, this importer
 (`M3u.IMPORT_VERSION`, raised whenever a rule of the import, or what the cache writes for an
 item, changes what a playlist becomes), this year
 (title years are read against it) and the `syncedAt` of the catalog in the cache, and every
-group file, episode file and `search.txt` of that catalog is still there, the sync answers the
+group list, group file, episode file and `search.txt` of that catalog is still there and they
+come to the size in bytes the stamp holds (`M3u.catalogBytes`: a file that went missing or was
+cut short, as a power cut can leave one, is written again by an import), the sync answers the
 catalog's counts and writes nothing: no file changes, `Cache.generation` stands still, the
 Streaming index finds its part current and builds nothing, and the counts are the ones the
 source has. That is the refresh of most days, and it costs the download and one read of the
@@ -1634,7 +1636,7 @@ behaviour against the desktop. Titles in every other Streaming test are invented
   show titles over 400,000 generated titles; the catalog files of whole imports, 400 of damaged
   playlists among them. `M3uTest` has the playlist that did not change: no file written, the
   source's counts answered, nothing for the Streaming index to build, and what makes it be
-  imported after all (a byte, a missing catalog file, another importer's stamp). It also holds
+  imported after all (a byte, a catalog file missing or cut short, another importer's stamp). It also holds
   the catalog files an import of the fixture writes to `M3u.IMPORT_VERSION` by a hash of them,
   so a change to an import rule or to what the cache writes fails there until the version is
   raised; without that, a playlist that never changes would keep the catalog of the old rules.

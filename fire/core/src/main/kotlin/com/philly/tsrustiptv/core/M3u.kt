@@ -164,7 +164,8 @@ internal data class M3uEpisodeRow(
  * from. `digest` is the SHA-256 of the playlist's bytes as downloaded, `syncedAt` the meta's time
  * of the catalog it was written for, `year` the year the import read title years in, `v` the
  * importer's [M3u.IMPORT_VERSION], `episodeFiles` how many episode-g-{n}.json files the catalog
- * has and `epg` the guide addresses of the playlist's header.
+ * has, `bytes` the size of the catalog's files together ([M3u.catalogBytes]) and `epg` the guide
+ * addresses of the playlist's header.
  */
 @Serializable
 internal data class M3uStamp(
@@ -173,6 +174,7 @@ internal data class M3uStamp(
     val syncedAt: Long = 0,
     val year: Int = 0,
     val episodeFiles: Int = 0,
+    val bytes: Long = 0,
     val epg: List<String> = emptyList(),
 )
 
@@ -260,7 +262,10 @@ internal object M3u {
             if (!w.commit(counts)) return err(ErrorCode.STORAGE, "cache write failed")
             saveEpgUrl(source.id, parser.epgUrls, env.store)
             if (digest.isNotEmpty()) {
-                val stamp = M3uStamp(IMPORT_VERSION, digest, env.cache.meta(source.id)?.syncedAt ?: 0, year, builder.episodeFiles, parser.epgUrls)
+                val stamp = M3uStamp(
+                    IMPORT_VERSION, digest, env.cache.meta(source.id)?.syncedAt ?: 0, year, builder.episodeFiles,
+                    catalogBytes(env.cache, source.id, builder.episodeFiles), parser.epgUrls,
+                )
                 env.cache.writeText(source.id, STAMP_FILE, Model.json.encodeToString(M3uStamp.serializer(), stamp))
             }
             return Outcome.Ok(counts)
@@ -303,8 +308,9 @@ internal object M3u {
      * The counts of the catalog in the cache when it was imported from a playlist with this
      * [fileDigest] and an import now would write the same files again: the stamp is this importer's
      * and this year's, the catalog is the one it was written for, and none of its files is
-     * missing (a category file can vanish by itself, and only an import brings it back). Null
-     * when the playlist has to be imported. The guide address is looked after as an import does.
+     * missing or of another size than the import left it (a category file can vanish by itself
+     * or be cut short by a power cut, and only an import brings it back). Null when the playlist
+     * has to be imported. The guide address is looked after as an import does.
      */
     fun unchanged(sourceId: String, digest: String, env: ProviderEnv): Counts? {
         if (digest.isEmpty()) return null
@@ -313,14 +319,33 @@ internal object M3u {
         if (stamp.v != IMPORT_VERSION || stamp.digest != digest || stamp.year != thisYear) return null
         val meta = cache.meta(sourceId) ?: return null
         if (meta.syncedAt != stamp.syncedAt) return null
-        for (kind in Kind.catalog) {
-            val groups = cache.groups(sourceId, kind) ?: return null
-            for (g in groups) if (!cache.hasItems(sourceId, kind, g.index)) return null
-        }
-        for (n in 0 until stamp.episodeFiles) if (!cache.file(sourceId, "episode-g-$n.json").isFile) return null
-        if (!cache.file(sourceId, "search.txt").isFile) return null
+        val bytes = catalogBytes(cache, sourceId, stamp.episodeFiles)
+        if (bytes < 0 || bytes != stamp.bytes) return null
         saveEpgUrl(sourceId, stamp.epg, env.store)
         return meta.counts
+    }
+
+    /**
+     * The size in bytes, together, of the files of the catalog in the cache that only an import
+     * brings back: the three group lists, every group's file, `episodeFiles` episode files and
+     * search.txt. -1 when one of them is missing.
+     */
+    fun catalogBytes(cache: Cache, sourceId: String, episodeFiles: Int): Long {
+        var bytes = 0L
+        fun add(name: String): Boolean {
+            val f = cache.file(sourceId, name)
+            if (!f.isFile) return false
+            bytes += f.length()
+            return true
+        }
+        for (kind in Kind.catalog) {
+            val groups = cache.groups(sourceId, kind) ?: return -1
+            if (!add("$kind-groups.json")) return -1
+            for (g in groups) if (!add("$kind-g-${g.index}.json")) return -1
+        }
+        for (n in 0 until episodeFiles) if (!add("episode-g-$n.json")) return -1
+        if (!add("search.txt")) return -1
+        return bytes
     }
 
     /**

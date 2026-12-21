@@ -311,7 +311,9 @@ reads a group through the cache directly and will read it again passes `keep = t
 - `Cache.generation(sourceId)` grows each time a catalog file of the source changed (a commit,
   an on-demand group written, the meta or a group list rewritten, the cache cleared; info files
   do not count) and never repeats while the app runs. What a screen worked out from a catalog
-  holds while it stands still:
+  holds while it stands still. Take the number before reading the catalog, as below, never
+  after: one taken after the work may already count a write the work did not see, and the memo
+  would then pass for current until the next write:
 
 ```kotlin
 val generation = cache.generation(sourceId)

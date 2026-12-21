@@ -227,6 +227,36 @@ class CacheReadsTest {
         assertEquals(emptyList<ItemHit>(), cache.findByIds("big", Kind.MOVIE, listOf("m97")))
     }
 
+    /** A search.txt long enough for a build in several parts: the index lists every line, and the lines appended after it. */
+    @Test fun anIndexBuiltInPartsListsEveryLine() {
+        val dir = Fixtures.tempDir("cache-index")
+        val search = File(dir, "search.txt")
+        val rnd = Random(17)
+        val truth = HashMap<Pair<Int, String>, MutableSet<Int>>()
+        fun line(kind: Int, id: String, group: Int): String {
+            truth.getOrPut(kind to id) { sortedSetOf() }.add(group)
+            return "${Kind.catalog[kind]}\t$id\t$group\tA title of some length ${"x".repeat(rnd.nextInt(20))}\n"
+        }
+        search.bufferedWriter().use { out ->
+            for (i in 0 until 130_000) {
+                // The same number is an id of every kind, and one id in nine stands in a second group.
+                val id = if (i % 500 == 0) oddIds[i / 500 % oddIds.size] + i else "${i / 3}"
+                out.write(line(i % 3, id, rnd.nextInt(400)))
+                if (i % 9 == 0) out.write(line(i % 3, id, 400 + rnd.nextInt(100)))
+            }
+        }
+        assertTrue("several parts", search.length() > (4L shl 20))
+        val index = File(dir, "ids.idx")
+        assertTrue(IdIndex.build(search, index))
+        assertEquals("the spool files are gone", listOf("ids.idx", "search.txt"), dir.list()!!.sorted())
+        search.appendText(line(1, "0", 777) + line(0, "appended", 5))
+        val asks = truth.keys.map { IdAsk(it.first, it.second) } + IdAsk(0, "no-such-id") + IdAsk(2, "appended")
+        IdIndex.open(search, index, checked = false)!!.use { reader -> asks.chunked(4000).forEach { reader.lookup(it) } }
+        for (a in asks) {
+            assertEquals("${Kind.catalog[a.kind]} ${a.id}", truth[a.kind to a.id]?.toList() ?: emptyList<Int>(), a.spots.map { it.group }.distinct().sorted())
+        }
+    }
+
     @Test fun aGroupFileInAnotherLayoutIsDecodedWhole() {
         val w = cache.beginSync("s1")
         w.putGroups(Kind.SERIES, listOf(Group("a", "A", 2, Kind.SERIES)))
@@ -478,5 +508,70 @@ class CacheReadsTest {
             assertEquals("round 3", cache.item("s1", Kind.MOVIE, g, "m$g-29")!!.name)
         }
         assertFalse(File(cache.dir("s1"), "ids.tmp").exists())
+    }
+
+    /**
+     * Readers by id beside whole syncs and Clear cache: a title moves one group on with every
+     * sync and carries the sync and the group in its name, so a hit must be a title of one
+     * catalog that was on disk whole, in the group the hit names.
+     */
+    @Test fun readsByIdBesideSyncsAnswerFromOneCatalog() {
+        val groups = 6
+        val per = 80
+        fun sync(round: Int) {
+            val w = cache.beginSync("s1")
+            for (kind in listOf(Kind.LIVE, Kind.MOVIE)) {
+                w.putGroups(kind, (0 until groups).map { Group("g$it", "G$it", per, kind) })
+                for (g in 0 until groups) {
+                    val first = (g + groups - round % groups) % groups
+                    w.putItems(kind, g, (0 until per).map { if (kind == Kind.LIVE) Channel(id = "x$first-$it", name = "r$round g$g") else Movie(id = "x$first-$it", name = "r$round g$g") })
+                }
+            }
+            assertTrue(w.commit(Counts()))
+        }
+        sync(0)
+        val stop = AtomicBoolean()
+        val failure = AtomicReference<Throwable?>()
+        val readers = (0 until 4).map { n ->
+            thread {
+                try {
+                    val rnd = Random(n.toLong())
+                    while (!stop.get()) {
+                        val kind = if (rnd.nextBoolean()) Kind.LIVE else Kind.MOVIE
+                        val wanted = (0 until 10).map { ItemWant(kind, "x${rnd.nextInt(groups)}-${rnd.nextInt(per)}", if (rnd.nextInt(3) == 0) rnd.nextInt(groups) else null) }
+                        for (hit in cache.find("s1", wanted)) {
+                            val round = hit.item.name.substring(1).substringBefore(' ').toInt()
+                            val first = hit.item.id.substring(1).substringBefore('-').toInt()
+                            assertEquals("${hit.item.id} of ${hit.item.name}", "r$round g${(first + round) % groups}", hit.item.name)
+                            assertEquals("${hit.item.id} of ${hit.item.name}", (first + round) % groups, hit.groupIndex)
+                        }
+                        if (rnd.nextInt(4) == 0) cache.items("s1", kind, rnd.nextInt(groups), keep = true)
+                        cache.groups("s1", kind)
+                    }
+                } catch (e: Throwable) {
+                    failure.compareAndSet(null, e)
+                }
+            }
+        }
+        try {
+            for (round in 1..60) {
+                sync(round)
+                if (round % 9 == 0) cache.clearSource("s1")
+                // As a cache an earlier version wrote: the next read by id builds the index, beside the others.
+                if (round % 13 == 0) cache.file("s1", "ids.idx").delete()
+            }
+            sync(61)
+        } finally {
+            stop.set(true)
+            readers.forEach { it.join() }
+        }
+        failure.get()?.let { throw it }
+        val fresh = Cache(root)
+        val ids = (0 until groups).flatMap { g -> (0 until per step 7).map { "x$g-$it" } }
+        for (kind in listOf(Kind.LIVE, Kind.MOVIE)) {
+            assertEquals(ids, cache.findByIds("s1", kind, ids).map { it.item.id })
+            assertEquals(fresh.findByIds("s1", kind, ids), cache.findByIds("s1", kind, ids))
+            for (g in 0 until groups) assertEquals(fresh.items("s1", kind, g), cache.items("s1", kind, g))
+        }
     }
 }

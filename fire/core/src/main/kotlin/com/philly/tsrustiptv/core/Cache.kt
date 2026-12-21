@@ -172,7 +172,9 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
      * Grows each time a catalog file of the source changed (a sync's commit, an on-demand group
      * written, its meta or group list rewritten, the cache cleared), and never repeats while the
      * app runs: what a screen worked out from the catalog holds for as long as this stands still.
-     * Info files do not count.
+     * Info files do not count. Ask for it before reading the catalog, not after: a number taken
+     * after the work may already count a write the work did not see, and would then stand for
+     * the older catalog until the next write.
      */
     fun generation(sourceId: String): Long = memory.generation(dir(sourceId).name)
 

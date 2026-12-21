@@ -532,6 +532,33 @@ object BenchRunner {
         search("search.6", "Search: six letters typed", listOf("harbor", "sports", "silent", "dragon", "winter"))
         search("search.words", "Search: two words typed", listOf("the last", "sky sports", "silent harbor", "bbc news", "return of"))
 
+        // Typing as the screen does it: each letter's search follows the one before.
+        suspend fun typed(text: String): SearchUi {
+            var ui = SearchFlow.start(SearchFlow.onText(SearchUi(), text))
+            val out = g.catalog.search(ui.pending, 30)
+            check(out is Outcome.Ok) { "search failed" }
+            ui = SearchFlow.onResults(ui, ui.request, out, home)
+            return ui
+        }
+        val words = listOf("harbor", "sports", "silent", "dragon", "winter")
+        h.op(
+            "search.typing", "Search: a word typed letter by letter, a search after each from the second letter (five searches)",
+            "the word changes with each run: ${words.joinToString(", ") { "\"$it\"" }}", warm = words.size, runs = words.size * 3,
+        ) { run ->
+            val word = words[run % words.size]
+            var ui = SearchUi()
+            for (n in 2..word.length) ui = typed(word.take(n))
+            "\"$word\": ${ui.rails.joinToString(", ") { "${it.kind} ${it.cards.size}" }}"
+        }
+        h.op(
+            "search.next", "Search: the fourth letter typed after the results of three letters",
+            "the search of the first three letters is not timed; the word changes with each run", warm = words.size, runs = words.size * 3,
+            setup = { run -> typed(words[run % words.size].take(3)) },
+        ) { run ->
+            val word = words[run % words.size].take(4)
+            "\"$word\": ${typed(word).rails.joinToString(", ") { "${it.kind} ${it.cards.size}" }}"
+        }
+
         val refIds = lib.pick(g.cache, XT, Kind.MOVIE, 20, 60).map { it.item.id }
         h.op("refs.find20", "Any list of saved refs without a group hint (My List, resume points): Catalog.itemsByRef for 20 movies") {
             val hits = g.catalog.itemsByRef(XT, Kind.MOVIE, refIds).must("refs")
@@ -679,6 +706,17 @@ object BenchRunner {
             "streaming.service", "A service page opens: its rails, a page of each, Continue watching, My List and the featured title (ServiceScreenState.read)",
             "the service with the most titles (${service.id})", 
         ) { servicePage(index, service) }
+        var first: Graph? = null
+        h.op(
+            "streaming.service.first", "The first service page after the app starts: the saved rows find their titles in the cache (Continue watching, My List)",
+            "a new index object before each run, the generation on disk loaded and the loop's idle moment over, nothing of the catalog in memory", warm = 2, runs = 9,
+            setup = {
+                first = Graph(lib.storeDir, lib.cacheDir, http, IDLE)
+                first!!.streamingIndex.refresh()
+                // What StreamingIndex.run does at its first idle moment, three seconds after the start.
+                first!!.streamingIndex.fillSavedAhead()
+            },
+        ) { servicePage(first!!.streamingIndex, service) }
         h.op("streaming.grid.first", "See all: the first page of a service's grid (StreamingQueries.page, 60 titles)") {
             "${index.page(service, StreamingFiles.ORDER_ALL, 0, GRID_PAGE).titles.size} titles"
         }

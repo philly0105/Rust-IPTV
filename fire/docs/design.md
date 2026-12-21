@@ -520,10 +520,49 @@ background (`App.refreshStale`, run by the shell); no new round starts while the
 first round waits those ten seconds so the first screen loads and comes to rest without a sync
 beside it; Home still syncs a source that has no catalog at once.
 
-Search matching and ranking (`Search.kt`, home) reads `search.txt` through the cache
-(`cache.forEachIndexLine`, `parseIndexLine`); the worker exposes it as `search(query, limit)` by
-calling its `SearchEngine`, `search(query, sources, limit, cache, keep)`, where
-`keep(ref, groupName)` refuses what parental controls and the Categories setting hide.
+Search matching and ranking (`Search.kt`, home): the worker exposes it as `search(query, limit)`
+by calling its `SearchEngine`, `search(query, sources, limit, cache, keep)`, where
+`keep(ref, groupName)` refuses what parental controls and the Categories setting hide. A search
+goes in three steps:
+
+- Reading. Every source's `search.txt` is read as bytes, the files laid end to end and cut into
+  shares of 256 KB or more, one thread each: the caller's and up to two of the search's own
+  pool, so three at most and one core left to the screen. A share starts at the first line that
+  begins in it, and the shares' matches are joined in file order, so equal ranks still go by
+  catalog order. A name of plain ASCII that does not hold the query's longest word is left
+  after one pass over its bytes; every other name is folded and scored.
+- The next letter. The lines whose name holds every word of the query somewhere are all a
+  longer query can match. They are kept as the index holds them, their bytes and places within
+  1 MB (`KEPT_BYTES`); a query that matches more keeps none. A query that can only match among
+  the kept lines (each word of the last query is inside one of its words: a letter more, a word
+  more) is asked of them and reads no file, as long as no source's index changed
+  (`Cache.generation` and the size and time of `search.txt`, taken before the read). Anything
+  else reads the files again: a letter taken back, another list of sources, a category the
+  background index wrote.
+- Results. The best lines of each kind are read again by offset and `keep` is asked; only the
+  lines that may be shown, as many as the limit still misses, have their items read, in one
+  `Cache.find` per source for the three kinds together, each item cut out of the group its
+  line names (Cache, Reads by id). A line whose group no longer holds its item is skipped and
+  the next best lines are asked in another round. The items of the last results (256) stay at
+  hand by ref and group for as long as their source's generation stands, so a letter more reads
+  only the titles it brings.
+
+A search whose caller was cancelled stops: its threads look every 4,096 lines, the result step
+before each read. Measured on the benchmark library (170,000 lines in 7.4 MB of `search.txt`,
+desktop JVM): three letters answer in 10 ms where reading on one thread and decoding
+every result's category took 46 ms, and the fourth letter after them in 2 ms instead of 39.
+The answers are those of that earlier search, hit for hit and in the same order: it is kept in
+the test sources (`SearchBefore.kt`) and `SearchTest` asks both the same texts on a generated
+library, typed letter by letter, taken back and unrelated, with the files cut in one, three and
+many shares. One case can differ: a group file that holds the same id twice answers with the
+copy a read by id finds (the one nearest the line's place, or the first of a list in memory),
+where the decoded group gave the last.
+
+The Search screen starts a search 150 ms after the last letter (`TYPING_WAIT_MS`; it was 350 ms
+while a search took that long itself): a letter on the remote takes 300 to 600 ms, so each
+letter's results are up before the next is chosen, and letters that come faster (a paired
+keyboard, a held Delete) start one search for the text they end on. A letter typed while a
+search runs drops it at once.
 
 An Xtream sync fetches category lists only, so search knows nothing of a category nobody opened.
 `XtreamIndexer` (providers) fetches the rest in the background. First the whole lists, series
@@ -1374,7 +1413,10 @@ categories. So during a pass the wall's counts and a service's rails fill in eve
 not every few categories; the other reasons refresh at once as before. A refresh runs only while
 the idle gate is open, no sync running and 3 s since the player last held a stream or was open or
 the app was last away (`App.idleMs`); the build waits on the same gate between categories.
-`refresh()` builds and, when the build merged, loads the new summary. `status`
+`refresh()` builds and, when the build merged, loads the new summary. Once per loaded
+generation, behind the same gate and after the refresh that may replace it, the loop asks the
+cache what the saved rows of a service page would ask it (`fillSavedAhead`, see Queries): the
+first page opened then waits for none of what the cache holds. `status`
 (`IndexStatus`: `generation`, `ready`, `building`, `lastError`) is what screens watch;
 `generation` only ever rises, also when Clear cache drops the index and the folders restart at
 `g1`. Clear cache drops the summary in memory the moment `cleared` moves, so screens see "not
@@ -1419,7 +1461,13 @@ services (`streamingHidden`) leave the wall only.
   120 entries were examined, or after 600. Never a locked title; titles with posters first.
 - Continue watching and My List find an entry by ref in `refs.bin` (an episode by its series),
   else, for the newest 100, by the cached item's full name through `keys.bin`, remembered per
-  generation. One card per title; the entry's own copy is shown when it is visible, so resume finds
+  generation. The cached items are read by id, no category decoded: one `Cache.find` per source
+  for both kinds (Cache, Reads by id). The run loop asks for the newest 100 of both lists
+  ahead, once per generation (Run time), so a page asks only for what was saved since and for
+  what the cache did not hold then: the look ahead remembers no miss, because a category that
+  feeds no service can be fetched later without a new generation, and only a page's own miss
+  stands until the next one. One card
+  per title; the entry's own copy is shown when it is visible, so resume finds
   its position. A saved entry is judged by the parental rules alone, on its own copy (for an
   episode also its series ref) and the category that copy sits in: hidden or Hide-locked, it is
   left out; locked in Ask mode, it is listed locked with progress 0 and an empty label, whatever
@@ -1427,8 +1475,9 @@ services (`streamingHidden`) leave the wall only.
   theirs.
 - `servicesOf(ref)` counts only a copy the lists show, and checks that the title line holds the
   ref itself, so a 64-bit hash collision cannot answer wrongly.
-- `resolve(copy)` reads the cached item from the cache only: from the category with the indexed
-  id, wherever a re-sync moved it, else through `search.txt`. A deleted source resolves to nothing.
+- `resolve(copy)` reads the cached item from the cache only: the one item cut out of the file of
+  the category with the indexed id (`Cache.item`), wherever a re-sync moved it, else through
+  `ids.idx`. A deleted source resolves to nothing.
 
 Featured details (`FeaturedDetails.kt`). Opening a service asks nothing. `cached(title)` answers
 details already in the cache. `afterRest(title)` is called once focus rests on the featured title,

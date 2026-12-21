@@ -97,6 +97,16 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 private const val MAX_QUERY = 60
 
+/**
+ * The wait after the last letter before its search starts. On the remote a letter takes 300 to
+ * 600 ms (move, then Select), and a search answers in a few milliseconds once a letter before it
+ * was searched, so at half the quickest step the results of each letter are up before the next
+ * is chosen. Letters that come faster (a paired keyboard, a held Delete) still start one search
+ * for the text they end on, not one each; a search that does start is dropped at once by the
+ * next letter.
+ */
+private const val TYPING_WAIT_MS = 150L
+
 /** The left column (field and keys) and the gap to the right side, in dp. */
 private const val KEYS_W = 264
 private const val SIDE_GAP = 40
@@ -250,7 +260,7 @@ fun SearchScreen(query: String) {
     // The wait after typing.
     LaunchedEffect(ui.debounce, active) {
         if (ui.debounce == 0 || !active) return@LaunchedEffect
-        delay(350)
+        delay(TYPING_WAIT_MS)
         ui = SearchFlow.start(ui)
     }
 

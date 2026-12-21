@@ -9,14 +9,23 @@
 //
 // Each source's search.txt (Cache.kt: kind \t id \t groupIndex \t name) is read as a byte stream
 // and each name is folded into one reused buffer, so a line costs no allocation until it matches;
-// a match keeps only its rank and where its line starts. The lines of the best matches are read
-// again at the end and their items come from the group files, the last few of which stay in
-// memory between searches (typing a longer query usually asks for the same groups).
+// a match keeps only its rank and where its line starts. The files are read in shares, one
+// thread each. The lines that hold every word of the query somewhere are kept as they are
+// (their bytes, [CatalogSearch.KEPT_BYTES] at most): a next query that can only match among
+// them, the same text with a letter or a word more, is asked of those lines alone and reads no
+// file. The lines of the best matches are read again at the end, what the caller hides is left
+// out, and only then their items are cut out of the group files (Cache, Reads by id).
 package com.philly.tsrustiptv.core
 
 import java.io.File
 import java.io.FileInputStream
 import java.io.RandomAccessFile
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 object CatalogSearch : SearchEngine {
 
@@ -95,6 +104,9 @@ object CatalogSearch : SearchEngine {
     /** A query taken apart. `probe` is its longest word, tested first. */
     class Query internal constructor(val phrase: String, val words: List<Word>, val probe: String) {
         internal val probeChars = probe.toCharArray()
+
+        /** The probe when it is ASCII (lowercase letters and digits, as [normalize] leaves them), else null. */
+        internal val probeAscii = if (probe.all { it.code < 128 }) probe.toByteArray(Charsets.US_ASCII) else null
         internal val spaced = " $phrase".toCharArray()
         internal val whole = " $phrase ".toCharArray()
     }
@@ -176,24 +188,165 @@ object CatalogSearch : SearchEngine {
 
     private val kindNames = Kind.catalog.map { it.toByteArray(Charsets.US_ASCII) }
 
-    /** The matches of one kind: rank keys (their low 32 bits index `at`) and where each line is. */
-    private class Matches {
-        var keys = LongArray(64)
+    /** Lines kept for the next query may take this much memory, their bytes and places together. */
+    private const val KEPT_BYTES = 1L shl 20
+
+    /** Threads of the pool: with the caller's own, three read at once at most. */
+    private const val POOL = 2
+
+    /**
+     * How many threads read the index at once: one core stays with the screen. Tests raise it to
+     * cut the files in more places.
+     */
+    @Volatile
+    internal var scanThreads = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, POOL + 1)
+
+    /** A thread's share of the lines is at least this many bytes; less is not worth a second thread. */
+    @Volatile
+    internal var shareMin = 256 * 1024
+
+    /** Times a search read the index files themselves. Tests read it: a letter more must not. */
+    internal val indexReads = AtomicInteger()
+
+    /** Bytes held for the next query now. Tests read it. */
+    internal fun keptBytes(): Long = memo?.kept?.sumOf { it.held() } ?: 0L
+
+    private val pool by lazy {
+        ThreadPoolExecutor(POOL, POOL, 30, TimeUnit.SECONDS, LinkedBlockingQueue()) { r -> Thread(r, "search").apply { isDaemon = true } }
+            .apply { allowCoreThreadTimeOut(true) }
+    }
+
+    /** Matches of one kind, in the order their lines were read. */
+    private class Matches(size: Int = 16) {
+        /** [rankKey]s, without an order until [ranked] numbers them. */
+        var keys = LongArray(size)
 
         /** The source's position in the list (high 16 bits) and the line's offset in its file. */
-        var at = LongArray(64)
+        var at = LongArray(size)
         var n = 0
 
-        fun add(score: Int, nameLen: Int, source: Int, offset: Long) {
+        fun add(score: Int, nameLen: Int, place: Long) {
             if (n == keys.size) {
                 keys = keys.copyOf(n * 2)
                 at = at.copyOf(n * 2)
             }
-            keys[n] = rankKey(score, nameLen, n)
-            at[n] = (source.toLong() shl 48) or offset
+            keys[n] = rankKey(score, nameLen, 0)
+            at[n] = place
             n++
         }
     }
+
+    /**
+     * The shares' matches of one kind as one list, best first. Each gets its number in the order
+     * the index lists it (the shares follow each other), which is what decides between equals.
+     */
+    private fun ranked(shares: List<Matches>): Matches {
+        val all = Matches(shares.sumOf { it.n })
+        for (m in shares) {
+            for (i in 0 until m.n) {
+                all.keys[all.n] = m.keys[i] or all.n.toLong()
+                all.at[all.n] = m.at[i]
+                all.n++
+            }
+        }
+        all.keys.sort(0, all.n)
+        return all
+    }
+
+    /**
+     * Lines kept from a search, as the index holds them, each ended by a line break, with the
+     * place of each ([Matches.at]). `room` is what all the shares of one search may still take.
+     */
+    private class Kept(private val room: AtomicLong) {
+        var bytes = ByteArray(0)
+        var size = 0
+        var at = LongArray(0)
+        var n = 0
+
+        /** The bytes this holds on to. */
+        fun held(): Long = bytes.size + at.size * 8L
+
+        /** Adds the line at from[start, end); false when the room is used up. */
+        fun add(from: ByteArray, start: Int, end: Int, place: Long): Boolean {
+            val len = end - start + 1
+            if (size + len > bytes.size) {
+                val more = maxOf(bytes.size / 2, len, 4096)
+                if (room.addAndGet(-more.toLong()) < 0) return false
+                bytes = bytes.copyOf(bytes.size + more)
+            }
+            if (n == at.size) {
+                val more = maxOf(n / 2, 64)
+                if (room.addAndGet(-more * 8L) < 0) return false
+                at = at.copyOf(n + more)
+            }
+            System.arraycopy(from, start, bytes, size, len - 1)
+            bytes[size + len - 1] = '\n'.code.toByte()
+            size += len
+            at[n++] = place
+            return true
+        }
+    }
+
+    /** What a source's index was like before a search read it; `path` is "" for a source with none. */
+    private data class Seen(val sourceId: String, val path: String, val generation: Long, val length: Long, val modified: Long)
+
+    /**
+     * What the last search left for the next: its words, what every source's index was like, and
+     * the lines that hold all those words. Good for as long as the indexes are still like that.
+     */
+    private class Memo(val words: List<String>, val seen: List<Seen>, val kept: List<Kept>)
+
+    @Volatile
+    private var memo: Memo? = null
+
+    /** What the threads of one search share. */
+    private class Shared(val q: Query) {
+        @Volatile
+        var anyStrong = false
+
+        /** False once the lines to keep were more than their room: then none is kept. */
+        @Volatile
+        var keeping = true
+
+        /** The search was dropped or failed: every thread stops at its next look. */
+        @Volatile
+        var stopped = false
+        val room = AtomicLong(KEPT_BYTES)
+
+        fun check() {
+            if (stopped || Thread.currentThread().isInterrupted) throw InterruptedException()
+        }
+    }
+
+    /** What one thread found in its share of the lines. */
+    private class Share(room: AtomicLong) {
+        val strong = Array(kindNames.size) { Matches() }
+        val loose = Array(kindNames.size) { Matches() }
+        var kept: Kept? = Kept(room)
+    }
+
+    /** A result line that may be shown, before its item is read. `key` is its ref and group index. */
+    private class Line(val kind: Int, val sourceId: String, val ref: String, val key: String, val p: IndexLine, val groupName: String)
+
+    /** How many items of the last results stay at hand. */
+    private const val SHOWN_ITEMS = 256
+
+    /** An item a result showed, good while its source's index is where it was and its catalog has not changed. */
+    private class Shown(val item: CatalogItem, val path: String, val generation: Long)
+
+    /**
+     * The items of the last results by [Line.key], the least recently shown dropped first: a
+     * letter more mostly shows titles the letter before showed, and those are not read again.
+     */
+    private val shown = object : LinkedHashMap<String, Shown>(SHOWN_ITEMS * 2, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Shown>?): Boolean = size > SHOWN_ITEMS
+    }
+
+    /**
+     * True when a name that holds every word of `q` holds every word of `before` too: each of
+     * those is inside a word of `q`. What matched `before` at all then holds every match of `q`.
+     */
+    private fun narrows(before: List<String>, q: Query): Boolean = before.all { b -> q.words.any { it.w.contains(b) } }
 
     override fun search(
         query: String,
@@ -204,68 +357,186 @@ object CatalogSearch : SearchEngine {
     ): List<ItemHit> {
         val q = query(query) ?: return emptyList()
         if (limit <= 0) return emptyList()
-        val strong = List(kindNames.size) { Matches() }
-        val loose = List(kindNames.size) { Matches() }
-        val scan = Scan(q, strong, loose)
         val files = arrayOfNulls<File>(sources.size)
+        val lengths = LongArray(sources.size)
+        // Taken before anything is read, so a write that lands during the search shows next time.
+        val seen = ArrayList<Seen>(sources.size)
         for ((si, source) in sources.withIndex()) {
+            val generation = if (source.id.isEmpty()) 0 else cache.generation(source.id)
             // A source without meta.json has no (whole) catalog.
-            if (source.id.isEmpty() || !cache.hasCatalog(source.id)) continue
-            val f = cache.file(source.id, "search.txt")
-            if (!f.isFile) continue
-            files[si] = f
-            try {
-                scan.file(f, si)
-            } catch (e: java.io.IOException) {
-                // The catalog was swapped while it was read: what was found so far stands.
+            val f = if (source.id.isEmpty() || !cache.hasCatalog(source.id)) null else cache.file(source.id, "search.txt")
+            val length = f?.length() ?: 0
+            seen.add(Seen(source.id, f?.path ?: "", generation, length, f?.lastModified() ?: 0))
+            if (length > 0) {
+                files[si] = f
+                lengths[si] = length
             }
         }
-        val found = if (scan.anyStrong) strong else loose
-        val out = ArrayList<ItemHit>()
+        val shared = Shared(q)
+        val last = memo
+        val shares = if (last != null && last.seen == seen && narrows(last.words, q)) {
+            again(shared, last.kept)
+        } else {
+            // The lines kept before give their room to this search's.
+            memo = null
+            indexReads.incrementAndGet()
+            read(shared, files, lengths)
+        }
+        // Lines that found no room leave what was kept before in place: after a narrowed search
+        // that still answers for this text, after a read of the files there is nothing.
+        if (shared.keeping) memo = Memo(q.words.map { it.w }, seen, shares.mapNotNull { it.kept })
+        val strong = shared.anyStrong
+        val found = List(kindNames.size) { k -> ranked(shares.map { if (strong) it.strong[k] else it.loose[k] }) }
+
+        val out = List(kindNames.size) { ArrayList<ItemHit>() }
+        // An item listed in two groups (groups fetched one by one) is one result.
+        val taken = List(kindNames.size) { HashSet<String>() }
+        // A line the index holds twice (a group fetched twice) is looked at once.
+        val asked = List(kindNames.size) { HashSet<String>() }
+        val next = IntArray(kindNames.size)
         val lines = LineReader(files)
         val groupNames = HashMap<String, List<Group>>()
         try {
-            for ((k, kind) in Kind.catalog.withIndex()) {
-                val m = found[k]
-                m.keys.sort(0, m.n)
-                var taken = 0
-                // An item listed in two groups (groups fetched one by one) is one result.
-                val seen = HashSet<String>()
-                for (i in 0 until m.n) {
-                    if (taken >= limit) break
-                    val at = m.at[(m.keys[i] and 0xFFFFFFFFL).toInt()]
-                    val si = (at ushr 48).toInt()
-                    val sid = sources[si].id
-                    val p = lines.read(si, at and 0xFFFFFFFFFFFFL)?.let { parseIndexLine(it) } ?: continue
-                    if (p.kind != kind) continue
-                    val item = group(cache, sid, kind, p.groupIndex)?.byId?.get(p.id) ?: continue
-                    val ref = ref(sid, kind, p.id)
-                    if (ref in seen) continue
-                    val groups = groupNames.getOrPut("$sid|$kind") { cache.groups(sid, kind) ?: emptyList() }
-                    val groupName = groups.getOrNull(p.groupIndex)?.name ?: ""
-                    if (!keep(ref, groupName)) continue
-                    seen.add(ref)
-                    out.add(ItemHit(ref, kind, p.name, sid, p.groupIndex, groupName, item))
-                    taken++
+            // In rounds: the best lines that may be shown, as many as are still missing of each
+            // kind, then their items in one read per source. A line whose group no longer holds
+            // its item leaves a place for the next round.
+            while (true) {
+                val round = ArrayList<Line>()
+                val items = HashMap<String, CatalogItem>()
+                val wanted = LinkedHashMap<Int, ArrayList<ItemWant>>()
+                for ((k, kind) in Kind.catalog.withIndex()) {
+                    val m = found[k]
+                    val refs = HashSet<String>()
+                    while (next[k] < m.n && refs.size < limit - out[k].size) {
+                        if (next[k] and 0xFF == 0) shared.check()
+                        val at = m.at[(m.keys[next[k]++] and 0xFFFFFFFFL).toInt()]
+                        val si = (at ushr 48).toInt()
+                        val sid = sources[si].id
+                        val p = lines.read(si, at and 0xFFFFFFFFFFFFL)?.let { parseIndexLine(it) } ?: continue
+                        if (p.kind != kind) continue
+                        val ref = ref(sid, kind, p.id)
+                        val key = "$ref\t${p.groupIndex}"
+                        if (ref in taken[k] || !asked[k].add(key)) continue
+                        val groups = groupNames.getOrPut("$sid|$kind") { cache.groups(sid, kind) ?: emptyList() }
+                        val groupName = groups.getOrNull(p.groupIndex)?.name ?: ""
+                        if (!keep(ref, groupName)) continue
+                        refs.add(ref)
+                        round.add(Line(k, sid, ref, key, p, groupName))
+                        val had = synchronized(shown) { shown[key] }
+                        if (had != null && had.path == seen[si].path && had.generation == seen[si].generation) {
+                            items[key] = had.item
+                        } else {
+                            wanted.getOrPut(si) { ArrayList() }.add(ItemWant(kind, p.id, p.groupIndex))
+                        }
+                    }
+                }
+                if (round.isEmpty()) break
+                shared.check()
+                for ((si, wants) in wanted) {
+                    for (hit in cache.find(sources[si].id, wants)) {
+                        // Only the group a line names counts: an item found elsewhere is not that line's.
+                        val key = "${hit.ref}\t${hit.groupIndex}"
+                        items[key] = hit.item
+                        // With the generation from before the read: a write since then asks again.
+                        synchronized(shown) { shown[key] = Shown(hit.item, seen[si].path, seen[si].generation) }
+                    }
+                }
+                for (l in round) {
+                    val item = items[l.key] ?: continue
+                    if (!taken[l.kind].add(l.ref)) continue
+                    out[l.kind].add(ItemHit(l.ref, l.p.kind, l.p.name, l.sourceId, l.p.groupIndex, l.groupName, item))
                 }
             }
         } finally {
             lines.close()
         }
-        return out
+        return out.flatten()
     }
 
-    /** Reads index files and collects what matches. */
-    private class Scan(private val q: Query, private val strong: List<Matches>, private val loose: List<Matches>) {
-        var anyStrong = false
-        private var buf = ByteArray(1 shl 16)
-        private var name = CharArray(512)
+    /** Reads every index file from the start, in shares of about the same size, one thread each. */
+    private fun read(shared: Shared, files: Array<File?>, lengths: LongArray): List<Share> {
+        val total = lengths.sum()
+        val count = (total / shareMin).coerceIn(1, scanThreads.toLong()).toInt()
+        // A share is a stretch of the files laid end to end; the last reads on to the end of the
+        // last file, whatever was added to it since.
+        val tasks = ArrayList<(Scan) -> Unit>()
+        for (share in 0 until count) {
+            val from = total * share / count
+            val to = if (share == count - 1) Long.MAX_VALUE else total * (share + 1) / count
+            tasks.add { scan ->
+                var base = 0L
+                for ((si, f) in files.withIndex()) {
+                    if (f == null) continue
+                    val end = base + lengths[si]
+                    if (from < end && to > base) {
+                        try {
+                            scan.file(f, si, maxOf(from - base, 0), if (to >= end) Long.MAX_VALUE else to - base)
+                        } catch (e: java.io.IOException) {
+                            // The catalog was swapped while it was read: what was found so far stands
+                            // for this answer, but is not all a next letter could match.
+                            shared.keeping = false
+                        }
+                    }
+                    base = end
+                }
+            }
+        }
+        return together(shared, tasks)
+    }
 
-        fun file(f: File, source: Int) {
+    /** Asks the query of the lines the last search kept, on several threads when they are many. */
+    private fun again(shared: Shared, kept: List<Kept>): List<Share> {
+        val tasks = ArrayList<(Scan) -> Unit>()
+        if (kept.sumOf { it.size } < shareMin) {
+            tasks.add { scan -> for (lines in kept) scan.kept(lines) }
+        } else {
+            for (lines in kept) tasks.add { scan -> scan.kept(lines) }
+        }
+        return together(shared, tasks)
+    }
+
+    /**
+     * Runs each task with a scan of its own, the last on this thread and the others on the pool,
+     * and answers what they found in the tasks' order. When this thread is interrupted (a newer
+     * search replaced this one) the others stop within a few thousand lines.
+     */
+    private fun together(shared: Shared, tasks: List<(Scan) -> Unit>): List<Share> {
+        val scans = tasks.map { Scan(shared) }
+        var done = false
+        try {
+            val others = (0 until tasks.size - 1).map { i -> pool.submit(Runnable { tasks[i](scans[i]) }) }
+            tasks.last()(scans.last())
+            for (other in others) other.get()
+            done = true
+        } catch (e: ExecutionException) {
+            throw e.cause ?: e
+        } finally {
+            if (!done) shared.stopped = true
+        }
+        return scans.map { it.found }
+    }
+
+    /** Reads lines, of an index file or kept ones, and collects what matches. */
+    private class Scan(private val shared: Shared) {
+        val found = Share(shared.room)
+        private val q = shared.q
+        private val probe = q.probeAscii
+        private var buf = ByteArray(0)
+        private var name = CharArray(512)
+        private var lineCount = 0
+
+        /**
+         * The lines of `f` that start in [from, to). A share that starts inside the file starts
+         * at the first line that begins in it: the byte before `from` tells whether one begins
+         * right there.
+         */
+        fun file(f: File, source: Int, from: Long, to: Long) {
+            if (buf.isEmpty()) buf = ByteArray(1 shl 16)
             FileInputStream(f).use { input ->
-                var start = 0L // the file offset of buf[0]
+                var start = maxOf(from - 1, 0) // the file offset of buf[0]
+                if (start > 0) input.channel.position(start)
+                var skip = from > 0
                 var filled = 0
-                var lineCount = 0
                 while (true) {
                     val n = input.read(buf, filled, buf.size - filled)
                     if (n > 0) filled += n
@@ -275,8 +546,13 @@ object CatalogSearch : SearchEngine {
                         while (le < filled && buf[le] != '\n'.code.toByte()) le++
                         // The last line of the file may come without a line break.
                         if (le == filled && n >= 0) break
-                        if (le > ls) line(ls, le, source, start + ls)
-                        if (++lineCount and 0xFFF == 0 && Thread.currentThread().isInterrupted) throw InterruptedException()
+                        if (skip) {
+                            skip = false
+                        } else {
+                            if (start + ls >= to) return
+                            if (le > ls) line(buf, ls, le, (source.toLong() shl 48) or (start + ls))
+                        }
+                        if (++lineCount and 0xFFF == 0) shared.check()
                         ls = le + 1
                         if (ls >= filled) break
                     }
@@ -294,39 +570,89 @@ object CatalogSearch : SearchEngine {
             }
         }
 
-        private fun line(from: Int, to: Int, source: Int, offset: Long) {
-            val tab = '\t'.code.toByte()
-            var a = from
-            while (a < to && buf[a] != tab) a++
-            var b = a + 1
-            while (b < to && buf[b] != tab) b++
-            var c = b + 1
-            while (c < to && buf[c] != tab) c++
-            if (c >= to) return
-            val kind = kindOf(from, a)
-            if (kind < 0) return
-            val len = foldName(c + 1, to)
-            val score = score(name, len, q)
-            if (score > 1) {
-                anyStrong = true
-                strong[kind].add(score, len, source, offset)
-            } else if (score == 1 && !anyStrong) {
-                loose[kind].add(score, len, source, offset)
+        /** Lines an earlier search kept, each still at its place in the index. */
+        fun kept(lines: Kept) {
+            val bytes = lines.bytes
+            var ls = 0
+            for (i in 0 until lines.n) {
+                var le = ls
+                while (bytes[le] != '\n'.code.toByte()) le++
+                line(bytes, ls, le, lines.at[i])
+                if (++lineCount and 0xFFF == 0) shared.check()
+                ls = le + 1
             }
         }
 
-        private fun kindOf(from: Int, to: Int): Int {
-            for ((k, bytes) in kindNames.withIndex()) {
-                if (bytes.size != to - from) continue
+        private fun line(bytes: ByteArray, from: Int, to: Int, place: Long) {
+            val tab = '\t'.code.toByte()
+            var a = from
+            while (a < to && bytes[a] != tab) a++
+            var b = a + 1
+            while (b < to && bytes[b] != tab) b++
+            var c = b + 1
+            while (c < to && bytes[c] != tab) c++
+            if (c >= to) return
+            if (probe != null && lacksProbe(bytes, c + 1, to, probe)) return
+            val kind = kindOf(bytes, from, a)
+            if (kind < 0) return
+            val len = foldName(bytes, c + 1, to)
+            val score = score(name, len, q)
+            if (score == 0) return
+            if (score > 1) {
+                if (!shared.anyStrong) shared.anyStrong = true
+                found.strong[kind].add(score, len, place)
+            } else if (!shared.anyStrong) {
+                found.loose[kind].add(score, len, place)
+            }
+            // Every word is in the name: the next query, a letter longer, can only match such lines.
+            val kept = found.kept ?: return
+            if (!shared.keeping || !kept.add(bytes, from, to, place)) {
+                shared.keeping = false
+                found.kept = null
+            }
+        }
+
+        /**
+         * True when the name at bytes[from, to) is all ASCII and does not hold the probe, whatever
+         * the case of its letters. Folding such a name changes its letters' case and its
+         * punctuation only, so it cannot match, and most lines of an index are left at that:
+         * one pass over the bytes, nothing folded. A name with any other byte answers false and
+         * is folded and scored as before.
+         */
+        private fun lacksProbe(bytes: ByteArray, from: Int, to: Int, probe: ByteArray): Boolean {
+            val first = probe[0].toInt().toChar()
+            val last = to - probe.size
+            var i = from
+            while (i < to) {
+                val b = bytes[i].toInt()
+                if (b < 0) return false
+                if (i <= last && ascii[b] == first) {
+                    var j = 1
+                    while (j < probe.size) {
+                        val next = bytes[i + j].toInt()
+                        if (next < 0) return false
+                        if (ascii[next].code != probe[j].toInt()) break
+                        j++
+                    }
+                    if (j == probe.size) return false
+                }
+                i++
+            }
+            return true
+        }
+
+        private fun kindOf(bytes: ByteArray, from: Int, to: Int): Int {
+            for ((k, kindName) in kindNames.withIndex()) {
+                if (kindName.size != to - from) continue
                 var same = true
-                for (i in bytes.indices) if (buf[from + i] != bytes[i]) same = false
+                for (i in kindName.indices) if (bytes[from + i] != kindName[i]) same = false
                 if (same) return k
             }
             return -1
         }
 
-        /** Folds the UTF-8 name at buf[from, to) into `name` as " normalized name "; its length. */
-        private fun foldName(from: Int, to: Int): Int {
+        /** Folds the UTF-8 name at bytes[from, to) into `name` as " normalized name "; its length. */
+        private fun foldName(bytes: ByteArray, from: Int, to: Int): Int {
             val need = (to - from) * 2 + 2
             if (name.size < need) name = CharArray(need)
             val out = name
@@ -334,7 +660,7 @@ object CatalogSearch : SearchEngine {
             out[n++] = ' '
             var i = from
             while (i < to) {
-                val b = buf[i].toInt()
+                val b = bytes[i].toInt()
                 if (b >= 0) {
                     i++
                     val ch = ascii[b]
@@ -351,7 +677,7 @@ object CatalogSearch : SearchEngine {
                 var cp = 0xFFFD
                 if (size > 1 && i + size <= to) {
                     cp = b and (0xFF shr (size + 1))
-                    for (j in 1 until size) cp = (cp shl 6) or (buf[i + j].toInt() and 0x3F)
+                    for (j in 1 until size) cp = (cp shl 6) or (bytes[i + j].toInt() and 0x3F)
                     i += size
                 } else {
                     i++
@@ -404,51 +730,6 @@ object CatalogSearch : SearchEngine {
                     // Nothing was written.
                 }
             }
-        }
-    }
-
-    // ---- open groups -----------------------------------------------------------------------------
-
-    /** A group file held in memory: its items by id. `stamp` tells a rewritten file apart. */
-    internal class OpenGroup(val key: String, val stamp: Long, val byId: Map<String, CatalogItem>, val size: Int)
-
-    private const val MAX_GROUPS = 24
-
-    /** Items the open groups may hold in all: one huge M3U group counts for what it holds. */
-    private const val MAX_GROUP_ITEMS = 20000
-
-    private val openGroups = ArrayList<OpenGroup>()
-
-    /** A group's items from the last few group files opened, or null when it isn't cached. */
-    private fun group(cache: Cache, sourceId: String, kind: String, groupIndex: Int): OpenGroup? {
-        val f = cache.file(sourceId, "$kind-g-$groupIndex.json")
-        val key = f.path
-        val stamp = f.lastModified() xor (f.length() shl 40)
-        synchronized(openGroups) {
-            val at = openGroups.indexOfFirst { it.key == key }
-            if (at >= 0) {
-                val entry = openGroups.removeAt(at)
-                if (entry.stamp == stamp) {
-                    openGroups.add(0, entry)
-                    return entry
-                }
-            }
-        }
-        val items = cache.items(sourceId, kind, groupIndex) ?: return null
-        val entry = OpenGroup(key, stamp, items.associateBy { it.id }, items.size)
-        synchronized(openGroups) {
-            openGroups.removeAll { it.key == key }
-            openGroups.add(0, entry)
-            trimGroups(openGroups, MAX_GROUPS, MAX_GROUP_ITEMS)
-        }
-        return entry
-    }
-
-    /** Drops the least recently used groups past `maxGroups` or `maxItems` items; the newest stays. */
-    internal fun trimGroups(list: MutableList<OpenGroup>, maxGroups: Int, maxItems: Int) {
-        var total = list.sumOf { it.size }
-        while (list.size > 1 && (list.size > maxGroups || total > maxItems)) {
-            total -= list.removeAt(list.size - 1).size
         }
     }
 }

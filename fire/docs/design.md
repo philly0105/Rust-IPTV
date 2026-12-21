@@ -1698,8 +1698,9 @@ after 10 wrong codes, no outside connections. The pages are the Roku's (`Sources
   every size, `CacheWritesTest` holds a carried group to one decoded and put again and a run of
   on-demand groups to the same groups written one by one, and `XtreamSyncTest` counts the
   requests of every sync and pass it runs (an unchanged account, changed categories, a whole-list
-  pass cut while it sorts and while it writes, the live list against the categories' own
-  answers).
+  pass cut while it sorts and while it writes, a kept list from before a sync that brought a
+  category, the live list against the categories' own answers, a cache the version before
+  left).
 - `./gradlew :app:assembleDebug` must build with no warnings turned into errors; run it before
   handing off.
 - `./gradlew :app:testDebugUnitTest` runs the app's JVM tests (`app/src/test`, and

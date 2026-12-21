@@ -681,4 +681,41 @@ class XtreamSyncTest {
         assertFalse(idx.active)
         assertEquals(categoryRequests, panel.actions())
     }
+
+    /**
+     * A cache the version before left: the series and movie lists sorted in, every shown live
+     * category fetched by its own request, no live list on record. The first sync and index of
+     * this version find it whole: the four requests of the sync, and not the live list.
+     */
+    @Test fun aCacheOfTheVersionBeforeIsAskedForNothingMore() = runBlocking {
+        val app = TestApp()
+        val panel = Panel(app.http)
+        val s = source()
+        app.store.saveSource(s)
+        assertTrue(app.catalog.sync(s.id, force = true).isOk)
+        for (kind in listOf(Kind.SERIES, Kind.MOVIE)) assertTrue(xt.indexWhole(s, kind, app.env).isOk)
+        for (i in app.cache.groups(s.id, Kind.LIVE)!!.indices) assertTrue(xt.loadGroup(s, Kind.LIVE, i, app.env).isOk)
+        assertTrue(app.cache.updateMeta(s.id) { it.copy(wholeIndexed = listOf(Kind.SERIES, Kind.MOVIE), seriesIndexed = "english", liveIndexed = true, counts = it.counts.with(Kind.LIVE, 6)) })
+        val channels = app.cache.items(s.id, Kind.LIVE, 0)
+
+        app.http.calls.clear()
+        assertTrue(app.catalog.sync(s.id, force = true).isOk)
+        var now = 1_000_000L
+        val idx = XtreamIndexer(app.catalog, app.store, app.cache, clock = { now })
+        idx.plan()
+        var steps = 0
+        while (idx.active && steps < 30) {
+            idx.step()
+            now += 31_000
+            steps++
+        }
+        assertFalse(idx.active)
+        assertEquals("the sync's four requests and no list", categoryRequests, panel.actions())
+        val meta = app.cache.meta(s.id)!!
+        assertEquals("the live list is on record as having nothing to bring", setOf(Kind.LIVE, Kind.SERIES, Kind.MOVIE), meta.wholeIndexed!!.toSet())
+        assertEquals(true, meta.liveIndexed)
+        assertEquals("english", meta.seriesIndexed)
+        assertEquals(channels, app.cache.items(s.id, Kind.LIVE, 0))
+        assertEquals(6, app.store.source(s.id)!!.counts.live)
+    }
 }

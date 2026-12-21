@@ -4,10 +4,13 @@
 // Data flow: groups (Catalog.groups) fill the column; a focused group opens after a short pause
 // (Live.loadGroup, or Live.loadRefs for Favorites and Recently watched: read, filtered and indexed
 // off the main thread); the whole list is kept here and the lazy list draws the rows on screen.
-// Rows around the focused one ask the guide for now/next in small batches. Nothing here touches
-// the network itself: provider calls go through the Catalog, guide data through the EpgService.
+// Rows around the focused one get now/next from the guide (LiveGuide in :core): what it holds at
+// once, a listing only the provider has one channel at a time, the focused row first. Nothing here
+// touches the network itself: provider calls go through the Catalog, guide data through the
+// EpgService.
 package com.philly.tsrustiptv.tv.ui.live
 
+import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.compose.foundation.lazy.LazyListState
@@ -28,6 +31,7 @@ import com.philly.tsrustiptv.core.Group
 import com.philly.tsrustiptv.core.Kind
 import com.philly.tsrustiptv.core.Live
 import com.philly.tsrustiptv.core.LiveGroupEntry
+import com.philly.tsrustiptv.core.LiveGuide
 import com.philly.tsrustiptv.core.LiveList
 import com.philly.tsrustiptv.core.LivePlace
 import com.philly.tsrustiptv.core.LockSnapshot
@@ -51,7 +55,6 @@ import com.philly.tsrustiptv.tv.ui.errorText
 import com.philly.tsrustiptv.tv.ui.pinErrorText
 import com.philly.tsrustiptv.tv.ui.unlockPromptText
 import com.philly.tsrustiptv.tv.ui.widgets.MenuItem
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -62,6 +65,9 @@ import kotlinx.coroutines.withContext
 /** Rows a page of Rewind or Fast forward moves: about what each list shows at once. */
 private const val CHANNEL_PAGE = 6
 private const val GROUP_PAGE = 9
+
+/** A held key passes rows without each asking the guide: the ask waits this long after a move. */
+private const val GUIDE_SETTLE_MS = 80L
 
 /** The parts of the screen that take focus. PANE is the channel list or what stands in for it. */
 internal enum class Area { NONE, SOURCE, GROUPS, PANE }
@@ -221,7 +227,6 @@ internal class LiveState(
 
     private var groupsJob: Job? = null
     private var listJob: Job? = null
-    private var guideJob: Job? = null
     private var guideTimer: Job? = null
     private var groupTimer: Job? = null
     private var previewJob: Job? = null
@@ -252,7 +257,8 @@ internal class LiveState(
             storeDirty = false
             applyStoreChange()
         }
-        askGuideSoon()
+        guide.rest()
+        askGuide()
     }
 
     /** Covered by a dialog, a screen or the player, or gone: the preview stops, the place is saved. */
@@ -260,8 +266,7 @@ internal class LiveState(
         shown = false
         stopPreview()
         savePlace()
-        guideTimer?.cancel()
-        guideJob?.cancel()
+        dropGuide()
         groupTimer?.cancel()
     }
 
@@ -340,7 +345,7 @@ internal class LiveState(
     private fun loadSource(id: String) {
         groupsJob?.cancel()
         listJob?.cancel()
-        guideJob?.cancel()
+        dropGuide()
         val pane = at() == Area.PANE
         if (sourceId != id) {
             stopPreview()
@@ -478,7 +483,7 @@ internal class LiveState(
     private fun openGroup(col: Int) {
         val entry = column.getOrNull(col) ?: return
         listJob?.cancel()
-        guideJob?.cancel()
+        dropGuide()
         val pane = at() == Area.PANE
         groupId = entry.id
         groupName = entry.name
@@ -580,12 +585,15 @@ internal class LiveState(
                 return
             }
         }
-        askGuideSoon()
+        // What the guide holds shows with the list, not a pause after it.
+        guide.rest()
+        askGuide()
     }
 
     fun onChannelFocused(index: Int) {
         onFocused(Area.PANE)
         channelFocus = index
+        guide.rest()
         askGuideSoon()
     }
 
@@ -676,45 +684,35 @@ internal class LiveState(
 
     // ---- guide data ------------------------------------------------------------------------------
 
+    /**
+     * Now/next of the rows around the focused one. The provider is asked for one channel at a time
+     * (`fetchMax` 1), so each line shows with its own answer.
+     */
+    private val guide = LiveGuide(scope, nowCache, { list }, { channelFocus }, SystemClock::elapsedRealtime) { channels, fetch ->
+        app.epg.nowNext(sourceId, channels, fetch, fetchMax = 1).getOrNull()
+    }
+
     private fun askGuideSoon() {
         guideTimer?.cancel()
         guideTimer = scope.launch {
-            delay(350)
+            delay(GUIDE_SETTLE_MS)
             askGuide()
         }
     }
 
     /** Asks the guide for now/next of the rows around the focused one that need it. */
     private fun askGuide() {
-        if (!shown || list.size == 0 || sourceId.isEmpty()) return
-        val asked = nowSec()
-        val w = Live.window(channelFocus, list.size, 4, 12)
-        val stale = Live.staleChannels(list.items, w.first, w.last, nowCache, asked, 600)
-        if (stale.isEmpty()) return
-        guideJob?.cancel()
-        // Mark them asked, so a guide without data isn't asked again every scroll.
-        val mark = NowEntry(asked)
-        for (channel in stale) nowCache[channel.id] = mark
-        val id = sourceId
-        guideJob = scope.launch {
-            try {
-                var ask = stale
-                while (true) {
-                    val data = app.epg.nowNext(id, ask).getOrNull() ?: return@launch
-                    val at = nowSec()
-                    for ((channelId, v) in data) nowCache[channelId] = NowEntry(at, v.now, v.next)
-                    // Channels past the guide's fetch cap are left out of the answer: they are asked
-                    // again while answers make progress (a channel without an id never is answered).
-                    val left = ask.filter { it.id.isNotEmpty() && it.id !in data && nowCache[it.id] === mark }
-                    if (left.isEmpty() || data.isEmpty()) return@launch
-                    ask = left
-                }
-            } catch (e: CancellationException) {
-                // Dropped before its answer: these rows are asked again when they come back.
-                for (channel in stale) if (nowCache[channel.id] === mark) nowCache.remove(channel.id)
-                throw e
-            }
-        }
+        if (!shown || listState != ListState.LIST || sourceId.isEmpty()) return
+        guide.ask()
+    }
+
+    /**
+     * Stops asking the guide (the screen is covered, another list opens, a stream address is
+     * asked); the rows still waiting are asked again by the next ask.
+     */
+    private fun dropGuide() {
+        guideTimer?.cancel()
+        guide.drop()
     }
 
     /** Every 30 s: progress bars move, finished programmes roll over, ended rows are asked again. */
@@ -760,9 +758,9 @@ internal class LiveState(
     private fun requestPreviewAddress(item: Channel) {
         val id = sourceId
         val r = refOf(item)
-        // The stream never waits behind guide pages on the provider queue: the listings in flight
-        // are dropped (their rows unmarked) and asked again once the address is answered.
-        guideJob?.cancel()
+        // The stream never waits behind guide pages on the provider queue: the listing in flight
+        // and the rows that wait are dropped (unmarked) and asked again once the address is answered.
+        dropGuide()
         previewJob = scope.launch {
             when (val out = app.catalog.streamUrl(id, Kind.LIVE, item)) {
                 // Only for the preview still waiting on this address: a late answer after a stop
@@ -772,7 +770,8 @@ internal class LiveState(
                 is Outcome.Ok -> if (preview.ref == r && preview.state == "loading") app.player.play(out.data, ref = r)
                 is Outcome.Err -> if (out.code != ErrorCode.CANCELLED) previewFailed(errorText(app, out))
             }
-            askGuideSoon()
+            guide.rest()
+            askGuide()
         }
     }
 

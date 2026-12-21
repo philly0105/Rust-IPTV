@@ -1,13 +1,17 @@
 // Live TV logic (live area): the list parts of roku/app/components/lib/Live.brs. The groups column,
 // Favorites and Recently watched built from Store entries, the quality filter, what a channel row
-// shows of the guide, which rows need guide data, the Select rule of the preview, the remembered
-// place, and the open group's channel list, which the screen holds itself (the Roku `liveList`
-// paging op has no counterpart: `loadGroup` reads, filters and indexes a whole group off the main
-// thread, `loadRefs` the saved channels, each read by its id). Everything sits in the `Live`
-// object; the player's own rules are in PlayerLogic.kt.
+// shows of the guide, which rows need guide data and in what order they get it (`LiveGuide`), the
+// Select rule of the preview, the remembered place, and the open group's channel list, which the
+// screen holds itself (the Roku `liveList` paging op has no counterpart: `loadGroup` reads,
+// filters and indexes a whole group off the main thread, `loadRefs` the saved channels, each read
+// by its id). The rules sit in the `Live` object; the player's own are in PlayerLogic.kt.
 package com.philly.tsrustiptv.core
 
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -61,6 +65,170 @@ class LiveList(
 
     companion object {
         val empty = LiveList(emptyList())
+    }
+}
+
+/**
+ * Now/next for the rows of Live TV's channel list around the focused one. What the guide holds
+ * (XMLTV, a cached listing) is read at once and shown part by part, the rows nearest the focused
+ * one first. A row the guide holds nothing for gets its listing from the provider: one request at
+ * a time, the nearest row first, each line shown as its own answer arrives, and only once the rows
+ * have stood still for [REST_MS], so a held key asks the provider nothing for the rows it passes.
+ *
+ * `lines` is the screen's map of channel id to what its row shows; a row asked and not answered
+ * yet holds a mark there (a `NowEntry` without programmes), so it isn't asked twice. `list` and
+ * `focus` are read each time a row is chosen. `guide` answers now/next by channel id: with `fetch`
+ * off from what is held, leaving a channel it holds nothing for out; with `fetch` on for one
+ * channel, asking the provider. Null says the guide failed. Everything runs on `scope`'s thread.
+ */
+class LiveGuide(
+    private val scope: CoroutineScope,
+    private val lines: MutableMap<String, NowEntry>,
+    private val list: () -> LiveList,
+    private val focus: () -> Int,
+    private val uptimeMs: () -> Long,
+    private val guide: suspend (channels: List<Channel>, fetch: Boolean) -> Map<String, NowNext>?,
+) {
+    /** Rows marked as asked whose answer is still to come, by channel id, each with its mark. */
+    private val asked = HashMap<String, NowEntry>()
+
+    /** Those of them the guide holds nothing for: they wait for the provider ([pump]). */
+    private val queue = LinkedHashSet<String>()
+
+    /** The channel whose listing is being fetched now, "" for none. */
+    private var fetching = ""
+
+    /** Until when (`uptimeMs`) the provider is left alone. */
+    private var restUntil = 0L
+    private val reads = ArrayList<Job>()
+    private var pumpJob: Job? = null
+
+    private fun window(): IntRange = Live.window(focus(), list().size, BEFORE, AFTER)
+
+    /** The rows just moved or came on screen: the provider is asked nothing until they have stood still. */
+    fun rest() {
+        restUntil = uptimeMs() + REST_MS
+    }
+
+    /** Asks for the rows around the focused one whose now/next is missing, old or over. */
+    fun ask() {
+        val rows = list()
+        if (rows.size == 0) return
+        val now = nowSec()
+        val w = window()
+        // A fetch for a row focus has left behind is given up: the rows here are fetched first.
+        if (fetching.isNotEmpty() && rows.indexById[fetching]?.let { it in w } != true) {
+            pumpJob?.cancel()
+            pumpJob = null
+            unmark(fetching)
+            fetching = ""
+        }
+        // A channel without an id is never answered.
+        val stale = Live.staleChannels(rows.items, w.first, w.last, lines, now, MAX_AGE).filter { it.id.isNotEmpty() }
+        if (stale.isNotEmpty()) {
+            // Marked as asked, so a guide without data isn't asked again every scroll.
+            val mark = NowEntry(now)
+            for (channel in stale) {
+                lines[channel.id] = mark
+                asked[channel.id] = mark
+            }
+            val byId = stale.associateBy { it.id }
+            val parts = Live.outwards(byId.keys, rows.indexById, focus(), w).map { byId.getValue(it) }.chunked(PART)
+            reads.removeAll { !it.isActive }
+            reads += scope.launch {
+                for (part in parts) {
+                    val data = guide(part, false)
+                    val at = nowSec()
+                    for (channel in part) {
+                        // Asked again since, or dropped: this answer is not that row's any more.
+                        if (asked[channel.id] !== mark) continue
+                        val v = data?.get(channel.id)
+                        when {
+                            // The guide failed: the row stays marked, like one that was answered.
+                            data == null -> asked.remove(channel.id)
+                            v != null -> {
+                                asked.remove(channel.id)
+                                lines[channel.id] = NowEntry(at, v.now, v.next)
+                            }
+                            else -> queue.add(channel.id)
+                        }
+                    }
+                    pump()
+                }
+            }
+        }
+        pump()
+    }
+
+    /**
+     * Fetches the waiting rows' listings, one request at a time. A focus move doesn't stop it: the
+     * request in flight ends, and the next one waits until the rows have stood still and starts
+     * from where focus is then. Rows that left the window are let go: they are asked again when
+     * they come back.
+     */
+    private fun pump() {
+        if (pumpJob?.isActive == true || queue.isEmpty()) return
+        pumpJob = scope.launch {
+            while (queue.isNotEmpty()) {
+                val wait = restUntil - uptimeMs()
+                if (wait > 0) {
+                    delay(wait)
+                    continue
+                }
+                val rows = list()
+                val order = Live.outwards(queue, rows.indexById, focus(), window())
+                if (order.size < queue.size) {
+                    val near = order.toHashSet()
+                    for (gone in queue.filter { it !in near }) unmark(gone)
+                }
+                val id = order.firstOrNull() ?: break
+                fetching = id
+                val data = guide(listOf(rows.items[rows.indexById.getValue(id)]), true)
+                fetching = ""
+                queue.remove(id)
+                // A guide that failed leaves the row marked, like one that was answered.
+                val v = data?.get(id)
+                if (asked.remove(id) != null && v != null) lines[id] = NowEntry(nowSec(), v.now, v.next)
+            }
+        }
+    }
+
+    /** A row that waits for its answer is no longer asked. */
+    private fun unmark(id: String) {
+        val mark = asked.remove(id)
+        if (mark != null && lines[id] === mark) lines.remove(id)
+        queue.remove(id)
+    }
+
+    /**
+     * Stops asking (the screen is covered, another list opens, a stream address is asked): nothing
+     * is read or fetched any more, and the rows whose answer had not come are unmarked here and
+     * now, so the next [ask] takes them up again.
+     */
+    fun drop() {
+        reads.forEach { it.cancel() }
+        reads.clear()
+        pumpJob?.cancel()
+        pumpJob = null
+        fetching = ""
+        for ((id, mark) in asked) if (lines[id] === mark) lines.remove(id)
+        asked.clear()
+        queue.clear()
+    }
+
+    companion object {
+        /** The rows that show now/next: this many above the focused one and below it. */
+        const val BEFORE = 4
+        const val AFTER = 12
+
+        /** Rows read from the guide in one call: about what the list shows at once. */
+        const val PART = 6
+
+        /** How long the rows must stand still before the provider is asked for a listing. */
+        const val REST_MS = 350L
+
+        /** Seconds a row's answer holds before it is asked again (sooner when its programme ends). */
+        const val MAX_AGE = 600L
     }
 }
 

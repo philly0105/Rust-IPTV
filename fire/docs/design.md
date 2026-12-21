@@ -616,19 +616,20 @@ on-demand category comes from `Catalog.items` first. One per browse screen. What
 - Continue watching and My List are read by id (Cache, Reads by id): `Cache.locate` says which
   groups list each saved id, one `Cache.find` reads every title from the first group of the
   screen's list that lists it, and a title that group no longer holds or hides is asked of the
-  next groups that list it (`Cache.itemsById`), in the list's order. That is the group a walk through every group
-  file in the list's order would show it from, at the cost of the titles saved, not of the
-  catalog. A title `search.txt` has no line for (no name, a heading row) is not found. On an
-  Xtream source Continue watching still rebuilds what no group file holds from the saved
-  position and the cached details.
+  next groups that list it (`Cache.itemsById`), in the list's order. That is the group a walk
+  through every group file in the list's order would show it from, at the cost of the titles
+  saved, not of the catalog. A title `search.txt` has no line for (no name, a heading row) is
+  not found. On an Xtream source Continue watching still rebuilds what no group file holds from
+  the saved position and the cached details.
 - All and Recently added (sources that are not on demand) read every group file of the kind and
   keep the titles while the screen lives and the catalog and the list of groups stand. The files
   are decoded on up to three threads (the cores but one), at most that many groups ahead of the
   thread that filters and merges them in the list's order, so the result is that of reading them
   one after the other. This still holds the whole kind in memory while the screen is open; an
   `OutOfMemoryError` there lets go of what was read and answers an error.
-- `Vod.marks` takes the Store's shared watched set (`watchedSet`), and a sort lowercases a name
-  only when two titles tie on the sort's number.
+- `Vod.marks` takes the Store's shared watched set (`watchedSet`). A sort by date added (the
+  default, and what All opens with) lowercases a name only when two titles tie on the date; by
+  name, year or rating every name is lowercased first, as most titles tie there.
 
 Walking the category column opens the category focus rests on (`VodBrowseModel.onCategoryFocused`,
 `Vod.categoryRest`). The rest is 100 ms for a category the cache holds: a provider category with
@@ -648,8 +649,11 @@ one per kind, for as long as the app runs) the source, the category and the deca
 the grid had between 1 and 5,000 titles (`KEPT_MAX`, about 2 MB at most and mostly titles the
 cache's memory holds too), the grid itself with its groups, column, marks, the focused poster and
 the first poster in view. `VodBrowseModel.restore` runs while the screen is first composed, so
-the first frame draws that grid, with focus where it was (the poster, or the category). Two
-checks decide what follows, both against a `VodBasis` taken before the groups were last read:
+the first frame draws that grid, scrolled where it stood. Focus goes where it was (the poster,
+or the category) unless the tab bar holds it, which is how a tab is usually opened: Down from
+the bar then lands on the active category, as on any visit, and Right from there on the poster
+that had focus. Two checks decide what follows, both against a `VodBasis` taken before the
+groups were last read:
 
 - The kept grid is shown only if the parental rules still decide by the same things (controls
   on, the mode, auto-lock, the session's unlock, the hidden and the locked keys) and the cache

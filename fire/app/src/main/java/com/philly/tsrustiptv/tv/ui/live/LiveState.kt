@@ -634,7 +634,17 @@ internal class LiveState(
             Live.RECENT_ID -> recentEntries().map { it.r }
             else -> return
         }
-        if (open != loadedRefs) reopenGroup()
+        if (open == loadedRefs) return
+        // An entry moved (a channel was watched again, as on every return from the player) or
+        // left: the channels are all here, so the list on screen is put in the new order. Nothing
+        // is read and no loading state shows. A new entry needs its channel: the group is read.
+        if (listState == ListState.LIST && listJob?.isActive != true && loadedRefs.toHashSet().containsAll(open)) {
+            loadedRefs = open
+            if (focusId.isEmpty()) focusId = focusedChannelId()
+            setItems(list.reordered(open.mapNotNull { parseRef(it)?.id }))
+            return
+        }
+        reopenGroup()
     }
 
     // ---- list states (loading, empty, error, locked) ----------------------------------------------

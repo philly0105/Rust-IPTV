@@ -497,41 +497,38 @@ class XtreamSyncTest {
         assertEquals(listOf(0, 1), whole.cache.findByIds(s.id, Kind.LIVE, listOf("102", "203")).map { it.groupIndex })
     }
 
-    /** The background index asks for live channels once, then only for the categories that list left out. */
-    @Test fun theIndexAsksForTheLiveChannelsOnce() = runBlocking {
-        val app = TestApp()
-        val panel = Panel(app.http)
-        val s = source()
-        app.store.saveSource(s)
-        assertTrue(app.catalog.sync(s.id, force = true).isOk)
-        var now = 1_000_000L
-        val idx = XtreamIndexer(app.catalog, app.store, app.cache, clock = { now })
-        idx.plan()
-        assertTrue(idx.current!!.whole && idx.current!!.kind == Kind.LIVE)
-        assertEquals(3000L, idx.current!!.idleMs)
-        var steps = 0
-        while (idx.active && steps < 30) {
-            idx.step()
-            now += 31_000
-            steps++
+    /**
+     * The live list fills the categories the Categories setting shows, as the category pass did:
+     * the guide keeps listings for every channel on disk. A hidden category is fetched when opened.
+     */
+    @Test fun theLiveListLeavesHiddenCategoriesToBeOpened() {
+        fun panel(app: TestApp): Panel = Panel(app.http).also {
+            it.categories.getValue(Kind.LIVE).add("5" to "Ελληνικά")
+            it.rows.getValue(Kind.LIVE).add(Row(501, "ERT1", listOf("5")))
+            it.categories.getValue(Kind.MOVIE).add("15" to "Ελληνικές ταινίες")
+            it.rows.getValue(Kind.MOVIE).add(Row(305, "Ταινία", listOf("15")))
         }
-        assertFalse(idx.active)
-        val meta = app.cache.meta(s.id)!!
-        assertEquals(listOf(Kind.LIVE, Kind.SERIES, Kind.MOVIE), meta.wholeIndexed)
-        assertEquals(true, meta.liveIndexed)
-        // The whole list, then the one category it had nothing for: two requests, where every
-        // category cost one before.
-        assertEquals(listOf("", "3"), panel.lists("get_live_streams"))
-        assertEquals(listOf(""), panel.lists("get_series"))
-        assertEquals(listOf(""), panel.lists("get_vod_streams"))
-        assertEquals(6, app.store.source(s.id)!!.counts.live)
-        assertEquals(listOf(3, 3, 0), app.cache.groups(s.id, Kind.LIVE)!!.map { it.count })
+        val app = TestApp()
+        val panel = panel(app)
+        val s = source()
+        assertTrue(xt.sync(s, app.env, quiet).isOk)
+        assertEquals(2, xt.indexWhole(s, Kind.LIVE, app.env).getOrNull())
+        val groups = app.cache.groups(s.id, Kind.LIVE)!!
+        assertEquals(listOf(3, 3, -1, -1), groups.map { it.count })
+        assertEquals("shown and empty is marked, hidden is left alone", listOf(null, null, true, null), groups.map { it.wholeEmpty })
+        assertFalse(app.cache.hasItems(s.id, Kind.LIVE, 3))
+        assertEquals(listOf(""), panel.lists("get_live_streams"))
+        assertEquals(listOf("501"), xt.loadGroup(s, Kind.LIVE, 3, app.env).getOrNull()!!.map { it.id })
+        // Movies and series come whole whatever the setting, as they always did.
+        assertEquals(3, xt.indexWhole(s, Kind.MOVIE, app.env).getOrNull())
+        assertEquals(listOf("305"), app.cache.items(s.id, Kind.MOVIE, 3)!!.map { it.id })
 
-        // The daily sync after it: four requests, and no pass has anything to ask.
-        app.http.calls.clear()
-        assertTrue(app.catalog.sync(s.id, force = true).isOk)
-        idx.plan()
-        assertFalse(idx.active)
-        assertEquals(categoryRequests, panel.actions())
+        // Every language shown: the live list brings them all.
+        val other = TestApp()
+        panel(other)
+        other.store.setSetting("groupLanguage", "all")
+        assertTrue(xt.sync(s, other.env, quiet).isOk)
+        assertEquals(3, xt.indexWhole(s, Kind.LIVE, other.env).getOrNull())
+        assertEquals(listOf("501"), other.cache.items(s.id, Kind.LIVE, 3)!!.map { it.id })
     }
 }

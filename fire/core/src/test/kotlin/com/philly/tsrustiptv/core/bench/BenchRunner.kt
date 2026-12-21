@@ -825,6 +825,8 @@ object BenchRunner {
         val s = Graph(File(lib.scratch, "store"), File(lib.scratch, "tsr"), panel, IDLE)
         s.store.saveSource(lib.scratchM3u())
         s.store.saveSource(lib.scratchXtream())
+        // Every category shown, so the live list fills all of the account's live categories.
+        s.store.setSetting("groupLanguage", "all")
         val sx = BenchLibrary.SCRATCH_XT
         val sm = BenchLibrary.SCRATCH_M3U
 

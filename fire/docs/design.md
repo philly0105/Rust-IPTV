@@ -615,7 +615,11 @@ it. Measured on the 51k-series, 187k-movie account (desktop JVM, before rows wer
 
 Live channels come in the same way since the live list is one of the whole lists: one request
 where there was one per live category, each 20 s of idle time apart (150 categories took 151 s
-on the emulator and as many requests). A channel's number needs care there. Panels number the
+on the emulator and as many requests). It fills the live categories the Categories setting
+shows, which are the ones the category pass fetched: the guide keeps listings for every channel
+on disk (`EpgService.beginIngest`), and would read and keep them for the hidden categories'
+channels too. A hidden category is fetched when it is opened, as before. Movie and series
+lists fill every category, as they always did. A channel's number needs care there. Panels number the
 rows of an answer 1, 2, 3 as they write it, so `num` is a channel's place in the whole list in
 one answer and its place in its category in the other, and Live TV and the guide show it. A
 `num` that equals the row's place in the whole list is taken for such a counter and becomes
@@ -634,7 +638,8 @@ indexer cancels it when a stream starts, the player opens or the app goes away. 
   matches their brackets), and the sorting goes on behind them. This holds within one run of
   the app and for the same categories: where the pass stood is kept in memory, by spill folder,
   with the list's size and time and a hash of the category ids in order. After a restart, or
-  once a sync has changed the categories, the kept list is sorted again from its first row.
+  once a sync or the Categories setting has changed the categories to fill, the kept list is
+  sorted again from its first row.
 - A category written has its file and is not written again; the list is deleted once it is
   sorted, the spill folder once every category is written.
 

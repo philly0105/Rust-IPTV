@@ -1265,7 +1265,8 @@ object XtreamProvider : Provider {
 
     /**
      * The background index's whole-list pass (XtreamIndexer): the kind's whole list in one
-     * request, sorted into the committed catalog's categories that have no items yet. Each is
+     * request, sorted into the committed catalog's categories that have no items yet (of live
+     * categories, those the Categories setting shows). Each is
      * written with its search lines as if it had been opened; a category the list holds nothing
      * for stays without a file (opening it still asks the provider) and is marked
      * [Group.wholeEmpty] once every category is written, so Streaming can tell "empty" from
@@ -1281,7 +1282,8 @@ object XtreamProvider : Provider {
      *   over a day old or does not read as JSON, so giving way costs the provider nothing;
      * - the rows already in the spill files are passed over unparsed (the spill is taken up again
      *   only by the process that wrote it and for the same categories: after a restart, or once a
-     *   sync has changed the categories, the kept list is sorted from its first row);
+     *   sync or the Categories setting has changed the categories, the kept list is sorted from
+     *   its first row);
      * - a category written before has its file and is not written again.
      * A pass that fails starts clean the next time.
      */
@@ -1298,11 +1300,16 @@ object XtreamProvider : Provider {
         try {
             // A run that was cut off between two of its flushes left files without their counts.
             groups.forEachIndexed { i, g -> if (g.count < 0 && cache.hasItems(source.id, kind, i)) writer.adopt(i) }
+            // Live channels come in for the categories the Categories setting shows, which are the
+            // ones the category pass fetched before there was a live list: the guide keeps
+            // listings for every channel on disk, and would read and keep them for the hidden
+            // ones too. A hidden category is still fetched when it is opened.
+            val every = kind != Kind.LIVE || env.store.str("groupLanguage") == "all"
             val slot = HashMap<String, Int>()
-            groups.forEachIndexed { i, g -> if (!cache.hasItems(source.id, kind, i)) slot.putIfAbsent(g.id, i) }
+            groups.forEachIndexed { i, g -> if ((every || isEnglishGroup(g.name)) && !cache.hasItems(source.id, kind, i)) slot.putIfAbsent(g.id, i) }
             if (slot.isEmpty()) return Outcome.Ok(0)
 
-            val key = Fnv64().also { h -> groups.forEach { h.field(it.id) } }.value
+            val key = Fnv64().field(every).also { h -> groups.forEach { h.field(it.id) } }.value
             var state = sortings[spill.path]?.takeIf {
                 it.groups == key && spill.isDirectory && (it.sorted || (list.length() == it.listBytes && list.lastModified() == it.listTime))
             }

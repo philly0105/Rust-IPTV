@@ -28,6 +28,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
+import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -131,7 +132,7 @@ class Catalog(
      */
     suspend fun groups(sourceId: String, kind: String): Outcome<List<Group>> {
         val source = store.source(sourceId) ?: return unknownSource
-        local { cache.groups(source.id, kind)?.let { Outcome.Ok(shown(it)) } ?: notCached }.let { if (it.isOk) return it }
+        local { cache.groups(source.id, kind)?.let { Outcome.Ok(shown(source.id, kind, it)) } ?: notCached }.let { if (it.isOk) return it }
         return provider {
             var groups = cache.groups(source.id, kind)
             if (groups == null) {
@@ -144,13 +145,32 @@ class Catalog(
                 if (synced is Outcome.Err) return@provider synced
                 groups = cache.groups(source.id, kind) ?: emptyList<Group>().also { noGroups.add(key()) }
             }
-            Outcome.Ok(shown(groups))
+            Outcome.Ok(shown(source.id, kind, groups))
         }
     }
 
-    private fun shown(groups: List<Group>): List<Group> {
+    /** A group list as [shown] made it from the cache's list `from` under one Categories setting. */
+    private class Shown(val from: List<Group>, val all: Boolean, val list: List<Group>)
+
+    /** The group lists shown last, by "sourceId|kind": a dozen, the one used longest ago goes first. */
+    private val shownLists = object : LinkedHashMap<String, Shown>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Shown>): Boolean = size > 12
+    }
+
+    /**
+     * The groups a screen lists: names cleaned, other languages left out. The cache hands out the
+     * same list until the groups file changes, so the answer for it is worked out once and shared
+     * (it refuses changes), instead of cleaning and matching every name on each visit to a tab.
+     */
+    private fun shown(sourceId: String, kind: String, groups: List<Group>): List<Group> {
         val all = store.str("groupLanguage") == "all"
-        return groups.map { it.copy(name = cleanLabel(it.name)) }.filter { all || isEnglishGroup(it.name) }
+        val key = "$sourceId|$kind"
+        synchronized(shownLists) { shownLists[key] }?.let { if (it.from === groups && it.all == all) return it.list }
+        val list = Collections.unmodifiableList(
+            groups.map { g -> cleanLabel(g.name).let { if (it == g.name) g else g.copy(name = it) } }.filter { all || isEnglishGroup(it.name) },
+        )
+        synchronized(shownLists) { shownLists[key] = Shown(groups, all, list) }
+        return list
     }
 
     private fun groupShown(name: String): Boolean = store.str("groupLanguage") == "all" || isEnglishGroup(name)
@@ -159,17 +179,19 @@ class Catalog(
      * The items of the group at `groupIndex` (a Group's `index`). A group of an on-demand source
      * is fetched the first time. Apply `Parental.filterItems` before showing them. A background
      * fetch passes `yields`: any other provider call, a Play press included, then cancels it
-     * (it answers CANCELLED) instead of waiting behind it.
+     * (it answers CANCELLED) instead of waiting behind it. A group read here stays in the cache's
+     * memory while it fits, so opening it again (a sort change, a return to the tab) decodes
+     * nothing; the list is shared and refuses changes.
      */
     suspend fun items(sourceId: String, kind: String, groupIndex: Int, yields: Boolean = false): Outcome<List<CatalogItem>> {
         val source = store.source(sourceId) ?: return unknownSource
-        local { cache.items(source.id, kind, groupIndex)?.let { Outcome.Ok(it) } ?: notCached }.let { if (it.isOk) return it }
+        local { cache.items(source.id, kind, groupIndex, keep = true)?.let { Outcome.Ok(it) } ?: notCached }.let { if (it.isOk) return it }
         return provider(yields = yields) {
-            var items = cache.items(source.id, kind, groupIndex)
+            var items = cache.items(source.id, kind, groupIndex, keep = true)
             if (items == null && !cache.hasCatalog(source.id)) {
                 val synced = syncNow(source, force = false)
                 if (synced is Outcome.Err) return@provider synced
-                items = cache.items(source.id, kind, groupIndex)
+                items = cache.items(source.id, kind, groupIndex, keep = true)
             }
             when {
                 items != null -> Outcome.Ok(items)
@@ -198,6 +220,16 @@ class Catalog(
     suspend fun itemsByRef(sourceId: String, kind: String, ids: List<String>): Outcome<List<ItemHit>> {
         val source = store.source(sourceId) ?: return unknownSource
         return local { Outcome.Ok(cache.findByIds(source.id, kind, ids)) }
+    }
+
+    /**
+     * [itemsByRef] for a source's saved refs of every kind in one call, each with the group index
+     * its entry remembers when it has one (`Cache.find`): what a screen with mixed lists asks
+     * once, instead of once per kind and once per group.
+     */
+    suspend fun itemsByRefs(sourceId: String, wanted: List<ItemWant>): Outcome<List<ItemHit>> {
+        val source = store.source(sourceId) ?: return unknownSource
+        return local { Outcome.Ok(cache.find(source.id, wanted)) }
     }
 
     /** The newest movies and series of a source (Home's Recently added), from the cache. */
@@ -536,6 +568,7 @@ class Catalog(
             withContext(io) { cache.clearAll() }
             noGroups.clear()
         }
+        synchronized(shownLists) { shownLists.clear() }
         // After the wipe, so the Streaming index drops its summary only once the files are gone.
         clearedFlow.update { it + 1 }
     }

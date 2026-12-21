@@ -4,9 +4,11 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import kotlin.concurrent.thread
 
 /** Port of roku/tests/store.test.brs with the Fire TV caps (no registry budget here). */
 class StoreTest {
@@ -141,6 +143,86 @@ class StoreTest {
         store.saveSource(src("s1"))
         store.updateSource("s1") { it.copy(lastSync = 5) }
         assertEquals(bumped + 2, store.sourcesChanged.value)
+    }
+
+    @Test fun readersShareOneViewUntilTheNextWrite() {
+        store.toggleFavorite("s1|live|1", "One", 3)
+        store.setHidden("s1|live|2", "Two", true)
+        store.setWatched("s1|movie|3", true)
+        val favorites = store.list(Store.FAVORITES)
+        val hidden = store.keys(Store.HIDDEN)
+        val watched = store.watched()
+        val refs = store.watchedSet()
+        assertSame("not copied per read", favorites, store.list(Store.FAVORITES))
+        assertSame(hidden, store.keys(Store.HIDDEN))
+        assertSame(watched, store.watched())
+        assertSame(refs, store.watchedSet())
+        // A write to another section leaves a view standing; a write to its own replaces it.
+        store.toggleFavorite("s1|live|4", "Four")
+        assertSame(hidden, store.keys(Store.HIDDEN))
+        assertEquals("a view is the section as it was", listOf("s1|live|1"), favorites.map { it.r })
+        assertEquals(listOf("s1|live|1", "s1|live|4"), store.list(Store.FAVORITES).map { it.r })
+        assertEquals(listOf("s1|live|4", "s1|live|1"), store.newestFirst(Store.FAVORITES).map { it.r })
+        assertEquals(setOf("s1|live|1", "s1|live|4"), store.keys(Store.FAVORITES))
+        store.setHidden("s1|live|5", "Five", true)
+        assertEquals(setOf("s1|live|2"), hidden)
+        assertEquals(setOf("s1|live|2", "s1|live|5"), store.keys(Store.HIDDEN))
+        store.setWatchedMany(listOf("s1|movie|6", "s1|movie|7"), true)
+        assertEquals(listOf("s1|movie|3"), watched)
+        assertEquals(setOf("s1|movie|3"), refs)
+        assertEquals(listOf("s1|movie|3", "s1|movie|6", "s1|movie|7"), store.watched())
+        assertEquals(setOf("s1|movie|3", "s1|movie|6", "s1|movie|7"), store.watchedSet())
+        store.listClear(Store.WATCHED)
+        assertTrue(store.watched().isEmpty() && store.watchedSet().isEmpty())
+        store.deleteSource("s1")
+        assertEquals(2, store.list(Store.FAVORITES).size)
+        store.saveSource(src("s1"))
+        store.deleteSource("s1")
+        assertTrue(store.list(Store.FAVORITES).isEmpty() && store.keys(Store.HIDDEN).isEmpty())
+        assertEquals(emptyList<Entry>(), store.list("nope"))
+        assertEquals(emptySet<String>(), store.keys("nope"))
+        // No reader can change what the next one gets.
+        store.toggleFavorite("s1|live|8", "Eight")
+        for (view in listOf<Collection<*>>(store.list(Store.FAVORITES), store.keys(Store.FAVORITES), store.watched(), store.watchedSet())) {
+            @Suppress("UNCHECKED_CAST")
+            val changed = try {
+                (view as MutableCollection<Any?>).clear()
+                true
+            } catch (e: UnsupportedOperationException) {
+                false
+            }
+            assertFalse(changed)
+        }
+        assertEquals(1, store.list(Store.FAVORITES).size)
+    }
+
+    @Test fun writesFromManyThreadsAllReachTheDisk() {
+        val asyncDir = Fixtures.tempDir("store-burst")
+        val s = Store(asyncDir)
+        val threads = (0 until 4).map { t ->
+            thread {
+                for (i in 0 until 400) {
+                    s.setPosition("s$t|movie|${i % 50}", "Film", i + 1, 100)
+                    s.setWatched("s$t|episode|$i", i % 3 != 0)
+                    if (i % 40 == 0) s.setSetting("vodSort", if (t % 2 == 0) "az" else "year")
+                    if (i % 25 == 0) s.toggleMyList("s$t|series|${i % 4}", "Show")
+                    s.keys(Store.POSITIONS)
+                    s.watchedSet()
+                }
+            }
+        }
+        threads.forEach { it.join() }
+        assertTrue(s.persisted(Store.POSITIONS, Store.WATCHED, Store.SETTINGS, Store.MYLIST))
+        val again = Store(asyncDir, async = false)
+        assertEquals(s.list(Store.POSITIONS), again.list(Store.POSITIONS))
+        assertEquals(200, again.list(Store.POSITIONS).size)
+        assertEquals(s.watched(), again.watched())
+        assertEquals(s.list(Store.MYLIST), again.list(Store.MYLIST))
+        assertEquals(s.str("vodSort"), again.str("vodSort"))
+        // The writes that waited are gone with the flush: nothing is written twice later.
+        val written = File(asyncDir, "positions.json").lastModified()
+        s.flush()
+        assertEquals(written, File(asyncDir, "positions.json").lastModified())
     }
 
     @Test fun asyncWritesLandAfterFlushAndClearAllForgets() {

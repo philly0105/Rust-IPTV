@@ -34,6 +34,7 @@ import com.philly.tsrustiptv.core.HomeResolver
 import com.philly.tsrustiptv.core.HomeWords
 import com.philly.tsrustiptv.core.Http
 import com.philly.tsrustiptv.core.Import
+import com.philly.tsrustiptv.core.ItemWant
 import com.philly.tsrustiptv.core.Kind
 import com.philly.tsrustiptv.core.Live
 import com.philly.tsrustiptv.core.M3uLines
@@ -490,6 +491,50 @@ object BenchRunner {
             "${hits.size} of ${refIds.size} found"
         }
 
+        // ---- read again, and read with nothing in memory ----
+        val bigGroup = g.cache.groups(XT, Kind.MOVIE)!!.maxByOrNull { it.count }!!.index
+        h.op("reopen.groups", "Movies opened again: Catalog.groups of a kind read before") {
+            "${g.catalog.groups(XT, Kind.MOVIE).must("groups").size} groups"
+        }
+        h.op("reopen.category", "A category opened again (a sort change, a return to the tab): Catalog.items of the largest movie category, read before") {
+            "${g.catalog.items(XT, Kind.MOVIE, bigGroup).must("items").size} titles"
+        }
+        // A Cache of its own: the screens' one may hold the category's list, which would answer at once.
+        val unread = Cache(lib.cacheDir)
+        val dropped = (0 until 40).map { ItemWant(Kind.MOVIE, "dropped-$it", bigGroup) }
+        h.op("refs.gone40", "Saved refs of titles the provider dropped, asked with the category they were saved from: Cache.find for 40 movies the largest category no longer holds") {
+            "${unread.find(XT, dropped).size} of ${dropped.size} found"
+        }
+        var cold: Graph? = null
+        val fresh: suspend (Int) -> Unit = { cold = Graph(lib.storeDir, lib.cacheDir, http, IDLE) }
+        h.op("cold.category", "The first open of the largest movie category after a start: Catalog.items by a Cache with nothing in memory", setup = fresh) {
+            "${cold!!.catalog.items(XT, Kind.MOVIE, bigGroup).must("items").size} titles"
+        }
+        h.op("cold.refs20", "The first list of saved refs after a start: Catalog.itemsByRef for 20 movies by a Cache with nothing in memory", setup = fresh) {
+            "${cold!!.catalog.itemsByRef(XT, Kind.MOVIE, refIds).must("refs").size} of ${refIds.size} found"
+        }
+        h.op(
+            "cold.refs20.changed", "The first list of saved refs after the catalog changed: Catalog.itemsByRef for 20 movies",
+            "the id index beside search.txt is removed before each run, so it is built again", warm = 2, runs = 9,
+            setup = { run ->
+                g.cache.file(XT, "ids.idx").delete()
+                fresh(run)
+            },
+        ) {
+            "${cold!!.catalog.itemsByRef(XT, Kind.MOVIE, refIds).must("refs").size} of ${refIds.size} found"
+        }
+        h.op("cold.home", "Cold start, Home's first rails: HomeResolver.load and Home.homeRails by a Cache with nothing in memory", setup = fresh, warm = 3, runs = 9) {
+            val c = cold!!
+            val coldHome = Home(c.store, c.parental, Words)
+            val data = HomeResolver(c.catalog, c.cache).load(
+                coldHome.requestLists(listOf(Home.RESUME, Home.FAV_LIVE, Home.HISTORY, Home.MYLIST)), c.store.sources().map { it.id }, 30,
+            )
+            coldHome.homeRails(data).joinToString(", ") { "${it.id} ${it.cards.size}" }
+        }
+
+        // ---- the user's lists ----
+        store(h, lib)
+
         // ---- title pages ----
         val detailedMovies = lib.detailedMovies(g.cache)
         val longSeries = lib.detailedSeries(g.cache).first()
@@ -532,6 +577,33 @@ object BenchRunner {
         var args = VodOpen(XT, kind, cat.id, cat.groupIndex, cat.groupName, groups, sort, watched = watched)
         if (cat.lazy) args = args.copy(items = g.catalog.items(XT, kind, cat.groupIndex).must("items"))
         return VodViews(g.cache, g.store, g.parental).open(args).must("view").items.size
+    }
+
+    /** The Store with every list full, in a folder of its own: the library's lists stay as they are. */
+    private suspend fun store(h: Harness, lib: BenchLibrary) {
+        if (!h.wantedAny("store")) return
+        val dir = File(lib.dir, "store-ops")
+        dir.deleteRecursively()
+        val s = Store(dir)
+        for (i in 0 until 300) s.setPosition("bx1|movie|${400000 + i}", "A film with a name of some length $i", 600 + i, 5400)
+        for (i in 0 until 1000) s.setHidden("bx1|live|${20000 + i}", "A hidden channel $i", true)
+        for (i in 0 until 500) s.setLocked("g:bx1:movie:Locked category $i", "Locked category $i", true)
+        s.setWatchedMany((0 until 5000).map { "bx1|episode|${700000 + it}" }, true)
+        s.flush()
+        h.op("store.keys", "A list filtered group by group: Store.keys of the hidden and the locked keys, once per group of 600 (Parental.filterItems)", "1,000 hidden and 500 locked keys") {
+            var n = 0
+            repeat(600) { n += s.keys(Store.HIDDEN).size + s.keys(Store.LOCKS).size }
+            "$n keys handed out"
+        }
+        h.op(
+            "store.save", "Playback: a position save and a watched mark, the caller's share (Store.setPosition, Store.setWatched)",
+            "300 positions and 5,000 watched refs; the file writes are the writer thread's", setup = { s.flush() },
+        ) { run ->
+            s.setPosition("bx1|movie|${400000 + run % 300}", "A film with a name of some length", 900 + run, 5400)
+            s.setWatched("bx1|episode|${700000 + run}", true)
+            "${s.list(Store.POSITIONS).size} positions, ${s.watched().size} watched"
+        }
+        s.flush()
     }
 
     private suspend fun streaming(h: Harness, lib: BenchLibrary, g: Graph, http: Http) {

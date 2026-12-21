@@ -7,6 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
 
 /**
@@ -314,19 +315,25 @@ class SearchTest {
         val reads = CatalogSearch.indexReads.get()
         var searches = 0
         var overflowed = false
+        // The search before answers each text once per state of the catalog: it remembers nothing
+        // between two searches that could change its answer, and it is the slow one.
+        val before = HashMap<String, List<ItemHit>>()
+        var written = false
         try {
             for ((round, shape) in listOf(threads to share, 1 to share, 7 to 4096).withIndex()) {
                 CatalogSearch.scanThreads = shape.first
                 CatalogSearch.shareMin = shape.second
                 for ((i, text) in texts.withIndex()) {
-                    val keep = keeps[(i + round) % keeps.size]
-                    val limit = limits[(i / 2 + round) % limits.size]
-                    assertEquals("\"$text\", limit $limit, round $round", SearchBefore.search(text, sources, limit, cache, keep), search(cache, text, sources, limit, keep))
+                    val k = i % keeps.size
+                    val limit = limits[(i / 2) % limits.size]
+                    val want = before.getOrPut("$written|$i") { SearchBefore.search(text, sources, limit, cache, keeps[k]) }
+                    assertEquals("\"$text\", limit $limit, round $round", want, search(cache, text, sources, limit, keeps[k]))
                     searches++
                     if (CatalogSearch.keptBytes() == 0L) overflowed = true
                     // A group arrives between two letters: the letter after it reads the files again.
-                    if (text == "the la") {
-                        assertTrue(cache.writeLazyItems("gb", Kind.MOVIE, 0, cache.items("gb", Kind.MOVIE, 0)!! + Movie(id = "new$round", name = "The Last Word $round")))
+                    if (text == "the la" && !written) {
+                        written = true
+                        assertTrue(cache.writeLazyItems("gb", Kind.MOVIE, 0, cache.items("gb", Kind.MOVIE, 0)!! + Movie(id = "new", name = "The Last Word")))
                     }
                 }
             }
@@ -392,6 +399,21 @@ class SearchTest {
         }
     }
 
+    @Test fun aTitleShownBeforeIsReadAgainOnceItsCatalogChanged() {
+        val cache = Cache(Fixtures.tempDir("search-shown"))
+        val source = listOf(Source(id = "sh", type = "xtream"))
+        val w = cache.beginSync("sh")
+        w.putGroups(Kind.MOVIE, listOf(Group("1", "Films", 2, Kind.MOVIE)))
+        w.putItems(Kind.MOVIE, 0, listOf(Movie(id = "a", name = "Amber Road", year = "2001"), Movie(id = "b", name = "Amber Sky")))
+        assertTrue(w.commit(Counts(movie = 2)))
+        assertEquals(listOf("Amber Sky" to "", "Amber Road" to "2001"), search(cache, "amber", source, 10).map { it.name to (it.item as Movie).year })
+        // The group is fetched again: one title with another year, the other gone.
+        assertTrue(cache.writeLazyItems("sh", Kind.MOVIE, 0, listOf(Movie(id = "a", name = "Amber Road", year = "2002"))))
+        val hits = search(cache, "amber", source, 10)
+        assertEquals(listOf("sh|movie|a"), hits.map { it.ref })
+        assertEquals("2002", (hits[0].item as Movie).year)
+    }
+
     @Test fun aLetterMoreReadsNoFile() {
         val cache = fixtureCache()
         fun reads(block: () -> Unit): Int {
@@ -439,6 +461,37 @@ class SearchTest {
             Thread.interrupted()
         }
         assertEquals(listOf("BBC One", "BBC Two", "BBC One HD", "BBC One London", "UK | BBC News"), names(search(cache, "bbc", sources, 10)))
+    }
+
+    @Test fun searchesDroppedAtAnyMomentLeaveTheNextOnesRight() {
+        // A thread that searches without end is interrupted every third of a millisecond: while
+        // its shares are read, while it waits for them, between two searches. What the dropped
+        // searches left behind (kept lines, shown items) must not change a later answer.
+        val (cache, sources) = generatedLibrary()
+        val texts = listOf("t", "th", "the", "the l", "the la", "s", "st", "sta", "star")
+        val dropped = AtomicInteger()
+        val finished = AtomicInteger()
+        val worker = Thread {
+            repeat(400) { i ->
+                try {
+                    search(cache, texts[i % texts.size], sources, 30)
+                    finished.incrementAndGet()
+                } catch (e: InterruptedException) {
+                    dropped.incrementAndGet()
+                }
+                Thread.interrupted()
+            }
+        }
+        worker.start()
+        while (worker.isAlive) {
+            worker.interrupt()
+            Thread.sleep(0, 300_000)
+        }
+        worker.join()
+        assertTrue("no search was dropped", dropped.get() > 0)
+        for (text in listOf("the la", "the las", "star", "star w", "s")) {
+            assertEquals("\"$text\" after ${dropped.get()} dropped searches", SearchBefore.search(text, sources, 30, cache) { _, _ -> true }, search(cache, text, sources, 30))
+        }
     }
 
     @Test fun aLineLongerThanTheReadBufferIsRead() {
@@ -498,6 +551,7 @@ class SearchTest {
                 val t0 = System.nanoTime()
                 found = search(cache, query, source, 30).size
                 times.add((System.nanoTime() - t0) / 1_000_000)
+                assertTrue("lines kept for the next letter: ${CatalogSearch.keptBytes()} bytes", CatalogSearch.keptBytes() <= 1 shl 20)
             }
             println("search \"$query\" over 300,000 lines: $found results, first run ${times[0]} ms, then ${times.drop(1)} ms")
             assertTrue("\"$query\" took ${times.min()} ms", times.min() < 1000)

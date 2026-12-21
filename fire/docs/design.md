@@ -639,7 +639,9 @@ request to the provider, so a walk down the column asks for the category it stop
 each row passed; and All or Recently added before the catalog is held, which read every group
 file. The rest counts from the last key down, not from the focus change, and a held key repeats
 every 50 ms, so nothing opens while a key is held, also when the main thread handles a repeat
-late. Select opens at once.
+late. Select opens at once. A view that starts at its first poster gets a grid of its own
+(`gridEpoch`): one that arrives within the frame its category was chosen in never shows the
+wait, and would otherwise open as far down as the grid before it was scrolled.
 
 A tab opened again shows what it was left on. When the screen leaves, the model keeps (`VodKept`,
 one per kind, for as long as the app runs) the source, the category and the decade, and, when

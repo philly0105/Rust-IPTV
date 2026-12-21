@@ -33,6 +33,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -182,7 +183,7 @@ fun VodBrowseScreen(kind: String) {
                 ) {
                     EmptyState(empty.title, message = empty.message, icon = empty.icon, actionLabel = empty.actionLabel, onAction = model::onEmptyAction)
                 }
-                model.titles.isNotEmpty() -> Grid(model)
+                model.titles.isNotEmpty() -> key(model.gridEpoch) { Grid(model) }
             }
         }
     }

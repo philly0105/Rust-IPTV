@@ -154,6 +154,14 @@ class VodBrowseModel(
     /** The first poster in view, as the grid reports it: where a kept grid opens again. */
     var gridFirst = 0
 
+    /**
+     * Counts the views that start at their first poster. The screen makes a new grid for each: a
+     * view that arrives within the frame its category was chosen in never shows the wait between,
+     * and would otherwise open as far down as the last grid was scrolled.
+     */
+    var gridEpoch by mutableStateOf(0)
+        private set
+
     /** Focus requests: the index to focus (the screen scrolls to it first), -1 for none. */
     var focusGrid by mutableStateOf(-1)
     var focusCategory by mutableStateOf(-1)
@@ -472,6 +480,7 @@ class VodBrowseModel(
             titles = emptyList()
             gridIndex = 0
             gridFirst = 0
+            gridEpoch++
             empty = null
             spinner = text(R.string.vod_loading_titles)
         }

@@ -328,15 +328,16 @@ internal object M3u {
     /**
      * The size in bytes, together, of the files of the catalog in the cache that only an import
      * brings back: the three group lists, every group's file, `episodeFiles` episode files and
-     * search.txt. -1 when one of them is missing.
+     * search.txt. -1 when one of them is missing. Each file is asked one thing, its size: a
+     * refresh that finds the playlist unchanged spends its time here, a file call a group.
      */
     fun catalogBytes(cache: Cache, sourceId: String, episodeFiles: Int): Long {
         var bytes = 0L
+        // A list file holds "[]" at least: one of no bytes is missing, or was cut to nothing.
         fun add(name: String): Boolean {
-            val f = cache.file(sourceId, name)
-            if (!f.isFile) return false
-            bytes += f.length()
-            return true
+            val length = cache.file(sourceId, name).length()
+            bytes += length
+            return length > 0
         }
         for (kind in Kind.catalog) {
             val groups = cache.groups(sourceId, kind) ?: return -1
@@ -344,8 +345,9 @@ internal object M3u {
             for (g in groups) if (!add("$kind-g-${g.index}.json")) return -1
         }
         for (n in 0 until episodeFiles) if (!add("episode-g-$n.json")) return -1
-        if (!add("search.txt")) return -1
-        return bytes
+        // search.txt may be whole with nothing in it.
+        val search = cache.file(sourceId, "search.txt")
+        return if (search.isFile) bytes + search.length() else -1
     }
 
     /**

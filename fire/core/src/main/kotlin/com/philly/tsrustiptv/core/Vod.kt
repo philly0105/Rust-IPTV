@@ -13,6 +13,11 @@ package com.philly.tsrustiptv.core
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * A row of the category column. `id` is "all", "continue", "mylist", "recent" (their names are
@@ -134,6 +139,30 @@ object Vod {
     /** True when the groups are fetched on demand. */
     fun isLazy(groups: List<Group>): Boolean = groups.any { it.lazy == true }
 
+    /** The rest before a focused category opens when the cache holds it: two key repeats (50 ms each). */
+    const val REST_CACHED_MS = 100L
+
+    /** The rest before a category opens with more than a read of the cache. */
+    const val REST_SLOW_MS = 300L
+
+    /**
+     * How long focus must rest on a category of the column, in milliseconds since the last key,
+     * before the grid opens it. A category the cache holds costs a millisecond or two, so it
+     * opens almost at once and still not while a key is held. The longer rest is for an
+     * on-demand category nobody fetched (`count` below 0, and not in `fetched`, the group
+     * indexes the screen fetched since it read its groups), so walking down the column asks the
+     * provider for one category, not for each row passed, and for All and Recently added while
+     * the whole catalog is not held (`wholeHeld`), which read every group file.
+     */
+    fun categoryRest(cat: VodCategory, fetched: Set<Int>, wholeHeld: Boolean): Long {
+        val slow = when {
+            cat.groupIndex >= 0 -> cat.lazy && cat.count < 0 && cat.groupIndex !in fetched
+            cat.id == "all" || cat.id == "recent" -> !wholeHeld
+            else -> false
+        }
+        return if (slow) REST_SLOW_MS else REST_CACHED_MS
+    }
+
     /** The index of a category by id, or -1. */
     fun categoryIndex(categories: List<VodCategory>, id: String): Int = categories.indexOfFirst { it.id == id }
 
@@ -169,7 +198,8 @@ object Vod {
 
     /** The Store's marks for a kind (movie or series) of a source, read once. */
     fun marks(store: Store, kind: String, sourceId: String): VodMarks {
-        val watched = store.watched().toHashSet()
+        // The Store's own set, shared until a watched mark changes: no copy of 5,000 refs per read.
+        val watched = store.watchedSet()
         val positions = store.newestFirst(Store.POSITIONS)
         return VodMarks(
             watched,
@@ -317,8 +347,12 @@ object Vod {
     fun <T : CatalogItem> sortItems(items: List<T>, key: String): List<T> = sortedBy(items, key) { it }
 
     private fun <T> sortedBy(list: List<T>, key: String, item: (T) -> CatalogItem): List<T> {
-        // The keys are worked out once: a catalog can hold 50,000 titles.
-        class Keyed(val value: T, val rank: Long, val name: String)
+        // The keys are worked out once: a catalog can hold 50,000 titles. The name settles ties.
+        // A sort by date has few, so there a name is lowercased when a comparison first needs it
+        // (measured on 40,000 titles: a third less time by date; by year or rating, where most
+        // titles tie, waiting costs up to a tenth more than lowercasing them all first).
+        class Keyed(val value: T, val rank: Long, var name: String?)
+        val byDate = key != "name" && key != "year" && key != "rating"
         val keyed = list.map { v ->
             val c = item(v)
             val rank = when (key) {
@@ -327,9 +361,11 @@ object Vod {
                 "rating" -> -Math.round(ratingOf(c.rating) * 100)
                 else -> -c.added.coerceAtLeast(0)
             }
-            Keyed(v, rank, c.name.lowercase())
+            Keyed(v, rank, if (byDate) null else c.name.lowercase())
         }
-        return keyed.sortedWith(compareBy<Keyed> { it.rank }.thenBy { it.name }).map { it.value }
+        fun name(k: Keyed): String = k.name ?: item(k.value).name.lowercase().also { k.name = it }
+        // One comparator on the numbers themselves: compareBy would box two of them per comparison.
+        return keyed.sortedWith { a, b -> if (a.rank != b.rank) a.rank.compareTo(b.rank) else name(a).compareTo(name(b)) }.map { it.value }
     }
 
     /** The index a Rewind / Fast forward page jump lands on in a grid: whole rows, clamped to the list. */
@@ -620,24 +656,63 @@ data class VodOpen(
     val order: List<String> = emptyList(),
     /** The group's items when the caller just got them from the Catalog (an on-demand group). */
     val items: List<CatalogItem>? = null,
+    /**
+     * `Cache.generation` of the source as the caller read it before it asked for `items`: with it
+     * the worker keeps them for the category's next open ([VodViews.holds]); -1 keeps nothing.
+     */
+    val itemsAt: Long = -1,
 )
 
 /**
  * Builds the Movies / Series grid off the main thread. It reads the catalog files the Catalog
  * worker wrote (no provider traffic happens here), applies parental filtering, the category, Hide
  * watched, the decade filter and the sort. One per browse screen; it keeps the whole catalog of
- * the last source between opens while the catalog and the visible groups stay the same.
+ * the last source between opens while the catalog and the visible groups stay the same, and the
+ * items of the provider category on screen while the catalog stands.
  */
 class VodViews(private val cache: Cache, private val store: Store, private val parental: Parental) {
     private class All(val key: String, val titles: List<VodTitle>)
 
-    private var all: All? = null
+    /** A provider category's items with `Cache.generation` as it was before they were read. */
+    private class One(val key: String, val generation: Long, val items: List<CatalogItem>)
 
-    /** True while the whole catalog of a source is kept (for tests). */
-    val holdsCatalog: Boolean get() = synchronized(this) { all != null }
+    // Both are written under this object's lock, which an open holds for as long as it reads,
+    // and let go by `reset` without it. The two questions below read them without it, so the
+    // main thread can ask while an open runs.
+    @Volatile private var all: All? = null
 
-    /** Forgets the loaded catalog (after a sync). */
-    fun reset() = synchronized(this) { all = null }
+    /**
+     * The provider category opened last, [ONE_MAX] items at most. The screen shows its titles, so
+     * this holds little the screen does not unless a decade or Hide watched leaves the grid fewer,
+     * and a sort or a filter then decodes nothing, also for a category too large for the cache's
+     * memory.
+     */
+    @Volatile private var one: One? = null
+
+    /** True while the whole catalog of a source is kept: All and Recently added then open without reading a file. */
+    val holdsCatalog: Boolean get() = all != null
+
+    /**
+     * True while the items of that provider category are kept and the source's catalog is as it
+     * was when they were read: [open] then needs no `items`, so the caller need not ask the
+     * Catalog for them.
+     */
+    fun holds(sourceId: String, kind: String, groupIndex: Int): Boolean =
+        one?.let { it.key == "$sourceId|$kind|$groupIndex" && it.generation == cache.generation(sourceId) } == true
+
+    /** Counts the resets, so an open can tell that one came while it read. */
+    private val resets = AtomicInteger()
+
+    /**
+     * Forgets the loaded catalog (after a sync). Without the lock, so the main thread never waits
+     * for an open in flight; that open then keeps nothing of what it read ([titles]), which may
+     * be the catalog from before the sync.
+     */
+    fun reset() {
+        resets.incrementAndGet()
+        all = null
+        one = null
+    }
 
     /**
      * The view of a category. NOT_FOUND when the catalog files are gone (the cache can vanish):
@@ -650,6 +725,11 @@ class VodViews(private val cache: Cache, private val store: Store, private val p
                 titles(args, onProgress).map { Vod.buildView(it, VodViewOptions(args.sourceId, args.kind, args.category, args.order, args.sort, args.hideWatched, args.decade, args.watched)) }
             } catch (e: InterruptedException) {
                 throw e
+            } catch (e: OutOfMemoryError) {
+                // All of a playlist too large for the heap: what was read is let go and the screen
+                // says it failed, instead of the app ending.
+                reset()
+                err(ErrorCode.UNKNOWN, "worker error: out of memory")
             } catch (e: Exception) {
                 err(ErrorCode.UNKNOWN, "worker error: " + e.javaClass.simpleName)
             }
@@ -660,44 +740,102 @@ class VodViews(private val cache: Cache, private val store: Store, private val p
      * categories. Hidden items are left out; no id comes twice.
      */
     fun titles(args: VodOpen, onProgress: (Int, Int) -> Unit = { _, _ -> }): Outcome<List<VodTitle>> = synchronized(this) {
+        // An open that was superseded while it waited for the one before it reads nothing: a walk
+        // down the column must not decode each category it passed, one after the other.
+        if (Thread.interrupted()) throw InterruptedException()
+        val before = resets.get()
+        try {
+            read(args, onProgress)
+        } finally {
+            // A reset that came while this read: what was kept is let go, as when the reset waited
+            // for the open. The sync time in the catalog's key counts seconds, and a sync can commit
+            // twice within one (Stalker), so the key alone does not tell the two catalogs apart.
+            if (resets.get() != before) {
+                all = null
+                one = null
+            }
+        }
+    }
+
+    private fun read(args: VodOpen, onProgress: (Int, Int) -> Unit): Outcome<List<VodTitle>> {
         val sourceId = args.sourceId
         val kind = args.kind
         if (!Vod.isSpecialCategory(args.category)) {
-            val list = args.items ?: cache.items(sourceId, kind, args.groupIndex) ?: return missing
+            val list = category(args) ?: return missing
             return Outcome.Ok(parental.filterItems(list, sourceId, kind, args.groupName).distinctBy { it.id }.map { VodTitle(it, args.groupName) })
         }
+        one = null
 
         val meta = cache.meta(sourceId) ?: return missing
         val key = "$sourceId|$kind|${meta.syncedAt}|" + args.groups.joinToString(",") { it.index.toString() }
         all?.let { if (it.key == key) return Outcome.Ok(it.titles) }
         all = null
-        // Continue watching and My List often need only a few titles: stop reading groups once
-        // they are found, and keep the whole catalog for All and Recently added only.
-        val savedOnly = args.category == "continue" || args.category == "mylist"
-        val wanted = HashSet<String>()
-        if (savedOnly) {
-            for (r in args.order) parseRef(r)?.let { if (it.sourceId == sourceId && it.kind == kind) wanted.add(it.id) }
-            if (wanted.isEmpty()) return Outcome.Ok(emptyList())
-        }
+        // Continue watching and My List need a few titles, read by id; the whole catalog is read
+        // and kept for All and Recently added only.
+        if (args.category == "continue" || args.category == "mylist") return Outcome.Ok(saved(args))
+        val out = whole(args, onProgress)
+        all = All(key, out)
+        return Outcome.Ok(out)
+    }
+
+    /** A provider category's items: the caller's, the ones kept from its last open, or the cache's. */
+    private fun category(args: VodOpen): List<CatalogItem>? {
+        val key = "${args.sourceId}|${args.kind}|${args.groupIndex}"
+        // The generation from before the read (Cache.generation): a write that lands after it
+        // leaves the kept list behind the catalog's number, and the next open reads again.
+        val generation = if (args.items != null) args.itemsAt else cache.generation(args.sourceId)
+        val list = args.items
+            ?: one?.takeIf { it.key == key && it.generation == generation }?.items
+            ?: cache.items(args.sourceId, args.kind, args.groupIndex, keep = true)
+        one = if (list != null && generation >= 0 && list.size <= ONE_MAX) One(key, generation, list) else null
+        return list
+    }
+
+    /**
+     * The titles of Continue watching or My List, read by id (Cache, Reads by id) instead of
+     * decoding group after group until all are found. A title comes from the first group of the
+     * screen's list that lists it, holds it and does not hide it, which is where that walk found
+     * it: the groups that list a wanted id are gone through in the list's order, each for the ids
+     * still missing.
+     */
+    private fun saved(args: VodOpen): List<VodTitle> {
+        val sourceId = args.sourceId
+        val kind = args.kind
+        val wanted = LinkedHashSet<String>()
+        for (r in args.order) parseRef(r)?.let { if (it.sourceId == sourceId && it.kind == kind) wanted.add(it.id) }
         val out = ArrayList<VodTitle>()
+        if (wanted.isEmpty()) return out
         val seen = HashSet<String>()
-        val total = args.groups.size
-        for ((i, g) in args.groups.withIndex()) {
-            if (Thread.interrupted()) throw InterruptedException()
-            // A source whose groups are fetched on demand has hundreds of groups and few files.
-            val list = if (cache.hasItems(sourceId, kind, g.index)) cache.items(sourceId, kind, g.index) else null
-            if (list != null) {
-                for (item in parental.filterItems(list, sourceId, kind, g.name)) {
-                    if ((savedOnly && item.id !in wanted) || !seen.add(item.id)) continue
-                    out.add(VodTitle(item, g.name))
-                    if (savedOnly && out.size == wanted.size) return Outcome.Ok(out)
-                }
+        val listed = HashMap<Int, ArrayList<String>>()
+        for ((id, groups) in cache.locate(sourceId, kind, wanted)) for (g in groups) listed.getOrPut(g) { ArrayList() }.add(id)
+        if (listed.isNotEmpty()) {
+            // Nearly every title is held by the first group of the list that lists it. Those are
+            // read in one call, which opens the id index once and each group file once; each item
+            // is noted under the group it was read from.
+            val first = HashMap<String, Int>()
+            for (g in args.groups) listed[g.index]?.forEach { if (it !in first) first[it] = g.index }
+            val read = HashMap<Int, HashMap<String, CatalogItem>>()
+            for (hit in cache.find(sourceId, first.map { ItemWant(kind, it.key, it.value) })) {
+                read.getOrPut(hit.groupIndex) { HashMap() }[hit.item.id] = hit.item
             }
-            if (i % 5 == 4) onProgress(i + 1, total)
+            for (g in args.groups) {
+                val ids = listed[g.index]?.filter { it !in seen } ?: continue
+                if (ids.isEmpty()) continue
+                if (Thread.interrupted()) throw InterruptedException()
+                val found = ArrayList<CatalogItem>(ids.size)
+                val again = ArrayList<String>()
+                // An id not read from this group above is rare: its first group hid it, or did not
+                // hold it (search.txt can list a title a group lost when it was fetched again).
+                // This group's own file is asked for it.
+                for (id in ids) read[g.index]?.get(id)?.let { found.add(it) } ?: again.add(id)
+                if (again.isNotEmpty()) found.addAll(cache.itemsById(sourceId, kind, g.index, again).values)
+                for (item in parental.filterItems(found, sourceId, kind, g.name)) if (seen.add(item.id)) out.add(VodTitle(item, g.name))
+                if (out.size == wanted.size) return out
+            }
         }
         // An Xtream group that was never opened on this device (or whose file is gone) still
         // lists what was being watched, rebuilt from the saved position and the cached details.
-        if (args.category == "continue" && out.size < wanted.size && store.source(sourceId)?.type == "xtream" && parental.canRestore(sourceId, kind)) {
+        if (args.category == "continue" && store.source(sourceId)?.type == "xtream" && parental.canRestore(sourceId, kind)) {
             for (entry in store.newestFirst(Store.POSITIONS)) {
                 val r = if (kind == Kind.SERIES) entry.s ?: "" else entry.r
                 val p = parseRef(r) ?: continue
@@ -707,8 +845,47 @@ class VodViews(private val cache: Cache, private val store: Store, private val p
                 seen.add(p.id)
             }
         }
-        if (!savedOnly) all = All(key, out)
-        Outcome.Ok(out)
+        return out
+    }
+
+    /**
+     * Every title of the screen's groups, for All and Recently added. The group files are decoded
+     * on a few threads, up to that many groups ahead of this one, which filters and merges them in
+     * the order of the list, so the answer is the one a walk through the files gives. The work is
+     * local (no provider is asked), and no more than [WORKERS] decoded groups wait at a time.
+     */
+    private fun whole(args: VodOpen, onProgress: (Int, Int) -> Unit): List<VodTitle> {
+        val sourceId = args.sourceId
+        val kind = args.kind
+        val groups = args.groups
+        val out = ArrayList<VodTitle>()
+        val seen = HashSet<String>()
+        val pool = Executors.newFixedThreadPool(WORKERS)
+        try {
+            val ahead = ArrayDeque<Future<List<CatalogItem>?>>()
+            var next = 0
+            for ((i, g) in groups.withIndex()) {
+                if (Thread.interrupted()) throw InterruptedException()
+                while (next < groups.size && ahead.size < WORKERS) {
+                    val index = groups[next++].index
+                    // Null for a group without a file (an on-demand group nobody opened).
+                    ahead.add(pool.submit(Callable { cache.items(sourceId, kind, index) }))
+                }
+                val list = try {
+                    ahead.removeFirst().get()
+                } catch (e: ExecutionException) {
+                    throw e.cause ?: e
+                }
+                if (list != null) {
+                    for (item in parental.filterItems(list, sourceId, kind, g.name)) if (seen.add(item.id)) out.add(VodTitle(item, g.name))
+                }
+                if (i % 5 == 4) onProgress(i + 1, groups.size)
+            }
+        } finally {
+            // Also when the open was cancelled: the reads in flight end with their files.
+            pool.shutdownNow()
+        }
+        return out
     }
 
     /** A title rebuilt from a saved position: its name from the entry, the rest from cached details. */
@@ -731,4 +908,16 @@ class VodViews(private val cache: Cache, private val store: Store, private val p
     }
 
     private val missing = err(ErrorCode.NOT_FOUND, "catalog not cached")
+
+    private companion object {
+        /**
+         * The most items of a category the worker keeps, about 8 MB: with a decade chosen the grid
+         * holds a fraction of them, and the rest would stay in memory for a sort that may never
+         * come. A larger category is read again, as every category was before.
+         */
+        const val ONE_MAX = 20_000
+
+        /** Threads decoding group files for All: the cores but one, which the screen keeps, three at most. */
+        val WORKERS = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 3)
+    }
 }

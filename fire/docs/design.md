@@ -600,6 +600,90 @@ source's categories: a saved Xtream on-demand source, not stopped, with a whole 
 language and not given up, or (relay source only) its matched pass not done and not given up.
 Streaming shows a category not fetched yet as loading while this is true, and as empty after.
 
+## Movies and Series (`core/Vod.kt`, `ui/vod/`)
+
+`VodViews` builds the poster grid off the main thread from the catalog files: parental filter,
+the category, Hide watched, the decade and the sort (`Vod.buildView`). It asks no provider; an
+on-demand category comes from `Catalog.items` first. One per browse screen. What an open costs:
+
+- A provider category is one group file, kept in the cache's memory while it fits (`keep = true`).
+  The worker also keeps the items of the category on screen, with `Cache.generation` as it was
+  before they were read, so a sort, a decade, Hide watched or a marks refresh decodes nothing,
+  also for a category too large for the cache's memory. It is one category at most (the one
+  whose titles the grid shows anyway) and 20,000 items at most, about 8 MB: a decade or Hide
+  watched can leave the grid a fraction of the category, and a larger one is read again on each
+  open rather than held for that. A special category or `reset()` lets it go.
+  `VodViews.holds(sourceId, kind, groupIndex)` says the screen need not ask the Catalog, and
+  `VodOpen.itemsAt` carries the generation the screen read before it did.
+- Continue watching and My List are read by id (Cache, Reads by id): `Cache.locate` says which
+  groups list each saved id, one `Cache.find` reads every title from the first group of the
+  screen's list that lists it, and a title that group no longer holds or hides is asked of the
+  next groups that list it (`Cache.itemsById`), in the list's order. That is the group a walk
+  through every group file in the list's order would show it from, at the cost of the titles
+  saved, not of the catalog. A title `search.txt` has no line for (no name, a heading row) is
+  not found. On an Xtream source Continue watching still rebuilds what no group file holds from
+  the saved position and the cached details.
+- All and Recently added (sources that are not on demand) read every group file of the kind and
+  keep the titles while the screen lives and the catalog and the list of groups stand. The files
+  are decoded on up to three threads (the cores but one), at most that many groups ahead of the
+  thread that filters and merges them in the list's order, so the result is that of reading them
+  one after the other. This still holds the whole kind in memory while the screen is open; an
+  `OutOfMemoryError` there lets go of what was read and answers an error.
+- `reset()` (a source synced or changed) does not take the worker's lock, so the main thread
+  never waits for an open in flight. That open then keeps nothing of what it read, neither the
+  catalog nor its category: it may have read the files from before the sync, and the sync time
+  in the catalog's key counts seconds, which two commits of one sync can share.
+- An open that was cancelled while it waited for the one before it reads nothing (`titles`
+  looks at the thread's interrupt first), so a walk down the column does not decode, one after
+  the other, each category it passed.
+- `Vod.marks` takes the Store's shared watched set (`watchedSet`). A sort by date added (the
+  default, and what All opens with) lowercases a name only when two titles tie on the date; by
+  name, year or rating every name is lowercased first, as most titles tie there.
+
+Walking the category column opens the category focus rests on (`VodBrowseModel.onCategoryFocused`,
+`Vod.categoryRest`). The rest is 100 ms for a category the cache holds: a provider category with
+a file, Continue watching, My List, and All or Recently added once the whole catalog is held. It
+is 300 ms for one that costs more than a read: an on-demand category nobody fetched yet (its
+`count` is below 0 and the screen has not fetched it since it read the groups), which is a
+request to the provider, so a walk down the column asks for the category it stops on and not for
+each row passed; and All or Recently added before the catalog is held, which read every group
+file. The rest counts from the last key down, not from the focus change, and a held key repeats
+every 50 ms, so nothing opens while a key is held, also when the main thread handles a repeat
+late. Select opens at once. A view that starts at its first poster gets a grid of its own
+(`gridEpoch`): one that arrives within the frame its category was chosen in never shows the
+wait, and would otherwise open as far down as the grid before it was scrolled.
+
+A tab opened again shows what it was left on. When the screen leaves, the model keeps (`VodKept`,
+one per kind, for as long as the app runs) the source, the category and the decade, and, when
+the grid had between 1 and 5,000 titles (`KEPT_MAX`, about 2 MB at most and mostly titles the
+cache's memory holds too), the grid itself with its groups, column, marks, the focused poster and
+the first poster in view. `VodBrowseModel.restore` runs while the screen is first composed, so
+the first frame draws that grid, scrolled where it stood. Focus goes where it was (the poster,
+or the category) unless the tab bar holds it, which is how a tab is usually opened: Down from
+the bar then lands on the active category, as on any visit, and Right from there on the poster
+that had focus. Two checks decide what follows, both against the `VodBasis` the kept titles were
+read under (`titlesAt`): the one taken before the groups were read that their view was asked
+with. While a reload's view is on its way that is the older one, so a screen left in that moment
+does not pass its old titles off as read under the new basis:
+
+- The kept grid is shown only if the parental rules still decide by the same things (controls
+  on, the mode, auto-lock, the session's unlock, the hidden and the locked keys) and the cache
+  was not cleared since (`Catalog.cleared`). Otherwise the tab loads as on its first visit, on
+  the kept category: a title hidden or locked since never shows for a moment, and after Clear
+  cache the tab says that it syncs.
+- Nothing is read when the whole basis stands: the Store's write stamp (marks, settings, sources,
+  locks), `sourcesChanged`, and `Cache.generation` of the source. When any of it moved, the
+  kept grid stays on screen while groups, marks and the view are read again behind it and
+  replace it in place, as after a sync.
+
+A grid that was empty, larger than `KEPT_MAX` (All of a large playlist) or still loading is not
+kept: the tab then opens on the kept category and loads it. A source that is gone drops
+everything kept, and the tab opens on its default category.
+
+On the series page the index of the focused episode changes with every Left and Right, so only
+the plot line under the row reads it while composing (`EpisodePlot`); the page reads it when a
+key asks (Menu, Down from the seasons).
+
 ## Parental controls (`core/Parental.kt`)
 
 The Roku `par_*` set on one `Parental(store)`: `isLocked`, `isHidden`, `needsPin`,

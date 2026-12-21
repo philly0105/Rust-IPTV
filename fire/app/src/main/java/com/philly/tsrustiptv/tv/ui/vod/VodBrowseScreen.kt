@@ -4,8 +4,8 @@
 // on top when several sources have titles) and a poster grid. Menu: My List and watched for the
 // focused poster, sort, years, Hide watched, source, refresh. Rewind and Fast forward jump a
 // page. Select opens the detail page; Play on a movie plays it. Up from the top row reaches the
-// tab bar; Back goes from the grid to the column and from the column to the tab bar. The rules
-// are in VodBrowseModel.kt.
+// tab bar; Back goes from the grid to the column and from the column to the tab bar. A tab opened
+// again shows the category and grid it was left on. The rules are in VodBrowseModel.kt.
 package com.philly.tsrustiptv.tv.ui.vod
 
 import androidx.compose.foundation.focusGroup
@@ -30,12 +30,17 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
@@ -89,11 +94,16 @@ fun VodBrowseScreen(kind: String) {
     val nav = LocalNav.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val model = remember(kind) { VodBrowseModel(app, kind, scope, nav, context.applicationContext) }
+    // What the tab showed when it was left is put back here, in the composition, so the first
+    // frame draws it; `start` then reads what changed since, if anything.
+    val model = remember(kind) { VodBrowseModel(app, kind, scope, nav, context.applicationContext).also { it.restore() } }
 
     LaunchedEffect(model) {
         model.start()
         app.store.sourcesChanged.drop(1).collect { model.onSourcesChanged() }
+    }
+    DisposableEffect(model) {
+        onDispose { model.leave() }
     }
     // Back from a detail page or the player: ticks, bars and counts follow the Store.
     OnResult { model.refreshMarks() }
@@ -173,7 +183,7 @@ fun VodBrowseScreen(kind: String) {
                 ) {
                     EmptyState(empty.title, message = empty.message, icon = empty.icon, actionLabel = empty.actionLabel, onAction = model::onEmptyAction)
                 }
-                model.titles.isNotEmpty() -> Grid(model)
+                model.titles.isNotEmpty() -> key(model.gridEpoch) { Grid(model) }
             }
         }
     }
@@ -265,7 +275,9 @@ private fun categoryName(cat: VodCategory): String = when (cat.id) {
 
 @Composable
 private fun Categories(model: VodBrowseModel, rows: Int) {
-    val state = rememberLazyListState()
+    // A column that comes with its active category (a tab opened again) starts where the effect
+    // below would scroll it to. Read once, unobserved: the column is not composed again for it.
+    val state = rememberLazyListState(initialFirstVisibleItemIndex = Snapshot.withoutReadObservation { (model.catIndex - 3).coerceAtLeast(0) })
     val categories = model.categories
     var focused by remember { mutableIntStateOf(0) }
 
@@ -326,14 +338,22 @@ private fun Categories(model: VodBrowseModel, rows: Int) {
 
 @Composable
 private fun Grid(model: VodBrowseModel) {
-    val state = rememberLazyGridState()
+    // A new grid starts at its top; the grid of a tab opened again where it stood when it was left.
+    val state = rememberLazyGridState(initialFirstVisibleItemIndex = model.gridFirst)
     val titles = model.titles
     val sourceId = model.source?.id ?: ""
     val marks = model.marks
 
+    LaunchedEffect(state) {
+        snapshotFlow { state.firstVisibleItemIndex }.collect { model.gridFirst = it }
+    }
     LaunchedEffect(model.focusGrid) {
         val wanted = model.focusGrid
-        if (wanted >= 0 && state.layoutInfo.visibleItemsInfo.none { it.index == wanted }) state.scrollToItem(wanted)
+        if (wanted < 0) return@LaunchedEffect
+        // A grid that has not been laid out yet has nothing in view: its first frame says whether
+        // the wanted poster is (it is, in a grid that opens where it was left).
+        if (state.layoutInfo.totalItemsCount == 0) withFrameNanos { }
+        if (state.layoutInfo.visibleItemsInfo.none { it.index == wanted }) state.scrollToItem(wanted)
     }
 
     fun page(pages: Int) {

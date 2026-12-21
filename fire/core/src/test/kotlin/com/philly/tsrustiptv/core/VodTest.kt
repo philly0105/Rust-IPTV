@@ -1,5 +1,7 @@
 package com.philly.tsrustiptv.core
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -648,6 +650,66 @@ class VodTest {
         app.cache.writeText("panel", "meta.json", "{\"lazy\":true}")
         views.open(args.copy(items = fetched, itemsAt = at)).getOrNull()!!
         assertFalse(views.holds("panel", Kind.MOVIE, 3))
+    }
+
+    @Test fun aCategoryPastTwentyThousandTitlesIsReadAgainInsteadOfKept() {
+        val app = TestApp()
+        val w = app.cache.beginSync("demo")
+        w.putGroups(Kind.MOVIE, listOf(Group("a", "Huge", 20_001), Group("b", "Large", 20_000)))
+        w.putItems(Kind.MOVIE, 0, (0..20_000).map { Movie(id = "h$it", name = "H $it", year = "1994") })
+        w.putItems(Kind.MOVIE, 1, (1..20_000).map { Movie(id = "l$it", name = "L $it") })
+        assertTrue(w.commit(Counts(movie = 40_001)))
+        val views = VodViews(app.cache, app.store, app.parental)
+        assertEquals(20_000, views.titles(VodOpen("demo", Kind.MOVIE, "g1", groupIndex = 1, groupName = "Large")).getOrNull()!!.size)
+        assertTrue(views.holds("demo", Kind.MOVIE, 1))
+        // A decade or Hide watched can leave the grid a few of these: the worker must not hold the rest.
+        assertEquals(20_001, views.titles(VodOpen("demo", Kind.MOVIE, "g0", groupIndex = 0, groupName = "Huge")).getOrNull()!!.size)
+        assertFalse(views.holds("demo", Kind.MOVIE, 0))
+        assertFalse(views.holds("demo", Kind.MOVIE, 1))
+        assertEquals(20_001, views.titles(VodOpen("demo", Kind.MOVIE, "g0", groupIndex = 0, groupName = "Huge", sort = "name")).getOrNull()!!.size)
+    }
+
+    @Test fun aResetWhileTheCatalogIsReadLeavesNothingKept() {
+        val app = overlapping()
+        val views = VodViews(app.cache, app.store, app.parental)
+        val args = VodOpen("demo", Kind.MOVIE, "all", groups = app.cache.groups("demo", Kind.MOVIE)!!)
+        var resets = 0
+        // The screen's thread hears of a sync while the worker reads: it does not wait for the open.
+        views.titles(args) { _, _ ->
+            val screen = Thread { views.reset() }.also { it.start() }
+            screen.join(5000)
+            assertFalse("the reset waits for the open", screen.isAlive)
+            resets++
+        }.getOrNull()!!
+        assertTrue(resets > 0)
+        assertFalse("what the open read may be the catalog from before the sync", views.holdsCatalog)
+        views.titles(args).getOrNull()!!
+        assertTrue(views.holdsCatalog)
+
+        // The same for the category on screen.
+        val g0 = VodOpen("demo", Kind.MOVIE, "g0", groupIndex = 0, groupName = "Group 0")
+        views.titles(g0).getOrNull()!!
+        assertTrue(views.holds("demo", Kind.MOVIE, 0))
+        views.reset()
+        assertFalse(views.holds("demo", Kind.MOVIE, 0))
+        assertFalse(views.holdsCatalog)
+    }
+
+    @Test fun anOpenCancelledWhileItWaitsForTheWorkerReadsNothing() = runBlocking {
+        val app = synced()
+        val views = VodViews(app.cache, app.store, app.parental)
+        val shorts = base.copy(category = "g1", groupIndex = 1, groupName = "Shorts")
+        // The worker is busy with another open (its lock is held here) when this one is superseded.
+        val waiting = synchronized(views) {
+            launch(Dispatchers.Default) { views.open(shorts) }.also {
+                Thread.sleep(300)
+                it.cancel()
+            }
+        }
+        waiting.join()
+        assertTrue(waiting.isCancelled)
+        assertFalse("a category nobody waits for was decoded", views.holds("demo", Kind.MOVIE, 1))
+        assertEquals(3, views.open(shorts).getOrNull()!!.items.size)
     }
 
     @Test fun marksShareTheStoresWatchedSet() {

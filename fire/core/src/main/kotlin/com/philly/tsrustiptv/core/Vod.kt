@@ -17,6 +17,7 @@ import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * A row of the category column. `id` is "all", "continue", "mylist", "recent" (their names are
@@ -675,14 +676,16 @@ class VodViews(private val cache: Cache, private val store: Store, private val p
     /** A provider category's items with `Cache.generation` as it was before they were read. */
     private class One(val key: String, val generation: Long, val items: List<CatalogItem>)
 
-    // Both are written under this object's lock, which an open holds for as long as it reads.
-    // The two questions below read them without it, so the main thread can ask while an open runs.
+    // Both are written under this object's lock, which an open holds for as long as it reads,
+    // and let go by `reset` without it. The two questions below read them without it, so the
+    // main thread can ask while an open runs.
     @Volatile private var all: All? = null
 
     /**
-     * The provider category opened last. The screen shows its titles, so this holds little the
-     * screen does not, and a sort, a decade or Hide watched then decodes nothing, also for a
-     * category too large for the cache's memory.
+     * The provider category opened last, [ONE_MAX] items at most. The screen shows its titles, so
+     * this holds little the screen does not unless a decade or Hide watched leaves the grid fewer,
+     * and a sort or a filter then decodes nothing, also for a category too large for the cache's
+     * memory.
      */
     @Volatile private var one: One? = null
 
@@ -697,12 +700,16 @@ class VodViews(private val cache: Cache, private val store: Store, private val p
     fun holds(sourceId: String, kind: String, groupIndex: Int): Boolean =
         one?.let { it.key == "$sourceId|$kind|$groupIndex" && it.generation == cache.generation(sourceId) } == true
 
+    /** Counts the resets, so an open can tell that one came while it read. */
+    private val resets = AtomicInteger()
+
     /**
      * Forgets the loaded catalog (after a sync). Without the lock, so the main thread never waits
-     * for an open in flight; what that open may still keep answers only for the catalog it read
-     * (the sync time in its key, the generation of its category).
+     * for an open in flight; that open then keeps nothing of what it read ([titles]), which may
+     * be the catalog from before the sync.
      */
     fun reset() {
+        resets.incrementAndGet()
         all = null
         one = null
     }
@@ -733,6 +740,24 @@ class VodViews(private val cache: Cache, private val store: Store, private val p
      * categories. Hidden items are left out; no id comes twice.
      */
     fun titles(args: VodOpen, onProgress: (Int, Int) -> Unit = { _, _ -> }): Outcome<List<VodTitle>> = synchronized(this) {
+        // An open that was superseded while it waited for the one before it reads nothing: a walk
+        // down the column must not decode each category it passed, one after the other.
+        if (Thread.interrupted()) throw InterruptedException()
+        val before = resets.get()
+        try {
+            read(args, onProgress)
+        } finally {
+            // A reset that came while this read: what was kept is let go, as when the reset waited
+            // for the open. The sync time in the catalog's key counts seconds, and a sync can commit
+            // twice within one (Stalker), so the key alone does not tell the two catalogs apart.
+            if (resets.get() != before) {
+                all = null
+                one = null
+            }
+        }
+    }
+
+    private fun read(args: VodOpen, onProgress: (Int, Int) -> Unit): Outcome<List<VodTitle>> {
         val sourceId = args.sourceId
         val kind = args.kind
         if (!Vod.isSpecialCategory(args.category)) {
@@ -750,7 +775,7 @@ class VodViews(private val cache: Cache, private val store: Store, private val p
         if (args.category == "continue" || args.category == "mylist") return Outcome.Ok(saved(args))
         val out = whole(args, onProgress)
         all = All(key, out)
-        Outcome.Ok(out)
+        return Outcome.Ok(out)
     }
 
     /** A provider category's items: the caller's, the ones kept from its last open, or the cache's. */
@@ -762,7 +787,7 @@ class VodViews(private val cache: Cache, private val store: Store, private val p
         val list = args.items
             ?: one?.takeIf { it.key == key && it.generation == generation }?.items
             ?: cache.items(args.sourceId, args.kind, args.groupIndex, keep = true)
-        one = if (list != null && generation >= 0) One(key, generation, list) else null
+        one = if (list != null && generation >= 0 && list.size <= ONE_MAX) One(key, generation, list) else null
         return list
     }
 
@@ -885,6 +910,13 @@ class VodViews(private val cache: Cache, private val store: Store, private val p
     private val missing = err(ErrorCode.NOT_FOUND, "catalog not cached")
 
     private companion object {
+        /**
+         * The most items of a category the worker keeps, about 8 MB: with a decade chosen the grid
+         * holds a fraction of them, and the rest would stay in memory for a sort that may never
+         * come. A larger category is read again, as every category was before.
+         */
+        const val ONE_MAX = 20_000
+
         /** Threads decoding group files for All: the cores but one, which the screen keeps, three at most. */
         val WORKERS = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 3)
     }

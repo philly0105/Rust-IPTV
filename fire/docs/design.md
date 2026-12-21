@@ -610,7 +610,9 @@ on-demand category comes from `Catalog.items` first. One per browse screen. What
   The worker also keeps the items of the category on screen, with `Cache.generation` as it was
   before they were read, so a sort, a decade, Hide watched or a marks refresh decodes nothing,
   also for a category too large for the cache's memory. It is one category at most (the one
-  whose titles the grid shows anyway); a special category or `reset()` lets it go.
+  whose titles the grid shows anyway) and 20,000 items at most, about 8 MB: a decade or Hide
+  watched can leave the grid a fraction of the category, and a larger one is read again on each
+  open rather than held for that. A special category or `reset()` lets it go.
   `VodViews.holds(sourceId, kind, groupIndex)` says the screen need not ask the Catalog, and
   `VodOpen.itemsAt` carries the generation the screen read before it did.
 - Continue watching and My List are read by id (Cache, Reads by id): `Cache.locate` says which
@@ -627,6 +629,13 @@ on-demand category comes from `Catalog.items` first. One per browse screen. What
   thread that filters and merges them in the list's order, so the result is that of reading them
   one after the other. This still holds the whole kind in memory while the screen is open; an
   `OutOfMemoryError` there lets go of what was read and answers an error.
+- `reset()` (a source synced or changed) does not take the worker's lock, so the main thread
+  never waits for an open in flight. That open then keeps nothing of what it read, neither the
+  catalog nor its category: it may have read the files from before the sync, and the sync time
+  in the catalog's key counts seconds, which two commits of one sync can share.
+- An open that was cancelled while it waited for the one before it reads nothing (`titles`
+  looks at the thread's interrupt first), so a walk down the column does not decode, one after
+  the other, each category it passed.
 - `Vod.marks` takes the Store's shared watched set (`watchedSet`). A sort by date added (the
   default, and what All opens with) lowercases a name only when two titles tie on the date; by
   name, year or rating every name is lowercased first, as most titles tie there.

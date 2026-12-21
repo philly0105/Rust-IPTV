@@ -433,7 +433,7 @@ object BenchRunner {
                 "${Vod.categories(kind, list, VodCounts(Vod.totalCount(list), m.continueRefs.size, m.myListRefs.size)).size} categories of ${g.cache.groups(XT, kind)?.size} groups"
             }
             h.op(
-                "$tab.open.continue", "$screen first grid on the account: Continue watching (VodViews.open reads group files until every saved title is found)",
+                "$tab.open.continue", "$screen first grid on the account: Continue watching (VodViews.open reads the saved titles by id)",
                 "the default category of an on-demand source that has resume points", warm = 3, runs = 9,
             ) {
                 val view = VodViews(g.cache, g.store, g.parental)

@@ -166,8 +166,9 @@ class CacheTest {
 
         assertFalse("orphan group file gone", File(cache.dir("s1"), "movie-g-1.json").exists())
         assertEquals("Old one", cache.items("s1", Kind.MOVIE, 0)!![0].name)
+        // The lines of a kind carried over come after the lines of what was put.
         assertEquals(
-            "live\t1\t0\tOne\nseries\ts\t0\tShow\nmovie\told\t0\tOld one\nlive\t2\t1\tTwo\n",
+            "live\t1\t0\tOne\nseries\ts\t0\tShow\nlive\t2\t1\tTwo\nmovie\told\t0\tOld one\n",
             cache.readText("s1", "search.txt"),
         )
         val recent = cache.recent("s1")

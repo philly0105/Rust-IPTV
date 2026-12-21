@@ -785,12 +785,13 @@ class VodViews(private val cache: Cache, private val store: Store, private val p
         for ((id, groups) in cache.locate(sourceId, kind, wanted)) for (g in groups) listed.getOrPut(g) { ArrayList() }.add(id)
         if (listed.isNotEmpty()) {
             // Nearly every title is held by the first group of the list that lists it. Those are
-            // read in one call, which opens the id index once and each group file once.
+            // read in one call, which opens the id index once and each group file once; each item
+            // is noted under the group it was read from.
             val first = HashMap<String, Int>()
             for (g in args.groups) listed[g.index]?.forEach { if (it !in first) first[it] = g.index }
             val read = HashMap<Int, HashMap<String, CatalogItem>>()
             for (hit in cache.find(sourceId, first.map { ItemWant(kind, it.key, it.value) })) {
-                if (first[hit.item.id] == hit.groupIndex) read.getOrPut(hit.groupIndex) { HashMap() }[hit.item.id] = hit.item
+                read.getOrPut(hit.groupIndex) { HashMap() }[hit.item.id] = hit.item
             }
             for (g in args.groups) {
                 val ids = listed[g.index]?.filter { it !in seen } ?: continue
@@ -798,13 +799,10 @@ class VodViews(private val cache: Cache, private val store: Store, private val p
                 if (Thread.interrupted()) throw InterruptedException()
                 val found = ArrayList<CatalogItem>(ids.size)
                 val again = ArrayList<String>()
-                // An id whose first group this is was asked for above. One still missing here was
-                // not held by its first group (search.txt can list a title a group lost when it was
-                // fetched again) or was hidden with it: this group's file is asked for it.
-                for (id in ids) {
-                    val item = read[g.index]?.get(id)
-                    if (item != null) found.add(item) else if (first[id] != g.index) again.add(id)
-                }
+                // An id not read from this group above is rare: its first group hid it, or did not
+                // hold it (search.txt can list a title a group lost when it was fetched again).
+                // This group's own file is asked for it.
+                for (id in ids) read[g.index]?.get(id)?.let { found.add(it) } ?: again.add(id)
                 if (again.isNotEmpty()) found.addAll(cache.itemsById(sourceId, kind, g.index, again).values)
                 for (item in parental.filterItems(found, sourceId, kind, g.name)) if (seen.add(item.id)) out.add(VodTitle(item, g.name))
                 if (out.size == wanted.size) return out

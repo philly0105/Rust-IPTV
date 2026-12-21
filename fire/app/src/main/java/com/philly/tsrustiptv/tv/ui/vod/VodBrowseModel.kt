@@ -61,10 +61,11 @@ enum class VodArea { None, Source, Categories, Grid, Empty }
 
 /**
  * What a screen's content was read under, taken before the read: the Store's write stamp (marks,
- * settings, locks, sources), the catalog's generation, and what the parental rules decide by.
- * While all of it stands, what was read is what a new read would give.
+ * settings, locks, sources), the catalog's generation, and `showable`: what the parental rules
+ * decide by and how often the cache was cleared. While all of it stands, what was read is what
+ * a new read would give; while `showable` stands, it may be shown while it is read again.
  */
-private data class VodBasis(val store: Long, val sources: Int, val generation: Long, val parental: List<Any>)
+private data class VodBasis(val store: Long, val sources: Int, val generation: Long, val showable: List<Any>)
 
 /** The grid a screen showed when it was left, with what it was read under. */
 private class VodKeptView(
@@ -189,7 +190,7 @@ class VodBrowseModel(
         app.store.changes.value.stamp, app.store.sourcesChanged.value, app.cache.generation(sourceId),
         listOf(
             app.parental.isEnabled(), app.parental.mode(), app.parental.autoLockAdult(), app.parental.unlocked.value,
-            app.store.keys(Store.HIDDEN), app.store.keys(Store.LOCKS),
+            app.store.keys(Store.HIDDEN), app.store.keys(Store.LOCKS), app.catalog.cleared.value,
         ),
     )
 
@@ -197,15 +198,19 @@ class VodBrowseModel(
      * Called while the screen is first composed, so its first frame has it: the source, category
      * and decade the tab was left on, and the grid it showed. The grid is shown only when the
      * parental rules decide by what they decided by then (a title hidden or locked since must not
-     * show for a moment), and [start] then reads again only if something else changed. Everything
-     * here is in memory.
+     * show for a moment) and the cache was not cleared since (the tab then says that it syncs),
+     * and [start] then reads again only if something else changed. Everything here is in memory.
      */
     fun restore() {
         sort = Vod.sortKey(app.store.str("vodSort"))
         hideWatched = app.store.bool("vodHideWatched")
         val k = kept[kind] ?: return
         val shown = shownSources()
-        val s = shown.firstOrNull { it.id == k.sourceId } ?: return
+        val s = shown.firstOrNull { it.id == k.sourceId } ?: run {
+            // The source is gone, and what was kept of it goes too.
+            kept.remove(kind)
+            return
+        }
         // Enough for the load in `start` to open on that category again.
         sources = shown
         source = s
@@ -214,7 +219,7 @@ class VodBrowseModel(
         val view = k.view ?: return
         val now = basisOf(s.id)
         val index = Vod.categoryIndex(view.categories, k.catId)
-        if (view.basis.parental != now.parental || view.sort != sort || view.hideWatched != hideWatched || index < 0) return
+        if (view.basis.showable != now.showable || view.sort != sort || view.hideWatched != hideWatched || index < 0) return
         groups = view.groups
         marks = view.marks
         categories = view.categories

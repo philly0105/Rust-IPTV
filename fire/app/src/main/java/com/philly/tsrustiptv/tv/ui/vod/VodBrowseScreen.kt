@@ -38,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -274,8 +275,8 @@ private fun categoryName(cat: VodCategory): String = when (cat.id) {
 @Composable
 private fun Categories(model: VodBrowseModel, rows: Int) {
     // A column that comes with its active category (a tab opened again) starts where the effect
-    // below would scroll it to.
-    val state = rememberLazyListState(initialFirstVisibleItemIndex = (model.catIndex - 3).coerceAtLeast(0))
+    // below would scroll it to. Read once, unobserved: the column is not composed again for it.
+    val state = rememberLazyListState(initialFirstVisibleItemIndex = Snapshot.withoutReadObservation { (model.catIndex - 3).coerceAtLeast(0) })
     val categories = model.categories
     var focused by remember { mutableIntStateOf(0) }
 

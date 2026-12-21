@@ -616,7 +616,7 @@ on-demand category comes from `Catalog.items` first. One per browse screen. What
 - Continue watching and My List are read by id (Cache, Reads by id): `Cache.locate` says which
   groups list each saved id, one `Cache.find` reads every title from the first group of the
   screen's list that lists it, and a title that group no longer holds or hides is asked of the
-  next groups that list it, in the list's order. That is the group a walk through every group
+  next groups that list it (`Cache.itemsById`), in the list's order. That is the group a walk through every group
   file in the list's order would show it from, at the cost of the titles saved, not of the
   catalog. A title `search.txt` has no line for (no name, a heading row) is not found. On an
   Xtream source Continue watching still rebuilds what no group file holds from the saved
@@ -650,9 +650,10 @@ the first frame draws that grid, with focus where it was (the poster, or the cat
 checks decide what follows, both against a `VodBasis` taken before the groups were last read:
 
 - The kept grid is shown only if the parental rules still decide by the same things (controls
-  on, the mode, auto-lock, the session's unlock, the hidden and the locked keys). Otherwise the
-  tab loads as on its first visit, on the kept category: a title hidden or locked since never
-  shows for a moment.
+  on, the mode, auto-lock, the session's unlock, the hidden and the locked keys) and the cache
+  was not cleared since (`Catalog.cleared`). Otherwise the tab loads as on its first visit, on
+  the kept category: a title hidden or locked since never shows for a moment, and after Clear
+  cache the tab says that it syncs.
 - Nothing is read when the whole basis stands: the Store's write stamp (marks, settings, sources,
   locks), `sourcesChanged`, and `Cache.generation` of the source. When any of it moved, the
   kept grid stays on screen while groups, marks and the view are read again behind it and

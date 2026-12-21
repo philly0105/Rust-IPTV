@@ -549,6 +549,16 @@ class HomeTest {
         w.app.cache.writeSeriesInfo("panel", "93", SeriesInfo(name = "The Show", v = 1))
         assertTrue(w.resolver.detailsArrived(data))
         assertFalse(w.resolver.detailsArrived(load()))
+
+        // An episode whose series the catalog dropped and that may not be rebuilt (not an Xtream
+        // source) has no card with or without the info: cached info is no reason to load again.
+        s.setPosition("demo|episode|d-x-1", "Dropped S1 E1", 5, 15, s = "demo|series|dropped", e = "S1 E1")
+        w.app.cache.writeSeriesInfo("demo", "dropped", SeriesInfo(seasons = listOf(Season(1, episodes = listOf(Episode("d-x-1"))))))
+        data = load()
+        val dropped = data.lists.getValue(Home.RESUME).first { it.entry.r.endsWith("d-x-1") }
+        assertNull(dropped.res!!.series)
+        assertFalse(w.home.shows(Home.RESUME, dropped))
+        assertFalse(w.resolver.detailsArrived(data))
     }
 
     @Test fun recentSearches() {

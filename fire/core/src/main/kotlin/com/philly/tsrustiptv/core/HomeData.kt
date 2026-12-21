@@ -281,14 +281,17 @@ class HomeResolver(private val catalog: Catalog, private val cache: Cache) {
      * True when details a resume point of `load` lacked are in the cache now, so loading again
      * would change its card: the series info that holds an episode (its card could only open the
      * series), or the details of a title rebuilt from its saved entry. A stamp does not count
-     * details files, and a title page opened over the screen may have fetched them.
+     * details files, and a title page opened over the screen may have fetched them. Never true
+     * for an answer loading again would only repeat, or the screen would load on every return.
      */
     suspend fun detailsArrived(load: HomeLoad): Boolean = withContext(Dispatchers.IO) {
         val infos = HashMap<String, SeriesInfo?>()
         load.lists[Home.RESUME].orEmpty().any { r ->
             val res = r.res ?: return@any false
             if (res.kind == Kind.EPISODE) {
-                if (res.seriesId.isEmpty() || (res.episode != null && !res.needsInfo)) return@any false
+                // Without its series (the catalog dropped it and it may not be rebuilt) an episode
+                // has no card whatever the info holds: the info is not even read for it.
+                if (res.series == null || (res.episode != null && !res.needsInfo)) return@any false
                 val key = "${res.sourceId}|${res.seriesId}"
                 if (!infos.containsKey(key)) infos[key] = cache.readSeriesInfo(res.sourceId, res.seriesId)
                 val info = infos[key] ?: return@any false

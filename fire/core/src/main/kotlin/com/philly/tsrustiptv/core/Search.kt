@@ -7,7 +7,7 @@
 // shorter name, then to catalog order. Names and queries are compared lowercased, with Latin
 // accents folded and punctuation turned into single spaces ([CatalogSearch.normalize]).
 //
-// Each source's search.txt (Cache.kt: kind 	 id 	 groupIndex 	 name) is read as a byte stream
+// Each source's search.txt (Cache.kt: kind \t id \t groupIndex \t name) is read as a byte stream
 // and each name is folded into one reused buffer, so a line costs no allocation until it matches;
 // a match keeps only its rank and where its line starts. The files are read in shares, one
 // thread each. The lines that hold every word of the query somewhere are kept as they are

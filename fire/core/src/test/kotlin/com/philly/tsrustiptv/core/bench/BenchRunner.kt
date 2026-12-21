@@ -33,6 +33,8 @@ import com.philly.tsrustiptv.core.Home
 import com.philly.tsrustiptv.core.HomeResolver
 import com.philly.tsrustiptv.core.HomeWords
 import com.philly.tsrustiptv.core.Http
+import com.philly.tsrustiptv.core.HttpOptions
+import com.philly.tsrustiptv.core.HttpResult
 import com.philly.tsrustiptv.core.Import
 import com.philly.tsrustiptv.core.ItemWant
 import com.philly.tsrustiptv.core.Kind
@@ -62,6 +64,7 @@ import com.philly.tsrustiptv.core.XtreamIndexer
 import com.philly.tsrustiptv.core.nowSec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
@@ -87,6 +90,7 @@ import java.lang.management.ManagementFactory
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
 
 /** What a run of the benchmark is asked. */
 class BenchOptions(
@@ -817,8 +821,8 @@ object BenchRunner {
     private suspend fun sync(h: Harness, lib: BenchLibrary) {
         if (!h.wantedAny("m3u") && !h.wantedAny("xtream")) return
         lib.scratch.deleteRecursively()
-        val http = lib.http()
-        val s = Graph(File(lib.scratch, "store"), File(lib.scratch, "tsr"), http, IDLE)
+        val panel = ScratchPanel(lib.http())
+        val s = Graph(File(lib.scratch, "store"), File(lib.scratch, "tsr"), panel, IDLE)
         s.store.saveSource(lib.scratchM3u())
         s.store.saveSource(lib.scratchXtream())
         val sx = BenchLibrary.SCRATCH_XT
@@ -845,15 +849,55 @@ object BenchRunner {
             Triple("xtream.index.series", "Background index: the whole series list sorted into its categories (Catalog.indexWhole)", "the download is a file copy"),
             Triple("xtream.index.movies", "Background index: the whole movie list sorted into its categories (Catalog.indexWhole)", "the download is a file copy"),
             Triple("xtream.group.live", "An on-demand live category opened for the first time: Catalog.items fetches and writes it", "the largest live category"),
-            Triple("xtream.resync", "Xtream refresh of a synced account: Catalog.sync keeps every category already fetched (every 12 hours)", "movies and series fetched, one live category"),
+            Triple("xtream.resync", "Xtream refresh of a synced account: Catalog.sync keeps every category already fetched (every 12 hours)", "movies and series fetched, one live category; the panel's categories are as they were"),
+            Triple("xtream.index.live", "Background index: the whole live list sorted into its categories (Catalog.indexWhole)", "the download is a file copy; one category was opened before"),
+            Triple("xtream.resync.changed", "Xtream refresh after the panel added a movie category in front of the others: Catalog.sync keeps every category already fetched, each at a new index", "everything fetched"),
         )
-        if (steps.none { h.wanted(it.first) }) return
+        if (steps.any { h.wanted(it.first) }) xtreamSteps(h, s, panel, steps, liveGroup)
+
+        // A pass that gave way when its download had just ended, then the pass again: what an
+        // interruption costs. The answer says how often the panel was asked for the list in all.
+        var asked = 0
+        h.op(
+            "xtream.index.resumed",
+            "Background index: the whole movie list pass again after one that gave way as its download ended (Catalog.indexWhole)",
+            "the download is a file copy",
+            warm = 1,
+            runs = 5,
+            setup = {
+                s.cache.clearSource(sx)
+                panel.newCategory = false
+                s.catalog.sync(sx, force = true).must("sync")
+                asked = panel.wholeLists.get()
+                coroutineScope {
+                    val pass = async { s.catalog.indexWhole(sx, Kind.MOVIE) }
+                    panel.afterWholeList = {
+                        pass.cancel()
+                        // The cancel reaches the worker as an interrupt a moment later.
+                        val until = System.nanoTime() + 2_000_000_000L
+                        while (!Thread.currentThread().isInterrupted && System.nanoTime() < until) Thread.sleep(1)
+                    }
+                    pass.join()
+                    panel.afterWholeList = null
+                }
+            },
+        ) {
+            val written = s.catalog.indexWhole(sx, Kind.MOVIE).must("movie index")
+            "$written categories written, ${s.cache.groups(sx, Kind.MOVIE)?.sumOf { maxOf(it.count, 0) }} movies; the list was asked for ${panel.wholeLists.get() - asked} times in all"
+        }
+        s.store.flush()
+    }
+
+    /** The Xtream steps, each on the state the one before left: a round starts from an empty cache. */
+    private suspend fun xtreamSteps(h: Harness, s: Graph, panel: ScratchPanel, steps: List<Triple<String, String, String>>, liveGroup: Int) {
+        val sx = BenchLibrary.SCRATCH_XT
         val warm = if (h.quickRuns) 0 else 1
         val runs = if (h.quickRuns) 1 else 5
         var failedAt: Int? = null
         for (round in 0 until warm + runs) {
             if (failedAt != null) break
             s.cache.clearSource(sx)
+            panel.newCategory = false
             for ((i, step) in steps.withIndex()) {
                 try {
                     h.sample(step.first, step.second, step.third, count = round >= warm) {
@@ -862,7 +906,15 @@ object BenchRunner {
                             1 -> "${s.catalog.indexWhole(sx, Kind.SERIES).must("series index")} categories written, ${s.cache.groups(sx, Kind.SERIES)?.sumOf { maxOf(it.count, 0) }} series"
                             2 -> "${s.catalog.indexWhole(sx, Kind.MOVIE).must("movie index")} categories written, ${s.cache.groups(sx, Kind.MOVIE)?.sumOf { maxOf(it.count, 0) }} movies"
                             3 -> "${s.catalog.items(sx, Kind.LIVE, liveGroup).must("live category").size} channels"
-                            else -> s.catalog.sync(sx, force = true).must("re-sync").let { "${it.movie} movies and ${it.series} series kept" }
+                            4 -> s.catalog.sync(sx, force = true).must("re-sync").let { "${it.movie} movies and ${it.series} series kept" }
+                            5 -> "${s.catalog.indexWhole(sx, Kind.LIVE).must("live index")} categories written, ${s.cache.groups(sx, Kind.LIVE)?.sumOf { maxOf(it.count, 0) }} channels"
+                            else -> {
+                                panel.newCategory = true
+                                s.catalog.sync(sx, force = true).must("re-sync").let {
+                                    val groups = s.cache.groups(sx, Kind.MOVIE).orEmpty()
+                                    "${groups.size} movie categories, ${groups.sumOf { g -> maxOf(g.count, 0) }} movies and ${s.cache.groups(sx, Kind.SERIES)?.sumOf { g -> maxOf(g.count, 0) }} series kept"
+                                }
+                            }
                         }
                     }
                 } catch (e: Throwable) {
@@ -878,7 +930,35 @@ object BenchRunner {
             if (op.failed == null && failedAt != null && i > failedAt) op.failed = "stopped: an earlier step failed"
             h.report(op)
         }
-        s.store.flush()
+    }
+
+    /**
+     * The sync benchmarks' panel: the library's, which can also list one more movie category than
+     * before, in front of the others, and call back once a whole list has come in.
+     */
+    private class ScratchPanel(private val inner: Http) : Http {
+        @Volatile var newCategory = false
+        @Volatile var afterWholeList: (() -> Unit)? = null
+
+        /** Whole lists handed out so far. */
+        val wholeLists = AtomicInteger()
+
+        override fun request(url: String, opts: HttpOptions): HttpResult {
+            val res = inner.request(url, opts)
+            if (!newCategory || !res.ok || !url.contains("action=get_vod_categories")) return res
+            return res.copy(body = res.body.replaceFirst("[", "[{\"category_id\":\"990001\",\"category_name\":\"NEW ARRIVALS\",\"parent_id\":0},"))
+        }
+
+        override fun download(url: String, dest: File, opts: HttpOptions, onProgress: ((read: Long, total: Long) -> Unit)?): HttpResult {
+            val res = inner.download(url, dest, opts, onProgress)
+            if (res.ok && url.contains("/player_api.php?") && !url.contains("category_id=")) {
+                wholeLists.incrementAndGet()
+                afterWholeList?.invoke()
+            }
+            return res
+        }
+
+        override fun abort(thread: Thread) = inner.abort(thread)
     }
 
     private const val FEW_TITLES = 24

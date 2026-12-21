@@ -10,8 +10,12 @@
 // bar and fades out the rows above it. Back from a lower row returns to the top row; from the top
 // row it falls through, so the shell moves focus to the tabs. HomeResolver resolves the Store
 // lists off the main thread; the result is applied in place, so focus stays on the same card
-// across reloads. Reloads happen when the screen comes back on top, after a sync, and after any
-// Store write while it is on top.
+// across reloads. A load is made under a stamp of everything it reads (HomeStamp): the screen
+// loads again when it is on top and the stamp has moved (a Store write, a sync, the parental
+// session), not each time it comes back on top. The last load outlives the screen (HomeMemory),
+// so a Home opened again has its rails in its first frame and brings them up to date in place.
+// A rail is composed once the page brings it into view, and the one under it after focus has
+// rested: a Home that opens composes the rails it shows, not all six.
 package com.philly.tsrustiptv.tv.ui.home
 
 import androidx.compose.animation.core.animateDpAsState
@@ -35,7 +39,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -56,6 +62,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
@@ -76,10 +83,10 @@ import com.philly.tsrustiptv.core.HomeAction
 import com.philly.tsrustiptv.core.HomeCard
 import com.philly.tsrustiptv.core.HomeHero
 import com.philly.tsrustiptv.core.HomeLoad
+import com.philly.tsrustiptv.core.HomeRail
 import com.philly.tsrustiptv.core.HomeResolver
 import com.philly.tsrustiptv.core.Kind
 import com.philly.tsrustiptv.core.Live
-import com.philly.tsrustiptv.core.MissingDetails
 import com.philly.tsrustiptv.core.NowEntry
 import com.philly.tsrustiptv.core.NowNext
 import com.philly.tsrustiptv.core.NowPatch
@@ -171,13 +178,35 @@ fun HomeScreen() {
     val unlocked by app.parental.unlocked.collectAsState()
     val progress by app.catalog.syncProgress.collectAsState()
 
-    val states = remember { homeRails.associate { it.first to RailState() } }
-    var loaded by remember { mutableStateOf(false) }
+    // The last load, when it may still be shown (the same sources, no Clear cache since) and has
+    // anything to show: its rails are in the first frame, built under the parental rules of now.
+    val seed = remember<Pair<HomeMemory.Kept, List<HomeRail>>?> {
+        val kept = HomeMemory.last ?: return@remember null
+        val now = resolver.stamp(change.stamp, sourcesChanged, unlocked, kept.stamp.tick, app.store.sources().map { it.id })
+        if (!kept.stamp.showsUnder(now)) return@remember null
+        val rails = home.homeRails(kept.load)
+        if (rails.all { it.cards.isEmpty() }) null else kept to rails
+    }
+    // The load on screen with its stamp, and whether this screen made it (or took it from memory).
+    val onScreen = remember { arrayOf(seed?.first) }
+    val loadedHere = remember { booleanArrayOf(false) }
+
+    val states = remember {
+        homeRails.associate { (id, _) ->
+            id to RailState().also { state -> seed?.second?.firstOrNull { it.id == id }?.let { state.setCards(it.cards) } }
+        }
+    }
+    var loaded by remember { mutableStateOf(seed != null) }
+    // Counts the loads applied, and starts at 0 for rails from memory too: what's on is asked once
+    // the load below has answered or found the rails standing. Asked from the first frame, its
+    // listing request would be aborted by the load that follows at once, and sent again.
     var applied by remember { mutableIntStateOf(0) }
-    var reloadTick by remember { mutableIntStateOf(0) }
-    var hero by remember { mutableStateOf<HomeHero?>(null) }
-    var heroActions by remember { mutableStateOf<List<HomeAction>>(emptyList()) }
-    var heroInfo by remember { mutableStateOf<Pair<String, HeroInfo>?>(null) }
+    // Goes on from the kept load's count, so a Home opened again finds its stamp standing.
+    var reloadTick by remember { mutableIntStateOf(seed?.first?.stamp?.tick ?: 0) }
+    var hero by remember { mutableStateOf(seed?.let { Home.pickHero(it.second) }) }
+    var heroActions by remember { mutableStateOf(hero?.let { home.heroActions(it.card) } ?: emptyList()) }
+    // The hero's details as they were last shown: a Home opened again has its backdrop and plot at once.
+    var heroInfo by remember { mutableStateOf(if (seed != null) HomeMemory.heroInfo else null) }
     var heroIndex by remember { mutableIntStateOf(0) }
     val heroButtons = remember { List(2) { FocusRequester() } }
     var tileIndex by remember { mutableIntStateOf(0) }
@@ -193,7 +222,7 @@ fun HomeScreen() {
     var heroFocused by remember { mutableStateOf(false) }
     var refocus by remember { mutableStateOf(false) }
 
-    var missingDetails by remember { mutableStateOf<List<MissingDetails>>(emptyList()) }
+    var missingDetails by remember { mutableStateOf(seed?.let { Home.missingDetails(it.second[0].cards, emptySet()) } ?: emptyList()) }
     val detailsAsked = remember { HashSet<String>() }
     var detailsPaused by remember { mutableStateOf(false) }
     val syncAsked = remember { HashSet<String>() }
@@ -213,12 +242,17 @@ fun HomeScreen() {
     }
     val focusedAt = if (rowFocused()) rows.indexOf(rowId) else -1
 
+    // The rails composed so far (see the layout below): one stays composed once it was.
+    var composedRails by remember { mutableStateOf(emptySet<String>()) }
+
     fun focusRow(id: String) {
         if (id == HERO) {
             tryFocus(heroButtons[heroIndex.coerceIn(0, (heroActions.size - 1).coerceAtLeast(0))])
         } else if (id == LIBRARY) {
             tryFocus(tileButtons[tileIndex])
         } else {
+            // A rail that takes focus is composed, wherever the page stands.
+            if (id !in composedRails) composedRails = composedRails + id
             val state = states.getValue(id)
             scope.launch { state.focusAt(state.focusIndex, 1) }
         }
@@ -268,10 +302,29 @@ fun HomeScreen() {
 
     LaunchedEffect(active, change.stamp, sourcesChanged, unlocked, reloadTick) {
         if (!active) return@LaunchedEffect
-        // Writes come in bursts: wait for the last one.
-        if (loaded) delay(300)
         val ids = app.store.sources().map { it.id }
-        show(resolver.load(home.requestLists(listOf(Home.RESUME, Home.FAV_LIVE, Home.HISTORY, Home.MYLIST)), ids, 30))
+        // Taken before the load: a catalog write that lands during it counts against the stamp.
+        var stamp = resolver.stamp(change.stamp, sourcesChanged, unlocked, reloadTick, ids)
+        val last = onScreen[0]
+        if (last != null && last.stamp == stamp && !resolver.detailsArrived(last.load)) {
+            // Nothing a load reads has changed (a menu closed, a title page was left, Home was
+            // opened again): the rails stand. A source without a catalog is still synced once,
+            // and rails from memory get their what's on.
+            syncMissing(last.load.missing)
+            if (applied == 0) applied = 1
+            return@LaunchedEffect
+        }
+        // Writes come in bursts: wait for the last one. Rails from memory are brought up to date at once.
+        if (loadedHere[0]) {
+            delay(300)
+            stamp = resolver.stamp(change.stamp, sourcesChanged, unlocked, reloadTick, ids)
+        }
+        val data = resolver.load(home.requestLists(listOf(Home.RESUME, Home.FAV_LIVE, Home.HISTORY, Home.MYLIST)), ids, 30, Home.railLimits, home::shows)
+        show(data)
+        loadedHere[0] = true
+        val kept = HomeMemory.Kept(stamp, data)
+        onScreen[0] = kept
+        HomeMemory.last = kept
     }
 
     val syncing = progress?.active == true
@@ -344,7 +397,10 @@ fun HomeScreen() {
             card.kind == Kind.EPISODE && card.seriesId.isNotEmpty() -> app.catalog.seriesInfo(card.sourceId, card.seriesId).getOrNull()?.hero()
             else -> null
         }
-        if (info != null) heroInfo = card.key to info
+        if (info != null) {
+            heroInfo = card.key to info
+            HomeMemory.heroInfo = heroInfo
+        }
     }
 
     // ---- state: content, a wait, or the empty state ----
@@ -353,14 +409,22 @@ fun HomeScreen() {
     val failed = syncError
     val showEmpty = rows.isEmpty() && (!waiting || failed != null)
 
-    val focusedCard = if (focusedAt >= 0 && rowId != HERO && rowId != LIBRARY) states.getValue(rowId).focused else null
+    // What Select does on the focused card, for the footer. Read through a derived state: moving
+    // along a rail composes the screen again only when the label changes, not for every card.
+    val okLabel by remember(actions) {
+        derivedStateOf {
+            val id = rowId
+            if (id == HERO || id == LIBRARY) null else states[id]?.takeIf { it.hasFocus }?.focused?.let(actions::okLabel)
+        }
+    }
+    val cardLabel = okLabel
     // Back from a lower row goes to the top row; from the top row the shell moves focus to the tabs.
     val backHint = Hint(stringResource(R.string.hint_back), stringResource(if (focusedAt > 0) R.string.home_hint_top else R.string.hint_tabs))
     // The footer keeps its hints while a menu is open over the screen.
     if (active) ScreenHints(
         *when {
-            focusedCard != null -> listOf(
-                Hint(stringResource(R.string.hint_ok), actions.okLabel(focusedCard)),
+            cardLabel != null -> listOf(
+                Hint(stringResource(R.string.hint_ok), cardLabel),
                 Hint(stringResource(R.string.hint_options), stringResource(R.string.hint_options_label)),
                 Hint(stringResource(R.string.hint_revfwd), stringResource(R.string.hint_page)),
                 backHint,
@@ -397,6 +461,21 @@ fun HomeScreen() {
     // Once the page has moved, the rows above the focused one fade out: they would sit under the tabs.
     val shownFrom = if (pageTarget == 0) 0 else rows.indexOf(rowId).coerceAtLeast(0)
 
+    // A rail is composed from the moment the page, placed for the focused row, has its top above
+    // the footer; the rails further down wait (their places are kept by `rowY`). The row under the
+    // focused one is always among those in view, so Down lands on cards that are there.
+    val inView = railRows.filter { rowY.getValue(it) + pageTarget < layout.hintsY.value }
+    val composed = if (composedRails.containsAll(inView)) composedRails else composedRails + inView
+    if (composed !== composedRails) SideEffect { composedRails = composed }
+    // Once focus has rested, the rail under the last one in view follows: the next Down slides
+    // onto cards that are composed, with their pictures on the way.
+    val ahead = railRows.getOrNull(railRows.indexOfLast { it in inView } + 1)
+    LaunchedEffect(ahead) {
+        if (ahead == null || ahead in composedRails) return@LaunchedEffect
+        delay(400)
+        composedRails = composedRails + ahead
+    }
+
     Box(
         Modifier.fillMaxSize().onKeys { key ->
             val list = currentRows
@@ -432,8 +511,9 @@ fun HomeScreen() {
                         // A locked title shows no details until the PIN (the screen recomposes on
                         // `unlocked`, which it reads).
                         val info = if (home.isLocked(shown.card)) null else heroInfo?.takeIf { it.first == shown.card.key }?.second
-                        val heroAlpha by animateFloatAsState(if (pageTarget == 0) 1f else 0f, tween(layout.focusMs), label = "hero")
-                        Box(Modifier.alpha(heroAlpha)) {
+                        // Read in the layer, as the rows' fades are: a fade composes nothing again.
+                        val heroAlpha = animateFloatAsState(if (pageTarget == 0) 1f else 0f, tween(layout.focusMs), label = "hero")
+                        Box(Modifier.graphicsLayer { alpha = heroAlpha.value }) {
                             HeroArt(shown.card, info)
                             Hero(
                                 hero = shown,
@@ -471,6 +551,7 @@ fun HomeScreen() {
                     }
                     for ((id, cardType) in homeRails) {
                         val top = rowY[id] ?: continue
+                        if (id !in composed) continue
                         val state = states.getValue(id)
                         key(id) {
                             HomeRailRow(
@@ -550,11 +631,15 @@ fun HomeScreen() {
     }
 }
 
-/** A row fades out (and back in) as the page moves past it. */
+/**
+ * A row fades out (and back in) as the page moves past it. The fade is read where the row's layer
+ * is drawn, so its frames compose nothing again. The layer does not clip: it is there at rest too,
+ * and a focused card grows past its rail's edge.
+ */
 @Composable
 private fun Modifier.rowAlpha(shown: Boolean): Modifier {
-    val alpha by animateFloatAsState(if (shown) 1f else 0f, tween(Tsr.layout.focusMs), label = "row")
-    return alpha(alpha)
+    val alpha = animateFloatAsState(if (shown) 1f else 0f, tween(Tsr.layout.focusMs), label = "row")
+    return graphicsLayer { this.alpha = alpha.value }
 }
 
 /** The line for a running sync, null when none runs. */

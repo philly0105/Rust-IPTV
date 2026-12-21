@@ -30,7 +30,9 @@ import com.philly.tsrustiptv.core.EpgService
 import com.philly.tsrustiptv.core.FeaturedDetails
 import com.philly.tsrustiptv.core.Group
 import com.philly.tsrustiptv.core.Home
+import com.philly.tsrustiptv.core.HomeLoad
 import com.philly.tsrustiptv.core.HomeResolver
+import com.philly.tsrustiptv.core.HomeStamp
 import com.philly.tsrustiptv.core.HomeWords
 import com.philly.tsrustiptv.core.Http
 import com.philly.tsrustiptv.core.Import
@@ -376,19 +378,51 @@ object BenchRunner {
         }
 
         // ---- Home, Library ----
+        val homeLists = listOf(Home.RESUME, Home.FAV_LIVE, Home.HISTORY, Home.MYLIST)
+        // What Home keeps of its last load while the app runs (the app's HomeMemory).
+        var keptStamp: HomeStamp? = null
+        var kept: HomeLoad? = null
         h.op("home.load", "Home: HomeResolver.load of Continue watching, favourite channels, history, My List and Recently added, then Home.homeRails and the hero") {
             val ids = g.store.sources().map { it.id }
-            val data = resolver.load(home.requestLists(listOf(Home.RESUME, Home.FAV_LIVE, Home.HISTORY, Home.MYLIST)), ids, 30)
+            val stamp = resolver.stamp(g.store.changes.value.stamp, g.store.sourcesChanged.value, false, 0, ids)
+            val data = resolver.load(home.requestLists(homeLists), ids, 30, Home.railLimits, home::shows)
             val rails = home.homeRails(data)
             val hero = Home.pickHero(rails)
             if (hero != null) home.heroActions(hero.card)
             Home.missingDetails(rails[0].cards, emptySet())
             check(rails.sumOf { it.cards.size } > 0) { "Home is empty" }
+            keptStamp = stamp
+            kept = data
+            rails.joinToString(", ") { "${it.id} ${it.cards.size}" }
+        }
+        h.op(
+            "home.again", "Home again with nothing changed (a return from another tab): the first frame's rails from the load kept in memory, then HomeResolver.stamp and detailsArrived find nothing to load",
+            "before the load was kept, this was home.load once more",
+        ) {
+            val ids = g.store.sources().map { it.id }
+            val stamp = resolver.stamp(g.store.changes.value.stamp, g.store.sourcesChanged.value, false, 0, ids)
+            // Run without home.load: the first call makes the load the others find kept.
+            val last = kept ?: resolver.load(home.requestLists(homeLists), ids, 30, Home.railLimits, home::shows).also {
+                keptStamp = stamp
+                kept = it
+            }
+            check(keptStamp!!.showsUnder(stamp)) { "the kept load may not be shown" }
+            val rails = home.homeRails(last)
+            val hero = Home.pickHero(rails)
+            if (hero != null) home.heroActions(hero.card)
+            Home.missingDetails(rails[0].cards, emptySet())
+            check(keptStamp == stamp) { "the stamp moved though nothing changed" }
+            check(!resolver.detailsArrived(last)) { "details arrived though nothing changed" }
             rails.joinToString(", ") { "${it.id} ${it.cards.size}" }
         }
         h.op("library.load", "Library: HomeResolver.load of every favourite, My List, resume points and history, then the four tabs' sections") {
             val data = resolver.load(home.requestLists(listOf(Home.FAVORITES, Home.MYLIST, Home.RESUME, Home.HISTORY)), emptyList(), 0)
             Home.libraryTabs.joinToString(", ") { tab -> "$tab ${home.librarySections(tab, data).sumOf { it.cards.size }}" }
+        }
+
+        h.op("library.first", "Library opens: HomeResolver.load of the one list its first section shows (Favorites), then that section's rails", "the other three lists follow once these rails are on screen") {
+            val data = resolver.load(home.requestLists(listOf(Home.tabList("favorites"))), emptyList(), 0)
+            "favorites ${home.librarySections("favorites", data).sumOf { it.cards.size }}"
         }
 
         // ---- Live TV ----
@@ -532,6 +566,7 @@ object BenchRunner {
             val coldHome = Home(c.store, c.parental, Words)
             val data = HomeResolver(c.catalog, c.cache).load(
                 coldHome.requestLists(listOf(Home.RESUME, Home.FAV_LIVE, Home.HISTORY, Home.MYLIST)), c.store.sources().map { it.id }, 30,
+                Home.railLimits, coldHome::shows,
             )
             coldHome.homeRails(data).joinToString(", ") { "${it.id} ${it.cards.size}" }
         }

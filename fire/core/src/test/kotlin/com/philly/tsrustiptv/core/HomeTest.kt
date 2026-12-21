@@ -277,6 +277,12 @@ class HomeTest {
         assertEquals(Store.HISTORY, Home.listSection("history"))
         assertEquals("", Home.listSection("searchLive"))
         assertEquals(4, Home.libraryTabs.size)
+        // A tab is made from one list: resolved alone, that list gives the tab's rails.
+        for (tab in Home.libraryTabs) {
+            val alone = w.load(listOf(Home.tabList(tab)), emptyList(), 0)
+            assertEquals(tab, w.home.librarySections(tab, data).map { it.cards }, w.home.librarySections(tab, alone).map { it.cards })
+            assertTrue(tab, w.home.librarySections(tab, alone).isNotEmpty())
+        }
         assertEquals(Store.POSITIONS, Home.tabSection("resume"))
         assertEquals(Store.HISTORY, Home.tabSection("recent"))
     }
@@ -394,6 +400,165 @@ class HomeTest {
         assertEquals("The Show", c.title)
         assertEquals("http://img/show.jpg", c.image)
         assertEquals("http://img/show.jpg", c.series!!.poster)
+    }
+
+    @Test fun aRailIsResolvedAsFarAsItShows() {
+        val w = World()
+        val s = w.app.store
+        val titles = DemoProvider.movies().flatMap { it.second }.map { it.id }
+        // Oldest first: the catalog's movies, then far more saved titles the catalog no longer
+        // lists than one round asks for, then two more of the catalog's on top.
+        for (id in titles.drop(2)) s.toggleMyList("demo|movie|$id", id)
+        for (i in 1..40) s.toggleMyList("demo|movie|gone-$i", "Gone $i")
+        for (id in titles.take(2)) s.toggleMyList("demo|movie|$id", id)
+        s.setHidden("demo|movie|${titles[0]}", "Hidden", true)
+        val lists = w.home.requestLists(listOf(Home.MYLIST))
+        val whole = runBlocking { w.resolver.load(lists, emptyList(), 0) }
+        assertEquals(titles.size + 40, whole.lists.getValue(Home.MYLIST).size)
+
+        for (limit in listOf(1, 2, 3, titles.size - 1, titles.size + 5)) {
+            val part = runBlocking { w.resolver.load(lists, emptyList(), 0, mapOf(Home.MYLIST to limit), w.home::shows) }
+            val entries = part.lists.getValue(Home.MYLIST)
+            // The same cards as from the whole list, in the same order.
+            assertEquals(
+                "limit $limit",
+                w.home.cards(Home.MYLIST, whole.lists[Home.MYLIST], limit).map { it.key },
+                w.home.cards(Home.MYLIST, entries, limit).map { it.key },
+            )
+            // And nothing past the entry that fills the rail: the hidden title and the gone ones count for none.
+            if (limit < titles.size - 1) {
+                assertTrue("limit $limit", w.home.shows(Home.MYLIST, entries.last()))
+                assertEquals("limit $limit", limit, entries.count { w.home.shows(Home.MYLIST, it) })
+            } else {
+                assertEquals("limit $limit", whole.lists.getValue(Home.MYLIST).size, entries.size)
+            }
+        }
+
+        // A list without a limit beside one with: resolved whole.
+        s.toggleFavorite("demo|live|d-l-1", "Demo News FHD")
+        val both = runBlocking {
+            w.resolver.load(w.home.requestLists(listOf(Home.MYLIST, Home.FAV_LIVE)), emptyList(), 0, mapOf(Home.MYLIST to 1), w.home::shows)
+        }
+        assertEquals(1, both.lists.getValue(Home.FAV_LIVE).size)
+        assertEquals("demo|movie|${titles[1]}", both.lists.getValue(Home.MYLIST).last().entry.r)
+    }
+
+    @Test fun episodesOfSeveralSeriesAndAGroupHint() {
+        val w = World()
+        val s = w.app.store
+        runBlocking { assertTrue(w.app.catalog.seriesInfo("demo", "d-s-2").isOk) }
+        s.setPosition("demo|episode|d-e-5", "Meltdowns", 5, 15, s = "demo|series|d-s-1", e = "S2 E2")
+        s.setPosition("demo|episode|d-e-2", "Escapes", 5, 15, s = "d-s-1", e = "S1 E2")
+        s.setPosition("demo|episode|d-e-6", "Classic", 5, 15, s = "demo|series|d-s-2", e = "S1 E1")
+        s.setPosition("demo|episode|lost", "Lost", 5, 15, s = "demo|series|nope", e = "S1 E1")
+        val cards = w.home.homeRails(w.load(listOf(Home.RESUME), listOf("demo"), 0))[0].cards
+        assertEquals(listOf("demo|episode|d-e-6", "demo|episode|d-e-2", "demo|episode|d-e-5"), cards.map { it.key })
+        assertEquals(listOf("Open Movie Classics", "Chromecast Shorts", "Chromecast Shorts"), cards.map { it.title })
+        assertEquals(listOf("For Bigger Escapes", "For Bigger Meltdowns"), cards.drop(1).map { it.episode!!.title })
+        assertTrue(cards.all { it.group == "Demo series" })
+
+        // A favourite resolves with the group its entry remembers, right or wrong.
+        s.toggleFavorite("demo|live|d-l-7", "Kids", 2)
+        s.toggleFavorite("demo|live|d-l-4", "Sports", 99)
+        val favs = w.home.homeRails(w.load(listOf(Home.FAV_LIVE), listOf("demo"), 0))[1].cards
+        assertEquals(listOf("Sports", "Kids"), favs.map { it.group })
+        assertEquals(listOf(1, 2), favs.map { it.groupIndex })
+    }
+
+    @Test fun aRestoredTitleGoesOnceACategoryCouldHideIt() {
+        // The cards may be built long after the load (Home shows its last load again at once).
+        val w = World()
+        val s = w.app.store
+        s.saveSource(Source(id = "panel", type = "xtream"))
+        s.setPosition("panel|movie|91", "Old film", 40, 600)
+        s.setPosition("panel|episode|92", "Show S1 E3", 50, 600, s = "panel|series|93", e = "S1 E3")
+        s.setPosition("demo|movie|d-m-3", "Sintel", 300, 600)
+        val data = w.load(listOf(Home.RESUME), listOf("panel"), 0)
+        assertEquals(3, w.home.homeRails(data)[0].cards.size)
+        s.setHidden(Parental.groupKey("panel", Kind.MOVIE, "Private"), "Private", true)
+        assertEquals(listOf("demo|movie|d-m-3", "panel|episode|92"), w.home.homeRails(data)[0].cards.map { it.key })
+        s.setHidden(Parental.groupKey("panel", Kind.SERIES, "Private"), "Private", true)
+        assertEquals(listOf("demo|movie|d-m-3"), w.home.homeRails(data)[0].cards.map { it.key })
+    }
+
+    @Test fun aStampStandsWhileNothingALoadReadsChanges() = runBlocking {
+        val w = World()
+        w.fill()
+        val s = w.app.store
+        fun stamp(tick: Int = 0, unlocked: Boolean = false) =
+            w.resolver.stamp(s.changes.value.stamp, s.sourcesChanged.value, unlocked, tick, s.sources().map { it.id })
+        val first = stamp()
+        assertEquals(first, stamp())
+        assertNotEquals(first, stamp(tick = 1))
+        assertNotEquals(first, stamp(unlocked = true))
+
+        // A Store write, whatever the section.
+        s.setWatched("demo|movie|d-m-1", true)
+        val afterWrite = stamp()
+        assertNotEquals(first, afterWrite)
+        assertTrue(first.showsUnder(afterWrite))
+
+        // A catalog write: an on-demand category arriving, a sync.
+        assertTrue(w.app.cache.updateMeta("demo") { it })
+        val afterCatalog = stamp()
+        assertNotEquals(afterWrite, afterCatalog)
+        assertTrue(afterWrite.showsUnder(afterCatalog))
+        assertTrue(w.app.catalog.sync("demo", force = true).isOk)
+        val afterSync = stamp()
+        assertNotEquals(afterCatalog, afterSync)
+
+        // Another source, and Clear cache: the last load is not shown meanwhile.
+        s.saveSource(Source(id = "panel", type = "xtream"))
+        assertFalse(afterSync.showsUnder(stamp()))
+        val before = stamp()
+        w.app.catalog.clearAll()
+        assertFalse(before.showsUnder(stamp()))
+    }
+
+    @Test fun detailsThatArriveLaterAskForALoad() = runBlocking {
+        val w = World()
+        val s = w.app.store
+        s.saveSource(Source(id = "panel", type = "xtream"))
+        s.setPosition("demo|movie|d-m-3", "Sintel", 300, 600)
+        s.setPosition("demo|episode|d-e-5", "Meltdowns", 5, 15, s = "demo|series|d-s-1", e = "S2 E2")
+        fun load() = w.load(listOf(Home.RESUME), listOf("demo"), 0)
+        // Everything resolved: nothing to wait for.
+        assertFalse(w.resolver.detailsArrived(load()))
+
+        // An episode whose series info isn't cached: its card opens the series until the info is there.
+        s.setPosition("demo|episode|d-e-6", "Classic", 5, 15, s = "demo|series|d-s-2", e = "S1 E1")
+        s.setPosition("demo|episode|stray", "Stray", 5, 15, s = "demo|series|d-s-2", e = "S9 E9")
+        var data = load()
+        assertNull(data.lists.getValue(Home.RESUME).first { it.entry.r.endsWith("d-e-6") }.res!!.episode)
+        assertFalse(w.resolver.detailsArrived(data))
+        assertTrue(w.app.catalog.seriesInfo("demo", "d-s-2").isOk)
+        assertTrue(w.resolver.detailsArrived(data))
+        // Loaded again, only the episode the info doesn't list is without one: nothing more to come.
+        data = load()
+        assertFalse(w.resolver.detailsArrived(data))
+
+        // Titles rebuilt from their saved entries.
+        s.setPosition("panel|movie|91", "Old film", 40, 600)
+        data = load()
+        assertFalse(w.resolver.detailsArrived(data))
+        w.app.cache.writeMovieInfo("panel", "91", MovieInfo(ext = "mkv"))
+        assertTrue(w.resolver.detailsArrived(data))
+        s.setPosition("panel|episode|92", "Show S1 E3", 50, 600, s = "panel|series|93", e = "S1 E3")
+        data = load()
+        assertFalse(w.resolver.detailsArrived(data))
+        w.app.cache.writeSeriesInfo("panel", "93", SeriesInfo(name = "The Show", v = 1))
+        assertTrue(w.resolver.detailsArrived(data))
+        assertFalse(w.resolver.detailsArrived(load()))
+
+        // An episode whose series the catalog dropped and that may not be rebuilt (not an Xtream
+        // source) has no card with or without the info: cached info is no reason to load again.
+        s.setPosition("demo|episode|d-x-1", "Dropped S1 E1", 5, 15, s = "demo|series|dropped", e = "S1 E1")
+        w.app.cache.writeSeriesInfo("demo", "dropped", SeriesInfo(seasons = listOf(Season(1, episodes = listOf(Episode("d-x-1"))))))
+        data = load()
+        val dropped = data.lists.getValue(Home.RESUME).first { it.entry.r.endsWith("d-x-1") }
+        assertNull(dropped.res!!.series)
+        assertFalse(w.home.shows(Home.RESUME, dropped))
+        assertFalse(w.resolver.detailsArrived(data))
     }
 
     @Test fun recentSearches() {

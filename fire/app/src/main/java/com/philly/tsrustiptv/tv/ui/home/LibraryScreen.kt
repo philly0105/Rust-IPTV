@@ -4,10 +4,12 @@
 //
 // Focus areas: the section tabs beside the title (moving along them switches sections) and the
 // rails under them (Up from the first rail returns to the tabs). It opens on the first rail when
-// the section has any. Back pops to Home from anywhere. All four lists are resolved at once, so
-// switching sections is instant; Store writes while the screen is on top reload it in place. Menu
-// on a card offers its actions and Clear for the whole list, Menu on a tab offers Clear; both ask
-// first.
+// the section has any. Back pops to Home from anywhere. The section it opens on is resolved and
+// shown first, then all four lists together, so switching sections is instant from then on (a
+// section chosen before that shows the wait). Store writes while the screen is on top reload it in
+// place; coming back on top with nothing changed (a menu closed, a title page left) reloads
+// nothing. Menu on a card offers its actions and Clear for the whole list, Menu on a tab offers
+// Clear; both ask first.
 package com.philly.tsrustiptv.tv.ui.home
 
 import androidx.compose.animation.core.animateDpAsState
@@ -29,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -55,6 +58,7 @@ import com.philly.tsrustiptv.core.Home
 import com.philly.tsrustiptv.core.HomeLoad
 import com.philly.tsrustiptv.core.HomeRail
 import com.philly.tsrustiptv.core.HomeResolver
+import com.philly.tsrustiptv.core.HomeStamp
 import com.philly.tsrustiptv.tv.App
 import com.philly.tsrustiptv.tv.R
 import com.philly.tsrustiptv.tv.ui.Hint
@@ -138,6 +142,8 @@ fun LibraryScreen() {
         mutableStateOf(first)
     }
     var data by remember { mutableStateOf<HomeLoad?>(null) }
+    // The stamp the four lists on screen were loaded under (null until all four are).
+    val loadedUnder = remember { arrayOfNulls<HomeStamp>(1) }
     var sections by remember { mutableStateOf<List<HomeRail>>(emptyList()) }
     var states by remember { mutableStateOf(List(3) { RailState() }) }
     val tabButtons = remember { Home.libraryTabs.associateWith { FocusRequester() } }
@@ -202,16 +208,36 @@ fun LibraryScreen() {
 
     fun clearItem() = MenuItem("clear", context.getString(R.string.home_library_clear, context.getString(tabLabel(tab))), danger = true)
 
-    LaunchedEffect(active, change.stamp, sourcesChanged, unlocked) {
-        if (!active) return@LaunchedEffect
-        if (data != null) delay(300)
-        data = resolver.load(home.requestLists(listOf(Home.FAVORITES, Home.MYLIST, Home.RESUME, Home.HISTORY)), emptyList(), 0)
+    /** Shows a load. On opening, focus goes to the section's first card: what the person came for. */
+    fun show(loaded: HomeLoad) {
+        data = loaded
         render(fresh = false)
-        // On opening, focus goes to the section's first card: what the person came for.
-        if (!opened) {
+        if (!opened && Home.tabList(tab) in loaded.lists) {
             opened = true
             if (sections.isNotEmpty()) focusRail(0)
         }
+    }
+
+    LaunchedEffect(active, change.stamp, sourcesChanged, unlocked) {
+        if (!active) return@LaunchedEffect
+        // Taken before the load: a catalog write that lands during it counts against the stamp.
+        val stamp = resolver.stamp(change.stamp, sourcesChanged, unlocked, 0, app.store.sources().map { it.id })
+        val shown = data
+        // Nothing a load reads has changed (a menu closed, a title page was left): the rails stand.
+        if (shown != null && loadedUnder[0] == stamp && !resolver.detailsArrived(shown)) return@LaunchedEffect
+        val names = listOf(Home.FAVORITES, Home.MYLIST, Home.RESUME, Home.HISTORY)
+        if (shown == null) {
+            // The section the person came for first: its rails don't wait for the other three
+            // lists, which are resolved after it and put beside it.
+            val first = resolver.load(home.requestLists(listOf(Home.tabList(tab))), emptyList(), 0)
+            show(first)
+            show(HomeLoad(first.lists + resolver.load(home.requestLists(names - first.lists.keys), emptyList(), 0).lists))
+        } else {
+            // Writes come in bursts: wait for the last one (not when only the first section is in yet).
+            if (loadedUnder[0] != null) delay(300)
+            show(resolver.load(home.requestLists(names), emptyList(), 0))
+        }
+        loadedUnder[0] = stamp
     }
 
     // Focus that sat on a card or rail that is gone moves to the nearest rail, else to the tabs.
@@ -223,7 +249,10 @@ fun LibraryScreen() {
     }
 
     val focusedRow = railRow()
-    val focusedCard = states.getOrNull(focusedRow)?.focused
+    // What Select does on the focused card, for the footer. Read through a derived state: moving
+    // along a rail composes the screen again only when the label changes, not for every card.
+    val okLabel by remember(actions) { derivedStateOf { states.firstOrNull { it.hasFocus }?.focused?.let(actions::okLabel) } }
+    val cardLabel = okLabel
     val backHint = Hint(stringResource(R.string.hint_back), stringResource(R.string.nav_home))
     // The footer keeps its hints while a menu is open over the screen.
     if (active) ScreenHints(
@@ -233,8 +262,8 @@ fun LibraryScreen() {
                 if (sections.isNotEmpty()) Hint(stringResource(R.string.hint_options), stringResource(R.string.hint_options_label)) else null,
                 backHint,
             )
-            focusedCard != null -> listOf(
-                Hint(stringResource(R.string.hint_ok), actions.okLabel(focusedCard)),
+            cardLabel != null -> listOf(
+                Hint(stringResource(R.string.hint_ok), cardLabel),
                 Hint(stringResource(R.string.hint_options), stringResource(R.string.hint_options_label)),
                 Hint(stringResource(R.string.hint_revfwd), stringResource(R.string.hint_page)),
                 backHint,
@@ -370,7 +399,8 @@ fun LibraryScreen() {
             }
         }
 
-        if (data == null) {
+        // Until the section's own list is resolved (the screen opens with one list, see the load).
+        if (data?.lists?.containsKey(Home.tabList(tab)) != true) {
             Spinner(Modifier.align(Alignment.Center), size = 32.dp, text = stringResource(R.string.home_library_loading))
         } else if (sections.isEmpty()) {
             Box(

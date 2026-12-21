@@ -775,6 +775,74 @@ the player, so a finishing one whose callbacks arrive late leaves a newer one al
 `App.inFront` is true while it is started, and `App.playerOpen` while the player screen is open
 (setting a stream up included); the shell sets it.
 
+### Home and Library (`core/Home.kt`, `core/HomeData.kt`, `ui/home/`)
+
+The Store's lists hold refs, so a screen asks `HomeResolver.load` for the catalog entries behind
+them, off the main thread, and `Home` turns the answer into cards (parental rules are applied
+there, when the cards are built).
+
+- One read by id per source (`Catalog.itemsByRefs`) answers every ref of a load, kinds mixed,
+  each with the group its entry remembers (`g`) as the hint. The series of every episode entry
+  go into that same call; a series' info file and a source's `recent.json` are read once per
+  load. No category is decoded.
+- Home's four Store rails show 60, 30, 20 and 30 cards (`Home.railLimits`). A list with a limit
+  is resolved from its newest entry on, the limit and ten more at a time, and only while fewer
+  entries became cards than the rail shows (`Home.shows` decides, so a title that is gone or
+  hidden does not count); its answer ends with the entry that fills the rail. A full Continue
+  watching list (300) or My List (500) so costs what a rail of it shows. Library passes no
+  limits: its tabs show whole lists.
+- `Home.requestLists` marks a resume point of an Xtream title for restoring (rebuilt from its
+  saved name when the catalog dropped it) only when no hidden category could hold it,
+  `Parental.canRestore`, asked once per source and kind. A rebuilt entry is marked
+  (`HomeRes.restored`) and the same rule is asked again when its card is built.
+
+```kotlin
+val lists = home.requestLists(listOf(Home.RESUME, Home.FAV_LIVE, Home.HISTORY, Home.MYLIST))
+val data = resolver.load(lists, sourceIds, recentLimit = 30, limits = Home.railLimits, shows = home::shows)
+val rails = home.homeRails(data)
+```
+
+When a screen loads. A load is made under a `HomeStamp` of everything it reads: the Store's last
+write (`Store.changes`), `Store.sourcesChanged`, the parental session, the screen's own reload
+count, each source's `Cache.generation` and `Catalog.cleared`. `HomeResolver.stamp` takes it
+before the load, never after. Home and Library load when they are on top and the stamp differs
+from the one their rails were loaded under: after a Store write (300 ms after the last of a
+burst), a sync, an unlock. Coming back on top under the same stamp (a menu or dialog closed, a
+title page or the player left with nothing saved) reads nothing. Details files are not in a
+stamp, so with the stamp standing `HomeResolver.detailsArrived(load)` is asked first: it is true
+when a resume point of the load lacked details the cache has now (the series info that holds an
+episode whose card could only open its series, the details of a rebuilt title), and then the
+screen loads.
+
+Home's last load outlives its screen (`ui/home/HomeMemory.kt`, one load with its stamp, for the
+life of the process; it holds what the rails show, see the limits above). A tab switch drops
+Home's screen, so a Home opened again builds its first frame from that load when
+`kept.stamp.showsUnder(now)` (the same sources, no Clear cache since) and it has any card: no
+spinner, the rails and the hero are there at once, built under the parental rules of that
+moment (the hero's details as last shown are kept beside the load, for the same card only, and
+a locked title still shows none). Then the rule above applies: the same stamp reads nothing, a moved one loads at once
+(without the 300 ms wait) and the answer is applied in place, so for that moment a card's
+order or progress can be one load old. With no kept load, or one that may not be shown, Home
+opens on its wait as before. Sources without a catalog are still synced once per screen, and
+the details of rebuilt titles asked once per screen, from the kept load too. What's on for the
+channel rails is asked once the load has answered or found nothing to load, not from the first
+frame: a listing request started there would be aborted by the load's answer and sent again.
+
+Home composes a rail from the moment the page, placed for the focused row, has the rail's top
+above the footer, and keeps it composed from then on; 400 ms after the view last changed it
+composes the one rail under the last in view as well. The row under the focused one is always
+in view, so Down lands on composed cards, and a rail asked to take focus is composed whatever
+the page shows. A Home that opens so composes the hero, Your library and one or two rails
+instead of all six; the rails further down start loading their pictures when focus nears them.
+Rows keep their places either way (`rowY`). The footer's Select label on Home and Library is a
+derived state of the focused card, so moving along a rail composes the screen again only when
+the label changes, and the fades of Home's hero and rows are read in their layers
+(`graphicsLayer { alpha = ... }`), so a fade composes nothing; those layers do not clip.
+
+Library opens with the load of the one list its section is made from (`Home.tabList`), shows
+it, then resolves the other three and puts them beside it; a section chosen before those are
+in shows the wait, not its empty state. Later loads resolve all four together.
+
 ### Widgets (`ui/widgets/`)
 
 `FocusRing.kt`: `Modifier.focusRing` (the modifier every focusable uses), `FocusBox`,

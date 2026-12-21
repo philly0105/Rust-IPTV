@@ -169,6 +169,9 @@ class Home(private val store: Store, private val parental: Parental, private val
         /** Cards in Home's Continue watching rail. */
         const val RESUME_MAX = 60
 
+        /** How many cards each of Home's Store rails shows: what `HomeResolver.load` resolves for Home. */
+        val railLimits = mapOf(RESUME to RESUME_MAX, FAV_LIVE to 30, HISTORY to 20, MYLIST to 30)
+
         /** The library tabs in order. */
         val libraryTabs = listOf("favorites", "mylist", "resume", "recent")
 
@@ -249,6 +252,14 @@ class Home(private val store: Store, private val parental: Parental, private val
             else -> ""
         }
 
+        /** The list of `requestLists` a library tab is made from (`librarySections` reads it). */
+        fun tabList(tabId: String): String = when (tabId) {
+            "mylist" -> MYLIST
+            "resume" -> RESUME
+            "recent" -> HISTORY
+            else -> FAVORITES
+        }
+
         /** The store list a library tab shows (and Clear empties). */
         fun tabSection(tabId: String): String = when (tabId) {
             "favorites" -> Store.FAVORITES
@@ -318,13 +329,20 @@ class Home(private val store: Store, private val parental: Parental, private val
     /** The Store entries a screen asks HomeResolver to resolve: newest first, capped. */
     fun requestLists(names: List<String>): Map<String, List<HomeEntry>> {
         val out = LinkedHashMap<String, List<HomeEntry>>()
+        // Worked out once per source and kind, not per entry: the answer looks through every hidden key.
+        val restores = HashMap<String, Boolean>()
         for (name in names) {
             when (name) {
                 RESUME -> out[name] = store.continueWatching().map { entry ->
                     val p = parseRef(entry.r)
                     // A title the catalog dropped comes back from its saved name, unless its
                     // category might be one parental controls hide.
-                    HomeEntry(entry, p != null && store.source(p.sourceId)?.type == "xtream" && parental.canRestore(p.sourceId, p.kind))
+                    HomeEntry(
+                        entry,
+                        p != null && restores.getOrPut("${p.sourceId}|${p.kind}") {
+                            store.source(p.sourceId)?.type == "xtream" && parental.canRestore(p.sourceId, p.kind)
+                        },
+                    )
                 }
                 FAVORITES -> out[name] = take(store.newestFirst(Store.FAVORITES), Store.caps.getValue(Store.FAVORITES), "")
                 FAV_LIVE -> out[name] = take(store.newestFirst(Store.FAVORITES), 30, Kind.LIVE)
@@ -354,8 +372,14 @@ class Home(private val store: Store, private val parental: Parental, private val
         return out
     }
 
+    /** True when a resolved entry of list `listId` becomes a card: `HomeResolver.load` counts a rail's cards with it. */
+    fun shows(listId: String, resolved: Resolved): Boolean = cardFromResolved(listId, resolved.entry, resolved.res) != null
+
     private fun cardFromResolved(listId: String, entry: Entry, res: HomeRes?): HomeCard? {
         if (res == null) return null
+        // A rebuilt title's category is unknown: the rule that let it be rebuilt is asked again
+        // here, since the cards may be built later than the load (a category hidden meanwhile).
+        if (res.restored && !parental.canRestore(res.sourceId, res.kind)) return null
         if (res.kind == Kind.EPISODE) {
             if (res.episode == null && res.series == null) return null
             val seriesRef = ref(res.sourceId, Kind.SERIES, res.seriesId)
@@ -437,10 +461,10 @@ class Home(private val store: Store, private val parental: Parental, private val
      * resolver's answer for lists resume, favLive, history and mylist.
      */
     fun homeRails(data: HomeLoad): List<HomeRail> = listOf(
-        HomeRail(RESUME, HomeCard.POSTER, cards(RESUME, data.lists[RESUME], RESUME_MAX)),
-        HomeRail(FAV_LIVE, HomeCard.CHANNEL, cards(FAV_LIVE, data.lists[FAV_LIVE], 30)),
-        HomeRail(HISTORY, HomeCard.CHANNEL, cards(HISTORY, data.lists[HISTORY], 20)),
-        HomeRail(MYLIST, HomeCard.POSTER, cards(MYLIST, data.lists[MYLIST], 30)),
+        HomeRail(RESUME, HomeCard.POSTER, cards(RESUME, data.lists[RESUME], railLimits.getValue(RESUME))),
+        HomeRail(FAV_LIVE, HomeCard.CHANNEL, cards(FAV_LIVE, data.lists[FAV_LIVE], railLimits.getValue(FAV_LIVE))),
+        HomeRail(HISTORY, HomeCard.CHANNEL, cards(HISTORY, data.lists[HISTORY], railLimits.getValue(HISTORY))),
+        HomeRail(MYLIST, HomeCard.POSTER, cards(MYLIST, data.lists[MYLIST], railLimits.getValue(MYLIST))),
         HomeRail("recentMovie", HomeCard.POSTER, recentCards("recentMovie", Kind.MOVIE, data.recentMovies, 30)),
         HomeRail("recentSeries", HomeCard.POSTER, recentCards("recentSeries", Kind.SERIES, data.recentSeries, 30)),
     )

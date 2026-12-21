@@ -552,6 +552,12 @@ before each read. Measured on the benchmark library (170,000 lines in 7.4 MB of 
 desktop JVM): three letters answer in 10 ms where reading on one thread and decoding
 every result's category took 46 ms, and the fourth letter after them in 2 ms instead of 39.
 
+The Search screen starts a search 150 ms after the last letter (`TYPING_WAIT_MS`; it was 350 ms
+while a search took that long itself): a letter on the remote takes 300 to 600 ms, so each
+letter's results are up before the next is chosen, and letters that come faster (a paired
+keyboard, a held Delete) start one search for the text they end on. A letter typed while a
+search runs drops it at once.
+
 An Xtream sync fetches category lists only, so search knows nothing of a category nobody opened.
 `XtreamIndexer` (providers) fetches the rest in the background. First the whole lists, series
 then movies, unlike the Roku (which can't hold them and has the relay): `Catalog.indexWhole`

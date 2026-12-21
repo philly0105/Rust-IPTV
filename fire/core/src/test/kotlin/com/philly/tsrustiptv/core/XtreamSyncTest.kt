@@ -531,4 +531,42 @@ class XtreamSyncTest {
         assertEquals(3, xt.indexWhole(s, Kind.LIVE, other.env).getOrNull())
         assertEquals(listOf("501"), other.cache.items(s.id, Kind.LIVE, 3)!!.map { it.id })
     }
+
+    /** The background index asks for live channels once, then only for the categories that list left out. */
+    @Test fun theIndexAsksForTheLiveChannelsOnce() = runBlocking {
+        val app = TestApp()
+        val panel = Panel(app.http)
+        val s = source()
+        app.store.saveSource(s)
+        assertTrue(app.catalog.sync(s.id, force = true).isOk)
+        var now = 1_000_000L
+        val idx = XtreamIndexer(app.catalog, app.store, app.cache, clock = { now })
+        idx.plan()
+        assertTrue(idx.current!!.whole && idx.current!!.kind == Kind.LIVE)
+        assertEquals(3000L, idx.current!!.idleMs)
+        var steps = 0
+        while (idx.active && steps < 30) {
+            idx.step()
+            now += 31_000
+            steps++
+        }
+        assertFalse(idx.active)
+        val meta = app.cache.meta(s.id)!!
+        assertEquals(listOf(Kind.LIVE, Kind.SERIES, Kind.MOVIE), meta.wholeIndexed)
+        assertEquals(true, meta.liveIndexed)
+        // The whole list, then the one category it had nothing for: two requests, where every
+        // category cost one before.
+        assertEquals(listOf("", "3"), panel.lists("get_live_streams"))
+        assertEquals(listOf(""), panel.lists("get_series"))
+        assertEquals(listOf(""), panel.lists("get_vod_streams"))
+        assertEquals(6, app.store.source(s.id)!!.counts.live)
+        assertEquals(listOf(3, 3, 0), app.cache.groups(s.id, Kind.LIVE)!!.map { it.count })
+
+        // The daily sync after it: four requests, and no pass has anything to ask.
+        app.http.calls.clear()
+        assertTrue(app.catalog.sync(s.id, force = true).isOk)
+        idx.plan()
+        assertFalse(idx.active)
+        assertEquals(categoryRequests, panel.actions())
+    }
 }

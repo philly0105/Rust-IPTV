@@ -138,6 +138,30 @@ object Vod {
     /** True when the groups are fetched on demand. */
     fun isLazy(groups: List<Group>): Boolean = groups.any { it.lazy == true }
 
+    /** The rest before a focused category opens when the cache holds it: two key repeats (50 ms each). */
+    const val REST_CACHED_MS = 100L
+
+    /** The rest before a category opens with more than a read of the cache. */
+    const val REST_SLOW_MS = 300L
+
+    /**
+     * How long focus must rest on a category of the column, in milliseconds since the last key,
+     * before the grid opens it. A category the cache holds costs a millisecond or two, so it
+     * opens almost at once and still not while a key is held. The longer rest is for an
+     * on-demand category nobody fetched (`count` below 0, and not in `fetched`, the group
+     * indexes the screen fetched since it read its groups), so walking down the column asks the
+     * provider for one category, not for each row passed, and for All and Recently added while
+     * the whole catalog is not held (`wholeHeld`), which read every group file.
+     */
+    fun categoryRest(cat: VodCategory, fetched: Set<Int>, wholeHeld: Boolean): Long {
+        val slow = when {
+            cat.groupIndex >= 0 -> cat.lazy && cat.count < 0 && cat.groupIndex !in fetched
+            cat.id == "all" || cat.id == "recent" -> !wholeHeld
+            else -> false
+        }
+        return if (slow) REST_SLOW_MS else REST_CACHED_MS
+    }
+
     /** The index of a category by id, or -1. */
     fun categoryIndex(categories: List<VodCategory>, id: String): Int = categories.indexOfFirst { it.id == id }
 
@@ -651,29 +675,34 @@ class VodViews(private val cache: Cache, private val store: Store, private val p
     /** A provider category's items with `Cache.generation` as it was before they were read. */
     private class One(val key: String, val generation: Long, val items: List<CatalogItem>)
 
-    private var all: All? = null
+    // Both are written under this object's lock, which an open holds for as long as it reads.
+    // The two questions below read them without it, so the main thread can ask while an open runs.
+    @Volatile private var all: All? = null
 
     /**
      * The provider category opened last. The screen shows its titles, so this holds little the
      * screen does not, and a sort, a decade or Hide watched then decodes nothing, also for a
      * category too large for the cache's memory.
      */
-    private var one: One? = null
+    @Volatile private var one: One? = null
 
-    /** True while the whole catalog of a source is kept (for tests). */
-    val holdsCatalog: Boolean get() = synchronized(this) { all != null }
+    /** True while the whole catalog of a source is kept: All and Recently added then open without reading a file. */
+    val holdsCatalog: Boolean get() = all != null
 
     /**
      * True while the items of that provider category are kept and the source's catalog is as it
      * was when they were read: [open] then needs no `items`, so the caller need not ask the
      * Catalog for them.
      */
-    fun holds(sourceId: String, kind: String, groupIndex: Int): Boolean = synchronized(this) {
+    fun holds(sourceId: String, kind: String, groupIndex: Int): Boolean =
         one?.let { it.key == "$sourceId|$kind|$groupIndex" && it.generation == cache.generation(sourceId) } == true
-    }
 
-    /** Forgets the loaded catalog (after a sync). */
-    fun reset() = synchronized(this) {
+    /**
+     * Forgets the loaded catalog (after a sync). Without the lock, so the main thread never waits
+     * for an open in flight; what that open may still keep answers only for the catalog it read
+     * (the sync time in its key, the generation of its category).
+     */
+    fun reset() {
         all = null
         one = null
     }

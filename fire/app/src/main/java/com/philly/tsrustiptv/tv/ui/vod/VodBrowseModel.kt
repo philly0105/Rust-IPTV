@@ -8,6 +8,10 @@
 //
 // Focus requests (`focusGrid`, `focusCategory`, `focusEmpty`) are state the screen's items act
 // on; a covered screen refuses focus, so a late answer never moves it.
+//
+// A screen that is left keeps what it showed while the app runs (`VodKept`): the next visit to the
+// tab opens on that category, with its grid in the first frame, and reads again only what changed
+// since (`restore`, `start`).
 package com.philly.tsrustiptv.tv.ui.vod
 
 import android.content.Context
@@ -23,6 +27,7 @@ import com.philly.tsrustiptv.core.Movie
 import com.philly.tsrustiptv.core.Outcome
 import com.philly.tsrustiptv.core.Series
 import com.philly.tsrustiptv.core.Source
+import com.philly.tsrustiptv.core.Store
 import com.philly.tsrustiptv.core.Vod
 import com.philly.tsrustiptv.core.VodCategory
 import com.philly.tsrustiptv.core.VodCounts
@@ -54,6 +59,38 @@ class VodEmpty(@DrawableRes val icon: Int?, val title: String, val message: Stri
 /** Where focus is on the screen. */
 enum class VodArea { None, Source, Categories, Grid, Empty }
 
+/**
+ * What a screen's content was read under, taken before the read: the Store's write stamp (marks,
+ * settings, locks, sources), the catalog's generation, and what the parental rules decide by.
+ * While all of it stands, what was read is what a new read would give.
+ */
+private data class VodBasis(val store: Long, val sources: Int, val generation: Long, val parental: List<Any>)
+
+/** The grid a screen showed when it was left, with what it was read under. */
+private class VodKeptView(
+    val basis: VodBasis,
+    val sort: String,
+    val hideWatched: Boolean,
+    val groups: List<Group>,
+    val categories: List<VodCategory>,
+    val marks: VodMarks,
+    val titles: List<VodTitle>,
+    val decades: List<DecadeCount>,
+    val gridIndex: Int,
+    val gridFirst: Int,
+    val inGrid: Boolean,
+)
+
+/**
+ * What a Movies or Series screen was on when it was left: the source, the category and the
+ * decade, and its grid when that had titles, [VodBrowseModel.KEPT_MAX] at most. One per kind,
+ * for as long as the app runs.
+ */
+private class VodKept(val sourceId: String, val catId: String, val decade: Int, val view: VodKeptView?)
+
+/** By kind. Read and written on the main thread only (the screen's composition and its disposal). */
+private val kept = HashMap<String, VodKept>()
+
 class VodBrowseModel(
     private val app: App,
     val kind: String,
@@ -65,6 +102,13 @@ class VodBrowseModel(
         /** The grid: six posters a row, two rows a page (Rewind / Fast forward). */
         const val COLUMNS = 6
         const val ROWS = 2
+
+        /**
+         * The most titles of a grid kept for the tab's next visit: about 2 MB of titles at most
+         * per kind, and mostly ones the cache's memory holds too. A larger grid (All of a
+         * playlist) is read again.
+         */
+        const val KEPT_MAX = 5000
     }
 
     private val views = VodViews(app.cache, app.store, app.parental)
@@ -106,12 +150,24 @@ class VodBrowseModel(
     /** The poster that had focus last. */
     var gridIndex by mutableStateOf(0)
 
+    /** The first poster in view, as the grid reports it: where a kept grid opens again. */
+    var gridFirst = 0
+
     /** Focus requests: the index to focus (the screen scrolls to it first), -1 for none. */
     var focusGrid by mutableStateOf(-1)
     var focusCategory by mutableStateOf(-1)
     var focusEmpty by mutableStateOf(false)
 
     private var groups: List<Group> = emptyList()
+
+    /** What `groups`, the marks and the view were read under: taken before the groups were read. */
+    private var basis: VodBasis? = null
+
+    /** True when [restore] put a kept grid on screen that nothing has changed under since. */
+    private var keptCurrent = false
+
+    /** The on-demand categories fetched since `groups` was read: their counts there still say "not yet". */
+    private val fetched = HashSet<Int>()
     private var decades: List<DecadeCount> = emptyList()
     private var catId = ""
     private var wantSourceId = ""
@@ -129,10 +185,73 @@ class VodBrowseModel(
 
     private fun text(id: Int, vararg args: Any): String = context.getString(id, *args)
 
-    fun start() {
+    private fun basisOf(sourceId: String): VodBasis = VodBasis(
+        app.store.changes.value.stamp, app.store.sourcesChanged.value, app.cache.generation(sourceId),
+        listOf(
+            app.parental.isEnabled(), app.parental.mode(), app.parental.autoLockAdult(), app.parental.unlocked.value,
+            app.store.keys(Store.HIDDEN), app.store.keys(Store.LOCKS),
+        ),
+    )
+
+    /**
+     * Called while the screen is first composed, so its first frame has it: the source, category
+     * and decade the tab was left on, and the grid it showed. The grid is shown only when the
+     * parental rules decide by what they decided by then (a title hidden or locked since must not
+     * show for a moment), and [start] then reads again only if something else changed. Everything
+     * here is in memory.
+     */
+    fun restore() {
         sort = Vod.sortKey(app.store.str("vodSort"))
         hideWatched = app.store.bool("vodHideWatched")
-        loadSources(quiet = false)
+        val k = kept[kind] ?: return
+        val shown = shownSources()
+        val s = shown.firstOrNull { it.id == k.sourceId } ?: return
+        // Enough for the load in `start` to open on that category again.
+        sources = shown
+        source = s
+        catId = k.catId
+        decade = k.decade
+        val view = k.view ?: return
+        val now = basisOf(s.id)
+        val index = Vod.categoryIndex(view.categories, k.catId)
+        if (view.basis.parental != now.parental || view.sort != sort || view.hideWatched != hideWatched || index < 0) return
+        groups = view.groups
+        marks = view.marks
+        categories = view.categories
+        catIndex = index
+        titles = view.titles
+        decades = view.decades
+        viewReady = true
+        gridIndex = view.gridIndex.coerceIn(0, titles.size - 1)
+        gridFirst = view.gridFirst
+        basis = view.basis
+        keptCurrent = view.basis == now
+        // Focus goes where it was; what is read again behind the grid does not move it.
+        userMoved = true
+        if (view.inGrid) focusGrid = gridIndex else focusCategory = index
+    }
+
+    /** Loads the screen, behind the kept grid when [restore] put one up. */
+    fun start() {
+        // The kept grid is on screen and nothing it was read from changed: there is nothing to read.
+        if (keptCurrent) return
+        loadSources(quiet = titles.isNotEmpty())
+    }
+
+    /** The screen is leaving: what it shows is kept for the tab's next visit. */
+    fun leave() {
+        val s = source
+        val at = basis
+        if (s == null || catId.isEmpty()) {
+            kept.remove(kind)
+            return
+        }
+        val view = if (at != null && viewReady && titles.isNotEmpty() && titles.size <= KEPT_MAX) {
+            VodKeptView(at, sort, hideWatched, groups, categories, marks, titles, decades, gridIndex, gridFirst, area == VodArea.Grid)
+        } else {
+            null
+        }
+        kept[kind] = VodKept(s.id, catId, decade, view)
     }
 
     /** A source was added, edited, deleted or synced. */
@@ -149,10 +268,12 @@ class VodBrowseModel(
 
     // ---- sources and groups ----------------------------------------------------------------------
 
+    private fun shownSources(): List<Source> = app.store.sources().filter { it.lastSync <= 0 || it.counts[kind] != 0 }
+
     /** Picks the source and loads its groups. `quiet` keeps what is on screen until the new groups arrive. */
     private fun loadSources(quiet: Boolean) {
         val all = app.store.sources()
-        sources = all.filter { it.lastSync <= 0 || it.counts[kind] != 0 }
+        sources = shownSources()
         if (all.isEmpty()) return showNoSources(text(R.string.vod_no_sources_title), text(R.string.vod_no_sources_body))
         if (sources.isEmpty()) {
             return showNoSources(text(if (kind == Kind.SERIES) R.string.vod_no_kind_series else R.string.vod_no_kind_movie), text(R.string.vod_no_kind_body))
@@ -183,6 +304,8 @@ class VodBrowseModel(
             empty = null
             spinner = text(R.string.vod_loading_categories)
         }
+        // Before anything is read: a change from here on makes the next visit read again.
+        val readAt = basisOf(s.id)
         groupsJob = scope.launch {
             // A first sync can take a while: the spinner says what it is doing.
             val progress = launch {
@@ -202,11 +325,11 @@ class VodBrowseModel(
             // hiding all of them: only the raw list tells them apart.
             val noneListed = out is Outcome.Ok && out.data.isEmpty() &&
                 withContext(Dispatchers.IO) { app.cache.groups(s.id, kind) }.isNullOrEmpty()
-            onGroups(s, out, keep, noneListed)
+            onGroups(s, out, keep, noneListed, readAt)
         }
     }
 
-    private fun onGroups(s: Source, out: Outcome<List<Group>>, quiet: Boolean, noneListed: Boolean) {
+    private fun onGroups(s: Source, out: Outcome<List<Group>>, quiet: Boolean, noneListed: Boolean, readAt: VodBasis) {
         when (out) {
             is Outcome.Err -> {
                 if (quiet || out.code == ErrorCode.CANCELLED) return
@@ -220,6 +343,8 @@ class VodBrowseModel(
                 if (noneListed) return showNoGroups(s)
                 // -1: a group fetched on demand, not opened yet.
                 groups = app.parental.filterGroups(out.data, s.id, kind).filter { it.count != 0 }
+                basis = readAt
+                fetched.clear()
                 marks = Vod.marks(app.store, kind, s.id)
                 val keepId = catId
                 categories = buildCategories()
@@ -266,14 +391,24 @@ class VodBrowseModel(
 
     /**
      * Browsing the column opens the category it rests on, after a short pause, so scrolling past
-     * categories doesn't load each one. Only a key press moves the column: focus that comes back
-     * by itself (after a dialog, a reload) changes nothing.
+     * categories doesn't load each one. The pause is `Vod.categoryRest`: 100 ms for a category the
+     * cache holds, 300 ms for one that needs a request to the provider or a read of the whole
+     * catalog. It counts from the last key, not from the focus change, so a held key (a repeat
+     * every 50 ms) opens nothing on the way, also when the main thread handles a repeat late.
+     * Only a key press moves the column: focus that comes back by itself (after a dialog, a
+     * reload) changes nothing.
      */
     fun onCategoryFocused(index: Int) {
         catJob?.cancel()
         if (index == catIndex || SystemClock.uptimeMillis() - lastKeyAt > 500) return
+        val cat = categories.getOrNull(index) ?: return
+        val rest = Vod.categoryRest(cat, fetched, views.holdsCatalog)
         catJob = scope.launch {
-            delay(300)
+            while (true) {
+                val left = lastKeyAt + rest - SystemClock.uptimeMillis()
+                if (left <= 0) break
+                delay(left)
+            }
             if (index in categories.indices && index != catIndex) selectCategory(index)
         }
     }
@@ -331,6 +466,7 @@ class VodBrowseModel(
             viewReady = false
             titles = emptyList()
             gridIndex = 0
+            gridFirst = 0
             empty = null
             spinner = text(R.string.vod_loading_titles)
         }
@@ -345,16 +481,22 @@ class VodBrowseModel(
         )
         viewJob = scope.launch {
             var items = args
-            if (cat.lazy) {
-                // A group fetched on demand: the Catalog fetches it first (from its cache when it
-                // already has it), then the view is built.
-                when (val fetched = app.catalog.items(s.id, kind, cat.groupIndex)) {
+            // A group fetched on demand: the Catalog fetches it first (from its cache when it
+            // already has it), then the view is built. Not when the worker still holds it from
+            // its last open (a sort or filter change, a marks refresh): nothing is read then.
+            if (cat.lazy && !views.holds(s.id, kind, cat.groupIndex)) {
+                // Read before the items are: the worker keeps them for the catalog they are of.
+                val at = app.cache.generation(s.id)
+                when (val got = app.catalog.items(s.id, kind, cat.groupIndex)) {
                     is Outcome.Err -> {
-                        if (fetched.code == ErrorCode.CANCELLED) return@launch
+                        if (got.code == ErrorCode.CANCELLED) return@launch
                         spinner = ""
-                        return@launch showError(fetched, "retryOpen")
+                        return@launch showError(got, "retryOpen")
                     }
-                    is Outcome.Ok -> items = args.copy(items = fetched.data)
+                    is Outcome.Ok -> {
+                        fetched.add(cat.groupIndex)
+                        items = args.copy(items = got.data, itemsAt = at)
+                    }
                 }
             }
             val out = views.open(items) { done, total ->

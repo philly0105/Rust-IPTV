@@ -92,6 +92,25 @@ class VodTest {
         assertEquals("unknown counts don't add up", 40, Vod.totalCount(groups))
     }
 
+    @Test fun aCategoryTheCacheHoldsOpensAfterAShortRest() {
+        val lazy = listOf(Group("a", "Fetched", 12, index = 0, lazy = true), Group("b", "Not yet", -1, index = 1, lazy = true))
+        val cats = Vod.categories(Kind.MOVIE, lazy, VodCounts(continueWatching = 2, myList = 0))
+        fun rest(id: String, fetched: Set<Int> = emptySet(), wholeHeld: Boolean = false) =
+            Vod.categoryRest(cats.first { it.id == id }, fetched, wholeHeld)
+        assertEquals("saved lists are read by id", Vod.REST_CACHED_MS, rest("continue"))
+        assertEquals(Vod.REST_CACHED_MS, rest("mylist"))
+        assertEquals("a fetched category is a file", Vod.REST_CACHED_MS, rest("g0"))
+        assertEquals("one nobody fetched is a request to the provider", Vod.REST_SLOW_MS, rest("g1"))
+        assertEquals("fetched since the groups were read", Vod.REST_CACHED_MS, rest("g1", fetched = setOf(1)))
+
+        val whole = Vod.categories(Kind.MOVIE, listOf(Group("a", "Films", 0, index = 0), Group("b", "More", 40, index = 1)))
+        assertEquals("a playlist's category is a file whatever its count", Vod.REST_CACHED_MS, Vod.categoryRest(whole.first { it.id == "g0" }, emptySet(), false))
+        for (id in listOf("all", "recent")) {
+            assertEquals("every group file is read", Vod.REST_SLOW_MS, Vod.categoryRest(whole.first { it.id == id }, emptySet(), false))
+            assertEquals("the catalog is held", Vod.REST_CACHED_MS, Vod.categoryRest(whole.first { it.id == id }, emptySet(), true))
+        }
+    }
+
     @Test fun sort() {
         val items = listOf(
             Movie(id = "1", name = "beta", year = "2001", added = 100, rating = "6.1"),

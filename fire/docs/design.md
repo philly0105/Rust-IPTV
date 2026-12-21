@@ -630,6 +630,38 @@ on-demand category comes from `Catalog.items` first. One per browse screen. What
 - `Vod.marks` takes the Store's shared watched set (`watchedSet`), and a sort lowercases a name
   only when two titles tie on the sort's number.
 
+Walking the category column opens the category focus rests on (`VodBrowseModel.onCategoryFocused`,
+`Vod.categoryRest`). The rest is 100 ms for a category the cache holds: a provider category with
+a file, Continue watching, My List, and All or Recently added once the whole catalog is held. It
+is 300 ms for one that costs more than a read: an on-demand category nobody fetched yet (its
+`count` is below 0 and the screen has not fetched it since it read the groups), which is a
+request to the provider, so a walk down the column asks for the category it stops on and not for
+each row passed; and All or Recently added before the catalog is held, which read every group
+file. The rest counts from the last key down, not from the focus change, and a held key repeats
+every 50 ms, so nothing opens while a key is held, also when the main thread handles a repeat
+late. Select opens at once.
+
+A tab opened again shows what it was left on. When the screen leaves, the model keeps (`VodKept`,
+one per kind, for as long as the app runs) the source, the category and the decade, and, when
+the grid had between 1 and 5,000 titles (`KEPT_MAX`, about 2 MB at most and mostly titles the
+cache's memory holds too), the grid itself with its groups, column, marks, the focused poster and
+the first poster in view. `VodBrowseModel.restore` runs while the screen is first composed, so
+the first frame draws that grid, with focus where it was (the poster, or the category). Two
+checks decide what follows, both against a `VodBasis` taken before the groups were last read:
+
+- The kept grid is shown only if the parental rules still decide by the same things (controls
+  on, the mode, auto-lock, the session's unlock, the hidden and the locked keys). Otherwise the
+  tab loads as on its first visit, on the kept category: a title hidden or locked since never
+  shows for a moment.
+- Nothing is read when the whole basis stands: the Store's write stamp (marks, settings, sources,
+  locks), `sourcesChanged`, and `Cache.generation` of the source. When any of it moved, the
+  kept grid stays on screen while groups, marks and the view are read again behind it and
+  replace it in place, as after a sync.
+
+A grid that was empty, larger than `KEPT_MAX` (All of a large playlist) or still loading is not
+kept: the tab then opens on the kept category and loads it. A source that is gone drops
+everything kept, and the tab opens on its default category.
+
 ## Parental controls (`core/Parental.kt`)
 
 The Roku `par_*` set on one `Parental(store)`: `isLocked`, `isHidden`, `needsPin`,

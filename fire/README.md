@@ -80,6 +80,8 @@ services' own fonts or logos; **Settings > About > Fonts** shows their licences.
 - **Menu** (or holding **Select**) opens a menu for whatever is focused: favorite, My List, hide,
   lock, mark watched, refresh.
 - **Rewind / Fast forward** jump a page in lists and grids.
+- Movies and Series open again on the category and the poster you left them on, until the app is
+  closed.
 - In Live TV: **Right** or **Select** on a group opens its channels, **Left** or **Back** goes
   back to the groups, and **Back** from the groups goes to the tabs. **Select** on a channel
   previews it, **Select** again (or **Play**) goes full screen. With several sources, **Up** from

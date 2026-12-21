@@ -1198,6 +1198,39 @@ class StreamingBuildTest {
         assertNoRequests(app)
     }
 
+    @Test fun aCopiesFileOfZerosOfTheRightLengthStopsTheMergeAndIsMadeAgain() {
+        val app = TestApp()
+        StreamingFixtures.small(app)
+        build(app)
+        val first = verify(app)
+        // Storage that lost a file's bytes and kept its length: zeros where the copies were. The
+        // stamp's length still matches, and zeros read as copies of empty strings.
+        val file = copiesFile(app, "sa", ServiceId.NETFLIX)
+        file.writeBytes(ByteArray(file.length().toInt()))
+        // Another source changes, so a merge runs and reads every part.
+        app.cache.writeLazyItems("sb", Kind.MOVIE, 2, listOf(Movie("14", "Ostrel Vane", added = 1_700_003_000)))
+        try {
+            build(app)
+            fail("a merge went through a copies file of zeros")
+        } catch (e: java.io.IOException) {
+            // StreamingIndex.refresh() reports it as a storage error and keeps the generation.
+        }
+        assertEquals("the generation before it stays", first.n, current(app).n)
+        assertFalse("the file is gone, so its part is no longer whole", file.exists())
+        assertEquals(emptyList<String>(), StreamingFiles.root(app.cache).list()!!.filter { it.endsWith(".tmp") })
+
+        // The next build makes that category's copies from its items, which never changed, and merges.
+        val report = build(app)
+        assertEquals(1, report.partsBuilt)
+        assertEquals(1, report.categoriesBuilt)
+        assertTrue(report.merged)
+        val gen = verify(app)
+        assertTrue(gen.rows(ServiceId.NETFLIX).none { r -> r.key.isEmpty() || r.c.any { it.i.isEmpty() } })
+        assertTrue(gen.rows(ServiceId.PRIME_VIDEO).any { it.n == "Ostrel Vane" })
+        assertPartIsWhatItsStampSays(app, "sa")
+        assertNoRequests(app)
+    }
+
     @Test fun aPartFileCutShortOrMissingIsRebuiltAndTheGenerationStays() {
         val app = TestApp()
         StreamingFixtures.small(app)

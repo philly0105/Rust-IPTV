@@ -124,20 +124,28 @@ class PartCopy(
     }
 
     companion object {
-        /** The next copy of a copies file. Throws IOException at its end or on bytes that are no copy. */
-        fun read(input: DataInput): PartCopy = PartCopy(
-            f = input.readUTF(),
-            n = input.readUTF(),
-            y = input.readInt(),
-            t = input.readUTF().ifEmpty { null },
-            py = input.readInt(),
-            o = input.readInt(),
-            i = input.readUTF(),
-            p = input.readUTF(),
-            a = input.readLong(),
-            r = input.readUTF(),
-            ne = input.readBoolean(),
-        )
+        /**
+         * The next copy of a copies file. Throws IOException at its end or on bytes that are no
+         * copy. No copy is made of an item without an id, so one read without is none: a file of
+         * zeros (its length on disk and its bytes not) would read as copies of empty strings.
+         */
+        fun read(input: DataInput): PartCopy {
+            val copy = PartCopy(
+                f = input.readUTF(),
+                n = input.readUTF(),
+                y = input.readInt(),
+                t = input.readUTF().ifEmpty { null },
+                py = input.readInt(),
+                o = input.readInt(),
+                i = input.readUTF(),
+                p = input.readUTF(),
+                a = input.readLong(),
+                r = input.readUTF(),
+                ne = input.readBoolean(),
+            )
+            if (copy.i.isEmpty()) throw IOException("a copy without an id")
+            return copy
+        }
     }
 }
 

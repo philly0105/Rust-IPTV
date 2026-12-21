@@ -949,7 +949,10 @@ own at the lowest priority so the screens and the image decoders go first):
    generated and damaged files. Then the new stamp is synced
    and renamed over the old one, and the files it does not name are deleted. So a sync that
    brought nothing new costs reading the items once, and one that changed three categories
-   makes three. A copies file that is not as long as its stamp says is made again. A sync that
+   makes three. A copies file that is not as long as its stamp says is made again. One that
+   has its length and does not read back as its copies (zeros where storage lost the bytes)
+   stops the merge that reads it and is deleted: the last generation keeps answering and the
+   next build makes that category again. A sync that
    commits during the build makes it build that source once more. A deleted source's folder is
    never recreated. `BuildReport.partsBuilt` counts the stamps written, `categoriesBuilt` the
    categories whose copies were made.

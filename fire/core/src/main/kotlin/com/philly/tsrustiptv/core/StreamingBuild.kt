@@ -347,6 +347,12 @@ class StreamingBuilder(
     /** What step 1 found for a source before building: its matched groups in build order and the fingerprint. */
     private class Plan(val meta: Meta, val groups: List<Planned>, val fp: Long)
 
+    /**
+     * A copies file that does not hold the copies its stamp counts. Its length was the stamp's, so
+     * its bytes are not the ones written.
+     */
+    private class DamagedCopies(val file: File) : IOException("a copies file does not read back")
+
     /** A copies file (or a run file of several) the merge of a service reads, with what its copies share. */
     private class CopiesFile(val file: File, val count: Int, val source: Int, val ordinal: Int, val kind: String, val run: Boolean = false)
 
@@ -861,6 +867,13 @@ class StreamingBuilder(
                     BufferedOutputStream(LockedOutput(StreamingFiles.titlesFile(generation, service.id)), BUFFER).use { out ->
                         mergeCursors(cursors, out)
                     }
+                } catch (e: DamagedCopies) {
+                    // Its key names the items it was made from, so a sync that brings the same
+                    // items back would keep it as it is. Gone, the part is no longer what its
+                    // stamp says and the next build makes the category's copies again. This merge
+                    // stops: a generation without the category's titles would hide that.
+                    cache.underReadLock { e.file.delete() }
+                    throw e
                 } finally {
                     cursors.forEach { it.close() }
                     cache.underReadLock { runs.forEach { it.delete() } }
@@ -1176,9 +1189,11 @@ class StreamingBuilder(
     /**
      * Reads a copies file, or a run file of several, one copy ahead. `source`, `ordinal` and
      * `kind` are the head's: a copies file's are its category's, a run file names them per copy.
-     * Opening throws FileNotFoundException when the file is gone.
+     * Opening throws FileNotFoundException when the file is gone, and opening or advancing
+     * DamagedCopies when the file does not hold the copies it should.
      */
     private class Cursor(of: CopiesFile) {
+        private val file = of.file
         private val input = DataInputStream(BufferedInputStream(FileInputStream(of.file), CURSOR_BUFFER))
         private val run = of.run
         private var left = of.count
@@ -1212,9 +1227,10 @@ class StreamingBuilder(
                 }
                 head = PartCopy.read(input)
             } catch (e: IOException) {
-                // A file that ends before its count (the stamp's length lets none through) gives
-                // the copies it holds.
+                // The stamp's length let the file through, so it ends before its count or holds
+                // what is no copy only when its bytes are not the ones written.
                 close()
+                throw DamagedCopies(file)
             }
         }
 

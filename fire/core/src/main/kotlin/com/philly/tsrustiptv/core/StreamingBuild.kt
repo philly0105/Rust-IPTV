@@ -2,39 +2,283 @@
 // catalog cache, then a k-way merge of every source's part into one generation. It reads the
 // Cache and the Store only; nothing here can reach a provider, so building costs no request.
 //
-// Memory stays bounded whatever the library's size (4.7): one decoded group file, one service's
-// copies from one source, and during the merge one block of equal title keys across sources plus
-// about 18 bytes per title of the service being merged and 16 bytes per ref and key record. No
-// title list of a whole source is ever held. The heap test builds 200,000 titles in 48 MB, from four
-// sources and from one.
+// A part is one copies file per matched category, named by a hash of what its copies were made
+// from. A category whose items file comes back from a sync with the bytes it had keeps its file:
+// the build reads the items once to hash them and makes nothing. Only a category whose items
+// changed goes through the title rules again, and a build that finds every file's size and time
+// as they were reads nothing at all.
+//
+// Memory stays bounded whatever the library's size (4.7): one buffer as long as the longest items
+// file, one category's items and copies, and during the merge one open copies file with a 4 KB buffer per
+// category of the service being merged (CURSOR_MAX at most: past that they are merged into run
+// files first), one block of equal title keys across sources, about 18 bytes per title of that
+// service (12 more while its orders are written) and 16 bytes per ref and key record. No title
+// list of a whole source or service is ever held. The heap test builds 200,000 titles in 48 MB,
+// from four sources and from one.
 //
 // What is on disk is what was written (4.4): every file is synced before anything vouches for it.
-// A part's .jsonl files are synced before its stamp, which records their lengths and a hash of
-// their bytes; a part whose files no longer have those lengths is rebuilt. A generation's files are
-// synced before it is renamed into place, and current.txt before it names it. Whether a merge is
-// due is read from the disk alone: the parts' hashes against the ones the generation was merged
-// from, never a clock.
+// A part's copies files are synced before its stamp, which records their lengths, and the stamp
+// replaces the old one in one rename; a copies file that no longer has its length is made again.
+// A generation's files are synced before it is renamed into place, and current.txt before it
+// names it. Whether a merge is due is read from the disk alone: the parts' hashes against the
+// ones the generation was merged from, never a clock.
 //
 // No title line outgrows what the reader reads (TitleBounds below): a line the reader gave up on
 // would mark the generation damaged, and the rebuild would write the same line again.
 package com.philly.tsrustiptv.core
 
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
+import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
-import java.io.BufferedReader
+import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.IOException
-import java.io.InputStreamReader
 import java.io.OutputStream
 import java.util.PriorityQueue
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
+
+/**
+ * The one thread every build runs on, at the lowest priority (which Android maps to the lowest
+ * nice value). A build is seconds of one core's work, and the user may be browsing beside it: on
+ * the IO pool it ran level with the image decoders and close to the screens. Here it gives way
+ * to both and only takes longer when the device is busy. The thread ends after five idle seconds.
+ */
+private val buildThread = ThreadPoolExecutor(0, 1, 5L, TimeUnit.SECONDS, LinkedBlockingQueue()) { task ->
+    Thread(task, "streaming-build").apply {
+        isDaemon = true
+        priority = Thread.MIN_PRIORITY
+    }
+}.asCoroutineDispatcher()
+
+/**
+ * The fields of a cached Movie or Series that a copy is made from, under the names both write
+ * them with. The rest of an item (its address, its headers, its extension) is skipped undecoded.
+ */
+@Serializable
+internal class PartItem(
+    val id: String,
+    val name: String = "",
+    val poster: String = "",
+    val year: String = "",
+    val rating: String = "",
+    val added: Long = 0,
+)
+
+/**
+ * Reads the items of a category file from its bytes, the first [n] of [b], making only the
+ * strings a PartItem keeps. Model.json wants the file as one String and makes a String of every
+ * member name and every value it skips, and a decoder per item: together close to half of what a
+ * build from nothing allocated.
+ *
+ * It reads one shape, the one the cache writes: an array of objects without white space, member
+ * names without escapes, the kept fields as strings and a whole number, the skipped ones strings,
+ * whole numbers, true, false or null. At anything else (white space, a nested value such as a
+ * playlist item's headers, a field twice, an item without an id, a file cut short) [items] answers
+ * null and the build decodes the file with Model.json. So no file is read differently from how the
+ * serializer reads it, and a file that is no item list is still the serializer's to refuse:
+ * StreamingBuildTest holds the two together over generated, damaged and hand-made files.
+ */
+internal class PartItemReader(private val b: ByteArray, private val n: Int) {
+    private var i = 0
+
+    /** The string [string] read last, when it was asked to keep it. */
+    private var text = ""
+
+    /** The number [number] read last. */
+    private var value = 0L
+
+    fun items(): ArrayList<PartItem>? {
+        if (n < 2 || b[0] != OPEN_LIST) return null
+        val out = ArrayList<PartItem>()
+        if (b[1] == CLOSE_LIST) return if (n == 2) out else null
+        i = 1
+        while (true) {
+            out += item() ?: return null
+            if (i >= n) return null
+            val c = b[i++]
+            if (c == COMMA) continue
+            return if (c == CLOSE_LIST && i == n) out else null
+        }
+    }
+
+    private fun item(): PartItem? {
+        if (i >= n || b[i] != OPEN) return null
+        i++
+        var id: String? = null
+        var name = ""
+        var poster = ""
+        var year = ""
+        var rating = ""
+        var added = 0L
+        var seen = 0
+        while (true) {
+            // A member name holds no escape, so its bytes are its text. An empty object stops
+            // here too: it has no id.
+            if (i >= n || b[i] != QUOTE) return null
+            val start = i + 1
+            var end = start
+            while (end < n && b[end] != QUOTE) {
+                if (b[end] == BACKSLASH) return null
+                end++
+            }
+            if (end + 1 >= n || b[end + 1] != COLON) return null
+            i = end + 2
+            val field = field(start, end - start)
+            if (field < 0) {
+                if (!skip()) return null
+            } else {
+                if (seen and (1 shl field) != 0) return null
+                seen = seen or (1 shl field)
+                if (field == ADDED) {
+                    if (!number()) return null
+                    added = value
+                } else {
+                    if (!string(keep = true)) return null
+                    when (field) {
+                        ID -> id = text
+                        NAME -> name = text
+                        POSTER -> poster = text
+                        YEAR -> year = text
+                        else -> rating = text
+                    }
+                }
+            }
+            if (i >= n) return null
+            val c = b[i++]
+            if (c == COMMA) continue
+            if (c != CLOSE) return null
+            return PartItem(id ?: return null, name, poster, year, rating, added)
+        }
+    }
+
+    /** Which kept field the member name at [start] is, -1 for any other. */
+    private fun field(start: Int, length: Int): Int {
+        for (f in FIELDS.indices) {
+            val name = FIELDS[f]
+            if (name.size != length) continue
+            var k = 0
+            while (k < length && b[start + k] == name[k]) k++
+            if (k == length) return f
+        }
+        return -1
+    }
+
+    /**
+     * Reads the string that starts at i, into [text] when it is kept. A string with an escape is
+     * handed to the serializer, kept or not: it reads the escape, or refuses one that is none.
+     */
+    private fun string(keep: Boolean): Boolean {
+        if (i >= n || b[i] != QUOTE) return false
+        val start = i + 1
+        var end = start
+        var ascii = true
+        var escaped = false
+        while (true) {
+            if (end >= n) return false
+            val c = b[end]
+            if (c == QUOTE) break
+            if (c == BACKSLASH) {
+                escaped = true
+                end++
+            } else if (c < 0) {
+                ascii = false
+            }
+            end++
+        }
+        i = end + 1
+        if (escaped) {
+            val read = try {
+                Model.json.decodeFromString(String.serializer(), String(b, start - 1, end + 2 - start, Charsets.UTF_8))
+            } catch (e: Exception) {
+                return false
+            }
+            if (keep) text = read
+        } else if (keep) {
+            text = if (end == start) "" else String(b, start, end - start, if (ascii) Charsets.ISO_8859_1 else Charsets.UTF_8)
+        }
+        return true
+    }
+
+    /**
+     * Reads the whole number at i into [value], as Long.toString writes one: digits behind an
+     * optional minus, no leading zero, 18 digits at most so it cannot overflow.
+     */
+    private fun number(): Boolean {
+        var at = i
+        val negative = at < n && b[at] == MINUS
+        if (negative) at++
+        val first = at
+        var v = 0L
+        while (at < n && b[at] >= ZERO && b[at] <= NINE && at - first < 19) {
+            v = v * 10 + (b[at] - ZERO)
+            at++
+        }
+        val digits = at - first
+        if (digits == 0 || digits > 18 || (digits > 1 && b[first] == ZERO) || (negative && v == 0L)) return false
+        value = if (negative) -v else v
+        i = at
+        return true
+    }
+
+    /** Skips the value of a field no copy is made from. */
+    private fun skip(): Boolean {
+        if (i >= n) return false
+        return when (b[i]) {
+            QUOTE -> string(keep = false)
+            TRUE[0] -> word(TRUE)
+            FALSE[0] -> word(FALSE)
+            NULL[0] -> word(NULL)
+            else -> number()
+        }
+    }
+
+    private fun word(word: ByteArray): Boolean {
+        if (i + word.size > n) return false
+        for (k in word.indices) if (b[i + k] != word[k]) return false
+        i += word.size
+        return true
+    }
+
+    private companion object {
+        const val OPEN_LIST: Byte = 0x5b
+        const val CLOSE_LIST: Byte = 0x5d
+        const val OPEN: Byte = 0x7b
+        const val CLOSE: Byte = 0x7d
+        const val QUOTE: Byte = 0x22
+        const val BACKSLASH: Byte = 0x5c
+        const val COLON: Byte = 0x3a
+        const val COMMA: Byte = 0x2c
+        const val MINUS: Byte = 0x2d
+        const val ZERO: Byte = 0x30
+        const val NINE: Byte = 0x39
+
+        /** PartItem's fields under the names the cache writes, each at its number below. */
+        val FIELDS = listOf("id", "name", "poster", "year", "rating", "added").map { it.toByteArray(Charsets.US_ASCII) }
+        const val ID = 0
+        const val NAME = 1
+        const val POSTER = 2
+        const val YEAR = 3
+        const val ADDED = 5
+
+        val TRUE = "true".toByteArray(Charsets.US_ASCII)
+        val FALSE = "false".toByteArray(Charsets.US_ASCII)
+        val NULL = "null".toByteArray(Charsets.US_ASCII)
+    }
+}
 
 /**
  * Builds the Streaming index from the cache on disk. One build at a time: StreamingIndex.refresh()
@@ -48,37 +292,38 @@ class StreamingBuilder(
     private val cleared: StateFlow<Int>,                 // catalog.cleared
     /** Suspends while the idle gate is closed (4.6); called between groups. Tests pass {}. */
     private val gate: suspend () -> Unit = {},
+    /** Copies files a service's merge holds open at once. Tests lower it to merge through run files. */
+    private val cursorMax: Int = CURSOR_MAX,
+    /** The clock a build takes its year from. Tests move it into another year. */
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
     /**
-     * Steps 1 and 2 below: builds the parts that changed and, when step 2 is due, merges and swaps
-     * in a new generation (renames, writes current.txt, deletes old generations). Does not load the
-     * summary into memory or touch any status: StreamingIndex.refresh() does that after it returns.
-     * Catches OutOfMemoryError as 4.7 says and reports it.
+     * Steps 1 and 2 below: builds the copies of the categories that changed and, when step 2 is
+     * due, merges and swaps in a new generation (renames, writes current.txt, deletes old
+     * generations). Does not load the summary into memory or touch any status:
+     * StreamingIndex.refresh() does that after it returns. Catches OutOfMemoryError as 4.7 says
+     * and reports it.
      *
      * `titles` in the report counts the titles of the generation this build swapped in, 0 when it
      * merged nothing. A build abandoned because Clear cache or Reset wiped the cache under it
      * returns `merged = false` and leaves no new generation. A storage failure (disk full, a
-     * folder that cannot be written) removes the build's temporary folders and throws the
-     * IOException, so the caller can report "storage"; cancellation does the same with its own
-     * exception.
+     * folder that cannot be written) removes the files and folders the build had not finished and
+     * throws the IOException, so the caller can report "storage"; cancellation does the same with
+     * its own exception.
      */
-    suspend fun build(): BuildReport = withContext(Dispatchers.IO) {
+    suspend fun build(): BuildReport = withContext(buildThread) {
         val run = Run(cleared.value)
         try {
             run.go()
         } catch (e: OutOfMemoryError) {
             run.cleanUp()
-            BuildReport(run.built, run.deleted, merged = false, titles = 0, outOfMemory = true)
+            run.report(merged = false, titles = 0, outOfMemory = true)
         } catch (e: Abandoned) {
             run.cleanUp()
-            BuildReport(run.built, run.deleted, merged = false, titles = 0, outOfMemory = false)
+            run.report(merged = false, titles = 0)
         } catch (e: IOException) {
             run.cleanUp()
-            if (run.clearedMoved()) {
-                BuildReport(run.built, run.deleted, merged = false, titles = 0, outOfMemory = false)
-            } else {
-                throw e
-            }
+            if (run.clearedMoved()) run.report(merged = false, titles = 0) else throw e
         } catch (e: Throwable) {
             run.cleanUp()
             throw e
@@ -93,30 +338,62 @@ class StreamingBuilder(
     /** A source's part as the merge reads it. */
     private class SourcePart(val sourceId: String, val dir: File, val stamp: PartStamp)
 
-    /** One matched group of a source in build order, with the kind of the list it came from. */
-    private class Planned(val kind: String, val group: Group, val match: ServiceMatch)
+    /**
+     * One matched group of a source in build order, with the kind of the list it came from and
+     * its items file's length and time (-1 without one).
+     */
+    private class Planned(val kind: String, val group: Group, val match: ServiceMatch, val size: Long, val time: Long)
 
     /** What step 1 found for a source before building: its matched groups in build order and the fingerprint. */
     private class Plan(val meta: Meta, val groups: List<Planned>, val fp: Long)
 
+    /**
+     * A copies file that does not hold the copies its stamp counts. Its length was the stamp's, so
+     * its bytes are not the ones written.
+     */
+    private class DamagedCopies(val file: File) : IOException("a copies file does not read back")
+
+    /** A copies file (or a run file of several) the merge of a service reads, with what its copies share. */
+    private class CopiesFile(val file: File, val count: Int, val source: Int, val ordinal: Int, val kind: String, val run: Boolean = false)
+
     private inner class Run(private val clearedAtStart: Int) {
         var built = 0
         var deleted = 0
+        var categories = 0
+
+        /** Files and folders this run wrote that nothing vouches for yet. */
         private val temporary = ArrayList<File>()
 
+        /**
+         * The year the title rules count as now: a title's year is read up to two years past it,
+         * so it is part of every copies key, and a stamp of another year hands no copies on
+         * ([part]): a new year makes them all again.
+         */
+        private val year = TitleRules.utcYear(clock())
+
+        /**
+         * The items file being read: one buffer for every category of the build, as long as the
+         * longest of them, where each read made an array of its own.
+         */
+        private var items = ByteArray(0)
+
         fun clearedMoved(): Boolean = cleared.value != clearedAtStart
+
+        fun report(merged: Boolean, titles: Int, outOfMemory: Boolean = false): BuildReport =
+            BuildReport(built, deleted, merged, titles, outOfMemory, categories)
 
         private fun checkCleared() {
             if (clearedMoved()) throw Abandoned()
         }
 
-        /** Deletes the temporary folders this run made. Never throws: it runs on the way out of a failure. */
+        /** Deletes what this run left unfinished. Never throws: it runs on the way out of a failure. */
         fun cleanUp() {
-            for (dir in temporary) {
+            for (f in temporary) {
                 try {
-                    cache.underReadLock { dir.deleteRecursively() }
+                    cache.underReadLock { f.deleteRecursively() }
                 } catch (e: Exception) {
-                    // Left for the next build, which clears its temporary folders before use.
+                    // Left for the next build: a part's next stamp removes the files it does not
+                    // name, and a merge clears its temporary folder before use.
                 }
             }
             temporary.clear()
@@ -128,30 +405,29 @@ class StreamingBuilder(
                 checkCleared()
                 part(source.id)?.let(parts::add)
             }
+            // The merge reads no items file.
+            items = ByteArray(0)
             checkCleared()
             val onDisk = StreamingFiles.loadCurrent(cache)
             // Due when the parts on disk (in store order, each with its hash) are not the ones the
-            // generation was merged from, or when no usable generation is on disk. A part rebuilt
-            // with the bytes it had (a re-sync that changed nothing) keeps its hash and merges
-            // nothing; a merge the app was killed in is made up whatever the clock says.
+            // generation was merged from, or when no usable generation is on disk. A part that
+            // came back from a sync with the copies it had keeps its hash and merges nothing; a
+            // merge the app was killed in is made up whatever the clock says.
             val merged = parts.map { MergedPart(it.sourceId, it.stamp.hash) }
-            if (onDisk != null && onDisk.second.parts == merged) {
-                return BuildReport(built, deleted, merged = false, titles = 0, outOfMemory = false)
-            }
+            if (onDisk != null && onDisk.second.parts == merged) return report(merged = false, titles = 0)
             val titles = merge(parts, onDisk?.first ?: 0)
-            return BuildReport(built, deleted, merged = true, titles = titles, outOfMemory = false)
+            return report(merged = true, titles = titles)
         }
 
         // ---- step 1: one source's part -----------------------------------------------------------
 
-        /** The source's part, built when its cache changed; null when the source has no catalog. */
+        /** The source's part, brought up to its cache; null when the source has no catalog. */
         private suspend fun part(sourceId: String): SourcePart? {
             val dir = StreamingFiles.partDir(cache, sourceId)
-            val tmp = StreamingFiles.partTmp(cache, sourceId)
             var meta = cache.meta(sourceId)
             if (meta == null) {
                 val had = cache.underReadLock {
-                    tmp.deleteRecursively()
+                    StreamingFiles.partTmp(cache, sourceId).deleteRecursively()
                     dir.exists().also { if (it) dir.deleteRecursively() }
                 }
                 if (had) deleted++
@@ -161,48 +437,64 @@ class StreamingBuilder(
             // from the new catalog, and keep the old part when even that one is overtaken.
             for (attempt in 0..1) {
                 val plan = plan(sourceId, meta!!)
-                // A part whose files are not the ones its stamp describes (emptied or cut short by a
-                // power cut) is never trusted, nor kept as a fallback: merging it would drop titles
-                // under a hash that says they are there.
-                val old = StreamingFiles.readStamp(dir)?.takeIf { intact(dir, it) }
-                if (old != null && old.fp == plan.fp && old.rules == StreamingFiles.RULES) {
-                    return SourcePart(sourceId, dir, old)
-                }
-                val stamp = buildPart(sourceId, plan, tmp) ?: return old?.let { SourcePart(sourceId, dir, it) }
+                // Copies made under other rules are not these rules' copies: none is kept.
+                val old = StreamingFiles.readStamp(dir)?.takeIf { it.rules == StreamingFiles.RULES }
+                // A part with a copies file that is not the one its stamp describes (emptied or cut
+                // short by a power cut) is never merged, nor kept as a fallback: it would drop
+                // titles under a hash that says they are there. Its other files are still good.
+                val whole = if (old != null && intact(dir, old)) SourcePart(sourceId, dir, old) else null
+                if (whole != null && old!!.fp == plan.fp) return whole
+                val fresh = ArrayList<File>()
+                // Nor are copies made in another year, and their items files' sizes and times,
+                // which a new year leaves as they were, do not tell them: every category is read
+                // again. Until that is done the old part is still the source's titles.
+                val stamp = buildPart(sourceId, plan, dir, old?.takeIf { it.year == year }, fresh) ?: return whole
                 val now = cache.meta(sourceId)
                 if (now == null || now.syncedAt != plan.meta.syncedAt) {
-                    cache.underReadLock { tmp.deleteRecursively() }
-                    meta = now ?: return old?.let { SourcePart(sourceId, dir, it) }
+                    discard(fresh)
+                    meta = now ?: return whole
                     continue
                 }
-                // The part's files were synced as they closed; the stamp vouches for them, so it
-                // goes to disk after them and before the rename makes it the part.
-                cache.underReadLock {
-                    StreamingFiles.writeSynced(File(tmp, StreamingFiles.STAMP), Model.json.encodeToString(PartStamp.serializer(), stamp).toByteArray(Charsets.UTF_8))
-                    StreamingFiles.syncDir(tmp)
-                }
                 checkCleared()
-                cache.underReadLock {
-                    if (dir.exists() && !dir.deleteRecursively()) throw IOException("an old part could not be removed")
-                    if (!tmp.renameTo(dir)) throw IOException("a part could not be moved into place")
-                    StreamingFiles.syncDir(cache.dir(sourceId))
-                }
-                temporary.remove(tmp)
+                commit(sourceId, dir, stamp)
+                temporary.removeAll(fresh.toSet())
                 built++
                 return SourcePart(sourceId, dir, stamp)
             }
-            return StreamingFiles.readStamp(dir)?.takeIf { intact(dir, it) }?.let { SourcePart(sourceId, dir, it) }
+            return StreamingFiles.readStamp(dir)?.takeIf { it.rules == StreamingFiles.RULES && intact(dir, it) }?.let { SourcePart(sourceId, dir, it) }
+        }
+
+        /** Whether every copies file of a part has the length its stamp gives. */
+        private fun intact(dir: File, stamp: PartStamp): Boolean = cache.underReadLock {
+            stamp.groups.all { it.len == 0L || StreamingFiles.partFile(dir, it.key).length() == it.len }
+        }
+
+        /** Removes the copies files of an attempt whose stamp will not be written. */
+        private fun discard(fresh: List<File>) {
+            cache.underReadLock { fresh.forEach { it.delete() } }
+            temporary.removeAll(fresh.toSet())
         }
 
         /**
-         * Whether every file of a part has the length its stamp gives. A service with groups but no
-         * copies has no file, so a file with bytes in its place counts as damage too.
+         * Puts a part's new stamp in the place of the old one, then removes the files it does not
+         * name: the copies of categories that changed or went, and what an interrupted build left.
+         * The copies files were synced as they closed; the stamp vouches for them, so it goes to
+         * disk after them.
          */
-        private fun intact(dir: File, stamp: PartStamp): Boolean = cache.underReadLock {
-            stamp.groups.mapTo(HashSet()) { it.s }.all { service ->
-                val file = StreamingFiles.partFile(dir, service)
-                val length = if (file.isFile) file.length() else 0L
-                length == (stamp.lengths[service] ?: 0L)
+        private fun commit(sourceId: String, dir: File, stamp: PartStamp) {
+            val bytes = Model.json.encodeToString(PartStamp.serializer(), stamp).toByteArray(Charsets.UTF_8)
+            cache.underReadLock {
+                val next = File(dir, StreamingFiles.STAMP_TMP)
+                val target = File(dir, StreamingFiles.STAMP)
+                StreamingFiles.writeSynced(next, bytes)
+                // Android replaces the target on rename; the JVM on Windows needs it gone first.
+                if (!next.renameTo(target) && !(target.delete() && next.renameTo(target))) {
+                    throw IOException("a part's stamp could not be replaced")
+                }
+                StreamingFiles.syncDir(dir)
+                val named = stamp.groups.filter { it.len > 0 }.mapTo(HashSet()) { StreamingFiles.partFile(dir, it.key).name }
+                dir.listFiles()?.forEach { if (it.name != StreamingFiles.STAMP && it.name !in named) it.deleteRecursively() }
+                StreamingFiles.partTmp(cache, sourceId).deleteRecursively()
             }
         }
 
@@ -211,6 +503,7 @@ class StreamingBuilder(
             val fnv = Fnv64()
                 .field(STREAMING_INDEX_VERSION)
                 .field(StreamingFiles.RULES)
+                .field(year)
                 .field(meta.syncedAt)
                 .field(meta.lazy)
                 .field(meta.wholeIndexed?.joinToString(","))
@@ -224,10 +517,20 @@ class StreamingBuilder(
                     val g = m.group
                     val file = cache.file(sourceId, "$kind-g-${g.index}.json")
                     // The file's size and time catch a group fetched again with the same count.
-                    val stat = cache.underReadLock { if (file.isFile) longArrayOf(file.length(), file.lastModified()) else null }
+                    // Both read 0 for a file that is not there, and an items file is never empty,
+                    // so the two answer whether it exists as well.
+                    var size = -1L
+                    var time = -1L
+                    cache.underReadLock {
+                        val length = file.length()
+                        if (length > 0) {
+                            size = length
+                            time = file.lastModified()
+                        }
+                    }
                     fnv.field(g.id).field(g.index).field(g.raw ?: g.name).field(g.name).field(g.is4k).field(g.count)
-                        .field(stat != null).field(stat?.get(0) ?: -1L).field(stat?.get(1) ?: -1L).field(g.wholeEmpty)
-                    planned += Planned(kind, g, m.match)
+                        .field(size >= 0).field(size).field(time).field(g.wholeEmpty)
+                    planned += Planned(kind, g, m.match, size, time)
                 }
             }
             // Stable: equal services keep kind order, then index order.
@@ -236,118 +539,192 @@ class StreamingBuilder(
         }
 
         /**
-         * Writes the part into `tmp` and returns its stamp (not yet written), or null when the
-         * source's folder is gone (a deleted source: the build never recreates its folder).
+         * Brings the part in `dir` up to the plan: makes the copies files it lacks and returns the
+         * new stamp (not yet written), or null when the source's folder is gone (a deleted source:
+         * the build never recreates its folder). `fresh` takes the files it wrote.
          */
-        private suspend fun buildPart(sourceId: String, plan: Plan, tmp: File): PartStamp? {
-            val made = cache.underReadLock {
-                tmp.deleteRecursively()
-                // mkdir, never mkdirs: a deleted source's folder must stay deleted.
-                tmp.mkdir()
-            }
+        private suspend fun buildPart(sourceId: String, plan: Plan, dir: File, old: PartStamp?, fresh: MutableList<File>): PartStamp? {
+            // mkdir, never mkdirs: a deleted source's folder must stay deleted.
+            val made = cache.underReadLock { dir.isDirectory || dir.mkdir() }
             if (!made) {
                 if (!cache.dir(sourceId).isDirectory) return null
                 throw IOException("a part folder could not be made")
             }
-            temporary += tmp
             try {
-                return writePart(sourceId, plan, tmp)
+                return writePart(sourceId, plan, dir, old, fresh)
             } catch (e: IOException) {
                 if (!cache.dir(sourceId).isDirectory || store.source(sourceId) == null) {
-                    cache.underReadLock { tmp.deleteRecursively() }
-                    temporary.remove(tmp)
+                    discard(fresh)
                     return null
                 }
                 throw e
             }
         }
 
-        private suspend fun writePart(sourceId: String, plan: Plan, tmp: File): PartStamp {
+        private suspend fun writePart(sourceId: String, plan: Plan, dir: File, old: PartStamp?, fresh: MutableList<File>): PartStamp {
+            // What the old stamp vouches for and the disk still holds, by copies key, and every
+            // category as the old stamp saw it.
+            val have = HashMap<Long, PartGroup>()
+            val before = HashMap<String, PartGroup>()
+            if (old != null) {
+                cache.underReadLock {
+                    for (g in old.groups) {
+                        before[g.k + GROUP_SEPARATOR + g.id] = g
+                        if (g.key != 0L && (g.len == 0L || StreamingFiles.partFile(dir, g.key).length() == g.len)) have[g.key] = g
+                    }
+                }
+            }
             val groups = ArrayList<PartGroup>(plan.groups.size)
-            val copies = ArrayList<PartCopy>()
-            val hash = Fnv64()
-            val lengths = LinkedHashMap<String, Long>()
-            var service: ServiceId? = null
             for (p in plan.groups) {
                 currentCoroutineContext().ensureActive()
                 gate()
                 currentCoroutineContext().ensureActive()
-                if (p.match.service != service) {
-                    service?.let { writeCopies(tmp, it, copies, hash, lengths) }
-                    service = p.match.service
-                }
                 val g = p.group
-                val items = cache.items(sourceId, p.kind, g.index)
+                // An items file with the size and time it had when its copies were made, under the
+                // names it had, is not read again.
+                val was = before[p.kind + GROUP_SEPARATOR + g.id]
+                var key = if (was != null && p.size >= 0 && was.size == p.size && was.time == p.time && was.n == g.name && was.raw == g.raw) was.key else 0L
+                var read = -1
+                if (p.size >= 0 && have[key] == null) {
+                    read = readItems(sourceId, p)
+                    key = if (read >= 0) copiesKey(p, read) else 0L
+                }
+                val made = have[key]
+                var decoded = false
+                var count = 0
+                var length = 0L
+                if (made != null) {
+                    // The copies of these very items are on disk: nothing to make.
+                    decoded = made.st == StreamingFiles.ITEMS
+                    count = made.c
+                    length = made.len
+                } else if (read >= 0) {
+                    val copies = copiesOf(sourceId, p, read)
+                    if (copies != null) {
+                        decoded = true
+                        count = copies.size
+                        if (count > 0) length = writeCopies(StreamingFiles.partFile(dir, key), copies, fresh)
+                        categories++
+                    }
+                }
                 val state = when {
-                    items != null -> StreamingFiles.ITEMS
+                    decoded -> StreamingFiles.ITEMS
                     g.wholeEmpty == true -> StreamingFiles.EMPTY
                     else -> StreamingFiles.UNKNOWN
                 }
-                var written = 0
-                if (items != null) {
-                    val position = groups.size
-                    // The category half of the language verdict is read once per group (index.rs:733).
-                    val category = ServiceLanguage.categoryVerdict(ServiceDetect.input(g.raw, g.name))
-                    items.forEachIndexed { o, item ->
-                        val copy = copyOf(sourceId, p.kind, item, position, o, category)
-                        if (copy != null) {
-                            copies += copy
-                            written++
-                        }
-                    }
-                }
-                groups += PartGroup(p.kind, g.id, g.index, g.name, g.raw, p.match.service.id, p.match.facets.bits, p.match.lang, state, written)
+                val row = PartGroup(
+                    p.kind, g.id, g.index, g.name, g.raw, p.match.service.id, p.match.facets.bits, p.match.lang, state, count,
+                    key, length, p.size, p.time,
+                )
+                groups += row
+                // A category the provider lists twice under one id shares its file with itself.
+                if (key != 0L) have[key] = row
             }
-            service?.let { writeCopies(tmp, it, copies, hash, lengths) }
-            // The groups are part of what a merge reads (names, indexes, facets, states), so the hash
-            // covers them too; the fingerprint, syncedAt and builtAt stay out, so a part rebuilt from
-            // an unchanged catalog hashes as it did.
-            for (g in groups) hash.text(Model.json.encodeToString(PartGroup.serializer(), g)).byte(0x0a)
-            return PartStamp(STREAMING_INDEX_VERSION, StreamingFiles.RULES, plan.meta.syncedAt, plan.fp, nowSec(), groups, hash.value, lengths)
+            // What a merge reads of a group, and through `key` the copies it will read. The
+            // fingerprint, the items files' stats, syncedAt and builtAt stay out, so a part that
+            // came back the same after a sync hashes as it did.
+            val hash = Fnv64()
+            for (g in groups) {
+                hash.field(g.k).field(g.id).field(g.gi).field(g.n).field(g.raw).field(g.s).field(g.f).field(g.l).field(g.st).field(g.c).field(g.key)
+            }
+            return PartStamp(STREAMING_INDEX_VERSION, StreamingFiles.RULES, plan.meta.syncedAt, plan.fp, nowSec(), groups, hash.value, year)
         }
 
         /**
-         * One item as a part line, or null for a heading row, an item without an id, or one whose id
-         * is too long to index (TitleBounds). Every string is cut here, once, so the part, its hash,
-         * the merge's blocks and keys.bin all see the same values.
+         * Reads a category's items file as it is now into [items] and answers its length, or -1
+         * when it is gone (a sync took it since the plan).
          */
-        private fun copyOf(sourceId: String, kind: String, item: CatalogItem, group: Int, o: Int, category: Int): PartCopy? {
-            if (item.id.isEmpty() || !TitleBounds.idFits(item.id) || isSeparatorName(item.name)) return null
-            val (year, poster, rating, added) = when (item) {
-                is Movie -> Fields(item.year, item.poster, item.rating, item.added)
-                is Series -> Fields(item.year, item.poster, item.rating, item.added)
-                is Channel -> return null
+        private fun readItems(sourceId: String, p: Planned): Int = cache.underReadLock {
+            try {
+                FileInputStream(cache.file(sourceId, "${p.kind}-g-${p.group.index}.json")).use { input ->
+                    // Room for the length the plan saw and one byte more, so the end of a file
+                    // that did not grow is seen without growing the buffer.
+                    if (items.size <= p.size) items = ByteArray((p.size + 1).coerceAtMost(Int.MAX_VALUE - 8L).toInt())
+                    var length = 0
+                    while (true) {
+                        if (length == items.size) items = items.copyOf(items.size * 2)
+                        val more = input.read(items, length, items.size - length)
+                        if (more < 0) break
+                        length += more
+                    }
+                    length
+                }
+            } catch (e: IOException) {
+                -1
             }
+        }
+
+        /**
+         * The name of a category's copies: everything [copiesOf] reads. The items' bytes (the
+         * first `length` of [items]), the
+         * names the category's language is read from, the kind and the rules. The category's id
+         * keeps two categories' files apart; its place and its service are the stamp's, not the
+         * file's, so a category that moves keeps its copies.
+         */
+        private fun copiesKey(p: Planned, length: Int): Long {
+            val key = Fnv64()
+                .field(STREAMING_INDEX_VERSION).field(StreamingFiles.RULES).field(year)
+                .field(p.kind).field(p.group.id).field(p.group.raw).field(p.group.name)
+                .bytes(items, length).value
+            // 0 stands for a category without an items file.
+            return if (key == 0L) 1L else key
+        }
+
+        /**
+         * The copies of one category from its items file's bytes, the first `length` of [items],
+         * sorted by base; null when the bytes are no item list, which the cache reads as a
+         * category not fetched.
+         */
+        private fun copiesOf(sourceId: String, p: Planned, length: Int): ArrayList<PartCopy>? {
+            // A file in the shape the cache writes is read in place; any other is the serializer's.
+            val list = PartItemReader(items, length).items() ?: try {
+                Model.json.decodeFromString(ITEMS, String(items, 0, length, Charsets.UTF_8))
+            } catch (e: Exception) {
+                return null
+            }
+            // The category half of the language verdict is read once per group (index.rs:733).
+            val category = ServiceLanguage.categoryVerdict(ServiceDetect.input(p.group.raw, p.group.name))
+            val copies = ArrayList<PartCopy>(list.size)
+            list.forEachIndexed { o, item -> copyOf(sourceId, p.kind, item, o, category)?.let(copies::add) }
+            copies.sortWith(COPY_ORDER_IN_FILE)
+            return copies
+        }
+
+        /**
+         * One item as a copy, or null for a heading row, an item without an id, or one whose id is
+         * too long to index (TitleBounds). Every string is cut here, once, so the copies file, the
+         * merge's blocks and keys.bin all see the same values.
+         */
+        private fun copyOf(sourceId: String, kind: String, item: PartItem, o: Int, category: Int): PartCopy? {
+            if (item.id.isEmpty() || !TitleBounds.idFits(item.id) || isHeading(item.name)) return null
             // The rules read the whole name, so its year and origin tag count wherever they sit.
             val name = TitleRules.name(item.name)
             // keyInput reads the ref only when the name has no key, so most titles build no ref.
             val ref = if (name.key.isEmpty()) ref(sourceId, kind, item.id) else ""
-            val key = TitleMerge.keyInput(name, ref, year)
+            val key = TitleMerge.keyInput(name, ref, item.year)
             val ne = ServiceLanguage.combine(ServiceLanguage.titleVerdict(item.name), category)
             return PartCopy(
-                kind, TitleBounds.key(key.base), TitleBounds.name(name.display), key.year, key.tag, key.pyear, group, o,
-                item.id, TitleBounds.poster(poster), added, TitleBounds.rating(rating), ne,
+                wellFormed(TitleBounds.key(key.base)), wellFormed(TitleBounds.name(name.display)), key.year, key.tag, key.pyear, o,
+                wellFormed(item.id), wellFormed(TitleBounds.poster(item.poster)), item.added, wellFormed(TitleBounds.rating(item.rating)), ne,
             )
         }
 
         /**
-         * Sorts one service's copies by (k, f), writes them as {serviceId}.jsonl (synced, its bytes
-         * fed to the part's hash and counted into `lengths`) and empties the list.
+         * isSeparatorName, asked only of a name that holds one of the marks a heading row is drawn
+         * with: nearly no title does, and the pattern costs a matcher each time it is asked.
          */
-        private fun writeCopies(tmp: File, service: ServiceId, copies: ArrayList<PartCopy>, hash: Fnv64, lengths: MutableMap<String, Long>) {
-            if (copies.isEmpty()) return
-            copies.sortWith(PART_ORDER)
-            hash.field(service.id)
-            val out = LockedOutput(StreamingFiles.partFile(tmp, service.id), hash)
-            BufferedOutputStream(out, BUFFER).writer(Charsets.UTF_8).use { w ->
-                for (c in copies) {
-                    w.write(Model.json.encodeToString(PartCopy.serializer(), c))
-                    w.write("\n")
-                }
-            }
-            lengths[service.id] = out.written
-            hash.field(out.written)
-            copies.clear()
+        private fun isHeading(name: String): Boolean {
+            for (c in name) if (c == '#' || c == '=' || c == '*' || c == '~' || c == '_') return isSeparatorName(name)
+            return false
+        }
+
+        /** Writes one category's sorted copies (synced) and returns the file's length. */
+        private fun writeCopies(file: File, copies: List<PartCopy>, fresh: MutableList<File>): Long {
+            fresh += file
+            temporary += file
+            val out = LockedOutput(file)
+            DataOutputStream(BufferedOutputStream(out, BUFFER)).use { data -> for (c in copies) c.write(data) }
+            return out.written
         }
 
         // ---- step 2: the merge -------------------------------------------------------------------
@@ -435,8 +812,9 @@ class StreamingBuilder(
             private val keys: Records,
         ) {
             private val groups = ArrayList<GroupRow>()
-            /** [source][position in its PartStamp.groups] -> ordinal in [groups], -1 for another service. */
-            private val ordinals = Array(parts.size) { s -> IntArray(parts[s].stamp.groups.size) { -1 } }
+
+            /** The copies files of the service's groups, each with its group's ordinal in [groups]. */
+            private val files = ArrayList<CopiesFile>()
 
             // Per title, in titles.jsonl order: what the order files sort by.
             private val offsets = IntList()
@@ -447,48 +825,106 @@ class StreamingBuilder(
 
             private val comboIndex = HashMap<String, Int>()
             private val combos = ArrayList<ComboCount>()
+
+            /**
+             * The combo of a title with one copy, by its group and its English verdict (two slots
+             * per group), once that combo exists: most titles have one copy, and finding their
+             * combo here builds no key.
+             */
+            private var single = arrayOfNulls<ComboAt>(0)
             private var pos = 0L
+
+            /** The title line being written: one buffer for every title of the service. */
+            private val line = TitleLineWriter()
 
             fun run(): ServiceDigest? {
                 parts.forEachIndexed { s, part ->
-                    part.stamp.groups.forEachIndexed { j, g ->
-                        if (g.s == service.id) {
-                            ordinals[s][j] = groups.size
-                            groups += GroupRow(s, g.k, g.id, g.gi, g.n, g.f, g.l, g.st)
-                        }
+                    for (g in part.stamp.groups) {
+                        if (g.s != service.id) continue
+                        if (g.c > 0) files += CopiesFile(StreamingFiles.partFile(part.dir, g.key), g.c, s, groups.size, g.k)
+                        groups += GroupRow(s, g.k, g.id, g.gi, g.n, g.f, g.l, g.st)
                     }
                 }
                 if (groups.isEmpty()) return null
+                single = arrayOfNulls(groups.size * 2)
                 val dir = StreamingFiles.serviceDir(generation, service.id)
                 cache.underReadLock { if (!dir.mkdir()) throw IOException("a service folder could not be made") }
                 val cursors = ArrayList<Cursor>()
+                val runs = ArrayList<File>()
                 try {
-                    parts.forEachIndexed { s, part ->
-                        if (ordinals[s].none { it >= 0 }) return@forEachIndexed
-                        val file = StreamingFiles.partFile(part.dir, service.id)
-                        for (kind in KINDS) {
-                            val cursor = try {
-                                Cursor(s, kind, file)
-                            } catch (e: FileNotFoundException) {
-                                break   // no titles from this source, or its part went with its folder
-                            }
-                            if (cursor.head != null) cursors += cursor else cursor.close()
-                        }
+                    // More files than may be open at once: the first cursorMax become one run
+                    // file, in the same order, until few enough are left.
+                    val most = maxOf(2, cursorMax)
+                    var pending: List<CopiesFile> = files
+                    while (pending.size > most) {
+                        val run = File(generation, "run-${runs.size}.tmp")
+                        runs += run
+                        open(pending.subList(0, most), cursors)
+                        val count = writeRun(cursors, run)
+                        pending = pending.subList(most, pending.size) + CopiesFile(run, count, 0, 0, Kind.MOVIE, run = true)
                     }
+                    open(pending, cursors)
                     BufferedOutputStream(LockedOutput(StreamingFiles.titlesFile(generation, service.id)), BUFFER).use { out ->
                         mergeCursors(cursors, out)
                     }
+                } catch (e: DamagedCopies) {
+                    // Its key names the items it was made from, so a sync that brings the same
+                    // items back would keep it as it is. Gone, the part is no longer what its
+                    // stamp says and the next build makes the category's copies again. This merge
+                    // stops: a generation without the category's titles would hide that.
+                    cache.underReadLock { e.file.delete() }
+                    throw e
                 } finally {
                     cursors.forEach { it.close() }
+                    cache.underReadLock { runs.forEach { it.delete() } }
                 }
-                val orders = writeOrders()
+                val orders = LinkedHashMap<String, Int>()
+                val starts = LinkedHashMap<String, Int>()
+                writeOrders(orders, starts)
                 cache.underReadLock { StreamingFiles.syncDir(dir) }
                 val digestCombos = combos.map { Combo(it.g, it.ge, it.k, it.n, it.rated, it.dated) }
-                return ServiceDigest(service.id, groups, digestCombos, offsets.size, orders)
+                return ServiceDigest(service.id, groups, digestCombos, offsets.size, orders, starts)
+            }
+
+            /** Opens a cursor on each file that holds a copy. */
+            private fun open(files: List<CopiesFile>, into: MutableList<Cursor>) {
+                for (f in files) {
+                    val cursor = try {
+                        Cursor(f)
+                    } catch (e: FileNotFoundException) {
+                        continue    // its part went with its source's folder
+                    }
+                    if (cursor.head != null) into += cursor else cursor.close()
+                }
             }
 
             /**
-             * Pulls blocks of equal base from every source in base order. Both kinds of one base
+             * Merges the cursors into one run file in base order, each copy behind its source,
+             * its group's ordinal and its kind; closes and empties them. Returns the copies written.
+             * A run file is read back within this merge and deleted after it, so it is not synced.
+             */
+            private fun writeRun(cursors: MutableList<Cursor>, run: File): Int {
+                var count = 0
+                DataOutputStream(BufferedOutputStream(LockedOutput(run, sync = false), BUFFER)).use { out ->
+                    val queue = PriorityQueue<Cursor>(maxOf(1, cursors.size), CURSOR_ORDER)
+                    queue.addAll(cursors)
+                    while (queue.isNotEmpty()) {
+                        val c = queue.poll()
+                        out.writeInt(c.source)
+                        out.writeInt(c.ordinal)
+                        out.writeBoolean(c.kind == Kind.SERIES)
+                        c.head!!.write(out)
+                        count++
+                        c.advance()
+                        if (c.head != null) queue.add(c) else c.close()
+                    }
+                }
+                cursors.clear()
+                return count
+            }
+
+            /**
+             * Pulls blocks of equal base from every category in base order. Both kinds of one base
              * are taken together so the titles come out in (fkey, ryear, kind) order, the order
              * every rail breaks its ties in: a title's line number is then its tie rank.
              */
@@ -503,23 +939,30 @@ class StreamingBuilder(
                         while (true) {
                             val h = c.head ?: break
                             if (h.f != base) break
-                            val ordinal = ordinals[c.source].getOrElse(h.g) { -1 }
-                            if (ordinal >= 0) block += Entry(c.source, h, ordinal)
+                            block += Entry(c.source, h, c.ordinal, c.kind)
                             c.advance()
                         }
                         if (c.head != null) queue.add(c) else c.close()
                     }
-                    if (block.isNotEmpty()) writeBlock(block, out)
+                    writeBlock(block, out)
                     block.clear()
                 }
             }
 
+            private fun resolve(copies: List<Entry>): List<ResolvedKey> =
+                TitleMerge.resolveBase(copies.map { KeyInput(it.copy.f, it.copy.t, it.copy.y, it.copy.py) })
+
             private fun writeBlock(block: List<Entry>, out: OutputStream) {
+                // One copy is most blocks: it is its title, with nothing to group.
+                if (block.size == 1) {
+                    writeTitle(Title(block[0].kind, resolve(block)[0], arrayListOf(block[0])), out)
+                    return
+                }
                 val titles = ArrayList<Title>(2)
                 for (kind in KINDS) {
-                    val copies = block.filter { it.copy.k == kind }
+                    val copies = block.filter { it.kind == kind }
                     if (copies.isEmpty()) continue
-                    val resolved = TitleMerge.resolveBase(copies.map { KeyInput(it.copy.f, it.copy.t, it.copy.y, it.copy.py) })
+                    val resolved = resolve(copies)
                     val byKey = LinkedHashMap<ResolvedKey, MutableList<Entry>>()
                     copies.forEachIndexed { i, e -> byKey.getOrPut(resolved[i]) { ArrayList(1) }.add(e) }
                     for ((key, members) in byKey) titles += Title(kind, key, members)
@@ -546,27 +989,31 @@ class StreamingBuilder(
                 // The caps of TitleBounds hold a line under TITLE_LINE_WRITE_MAX, and a test pins that
                 // arithmetic. Should it ever be wrong, the worst-ranked copies go before a line may
                 // outgrow the bound; a title whose best copy alone cannot fit is left out.
-                fun encode(kept: List<Entry>): ByteArray {
-                    val row = TitleRow(kind, t.key.fkey, t.key.ryear, name, comboAt(kind, kept), kept.map { e ->
+                // The line is a TitleRow of these copies (CopyRow each), as its serializer writes it.
+                fun encode(kept: List<Entry>, combo: ComboAt) {
+                    line.start(kind, t.key.fkey, t.key.ryear, name, combo.at)
+                    for (e in kept) {
                         val c = e.copy
-                        CopyRow(e.ordinal, c.i, c.o, c.p, c.a, c.r, c.py, c.ne)
-                    })
-                    return (Model.json.encodeToString(TitleRow.serializer(), row) + "\n").toByteArray(Charsets.UTF_8)
+                        line.copy(e.ordinal, c.i, c.o, c.p, c.a, c.r, c.py, c.ne)
+                    }
+                    line.end()
                 }
-                var bytes = encode(copies)
-                while (!StreamingFiles.titleLineFits(bytes.size) && copies.size > 1) {
+                var combo = comboOf(kind, copies)
+                encode(copies, combo)
+                while (!StreamingFiles.titleLineFits(line.size) && copies.size > 1) {
                     copies = copies.subList(0, copies.size - 1)
-                    bytes = encode(copies)
+                    combo = comboOf(kind, copies)
+                    encode(copies, combo)
                 }
-                if (!StreamingFiles.titleLineFits(bytes.size)) return
-                countCombo(kind, copies, rating != null, preferred.a > 0)
+                if (!StreamingFiles.titleLineFits(line.size)) return
+                countCombo(combo, kind, rating != null, preferred.a > 0)
                 var facetBits = 0
                 for (e in copies) facetBits = facetBits or groups[e.ordinal].f
 
-                if (pos > Int.MAX_VALUE - bytes.size) throw IOException("a service's titles outgrew the offset range")
+                if (pos > Int.MAX_VALUE - line.size) throw IOException("a service's titles outgrew the offset range")
                 val offset = pos.toInt()
-                out.write(bytes)
-                pos += bytes.size
+                out.write(line.bytes, 0, line.size)
+                pos += line.size
 
                 if (offsets.size >= MAX_TITLES) throw IOException("a service holds more titles than an order can rank")
                 offsets.add(offset)
@@ -589,8 +1036,15 @@ class StreamingBuilder(
                 keys.add(StreamingFiles.keyHash(kind, preferred.f), service.ordinal, offset)
             }
 
-            /** The sorted group ordinals of all the copies and of the English ones, and the combo's map key. */
-            private fun comboKey(kind: String, copies: List<Entry>): Triple<String, List<Int>, List<Int>> {
+            /**
+             * The combo these copies count in: the one that exists, or the next index with what
+             * makes it. Nothing is counted or made yet: a line that does not fit drops copies and
+             * asks again, and a combo is made only for a title that is written.
+             */
+            private fun comboOf(kind: String, copies: List<Entry>): ComboAt {
+                val slot = if (copies.size == 1) copies[0].ordinal * 2 + (if (copies[0].copy.ne) 1 else 0) else -1
+                if (slot >= 0) single[slot]?.let { return it }
+                // The sorted group ordinals of all the copies and of the English ones, and the combo's map key.
                 val all = copies.map { it.ordinal }.distinct().sorted()
                 val english = copies.filter { !it.copy.ne }.map { it.ordinal }.distinct().sorted()
                 val key = buildString {
@@ -599,61 +1053,72 @@ class StreamingBuilder(
                     append('|')
                     english.joinTo(this, ",")
                 }
-                return Triple(key, all, english)
+                val at = comboIndex[key] ?: return ComboAt(combos.size, key, all, english, slot)
+                return ComboAt(at, null, all, english, slot).also { if (slot >= 0) single[slot] = it }
             }
 
-            /** The combo index these copies will have, without counting them yet. */
-            private fun comboAt(kind: String, copies: List<Entry>): Int = comboIndex[comboKey(kind, copies).first] ?: combos.size
-
-            /** Counts a written title into its combo (made at the index comboAt gave). */
-            private fun countCombo(kind: String, copies: List<Entry>, rated: Boolean, dated: Boolean) {
-                val (key, all, english) = comboKey(kind, copies)
-                val at = comboIndex.getOrPut(key) {
-                    combos += ComboCount(all, english, kind)
-                    combos.size - 1
+            /** Counts a written title into its combo, made here at the index comboOf gave when it is new. */
+            private fun countCombo(combo: ComboAt, kind: String, rated: Boolean, dated: Boolean) {
+                if (combo.key != null) {
+                    comboIndex[combo.key] = combos.size
+                    combos += ComboCount(combo.g, combo.ge, kind)
+                    if (combo.slot >= 0) single[combo.slot] = ComboAt(combo.at, null, combo.g, combo.ge, combo.slot)
                 }
-                val c = combos[at]
+                val c = combos[combo.at]
                 c.n++
                 if (rated) c.rated++
                 if (dated) c.dated++
             }
 
-            /** Writes every order file of the service; returns order id -> entries. */
-            private fun writeOrders(): Map<String, Int> {
-                val orders = LinkedHashMap<String, Int>()
+            /**
+             * Writes every order of the service into orders.bin, one after another: `orders` takes
+             * each one's entries and `starts` the entry it begins at. One file, so one sync, where
+             * each order had a file and a sync of its own.
+             */
+            private fun writeOrders(orders: MutableMap<String, Int>, starts: MutableMap<String, Int>) {
                 val n = offsets.size
                 fun date(i: Int): Long = ((DATE_MAX - added[i].coerceIn(0L, DATE_MAX)) shl RANK_BITS) or i.toLong()
                 fun rating(i: Int): Long = ((101 - ratings[i]).toLong() shl RANK_BITS) or i.toLong()
-                fun title(i: Int) = RailTitle(
-                    if (kinds[i] == MOVIE) Kind.MOVIE else Kind.SERIES,
-                    added[i],
-                    if (ratings[i].toInt() == 0) null else (ratings[i] - 1) / 10.0,
-                    FacetSet(facets[i]),
-                )
 
-                fun write(id: String, always: Boolean, member: (Int) -> Boolean, sortKey: (Int) -> Long) {
-                    val sorted = LongList()
-                    for (i in 0 until n) if (member(i)) sorted.add(sortKey(i))
-                    if (sorted.size == 0 && !always) return
-                    sorted.sort()
-                    val file = StreamingFiles.orderFile(generation, service.id, id)
-                    DataOutputStream(BufferedOutputStream(LockedOutput(file), BUFFER)).use { out ->
-                        for (j in 0 until sorted.size) out.writeInt(offsets[(sorted[j] and RANK_MASK).toInt()])
+                // Which orders hold each title, one bit per order: every title, its kind, then a
+                // bit per rail of RAILS, asked once per title rather than once per title and rail.
+                val member = IntArray(n)
+                for (i in 0 until n) {
+                    val title = RailTitle(
+                        if (kinds[i] == MOVIE) Kind.MOVIE else Kind.SERIES,
+                        added[i],
+                        if (ratings[i].toInt() == 0) null else (ratings[i] - 1) / 10.0,
+                        FacetSet(facets[i]),
+                    )
+                    var bits = ALL_BIT or (if (kinds[i] == MOVIE) MOVIES_BIT else SERIES_BIT)
+                    for (r in RAILS.indices) if (ServiceRows.inRail(RAILS[r], title)) bits = bits or (RAIL_BIT shl r)
+                    member[i] = bits
+                }
+
+                // One array for every order's sort keys: an order holds at most every title.
+                val sorted = LongArray(n)
+                var position = 0
+                DataOutputStream(BufferedOutputStream(LockedOutput(StreamingFiles.ordersFile(generation, service.id)), BUFFER)).use { out ->
+                    fun write(id: String, always: Boolean, rated: Boolean, bit: Int) {
+                        var m = 0
+                        for (i in 0 until n) if (member[i] and bit != 0) sorted[m++] = if (rated) rating(i) else date(i)
+                        if (m == 0 && !always) return
+                        java.util.Arrays.sort(sorted, 0, m)
+                        for (j in 0 until m) out.writeInt(offsets[(sorted[j] and RANK_MASK).toInt()])
+                        orders[id] = m
+                        starts[id] = position
+                        position += m
                     }
-                    orders[id] = sorted.size
-                }
 
-                write(StreamingFiles.ORDER_ALL, true, { true }, ::date)
-                write(StreamingFiles.ORDER_ALL_MOVIES, true, { kinds[it] == MOVIE }, ::date)
-                write(StreamingFiles.ORDER_ALL_SERIES, true, { kinds[it] == SERIES }, ::date)
-                for (spec in RAIL_ORDERS) {
-                    write(spec.id, true, { ServiceRows.inRail(spec, title(it)) }, if (spec.sort == RowSort.RATING) ::rating else ::date)
+                    write(StreamingFiles.ORDER_ALL, true, false, ALL_BIT)
+                    write(StreamingFiles.ORDER_ALL_MOVIES, true, false, MOVIES_BIT)
+                    write(StreamingFiles.ORDER_ALL_SERIES, true, false, SERIES_BIT)
+                    for (r in RAILS.indices) {
+                        val spec = RAILS[r]
+                        // The four rails every service has are always written; a facet's only with a member.
+                        write(spec.id, spec.facet == null, spec.sort == RowSort.RATING, RAIL_BIT shl r)
+                    }
                 }
-                for (facet in ServiceRows.ROW_FACETS) {
-                    val spec = RailSpec(ServiceRows.FACET_PREFIX + facet.id, null, facet, RowSort.ADDED)
-                    write(spec.id, false, { ServiceRows.inRail(spec, title(it)) }, ::date)
-                }
-                return orders
             }
         }
 
@@ -662,10 +1127,10 @@ class StreamingBuilder(
         /**
          * A file written through the cache's read lock one buffer at a time, so Clear cache never
          * lands in the middle of a write and never waits for a whole file (4.1). Closing syncs it to
-         * disk first: nothing that names the file is written before its bytes are there. `hash`, when
-         * given, is fed every byte in the order written; `written` counts them.
+         * disk first, unless told not to: nothing that names the file is written before its bytes
+         * are there. `written` counts the bytes.
          */
-        private inner class LockedOutput(file: File, private val hash: Fnv64? = null) : OutputStream() {
+        private inner class LockedOutput(file: File, private val sync: Boolean = true) : OutputStream() {
             private val out: FileOutputStream = cache.underReadLock { FileOutputStream(file) }
             private var closed = false
             var written = 0L
@@ -673,13 +1138,11 @@ class StreamingBuilder(
 
             override fun write(b: Int): Unit = cache.underReadLock {
                 out.write(b)
-                hash?.byte(b)
                 written++
             }
 
             override fun write(b: ByteArray, off: Int, len: Int): Unit = cache.underReadLock {
                 out.write(b, off, len)
-                if (hash != null) for (i in off until off + len) hash.byte(b[i].toInt())
                 written += len
             }
 
@@ -691,7 +1154,7 @@ class StreamingBuilder(
                 cache.underReadLock {
                     try {
                         out.flush()
-                        out.fd.sync()
+                        if (sync) out.fd.sync()
                     } finally {
                         out.close()
                     }
@@ -723,9 +1186,23 @@ class StreamingBuilder(
         }
     }
 
-    /** Reads one kind's section of a part file, one copy ahead. */
-    private class Cursor(val source: Int, private val kind: String, file: File) {
-        private val reader: BufferedReader = BufferedReader(InputStreamReader(file.inputStream(), Charsets.UTF_8), BUFFER)
+    /**
+     * Reads a copies file, or a run file of several, one copy ahead. `source`, `ordinal` and
+     * `kind` are the head's: a copies file's are its category's, a run file names them per copy.
+     * Opening throws FileNotFoundException when the file is gone, and opening or advancing
+     * DamagedCopies when the file does not hold the copies it should.
+     */
+    private class Cursor(of: CopiesFile) {
+        private val file = of.file
+        private val input = DataInputStream(BufferedInputStream(FileInputStream(of.file), CURSOR_BUFFER))
+        private val run = of.run
+        private var left = of.count
+        var source = of.source
+            private set
+        var ordinal = of.ordinal
+            private set
+        var kind = of.kind
+            private set
         var head: PartCopy? = null
             private set
         private var open = true
@@ -736,27 +1213,24 @@ class StreamingBuilder(
 
         fun advance() {
             head = null
-            while (open) {
-                val line = reader.readLine()
-                if (line == null) {
-                    close()
-                    return
-                }
-                if (line.isEmpty()) continue
-                // The movie section comes first (lines are sorted by kind): the series cursor
-                // skips it without decoding, the movie cursor stops where it ends.
-                if (kind == Kind.SERIES && line.startsWith(MOVIE_LINE)) continue
-                val copy = try {
-                    Model.json.decodeFromString(PartCopy.serializer(), line)
-                } catch (e: Exception) {
-                    continue    // a damaged line costs one copy, not the service
-                }
-                if (copy.k != kind) {
-                    if (kind == Kind.MOVIE) close()
-                    continue
-                }
-                head = copy
+            if (!open) return
+            if (left <= 0) {
+                close()
                 return
+            }
+            left--
+            try {
+                if (run) {
+                    source = input.readInt()
+                    ordinal = input.readInt()
+                    kind = if (input.readBoolean()) Kind.SERIES else Kind.MOVIE
+                }
+                head = PartCopy.read(input)
+            } catch (e: IOException) {
+                // The stamp's length let the file through, so it ends before its count or holds
+                // what is no copy only when its bytes are not the ones written.
+                close()
+                throw DamagedCopies(file)
             }
         }
 
@@ -764,17 +1238,15 @@ class StreamingBuilder(
             if (!open) return
             open = false
             try {
-                reader.close()
+                input.close()
             } catch (e: IOException) {
                 // Nothing was written through it.
             }
         }
     }
 
-    private data class Fields(val year: String, val poster: String, val rating: String, val added: Long)
-
-    /** One copy in a merge block: its source, its line, its group's ordinal in the service, and once ranked its rank and ref. */
-    private class Entry(val source: Int, val copy: PartCopy, val ordinal: Int) {
+    /** One copy in a merge block: its source, its group's ordinal in the service, its kind, and once ranked its rank and ref. */
+    private class Entry(val source: Int, val copy: PartCopy, val ordinal: Int, val kind: String) {
         var rank = 0L
         var ref = ""
     }
@@ -787,14 +1259,33 @@ class StreamingBuilder(
         var dated = 0
     }
 
+    /**
+     * Where a title's copies count: the combo's index, and for a combo not made yet its map key
+     * (null once it exists), with the group ordinals it will hold. `slot` is the title's place in
+     * ServiceMerge.single, -1 for a title of several copies.
+     */
+    private class ComboAt(val at: Int, val key: String?, val g: List<Int>, val ge: List<Int>, val slot: Int)
+
     private companion object {
         val KINDS = listOf(Kind.MOVIE, Kind.SERIES)
         const val MOVIE: Byte = 0
         const val SERIES: Byte = 1
         const val BUFFER = 64 * 1024
 
-        /** How every part line of a movie starts: PartCopy's first field is its kind. */
-        const val MOVIE_LINE = "{\"k\":\"movie\""
+        /** What a cursor reads ahead of one copies file. */
+        const val CURSOR_BUFFER = 4 * 1024
+
+        /**
+         * Copies files one service's merge holds open at once: 1 MB of buffers, and well inside
+         * the 1,024 files a process may have open on Fire OS 6. A real account names a service in
+         * some forty categories.
+         */
+        const val CURSOR_MAX = 256
+
+        /** Between a kind and a group id in a map key: neither holds it. */
+        const val GROUP_SEPARATOR = '\u0000'
+
+        val ITEMS = ListSerializer(PartItem.serializer())
 
         /** Order keys: the sort value above RANK_BITS bits of title index, so ties fall to the title's line. */
         const val RANK_BITS = 27
@@ -802,23 +1293,29 @@ class StreamingBuilder(
         const val MAX_TITLES = 1 shl RANK_BITS
         const val DATE_MAX = (1L shl 36) - 1
 
-        /** The rails with order files of their own (contract B 4.2); facet rails are added per facet. */
-        val RAIL_ORDERS = listOf(
+        /**
+         * The rails with orders of their own (contract B 4.2), in the order they are written: the
+         * four that every service has, then one per facet, written when it has a member.
+         */
+        val RAILS = listOf(
             RailSpec(ServiceRows.NEW, null, null, RowSort.ADDED),
             RailSpec(ServiceRows.TOP, null, null, RowSort.RATING),
             RailSpec(ServiceRows.NEW_MOVIES, Kind.MOVIE, null, RowSort.ADDED),
             RailSpec(ServiceRows.NEW_SERIES, Kind.SERIES, null, RowSort.ADDED),
-        )
+        ) + ServiceRows.ROW_FACETS.map { RailSpec(ServiceRows.FACET_PREFIX + it.id, null, it, RowSort.ADDED) }
 
-        val PART_ORDER: Comparator<PartCopy> = Comparator { a, b ->
-            val k = a.k.compareTo(b.k)
-            if (k != 0) k else a.f.compareTo(b.f)
-        }
+        /** A title's bits in writeOrders: every title, its kind, and from RAIL_BIT up one per rail of RAILS. */
+        const val ALL_BIT = 1
+        const val MOVIES_BIT = 2
+        const val SERIES_BIT = 4
+        const val RAIL_BIT = 8
+
+        val COPY_ORDER_IN_FILE: Comparator<PartCopy> = Comparator { a, b -> a.f.compareTo(b.f) }
 
         /** Cursors by base, then movie before series, so both kinds of one base leave the queue together. */
         val CURSOR_ORDER: Comparator<Cursor> = Comparator { a, b ->
             val f = a.head!!.f.compareTo(b.head!!.f)
-            if (f != 0) f else a.head!!.k.compareTo(b.head!!.k)
+            if (f != 0) f else a.kind.compareTo(b.kind)
         }
 
         /** The rails' tie order (query.rs:745-760): fkey, then ryear, then kind. */
@@ -834,6 +1331,29 @@ class StreamingBuilder(
         /** The preferred copy first: the lowest (rank, ref). */
         val COPY_ORDER: Comparator<Entry> = Comparator { a, b ->
             if (a.rank != b.rank) a.rank.compareTo(b.rank) else a.ref.compareTo(b.ref)
+        }
+
+        /**
+         * `s` as it comes back from UTF-8: a surrogate without its pair becomes '?'. A copy's
+         * strings reach the title line and the hashes through UTF-8, and the merge sorts and
+         * groups copies by them before that, so they are made what they will be here, once.
+         */
+        fun wellFormed(s: String): String {
+            var i = 0
+            while (i < s.length && !Character.isSurrogate(s[i])) i++
+            if (i == s.length) return s
+            val out = StringBuilder(s.length).append(s, 0, i)
+            while (i < s.length) {
+                val c = s[i]
+                if (Character.isHighSurrogate(c) && i + 1 < s.length && Character.isLowSurrogate(s[i + 1])) {
+                    out.append(c).append(s[i + 1])
+                    i += 2
+                } else {
+                    out.append(if (Character.isSurrogate(c)) '?' else c)
+                    i++
+                }
+            }
+            return out.toString()
         }
 
         fun generationNumber(name: String): Int? =
@@ -918,21 +1438,27 @@ object TitleBounds {
 
     /** The display name a card shows: cut to NAME_BYTES with an ellipsis when longer. */
     fun name(display: String): String {
-        if (jsonBytes(display) <= NAME_BYTES) return display
+        if (fits(display, NAME_BYTES)) return display
         return display.substring(0, prefix(display, NAME_BYTES - ELLIPSIS_BYTES)).trimEnd() + ELLIPSIS
     }
 
     /** A merge key (KeyInput.base), cut to its first KEY_BYTES. Keys that agree that far are one title. */
-    fun key(base: String): String = if (jsonBytes(base) <= KEY_BYTES) base else base.substring(0, prefix(base, KEY_BYTES))
+    fun key(base: String): String = if (fits(base, KEY_BYTES)) base else base.substring(0, prefix(base, KEY_BYTES))
 
     /** Whether an item's id is short enough to index. */
-    fun idFits(id: String): Boolean = jsonBytes(id) <= ID_BYTES
+    fun idFits(id: String): Boolean = fits(id, ID_BYTES)
 
     /** A poster address, or "" when it is too long to keep. */
-    fun poster(url: String): String = if (jsonBytes(url) <= POSTER_BYTES) url else ""
+    fun poster(url: String): String = if (fits(url, POSTER_BYTES)) url else ""
 
     /** A rating as the provider gave it, or "" when it is too long to be one. */
-    fun rating(text: String): String = if (jsonBytes(text) <= RATING_BYTES) text else ""
+    fun rating(text: String): String = if (fits(text, RATING_BYTES)) text else ""
+
+    /**
+     * Whether `s` takes at most `budget` bytes. A character takes six at most, so nearly every
+     * string of a catalog is short enough to fit without being read.
+     */
+    private fun fits(s: String, budget: Int): Boolean = s.length * 6L <= budget || jsonBytes(s) <= budget
 
     /**
      * The copies a row keeps, from copies sorted preferred first: all of them up to COPIES_MAX;

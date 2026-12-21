@@ -43,6 +43,13 @@ object TitleMerge {
      */
     fun resolveBase(copies: List<KeyInput>): List<ResolvedKey> {
         if (copies.isEmpty()) return emptyList()
+        // A base with one copy is most of a merge. The rules below give it its base as the key
+        // (one tag at most) and its title's year, else its provider's: said here without the
+        // sets and maps they build.
+        if (copies.size == 1) {
+            val c = copies[0]
+            return listOf(ResolvedKey(c.base, if (c.year != 0) c.year else c.pyear))
+        }
         val tags = HashSet<String>()
         for (c in copies) c.tag?.let(tags::add)
         val fkeys: List<String> = if (tags.size < 2) {

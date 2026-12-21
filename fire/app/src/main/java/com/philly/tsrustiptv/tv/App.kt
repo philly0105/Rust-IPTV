@@ -192,7 +192,7 @@ class App : Application() {
                 indexer = XtreamIndexer(catalog, store, cache, idleFor = ::idleMs)
                 streamingIndex = StreamingIndex(
                     store, cache, parental, catalog.syncProgress, catalog.cleared,
-                    indexer.revision, indexer::willFill, idleFor = ::idleMs,
+                    indexer.revision, indexer::willFill, idleFor = ::idleMs, indexerActive = { indexer.active },
                 )
                 // After store and parental: the debug sample reads both when it is first used.
                 streaming = DebugSources.queries(streamingIndex)

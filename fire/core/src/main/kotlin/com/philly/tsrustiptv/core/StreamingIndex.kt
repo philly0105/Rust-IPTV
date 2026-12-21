@@ -149,6 +149,7 @@ class StreamingIndex(
     private val willFill: (sourceId: String) -> Boolean,  // indexer::willFill
     private val idleFor: (() -> Long)? = null,            // App.idleMs
     private val clock: () -> Long = System::currentTimeMillis,
+    private val indexerActive: () -> Boolean = { false }, // indexer.active
 ) : StreamingQueries {
     private val statusFlow = MutableStateFlow(IndexStatus())
     override val status: StateFlow<IndexStatus> = statusFlow
@@ -195,6 +196,7 @@ class StreamingIndex(
         }
 
         var due = true                                  // start-up: the library may have changed while closed
+        var passDue = false                             // the background pass moved, or the poll came round
         var lastProgress = syncProgress.value
         var lastRevision = indexerRevision.value
         var lastSources = store.sourcesChanged.value
@@ -208,7 +210,7 @@ class StreamingIndex(
                 if (progress != null && !progress.active) due = true
                 lastProgress = progress
             }
-            indexerRevision.value.let { if (it != lastRevision) { lastRevision = it; due = true } }
+            indexerRevision.value.let { if (it != lastRevision) { lastRevision = it; passDue = true } }
             store.sourcesChanged.value.let { if (it != lastSources) { lastSources = it; due = true } }
             cleared.value.let {
                 if (it != lastCleared) {
@@ -217,7 +219,12 @@ class StreamingIndex(
                     due = true
                 }
             }
-            if (clock() - lastRefresh >= POLL_MS) due = true
+            if (clock() - lastRefresh >= POLL_MS) passDue = true
+            // A background pass moves its revision every few categories, and each refresh then
+            // builds what it fetched and merges every service again, which reloads every open
+            // Streaming screen. While the pass runs, its steps and the poll wait for
+            // PASS_REFRESH_MS since the last refresh; its end is refreshed at once.
+            if (passDue && (!indexerActive() || clock() - lastRefresh >= PASS_REFRESH_MS)) due = true
             // A query found the loaded generation damaged: rebuild at the next idle moment, not at the next poll.
             if (rebuildDue) {
                 rebuildDue = false
@@ -225,6 +232,7 @@ class StreamingIndex(
             }
             if (due && gateOpen()) {
                 due = false
+                passDue = false
                 try {
                     refresh()
                 } catch (e: CancellationException) {
@@ -429,13 +437,14 @@ class StreamingIndex(
             // A page never reads without end behind hidden titles: it stops and hands back a cursor.
             val budget = maxOf(wanted * 4, PAGE_SCAN_MIN)
             val facet = if (rail.startsWith(FACET_PREFIX)) ServiceFacet.parse(rail.removePrefix(FACET_PREFIX)) else null
-            val order = view.orderFile(rail)
+            val orders = view.ordersFile()
+            val start = view.orderStart(rail)
             var pos = from.coerceAtLeast(0)
             var examined = 0
             val out = ArrayList<StreamingTitle>(minOf(wanted, 64))
             view.lines().use { lines ->
                 while (pos < total && out.size < wanted && examined < budget) {
-                    val chunk = readOrderChunk(order, pos, minOf(ORDER_CHUNK, budget - examined), total)
+                    val chunk = readOrderChunk(orders, start, pos, minOf(ORDER_CHUNK, budget - examined), total)
                     for (offset in chunk) {
                         if (out.size >= wanted || examined >= budget) break
                         examined++
@@ -448,13 +457,15 @@ class StreamingIndex(
         }
 
     /**
-     * Entries of an order file from `from`, as many as asked or as are left of the `total` the
-     * summary promises. A file that ends sooner is damaged: answering with what it has would hand
-     * back the same cursor forever, and the header would count titles no page can reach.
+     * Entries of the order that begins at entry `start` of the orders file, from its entry `from`:
+     * as many as asked or as are left of the `total` the summary promises. A file that ends sooner
+     * is damaged: answering with what it has would hand back the same cursor forever, and the
+     * header would count titles no page can reach.
      */
-    private fun readOrderChunk(order: File, from: Int, count: Int, total: Int): IntArray {
-        val chunk = StreamingFiles.readOrder(order, from, count) ?: throw Missing()
-        if (chunk.size < minOf(count, total - from)) throw Damaged()
+    private fun readOrderChunk(orders: File, start: Int, from: Int, count: Int, total: Int): IntArray {
+        val wanted = minOf(count, total - from)
+        val chunk = StreamingFiles.readOrder(orders, start + from, wanted) ?: throw Missing()
+        if (chunk.size < wanted) throw Damaged()
         return chunk
     }
 
@@ -519,17 +530,18 @@ class StreamingIndex(
             (posters.ifEmpty { candidates }).take(FEATURED_MAX)
         }
 
-    /** Reads one order file of a view chunk by chunk, checking each chunk against the summary's count. */
+    /** Reads one order of a view chunk by chunk, checking each chunk against the summary's count. */
     private inner class OrderCursor(view: View, id: String) {
-        private val file = view.orderFile(id)
+        private val file = view.ordersFile()
         private val total = view.digest.orders[id] ?: 0
+        private val start = if (total > 0) view.orderStart(id) else 0
         private var pos = 0
 
         val ended: Boolean get() = pos >= total
 
         fun next(count: Int): IntArray {
             if (ended) return IntArray(0)
-            val chunk = readOrderChunk(file, pos, count, total)
+            val chunk = readOrderChunk(file, start, pos, count, total)
             pos += chunk.size
             return chunk
         }
@@ -861,7 +873,10 @@ class StreamingIndex(
 
         fun titlesFile(): File = StreamingFiles.titlesFile(l.dir, service.id)
 
-        fun orderFile(id: String): File = StreamingFiles.orderFile(l.dir, service.id, id)
+        fun ordersFile(): File = StreamingFiles.ordersFile(l.dir, service.id)
+
+        /** Where an order of the digest begins in the orders file. A summary that lists it without its place is damaged. */
+        fun orderStart(id: String): Int = digest.at[id] ?: throw Damaged()
 
         fun lines(): TitleLines = try {
             TitleLines(titlesFile())
@@ -1075,6 +1090,9 @@ class StreamingIndex(
 
         const val TICK_MS = 1000L
         const val POLL_MS = 60_000L
+
+        /** The least time between two refreshes that only a running background pass asked for. */
+        const val PASS_REFRESH_MS = 120_000L
         const val IDLE_MS = 3000L
         const val GATE_POLL_MS = 500L
 
@@ -1096,4 +1114,16 @@ class StreamingIndex(
     }
 }
 
-data class BuildReport(val partsBuilt: Int, val partsDeleted: Int, val merged: Boolean, val titles: Int, val outOfMemory: Boolean)
+/**
+ * What a build did. `partsBuilt` counts the sources whose stamp was written again (their cache
+ * had changed, if only its times), `categoriesBuilt` the categories whose copies were made anew
+ * from their items: 0 after a sync that brought the same items back.
+ */
+data class BuildReport(
+    val partsBuilt: Int,
+    val partsDeleted: Int,
+    val merged: Boolean,
+    val titles: Int,
+    val outOfMemory: Boolean,
+    val categoriesBuilt: Int = 0,
+)

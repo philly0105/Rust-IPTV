@@ -3,19 +3,24 @@
 //
 // Under the cache root:
 //   {source}/svc-part/stamp.json          PartStamp: what the part was built from
-//   {source}/svc-part/{service}.jsonl     PartCopy lines, sorted by (k, f)
-//   {source}/svc-part.tmp/                a part being built
+//   {source}/svc-part/c-{key}.bin         one matched category's copies (PartCopy), sorted by f
+//   {source}/svc-part/stamp.tmp           a stamp on its way to replace stamp.json
 //   ~services/current.txt                 "g{n}": the generation readers use
 //   ~services/g{n}/summary.json           IndexSummary, kept in memory by the index
 //   ~services/g{n}/s-{service}/titles.jsonl        TitleRow lines
-//   ~services/g{n}/s-{service}/order-{order}.bin   Int byte offsets into titles.jsonl
+//   ~services/g{n}/s-{service}/orders.bin          every order of the service, one after another:
+//                                                  Int byte offsets into titles.jsonl
 //   ~services/g{n}/refs.bin, keys.bin     13-byte records sorted by hash, then service
 //   ~services/g{n}/damaged                present when a reader found the generation's files damaged
 //   ~services/g{n}.tmp/                   a generation being built
 //
-// Every file is synced to disk before anything that vouches for it is written: a part's files
-// before its stamp, a generation's files before current.txt names it. A power cut can then lose
-// only work that nothing points at yet.
+// A copies file is named by a hash of what its copies were made from (the category's items file,
+// byte for byte, and the names the language rule reads), so a category whose items come back the
+// same after a sync keeps its file and is not read through the title rules again.
+//
+// Every file is synced to disk before anything that vouches for it is written: a part's copies
+// files before its stamp, a generation's files before current.txt names it. A power cut can then
+// lose only work that nothing points at yet.
 //
 // A titles.jsonl line is at most TITLE_LINE_WRITE_MAX bytes (48 KB), its newline included, and the
 // reader reads up to TITLE_LINE_MAX (64 KB). The build cuts what a line carries to get there
@@ -28,6 +33,8 @@ package com.philly.tsrustiptv.core
 import kotlinx.serialization.Serializable
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
+import java.io.DataInput
+import java.io.DataOutput
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -36,8 +43,10 @@ import java.io.RandomAccessFile
 /**
  * Goes up whenever a file format below changes; a generation or part of another version is rebuilt.
  * 3: parts and lines carry the values TitleBounds cut, and keys.bin hashes the cut key.
+ * 4: a part is one copies file per category, named by what it was made from, and a service's
+ * orders are one file.
  */
-const val STREAMING_INDEX_VERSION = 3
+const val STREAMING_INDEX_VERSION = 4
 
 /** svc-part/stamp.json: what one source's part was built from. */
 @Serializable
@@ -45,16 +54,20 @@ data class PartStamp(
     val v: Int,                 // STREAMING_INDEX_VERSION
     val rules: Int,             // ServiceDetect.VERSION * 1000 + TitleRules.VERSION
     val syncedAt: Long,         // meta.syncedAt read before and after the build
-    val fp: Long,               // fingerprint of the cache the part was built from
+    val fp: Long,               // fingerprint of the cache as it was: while it is the same, nothing is read
     val builtAt: Long,          // nowSec(), information only: no decision reads it
     val groups: List<PartGroup>,
-    /** A hash of the part's bytes taken while they were written: its .jsonl files, then its groups. */
+    /**
+     * A hash of the groups as a merge reads them: each one's names, place, service and state, and
+     * the key of its copies. The fingerprint, the items files' sizes and times, syncedAt and
+     * builtAt stay out, so a part that comes back the same after a sync hashes as it did.
+     */
     val hash: Long = 0,
-    /** Service id -> bytes of its {serviceId}.jsonl. A file of any other length is not this part's. */
-    val lengths: Map<String, Long> = emptyMap(),
+    /** The year the title rules counted as now when the copies were made: a build of another year makes them all again. */
+    val year: Int = 0,
 )
 
-/** One matched category of the source. Copies point at it by position in PartStamp.groups. */
+/** One matched category of the source. */
 @Serializable
 data class PartGroup(
     val k: String,              // Kind.MOVIE or Kind.SERIES
@@ -66,26 +79,75 @@ data class PartGroup(
     val f: Int = 0,             // ServiceMatch.facets.bits
     val l: String? = null,      // ServiceMatch.lang
     val st: String,             // "items" | "empty" | "unknown"
-    val c: Int = 0,             // copies written
+    val c: Int = 0,             // copies in its file
+    /** Names its copies file c-{key}.bin: a hash of what the copies were made from. 0 without an items file. */
+    val key: Long = 0,
+    /** Bytes of that file, 0 when the category has no copy and so no file. A file of another length is not this part's. */
+    val len: Long = 0,
+    /** The items file's length and time when the key was taken, -1 without one: a file that still has both is not read again. */
+    val size: Long = -1,
+    val time: Long = -1,
 )
 
-/** svc-part/{serviceId}.jsonl: one line per copy, sorted by (k, f) with String.compareTo. */
-@Serializable
-data class PartCopy(
-    val k: String,              // Kind.MOVIE or Kind.SERIES
+/**
+ * One copy of svc-part/c-{key}.bin. The file holds its category's copies sorted by `f` with
+ * String.compareTo, each as these fields in this order through DataOutput (strings as writeUTF
+ * writes them; TitleBounds keeps every one far below its 64 KB). The kind and the category are
+ * the file's, so a copy names neither.
+ */
+class PartCopy(
     val f: String,              // KeyInput.base: TitleName.key, or TAG_SEPARATOR + ref when the key is empty
     val n: String,              // TitleName.display
-    val y: Int = 0,             // KeyInput.year, 0 for none
-    val t: String? = null,      // KeyInput.tag
-    val py: Int = 0,            // KeyInput.pyear, 0 for none
-    val g: Int,                 // position in PartStamp.groups
+    val y: Int,                 // KeyInput.year, 0 for none
+    val t: String?,             // KeyInput.tag
+    val py: Int,                // KeyInput.pyear, 0 for none
     val o: Int,                 // item position in its group file
     val i: String,              // item id
-    val p: String = "",         // poster
-    val a: Long = 0,            // added
-    val r: String = "",         // rating as the provider gave it
-    val ne: Boolean = false,    // per-title English verdict; written only when true
-)
+    val p: String,              // poster
+    val a: Long,                // added
+    val r: String,              // rating as the provider gave it
+    val ne: Boolean,            // per-title English verdict
+) {
+    fun write(out: DataOutput) {
+        out.writeUTF(f)
+        out.writeUTF(n)
+        out.writeInt(y)
+        // A tag is two capitals, never empty: "" stands for none.
+        out.writeUTF(t ?: "")
+        out.writeInt(py)
+        out.writeInt(o)
+        out.writeUTF(i)
+        out.writeUTF(p)
+        out.writeLong(a)
+        out.writeUTF(r)
+        out.writeBoolean(ne)
+    }
+
+    companion object {
+        /**
+         * The next copy of a copies file. Throws IOException at its end or on bytes that are no
+         * copy. No copy is made of an item without an id, so one read without is none: a file of
+         * zeros (its length on disk and its bytes not) would read as copies of empty strings.
+         */
+        fun read(input: DataInput): PartCopy {
+            val copy = PartCopy(
+                f = input.readUTF(),
+                n = input.readUTF(),
+                y = input.readInt(),
+                t = input.readUTF().ifEmpty { null },
+                py = input.readInt(),
+                o = input.readInt(),
+                i = input.readUTF(),
+                p = input.readUTF(),
+                a = input.readLong(),
+                r = input.readUTF(),
+                ne = input.readBoolean(),
+            )
+            if (copy.i.isEmpty()) throw IOException("a copy without an id")
+            return copy
+        }
+    }
+}
 
 /** g{n}/summary.json: everything the wall and the rail list need. Loaded into memory. */
 @Serializable
@@ -110,7 +172,8 @@ data class ServiceDigest(
     val groups: List<GroupRow>,         // every matched group feeding the service, any state
     val combos: List<Combo>,            // titles counted by the set of groups their copies sit in
     val titles: Int,                    // lines in titles.jsonl
-    val orders: Map<String, Int>,       // order id -> entries in order-{id}.bin
+    val orders: Map<String, Int>,       // order id -> its entries in orders.bin
+    val at: Map<String, Int> = emptyMap(),  // order id -> the entry of orders.bin it starts at
 )
 
 @Serializable
@@ -157,6 +220,172 @@ data class CopyRow(
     val py: Int = 0,
     val ne: Boolean = false,
 )
+
+/**
+ * Writes a titles.jsonl line byte for byte as Model.json encodes a TitleRow and UTF-8 writes it
+ * (fields at their default left out, kotlinx's escapes, '?' for a surrogate without its pair),
+ * into one buffer that every line reuses. The merge writes a line per title, and the row, its
+ * copies and the encoder's strings were a third of what a merge allocated. StreamingFilesTest
+ * holds the bytes to the serializer's on generated rows.
+ */
+internal class TitleLineWriter {
+    /** The line so far: the first [size] bytes. */
+    var bytes = ByteArray(1024)
+        private set
+    var size = 0
+        private set
+    private var copies = 0
+
+    /** Starts a line with the row's own fields; [copy] adds each copy, [end] closes it. */
+    fun start(kind: String, key: String, year: Int, name: String, combo: Int) {
+        size = 0
+        copies = 0
+        ascii("{\"k\":")
+        string(kind)
+        ascii(",\"key\":")
+        string(key)
+        if (year != 0) {
+            ascii(",\"y\":")
+            number(year.toLong())
+        }
+        ascii(",\"n\":")
+        string(name)
+        ascii(",\"x\":")
+        number(combo.toLong())
+        ascii(",\"c\":[")
+    }
+
+    fun copy(g: Int, i: String, o: Int, p: String, a: Long, r: String, py: Int, ne: Boolean) {
+        if (copies++ > 0) byte(','.code)
+        ascii("{\"g\":")
+        number(g.toLong())
+        ascii(",\"i\":")
+        string(i)
+        ascii(",\"o\":")
+        number(o.toLong())
+        if (p.isNotEmpty()) {
+            ascii(",\"p\":")
+            string(p)
+        }
+        if (a != 0L) {
+            ascii(",\"a\":")
+            number(a)
+        }
+        if (r.isNotEmpty()) {
+            ascii(",\"r\":")
+            string(r)
+        }
+        if (py != 0) {
+            ascii(",\"py\":")
+            number(py.toLong())
+        }
+        if (ne) ascii(",\"ne\":true")
+        byte('}'.code)
+    }
+
+    /** Closes the line with its newline. */
+    fun end() = ascii("]}\n")
+
+    private fun room(more: Int) {
+        if (size + more > bytes.size) bytes = bytes.copyOf(maxOf(bytes.size * 2, size + more))
+    }
+
+    private fun byte(b: Int) {
+        room(1)
+        bytes[size++] = b.toByte()
+    }
+
+    private fun ascii(text: String) {
+        room(text.length)
+        for (c in text) bytes[size++] = c.code.toByte()
+    }
+
+    private fun number(value: Long) {
+        // Negative numbers are no part of a row the build makes; they go the plain way.
+        if (value < 0) {
+            ascii(value.toString())
+            return
+        }
+        var digits = 1
+        var rest = value
+        while (rest >= 10) {
+            rest /= 10
+            digits++
+        }
+        room(digits)
+        var at = size + digits
+        rest = value
+        do {
+            bytes[--at] = ('0'.code + (rest % 10).toInt()).toByte()
+            rest /= 10
+        } while (rest > 0)
+        size += digits
+    }
+
+    /** A JSON string: quotes, kotlinx's escapes (StringOps.kt: ESCAPE_STRINGS), UTF-8. */
+    private fun string(s: String) {
+        // At most six bytes per character (an escaped control character), and the two quotes.
+        room(s.length * 6 + 2)
+        val b = bytes
+        var n = size
+        b[n++] = '"'.code.toByte()
+        var i = 0
+        while (i < s.length) {
+            val c = s[i]
+            val cp = c.code
+            when {
+                cp == '"'.code || cp == '\\'.code -> {
+                    b[n++] = '\\'.code.toByte()
+                    b[n++] = cp.toByte()
+                }
+                cp < 0x20 -> {
+                    b[n++] = '\\'.code.toByte()
+                    val short = when (cp) {
+                        0x08 -> 'b'
+                        0x09 -> 't'
+                        0x0a -> 'n'
+                        0x0c -> 'f'
+                        0x0d -> 'r'
+                        else -> 'u'
+                    }
+                    b[n++] = short.code.toByte()
+                    if (short == 'u') {
+                        b[n++] = '0'.code.toByte()
+                        b[n++] = '0'.code.toByte()
+                        b[n++] = HEX[cp shr 4].code.toByte()
+                        b[n++] = HEX[cp and 0xf].code.toByte()
+                    }
+                }
+                cp < 0x80 -> b[n++] = cp.toByte()
+                cp < 0x800 -> {
+                    b[n++] = (0xc0 or (cp shr 6)).toByte()
+                    b[n++] = (0x80 or (cp and 0x3f)).toByte()
+                }
+                Character.isHighSurrogate(c) && i + 1 < s.length && Character.isLowSurrogate(s[i + 1]) -> {
+                    val full = Character.toCodePoint(c, s[i + 1])
+                    b[n++] = (0xf0 or (full shr 18)).toByte()
+                    b[n++] = (0x80 or ((full shr 12) and 0x3f)).toByte()
+                    b[n++] = (0x80 or ((full shr 6) and 0x3f)).toByte()
+                    b[n++] = (0x80 or (full and 0x3f)).toByte()
+                    i++
+                }
+                Character.isSurrogate(c) -> b[n++] = '?'.code.toByte()
+                else -> {
+                    b[n++] = (0xe0 or (cp shr 12)).toByte()
+                    b[n++] = (0x80 or ((cp shr 6) and 0x3f)).toByte()
+                    b[n++] = (0x80 or (cp and 0x3f)).toByte()
+                }
+            }
+            i++
+        }
+        b[n++] = '"'.code.toByte()
+        size = n
+    }
+
+    private companion object {
+        const val HEX = "0123456789abcdef"
+    }
+}
 
 /** One refs.bin or keys.bin record without its hash: which service holds the title, and where. */
 data class IndexRecord(val service: Int, val offset: Int)
@@ -225,6 +454,14 @@ internal class Fnv64 {
 
     fun field(b: Boolean?): Fnv64 = byte(if (b == null) NULL else if (b) 1 else 0).byte(SEP)
 
+    /** Feeds a whole file's bytes, the first `n` of `b`; a length field after them keeps two files apart. */
+    fun bytes(b: ByteArray, n: Int): Fnv64 {
+        var v = value
+        for (i in 0 until n) v = (v xor (b[i].toLong() and 0xff)) * PRIME
+        value = v
+        return field(n.toLong())
+    }
+
     private companion object {
         const val OFFSET = -0x340d631b7bdddcdbL   // 0xcbf29ce484222325
         const val PRIME = 0x100000001b3L
@@ -237,12 +474,16 @@ internal class Fnv64 {
 object StreamingFiles {
     const val ROOT = "~services"
     const val PART = "svc-part"
+
+    /** Where a part of format 3 was built before it was renamed to svc-part. A build removes what one left. */
     const val PART_TMP = "svc-part.tmp"
     const val STAMP = "stamp.json"
+    const val STAMP_TMP = "stamp.tmp"
     const val CURRENT = "current.txt"
     const val CURRENT_TMP = "current.tmp"
     const val SUMMARY = "summary.json"
     const val TITLES = "titles.jsonl"
+    const val ORDERS = "orders.bin"
     const val REFS = "refs.bin"
     const val KEYS = "keys.bin"
     const val DAMAGED = "damaged"
@@ -293,8 +534,7 @@ object StreamingFiles {
 
     fun titlesFile(generation: File, serviceId: String): File = File(serviceDir(generation, serviceId), TITLES)
 
-    fun orderFile(generation: File, serviceId: String, orderId: String): File =
-        File(serviceDir(generation, serviceId), "order-$orderId.bin")
+    fun ordersFile(generation: File, serviceId: String): File = File(serviceDir(generation, serviceId), ORDERS)
 
     fun refsFile(generation: File): File = File(generation, REFS)
 
@@ -306,7 +546,8 @@ object StreamingFiles {
 
     fun partTmp(cache: Cache, sourceId: String): File = File(cache.dir(sourceId), PART_TMP)
 
-    fun partFile(part: File, serviceId: String): File = File(part, "$serviceId.jsonl")
+    /** A category's copies file: `key` as 16 hex digits. */
+    fun partFile(part: File, key: Long): File = File(part, "c-" + java.lang.Long.toHexString(key).padStart(16, '0') + ".bin")
 
     /**
      * The keys.bin hash of a title's block key: its kind and its KeyInput.base as TitleBounds.key
@@ -392,12 +633,14 @@ object StreamingFiles {
         }
     }
 
-    /** Entries in an order file, or null when the file is missing. */
+    /** Entries in an orders file, or null when the file is missing. */
     fun orderSize(file: File): Int? = if (file.isFile) (file.length() / 4).toInt() else null
 
     /**
-     * Up to `count` title offsets of an order file from entry `from`; fewer at the end, empty past
-     * it, null when the file is missing (the caller reloads current.txt and retries once).
+     * Up to `count` title offsets of an orders file from its entry `from`; fewer at the file's end,
+     * empty past it, null when the file is missing (the caller reloads current.txt and retries
+     * once). An order is the `ServiceDigest.orders` entries from `ServiceDigest.at`: the caller
+     * adds the order's start to `from` and asks for no more than the order has left.
      */
     fun readOrder(file: File, from: Int, count: Int): IntArray? {
         if (from < 0 || count < 0) return IntArray(0)

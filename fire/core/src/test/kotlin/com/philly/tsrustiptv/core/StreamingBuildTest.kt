@@ -4,6 +4,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.builtins.ListSerializer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -50,11 +51,17 @@ class StreamingBuildTest {
 
         fun rows(service: ServiceId): List<TitleRow> = lines(service).map { it.row }
 
-        /** The shown names along an order file. */
+        /** An order's title offsets: its entries of the service's orders file, from where the digest says it starts. */
+        fun offsets(service: ServiceId, orderId: String): IntArray? {
+            val d = digest(service) ?: return null
+            val entries = d.orders[orderId] ?: return null
+            return StreamingFiles.readOrder(StreamingFiles.ordersFile(dir, service.id), d.at.getValue(orderId), entries)
+        }
+
+        /** The shown names along an order. */
         fun order(service: ServiceId, orderId: String): List<String> {
             val byOffset = lines(service).associate { it.offset to it.row }
-            val offsets = StreamingFiles.readOrder(StreamingFiles.orderFile(dir, service.id, orderId), 0, Int.MAX_VALUE) ?: return emptyList()
-            return offsets.map { byOffset.getValue(it).n }
+            return (offsets(service, orderId) ?: return emptyList()).map { byOffset.getValue(it).n }
         }
 
         fun refOf(service: ServiceId, row: TitleRow, copy: CopyRow): String {
@@ -230,12 +237,19 @@ class StreamingBuildTest {
             assertEquals(expectedOrders.keys, digest.orders.keys)
             assertTrue("no year orders", digest.orders.keys.none { it.startsWith("year-") })
             val names = StreamingFiles.serviceDir(gen.dir, service.id).list()!!.toSet()
-            assertEquals(setOf(StreamingFiles.TITLES) + digest.orders.keys.map { "order-$it.bin" }, names)
+            assertEquals(setOf(StreamingFiles.TITLES, StreamingFiles.ORDERS), names)
+            // The orders lie one after another in orders.bin, in the digest's order, and fill it.
+            var next = 0
+            for ((id, entries) in digest.orders) {
+                assertEquals("${service.id} $id starts where the one before ends", next, digest.at[id])
+                next += entries
+            }
+            assertEquals(digest.orders.keys, digest.at.keys)
+            assertEquals(next, StreamingFiles.orderSize(StreamingFiles.ordersFile(gen.dir, service.id)))
             val offsetOf = lines.associate { it.row to it.offset }
             for ((id, members) in expectedOrders) {
                 assertEquals("${service.id} $id", members.size, digest.orders[id])
-                val offsets = StreamingFiles.readOrder(StreamingFiles.orderFile(gen.dir, service.id, id), 0, Int.MAX_VALUE)!!
-                assertEquals("${service.id} $id", members.map { offsetOf.getValue(it) }, offsets.toList())
+                assertEquals("${service.id} $id", members.map { offsetOf.getValue(it) }, gen.offsets(service, id)!!.toList())
             }
 
             // refs.bin finds each copy's title in this service; keys.bin finds each title by its block key.
@@ -266,6 +280,29 @@ class StreamingBuildTest {
     }
 
     private fun build(app: TestApp): BuildReport = runBlocking { StreamingFixtures.builder(app).build() }
+
+    /** The copies file of a source's first category that feeds `service` and holds a copy. */
+    private fun copiesFile(app: TestApp, source: String, service: ServiceId): File {
+        val part = StreamingFiles.partDir(app.cache, source)
+        val group = StreamingFiles.readStamp(part)!!.groups.first { it.s == service.id && it.c > 0 }
+        return StreamingFiles.partFile(part, group.key)
+    }
+
+    /** Checks that a part's folder holds its stamp and the copies files the stamp names, each of its length, and nothing else. */
+    private fun assertPartIsWhatItsStampSays(app: TestApp, source: String): PartStamp {
+        val part = StreamingFiles.partDir(app.cache, source)
+        val stamp = StreamingFiles.readStamp(part)!!
+        val named = HashSet<String>()
+        for (g in stamp.groups) {
+            assertEquals("${g.n}: a file exactly when it has a copy", g.c > 0, g.len > 0)
+            if (g.len == 0L) continue
+            val file = StreamingFiles.partFile(part, g.key)
+            assertEquals(g.n, g.len, file.length())
+            named += file.name
+        }
+        assertEquals(named + StreamingFiles.STAMP, part.list()!!.toSet())
+        return stamp
+    }
 
     // ---- the small catalog -----------------------------------------------------------------------
 
@@ -306,6 +343,241 @@ class StreamingBuildTest {
         // Viaplay, Showtime, HBO Max and Prime Video each have their digest.
         for (s in listOf(ServiceId.VIAPLAY, ServiceId.SHOWTIME, ServiceId.HBO_MAX, ServiceId.PRIME_VIDEO)) assertNotNull(s.id, gen.digest(s))
         assertNull(gen.digest(ServiceId.CRUNCHYROLL))
+        assertNoRequests(app)
+    }
+
+    // ---- the whole output, pinned ----------------------------------------------------------------
+
+    /**
+     * What a generation holds for the queries, hashed in four pieces whatever files hold it: the
+     * summary's services, every title line, every order and the two record files.
+     */
+    private fun contentHashes(gen: Generation): Map<String, String> {
+        fun sha() = java.security.MessageDigest.getInstance("SHA-256")
+        fun hex(d: java.security.MessageDigest) = d.digest().take(8).joinToString("") { "%02x".format(it) }
+        val summary = sha()
+        val titles = sha()
+        val orders = sha()
+        val records = sha()
+        summary.update(gen.summary.sources.joinToString("\n").toByteArray())
+        for (digest in gen.summary.services) {
+            val service = ServiceId.entries.first { it.id == digest.id }
+            summary.update(Model.json.encodeToString(ServiceDigest.serializer(), digest.copy(orders = emptyMap(), at = emptyMap())).toByteArray())
+            summary.update(digest.orders.entries.joinToString(",") { "${it.key}=${it.value}" }.toByteArray())
+            titles.update(StreamingFiles.titlesFile(gen.dir, digest.id).readBytes())
+            for (id in digest.orders.keys) {
+                orders.update(id.toByteArray())
+                for (offset in gen.offsets(service, id)!!) orders.update(java.nio.ByteBuffer.allocate(4).putInt(offset).array())
+            }
+        }
+        records.update(StreamingFiles.refsFile(gen.dir).readBytes())
+        records.update(StreamingFiles.keysFile(gen.dir).readBytes())
+        return linkedMapOf("summary" to hex(summary), "titles" to hex(titles), "orders" to hex(orders), "records" to hex(records))
+    }
+
+    /**
+     * Two sources whose titles carry what the title rules strip (language prefixes, years, origin
+     * tags, quality words), with names repeating across categories and sources so copies merge.
+     */
+    private fun noisySources(app: TestApp) {
+        val prefixes = listOf("", "", "", "EN - ", "|FR| ", "4K - ", "NF - ", "DE: ", "[MULTI] ", "EN | ")
+        val tails = listOf("", "", " (2019)", " - 2018", " (US)", " (2017) (GB)", " FHD", " [4K]", " 1080p HEVC", "  (HD)", " - 2016 (US) FHD", " (CA)")
+        val random = java.util.Random(77)
+        for (source in listOf("na", "nb")) {
+            var t = 0
+            fun titles(kind: String, n: Int) = (0 until n).map {
+                t++
+                val name = prefixes[random.nextInt(prefixes.size)] + StreamingFixtures.title(700_000L + random.nextInt(400)) + tails[random.nextInt(tails.size)]
+                FixtureTitle(
+                    "${kind[0]}$t", name, year = if (t % 4 == 0) "${2015 + t % 5}" else "", rating = if (t % 3 == 0) "" else "${t % 9 + 1}.${t % 10}",
+                    added = if (t % 5 == 0) 0 else 1_690_000_000L + random.nextInt(1_000_000), poster = if (t % 6 == 0) "" else "https://img.example/$source/$t.jpg",
+                )
+            }
+            StreamingFixtures.writeSource(
+                app, source,
+                movies = listOf(
+                    FixtureGroup("NETFLIX MOVIES", titles(Kind.MOVIE, 300)), FixtureGroup("NETFLIX KIDS", titles(Kind.MOVIE, 120)),
+                    FixtureGroup("NETFLIX MOVIES ⁴ᴷ ³⁸⁴⁰ᴾ ᴰᵒˡᵇʸ ⱽᶦˢᶦᵒⁿ", titles(Kind.MOVIE, 80)), FixtureGroup("DISNEY+ MOVIES", titles(Kind.MOVIE, 150)),
+                    FixtureGroup("AMAZON MOVIES", titles(Kind.MOVIE, 150)), FixtureGroup("GR - NETFLIX", titles(Kind.MOVIE, 40)),
+                ),
+                series = listOf(FixtureGroup("NETFLIX  SERIES", titles(Kind.SERIES, 200)), FixtureGroup("HBO MAX SERIES", titles(Kind.SERIES, 100))),
+            )
+        }
+    }
+
+    @Test fun theIndexOfAFixedLibraryIsWhatItWasBeforeTheBuildWasMadeFaster() {
+        // The hashes below were taken from the build as it was before the title rules got their
+        // prechecks and the parts their per-category files: a faster build must write the same
+        // titles, orders and records for the same library. A change that means to alter the index
+        // (new rules, a new line format) takes new hashes here, on purpose.
+        val app = TestApp()
+        StreamingFixtures.small(app)
+        noisySources(app)
+        StreamingFixtures.large(app, sources = 4, perSource = 3_000, groups = 40, bigGroup = 400)
+        assertTrue(build(app).merged)
+        val gen = verify(app)
+        assertEquals(
+            mapOf("summary" to "d3083fdd694e0e84", "titles" to "0414a3d115118bf7", "orders" to "4c6b6e672d7e74d0", "records" to "9fc8cababe268cf6"),
+            contentHashes(gen),
+        )
+        assertNoRequests(app)
+    }
+
+    // ---- reading an items file -------------------------------------------------------------------
+
+    private fun serializerItems(bytes: ByteArray): List<PartItem>? = try {
+        Model.json.decodeFromString(ListSerializer(PartItem.serializer()), String(bytes, Charsets.UTF_8))
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun shown(items: List<PartItem>?): String? =
+        items?.joinToString("\n") { listOf(it.id, it.name, it.poster, it.year, it.rating, it.added.toString()).joinToString("\u0001") }
+
+    /** What PartItemReader read is what the serializer reads; it may give a file up, never read it differently. */
+    private fun assertReadAsTheSerializerReads(bytes: ByteArray): Boolean {
+        // The buffer a build reads into is longer than the file and holds what the last file left.
+        val buffer = bytes + "\"}],{\"id\":\"left\"}]".toByteArray()
+        val read = PartItemReader(buffer, bytes.size).items() ?: return false
+        val expected = serializerItems(bytes)
+        if (expected == null || shown(expected) != shown(read)) {
+            fail("read differently from the serializer: ${String(bytes, Charsets.UTF_8)}\nserializer: ${shown(expected)}\nreader:     ${shown(read)}")
+        }
+        return true
+    }
+
+    @Test fun anItemsFileIsReadAsTheSerializerReadsIt() {
+        val random = java.util.Random(20261220)
+        val alphabet = listOf(
+            "a", "Z", "7", " ", "\"", "\\", "/", "\n", "\t", "\b", "\u000c", "\r", "\u0000", "\u001f", "\u007f", "\u0080", "é", "\u07ff", "\u0800",
+            "東", "\uFFFF", "🎬", "\uD83C", "\uDFAC", "\u2028", "{", "}", "[", "]", ",", ":", "null", "true", "\\u0041", "id",
+        )
+        fun text(max: Int = 24): String = buildString { repeat(random.nextInt(max)) { append(alphabet[random.nextInt(alphabet.size)]) } }
+        fun maybe(): String = if (random.nextBoolean()) text() else ""
+        // Any number of up to 18 digits: the reader leaves a longer one to the serializer (a
+        // date in seconds has ten).
+        fun added(): Long = when (random.nextInt(5)) {
+            0 -> 0
+            1 -> random.nextLong() / 10
+            2 -> 999_999_999_999_999_999L
+            3 -> -random.nextInt(1000).toLong()
+            else -> 1_600_000_000L + random.nextInt(100_000_000)
+        }
+        fun movies(n: Int): ByteArray = Model.json.encodeToString(
+            ListSerializer(Movie.serializer()),
+            List(n) {
+                Movie(
+                    text(), maybe(), maybe(), maybe(), maybe(), maybe(), added(), maybe(), if (random.nextBoolean()) text() else null,
+                    cmd = if (random.nextInt(4) == 0) text() else null, hasFiles = if (random.nextInt(4) == 0) random.nextBoolean() else null,
+                )
+            },
+        ).toByteArray()
+        fun series(n: Int): ByteArray = Model.json.encodeToString(
+            ListSerializer(Series.serializer()),
+            List(n) { Series(text(), maybe(), maybe(), maybe(), maybe(), maybe(), added(), if (random.nextInt(3) == 0) random.nextInt() else null) },
+        ).toByteArray()
+
+        // What the cache writes is read here, every file of it: the serializer's own output for
+        // movies and series of any text, with and without each field.
+        repeat(3_000) {
+            val bytes = if (it % 2 == 0) movies(random.nextInt(5)) else series(random.nextInt(5))
+            assertTrue("a file the cache wrote was given up: ${String(bytes, Charsets.UTF_8)}", assertReadAsTheSerializerReads(bytes))
+        }
+        // A catalog's items files, as the fixtures write them through the cache.
+        val app = TestApp()
+        StreamingFixtures.small(app)
+        noisySources(app)
+        var files = 0
+        for (source in app.store.sources()) {
+            for (file in app.cache.dir(source.id).listFiles { f -> f.name.startsWith("movie-g-") || f.name.startsWith("series-g-") }.orEmpty()) {
+                assertTrue(file.name, assertReadAsTheSerializerReads(file.readBytes()))
+                files++
+            }
+        }
+        assertTrue(files > 20)
+
+        // Files in other shapes: each is read as the serializer reads it or given up, and the
+        // ones the serializer refuses are given up.
+        val shapes = listOf(
+            "[]", "[{}]", "", "[", "]", "{}", "null", "[null]", "[[]]", "[] ", " []", "[]]", "\uFEFF[]",
+            """[{"id":"1"}]""", """[{"id":"1"},{"id":"2","name":"b"}]""", """[{"id":"1"},]""", """[{"id":"1",}]""", """[{"id":"1"}{"id":"2"}]""",
+            """[{"name":"no id"}]""", """[{"id":"1","id":"2"}]""", """[{"id":"1","name":"a","name":"b"}]""", """[{"id":"1","x":1,"x":2}]""",
+            """[{"id": "1"}]""", """[ {"id":"1"}]""", """[{"id":"1"} ]""", "[{\"id\":\"1\"}]\n", "[{\"id\":\"1\",\n\"name\":\"a\"}]",
+            """[{"i\u0064":"1"}]""", """[{"id":"1","n\u0061me":"a"}]""", """[{"id":"1","name":"\u0041\n\"\\\/"}]""", """[{"id":"1","name":"\q"}]""",
+            """[{"id":"1","url":"\q"}]""", """[{"id":"1","url":"a\"b"}]""", """[{"id":"1","name":"\ud83c"}]""", """[{"id":"1","name":"\u00"}]""",
+            """[{"id":"1","name":null}]""", """[{"id":null}]""", """[{"id":1}]""", """[{"id":"1","name":7}]""", """[{"id":"1","year":2019}]""",
+            """[{"id":"1","added":5}]""", """[{"id":"1","added":-5}]""", """[{"id":"1","added":0}]""", """[{"id":"1","added":-0}]""",
+            """[{"id":"1","added":05}]""", """[{"id":"1","added":"5"}]""", """[{"id":"1","added":5.0}]""", """[{"id":"1","added":5e3}]""",
+            """[{"id":"1","added":999999999999999999}]""", """[{"id":"1","added":9223372036854775807}]""", """[{"id":"1","added":9223372036854775808}]""", """[{"id":"1","added":-9223372036854775808}]""",
+            """[{"id":"1","added":-}]""", """[{"id":"1","added":}]""", """[{"id":"1","added":null}]""", """[{"id":"1","added":true}]""",
+            """[{"id":"1","headers":{"userAgent":"x"}}]""", """[{"id":"1","headers":{"userAgent":}}]""", """[{"id":"1","list":[1,2]}]""", """[{"id":"1","x":{}}]""",
+            """[{"id":"1","x":true}]""", """[{"id":"1","x":false}]""", """[{"id":"1","x":null}]""", """[{"id":"1","x":tru}]""", """[{"id":"1","x":nullx}]""",
+            """[{"id":"1","x":12}]""", """[{"id":"1","x":-12}]""", """[{"id":"1","x":1.5}]""", """[{"id":"1","x":abc}]""", """[{"id":"1","x":}]""",
+            """[{"id":"1","":"empty name"}]""", """[{"id":"1" "name":"a"}]""", """[{"id":"1","name"}]""", """[{"id":"1","name":}]""", """[{"id":"1","name":"a}]""",
+            """[{"id":"1","name":"a\"}]""", """[{"id":"1","name":"a\\"}]""", """[{id:"1"}]""", """[{"id":'1'}]""", """{"id":"1"}""", """["id"]""",
+            "[{\"id\":\"1\",\"name\":\"a\tb\nc\u0000d\"}]", "[{\"id\":\"1\",\"x\":\"a\tb\nc\"}]", "[{\"id\":\"1\",\"a\tb\":\"c\"}]",
+        ).map { it.toByteArray() } + listOf(
+            // Bytes that are no UTF-8, in a kept string, a skipped one and a member name.
+            "[{\"id\":\"1\",\"name\":\"a".toByteArray() + byteArrayOf(0xE2.toByte(), 0x82.toByte()) + "\"}]".toByteArray(),
+            "[{\"id\":\"1\",\"name\":\"".toByteArray() + byteArrayOf(0xF0.toByte(), 0x9F.toByte(), 0x8E.toByte()) + "\"}]".toByteArray(),
+            "[{\"id\":\"1\",\"name\":\"".toByteArray() + byteArrayOf(0xC0.toByte(), 0xA2.toByte(), 0xFF.toByte(), 0x80.toByte()) + "b\"}]".toByteArray(),
+            "[{\"id\":\"1\",\"url\":\"".toByteArray() + byteArrayOf(0xFF.toByte()) + "\"}]".toByteArray(),
+            "[{\"id\":\"1\",\"".toByteArray() + byteArrayOf(0xE2.toByte()) + "\":\"v\"}]".toByteArray(),
+        )
+        for (bytes in shapes) assertReadAsTheSerializerReads(bytes)
+        for (shape in listOf("[]", """[{"id":"1"},{"id":"2","name":"b"}]""", """[{"id":"1","added":-5}]""", """[{"id":"1","x":true}]""")) {
+            assertTrue(shape, assertReadAsTheSerializerReads(shape.toByteArray()))
+        }
+
+        // Every file above cut short at each length, and with bytes changed, put in and taken out:
+        // a damaged file is the serializer's to refuse.
+        val marks = "[]{}\",:\\ \n0123456789-.eutrnfalsid".toByteArray()
+        val seeds = shapes + List(60) { if (it % 2 == 0) movies(1 + random.nextInt(3)) else series(1 + random.nextInt(3)) }
+        var damaged = 0
+        var readDamaged = 0
+        for (seed in seeds) {
+            for (cut in 0 until seed.size) {
+                damaged++
+                if (assertReadAsTheSerializerReads(seed.copyOf(cut))) readDamaged++
+            }
+            repeat(400) {
+                var bytes = seed
+                repeat(1 + random.nextInt(3)) {
+                    val at = if (bytes.isEmpty()) 0 else random.nextInt(bytes.size)
+                    val byte = if (random.nextInt(4) == 0) random.nextInt(256).toByte() else marks[random.nextInt(marks.size)]
+                    bytes = when (if (bytes.isEmpty()) 1 else random.nextInt(3)) {
+                        0 -> bytes.copyOf().also { it[at] = byte }
+                        1 -> bytes.copyOfRange(0, at) + byte + bytes.copyOfRange(at, bytes.size)
+                        else -> bytes.copyOfRange(0, at) + bytes.copyOfRange(at + 1, bytes.size)
+                    }
+                }
+                damaged++
+                if (assertReadAsTheSerializerReads(bytes)) readDamaged++
+            }
+        }
+        assertTrue("$damaged damaged files", damaged > 50_000)
+        assertTrue("some damage leaves a file the reader still reads ($readDamaged)", readDamaged > 1_000)
+    }
+
+    @Test fun aCategorysCopiesAreNamedByItsOwnItemsWhateverWasReadBeforeIt() {
+        // One buffer holds every items file a build reads, so a short file is read after a long
+        // one into bytes the long one left. The same category must get the same key (a hash of its
+        // items) and the same copies behind a long category as alone.
+        val app = TestApp()
+        val short = FixtureGroup("DISNEY+ MOVIES", listOf(FixtureTitle("4", "Corrin Vale", added = 6), FixtureTitle("5", "Ammoran Vell (2019)", rating = "6.1")), id = "c")
+        val long = FixtureGroup("AMAZON MOVIES", (0 until 400).map { FixtureTitle("a$it", StreamingFixtures.title(900_000L + it), added = 9) }, id = "l")
+        StreamingFixtures.writeSource(app, "behind", listOf(long, short))
+        StreamingFixtures.writeSource(app, "alone", listOf(short))
+        assertEquals(3, build(app).categoriesBuilt)
+        verify(app)
+        val behind = assertPartIsWhatItsStampSays(app, "behind").groups.single { it.id == "c" }
+        val alone = assertPartIsWhatItsStampSays(app, "alone").groups.single { it.id == "c" }
+        assertEquals(alone.key, behind.key)
+        assertEquals(alone.len, behind.len)
+        assertTrue(
+            StreamingFiles.partFile(StreamingFiles.partDir(app.cache, "alone"), alone.key).readBytes()
+                .contentEquals(StreamingFiles.partFile(StreamingFiles.partDir(app.cache, "behind"), behind.key).readBytes()),
+        )
         assertNoRequests(app)
     }
 
@@ -382,7 +654,7 @@ class StreamingBuildTest {
         val gen = verify(app)
         val tie = listOf("Avalo Peak" to Kind.MOVIE, "Avalo Peak" to Kind.SERIES, "Avalo Peak" to Kind.MOVIE, "Bramble Coss" to Kind.MOVIE)
         val rows = gen.lines(ServiceId.NETFLIX).associate { it.offset to it.row }
-        fun named(order: String) = StreamingFiles.readOrder(StreamingFiles.orderFile(gen.dir, "netflix", order), 0, 100)!!.map { rows.getValue(it) }
+        fun named(order: String) = gen.offsets(ServiceId.NETFLIX, order)!!.map { rows.getValue(it) }
         // Equal dates: key, then year (1990 before 2005), then kind (movie before series).
         val new = named("new")
         assertEquals(listOf("Dask Merrow" to Kind.MOVIE) + tie, new.map { it.n to it.k })
@@ -457,6 +729,19 @@ class StreamingBuildTest {
         assertNoRequests(app)
     }
 
+    @Test fun aBuildRunsOnItsOwnThreadOfTheLowestPriority() = runBlocking {
+        val app = TestApp()
+        StreamingFixtures.small(app)
+        val threads = java.util.concurrent.ConcurrentHashMap.newKeySet<Pair<String, Int>>()
+        // The gate is asked between categories and between services, on the thread that builds.
+        // (Under test the coroutine's name follows the thread's, after a space.)
+        val report = StreamingFixtures.builder(app, gate = { threads += Thread.currentThread().let { it.name.substringBefore(' ') to it.priority } }).build()
+        assertTrue(report.merged)
+        assertEquals(setOf("streaming-build" to Thread.MIN_PRIORITY), threads.toSet())
+        verify(app)
+        assertNoRequests(app)
+    }
+
     // ---- the cache changing between builds -------------------------------------------------------
 
     @Test fun anUnchangedSecondBuildRebuildsNothing() {
@@ -469,10 +754,11 @@ class StreamingBuildTest {
         // A new builder (the app restarted) agrees.
         assertEquals(BuildReport(0, 0, merged = false, titles = 0, outOfMemory = false), build(app))
 
-        // One category opened by hand: only that source's part is built again.
+        // One category opened by hand: only that source's part is built again, and of it only that category.
         app.cache.writeLazyItems("sb", Kind.MOVIE, 2, listOf(Movie("14", "Ostrel Vane", added = 1_700_003_000)))
         val report = build(app)
         assertEquals(1, report.partsBuilt)
+        assertEquals(1, report.categoriesBuilt)
         assertTrue(report.merged)
         val gen = verify(app)
         assertEquals(2, gen.n)
@@ -737,18 +1023,110 @@ class StreamingBuildTest {
         StreamingFixtures.writeSource(app, "rs", groups)
         app.cache.updateMeta("rs") { it.copy(syncedAt = it.syncedAt + 60) }
         val report = build(app)
-        assertEquals("the part is rebuilt (its fingerprint holds syncedAt)", 1, report.partsBuilt)
-        assertFalse("but it hashes as it did, so nothing is merged", report.merged)
+        assertEquals("the part's stamp is written again (its fingerprint holds syncedAt and the files' times)", 1, report.partsBuilt)
+        assertEquals("but every category's items are the ones its copies were made from", 0, report.categoriesBuilt)
+        assertFalse("and the part hashes as it did, so nothing is merged", report.merged)
         assertEquals(before.n, current(app).n)
         verify(app)
+        assertPartIsWhatItsStampSays(app, "rs")
 
         // One title's rating changes: that is a change.
         StreamingFixtures.writeSource(app, "rs", listOf(groups[0].copy(items = listOf(groups[0].items!![0].copy(rating = "7.6"), groups[0].items!![1])), groups[1]))
         app.cache.updateMeta("rs") { it.copy(syncedAt = it.syncedAt + 60) }
         val changed = build(app)
+        assertEquals("the category with the new rating, and not the other", 1, changed.categoriesBuilt)
         assertTrue(changed.merged)
         assertEquals(before.n + 1, verify(app).n)
+        assertPartIsWhatItsStampSays(app, "rs")
         assertNoRequests(app)
+    }
+
+    @Test fun aCategoryThatMovesOrIsRenamedForAnotherServiceKeepsItsCopies() {
+        val app = TestApp()
+        val netflix = FixtureGroup("NETFLIX MOVIES", listOf(FixtureTitle("1", "Velmor Tide", added = 3), FixtureTitle("2", "Harrow Fen", added = 4)), id = "a")
+        val disney = FixtureGroup("DISNEY+ MOVIES", listOf(FixtureTitle("4", "Corrin Vale", added = 6)), id = "c")
+        StreamingFixtures.writeSource(app, "mv", listOf(netflix, disney))
+        assertEquals(2, build(app).categoriesBuilt)
+        val first = verify(app)
+
+        // The categories change places and one that feeds nothing comes first: the indexes move,
+        // the items do not.
+        val plain = FixtureGroup("IR - PERSIAN SUB/DUB", listOf(FixtureTitle("9", "Ammoran Vell")), id = "p")
+        StreamingFixtures.writeSource(app, "mv", listOf(plain, disney, netflix))
+        val moved = build(app)
+        assertEquals(1, moved.partsBuilt)
+        assertEquals("no copies are made again", 0, moved.categoriesBuilt)
+        assertTrue("a category's place is part of a copy's rank, so the part's hash moved", moved.merged)
+        val gen = verify(app)
+        assertEquals(first.n + 1, gen.n)
+        assertEquals(listOf(2), gen.digest(ServiceId.NETFLIX)!!.groups.map { it.gi })
+
+        // A category that went leaves its copies file with it.
+        StreamingFixtures.writeSource(app, "mv", listOf(plain, disney))
+        val gone = build(app)
+        assertEquals(0, gone.categoriesBuilt)
+        assertTrue(gone.merged)
+        assertNull(verify(app).digest(ServiceId.NETFLIX))
+        assertEquals(1, assertPartIsWhatItsStampSays(app, "mv").groups.size)
+        assertNoRequests(app)
+    }
+
+    @Test fun aNewYearMakesEveryCategorysCopiesAgain() = runBlocking {
+        // The title rules read a year up to two years past this one, so a name's answer can change
+        // when the year does. The items files are as they were, sizes and times: the stamp of
+        // last year must not hand their copies on.
+        val app = TestApp()
+        StreamingFixtures.small(app)
+        var now = System.currentTimeMillis()
+        fun builder() = StreamingBuilder(app.store, app.cache, app.catalog.cleared, clock = { now })
+        assertTrue(builder().build().merged)
+        val first = verify(app)
+        val sources = listOf("sa", "sb")
+        val categories = sources.sumOf { s -> assertPartIsWhatItsStampSays(app, s).groups.count { it.st == StreamingFiles.ITEMS } }
+        assertTrue(categories > 0)
+        assertEquals("the same year: nothing is read", 0, builder().build().partsBuilt)
+
+        now += 366L * 86_400_000
+        val report = builder().build()
+        assertEquals("every category with items", categories, report.categoriesBuilt)
+        val gen = verify(app)
+        for (s in sources) assertPartIsWhatItsStampSays(app, s)
+        // The rules themselves read the real clock, so the titles came out as they were.
+        assertEquals(contentHashes(first), contentHashes(gen))
+        assertEquals("and the year after that one is settled", 0, builder().build().partsBuilt)
+        assertNoRequests(app)
+    }
+
+    @Test fun twoCategoriesWithTheSameItemsUnderTheSameNameEachHaveTheirCopies() {
+        val app = TestApp()
+        val items = listOf(FixtureTitle("1", "Velmor Tide", added = 3))
+        // The provider lists the category twice, under two ids.
+        StreamingFixtures.writeSource(app, "tw", listOf(FixtureGroup("NETFLIX MOVIES", items, id = "a"), FixtureGroup("NETFLIX MOVIES", items, id = "b")))
+        build(app)
+        val gen = verify(app)
+        val stamp = assertPartIsWhatItsStampSays(app, "tw")
+        assertEquals("the id is part of the key, so each has a file of its own", 2, stamp.groups.map { it.key }.toSet().size)
+        assertEquals(1, gen.rows(ServiceId.NETFLIX).size)
+        assertEquals(2, gen.rows(ServiceId.NETFLIX).single().c.size)
+        assertNoRequests(app)
+    }
+
+    @Test fun moreCategoriesThanAMergeHoldsOpenGoThroughRunFilesToTheSameIndex() = runBlocking {
+        // The pinned library again, merged with two copies files open at a time: every service
+        // with three or more goes through run files, some of them runs of runs.
+        val plain = TestApp()
+        val narrow = TestApp()
+        for (app in listOf(plain, narrow)) {
+            StreamingFixtures.small(app)
+            noisySources(app)
+            StreamingFixtures.large(app, sources = 4, perSource = 3_000, groups = 40, bigGroup = 400)
+        }
+        assertTrue(StreamingFixtures.builder(plain).build().merged)
+        assertTrue(StreamingBuilder(narrow.store, narrow.cache, narrow.catalog.cleared, cursorMax = 2).build().merged)
+        val gen = verify(narrow)
+        assertEquals(contentHashes(current(plain)), contentHashes(gen))
+        assertEquals("no run file stays", emptyList<String>(), gen.dir.list()!!.filter { it.startsWith("run-") })
+        assertNoRequests(narrow)
     }
 
     @Test fun anXtreamReSyncThatChangesNothingMergesNothing() = runBlocking {
@@ -763,6 +1141,7 @@ class StreamingBuildTest {
         assertEquals(groupsBefore, listOf(Kind.MOVIE, Kind.SERIES).associateWith { app.cache.groups(lazy.sourceId, it) })
         app.http.calls.clear()
         val report = StreamingFixtures.builder(app).build()
+        assertEquals("every category it kept still has its copies", 0, report.categoriesBuilt)
         assertFalse("an unchanged re-sync merges nothing (B 4.5)", report.merged)
         assertEquals(before.n, current(app).n)
         verify(app)
@@ -806,14 +1185,49 @@ class StreamingBuildTest {
         val first = verify(app)
         val before = first.rows(ServiceId.NETFLIX).size
         // A power cut left the file empty while stamp.json still reads.
-        StreamingFiles.partFile(StreamingFiles.partDir(app.cache, "sa"), ServiceId.NETFLIX.id).writeBytes(ByteArray(0))
+        copiesFile(app, "sa", ServiceId.NETFLIX).writeBytes(ByteArray(0))
         // Another source changes, so a merge runs and reads every part.
         app.cache.writeLazyItems("sb", Kind.MOVIE, 2, listOf(Movie("14", "Ostrel Vane", added = 1_700_003_000)))
         val report = build(app)
         assertEquals("the damaged part and the changed one", 2, report.partsBuilt)
+        assertEquals("of each, the one category", 2, report.categoriesBuilt)
         assertTrue(report.merged)
         val gen = verify(app)
         assertEquals("no Netflix title lost", before, gen.rows(ServiceId.NETFLIX).size)
+        assertPartIsWhatItsStampSays(app, "sa")
+        assertNoRequests(app)
+    }
+
+    @Test fun aCopiesFileOfZerosOfTheRightLengthStopsTheMergeAndIsMadeAgain() {
+        val app = TestApp()
+        StreamingFixtures.small(app)
+        build(app)
+        val first = verify(app)
+        // Storage that lost a file's bytes and kept its length: zeros where the copies were. The
+        // stamp's length still matches, and zeros read as copies of empty strings.
+        val file = copiesFile(app, "sa", ServiceId.NETFLIX)
+        file.writeBytes(ByteArray(file.length().toInt()))
+        // Another source changes, so a merge runs and reads every part.
+        app.cache.writeLazyItems("sb", Kind.MOVIE, 2, listOf(Movie("14", "Ostrel Vane", added = 1_700_003_000)))
+        try {
+            build(app)
+            fail("a merge went through a copies file of zeros")
+        } catch (e: java.io.IOException) {
+            // StreamingIndex.refresh() reports it as a storage error and keeps the generation.
+        }
+        assertEquals("the generation before it stays", first.n, current(app).n)
+        assertFalse("the file is gone, so its part is no longer whole", file.exists())
+        assertEquals(emptyList<String>(), StreamingFiles.root(app.cache).list()!!.filter { it.endsWith(".tmp") })
+
+        // The next build makes that category's copies from its items, which never changed, and merges.
+        val report = build(app)
+        assertEquals(1, report.partsBuilt)
+        assertEquals(1, report.categoriesBuilt)
+        assertTrue(report.merged)
+        val gen = verify(app)
+        assertTrue(gen.rows(ServiceId.NETFLIX).none { r -> r.key.isEmpty() || r.c.any { it.i.isEmpty() } })
+        assertTrue(gen.rows(ServiceId.PRIME_VIDEO).any { it.n == "Ostrel Vane" })
+        assertPartIsWhatItsStampSays(app, "sa")
         assertNoRequests(app)
     }
 
@@ -822,37 +1236,43 @@ class StreamingBuildTest {
         StreamingFixtures.small(app)
         build(app)
         val first = verify(app)
-        val part = StreamingFiles.partDir(app.cache, "sa")
-        val netflix = StreamingFiles.partFile(part, ServiceId.NETFLIX.id)
+        val netflix = copiesFile(app, "sa", ServiceId.NETFLIX)
 
-        // Shortened by its last line's end: the stamp's length no longer matches.
+        // Shortened by its last copy's end: the stamp's length no longer matches.
         netflix.writeBytes(netflix.readBytes().let { it.copyOf(it.size - 3) })
         val shortened = build(app)
         assertEquals(1, shortened.partsBuilt)
-        // The part comes back with the bytes the generation was merged from, so it stays.
+        assertEquals(1, shortened.categoriesBuilt)
+        // The part comes back with the copies the generation was merged from, so it stays.
         assertFalse(shortened.merged)
         assertEquals(first.n, verify(app).n)
 
         // The same with a file gone.
-        assertTrue(StreamingFiles.partFile(part, ServiceId.VIAPLAY.id).delete())
-        assertEquals(1, build(app).partsBuilt)
-        val stamp = StreamingFiles.readStamp(part)!!
-        for ((service, length) in stamp.lengths) assertEquals(service, length, StreamingFiles.partFile(part, service).length())
+        assertTrue(copiesFile(app, "sa", ServiceId.VIAPLAY).delete())
+        val gone = build(app)
+        assertEquals(1, gone.partsBuilt)
+        assertEquals(1, gone.categoriesBuilt)
+        assertPartIsWhatItsStampSays(app, "sa")
         assertEquals(first.n, verify(app).n)
         assertNoRequests(app)
     }
 
-    @Test fun aStampHoldsItsFilesLengthsAndAHashOfTheirBytes() {
+    @Test fun aStampHoldsEachCategorysCopiesFileItsLengthAndAHashOfTheGroups() {
         val app = TestApp()
         StreamingFixtures.small(app)
         build(app)
         val gen = verify(app)
         for (source in listOf("sa", "sb")) {
-            val part = StreamingFiles.partDir(app.cache, source)
-            val stamp = StreamingFiles.readStamp(part)!!
-            val services = stamp.groups.filter { it.c > 0 }.map { it.s }.toSet()
-            assertEquals(services, stamp.lengths.keys)
-            for ((service, length) in stamp.lengths) assertEquals(length, StreamingFiles.partFile(part, service).length())
+            val stamp = assertPartIsWhatItsStampSays(app, source)
+            // A category with an items file has a key and that file's size and time; the copies
+            // files are as many as the categories that hold a copy.
+            for (g in stamp.groups) {
+                val items = app.cache.file(source, "${g.k}-g-${g.gi}.json")
+                assertEquals(g.n, items.length(), g.size)
+                assertEquals(g.n, items.lastModified(), g.time)
+                assertTrue(g.n, g.key != 0L)
+            }
+            assertEquals(stamp.groups.count { it.c > 0 }, stamp.groups.filter { it.c > 0 }.map { it.key }.toSet().size)
         }
         // The generation names every part it was merged from, with its hash, in store order.
         assertEquals(
@@ -895,7 +1315,10 @@ class StreamingBuildTest {
             }.build()
         }
         withTimeout(10_000) { reached.await() }
-        assertTrue(StreamingFiles.partTmp(app.cache, "sa").isDirectory)
+        // The first category's copies are written; no stamp vouches for them yet.
+        val part = StreamingFiles.partDir(app.cache, "sa")
+        assertEquals(1, part.list()!!.size)
+        assertFalse(File(part, StreamingFiles.STAMP).exists())
         job.cancel()
         try {
             job.await()
@@ -904,6 +1327,7 @@ class StreamingBuildTest {
             // As it should.
         }
         assertNoTemporaryFolders(app)
+        assertEquals("the copies it had written are gone", emptyList<String>(), part.list()!!.toList())
         assertNull(StreamingFiles.loadCurrent(app.cache))
         // The next build does the whole job.
         assertEquals(2, StreamingFixtures.builder(app).build().partsBuilt)
@@ -939,8 +1363,28 @@ class StreamingBuildTest {
         // A stamp of another format version: that part is built again.
         val stamp = File(StreamingFiles.partDir(app.cache, "sa"), StreamingFiles.STAMP)
         stamp.writeText(stamp.readText().replace("\"v\":$STREAMING_INDEX_VERSION", "\"v\":${STREAMING_INDEX_VERSION + 1}"))
-        assertEquals(1, build(app).partsBuilt)
+        val again = build(app)
+        assertEquals(1, again.partsBuilt)
+        assertEquals("none of its copies is trusted", StreamingFiles.readStamp(StreamingFiles.partDir(app.cache, "sa"))!!.groups.count { it.key != 0L }, again.categoriesBuilt)
         verify(app)
+        assertNoRequests(app)
+    }
+
+    @Test fun whatAPartOfTheFormatBeforeLeftBehindGoesWithTheFirstBuild() {
+        val app = TestApp()
+        StreamingFixtures.small(app)
+        // Format 3: a file of lines per service beside a stamp of that version, and the folder a
+        // part was being built in when the app was last closed.
+        val part = StreamingFiles.partDir(app.cache, "sa").apply { mkdir() }
+        File(part, StreamingFiles.STAMP).writeText("""{"v":3,"rules":${StreamingFiles.RULES},"syncedAt":1,"fp":2,"builtAt":3,"groups":[],"hash":4,"lengths":{"netflix":9}}""")
+        File(part, "netflix.jsonl").writeText("{\"k\":\"movie\"}\n")
+        val building = StreamingFiles.partTmp(app.cache, "sa").apply { mkdir() }
+        File(building, "disney-plus.jsonl").writeText("{\"k\":\"movie\"}\n")
+
+        assertEquals(2, build(app).partsBuilt)
+        verify(app)
+        assertPartIsWhatItsStampSays(app, "sa")
+        assertFalse(building.exists())
         assertNoRequests(app)
     }
 
@@ -1131,6 +1575,32 @@ class StreamingBuildTest {
         assertEquals("Velmor Tide", TitleBounds.name("Velmor Tide"))
         assertEquals("velmor tide", TitleBounds.key("velmor tide"))
         assertEquals(fnv64("movie\u0002velmor tide"), StreamingFiles.keyHash(Kind.MOVIE, "velmor tide"))
+    }
+
+    @Test fun aBoundIsTheSameWhetherAShortStringIsReadOrNot() {
+        // A string short enough to fit whatever it holds is not read. Around every bound, in the
+        // characters that take one, two, three, four (a pair) and six bytes, the answer is the
+        // one the byte count gives.
+        for (unit in listOf("a", "\"", "é", "東", "🎬", "\u0001")) {
+            for (bound in listOf(TitleBounds.NAME_BYTES, TitleBounds.KEY_BYTES, TitleBounds.ID_BYTES, TitleBounds.POSTER_BYTES, TitleBounds.RATING_BYTES)) {
+                val each = TitleBounds.jsonBytes(unit).toInt()
+                for (count in listOf(0, 1, bound / 6 / unit.length - 1, bound / 6 / unit.length, bound / 6 / unit.length + 1, bound / each - 1, bound / each, bound / each + 1)) {
+                    if (count < 0) continue
+                    val s = unit.repeat(count)
+                    val fits = TitleBounds.jsonBytes(s) <= bound
+                    when (bound) {
+                        TitleBounds.ID_BYTES -> assertEquals(s, fits, TitleBounds.idFits(s))
+                        TitleBounds.POSTER_BYTES -> assertEquals(if (fits) s else "", TitleBounds.poster(s))
+                        TitleBounds.RATING_BYTES -> assertEquals(if (fits) s else "", TitleBounds.rating(s))
+                        // NAME_BYTES and KEY_BYTES are one number.
+                        else -> {
+                            assertEquals(s, fits, TitleBounds.name(s) == s)
+                            assertEquals(s, fits, TitleBounds.key(s) == s)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     @Test fun aRowKeepsEachCategorysBestCopyThenTheBestOfTheRest() {

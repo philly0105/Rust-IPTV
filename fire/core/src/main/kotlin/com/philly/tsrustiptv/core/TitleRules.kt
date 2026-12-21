@@ -14,10 +14,15 @@
 // Nothing here asks the engine or the default locale how to compare letters: the `(?i)` words are
 // spelled out in both cases ([anyCase]), lowercase() is Locale.ROOT, and numbers are read from
 // ASCII digits only.
+//
+// The index build asks these rules of every title, and asking a pattern costs a matcher whether or
+// not it matches (on Android a native object that only a collection frees). So each pattern is
+// asked only of a title that holds the characters a match needs (the prechecks below `base`),
+// through one matcher per thread ([Matchers]). A plain title then asks no pattern at all.
+// TitleRulesTest holds the answers to those of the rules without either (TitleRulesBefore).
 package com.philly.tsrustiptv.core
 
-import java.util.Calendar
-import java.util.TimeZone
+import java.util.regex.Matcher
 
 /** `year` 0 = none (as M3u.TitleBase). */
 data class TitleBase(val base: String, val year: Int)
@@ -72,11 +77,11 @@ object TitleRules {
 
     /** `|EN|`, `[EN]`, `(EN)` prefix tags. */
     private val BRACKET_PREFIX =
-        Regex("^$WS*(?:\\|[^|$WS_MEMBERS]{1,8}\\||\\[[^\\]$WS_MEMBERS]{1,8}\\]|\\([A-Za-z]{2,3}\\))$WS*[-:|]?$WS*")
+        Regex("^$WS*(?:\\|[^|$WS_MEMBERS]{1,8}\\||\\[[^\\]$WS_MEMBERS]{1,8}\\]|\\([A-Za-z]{2,3}\\))$WS*[-:|]?$WS*").toPattern()
 
     /** `EN - Title`, `EN-US - Title`, `EN | Title`, `4K-EN - Title`, and service prefixes with a plus (`D+ - Title`). */
     private val DASH_PREFIX =
-        Regex("^$WS*((?:[A-Z0-9]{1,3}[A-Z]\\+?|[A-Z]\\+)(?:[-_](?:[A-Z]{2,4}\\+?|[A-Z]\\+))?)$WS*(?:$WS-|\\|)$WS+")
+        Regex("^$WS*((?:[A-Z0-9]{1,3}[A-Z]\\+?|[A-Z]\\+)(?:[-_](?:[A-Z]{2,4}\\+?|[A-Z]\\+))?)$WS*(?:$WS-|\\|)$WS+").toPattern()
 
     /**
      * What may follow a dash prefix without leaving a title behind: years, dashes and tags, read
@@ -85,8 +90,8 @@ object TitleRules {
      */
     private val YEAR_OR_TAGS = Regex("(?:$WS|[-–]|(?:19|20)[0-9]{2}|\\[[^\\]]*+\\]|\\([^)]*+\\))*+")
     private val YEAR_NUMBER = Regex("(?:19|20)[0-9]{2}")
-    private val COLON_PREFIX = Regex("^$WS*([A-Z0-9]{2,4})$WS*:$WS+")
-    private val PAREN_YEAR = Regex("[(\\[]$WS*((?:19|20)[0-9]{2})$WS*[)\\]]")
+    private val COLON_PREFIX = Regex("^$WS*([A-Z0-9]{2,4})$WS*:$WS+").toPattern()
+    private val PAREN_YEAR = Regex("[(\\[]$WS*((?:19|20)[0-9]{2})$WS*[)\\]]").toPattern()
 
     /**
      * The head of title.rs's DASH_YEAR, `Title - 2019`. The Rust pattern goes on with
@@ -97,7 +102,7 @@ object TitleRules {
     private val DASH_YEAR_HEAD_PATTERN = Regex("$WS[-–]$WS*((?:19|20)[0-9]{2})").toPattern()
 
     /** title.rs's BRACKET_TAG. [base] runs it only up to the last `]`: past that it cannot match. */
-    private val BRACKET_TAG = Regex("\\[[^\\]]*+\\]")
+    private val BRACKET_TAG = Regex("\\[[^\\]]*+\\]").toPattern()
 
     /**
      * A piece of a pattern whose letters match in any case as Rust's `(?i)` matches them, spelled
@@ -132,7 +137,7 @@ object TitleRules {
                     "dual(?: audio)?|sub(?:bed|s)?|dubbed|extended|remastered|imax|3d",
             ) +
             ")$WS*\\)",
-    )
+    ).toPattern()
 
     // The members of title.rs's `[\s._|-]`, the run before a trailing quality word.
     private const val SEP_MEMBERS = "$WS_MEMBERS._|\\-"
@@ -149,16 +154,62 @@ object TitleRules {
                     "multi(?:[- ]?sub)?|vostfr|vost|dual|imax|3d",
             ) +
             ")$WS*\\z",
+    ).toPattern()
+
+    /**
+     * The last run without a separator of every title TRAILING_QUALITY matches, in lower case: the
+     * word itself, or what follows the dot, dash or space a word may hold (`h.264`, `multi-sub`).
+     * [mayEndInQuality] asks the pattern only of a title ending in one of these.
+     */
+    private val QUALITY_LAST_RUNS = hashSetOf(
+        "4k", "uhd", "fhd", "hd", "sd", "hdr", "hdr10", "1080p", "720p", "2160p", "480p", "hevc", "x264", "x265",
+        "h264", "h265", "264", "265", "multi", "multisub", "sub", "vostfr", "vost", "dual", "imax", "3d",
     )
-    private val TRAILING_QUALITY_PATTERN = TRAILING_QUALITY.toPattern()
+
+    /** The longest of QUALITY_LAST_RUNS (`multisub`), in UTF-16 units. */
+    private const val QUALITY_RUN_MAX = 8
 
     /** The longest word TRAILING_QUALITY knows (`multi-sub`), in UTF-16 units. */
     private const val QUALITY_WORD_MAX = 9
 
-    private val SPACES = Regex("$WS+")
-
     /** One trailing two-letter tag in parentheses: `Harbor Lights (US)`. The spaces before it start at their first. */
-    private val ORIGIN_TAG = Regex("(?<!$WS)$WS*\\(([A-Z]{2})\\)$WS*\\z")
+    private val ORIGIN_TAG = Regex("(?<!$WS)$WS*\\(([A-Z]{2})\\)$WS*\\z").toPattern()
+
+    /**
+     * One matcher per pattern for the calling thread, pointed at a title with reset(). The rules
+     * are asked of every title of a library, and a matcher made per question is garbage each
+     * time. Each is made when its pattern is first asked on the thread, so a thread that reads a
+     * few saved titles holds a few. A matcher is used and let go within one call of [base] or
+     * [name], and neither calls the other while it reads one.
+     */
+    private class Matchers {
+        val bracketPrefix: Matcher by lazy(LazyThreadSafetyMode.NONE) { BRACKET_PREFIX.matcher("") }
+        val dashPrefix: Matcher by lazy(LazyThreadSafetyMode.NONE) { DASH_PREFIX.matcher("") }
+        val colonPrefix: Matcher by lazy(LazyThreadSafetyMode.NONE) { COLON_PREFIX.matcher("") }
+        val parenYear: Matcher by lazy(LazyThreadSafetyMode.NONE) { PAREN_YEAR.matcher("") }
+        val dashYearHead: Matcher by lazy(LazyThreadSafetyMode.NONE) { DASH_YEAR_HEAD_PATTERN.matcher("") }
+        val bracketTag: Matcher by lazy(LazyThreadSafetyMode.NONE) { BRACKET_TAG.matcher("") }
+        val parenTag: Matcher by lazy(LazyThreadSafetyMode.NONE) { PAREN_TAG.matcher("") }
+        val trailingQuality: Matcher by lazy(LazyThreadSafetyMode.NONE) { TRAILING_QUALITY.matcher("") }
+        val originTag: Matcher by lazy(LazyThreadSafetyMode.NONE) { ORIGIN_TAG.matcher("") }
+    }
+
+    // An anonymous subclass: ThreadLocal.withInitial needs API 26.
+    private val matchers = object : ThreadLocal<Matchers>() {
+        override fun initialValue(): Matchers = Matchers()
+    }
+
+    /** [s] with every match of [m], already reset to it, replaced by one space; [s] itself when there is none. */
+    private fun spaceOut(m: Matcher, s: String): String {
+        if (!m.find()) return s
+        val out = StringBuilder(s.length)
+        var last = 0
+        do {
+            out.append(s, last, m.start()).append(' ')
+            last = m.end()
+        } while (m.find())
+        return out.append(s, last, s.length).toString()
+    }
 
     /** The members of WS, for trims. */
     internal fun isWs(c: Char): Boolean = when (c) {
@@ -176,12 +227,25 @@ object TitleRules {
 
     // ---- title_base (title.rs:75-178) ---------------------------------------------------------
 
-    // M3u.plausibleYear's clock: java.time is missing on Fire OS 6.
-    private val thisYear: Int get() = Calendar.getInstance(TimeZone.getTimeZone("UTC")).get(Calendar.YEAR)
+    /**
+     * The UTC year of an instant, as M3u.plausibleYear's Calendar gives it (java.time is missing on
+     * Fire OS 6), by arithmetic: every title with a year asks, and a Calendar made each time was a
+     * visible share of the build. Days since 1970 to a year of the Gregorian calendar, counted in
+     * 400-year eras from 1 March 0000 so the leap day falls at an era's end.
+     */
+    internal fun utcYear(epochMs: Long): Int {
+        val days = Math.floorDiv(epochMs, 86_400_000L) + 719_468
+        val era = Math.floorDiv(days, 146_097L)
+        val dayOfEra = days - era * 146_097
+        val yearOfEra = (dayOfEra - dayOfEra / 1_460 + dayOfEra / 36_524 - dayOfEra / 146_096) / 365
+        val dayOfYear = dayOfEra - (365 * yearOfEra + yearOfEra / 4 - yearOfEra / 100)
+        // dayOfYear counts from 1 March: January and February belong to the next year.
+        return (yearOfEra + era * 400 + if (dayOfYear >= 306) 1 else 0).toInt()
+    }
 
     private fun plausibleYear(text: String): Int {
         val y = text.toIntOrNull() ?: return 0
-        return if (y in 1900..thisYear + 2) y else 0
+        return if (y in 1900..utcYear(System.currentTimeMillis()) + 2) y else 0
     }
 
     /** A dash-prefix token naming a picture quality (`4K`, `4K-EN`, `4K-D+`). */
@@ -191,8 +255,15 @@ object TitleRules {
      * True when what follows a dash prefix holds no title of its own: `ZORB - 2021` is the film
      * "ZORB", and with two years the first is the title (`EN - 1917 (2019)` is "1917").
      */
-    private fun onlyAYearFollows(rest: String): Boolean =
-        YEAR_OR_TAGS.matches(rest) && YEAR_NUMBER.findAll(rest).take(2).count() <= 1
+    private fun onlyAYearFollows(rest: String): Boolean {
+        // YEAR_OR_TAGS reads the rest whole, so its first character must start one of its
+        // alternatives: a title's first letter answers without asking the pattern.
+        if (rest.isNotEmpty()) {
+            val c = rest[0]
+            if (!(isWs(c) || c == '-' || c == '–' || c == '1' || c == '2' || c == '[' || c == '(')) return false
+        }
+        return YEAR_OR_TAGS.matches(rest) && YEAR_NUMBER.findAll(rest).take(2).count() <= 1
+    }
 
     /** title.rs's DASH_YEAR match: where it starts, the year's digits and the tags after them. */
     private class DashYear(val start: Int, val year: String, val tags: String)
@@ -200,15 +271,15 @@ object TitleRules {
     /**
      * The leftmost match of title.rs's DASH_YEAR in [s], or null.
      *
-     * One matcher walks the title with find() and is never reset. On Android every reset of a
+     * One matcher walks the title with find() and is reset once, to the title. On Android every reset of a
      * matcher (a new matcher, find(offset), region(), reset()) hands the whole title to ICU again
      * and costs time in proportion to its length, so a reset per candidate made a title with many
      * dash years quadratic there: 9 seconds for 100,000 characters on the TV emulator, while the
      * JVM, where a reset is cheap, took a few milliseconds. No JVM test sees the difference;
      * RUN/tools/art-tests.sh and TitleRulesTest.hostileTitlesStayFast on the device do.
      */
-    private fun dashYear(s: String): DashYear? {
-        val m = DASH_YEAR_HEAD_PATTERN.matcher(s)
+    private fun dashYear(m: Matcher, s: String): DashYear? {
+        m.reset(s)
         if (!m.find()) return null
         val tagsOnly = tagsOnlyFrom(s)
         while (true) {
@@ -268,34 +339,47 @@ object TitleRules {
         val original = title.trimWs()
         var s = original
         var year = 0
+        val ms = matchers.get()!!
 
         // Prefixes may stack: "|EN| 4K - Title".
         for (attempt in 0 until 3) {
             val before = s.length
-            BRACKET_PREFIX.find(s)?.let { m ->
-                val end = m.range.last + 1
-                if (end < s.length) s = s.substring(end)
+            if (mayBracketPrefix(s)) {
+                val m = ms.bracketPrefix.reset(s)
+                if (m.find()) {
+                    val end = m.end()
+                    if (end < s.length) s = s.substring(end)
+                }
             }
-            DASH_PREFIX.find(s)?.let { m ->
-                val end = m.range.last + 1
-                if (end < s.length && (isQualityToken(m.groupValues[1]) || !onlyAYearFollows(s.substring(end)))) s = s.substring(end)
+            if (mayDashPrefix(s)) {
+                val m = ms.dashPrefix.reset(s)
+                if (m.find()) {
+                    val end = m.end()
+                    if (end < s.length && (isQualityToken(m.group(1)) || !onlyAYearFollows(s.substring(end)))) s = s.substring(end)
+                }
             }
-            COLON_PREFIX.find(s)?.let { m ->
-                val end = m.range.last + 1
-                if (m.groupValues[1] in COLON_PREFIX_CODES && end < s.length) s = s.substring(end)
+            if (mayColonPrefix(s)) {
+                val m = ms.colonPrefix.reset(s)
+                if (m.find()) {
+                    val end = m.end()
+                    if (m.group(1) in COLON_PREFIX_CODES && end < s.length) s = s.substring(end)
+                }
             }
             if (s.length == before) break
         }
 
-        PAREN_YEAR.find(s)?.let { m ->
-            val y = plausibleYear(m.groupValues[1])
-            if (y > 0) {
-                year = y
-                s = s.replaceRange(m.range, " ")
+        if (s.indexOf('(') >= 0 || s.indexOf('[') >= 0) {
+            val m = ms.parenYear.reset(s)
+            if (m.find()) {
+                val y = plausibleYear(m.group(1))
+                if (y > 0) {
+                    year = y
+                    s = s.substring(0, m.start()) + " " + s.substring(m.end())
+                }
             }
         }
-        if (year == 0) {
-            dashYear(s)?.let { m ->
+        if (year == 0 && (s.indexOf('-') >= 0 || s.indexOf('–') >= 0)) {
+            dashYear(ms.dashYearHead, s)?.let { m ->
                 val y = plausibleYear(m.year)
                 if (y > 0) {
                     year = y
@@ -306,8 +390,11 @@ object TitleRules {
         }
 
         val lastClose = s.lastIndexOf(']')
-        if (lastClose >= 0) s = BRACKET_TAG.replace(s.substring(0, lastClose + 1), " ") + s.substring(lastClose + 1)
-        s = PAREN_TAG.replace(s, " ")
+        if (lastClose >= 0 && s.indexOf('[') in 0 until lastClose) {
+            val head = s.substring(0, lastClose + 1)
+            s = spaceOut(ms.bracketTag.reset(head), head) + s.substring(lastClose + 1)
+        }
+        if (s.indexOf('(') >= 0) s = spaceOut(ms.parenTag.reset(s), s)
 
         // Rust removes one trailing word per pass over the whole title and stops before the title
         // would be blank. Here each pass searches only the tail of what is left, and the cut is an
@@ -323,10 +410,11 @@ object TitleRules {
         val firstText = s.indexOfFirst { !isWs(it) }.let { if (it < 0) s.length else it }
         var end = s.length
         while (true) {
+            if (!mayEndInQuality(s, end)) break
             val from = qualitySearchFrom(s, end)
             // One character before the window feeds the lookbehind, as the whole title would.
             val context = maxOf(0, from - 1)
-            val trailing = TRAILING_QUALITY_PATTERN.matcher(s.substring(context, end))
+            val trailing = ms.trailingQuality.reset(s.substring(context, end))
             if (!trailing.find(from - context)) break
             val cut = context + trailing.start()
             if (cut <= firstText) break
@@ -334,9 +422,113 @@ object TitleRules {
         }
         s = s.substring(0, end)
 
-        s = SPACES.replace(s, " ").trim(::isEdge)
+        s = collapseSpaces(s).trim(::isEdge)
         // When stripping leaves nothing ("HD"), the title was the noise: keep it whole.
         return TitleBase(s.ifEmpty { original }, year)
+    }
+
+    // ---- prechecks ------------------------------------------------------------------------------
+    //
+    // Each is a condition every match of its pattern meets, read from the pattern, so a title that
+    // fails it is one the pattern would not have matched and skipping the pattern changes no
+    // answer. None decides a match: a title that passes still goes to its pattern.
+
+    private fun firstText(s: String): Int {
+        var i = 0
+        while (i < s.length && isWs(s[i])) i++
+        return i
+    }
+
+    private fun isCapitalOrDigit(c: Char): Boolean = c in 'A'..'Z' || c in '0'..'9'
+
+    /** BRACKET_PREFIX opens, after spaces, with `|`, `[` or `(`. */
+    private fun mayBracketPrefix(s: String): Boolean {
+        val i = firstText(s)
+        if (i >= s.length) return false
+        val c = s[i]
+        return c == '|' || c == '[' || c == '('
+    }
+
+    /**
+     * DASH_PREFIX's token starts with a capital or digit followed by a capital, a digit or a plus,
+     * and a dash or a bar closes it.
+     */
+    private fun mayDashPrefix(s: String): Boolean {
+        val i = firstText(s)
+        if (i + 1 >= s.length || !isCapitalOrDigit(s[i])) return false
+        val second = s[i + 1]
+        if (!(isCapitalOrDigit(second) || second == '+')) return false
+        return s.indexOf('-', i) >= 0 || s.indexOf('|', i) >= 0
+    }
+
+    /** COLON_PREFIX's code is two capitals or digits at least, before a colon. */
+    private fun mayColonPrefix(s: String): Boolean {
+        val i = firstText(s)
+        if (i + 1 >= s.length || !isCapitalOrDigit(s[i]) || !isCapitalOrDigit(s[i + 1])) return false
+        return s.indexOf(':', i) >= 0
+    }
+
+    /**
+     * Whether s up to [end] may end in a quality word: after the trailing spaces, its last run
+     * without a separator is one of QUALITY_LAST_RUNS, folded as [anyCase] folds, and a separator
+     * stands before it (the run before a word, or the separator inside one).
+     */
+    private fun mayEndInQuality(s: String, end: Int): Boolean {
+        var runEnd = end
+        while (runEnd > 0 && isWs(s[runEnd - 1])) runEnd--
+        var runStart = runEnd
+        while (runStart > 0 && !isSep(s[runStart - 1])) {
+            runStart--
+            if (runEnd - runStart > QUALITY_RUN_MAX) return false
+        }
+        if (runStart == 0 || runStart == runEnd) return false
+        val run = StringBuilder(runEnd - runStart)
+        for (i in runStart until runEnd) {
+            val c = s[i]
+            run.append(
+                when {
+                    c in 'A'..'Z' -> c + 32
+                    c == 'K' -> 'k'
+                    c == 'ſ' -> 's'
+                    else -> c
+                },
+            )
+        }
+        return run.toString() in QUALITY_LAST_RUNS
+    }
+
+    /**
+     * title.rs's SPACES (`\s+` to one space) without a pattern: every run of spaces becomes one
+     * plain space. Most titles hold only single plain spaces and come back as they are.
+     */
+    private fun collapseSpaces(s: String): String {
+        var afterSpace = false
+        var i = 0
+        while (i < s.length) {
+            val c = s[i]
+            val ws = isWs(c)
+            if (ws && (c != ' ' || afterSpace)) break
+            afterSpace = ws
+            i++
+        }
+        if (i == s.length) return s
+        // i is the first space that is not one plain space on its own.
+        val out = StringBuilder(s.length).append(s, 0, i)
+        while (i < s.length) {
+            val c = s[i]
+            val ws = isWs(c)
+            if (!ws) out.append(c) else if (!afterSpace) out.append(' ')
+            afterSpace = ws
+            i++
+        }
+        return out.toString()
+    }
+
+    /** ORIGIN_TAG ends, before trailing spaces, in a parenthesis around two characters. */
+    private fun mayHaveOriginTag(s: String): Boolean {
+        var end = s.length
+        while (end > 0 && isWs(s[end - 1])) end--
+        return end >= 4 && s[end - 1] == ')' && s[end - 4] == '('
     }
 
     // ---- title_name, key_tag, shown_name (index.rs:169-216) -----------------------------------
@@ -351,9 +543,11 @@ object TitleRules {
         var display = b.base
         var year = b.year
         var tag: String? = null
-        ORIGIN_TAG.find(display)?.let { m ->
-            val code = m.groupValues[1]
-            val kept = display.substring(0, m.range.first).trimEnd(::isWs)
+        // The matcher is read out before base runs again below.
+        val m = if (mayHaveOriginTag(display)) matchers.get()!!.originTag.reset(display) else null
+        if (m != null && m.find()) {
+            val code = m.group(1)
+            val kept = display.substring(0, m.start()).trimEnd(::isWs)
             if (kept.isNotEmpty() && code in ORIGIN_COUNTRIES) {
                 tag = code
                 display = kept

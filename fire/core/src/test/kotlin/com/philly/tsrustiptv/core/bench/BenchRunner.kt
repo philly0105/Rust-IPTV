@@ -39,6 +39,8 @@ import com.philly.tsrustiptv.core.Kind
 import com.philly.tsrustiptv.core.Live
 import com.philly.tsrustiptv.core.M3uLines
 import com.philly.tsrustiptv.core.M3uParser
+import com.philly.tsrustiptv.core.Model
+import com.philly.tsrustiptv.core.Movie
 import com.philly.tsrustiptv.core.Outcome
 import com.philly.tsrustiptv.core.Parental
 import com.philly.tsrustiptv.core.ProviderRegistry
@@ -48,6 +50,7 @@ import com.philly.tsrustiptv.core.ServiceId
 import com.philly.tsrustiptv.core.ServiceRows
 import com.philly.tsrustiptv.core.Store
 import com.philly.tsrustiptv.core.StreamingFiles
+import com.philly.tsrustiptv.core.StreamingGroups
 import com.philly.tsrustiptv.core.StreamingIndex
 import com.philly.tsrustiptv.core.StreamingQueries
 import com.philly.tsrustiptv.core.Vod
@@ -65,6 +68,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -228,7 +232,7 @@ internal class Graph(storeDir: File, cacheDir: File, http: Http, idle: () -> Lon
     val parental = Parental(store)
     val catalog = Catalog(store, cache, http, parental, registry = ProviderRegistry.default(), relay = { Import.relay(store) })
     val indexer = XtreamIndexer(catalog, store, cache, idleFor = idle)
-    val streamingIndex = StreamingIndex(store, cache, parental, catalog.syncProgress, catalog.cleared, indexer.revision, indexer::willFill, idleFor = idle)
+    val streamingIndex = StreamingIndex(store, cache, parental, catalog.syncProgress, catalog.cleared, indexer.revision, indexer::willFill, idleFor = idle, indexerActive = { indexer.active })
     val featured = FeaturedDetails(catalog, cache, parental, store)
     val epg = EpgService(catalog, cache, store, http)
 }
@@ -649,6 +653,7 @@ object BenchRunner {
             check(!report.merged && report.partsBuilt == 0) { "a build that should have found nothing changed built ${report.partsBuilt} parts" }
             "nothing built"
         }
+        streamingRebuilds(h, g, own)
         var fresh: Graph? = null
         h.op(
             "streaming.build.scratch", "Background: the Streaming index built from nothing (first start after an update, after Clear cache and a sync)",
@@ -666,6 +671,58 @@ object BenchRunner {
             check(!report.outOfMemory) { "the build ran out of memory" }
             check(report.merged) { "the build merged nothing" }
             "${report.titles} titles from ${report.partsBuilt} sources"
+        }
+    }
+
+    /**
+     * The two refreshes a synced library sees most: after a re-sync that brought nothing new, and
+     * after one category changed. Both change files of the library, which are put back at the end.
+     */
+    private suspend fun streamingRebuilds(h: Harness, g: Graph, own: StreamingIndex) {
+        val sources = g.store.sources().map { it.id }
+        val metas = sources.associateWith { g.cache.file(it, "meta.json") }.filterValues { it.isFile }.mapValues { it.value.readBytes() }
+        val itemFiles = sources.flatMap { id ->
+            g.cache.dir(id).listFiles { f -> f.isFile && (f.name.startsWith("movie-g-") || f.name.startsWith("series-g-")) }?.toList() ?: emptyList()
+        }
+        try {
+            h.op(
+                "streaming.build.resync", "Background: the Streaming index refresh after a re-sync that brought nothing new (every 12 hours)",
+                "every category file written again with the bytes it had, a new sync time", warm = 2, runs = 8,
+                setup = { run ->
+                    val time = System.currentTimeMillis() / 1000 * 1000 + (run + 1) * 2000L
+                    for (f in itemFiles) f.setLastModified(time)
+                    for (id in sources) g.cache.updateMeta(id) { it.copy(syncedAt = it.syncedAt + 1) }
+                },
+            ) {
+                val report = own.refresh()
+                check(!report.merged) { "a re-sync that changed nothing merged" }
+                "nothing merged"
+            }
+        } finally {
+            for ((id, bytes) in metas) g.cache.file(id, "meta.json").writeBytes(bytes)
+        }
+
+        // The largest category of the account that names a service, with one rating changed and changed back.
+        val group = StreamingGroups.matched(g.cache.groups(XT, Kind.MOVIE).orEmpty(), Kind.MOVIE)
+            .filter { g.cache.file(XT, "movie-g-${it.group.index}.json").isFile }
+            .maxByOrNull { it.group.count } ?: return
+        val file = g.cache.file(XT, "movie-g-${group.group.index}.json")
+        val original = file.readBytes()
+        val items = g.cache.items(XT, Kind.MOVIE, group.group.index).orEmpty().filterIsInstance<Movie>()
+        if (items.isEmpty()) return
+        val changed = Model.json.encodeToString(ListSerializer(Movie.serializer()), listOf(items[0].copy(rating = "9.9")) + items.drop(1)).toByteArray()
+        try {
+            h.op(
+                "streaming.build.category", "Background: the Streaming index refresh after one category changed (a category fetched, a sync that brought new titles)",
+                "the account's largest service category (${items.size} titles), then the merge", warm = 2, runs = 8,
+                setup = { run -> file.writeBytes(if (run % 2 == 0) changed else original) },
+            ) {
+                val report = own.refresh()
+                check(report.merged) { "a changed category merged nothing" }
+                "${report.titles} titles merged"
+            }
+        } finally {
+            file.writeBytes(original)
         }
     }
 

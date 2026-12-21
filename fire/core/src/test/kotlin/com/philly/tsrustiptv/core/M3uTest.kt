@@ -163,41 +163,55 @@ class M3uTest {
 
     @Test fun spoolFiles() {
         val dir = Fixtures.tempDir("m3u-spool")
-        // A file of the name left by an import before is written over, not added to.
-        File(dir, "a").writeText("left over")
-        val spool = M3uSpool(dir)
-        val a = spool.part("a")
-        val b = spool.part("b")
         val texts = listOf("", "plain", "a, b\nc\r\td", "Télé Café 日本 Ünï", "😀 two halves", "x".repeat(70_000))
-        a.int(7)
-        a.string(texts[0])
-        spool.flush()
-        a.int(-2)
-        for (t in texts) a.string(t)
-        b.write('['.code)
-        b.write("{}".toByteArray(), 0, 2)
-        spool.flush()
-        b.write(']'.code)
-        spool.flush()
-        M3uSpoolReader(a.file).use { r ->
-            assertEquals(7, r.int())
-            assertEquals("", r.string())
-            assertEquals("spool appends in order", -2, r.int())
-            assertEquals("text comes back as written, longer than a read buffer too", texts, texts.map { r.string() })
+        M3uSpool(dir).use { spool ->
+            // A work file left by an import before is written over, not added to.
+            spool.file.writeText("left over")
+            val a = spool.part()
+            val b = spool.part()
+            a.int(7)
+            a.string(texts[0])
+            b.long(Long.MIN_VALUE)
+            spool.flush()
+            assertEquals("what waited is in the work file", 16L, spool.file.length())
+            a.int(-2)
+            spool.flush()
+            a.long(-0x0123456789ABCDEFL)
+            b.int(Int.MAX_VALUE)
+            spool.flush()
+            // The rest stays in memory: a part is read from its pieces of the file, then from there.
+            for (t in texts) a.string(t)
+            M3uSpoolReader(a.open()).use { r ->
+                assertEquals(7, r.int())
+                assertEquals("", r.string())
+                assertEquals("a part's pieces in the order written", -2, r.int())
+                assertEquals(-0x0123456789ABCDEFL, r.long())
+                assertEquals("text comes back as written, longer than a read buffer too", texts, texts.map { r.string() })
+            }
+            M3uSpoolReader(b.open()).use { r ->
+                assertEquals(Long.MIN_VALUE, r.long())
+                assertEquals(Int.MAX_VALUE, r.int())
+            }
+            // Far more than is kept in memory: it is written out on the way.
+            val big = spool.part()
+            repeat(100) { big.string(texts[5]) }
+            assertTrue("written before the end", spool.file.length() > 4_000_000)
+            M3uSpoolReader(big.open()).use { r -> repeat(100) { assertEquals(70_000, r.string().length) } }
+            // Rows that end early are a broken work file, not the end of the rows.
+            M3uSpoolReader(b.open()).use { r ->
+                assertEquals(Long.MIN_VALUE, r.long())
+                assertEquals(Int.MAX_VALUE, r.int())
+                assertTrue(runCatching { r.int() }.exceptionOrNull() is java.io.IOException)
+            }
         }
-        assertEquals("the bytes of a stream as written", "[{}]", b.file.readText())
-        assertFalse("nothing added, no file", spool.part("c").file.exists())
-        // Far more than is kept in memory: the parts are written out on the way.
-        val big = spool.part("big")
-        repeat(100) { big.string(texts[5]) }
-        assertTrue("written before the flush", big.file.length() > 4_000_000)
-        spool.flush()
-        M3uSpoolReader(big.file).use { r -> repeat(100) { assertEquals(70_000, r.string().length) } }
-        // A file that ends early is a broken work file, not the end of the rows.
-        a.file.writeBytes(a.file.readBytes().copyOf(6))
-        M3uSpoolReader(a.file).use { r ->
-            assertEquals(7, r.int())
-            assertTrue(runCatching { r.string() }.exceptionOrNull() is java.io.IOException)
+        assertTrue("closed: the work folder can go", dir.deleteRecursively())
+        // What fits in memory makes no work file.
+        val small = Fixtures.tempDir("m3u-spool")
+        M3uSpool(small).use { spool ->
+            val part = spool.part()
+            part.string("stays in memory")
+            M3uSpoolReader(part.open()).use { assertEquals("stays in memory", it.string()) }
+            assertFalse(spool.file.exists())
         }
     }
 

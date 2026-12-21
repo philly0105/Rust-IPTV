@@ -531,14 +531,14 @@ catalog's counts and writes nothing: no file changes, `Cache.generation` stands 
 Streaming index finds its part current. The playlist's guide address is still looked after as an
 import does. Any other playlist is imported whole: `M3uLines` cuts the file into lines (a line
 that lies whole in one read is decoded where it is), `M3uParser` reads each `#EXTINF` line by
-hand, a character at a time, and `M3uBuilder` sorts the entries into kinds and groups. A channel
-or movie is encoded once, as the JSON its group file holds, and added to a file per group in the
-work folder (`M3uSpool`: what waits for those files is written out whenever it comes to 4 MB, so
-memory holds that much and never the playlist); at the end each of those files is moved into the
-staged catalog. The cache writes search lines from items, so `putItems` is given stand-ins of
-id and name for each group and the file it wrote from them is replaced by the real one (a put of
-an encoded file belongs in `SyncWriter`). Episodes wait in a file per series group as plain rows
-and are read back to be sorted into their shows. Episode markers, the year of a movie title and
+hand, a character at a time, and `M3uBuilder` sorts the entries into kinds and groups. An entry
+waits as a row (numbers and text with their lengths, no JSON) in its group's part of the spool
+(`M3uSpool`: what waits is written out whenever it comes to 4 MB, every part's rows one after
+another at the end of one work file, so memory holds that much and never the playlist, and a
+playlist of a few thousand entries makes no work file). At the end the catalog is written group by group
+through the `SyncWriter`: a group's rows are read back into its channels or movies, the episodes
+of a series group are sorted into their shows, and one group's items are in memory at a time.
+Episode markers, the year of a movie title and
 the language prefixes of a title are read by hand too; `M3u.titleBase`, asked once per show, asks
 a pattern only of a title holding what a match of it needs. `M3uReference.kt` in the tests is
 the import as it was before all of that (a pattern for every part of a line and a title, every

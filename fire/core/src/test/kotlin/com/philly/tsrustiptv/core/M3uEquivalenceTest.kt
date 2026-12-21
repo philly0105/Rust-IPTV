@@ -82,8 +82,8 @@ class M3uEquivalenceTest {
     private val splinters: List<ByteArray> = (
         listOf(
             "\"", "'", "=", ",", " ", "  ", "\t", "\u000B", "\u000C", "\u001C", "\u001F", "\u007F", "#", ":", "|", "&", "%", "?", "/", "+", "-", ".", "–", "_",
-            "(", ")", "[", "]", "0", "1", "9", "19", "20", "x", "X", "s", "S", "e", "E", "p", "\r", "\n", "\r\n", " ", "\u0085", " ", " ",
-            "﻿", "K", "ı", "ſ", "ß", "İ", "é", "日", "😀", "ﬁ", " tvg-id=", "=\"", "='", " = ", " catchup=\"xc\"", " TVG-NAME=\"N\"", " radio=TRUE",
+            "(", ")", "[", "]", "0", "1", "9", "19", "20", "x", "X", "s", "S", "e", "E", "p", "\r", "\n", "\r\n", "\u00A0", "\u0085", "\u2028", "\u2029",
+            "\uFEFF", "\u212A", "ı", "ſ", "ß", "İ", "é", "日", "😀", "ﬁ", " tvg-id=", "=\"", "='", " = ", " catchup=\"xc\"", " TVG-NAME=\"N\"", " radio=TRUE",
             " tvg-chno=+12.", " group-title=", "#EXTINF:", "#extinf:-1 ", "#EXTM3U url-tvg=", "#EXTM3U tvg-shift=2 x-tvg-url='http://e/x.xml'",
             "#EXTVLCOPT:http-user-agent=", "#KODIPROP:inputstream.adaptive.manifest_type=mpd", "#EXTGRP:", "#ınf", "|User-Agent=a%20b&referer=x",
             "S01E02", "s1 ep 3", "1x02", "Season 1 Episode 2", "season2,:episode 11", " (1999)", " [2024] ", " - 2001", " – 1987", "[US]", "|EN| ", "EN - ",
@@ -178,6 +178,16 @@ class M3uEquivalenceTest {
             assertSameParse("$name, CR LF", String(bytes).replace("\n", "\r\n").toByteArray())
             assertSameParse("$name, short reads and lines", bytes, maxLine = 200, buffer = 61)
         }
+        // What only a rare line holds: a directive or an attribute name written with a letter beyond
+        // ASCII that changes case into an ASCII one, a name behind a control character, numbers at their limits.
+        val rare = "#EXTM3U\n#EXT\u0131NF:-1 tvg-id=\"a\",Dotless\n#KOD\u0131PROP:inputstream.adaptive.manifest_type=mpd\nhttp://h/1.ts\n" +
+            "#ext\u0131nf:0,Small dotless\nhttp://h/2.ts\n#EXT\u0130NF:0,Dotted\nhttp://h/3.ts\n#EXTINF\uFF1A0,Wide colon\nhttp://h/4.ts\n" +
+            "#EXTINF:-1 catchup-days=\"123456\" tvg-chno=\"0000012\",Six digits\nhttp://h/5\n#EXTINF:-1 catchup-days=+999999 tvg-chno=1999999999,At the cap\nhttp://h/6\n" +
+            "#EXTINF:-1 catchup-days=1234567 tvg-chno=2000000000,Over it\nhttp://h/7\n#EXTINF:-1 \u00A0tvg-id=\"n\" \u001Ctvg-name=\"c\" TVG-\u0130D=\"i\" \u212Aey=1,Odd names\nhttp://h/8\n" +
+            "#EXTINF:-0 radio=TRUE,Minus zero\nhttp://h/9\n#EXTINF:+7. radio=\u0054rue,Dot\nhttp://h/10\n#EXTVLCOPT\u00DF:http-user-agent=x\n#EXTGRP\u0131:g\nhttp://h/11\n"
+        assertSameParse("rare", rare.toByteArray())
+        assertEquals("the dotless i is read as the patterns read it", 11, M3uParser.parseText(rare).entries.size)
+        assertEquals(listOf("Dotless", "Small dotless"), M3uParser.parseText(rare).entries.take(2).map { it.name })
         val r = Random(20261220)
         repeat(6000) { n ->
             val base = when (n % 4) {
@@ -196,8 +206,8 @@ class M3uEquivalenceTest {
         val pieces = listOf(
             "S", "s", "E", "e", "p", "P", "x", "X", "season", "Season", "SEASON", "episode", "Episode", "ep", "Ep.", "0", "1", "2", "7", "01", "02", "10", "115",
             "1234", "12345", "1999", "2024", "2099", "$year", "${year + 2}", "${year + 3}", "19", "20", " ", " ", " ", "  ", "\t", "\u000B", ".", "_", "-", "–", "—",
-            ":", ",", "|", "[", "]", "(", ")", "EN", "FR", "DE", "4K", "US", "UK", "VOD", "LAT", "A", "b", "Dark", "The", "of", "\n", "\r", "\u0085", " ",
-            " ", " ", "K", "ſ", "ı", "İ", "ß", "😀", "é", "日", "#", "=", "*", "HD", "x264", "multi-sub", "'", "\"", "ABCDE", "AB", "A1", "1A", "en",
+            ":", ",", "|", "[", "]", "(", ")", "EN", "FR", "DE", "4K", "US", "UK", "VOD", "LAT", "A", "b", "Dark", "The", "of", "\n", "\r", "\u0085", "\u2028",
+            "\u2029", "\u00A0", "\u212A", "ſ", "ı", "İ", "ß", "😀", "é", "日", "#", "=", "*", "HD", "x264", "multi-sub", "'", "\"", "ABCDE", "AB", "A1", "1A", "en",
             "4k", "UHD", "fhd", "sd", "hdr", "HDR10", "1080p", "720P", "hevc", "h.265", "H264", "multi", "sub", "vostfr", "VOST", "dual", "IMAX", "3d", "(VF)",
             "(dual audio)", "(subbed)", "[4K]", "[uk]", "[US]", "[ au ]", "[x", "(", "vo", "dv",
         )
@@ -214,6 +224,7 @@ class M3uEquivalenceTest {
             { _, p -> "${p()}-${p()} | ${p()}${p()}" },
             { _, p -> "${p()}: ${p()}${p()}" },
             { _, p -> "${p()}${p()}:${p()} ${p()}" },
+            { r, p -> "${p()} ${r.nextInt(9)}x${10 + r.nextInt(80)} ${p()} ${r.nextInt(9)}x${10 + r.nextInt(80)} Season ${r.nextInt(5)} Episode ${r.nextInt(30)}" },
         )
         val r = Random(seed)
         fun piece(): String = pieces[r.nextInt(pieces.size)]
@@ -238,13 +249,17 @@ class M3uEquivalenceTest {
         val fixed = listOf(
             "", " ", "S1E1", "s001e0001", "S1234E1", "S1E12345", "S01E02x", "S01Ep.03", "S01 Ep  03", "aS01E02", "1x02", "12x345", "123x45", "1x2345", "1x02a",
             "Season1Episode2", "season 1 ,.:episode 2", "season 1 ,.:-episode 2", "ſeason 1 episode 2", "Seaſon 1 Epıſode 2", "A\nS01E02", "A\n S01E02", "\nS01E02",
-            "\u0085S01E02", "A  1x02", "Movie (1999)", "Movie ( 1999 )", "Movie [1999]", "Movie (${year + 2})", "Movie (${year + 3}) (1999)", "Movie (${year + 3}) - 1999",
+            "\u0085S01E02", "A\u2028 1x02", "Movie (1999)", "Movie ( 1999 )", "Movie [1999]", "Movie (${year + 2})", "Movie (${year + 3}) (1999)", "Movie (${year + 3}) - 1999",
             "Movie - 1999", "Movie – 1999", "Movie -1999", "Movie - 1999\u0085", "Movie - 1999 \u0085", "Movie - 1999\u0085\u0085", "Movie - 11999", "- 1999", " - 1999",
             "EN - 1999", "[2019] Movie", "[2019]", "|EN| (1999)", "|EN|", "EN - ", "EN - x", "EN -x", "EN | x", "EN |x", "EN-US - x", "EN_USA | x", "EN-U - x", "ENGLI - x",
             "4K-EN - Opp (2023)", "1A - x", "A1 - x", "EN: x", "ZZ: x", "VOSE: x (2001)", "EN : x", "EN:x", "(de) x", "(d) x", "(deut) x", "|😀😀😀😀😀😀😀😀| x", "|😀😀😀😀😀😀😀😀😀| x",
             "[a b] x", "|a|b| x", "[FR] - [DE] : EN - x (1987)", "EN - FR - DE - IT - x (1987)", "Inception 1080p HEVC", "Dune (2024) [MULTI-SUB] FHD", "HD", " - HD",
             "A.4\u212A", "A multi\u0131", "A VO\u017fT", "A - hdr10 \u0085", "A  B\tC", "A\u000BB", "- A -", "..A..\u0085", "A (VF) (dual audio) (x)", "A [x] [", "A 3D\u2028",
             "The Office [us] [4K] [UK]", "[US] The Office", "A h.265", "A.x264", "A|sd", "A_multi sub", "A-multisub", "A hd hd hd", "hd hd", "A HDR", "A fhd ", "A dual", "A imax",
+            "EN-US- x", "EN-US-x", "EN-US | x", "EN-US  - x", "EN_USA- x (1999)", "EN- x", "EN -- x", "EN|x", "EN| x",
+            // Two markers: the first of a form, and the form that counts before the other wherever it stands.
+            "A 1x02 B 3x04", "A S01E02 B S03E04", "Season 1 Episode 2 then Season 3 Episode 4", "A 1x02 S03E04", "Season 1 Episode 2 - 3x04",
+            "A 1x02 Season 3 Episode 4", "Season 1 Episode 2 S03E04 5x06",
         )
         for (t in fixed.asSequence() + titles(400_000, 7)) {
             val want = RefM3u.marker(t)
@@ -270,7 +285,7 @@ class M3uEquivalenceTest {
         val r = Random(99)
         val parts = listOf(
             "http://", "HTTPS://", "rtmp://", "://", "host", "h.example:80", "/", "/", "//", "movie", "MOVIE", "series", "Series", "live", ".mkv", ".MKV", ".mp4",
-            ".avi", ".mov", ".m4v", ".ts", ".m3u8", ".toolong", ".", "?", "#", "?t=1", "#f", "a", "b1", "K", "İ", "é", "%20", "x.y", "mKv", " ",
+            ".avi", ".mov", ".m4v", ".ts", ".m3u8", ".toolong", ".", "?", "#", "?t=1", "#f", "a", "b1", "\u212A", "İ", "é", "%20", "x.y", "m\u212Av", " ",
         )
         val groups = listOf("", "Movies", "VOD | Action", "films", "Kids", "FİLM", "Serien", "vod")
         val names = titles(40_000, 3).toList()
@@ -312,14 +327,14 @@ class M3uEquivalenceTest {
         private fun files(app: TestApp): Map<String, File> = (app.cache.dir("m").listFiles() ?: emptyArray()).filter { it.isFile }.associateBy { it.name }
 
         /** Imports the playlist on both sides and wants the same answer, the same files and the same guide address. */
-        fun check(what: String, playlist: ByteArray, maxLine: Int = M3uLines.MAX_LINE) {
+        fun check(what: String, playlist: ByteArray, maxLine: Int = M3uLines.MAX_LINE, spoolBytes: Int = M3uSpool.FLUSH_BYTES) {
             // The reference adds to the spool files it finds, as it did: its folder is emptied as a sync empties it.
             oldWork.deleteRecursively()
             oldWork.mkdirs()
             val oldFile = File(oldWork, "playlist.m3u").apply { writeBytes(playlist) }
             val newFile = File(newWork, "playlist.m3u").apply { writeBytes(playlist) }
             val want = RefM3u.importFile(old.store.source("m")!!, oldFile, oldWork, old.env, null, maxLine)
-            val got = M3u.importFile(new.store.source("m")!!, newFile, newWork, new.env, null, maxLine)
+            val got = M3u.importFile(new.store.source("m")!!, newFile, newWork, new.env, null, maxLine, spoolBytes = spoolBytes)
             assertEquals("$what: the answer", text(want), text(got))
             val wantFiles = files(old)
             val gotFiles = files(new)
@@ -344,6 +359,11 @@ class M3uEquivalenceTest {
         pair.check("generated", generated)
         pair.check("rich", rich)
         pair.check("rich, short lines", rich, maxLine = 180)
+        // These fit in the spool's memory whole. With little of it, rows go to the work files as
+        // they come and are read back from there, the last of some from memory.
+        pair.check("generated, spooled to files", generated, spoolBytes = 50_000)
+        pair.check("rich, spooled to files", rich, spoolBytes = 3_000)
+        pair.check("fixture, spooled to files", fixture, spoolBytes = 1)
         pair.check("empty", "#EXTM3U\n".toByteArray())
         pair.check("not a playlist", "<html></html>".toByteArray())
         pair.check("one entry", "#EXTM3U\n#EXTINF:-1,A\nhttp://h/a.m3u8\n".toByteArray())
@@ -354,7 +374,7 @@ class M3uEquivalenceTest {
                 1 -> window(generated, r, 6000)
                 else -> window(rich, r, 6000)
             }
-            pair.check("damaged $n", damaged(base, r), if (n % 9 == 0) 150 + r.nextInt(300) else M3uLines.MAX_LINE)
+            pair.check("damaged $n", damaged(base, r), if (n % 9 == 0) 150 + r.nextInt(300) else M3uLines.MAX_LINE, if (n % 4 == 0) 1 + r.nextInt(2000) else M3uSpool.FLUSH_BYTES)
         }
     }
 }

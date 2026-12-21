@@ -277,6 +277,12 @@ class HomeTest {
         assertEquals(Store.HISTORY, Home.listSection("history"))
         assertEquals("", Home.listSection("searchLive"))
         assertEquals(4, Home.libraryTabs.size)
+        // A tab is made from one list: resolved alone, that list gives the tab's rails.
+        for (tab in Home.libraryTabs) {
+            val alone = w.load(listOf(Home.tabList(tab)), emptyList(), 0)
+            assertEquals(tab, w.home.librarySections(tab, data).map { it.cards }, w.home.librarySections(tab, alone).map { it.cards })
+            assertTrue(tab, w.home.librarySections(tab, alone).isNotEmpty())
+        }
         assertEquals(Store.POSITIONS, Home.tabSection("resume"))
         assertEquals(Store.HISTORY, Home.tabSection("recent"))
     }

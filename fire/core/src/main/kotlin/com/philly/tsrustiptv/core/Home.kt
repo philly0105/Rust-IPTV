@@ -252,6 +252,14 @@ class Home(private val store: Store, private val parental: Parental, private val
             else -> ""
         }
 
+        /** The list of `requestLists` a library tab is made from (`librarySections` reads it). */
+        fun tabList(tabId: String): String = when (tabId) {
+            "mylist" -> MYLIST
+            "resume" -> RESUME
+            "recent" -> HISTORY
+            else -> FAVORITES
+        }
+
         /** The store list a library tab shows (and Clear empties). */
         fun tabSection(tabId: String): String = when (tabId) {
             "favorites" -> Store.FAVORITES

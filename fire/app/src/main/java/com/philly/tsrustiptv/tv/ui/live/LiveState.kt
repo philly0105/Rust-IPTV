@@ -769,7 +769,7 @@ internal class LiveState(
                 // (the app left, the screen covered, another channel) never starts a stream: every
                 // stop resets the preview. Not gated on the screen being shown, because a preview
                 // started by the PIN dialog's action can get its address before show() has run.
-                is Outcome.Ok -> if (preview.ref == r && preview.state == "loading") app.player.play(out.data)
+                is Outcome.Ok -> if (preview.ref == r && preview.state == "loading") app.player.play(out.data, ref = r)
                 is Outcome.Err -> if (out.code != ErrorCode.CANCELLED) previewFailed(errorText(app, out))
             }
             askGuideSoon()
@@ -816,12 +816,23 @@ internal class LiveState(
     }
 
     /**
-     * Full screen: the preview stops first, then the player gets the group's channels for zapping
-     * (at most Live.PLAY_CAP around this one).
+     * Lets go of the preview without stopping its stream: the player that opens for the same
+     * channel takes it over (PlayerSession.takeOver), so the picture goes on and the provider is
+     * not asked for the channel a second time.
+     */
+    private fun handOverPreview() {
+        previewJob?.cancel()
+        app.player.player.removeListener(listener)
+        preview = Preview()
+    }
+
+    /**
+     * Full screen: the player gets the group's channels for zapping (at most Live.PLAY_CAP around
+     * this one). A preview that plays this channel is handed over to it; any other stops first.
      */
     private fun playFull(index: Int) {
         val item = list.items.getOrNull(index) ?: return
-        stopPreview()
+        if (preview.ref == refOf(item) && app.player.holds(preview.ref)) handOverPreview() else stopPreview()
         channelFocus = index
         savePlace()
         val w = Live.playWindow(list.size, index)

@@ -48,8 +48,10 @@ web remote, IPTVnator backups, watch statistics, languages other than English.
 - Provider connection budget: panels count open requests against the account's connection
   limit. All provider API traffic goes through `Catalog`, one request at a time per app (a
   `Mutex`); guide downloads go through `EpgService`, one at a time; the player holds at most one
-  stream. A preview stops before full-screen playback starts and the other way round. No
-  speculative stream requests, and no second player instance for thumbnails.
+  stream. A preview stops before full-screen playback starts and the other way round, except
+  that full screen for the channel being previewed takes the preview's stream over as it is
+  (one connection, never closed and opened again). No speculative stream requests, and no
+  second player instance for thumbnails.
 - User-facing text lives in Android string resources, one file per area
   (`res/values/strings_<area>.xml`), never inline in Kotlin. `:core` returns codes and data, not
   sentences; `ui/Text.kt` maps `ErrorCode` to the what-to-do sentences of `str_errorText`.
@@ -793,11 +795,37 @@ keyboard types into it directly, Enter on it is Done, Play/Pause is Done, Rewind
 draws it. Live TV's preview and the full-screen `PlayerScreen` both use it; only one plays at a
 time: `engine.play(address, startMs)` replaces whatever played, `engine.stop()` gives the
 connection back, `engine.player` is the ExoPlayer for listeners and tracks, `engine.streaming`
-is true while a stream is loaded. The buffer holds up to 50 s or a fifth of the heap (16 to
-48 MB), whichever is less: it lives on the Java heap, and ExoPlayer's default size target would
-not fit on the device. ExoPlayer does not ask again when a load answers HTTP 4xx or a connection
-limit code such as 509: that is the provider refusing, and asking again only counts more
-connections against the account, so the error is reported at once.
+is true while a stream is loaded. A stream starts playing with 1 s of media buffered, and after
+a stall with 3 s. The buffer holds up to 50 s or a fifth of the heap (16 to 48 MB), whichever is
+less: it lives on the Java heap, and ExoPlayer's default size target would not fit on the
+device. When that allowance is 32 MB or more, the last 12 s played stay in it (back to a
+keyframe), so a 10 s rewind plays from memory instead of asking the provider for the file again;
+they come out of the same allowance, so a file of 20 Mbit/s keeps about 30 MB behind and plays
+with only a few seconds buffered ahead. A file whose 12 s are more than the allowance (from
+about 25 Mbit/s on a 38 MB allowance) still plays: when less than half a second is buffered
+ahead and the allowance is full, ExoPlayer drops what lies behind and loads on, so such a file
+runs its buffer down to that point about every 12 s. The stream's own HTTP client gives a host
+8 s to accept the connection (catalog calls keep the app's 15 s).
+
+ExoPlayer does not ask again when a load answers HTTP 4xx or a connection limit code such as
+509: that is the provider refusing, and asking again only counts more connections against the
+account, so the error is reported at once. Until a stream has played (reached ready once), the
+playback plan below is the retry layer and ExoPlayer is not a second one: a failed load is asked
+for once more, at once, and then reported, and a progressive stream answered with any other bad
+status (a 5xx) is reported without another ask (`PlayerLogic.answerIsFinal`, `loadRetries`). A
+channel that is down so shows Trying again after one or two requests and the error card after
+two to four, in well under a second, where ExoPlayer's own count took eight requests and six
+seconds; a host that never answers reaches the card in about 32 s (four connection attempts of
+8 s). Once a stream has played, ExoPlayer reconnects as it does by default (three more asks, six
+for live MPEG-TS), so a drop in the middle is ridden out as before.
+
+`engine.warmUp` runs once, three seconds after the app's graph is ready and only while the app
+is in front and no stream has started: off the main thread it reads the device's decoder list
+for the usual formats and builds the ExoPlayer, which the first Select of a run would otherwise
+wait for. It asks no provider for anything. With `adb shell setprop log.tag.TsrPlayer DEBUG` the
+engine logs a count of the streams it starts and the requests it makes for them, how long the
+player and each video decoder took to build, and each first frame drawn on a surface; never an
+address.
 
 The player asks `Catalog.streamUrl` and plays the address as `PlayerEngine.typeOf(address)` says:
 `.m3u8` is HLS, `.mpd` is DASH, `.ts` and the file containers are progressive (ExoPlayer tells
@@ -840,6 +868,25 @@ address is answered (or when the PIN pad is up and no stream is asked, unless th
 the listings in flight before asking for its address and asks the guide again once it is
 answered.
 
+Full screen from Live TV's preview keeps the stream. The preview names its channel when it
+starts the engine (`engine.play(..., ref)`). Select on the previewed channel while that stream
+is loaded (`engine.holds(ref)`, playing or buffering) lets go of the preview without stopping
+the engine, and the player that opens finds the stream and takes it over
+(`PlayerSession.takeOver`) instead of ending it and tuning the same channel again: the picture
+moves to the full-screen surface, the provider sees one connection throughout, and nothing is
+asked a second time. The player sets up everything a start of its own sets up (the plan with
+its retries, the Last channel target, the stall watch, the track choices, the guide fetch), so
+an error or stall afterwards is handled as on any stream. In every other case the preview stops
+first as before: another channel, a preview still waiting for its address or showing an error,
+a preview that was paused under it (ExoPlayer pauses when the audio output is unplugged or
+audio focus is lost for good; taken over, the player would open paused and behind the
+broadcast), Play from the menu after a dialog covered the screen. A player that needs the PIN before its
+first stream stops the engine, so nothing plays behind the pad. On the models ExoPlayer lists
+as unable to give a running decoder another surface (older Fire TV boxes and Fire TV Edition
+sets: AFTA, AFTN, AFTR, AFTEU011, AFTEU014, AFTEUFF014, AFTJMST12, AFTKMST12, AFTSO001) the
+decoder is built again for the full-screen surface and the picture goes on from the next
+keyframe; the stream is still not asked for again.
+
 When the app leaves the front (`onStop`), the player saves the position, gives the stream and
 the relay session back, cancels a pending zap and writes the store; `MainActivity` stops the
 engine; Live TV stops its preview (a pending address included) and its guide tick. Back in
@@ -852,8 +899,11 @@ banner or title showing, when the app comes back. Within the player the PIN is a
 mode as well as Ask mode, because a list loaded while unlocked still holds locked channels and
 episodes.
 
-A zap shows the new channel at once and asks for its stream after a short pause, or after the
-PIN. Until then the player's ref is ahead of the stream asked for, and an answer for that stream
+A zap shows the new channel at once and asks for its stream after a pause of 250 ms
+(`PlayerLogic.ZAP_PAUSE_MS`), or after the PIN. The pause turns a burst of presses into one
+tune; presses further apart than that each tune their channel, one after the other. Until the
+new stream is asked for, the player's ref is ahead of the stream asked for, and an answer for
+that stream
 is superseded: an address, a relay start (whose session is stopped at once by its sid), an error
 or the stream's end is dropped, and nothing restarts the old channel or starts the new one early;
 a start still waiting when the PIN pad opens is cancelled. Refusing the PIN goes back to the
@@ -1645,7 +1695,7 @@ nav.play(PlayRequest(mode = "live", sourceId = sourceId, item = channel, list = 
 val engine = app.player                                         // player/PlayerEngine.kt
 if (LocalScreenActive.current) VideoSurface(engine, Modifier.size(320.dp, 180.dp))
 when (val out = app.catalog.streamUrl(sourceId, Kind.LIVE, channel)) {
-    is Outcome.Ok -> engine.play(out.data)
+    is Outcome.Ok -> engine.play(out.data)                      // ref = ... when the player may take it over
     is Outcome.Err -> ...
 }
 DisposableEffect(Unit) { onDispose { engine.stop() } }           // and when LocalScreenActive turns false

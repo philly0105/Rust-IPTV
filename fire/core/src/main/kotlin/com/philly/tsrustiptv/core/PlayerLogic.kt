@@ -54,8 +54,11 @@ object PlayerLogic {
     /** A relay session is pinged this often, so the relay doesn't end it as idle. */
     const val PING_MS = 15_000L
 
-    /** A zap waits this long, so a burst of presses tunes only the channel it stops on. */
-    const val ZAP_PAUSE_MS = 400L
+    /**
+     * A zap waits this long, so a burst of presses tunes only the channel it stops on. Presses in a
+     * burst come 150 to 300 ms apart; a single press pays the whole pause, so it is no longer.
+     */
+    const val ZAP_PAUSE_MS = 250L
 
     /** One seek follows this long after the last seek key. */
     const val SEEK_COMMIT_MS = 600L
@@ -311,6 +314,25 @@ object PlayerLogic {
     /** True when the provider itself said no: another try through the relay gets the same answer. */
     fun isRefusal(error: StreamError): Boolean =
         error == StreamError.AUTH || error == StreamError.REFUSED || error == StreamError.NOT_FOUND || error == StreamError.LIMIT
+
+    /**
+     * True when the platform player must not ask again after a load answered HTTP `status`. A 4xx or
+     * a connection limit code is the provider refusing, whenever it comes: asking again only counts
+     * more connections against the account. Any other bad status (a 5xx: the channel is down) is
+     * final too for a progressive stream that has not played yet, because the plan retries that
+     * once with a fresh address; one that has played reconnects as the platform player does, and
+     * HLS and DASH keep their own handling.
+     */
+    fun answerIsFinal(status: Int, progressive: Boolean, played: Boolean): Boolean =
+        status in 400..499 || isRefusal(streamError(status, PlayerFault.OTHER)) || (progressive && !played)
+
+    /**
+     * How many failed loads in a row the platform player rides out before it reports the error.
+     * Before the stream has played: one (it asks once more, at once), then the plan decides, so a
+     * dead channel is reported after two requests instead of four spread over three seconds. Once it
+     * has played: `own`, the platform player's count, so a drop mid-stream reconnects as before.
+     */
+    fun loadRetries(played: Boolean, own: Int): Int = if (played) own else 1
 
     /** The player's code for a catalog or relay call that failed. */
     fun streamError(code: ErrorCode): StreamError = when (code) {

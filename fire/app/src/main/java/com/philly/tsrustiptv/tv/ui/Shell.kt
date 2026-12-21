@@ -366,9 +366,9 @@ fun Shell(nav: Navigator) {
 private fun requestFocus(layer: FocusLayer?): Boolean {
     if (layer == null) return false
     val last = layer.lastFocused
-    if (last != null && requestFocus(last)) return true
+    if (last != null && last.takeFocus()) return true
     val first = layer.defaultFocus
-    if (first != null && requestFocus(first)) return true
+    if (first != null && first.takeFocus()) return true
     return requestFocus(layer.focus)
 }
 

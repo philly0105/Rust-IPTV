@@ -126,7 +126,11 @@ entrance moves from its first frame; the page beneath builds its first screen a 
 while the opening plays, and the picture waits at its rest only when that screen is not whole
 yet, so it gives way to a finished page. Animated values are
 read in the draw or layer phase (`graphicsLayer`, `drawBehind`), so a running animation does not
-recompose. No blur: Fire TV draws none before Android 12, so halos are stacked translucent shapes
+recompose: a focus ring, a card's growth and halo and a row's or key's fill (`focusFill`) are
+animated inside their modifier's node, and that animation is made the first time the element is
+focused. A ring starts when focus arrives; growth and fills follow a `focused` flag through one
+recomposition and so start a frame after the ring. A spinner and a caption that scrolls draw in a
+layer of their own, so each of their frames redraws that small area and not the screen. No blur: Fire TV draws none before Android 12, so halos are stacked translucent shapes
 and an entrance that blurs on the desktop scales in from slightly off size here. Nothing repeats
 forever on a screen except a spinner and a loading pulse, and animations and timers stop when
 `LocalScreenActive` turns false.
@@ -735,7 +739,8 @@ stop when `LocalScreenActive.current` turns false (it is also false while a dial
 
 Focus. Every layer (a screen, a dialog, the player) is a `FocusLayer`: the D-pad cannot leave the
 layer on top, and each `focusRing` element reports itself to its layer when it gains focus
-(`Modifier.trackFocus()` does the same for a focusable built another way). When a layer comes
+(`Modifier.trackFocus()` does the same for a focusable built another way; what the layer keeps is
+a `FocusSpot`, which can take focus again while its element is still there). When a layer comes
 back on top, focus returns to that element unless something took focus meanwhile. A new layer
 gets focus on the element marked `Modifier.defaultFocus()`, else on its first focusable; while a
 layer has nothing focusable (a list still loading), the shell holds focus itself and offers it
@@ -773,16 +778,29 @@ the player, so a finishing one whose callbacks arrive late leaves a newer one al
 ### Widgets (`ui/widgets/`)
 
 `FocusRing.kt`: `Modifier.focusRing` (the modifier every focusable uses), `FocusBox`,
-`Modifier.defaultFocus`, `Modifier.trackFocus`, and `Modifier.focusLift` (a focused card grows to
+`Modifier.defaultFocus`, `Modifier.trackFocus`, `Modifier.focusLift` (a focused card grows to
 `focusScale` and lights a halo: an accent glow on dark themes, a drop shadow on Daylight; the halo
-reaches 12 dp out, so a clipping list needs that much content padding). `TsrShape` rounds at
-`Tsr.layout.radius`. `Basics.kt`: `ActionButton` (40 dp; accent fill when focused, a raised
+reaches 12 dp out, so a clipping list needs that much content padding) and `Modifier.focusFill`
+(a background in a shape whose change of colour animates over the focus time; `FocusBox` and the
+list rows fill with it). `TsrShape` rounds at `Tsr.layout.radius`. These, `Modifier.onKeys` and
+`Modifier.focusWhen` are modifier nodes (`ModifierNodeElement`), not `composed` modifiers: made
+with the same arguments they compare equal, so a composable handed one in its `modifier` can be
+skipped, and a focusable adds nothing to the composition. Their nodes read `Tsr.colors`, `Tsr.look`
+and the focus layer where they sit (`currentValueOf`); the ring's node leaves automatic
+invalidation on, which is what redraws it when the colours or the look change. A node that a lazy
+list hands to another item forgets the item before (`onReset`); while the list keeps it, detached,
+its layer stays and Compose may run the layer's block, so that block reads nothing from the
+composition then. A colour or growth that changes before its element
+was first drawn is applied at once instead of animated. `Basics.kt`: `ActionButton` (40 dp; accent fill when focused, a raised
 surface at rest, white with an edge on Daylight), `Spinner`, `ProgressBar`, `LogoPlate`,
 `EmptyState` (an icon in a disc, a title, one line, an optional button that takes focus),
 `KeyHints` (key caps; never wider than the content area: hints that don't fit whole are left out,
 so list the important ones first), `Toast`. `Items.kt`: `PosterCard` (lifts on focus; a film mark
 and the title stand in for a missing or loading image) and `ChannelRow` (accent fill, no growth:
-it spans its list). `TopTabs.kt`. `Dialogs.kt`: `ContextMenu` (with `MenuItem`), `ConfirmDialog`,
+it spans its list). `TopTabs.kt` (the tab bar: Left and Right walk the tabs, and a tab opens its
+screen once focus has rested on it for 200 ms, with focus staying in the bar; Select opens it at
+once and goes into it. A held key passes tabs faster than that, so only the first tab of a hold
+and the one it stops on open). `Dialogs.kt`: `ContextMenu` (with `MenuItem`), `ConfirmDialog`,
 `DialogScrim`, all on the same raised panel (light on Daylight over a darkened screen).
 `KeyboardDialog.kt`: `KeyboardDialog` (an on-screen keyboard driven by the D-pad; a paired
 keyboard types into it directly, Enter on it is Done, Play/Pause is Done, Rewind deletes) and
@@ -1557,7 +1575,12 @@ after 10 wrong codes, no outside connections. The pages are the Roku's (`Sources
   handing off.
 - `./gradlew :app:testDebugUnitTest` runs the app's JVM tests (`app/src/test`, and
   `app/src/testDebug` for debug-only code): navigation rules and other app code that needs no
-  device (`NavigatorTest`).
+  device (`NavigatorTest`). Three of them stand in for what only a device shows of recomposition
+  and focus motion: `FocusModifiersTest` (the focus and key modifiers compare equal when made with
+  the same arguments, which is what lets a composable handed one be skipped), `FocusLevelTest` (a
+  focus animation moves frame for frame as the `animateFloatAsState` it replaced did, a turn back
+  included) and `GuideRowTest` (what a guide row and its cells are handed when focus moves
+  sideways: nothing new, but for the two cells focus left and reached).
 - Device checks run on the Android TV emulator and on the Fire TV over `adb` (`fire/README.md`).
 
 Streaming's rules are pinned by the desktop's own cases, exported into

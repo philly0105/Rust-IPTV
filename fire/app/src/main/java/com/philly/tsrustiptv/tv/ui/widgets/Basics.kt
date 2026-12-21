@@ -46,6 +46,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.painterResource
@@ -64,6 +65,7 @@ import coil3.compose.AsyncImage
 import com.philly.tsrustiptv.core.initials
 import com.philly.tsrustiptv.tv.R
 import com.philly.tsrustiptv.tv.ui.Hint
+import com.philly.tsrustiptv.tv.ui.LocalScreenActive
 import com.philly.tsrustiptv.tv.ui.ToastKind
 import com.philly.tsrustiptv.tv.ui.ToastMessage
 import com.philly.tsrustiptv.tv.ui.Tsr
@@ -126,27 +128,45 @@ fun ActionButton(
     }
 }
 
-/** A turning arc that lengthens and shortens as it goes, for a wait, with optional text beside it. */
+/**
+ * A turning arc that lengthens and shortens as it goes, for a wait, with optional text beside it.
+ * It stands still while its screen is covered (the player or a dialog over it), so a wait behind
+ * the player draws no frames.
+ */
 @Composable
 fun Spinner(modifier: Modifier = Modifier, size: Dp = 28.dp, text: String = "") {
-    val transition = rememberInfiniteTransition(label = "spinner")
-    val angle by transition.animateFloat(0f, 360f, infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "angle")
-    val sweep by transition.animateFloat(
-        40f, 220f, infiniteRepeatable(tween(750, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "sweep",
-    )
     val colors = Tsr.colors
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Canvas(Modifier.size(size)) {
-            val stroke = (this.size.minDimension / 10).coerceAtLeast(2.dp.toPx())
-            val inset = stroke / 2
-            val arcSize = Size(this.size.width - stroke, this.size.height - stroke)
-            drawArc(colors.surface3, 0f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(stroke))
-            drawArc(colors.accent, angle - sweep / 2, sweep, false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
-        }
+        if (LocalScreenActive.current) TurningArc(size) else Arc(size, angle = { 0f }, sweep = { 40f })
         if (text.isNotEmpty()) {
             Spacer(Modifier.width(12.dp))
             Text(text, style = Tsr.type.body, color = colors.fgMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
+    }
+}
+
+@Composable
+private fun TurningArc(size: Dp) {
+    val transition = rememberInfiniteTransition(label = "spinner")
+    val angle = transition.animateFloat(0f, 360f, infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "angle")
+    val sweep = transition.animateFloat(
+        40f, 220f, infiniteRepeatable(tween(750, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "sweep",
+    )
+    Arc(size, angle = { angle.value }, sweep = { sweep.value })
+}
+
+/** The spinner's arc. `angle` and `sweep` are read while drawing. */
+@Composable
+private fun Arc(size: Dp, angle: () -> Float, sweep: () -> Float) {
+    val colors = Tsr.colors
+    // A layer of its own: each turn redraws this square, not the screen around it.
+    Canvas(Modifier.size(size).graphicsLayer()) {
+        val stroke = (this.size.minDimension / 10).coerceAtLeast(2.dp.toPx())
+        val inset = stroke / 2
+        val arcSize = Size(this.size.width - stroke, this.size.height - stroke)
+        val length = sweep()
+        drawArc(colors.surface3, 0f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(stroke))
+        drawArc(colors.accent, angle() - length / 2, length, false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
     }
 }
 

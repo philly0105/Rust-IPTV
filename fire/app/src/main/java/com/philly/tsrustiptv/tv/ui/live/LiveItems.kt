@@ -6,8 +6,6 @@
 package com.philly.tsrustiptv.tv.ui.live
 
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
@@ -33,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -47,6 +46,7 @@ import com.philly.tsrustiptv.tv.ui.Tsr
 import com.philly.tsrustiptv.tv.ui.widgets.LogoPlate
 import com.philly.tsrustiptv.tv.ui.widgets.ProgressBar
 import com.philly.tsrustiptv.tv.ui.widgets.TsrShape
+import com.philly.tsrustiptv.tv.ui.widgets.focusFill
 import com.philly.tsrustiptv.tv.ui.widgets.focusRing
 
 /** Height of a group row and of a channel row. */
@@ -88,14 +88,12 @@ internal fun LiveGroupRow(
 ) {
     val colors = Tsr.colors
     var focused by remember { mutableStateOf(false) }
-    val fill by animateColorAsState(
-        when {
-            focused -> colors.accent
-            current -> colors.selected
-            else -> Color.Transparent
-        },
-        tween(Tsr.layout.focusMs), label = "group",
-    )
+    // Animated while drawing (focusFill): a focus move composes the row twice, not on every frame.
+    val fill = when {
+        focused -> colors.accent
+        current -> colors.selected
+        else -> Color.Transparent
+    }
     val ink = when {
         focused -> colors.accentFg
         current -> colors.fg
@@ -111,7 +109,7 @@ internal fun LiveGroupRow(
                 focused = it
                 if (it) onFocus()
             })
-            .background(fill, TsrShape),
+            .focusFill(fill, TsrShape),
     ) {
         if (current && !focused) EdgeBar()
         Row(Modifier.fillMaxSize().padding(start = 12.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -121,8 +119,9 @@ internal fun LiveGroupRow(
             }
             Text(
                 name,
-                // The focused row's name scrolls when it is too long to show.
-                Modifier.weight(1f).then(if (focused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier),
+                // The focused row's name scrolls when it is too long to show, in a layer of its own:
+                // each step redraws the name, not the screen around it.
+                Modifier.weight(1f).then(if (focused) Modifier.graphicsLayer().basicMarquee(iterations = Int.MAX_VALUE) else Modifier),
                 style = Tsr.type.body,
                 fontWeight = if (current || focused) FontWeight.SemiBold else FontWeight.Normal,
                 color = ink,
@@ -161,14 +160,11 @@ internal fun LiveChannelRow(
 ) {
     val colors = Tsr.colors
     var focused by remember { mutableStateOf(false) }
-    val fill by animateColorAsState(
-        when {
-            focused -> colors.selected
-            soft -> colors.surface2
-            else -> Color.Transparent
-        },
-        tween(Tsr.layout.focusMs), label = "channel",
-    )
+    val fill = when {
+        focused -> colors.selected
+        soft -> colors.surface2
+        else -> Color.Transparent
+    }
     Box(
         Modifier
             .fillMaxWidth()
@@ -178,7 +174,7 @@ internal fun LiveChannelRow(
                 focused = it
                 if (it) onFocus()
             })
-            .background(fill, TsrShape),
+            .focusFill(fill, TsrShape),
     ) {
         if (soft && !focused) EdgeBar()
         Row(Modifier.fillMaxSize().padding(start = 6.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {

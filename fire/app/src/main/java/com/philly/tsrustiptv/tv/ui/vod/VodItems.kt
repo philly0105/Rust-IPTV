@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,20 +37,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
@@ -62,8 +71,10 @@ import com.philly.tsrustiptv.core.initials
 import com.philly.tsrustiptv.tv.R
 import com.philly.tsrustiptv.tv.ui.Tsr
 import com.philly.tsrustiptv.tv.ui.TsrLook
+import com.philly.tsrustiptv.tv.ui.widgets.FocusLevel
 import com.philly.tsrustiptv.tv.ui.widgets.ProgressBar
 import com.philly.tsrustiptv.tv.ui.widgets.TsrShape
+import com.philly.tsrustiptv.tv.ui.widgets.focusFill
 import com.philly.tsrustiptv.tv.ui.widgets.focusRing
 
 /** The caption under a grid poster: two lines of caption text. */
@@ -113,23 +124,64 @@ private fun BoxScope.Marks(progress: Float, watched: Boolean, tick: Dp = 20.dp) 
 }
 
 /**
- * Grows a card by the look's focus scale and draws the 3 dp `accent` ring inside it in the look's
- * shape as `focus` (0..1, animated) rises, with the look's dark band just inside the ring when it
- * has one. Read only while drawing, so the animation never recomposes the card. Under the default
- * look this is today's 1.06 and 8 dp ring with no band.
+ * In front of `basicMarquee`: the scrolling line gets a layer of its own, so each step redraws
+ * the line and not the whole screen around it.
  */
-private fun Modifier.growRing(focus: State<Float>, accent: Color, look: TsrLook): Modifier {
-    val grow = look.focusScale - 1f
-    val shape = look.shape
-    val band = look.ringBand
-    return graphicsLayer {
-        val scale = 1f + grow * focus.value
+private fun Modifier.ownLayer(): Modifier = graphicsLayer()
+
+/**
+ * Grows a card by the look's focus scale while `focused` (animated over the look's focus time)
+ * and draws the 3 dp `accent` ring inside it in the look's shape as it grows, with the look's dark
+ * band just inside the ring when it has one. The animation runs in the modifier's node and is read
+ * only in its layer and while drawing, so it never recomposes the card. Under the default look this
+ * is today's 1.06 and 8 dp ring with no band.
+ */
+private fun Modifier.growRing(focused: Boolean, accent: Color, look: TsrLook): Modifier = this.then(GrowRingElement(focused, accent, look))
+
+private data class GrowRingElement(val focused: Boolean, val accent: Color, val look: TsrLook) : ModifierNodeElement<GrowRingNode>() {
+    override fun create() = GrowRingNode(focused, accent, look)
+
+    override fun update(node: GrowRingNode) = node.update(focused, accent, look)
+}
+
+private class GrowRingNode(private var focused: Boolean, private var accent: Color, private var look: TsrLook) :
+    Modifier.Node(), LayoutModifierNode, DrawModifierNode {
+    private val level = FocusLevel(focused)
+    private var drawn = false
+
+    private val grow: GraphicsLayerScope.() -> Unit = {
+        val scale = 1f + (look.focusScale - 1f) * level.value
         scaleX = scale
         scaleY = scale
-    }.drawWithContent {
+    }
+
+    // The level is watched where it is read: an update measures nothing again.
+    override val shouldAutoInvalidate: Boolean get() = false
+
+    fun update(focused: Boolean, accent: Color, look: TsrLook) {
+        if (accent != this.accent || look != this.look) {
+            this.accent = accent
+            this.look = look
+            invalidateDraw()
+        }
+        if (focused == this.focused) return
+        this.focused = focused
+        // A card that has not been drawn yet is grown (or not) from its first frame.
+        if (drawn && isAttached) level.moveTo(focused, look.focusMs, coroutineScope) else level.snapTo(focused)
+    }
+
+    override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
+        val placeable = measurable.measure(constraints)
+        return layout(placeable.width, placeable.height) { placeable.placeWithLayer(0, 0, layerBlock = grow) }
+    }
+
+    override fun ContentDrawScope.draw() {
+        drawn = true
         drawContent()
-        val f = focus.value
+        val f = level.value
         if (f > 0f) {
+            val shape = look.shape
+            val band = look.ringBand
             val stroke = 3.dp.toPx()
             val outline = shape.createOutline(Size(size.width - stroke, size.height - stroke), layoutDirection, this)
             translate(stroke / 2, stroke / 2) { drawOutline(outline, accent.copy(alpha = f), style = Stroke(stroke)) }
@@ -141,6 +193,12 @@ private fun Modifier.growRing(focus: State<Float>, accent: Color, look: TsrLook)
                 translate(inset, inset) { drawOutline(inner, band.copy(alpha = band.alpha * f), style = Stroke(width)) }
             }
         }
+    }
+
+    /** A lazy grid hands the node to another cell, which starts as its `focused` says. */
+    override fun onReset() {
+        drawn = false
+        level.snapTo(focused)
     }
 }
 
@@ -164,7 +222,6 @@ fun VodPosterCell(
     val colors = Tsr.colors
     var focused by remember { mutableStateOf(false) }
     val look = Tsr.look
-    val focus = animateFloatAsState(if (focused) 1f else 0f, tween(look.focusMs), label = "poster")
     Column(
         modifier
             .fillMaxWidth()
@@ -173,12 +230,12 @@ fun VodPosterCell(
                 onFocus(it)
             }),
     ) {
-        PosterArt(title, posterUrl, Modifier.fillMaxWidth().aspectRatio(2f / 3f).growRing(focus, colors.accent, look), progress = progress, watched = watched)
+        PosterArt(title, posterUrl, Modifier.fillMaxWidth().aspectRatio(2f / 3f).growRing(focused, colors.accent, look), progress = progress, watched = watched)
         Spacer(Modifier.height(6.dp))
         Column(Modifier.fillMaxWidth().height(VodCaptionH - 6.dp)) {
             if (focused && meta.isNotEmpty()) {
                 Text(
-                    title, Modifier.basicMarquee(iterations = Int.MAX_VALUE), style = Tsr.type.caption,
+                    title, Modifier.ownLayer().basicMarquee(iterations = Int.MAX_VALUE), style = Tsr.type.caption,
                     fontWeight = FontWeight.Medium, color = colors.fg, maxLines = 1,
                 )
                 Text(meta, style = Tsr.type.caption, color = colors.fgMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -208,7 +265,6 @@ fun VodCategoryRow(
 ) {
     val colors = Tsr.colors
     var focused by remember { mutableStateOf(false) }
-    val fill by animateFloatAsState(if (focused) 1f else 0f, tween(Tsr.layout.focusMs), label = "category")
     Box(
         modifier
             .fillMaxWidth()
@@ -218,14 +274,16 @@ fun VodCategoryRow(
                 onFocus(it)
             })
             .background(if (active) colors.surface3 else Color.Transparent, TsrShape)
-            .background(colors.accent.copy(alpha = fill), TsrShape),
+            // The accent fades in over the plate while drawing: a focus move composes the row twice,
+            // not on every frame.
+            .focusFill(colors.accent.copy(alpha = if (focused) 1f else 0f), TsrShape),
         contentAlignment = Alignment.CenterStart,
     ) {
         if (active && !focused) Box(Modifier.padding(vertical = 7.dp).width(3.dp).fillMaxHeight().background(colors.accent))
         Row(Modifier.padding(start = 12.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 name,
-                Modifier.weight(1f).then(if (focused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier),
+                Modifier.weight(1f).then(if (focused) Modifier.ownLayer().basicMarquee(iterations = Int.MAX_VALUE) else Modifier),
                 style = Tsr.type.body,
                 fontWeight = if (active || focused) FontWeight.Medium else FontWeight.Normal,
                 color = when {
@@ -276,7 +334,6 @@ fun VodEpisodeCard(
     val colors = Tsr.colors
     var focused by remember { mutableStateOf(false) }
     val look = Tsr.look
-    val focus = animateFloatAsState(if (focused) 1f else 0f, tween(look.focusMs), label = "episode")
     Column(
         modifier
             .width(VodEpisodeW)
@@ -286,7 +343,7 @@ fun VodEpisodeCard(
                 onFocus(it)
             }),
     ) {
-        Box(Modifier.size(VodEpisodeW, VodEpisodeH).growRing(focus, colors.accent, look).clip(look.shape).background(colors.surface3), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(VodEpisodeW, VodEpisodeH).growRing(focused, colors.accent, look).clip(look.shape).background(colors.surface3), contentAlignment = Alignment.Center) {
             Text(number.toString(), style = Tsr.type.display, color = colors.fgSubtle)
             if (stillUrl.isNotEmpty()) {
                 AsyncImage(model = stillUrl, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -296,7 +353,7 @@ fun VodEpisodeCard(
         Spacer(Modifier.height(8.dp))
         Text(
             title,
-            if (focused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier,
+            if (focused) Modifier.ownLayer().basicMarquee(iterations = Int.MAX_VALUE) else Modifier,
             style = Tsr.type.body, fontWeight = FontWeight.Medium, color = if (focused) colors.fg else colors.fgMuted,
             maxLines = 1, overflow = if (focused) TextOverflow.Clip else TextOverflow.Ellipsis,
         )
@@ -370,7 +427,13 @@ fun VodBackdrop(url: String, dim: Float = 0f) {
             val request = remember(url) { ImageRequest.Builder(context).data(url).size(1280, 720).build() }
             AsyncImage(
                 model = request, contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha },
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    this.alpha = alpha
+                    // The layer holds one picture and nothing over it, so its alpha goes onto the
+                    // picture as it is drawn. Left to itself a fading layer is first drawn into a
+                    // buffer the size of the screen, on every frame of the fade.
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                },
                 onSuccess = { loaded = true },
             )
         }

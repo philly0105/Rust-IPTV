@@ -373,13 +373,17 @@ private fun GuideGrid(state: GuideState, focus: FocusRequester, storeStamp: Long
             val channel = channels[index]
             key(channel.id) {
                 val channelRef = ref(sourceId, Kind.LIVE, channel.id)
+                // Null while the row's guide isn't loaded yet.
+                val programmes = state.progs[channel.id]
                 GuideRow(
                     channel = channel,
                     favorite = remember(storeStamp, channelRef) { app.store.isFavorite(channelRef) },
-                    programmes = state.progs[channel.id],
-                    view = view,
-                    focused = gridFocused && index == state.focusRow,
-                    ingesting = state.ingesting,
+                    cells = remember(programmes, view.viewStart, view.tz) { EpgGuide.viewCells(view, programmes) },
+                    // While the guide downloads, a row without programmes is still waiting for them.
+                    loading = programmes == null || (state.ingesting && programmes.isEmpty()),
+                    viewStart = view.viewStart,
+                    now = view.now,
+                    focusTime = rowFocusTime(gridFocused && index == state.focusRow, view),
                     use24h = use24h,
                     modifier = Modifier.offset(y = GuideDims.rulerH + GuideDims.rowH * (index - first)),
                 )

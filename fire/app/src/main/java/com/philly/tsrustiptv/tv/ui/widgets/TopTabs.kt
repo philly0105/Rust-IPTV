@@ -44,8 +44,12 @@ import com.philly.tsrustiptv.tv.ui.RailItem
 import com.philly.tsrustiptv.tv.ui.Tsr
 import kotlinx.coroutines.delay
 
-/** How long focus rests on a tab before its screen opens, in milliseconds. */
-private const val SWITCH_MS = 450L
+/**
+ * How long focus rests on a tab before its screen opens, in milliseconds. A held key repeats every
+ * 50 ms or so, so the tabs it passes stay shut; the first tab of a hold does open, because a key
+ * waits about 400 ms before it starts to repeat.
+ */
+private const val SWITCH_MS = 200L
 
 /**
  * `selectedId` is the tab id of the screen that is open. `requesters` holds one requester per tab

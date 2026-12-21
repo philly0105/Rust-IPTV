@@ -129,29 +129,9 @@ fun KeyboardDialog(
                 Text(message, style = Tsr.type.caption, color = colors.fgMuted, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.height(14.dp))
-            // The line being typed: its end stays in view, with an accent caret after it and an
-            // accent underline that marks it as the field being typed into.
-            val fieldShape = RoundedCornerShape(8.dp)
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(44.dp)
-                    .clip(fieldShape)
-                    .background(colors.bg)
-                    .border(1.dp, colors.edge, fieldShape)
-                    .bottomEdge(colors.accent, 2.dp)
-                    .padding(horizontal = 14.dp),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                val shown = if (secure) "•".repeat(value.length) else value
-                Text(
-                    buildAnnotatedString {
-                        append(shown.takeLast(56))
-                        withStyle(SpanStyle(color = colors.accentText)) { append("▏") }
-                    },
-                    style = Tsr.type.title, color = colors.fg, maxLines = 1, softWrap = false,
-                )
-            }
+            // What is typed is read inside the field alone, so a character composes the field
+            // again and leaves the keys as they are.
+            KeyboardField(secure) { value }
             Spacer(Modifier.height(16.dp))
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val rows = listOf(digitRow) + if (symbols) symbolRows else letterRows
@@ -189,6 +169,37 @@ fun KeyboardDialog(
     }
 }
 
+/**
+ * The line being typed (`typed` is read here): its end stays in view, with an accent caret after
+ * it and an accent underline that marks it as the field being typed into. `secure` shows dots.
+ */
+@Composable
+private fun KeyboardField(secure: Boolean, typed: () -> String) {
+    val colors = Tsr.colors
+    val fieldShape = RoundedCornerShape(8.dp)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .clip(fieldShape)
+            .background(colors.bg)
+            .border(1.dp, colors.edge, fieldShape)
+            .bottomEdge(colors.accent, 2.dp)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        val value = typed()
+        val shown = if (secure) "•".repeat(value.length) else value
+        Text(
+            buildAnnotatedString {
+                append(shown.takeLast(56))
+                withStyle(SpanStyle(color = colors.accentText)) { append("▏") }
+            },
+            style = Tsr.type.title, color = colors.fg, maxLines = 1, softWrap = false,
+        )
+    }
+}
+
 /** The resting colour of a key: a step off the dialog panel in every theme. */
 @Composable
 private fun keyColor() = if (Tsr.colors.isLight) Tsr.colors.surface2 else Tsr.colors.surface3
@@ -217,6 +228,19 @@ private fun RowScope.Keycap(label: String, modifier: Modifier, active: Boolean =
                 else -> colors.fg
             },
         )
+    }
+}
+
+/** One dot per digit: filled as it is typed (`filled` is read here), an outlined ring while empty. */
+@Composable
+private fun PinDots(length: Int, filled: () -> Int) {
+    val colors = Tsr.colors
+    val typed = filled()
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        repeat(length) { i ->
+            val dot = Modifier.size(16.dp).clip(CircleShape)
+            Box(if (i < typed) dot.background(colors.accent) else dot.border(2.dp, colors.fgSubtle, CircleShape))
+        }
     }
 }
 
@@ -276,13 +300,9 @@ fun PinDialog(
                 Text(message, style = Tsr.type.caption, color = colors.fgMuted, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.height(18.dp))
-            // One dot per digit: filled as it is typed, an outlined ring while empty.
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                repeat(length) { i ->
-                    val dot = Modifier.size(16.dp).clip(CircleShape)
-                    Box(if (i < pin.length) dot.background(colors.accent) else dot.border(2.dp, colors.fgSubtle, CircleShape))
-                }
-            }
+            // How many digits are in is read inside the dots alone, so a digit composes the dots
+            // again and leaves the pad as it is.
+            PinDots(length) { pin.length }
             Spacer(Modifier.height(8.dp))
             Text(error, Modifier.height(34.dp), style = Tsr.type.caption, color = colors.danger, textAlign = TextAlign.Center, maxLines = 2)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

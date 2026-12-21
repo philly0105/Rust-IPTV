@@ -6,15 +6,14 @@ package com.philly.tsrustiptv.tv.ui.vod
 import android.content.Context
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequesterModifierNode
+import androidx.compose.ui.focus.requestFocus
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import com.philly.tsrustiptv.core.Vod
@@ -28,6 +27,8 @@ import com.philly.tsrustiptv.tv.ui.ToastKind
 import com.philly.tsrustiptv.tv.ui.pinErrorText
 import com.philly.tsrustiptv.tv.ui.unlockPromptText
 import com.philly.tsrustiptv.tv.ui.widgets.LocalFocusLayer
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 /** The player's request for a movie or episode (`Vod.movieRequest`, `Vod.episodeRequest`). */
 fun VodPlay.toRequest(groupName: String = ""): PlayRequest = PlayRequest(
@@ -104,25 +105,47 @@ fun seasonLabel(context: Context, num: Int): String =
  * front of the modifier that makes the element focusable. A screen that is covered refuses the
  * focus, so a late answer never moves it; while the nav rail holds focus the wish is dropped.
  */
-fun Modifier.focusWhen(wanted: Boolean, done: () -> Unit): Modifier = composed {
-    val requester = remember { FocusRequester() }
-    val finished by rememberUpdatedState(done)
-    val layer = LocalFocusLayer.current
-    if (wanted) {
-        LaunchedEffect(Unit) {
+fun Modifier.focusWhen(wanted: Boolean, done: () -> Unit): Modifier = this.then(FocusWhenElement(wanted, done))
+
+/** A modifier node, as the focus modifiers of widgets/FocusRing.kt are: every cell of a grid has one. */
+private data class FocusWhenElement(val wanted: Boolean, val done: () -> Unit) : ModifierNodeElement<FocusWhenNode>() {
+    override fun create() = FocusWhenNode(wanted, done)
+
+    override fun update(node: FocusWhenNode) = node.update(wanted, done)
+}
+
+private class FocusWhenNode(private var wanted: Boolean, private var done: () -> Unit) :
+    Modifier.Node(), FocusRequesterModifierNode, CompositionLocalConsumerModifierNode {
+    private var wish: Job? = null
+
+    override val shouldAutoInvalidate: Boolean get() = false
+
+    override fun onAttach() {
+        if (wanted) take()
+    }
+
+    override fun onDetach() {
+        wish = null
+    }
+
+    fun update(wanted: Boolean, done: () -> Unit) {
+        this.done = done
+        if (wanted == this.wanted) return
+        this.wanted = wanted
+        // A wish taken back before its frame came is dropped, without `done`.
+        wish?.cancel()
+        wish = null
+        if (wanted && isAttached) take()
+    }
+
+    private fun take() {
+        wish = coroutineScope.launch {
             // After the frame that placed it.
             withFrameNanos { }
-            if ((layer as? ScreenEntry)?.railOpen != true) {
-                try {
-                    requester.requestFocus()
-                } catch (e: IllegalStateException) {
-                    // Gone again.
-                }
-            }
-            finished()
+            if ((currentValueOf(LocalFocusLayer) as? ScreenEntry)?.railOpen != true) requestFocus()
+            done()
         }
     }
-    focusRequester(requester)
 }
 
 /**

@@ -468,8 +468,9 @@ fun HomeScreen() {
     val composed = if (composedRails.containsAll(inView)) composedRails else composedRails + inView
     if (composed !== composedRails) SideEffect { composedRails = composed }
     // Once focus has rested, the rail under the last one in view follows: the next Down slides
-    // onto cards that are composed, with their pictures on the way.
-    val ahead = railRows.getOrNull(railRows.indexOfLast { it in inView } + 1)
+    // onto cards that are composed, with their pictures on the way. Not while focus is in the tab
+    // bar: a Home opened from there, or passed through, composes nothing under the footer.
+    val ahead = Home.railAhead(railRows, inView, nav.tabsFocused)
     LaunchedEffect(ahead) {
         if (ahead == null || ahead in composedRails) return@LaunchedEffect
         delay(400)

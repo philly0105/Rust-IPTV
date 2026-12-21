@@ -1134,11 +1134,14 @@ channel rails is asked once the load has answered or found nothing to load, not 
 frame: a listing request started there would be aborted by the load's answer and sent again.
 
 Home composes a rail from the moment the page, placed for the focused row, has the rail's top
-above the footer, and keeps it composed from then on; 400 ms after the view last changed it
-composes the one rail under the last in view as well. The row under the focused one is always
+above the footer, and keeps it composed from then on; 400 ms after the view last changed (or
+after focus left the tab bar) it composes the one rail under the last in view as well, never
+while focus is in the tab bar (`Home.railAhead`). The row under the focused one is always
 in view, so Down lands on composed cards, and a rail asked to take focus is composed whatever
 the page shows. A Home that opens so composes the hero, Your library and one or two rails
 instead of all six; the rails further down start loading their pictures when focus nears them.
+A Home opened from the tab bar (Back from another tab) composes nothing under the footer while
+focus stays in the bar, so it draws no frame after the tab's entrance.
 Rows keep their places either way (`rowY`). The footer's Select label on Home and Library is a
 derived state of the focused card, so moving along a rail composes the screen again only when
 the label changes, and the fades of Home's hero and rows are read in their layers

@@ -6,7 +6,7 @@
 //   Requests    requestLists(names): the Store lists HomeResolver.load resolves
 //   Cards       cards, homeRails, librarySections, searchRails
 //   Actions     heroActions, menuItems, defaultAction, playAction, playRequest
-//   Layout      cardMetrics, visibleCount, railOffset, pageY (in dp)
+//   Layout      cardMetrics, visibleCount, railOffset, pageY (in dp), railAhead
 //   Searches    pushRecent, recentSearches, saveRecentSearch, removeRecentSearch; SearchFlow
 //
 // Words come from the app's string resources: the few sentences built here go through HomeWords,
@@ -211,6 +211,14 @@ class Home(private val store: Store, private val parental: Parental, private val
          * it fits above `bottomY` unscrolled, else the row's top at `topY`.
          */
         fun pageY(rowY: Int, rowH: Int, topY: Int, bottomY: Int): Int = if (rowY + rowH <= bottomY) 0 else topY - rowY
+
+        /**
+         * The rail Home composes ahead of the view once the view has rested: the one under the last
+         * of `inView`. Null past the last rail, and while focus is in the tab bar: a Home opened from
+         * there composes what is in view, and nothing under the footer until focus comes down.
+         */
+        fun railAhead(rails: List<String>, inView: List<String>, tabsFocused: Boolean): String? =
+            if (tabsFocused) null else rails.getOrNull(rails.indexOfLast { it in inView } + 1)
 
         // ---- actions that need no state ----------------------------------------------------------
 

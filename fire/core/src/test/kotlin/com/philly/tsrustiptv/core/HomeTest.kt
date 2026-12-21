@@ -333,6 +333,13 @@ class HomeTest {
         assertEquals(0, Home.pageY(540, 436, 80, 990))
         assertEquals(-936, Home.pageY(1016, 240, 80, 990))
         assertEquals(32 + 205, Home.railHeight(HomeCard.POSTER))
+        // The rail composed ahead is the one under the last in view, and none while focus is in the tab bar.
+        val rails = listOf(Home.RESUME, Home.MYLIST, "recentMovie", "recentSeries")
+        assertEquals("recentMovie", Home.railAhead(rails, listOf(Home.RESUME, Home.MYLIST), false))
+        assertEquals(Home.RESUME, Home.railAhead(rails, emptyList(), false))
+        assertNull(Home.railAhead(rails, rails, false))
+        assertNull(Home.railAhead(rails, listOf(Home.RESUME, Home.MYLIST), true))
+        assertNull(Home.railAhead(emptyList(), emptyList(), false))
         // The content width (864 dp) holds seven posters and five channel tiles.
         val poster = Home.cardMetrics(HomeCard.POSTER)
         val tile = Home.cardMetrics(HomeCard.CHANNEL)

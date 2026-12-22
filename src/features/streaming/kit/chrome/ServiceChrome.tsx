@@ -134,6 +134,17 @@ export function ServiceChrome({ service, nav, search, exit, labels, phone, child
     return () => scope.removeEventListener('focusin', onFocus);
   }, [away]);
 
+  // The tab strip sits outside the chrome, so the frame around both carries the state too. Written
+  // here rather than read with `[data-streaming-frame]:has(…)`: a :has() on an element this large
+  // makes the browser restyle the whole page whenever anything is added inside it.
+  const barsAway = short && away;
+  useLayoutEffect(() => {
+    const frame = rootRef.current?.closest('[data-streaming-frame]');
+    if (!frame || !barsAway) return;
+    frame.setAttribute('data-bars-away', '');
+    return () => frame.removeAttribute('data-bars-away');
+  }, [barsAway]);
+
   // Pages under an overlay bar pad their first content by its height (--svc-top-bar-offset).
   useLayoutEffect(() => {
     const bar = barRef.current;
@@ -172,7 +183,7 @@ export function ServiceChrome({ service, nav, search, exit, labels, phone, child
       data-scrolled={flag(scrolled)}
       data-phone={flag(phone)}
       data-short={flag(short)}
-      data-bars-away={flag(short && away)}
+      data-bars-away={flag(barsAway)}
       style={style}
     >
       <div ref={barRef} data-svc="top-bar-slot">

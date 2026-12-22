@@ -582,10 +582,10 @@
  * (--svc-tabs-height). Focus moving into a bar brings them back, so nothing here hides them from
  * the keyboard.
  */
-:where([data-streaming-frame]:has([data-svc='chrome'][data-bars-away])) {
+:where([data-streaming-frame][data-bars-away]) {
   overflow: clip;
 }
-:where([data-streaming-frame]:has([data-svc='chrome'][data-bars-away]) > [data-streaming-tabs]) {
+:where([data-streaming-frame][data-bars-away] > [data-streaming-tabs]) {
   margin-block-start: calc(-1 * var(--svc-tabs-height, 0px));
 }
 :where([data-svc='chrome'][data-bars-away]) {

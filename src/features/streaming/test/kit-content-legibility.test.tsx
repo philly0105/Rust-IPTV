@@ -236,6 +236,20 @@ describe('the banner copy shade', () => {
     expect(document.querySelector('[data-svc="hero-shade"]')).toBeNull();
   });
 
+  it('marks the chrome while a banner or its placeholder is on the page', () => {
+    const page = (hero: ReactNode) => wrap(<div data-svc="chrome">{hero}</div>);
+    const marked = () => document.querySelector('[data-svc="chrome"]')!.hasAttribute('data-has-hero');
+    const { rerender } = render(page(<HeroSkeleton />));
+    expect(marked()).toBe(true);
+    // A banner without titles yet draws nothing, then gets them.
+    rerender(page(<HeroBanner slides={[]} labels={HERO_LABELS} />));
+    expect(marked()).toBe(false);
+    rerender(page(<HeroBanner slides={views(1)} labels={HERO_LABELS} />));
+    expect(marked()).toBe(true);
+    rerender(page(null));
+    expect(marked()).toBe(false);
+  });
+
   it('adds no element to the copy, so a look’s rules on the copy’s children are untouched', () => {
     const slides: HeroSlideView[] = views(1).map((v) => ({ ...v, kicker: 'New', plot: 'A plot.' }));
     render(wrap(<HeroBanner slides={slides} labels={HERO_LABELS} />));

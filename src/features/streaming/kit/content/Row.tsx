@@ -13,7 +13,7 @@ import { flushSync } from 'react-dom';
 import type { PrefetchTarget } from '@/features/vod/hooks/prefetch';
 import { usePrefetchIntent } from '@/features/vod/hooks/prefetch';
 import { MyListKey, type MyListTarget } from '@/features/vod/hooks/useMyListKey';
-import { useScaledPx } from '@/ui';
+import { pauseWhenOffscreen, useScaledPx } from '@/ui';
 import { Link } from 'react-router';
 
 import { actionNodes } from './actions';
@@ -417,7 +417,7 @@ function RowSkeletonTrack({ count, art, caption, variant, pending }: { count: nu
         <CardSkeleton art={art} caption={caption} />
       );
     cells.push(
-      <li key={i} data-svc="row-item" aria-hidden={pending && i > 0 ? true : undefined}>
+      <li key={i} ref={pauseWhenOffscreen} data-svc="row-item" aria-hidden={pending && i > 0 ? true : undefined}>
         {pending && i === 0 ? (
           <div
             data-svc="row-pending"

@@ -182,6 +182,13 @@
   }
 }
 
+/* Placeholder cards out of view hold still (src/ui/offscreen.ts marks them), whatever loop a look
+   gives them: most of a loading row sits past the window's edge. */
+[data-svc='row-item'][data-offscreen] :is([data-svc='skeleton-block'], [data-svc='skeleton-line']),
+[data-svc='row-item'][data-offscreen] :is([data-svc='skeleton-block'], [data-svc='skeleton-line'])::after {
+  animation: none !important;
+}
+
 @keyframes svc-skeleton-shine {
   to {
     transform: translateX(100%);

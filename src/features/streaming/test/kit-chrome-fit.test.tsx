@@ -7,7 +7,7 @@
  */
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { MemoryRouter } from 'react-router';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -235,6 +235,19 @@ describe('a short window', () => {
     expect(chrome().hasAttribute('data-bars-away')).toBe(false);
   });
 
+  it('marks the frame around the tab strip while the bars are away, and only then', () => {
+    short = true;
+    const { unmount } = draw(props({ children: <div data-testid="scroller" /> }));
+    const frame = document.querySelector('[data-streaming-frame]')!;
+    const el = scroller();
+    expect(frame.hasAttribute('data-bars-away')).toBe(false);
+    scrollTo(el, 300);
+    expect(frame.hasAttribute('data-bars-away')).toBe(true);
+    scrollTo(el, 0);
+    expect(frame.hasAttribute('data-bars-away')).toBe(false);
+    unmount();
+  });
+
   it('brings the bars back when focus moves into them', () => {
     short = true;
     draw(props({ children: <div data-testid="scroller" /> }));
@@ -256,12 +269,25 @@ describe('a short window', () => {
     draw(props({ phone: true, children: <div data-testid="scroller" /> }));
     expect((chrome() as HTMLElement).style.getPropertyValue('--svc-bottom-bar-height')).toBe('calc(44rem / 15 + env(safe-area-inset-bottom, 0px))');
     for (const rule of [
-      "[data-streaming-frame]:has([data-svc='chrome'][data-bars-away]) > [data-streaming-tabs]",
+      "[data-streaming-frame][data-bars-away] > [data-streaming-tabs]",
       "[data-svc='chrome'][data-bars-away] > [data-svc='top-bar-slot']",
       "[data-svc='chrome'][data-bars-away] > [data-svc='bottom-bar-slot']",
     ]) {
       expect(chromeCss).toContain(rule);
     }
+  });
+});
+
+describe('styles of the containers around a whole page', () => {
+  // With a :has() on one of these, every node added anywhere in the page restyled all of it: 19 of
+  // 100 frames over 33 ms on the first scroll down a service's Home. Put the state on the element.
+  it('never read their contents with :has()', () => {
+    const root = here('..');
+    const files = (readdirSync(root, { recursive: true }) as string[]).filter((f) => f.endsWith('.css'));
+    expect(files.length).toBeGreaterThan(10);
+    const wide = /(?:\[data-streaming-frame\]|\[data-svc='(?:chrome|page)'\])(?:\[[^\]]*\])*:has\(/;
+    const found = files.filter((f) => wide.test(readFileSync(resolve(root, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')));
+    expect(found).toEqual([]);
   });
 });
 

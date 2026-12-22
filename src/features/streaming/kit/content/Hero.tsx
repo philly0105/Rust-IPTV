@@ -1009,6 +1009,7 @@ export function HeroBanner({ slides, labels, motion = true, trailers = false, hr
   const swipeFrom = useRef<{ id: number; x: number; y: number } | null>(null);
   const swipedAt = useRef(Number.NEGATIVE_INFINITY);
 
+  useHeroMark(sectionRef, count > 0);
   useShadePlacement(sectionRef, activeSlide?.key, slides, layoutVariant);
   useHeroRoom(sectionRef, count > 0);
 
@@ -1173,10 +1174,25 @@ export interface HeroSkeletonProps {
   variant?: HeroVariant;
 }
 
+/**
+ * Marks the chrome while a banner is on the page (`data-has-hero`), for looks whose top bar changes
+ * over one. A :has() on the chrome would restyle the whole page on every change inside it.
+ */
+function useHeroMark(ref: RefObject<HTMLElement | null>, drawn = true) {
+  useLayoutEffect(() => {
+    const chrome = ref.current?.closest("[data-svc='chrome']");
+    if (!chrome) return;
+    chrome.setAttribute('data-has-hero', '');
+    return () => chrome.removeAttribute('data-has-hero');
+  }, [ref, drawn]);
+}
+
 /** The banner while its titles load: the same frame and height, a shimmering field and copy bars. */
 export function HeroSkeleton({ variant }: HeroSkeletonProps) {
   const look = useContentLook(HERO_DEFAULTS);
   const v = variant ?? look.layout.hero;
+  const ref = useRef<HTMLDivElement>(null);
+  useHeroMark(ref);
   const copy = (
     <div data-svc="hero-copy">
       <span data-svc="skeleton-line" className="motion-safe:animate-shimmer" data-width="kicker" />
@@ -1190,7 +1206,7 @@ export function HeroSkeleton({ variant }: HeroSkeletonProps) {
     </div>
   );
   return (
-    <div data-svc="hero" data-variant={v} data-skeleton="" aria-hidden>
+    <div ref={ref} data-svc="hero" data-variant={v} data-skeleton="" aria-hidden>
       <div data-svc="hero-frame">
         {v === 'carousel' ? (
           <div data-svc="hero-track" style={{ '--svc-hero-index': 1 } as CSSProperties}>

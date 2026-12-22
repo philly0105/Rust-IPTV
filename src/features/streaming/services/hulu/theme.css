@@ -150,7 +150,7 @@
 }
 /* Over a banner the shade runs on past the bar to soften the art's top edge. Elsewhere it stops at
  * the bar, because a page's own heading starts right underneath and must keep its full contrast. */
-:root[data-service='hulu'] [data-svc='chrome']:has([data-svc='page'] [data-svc='hero']) [data-svc='top-bar'][data-variant='overlay']::before {
+:root[data-service='hulu'] [data-svc='chrome'][data-has-hero] [data-svc='top-bar'][data-variant='overlay']::before {
   inset: 0 0 -3rem;
 }
 /* Scrolled, the bar turns solid rich black with a hairline, like the service's own. */

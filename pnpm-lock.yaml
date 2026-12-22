@@ -150,8 +150,8 @@ importers:
         specifier: ^4.3.3
         version: 4.3.3
       tsc-rs:
-        specifier: ^0.3.0
-        version: 0.3.0
+        specifier: ^0.9.0
+        version: 0.9.0
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
@@ -1063,38 +1063,38 @@ packages:
       '@types/react-dom':
         optional: true
 
-  '@tsc-rs/darwin-arm64@0.3.0':
-    resolution: {integrity: sha512-+gDzmXr/E3AQpbcsmt2Vh5WwWXzdveS0bCfbP3jea+gFKxrhlrFxEB74mhCHlHR0zByTVAE1rA8vDFveUrs4QA==}
+  '@tsc-rs/darwin-arm64@0.9.0':
+    resolution: {integrity: sha512-LMv1Tsny6MgqU+fNDeQIx0X1MUqWW31q63J+ATVriLZGR/fzTU0ro3Bsy1dUT3R2zNBuyLEIFQ4C/ltKgWm4BA==}
     engines: {node: '>=16.20.0'}
     cpu: [arm64]
     os: [darwin]
 
-  '@tsc-rs/darwin-x64@0.3.0':
-    resolution: {integrity: sha512-AeMWOO9AwNqgJGlYuDJarx0wyRhnnlj5cKjS3O6BoFwN8J2S3Z7wi4ognKOKO9U4X1AUyOWwTsHy0a8kp4QBGA==}
+  '@tsc-rs/darwin-x64@0.9.0':
+    resolution: {integrity: sha512-E0HIVeUgvjyzPl7EApdRWg4b1U5EBg3vrGxWxczE3ya4CzzT8PGoYzncKT7bHAJGhvglyVhMjKjtH7t0SkoNAw==}
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [darwin]
 
-  '@tsc-rs/linux-arm64@0.3.0':
-    resolution: {integrity: sha512-ZmCJXKJkCq+fYITNuh3SnoggZGn7pGqkDcFgzqEZnVHAMOM3Xbe9zjY/C9QCLllA0rjePMIphsLf4VcmOvjmpw==}
+  '@tsc-rs/linux-arm64@0.9.0':
+    resolution: {integrity: sha512-/6gTz8DUBqmPS3z+DjlC2vdRJDkiZyIo//vpPBJ8QFDvdCXctsHhSoPUUkX1Xe7wEBvpNNK7Dpd40MwLU9bctA==}
     engines: {node: '>=16.20.0'}
     cpu: [arm64]
     os: [linux]
 
-  '@tsc-rs/linux-x64@0.3.0':
-    resolution: {integrity: sha512-kYkicJCZHJG/LjPUMzMqPnbXYks88WTOd6IKSP7yw9rH7uTqHYlhKJpokH/h6+LOHGS+8TmGW746TlTjrqsdBQ==}
+  '@tsc-rs/linux-x64@0.9.0':
+    resolution: {integrity: sha512-5pPfM5pFcqNrytQS1FxFB5WNYevVqef8RInUiY9B+/aHUfkkE0W2hD9bZ+CjMhayu+/8ELmBURaT06ScSgfwmA==}
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [linux]
 
-  '@tsc-rs/win32-arm64@0.3.0':
-    resolution: {integrity: sha512-7Z2OGeY3EJspieIkGO+PVxVVEMEysmAMHCwpKiJ3O3HLynC3sdnJWlxxVtRMjT+DkEamgzbBdf4hGqJtk/W2sg==}
+  '@tsc-rs/win32-arm64@0.9.0':
+    resolution: {integrity: sha512-QpCnZxVgCF5U4tlBnUMqpLSsWo/JI+Pqg+FB/aFG35CLucf5Az/oM4AgDIUjxZ8ru1z02LgJ00ykKrjQrWfhfg==}
     engines: {node: '>=16.20.0'}
     cpu: [arm64]
     os: [win32]
 
-  '@tsc-rs/win32-x64@0.3.0':
-    resolution: {integrity: sha512-1mNRmNK8BVodVRNkMtbajOc5VDe74GuYoIrgvD7NGlTHVVfCRPfN68fV1ko/w2/epWelX8KrdfKuPAoV9PCJPA==}
+  '@tsc-rs/win32-x64@0.9.0':
+    resolution: {integrity: sha512-6NsfNs7RO00DH7PT514mN/q+NAuNpVIZn2urimIBaS4W+GJ8SLDqmO4vwRd994K4TDgSgXCoTyKNMVQhC44ivw==}
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [win32]
@@ -1707,8 +1707,8 @@ packages:
     resolution: {integrity: sha512-bLVMLPtstlZ4iMQHpFHTR7GAGj2jxi8Dg0s2h2MafAE4uSWF98FC/3MomU51iQAMf8/qDUbKWf5GxuvvVcXEhw==}
     engines: {node: '>=20'}
 
-  tsc-rs@0.3.0:
-    resolution: {integrity: sha512-WgB4nPT6jrOn6SNUU28lTlvWgJ1b5RbIo5pwk4dV8/tpIITuJ0Ma/mO87ptmg018MJcCZmJ6PmR4v8SVMpJTRQ==}
+  tsc-rs@0.9.0:
+    resolution: {integrity: sha512-dGasxEYUIZyGJTVdx2dK0Lds9qQcuL1PgBOrW/BdVraz+6huc7V+0PGBExGxPTvU54VQaJfwRCAw4DvMYMsThA==}
     engines: {node: '>=16.20.0'}
     hasBin: true
 
@@ -2580,22 +2580,22 @@ snapshots:
       '@types/react': 19.3.0
       '@types/react-dom': 19.3.0(@types/react@19.3.0)
 
-  '@tsc-rs/darwin-arm64@0.3.0':
+  '@tsc-rs/darwin-arm64@0.9.0':
     optional: true
 
-  '@tsc-rs/darwin-x64@0.3.0':
+  '@tsc-rs/darwin-x64@0.9.0':
     optional: true
 
-  '@tsc-rs/linux-arm64@0.3.0':
+  '@tsc-rs/linux-arm64@0.9.0':
     optional: true
 
-  '@tsc-rs/linux-x64@0.3.0':
+  '@tsc-rs/linux-x64@0.9.0':
     optional: true
 
-  '@tsc-rs/win32-arm64@0.3.0':
+  '@tsc-rs/win32-arm64@0.9.0':
     optional: true
 
-  '@tsc-rs/win32-x64@0.3.0':
+  '@tsc-rs/win32-x64@0.9.0':
     optional: true
 
   '@types/aria-query@5.0.4': {}
@@ -3175,14 +3175,14 @@ snapshots:
     dependencies:
       punycode: 2.3.1
 
-  tsc-rs@0.3.0:
+  tsc-rs@0.9.0:
     optionalDependencies:
-      '@tsc-rs/darwin-arm64': 0.3.0
-      '@tsc-rs/darwin-x64': 0.3.0
-      '@tsc-rs/linux-arm64': 0.3.0
-      '@tsc-rs/linux-x64': 0.3.0
-      '@tsc-rs/win32-arm64': 0.3.0
-      '@tsc-rs/win32-x64': 0.3.0
+      '@tsc-rs/darwin-arm64': 0.9.0
+      '@tsc-rs/darwin-x64': 0.9.0
+      '@tsc-rs/linux-arm64': 0.9.0
+      '@tsc-rs/linux-x64': 0.9.0
+      '@tsc-rs/win32-arm64': 0.9.0
+      '@tsc-rs/win32-x64': 0.9.0
 
   tslib@2.8.1: {}
 

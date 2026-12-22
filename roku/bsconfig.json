@@ -1,9 +1,0 @@
-{
-  "rootDir": "app",
-  "files": ["manifest", "source/**/*", "components/**/*", "images/**/*", "import/**/*"],
-  "stagingDir": "out/staging",
-  "outFile": "out/tsrust-iptv-roku.zip",
-  "createPackage": true,
-  "retainStagingDir": false,
-  "emitDefinitions": false
-}

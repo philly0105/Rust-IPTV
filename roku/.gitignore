@@ -1,4 +1,0 @@
-node_modules/
-out/
-# Private installs: sources bundled for import (MainScene ms_importSources). Never commit.
-app/import/

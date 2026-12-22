@@ -85,8 +85,11 @@ async function follow(minutes: number[], into: number): Promise<Run> {
   return { asked, seen, titles, url: usePlayerStore.getState().source?.url };
 }
 
-// Back-to-back programmes, 5 to 90 minutes each, joined 0 to 4 minutes into the first.
-const schedule = fc.tuple(fc.array(fc.integer({ min: 5, max: 90 }), { minLength: 2, maxLength: 5 }), fc.integer({ min: 0, max: 4 }));
+// Back-to-back programmes, 5 to 90 minutes each, joined 0 to 4 minutes into the first, which still
+// airs at the first look a minute later (5 minutes joined at 4 ends right then, and the next is on).
+const schedule = fc
+  .tuple(fc.array(fc.integer({ min: 5, max: 90 }), { minLength: 2, maxLength: 5 }), fc.integer({ min: 0, max: 4 }))
+  .filter(([minutes, into]) => into + 1 < minutes[0]!);
 
 describe('bindLiveProgramme props (34692ad6: PL-STALE-PROGRAMME, the live subtitle kept the programme airing at tune time)', () => {
   it('a minute into each programme the subtitle names it, with the same media', async () => {

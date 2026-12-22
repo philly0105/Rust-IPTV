@@ -98,6 +98,11 @@ data class Source(
     val userAgent: String = "",
     val lastSync: Long = 0,
     val counts: Counts = Counts(),
+    /**
+     * Xtream: since when (Unix seconds) every title list is as the provider had it, 0 while that
+     * is not known. `lastSync` speaks of the categories only.
+     */
+    val titlesAt: Long = 0,
 )
 
 /** A new source of a type with a fresh id. */

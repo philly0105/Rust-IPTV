@@ -180,7 +180,7 @@ class ProvidersWorkerTest {
     /**
      * The whole-list pass, with the account's real Netflix categories (fixtures/xtream/netflix):
      * one request per kind fills every category not fetched yet, so Search, browsing and Recently
-     * added see titles nobody opened. A category already fetched is left as it is.
+     * added see titles nobody opened. A category already fetched is brought up to the list.
      */
     @Test fun wholeListPass() = runBlocking {
         val w = Worker()
@@ -204,7 +204,7 @@ class ProvidersWorkerTest {
         assertTrue(cat.sync("wx", force = true).isOk)
         val seriesGroups = w.app.cache.groups("wx", Kind.SERIES)!!
         val kids = seriesGroups.indexOfFirst { it.id == "213" }
-        // NETFLIX KIDS was opened before: the pass leaves it alone.
+        // NETFLIX KIDS was opened before, and the panel has another title there by now.
         assertTrue(w.app.cache.writeLazyItems("wx", Kind.SERIES, kids, listOf(Series(id = "77", name = "NF - Opened Before", groupId = "213"))))
 
         val idx = w.indexer
@@ -231,8 +231,9 @@ class ProvidersWorkerTest {
         assertTrue("the 4K Netflix version", st.any { it.ref == "wx|series|2" && it.group.startsWith("NETFLIX SERIES") })
         assertTrue(st.any { it.ref == "wx|series|3" })
         assertEquals("listed in two categories, found once", 1, cat.search("squid game", 30).getOrNull()!!.count { it.ref == "wx|series|4" })
-        assertEquals("a category fetched before is kept", listOf("77"), w.app.cache.items("wx", Kind.SERIES, kids)!!.map { it.id })
-        assertTrue(cat.search("kept out", 30).getOrNull()!!.none { it.ref == "wx|series|6" })
+        assertEquals("a category fetched before follows the list", listOf("6"), w.app.cache.items("wx", Kind.SERIES, kids)!!.map { it.id })
+        assertTrue(cat.search("kept out", 30).getOrNull()!!.any { it.ref == "wx|series|6" })
+        assertTrue("and what it lost is out of the index", cat.search("opened before", 30).getOrNull()!!.isEmpty())
         assertTrue(cat.search("lost somewhere", 30).getOrNull()!!.isEmpty())
         assertEquals(40000, w.app.cache.items("wx", Kind.SERIES, seriesGroups.indexOfFirst { it.id == "156" })!!.size - 1)
         val empty = seriesGroups.indexOfFirst { it.id == "2072" }

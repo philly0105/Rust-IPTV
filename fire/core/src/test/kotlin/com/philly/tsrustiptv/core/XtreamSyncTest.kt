@@ -1,7 +1,12 @@
 package com.philly.tsrustiptv.core
 
 import com.philly.tsrustiptv.core.ProviderFakes.queryParam
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -10,6 +15,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
@@ -91,6 +97,18 @@ class XtreamSyncTest {
                     Kind.MOVIE -> """{"num":$n,"name":"${r.name}","stream_id":${r.id},"added":"${r.added}","container_extension":"mkv",$cats}"""
                     else -> """{"num":$n,"name":"${r.name}","series_id":${r.id},"last_modified":"${r.added}",$cats}"""
                 }
+            }
+        }
+
+        /** Movies asked for whole answer these rows only; a category by itself answers all it has, or an error. */
+        fun cap(rows: List<Row>, categories: Boolean = true) {
+            val all = this.rows.getValue(Kind.MOVIE)
+            this.rows[Kind.MOVIE] = ArrayList(rows)
+            val whole = list(Kind.MOVIE)
+            this.rows[Kind.MOVIE] = all
+            http.on("action=get_vod_streams") { call ->
+                val category = queryParam(call.url, "category_id")
+                if (category.isNotEmpty() && !categories) HttpResult(404, "", httpErrorFor(404)) else HttpResult(200, if (category.isEmpty()) whole else list(Kind.MOVIE, category), null)
             }
         }
 
@@ -803,10 +821,10 @@ class XtreamSyncTest {
 
     /**
      * A cache the version before left: the series and movie lists sorted in, every shown live
-     * category fetched by its own request, no live list on record. The first sync and index of
-     * this version find it whole: the four requests of the sync, and not the live list.
+     * category fetched by its own request, no live list and no times on record. The first index of
+     * this version asks for each list once and, finding the catalog as it is, writes no category.
      */
-    @Test fun aCacheOfTheVersionBeforeIsAskedForNothingMore() = runBlocking {
+    @Test fun aCacheOfTheVersionBeforeIsGoneThroughOnce() = runBlocking {
         val app = TestApp()
         val panel = Panel(app.http)
         val s = source()
@@ -816,10 +834,11 @@ class XtreamSyncTest {
         for (i in app.cache.groups(s.id, Kind.LIVE)!!.indices) assertTrue(xt.loadGroup(s, Kind.LIVE, i, app.env).isOk)
         assertTrue(app.cache.updateMeta(s.id) { it.copy(wholeIndexed = listOf(Kind.SERIES, Kind.MOVIE), seriesIndexed = "english", liveIndexed = true, counts = it.counts.with(Kind.LIVE, 6)) })
         val channels = app.cache.items(s.id, Kind.LIVE, 0)
+        val before = files(app.cache, s.id).filterKeys { "-g-" in it || it == "search.txt" }
 
         app.http.calls.clear()
         assertTrue(app.catalog.sync(s.id, force = true).isOk)
-        var now = 1_000_000L
+        var now = System.currentTimeMillis()
         val idx = XtreamIndexer(app.catalog, app.store, app.cache, clock = { now })
         idx.plan()
         var steps = 0
@@ -829,12 +848,372 @@ class XtreamSyncTest {
             steps++
         }
         assertFalse(idx.active)
-        assertEquals("the sync's four requests and no list", categoryRequests, panel.actions())
+        assertEquals("the sync's four requests and the lists", categoryRequests + listOf("get_live_streams", "get_series", "get_vod_streams"), panel.actions())
+        assertEquals(before, files(app.cache, s.id).filterKeys { "-g-" in it || it == "search.txt" })
         val meta = app.cache.meta(s.id)!!
-        assertEquals("the live list is on record as having nothing to bring", setOf(Kind.LIVE, Kind.SERIES, Kind.MOVIE), meta.wholeIndexed!!.toSet())
+        assertEquals("the live list is on record", setOf(Kind.LIVE, Kind.SERIES, Kind.MOVIE), meta.wholeIndexed!!.toSet())
         assertEquals(true, meta.liveIndexed)
         assertEquals("english", meta.seriesIndexed)
         assertEquals(channels, app.cache.items(s.id, Kind.LIVE, 0))
         assertEquals(6, app.store.source(s.id)!!.counts.live)
+    }
+
+    // ---- titles that change at the panel -------------------------------------------------------
+
+    /** Makes every whole list of the source as old as that. */
+    private fun ageLists(app: TestApp, s: Source, hours: Int) {
+        val at = System.currentTimeMillis() - hours * 3_600_000L
+        assertTrue(app.cache.updateMeta(s.id) { m -> m.copy(wholeAt = Kind.catalog.associateWith { at }) })
+    }
+
+    private fun ids(app: TestApp, s: Source, kind: String, group: Int): List<String> = app.cache.items(s.id, kind, group)!!.map { it.id }
+
+    /** What a cache holds that a person can see, for comparing two of them. */
+    private fun seen(cache: Cache, id: String): List<String> = Kind.catalog.flatMap { kind ->
+        val groups = cache.groups(id, kind)!!
+        groups.map { it.toString() } + groups.indices.map { "$kind $it ${cache.items(id, kind, it)}" }
+    } + cache.readText(id, "search.txt").lines().sorted() + cache.recent(id).toString()
+
+    /**
+     * The daily round: new titles come in, dropped ones go, a changed name and address follow, and
+     * the catalog is what a first index of the panel makes. Only the categories that changed are written.
+     */
+    @Test fun aDayLaterTheListsAreGoneThroughAgain() = runBlocking {
+        val app = TestApp()
+        val panel = Panel(app.http)
+        val s = source()
+        app.store.saveSource(s)
+        syncAndIndex(app, s)
+        val done = app.store.source(s.id)!!
+        assertTrue("the titles are from now", System.currentTimeMillis() / 1000 - done.titlesAt in 0..60)
+        app.http.calls.clear()
+        ageLists(app, s, 19)
+        index(app)
+        assertEquals("the same day: nothing is asked", emptyList<String>(), panel.actions())
+
+        ageLists(app, s, 21)
+        val sources = app.store.sourcesChanged.value
+        app.cache.dir(s.id).listFiles()!!.filter { "-g-" in it.name }.forEach { assertTrue(it.setLastModified(1_600_000_000_000L)) }
+        panel.rows.getValue(Kind.MOVIE).let { rows ->
+            rows.removeAll { it.id == 303 }
+            rows.add(0, Row(305, "Brand New Film", listOf("10"), added = 1_800_000_000))
+        }
+        panel.rows.getValue(Kind.SERIES).add(Row(403, "Brand New Show", listOf("21"), added = 1_800_000_000))
+        panel.rows.getValue(Kind.LIVE).let { rows -> rows[0] = Row(101, "BBC One HD", listOf("1")) }
+        index(app)
+        assertEquals("one request per list", listOf("get_live_streams", "get_series", "get_vod_streams"), panel.actions())
+        assertEquals(listOf("305", "301"), ids(app, s, Kind.MOVIE, 0))
+        assertEquals(listOf("402", "403"), ids(app, s, Kind.SERIES, 1))
+        assertEquals("BBC One HD", app.cache.items(s.id, Kind.LIVE, 0)!![0].name)
+        assertEquals("305", app.cache.recent(s.id).movie.first().item.id)
+        assertEquals(emptyList<String>(), found(app, s, Kind.MOVIE, "303"))
+        assertEquals("the screens hear of it once", sources + 1, app.store.sourcesChanged.value)
+        assertEquals(7, app.store.source(s.id)!!.counts.live + app.store.source(s.id)!!.counts.series - 2)
+        val written = app.cache.dir(s.id).listFiles()!!.filter { "-g-" in it.name && it.lastModified() != 1_600_000_000_000L }.map { it.name }
+        assertEquals(setOf("movie-g-0.json", "series-g-1.json", "live-g-0.json"), written.toSet())
+        assertEquals("the sync's own time stands", app.cache.meta(s.id)!!.syncedAt, Cache(app.cache.root).meta(s.id)!!.syncedAt)
+
+        // The same panel met for the first time.
+        val fresh = TestApp()
+        Panel(fresh.http).let { it.rows.putAll(panel.rows) }
+        fresh.store.saveSource(s)
+        syncAndIndex(fresh, s)
+        assertEquals(seen(fresh.cache, s.id), seen(app.cache, s.id))
+
+        // Nothing more that day, and after a start neither.
+        app.http.calls.clear()
+        index(app)
+        assertEquals(emptyList<String>(), panel.actions())
+
+        // A round that finds everything as it was writes no category and tells no screen.
+        ageLists(app, s, 21)
+        val before = files(app.cache, s.id).filterKeys { it != "meta.json" }
+        index(app)
+        assertEquals(before, files(app.cache, s.id).filterKeys { it != "meta.json" })
+        assertEquals(sources + 1, app.store.sourcesChanged.value)
+    }
+
+    /** Refresh has the lists asked for again at once, a plain sync does not, and the app may be closed in between. */
+    @Test fun refreshAsksForTheListsAgain() = runBlocking {
+        val app = TestApp()
+        val panel = Panel(app.http)
+        val s = source()
+        app.store.saveSource(s)
+        syncAndIndex(app, s)
+        panel.rows.getValue(Kind.MOVIE).add(Row(305, "Brand New Film", listOf("10"), added = 1_800_000_000))
+        app.http.calls.clear()
+        syncAndIndex(app, s)
+        assertEquals(categoryRequests, panel.actions())
+
+        val at = app.store.source(s.id)!!.titlesAt
+        assertTrue(app.catalog.refresh(s.id).isOk)
+        assertEquals("the titles are not said to be newer before they are", at, app.store.source(s.id)!!.titlesAt)
+        val idx = XtreamIndexer(app.catalog, app.store, Cache(app.cache.root))
+        idx.plan()
+        assertTrue(idx.current!!.whole)
+        assertEquals("without the daily round's wait", 3000L, idx.current!!.idleMs)
+        app.http.calls.clear()
+        index(app)
+        assertEquals(listOf("get_live_streams", "get_series", "get_vod_streams"), panel.actions())
+        assertEquals(listOf("305"), found(app, s, Kind.MOVIE, "305"))
+    }
+
+    /** An app that stays open for days goes through the lists when they come due, once it is idle, and not while something plays. */
+    @Test fun aListThatComesDueWhileTheAppIsOpenIsAskedFor() = runBlocking(Dispatchers.Default) {
+        val app = TestApp()
+        val panel = Panel(app.http)
+        val s = source()
+        app.store.saveSource(s)
+        syncAndIndex(app, s)
+        val now = AtomicLong(System.currentTimeMillis())
+        val idle = AtomicLong(0)
+        val idx = XtreamIndexer(app.catalog, app.store, app.cache, idleFor = { idle.get() }, clock = { now.get() }, tickMs = 5)
+        app.http.calls.clear()
+        val job = launch { idx.run() }
+        delay(100)
+        assertFalse(idx.active)
+        now.addAndGet(21 * 3_600_000L)
+        withTimeout(5000) { while (!idx.active) delay(5) }
+        delay(100)
+        assertEquals("something plays", emptyList<String>(), panel.actions())
+        idle.set(Long.MAX_VALUE)
+        withTimeout(5000) { while (idx.active || panel.actions().size < 3) delay(5) }
+        job.cancelAndJoin()
+        assertEquals(listOf("get_live_streams", "get_series", "get_vod_streams"), panel.actions())
+    }
+
+    /** `n` movies in each of ten categories, the way a large account has them. */
+    private fun shelves(panel: Panel, n: Int) {
+        panel.categories[Kind.MOVIE] = ArrayList((0 until 10).map { "${100 + it}" to "Movies $it" })
+        panel.rows[Kind.MOVIE] = ArrayList((0 until n * 10).map { Row(1000 + it, "Movie $it", listOf("${100 + it % 10}"), added = 1_700_000_000L + it) })
+    }
+
+    /**
+     * An answer that is empty, refused, cut off, capped or far too short takes nothing away; what
+     * it has more of still comes in where a category loses nothing by it.
+     */
+    @Test fun aListInTroubleTakesNothingAway() = runBlocking {
+        val bad = mapOf<String, (Panel) -> Unit>(
+            "empty" to { it.bodies["get_vod_streams"] = "[]" },
+            "an account object" to { it.bodies["get_vod_streams"] = "{\"user_info\":{\"auth\":0}}" },
+            "a web page" to { it.loggedOut.add("get_vod_streams") },
+            "cut off" to { it.bodies["get_vod_streams"] = it.list(Kind.MOVIE).dropLast(200) },
+            "a third of it" to { p -> p.rows[Kind.MOVIE] = ArrayList(p.rows.getValue(Kind.MOVIE).take(171)) },
+            "capped at a round number" to { p -> p.cap(ArrayList(p.rows.getValue(Kind.MOVIE).drop(10).take(1000))) },
+            "whole categories missing" to { p -> p.rows.getValue(Kind.MOVIE).removeAll { it.cats[0] in listOf("100", "101", "102") } },
+        )
+        for ((what, spoil) in bad) {
+            val app = TestApp()
+            val panel = Panel(app.http)
+            shelves(panel, if (what.startsWith("capped")) 101 else 51)
+            val s = source()
+            app.store.saveSource(s)
+            syncAndIndex(app, s)
+            val before = seen(app.cache, s.id)
+            val at = app.store.source(s.id)!!.titlesAt
+            ageLists(app, s, 21)
+            spoil(panel)
+            app.http.calls.clear()
+            index(app)
+            assertEquals(what, before, seen(app.cache, s.id))
+            assertEquals("$what: not up to date", listOf(Kind.MOVIE), app.cache.meta(s.id)!!.wholeUnsure)
+            assertEquals(what, at, app.store.source(s.id)!!.titlesAt)
+            assertTrue("$what: few categories are asked for", panel.lists("get_vod_streams").count { it.isNotEmpty() } <= 10)
+            // The next start does not ask again before tomorrow.
+            app.http.calls.clear()
+            index(app)
+            assertEquals(what, emptyList<String>(), panel.actions())
+        }
+    }
+
+    /** A capped list still brings new titles to a category that keeps all it had. */
+    @Test fun aCappedListAddsButTakesNothing() = runBlocking {
+        val app = TestApp()
+        val panel = Panel(app.http)
+        shelves(panel, 101)
+        val s = source()
+        app.store.saveSource(s)
+        syncAndIndex(app, s)
+        ageLists(app, s, 21)
+        // A thousand rows of 1,011: the first ten are new, and the last of each category are missing.
+        val rows = panel.rows.getValue(Kind.MOVIE)
+        val new = (0 until 10).map { Row(9000 + it, "Brand New Film $it", listOf("${100 + it}"), added = 1_800_000_000) }
+        val old = rows.toList()
+        rows.addAll(0, new)
+        panel.cap(rows.take(1000))
+        index(app)
+        assertEquals("the category asked for by itself, or the list and what it lacks", List(10) { 102 }, (0..9).map { ids(app, s, Kind.MOVIE, it).size })
+        assertEquals(10, found(app, s, Kind.MOVIE, *(9000..9009).map { "$it" }.toTypedArray()).size)
+
+        // With no category answering by itself it comes to the same.
+        ageLists(app, s, 21)
+        val newer = Row(9100, "Newer Film", listOf("100"), added = 1_800_000_001)
+        panel.cap((listOf(newer) + new + old).take(1000), categories = false)
+        index(app)
+        assertEquals("9100", ids(app, s, Kind.MOVIE, 0)[0])
+        assertEquals(listOf(103) + List(9) { 102 }, (0..9).map { ids(app, s, Kind.MOVIE, it).size })
+        assertEquals(103, ids(app, s, Kind.MOVIE, 0).toSet().size)
+    }
+
+    /** A provider that dropped far over a tenth of its titles is followed all the same: its categories say so one by one. */
+    @Test fun aLargeClearOutIsFollowed() = runBlocking {
+        val app = TestApp()
+        val panel = Panel(app.http)
+        shelves(panel, 51)
+        val s = source()
+        app.store.saveSource(s)
+        syncAndIndex(app, s)
+        panel.rows.getValue(Kind.MOVIE).removeAll { it.id % 1000 >= 340 }
+        ageLists(app, s, 21)
+        index(app)
+        assertEquals(List(10) { 34 }, (0..9).map { ids(app, s, Kind.MOVIE, it).size })
+        ageLists(app, s, 21)
+        index(app)
+        assertEquals("the next list is full again", emptyList<String>(), app.cache.meta(s.id)!!.wholeUnsure.orEmpty())
+    }
+
+    /** A category that a full list would empty is asked for by itself, and its own answer counts. */
+    @Test fun aCategoryTheListWouldEmptyIsAskedForItself() = runBlocking {
+        for (gone in listOf(true, false)) {
+            val app = TestApp()
+            val panel = Panel(app.http)
+            // Two small shelves beside the large ones, so the list as a whole stays full.
+            shelves(panel, 51)
+            panel.categories.getValue(Kind.MOVIE).add("200" to "Seasonal")
+            val seasonal = (0 until 12).map { Row(5000 + it, "Holiday $it", listOf("200")) }
+            panel.rows.getValue(Kind.MOVIE).addAll(seasonal)
+            val s = source()
+            app.store.saveSource(s)
+            syncAndIndex(app, s)
+            ageLists(app, s, 21)
+            panel.rows.getValue(Kind.MOVIE).let { rows ->
+                rows.removeAll(seasonal.toSet())
+                rows.add(Row(4000, "Brand New Film", listOf("100")))
+            }
+            val list = panel.list(Kind.MOVIE)
+            if (!gone) {
+                // Missing from the whole list only.
+                panel.rows.getValue(Kind.MOVIE).addAll(seasonal)
+                app.http.on("action=get_vod_streams") { call -> HttpResult(200, if (queryParam(call.url, "category_id").isEmpty()) list else panel.list(Kind.MOVIE, queryParam(call.url, "category_id")), null) }
+            }
+            app.http.calls.clear()
+            index(app)
+            assertEquals(listOf("", "200"), panel.lists("get_vod_streams"))
+            assertEquals(if (gone) 0 else 12, ids(app, s, Kind.MOVIE, 10).size)
+            assertEquals(listOf("4000"), found(app, s, Kind.MOVIE, "4000"))
+            assertEquals(emptyList<String>(), app.cache.meta(s.id)!!.wholeUnsure.orEmpty())
+        }
+    }
+
+    /** A daily round that gives way or is cut by the app closing ends as one that was left alone. */
+    @Test fun aRoundThatWasCutEndsTheSame() {
+        fun changed(app: TestApp, s: Source): Panel {
+            val panel = Panel(app.http)
+            bigMovies(panel, 60_001)
+            app.store.saveSource(s)
+            runBlocking { syncAndIndex(app, s) }
+            ageLists(app, s, 21)
+            for (i in 0 until 300) panel.rows.getValue(Kind.MOVIE).add(Row(700_000 + i, "Newer movie $i", listOf("${100 + i % 5}"), added = 1_800_000_000L + i))
+            panel.bodies["get_vod_streams"] = panel.list(Kind.MOVIE)
+            app.http.calls.clear()
+            return panel
+        }
+        val s = source()
+        val control = TestApp()
+        changed(control, s)
+        assertEquals(5, xt.indexWhole(s, Kind.MOVIE, control.env).getOrNull())
+        val expected = movieCatalog(control.cache, s.id)
+
+        val stages = listOf<Pair<String, (TestApp) -> Boolean>>(
+            "sorting" to { app -> app.cache.file(s.id, "xt-spill-movie").list()?.isNotEmpty() == true },
+            "comparing" to { app -> app.cache.file(s.id, "xt-spill-movie").list()?.isNotEmpty() == true && !app.cache.file(s.id, "xt-whole-movie.json").exists() },
+            "writing" to { app -> File(app.cache.root, "${s.id}~new").exists() },
+        )
+        for ((stage, reached) in stages) {
+            val app = TestApp()
+            val panel = changed(app, s)
+            val cut = cutPass(app, s) { reached(app) }
+            println("a round cut while $stage: $cut")
+            assertEquals(5, if (cut) xt.indexWhole(s, Kind.MOVIE, app.env).getOrNull() else 5)
+            assertEquals(stage, expected, movieCatalog(app.cache, s.id))
+            assertEquals("one request in all", listOf(""), panel.lists("get_vod_streams"))
+            assertFalse(File(app.cache.root, "${s.id}~new").exists())
+            assertFalse(app.cache.file(s.id, "xt-spill-movie").exists())
+        }
+    }
+
+    /** The round holds a category at a time, not the list: 60,000 movies that all changed. */
+    @Test fun aRoundHoldsOneCategoryAtATime() {
+        val app = TestApp()
+        val panel = Panel(app.http)
+        bigMovies(panel, 60_001)
+        val s = source()
+        app.store.saveSource(s)
+        runBlocking { syncAndIndex(app, s) }
+        ageLists(app, s, 21)
+        val rows = panel.rows.getValue(Kind.MOVIE)
+        for (i in rows.indices) rows[i] = Row(rows[i].id, rows[i].name + " again", rows[i].cats, added = rows[i].added)
+        panel.bodies["get_vod_streams"] = panel.list(Kind.MOVIE)
+        rows.clear()
+        val heap = HeapPeak()
+        val pass = thread { assertEquals(30, xt.indexWhole(s, Kind.MOVIE, app.env).getOrNull()) }
+        // Now and then only: each look is two full collections.
+        while (pass.isAlive) {
+            heap.sample()
+            pass.join(40)
+        }
+        println("XtreamSyncTest: 60,001 changed movies, ${heap.megabytes} MB held at most")
+        // The list is 11 MB of JSON, and twice that as titles; the rows on their way to the spill files are 4 MB.
+        assertTrue("held ${heap.megabytes} MB", heap.megabytes < 14)
+        assertEquals("Movie 0 of the list again", app.cache.items(s.id, Kind.MOVIE, 0)!![0].name)
+    }
+
+    /** An opened category that is old is asked for again behind the list on screen. */
+    @Test fun anOldCategoryIsAskedForAgainWhenOpened() = runBlocking {
+        val app = TestApp()
+        val panel = Panel(app.http)
+        val s = source()
+        app.store.saveSource(s)
+        syncAndIndex(app, s)
+        fun age(hours: Int) {
+            app.cache.dir(s.id).listFiles()!!.filter { "-g-" in it.name }.forEach { assertTrue(it.setLastModified(System.currentTimeMillis() - hours * 3_600_000L)) }
+        }
+        app.http.calls.clear()
+        age(13)
+        panel.rows.getValue(Kind.MOVIE).add(Row(305, "Brand New Film", listOf("10"), added = 1_800_000_000))
+        assertNull("the whole list came in within the half day", app.catalog.itemsAgain(s.id, Kind.MOVIE, 0))
+        ageLists(app, s, 13)
+        assertEquals("the kept list answers at once", 2, app.catalog.movies(s.id, 0).getOrNull()!!.size)
+        assertEquals(emptyList<String>(), panel.actions())
+
+        val sources = app.store.sourcesChanged.value
+        val meta = app.cache.meta(s.id)!!
+        assertEquals(3, app.catalog.itemsAgain(s.id, Kind.MOVIE, 0))
+        assertEquals(listOf("10"), panel.lists("get_vod_streams"))
+        assertEquals(listOf("301", "303", "305"), app.catalog.movies(s.id, 0).getOrNull()!!.map { it.id })
+        assertEquals(3, app.cache.groups(s.id, Kind.MOVIE)!![0].count)
+        assertEquals("305", app.cache.recent(s.id).movie.first().item.id)
+        assertEquals("each title has one line", 1, app.cache.readText(s.id, "search.txt").lines().count { it.startsWith("movie\t301\t") })
+        assertEquals("the screen that asked shows it: no other list loads", sources, app.store.sourcesChanged.value)
+        assertEquals("what the passes recorded stands", meta.copy(counts = app.cache.meta(s.id)!!.counts), app.cache.meta(s.id))
+        assertNull(app.catalog.itemsAgain(s.id, Kind.MOVIE, 0))
+        assertEquals(1, panel.actions().size)
+
+        // As it was: asked once, nothing written.
+        val before = files(app.cache, s.id)
+        repeat(2) { assertNull(app.catalog.itemsAgain(s.id, Kind.LIVE, 0)) }
+        assertEquals(listOf("1"), panel.lists("get_live_streams"))
+        assertEquals(before, files(app.cache, s.id))
+
+        // Nothing, a login page, an error: the kept ones stand.
+        for (body in listOf("[]", "<html></html>")) {
+            panel.bodies["get_series"] = body
+            assertNull(app.catalog.itemsAgain(s.id, Kind.SERIES, 0))
+            assertEquals(listOf("401"), ids(app, s, Kind.SERIES, 0))
+        }
+
+        // A category nobody opened is not asked for here, nor one of a source that is gone.
+        assertNull(app.catalog.itemsAgain(s.id, Kind.MOVIE, 2))
+        assertNull(app.catalog.itemsAgain("nope", Kind.MOVIE, 0))
     }
 }

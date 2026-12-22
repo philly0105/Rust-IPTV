@@ -222,6 +222,13 @@ class SourcesTest {
         assertEquals(Phrase("age.hours", "2"), Sources.ageText(now - 7300, now))
         assertEquals(Phrase("age.yesterday"), Sources.ageText(now - 90000, now))
         assertEquals(Phrase("age.days", "5"), Sources.ageText(now - 86400 * 5, now))
+
+        // An Xtream sync says nothing about the titles.
+        val panel = Source(id = "x", type = "xtream", lastSync = now - 10)
+        assertEquals(Phrase("age.categories"), Sources.updatedText(panel, now))
+        assertEquals(Phrase("age.hours", "2"), Sources.updatedText(panel.copy(titlesAt = now - 7300), now))
+        assertEquals(Phrase("age.never"), Sources.updatedText(panel.copy(lastSync = 0), now))
+        assertEquals(Phrase("age.now"), Sources.updatedText(panel.copy(type = "m3u"), now))
     }
 
     @Test fun accountsAreDescribed() {

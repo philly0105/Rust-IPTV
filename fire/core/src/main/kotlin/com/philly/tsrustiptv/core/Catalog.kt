@@ -30,6 +30,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.abs
 
 /**
  * A running sync: `stage` is connect, live, movie, series, done or error; `active` turns false
@@ -88,6 +89,19 @@ class Catalog(
     suspend fun sync(sourceId: String, force: Boolean = false): Outcome<Counts> {
         val source = store.source(sourceId) ?: return unknownSource
         return provider { syncNow(source, force) }
+    }
+
+    /**
+     * The person's own Refresh: a forced [sync], and the title lists the background index brings in
+     * are due again at once ([XtreamIndexer]), which a sync by itself never asks for. The mark is
+     * on disk, so an app closed before they came in asks at its next start.
+     */
+    suspend fun refresh(sourceId: String): Outcome<Counts> {
+        val source = store.source(sourceId) ?: return unknownSource
+        return provider {
+            registry.get(source.type).askListsAgain(source, env)
+            syncNow(source, force = true)
+        }
     }
 
     private fun syncNow(source: Source, force: Boolean): Outcome<Counts> {
@@ -204,6 +218,42 @@ class Catalog(
                 else -> err(ErrorCode.NOT_FOUND, "no such group")
             }
         }
+    }
+
+    /** When an answer last found an on-demand group as it is, by "sourceId|kind|group id": its file keeps its time then. */
+    private val asked = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /**
+     * For a screen that shows an on-demand group from the cache: asks the provider for it again
+     * when neither the group nor its kind's whole list came in for [Model.SYNC_MAX_AGE]. Answers
+     * how many items it has now when they changed ([items] then answers the new ones), null when
+     * the ones on screen stand. `polite`: a whole list on its way brings this group too, and is
+     * not cancelled for it. A failure changes nothing, and the next visit asks again.
+     */
+    suspend fun itemsAgain(sourceId: String, kind: String, groupIndex: Int): Int? {
+        val source = store.source(sourceId) ?: return null
+        if (!withContext(io) { groupOld(source.id, kind, groupIndex) }) return null
+        return provider(polite = true) {
+            val group = cache.groups(source.id, kind)?.getOrNull(groupIndex)
+            if (group == null || !groupOld(source.id, kind, groupIndex)) return@provider Outcome.Ok(null)
+            val out = registry.get(source.type).loadAgain(source, kind, groupIndex, env)
+            if (out is Outcome.Ok) {
+                asked["${source.id}|$kind|${group.id}"] = System.currentTimeMillis()
+                // Quietly: the screen that asked shows the group itself.
+                if (out.data != null) cache.meta(source.id)?.let { meta -> store.updateSource(source.id, quiet = true) { it.copy(counts = meta.counts) } }
+            }
+            out
+        }.getOrNull()
+    }
+
+    private fun groupOld(sourceId: String, kind: String, groupIndex: Int): Boolean {
+        val meta = cache.meta(sourceId)
+        val group = cache.groups(sourceId, kind)?.getOrNull(groupIndex)
+        if (meta?.lazy != true || group?.lazy != true || !cache.hasItems(sourceId, kind, groupIndex)) return false
+        // The live list passes over the categories the Categories setting hides.
+        val listed = kind !in meta.wholeUnsure.orEmpty() && (kind != Kind.LIVE || groupShown(group.name))
+        return isOld(cache.itemsAt(sourceId, kind, groupIndex)) && isOld(asked["$sourceId|$kind|${group.id}"] ?: 0) &&
+            (!listed || isOld(meta.wholeAt?.get(kind) ?: 0))
     }
 
     /** [items] of a live group. */
@@ -326,8 +376,8 @@ class Catalog(
         }.getOrNull()
     }
 
-    /** True for a time (Unix milliseconds) further back than [Model.SYNC_MAX_AGE], or ahead of the clock. */
-    private fun isOld(at: Long): Boolean = System.currentTimeMillis() - at !in 0..Model.SYNC_MAX_AGE * 1000
+    /** True for a time (Unix milliseconds) further from now than [Model.SYNC_MAX_AGE], ahead of it too: the clock was wrong then. */
+    private fun isOld(at: Long): Boolean = abs(System.currentTimeMillis() - at) > Model.SYNC_MAX_AGE * 1000
 
     /** Xtream details cached before they carried the series' name and poster (see [SeriesInfo.v]). */
     private fun seriesInfoOutdated(source: Source, info: SeriesInfo): Boolean = source.type == "xtream" && info.v < 1
@@ -574,7 +624,7 @@ class Catalog(
 
     /**
      * The background index's whole-list pass of one kind (XtreamIndexer): every on-demand group
-     * of the source without items is written from one request for the kind's whole list. It
+     * of the source without items, or with others, is written from one request for the kind's whole list. It
      * queues as any provider call but gives way: another provider call that is waiting or
      * arrives while it runs cancels it, and it answers CANCELLED, so a download of minutes never
      * holds up browsing. The provider keeps what it had (a list that came in whole, the rows

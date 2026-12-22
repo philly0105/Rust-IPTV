@@ -57,8 +57,19 @@ interface Provider {
         err(ErrorCode.NOT_FOUND, "no such group")
 
     /**
-     * Writes every on-demand group of a kind that has no items yet from one request for the kind's
-     * whole list (the background index). Answers how many groups were written.
+     * Fetches an on-demand group that has its items once more, and puts them in the place of the
+     * old ones when they differ and are to be believed. Answers how many there are then, null
+     * when the old ones stand.
+     */
+    fun loadAgain(source: Source, kind: String, groupIndex: Int, env: ProviderEnv): Outcome<Int?> = Outcome.Ok(null)
+
+    /** Refresh: the next [indexWhole] of every kind goes to the provider, whatever is kept of the last. */
+    fun askListsAgain(source: Source, env: ProviderEnv) {}
+
+    /**
+     * Brings every on-demand group of a kind up to one request for the kind's whole list (the
+     * background index): writes those without items and the ones whose items differ. Answers how
+     * many groups were written.
      */
     fun indexWhole(source: Source, kind: String, env: ProviderEnv): Outcome<Int> =
         err(ErrorCode.UNSUPPORTED, "no whole-list index")

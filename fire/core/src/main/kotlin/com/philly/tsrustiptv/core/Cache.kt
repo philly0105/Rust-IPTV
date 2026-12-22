@@ -38,6 +38,8 @@ import java.io.FileInputStream
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.ReentrantReadWriteLock
@@ -58,6 +60,17 @@ data class Meta(
      * (XtreamIndexer); an Xtream sync carries it over with the categories it keeps.
      */
     val wholeIndexed: List<String>? = null,
+    /**
+     * When each kind's whole list was last gone through or given up (Unix milliseconds): a day
+     * later, or at once for 0 (Refresh), the background index asks for it again. An Xtream sync
+     * carries it over.
+     */
+    val wholeAt: Map<String, Long>? = null,
+    /**
+     * The kinds whose last whole list did not come in or held less than the catalog: [wholeAt]
+     * then says when it was tried, not that the categories are up to date.
+     */
+    val wholeUnsure: List<String>? = null,
     /**
      * The Categories language the relay source's matched categories were fetched in
      * (XtreamIndexer); an Xtream sync carries it over like [wholeIndexed].
@@ -194,6 +207,55 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
     /** True when the group has its item file. One cut to nothing (a power cut) is none: the smallest is `[]`. */
     fun hasItems(sourceId: String, kind: String, groupIndex: Int): Boolean =
         lock.read { itemFile(sourceId, kind, groupIndex).length() > 0 }
+
+    /** When the group's item file was written (Unix milliseconds), 0 without one. */
+    fun itemsAt(sourceId: String, kind: String, groupIndex: Int): Long = lock.read { itemFile(sourceId, kind, groupIndex).lastModified() }
+
+    /**
+     * True when the group's file holds these very items. They are encoded against the file's
+     * bytes as they are read, so nothing is decoded and only `items` is in memory.
+     */
+    @OptIn(ExperimentalSerializationApi::class)
+    fun holdsItems(sourceId: String, kind: String, groupIndex: Int, items: List<CatalogItem>): Boolean {
+        val serializer = itemSerializer(kind) ?: return false
+        return lock.read {
+            try {
+                FileInputStream(itemFile(sourceId, kind, groupIndex)).buffered(1 shl 16).use { file ->
+                    val same = SameBytes(file)
+                    same.buffered(1 shl 16).use { json.encodeToStream(serializer, items, it) }
+                    same.ended()
+                }
+            } catch (e: Exception) {
+                false
+            }
+        }
+    }
+
+    /** Takes bytes as long as they are the next ones of `file`. */
+    private class SameBytes(private val file: InputStream) : OutputStream() {
+        private var same = true
+        private var buf = ByteArray(0)
+
+        override fun write(b: Int) {
+            if (same && file.read() != b and 0xFF) same = false
+        }
+
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            if (!same) return
+            if (buf.size < len) buf = ByteArray(len)
+            var n = 0
+            while (n < len) {
+                val r = file.read(buf, n, len - n)
+                if (r < 0) break
+                n += r
+            }
+            same = n == len
+            for (i in 0 until n) if (buf[i] != b[off + i]) same = false
+        }
+
+        /** True when every byte was the file's and the file has no more. */
+        fun ended(): Boolean = same && file.read() < 0
+    }
 
     fun readMovieInfo(sourceId: String, id: String): MovieInfo? =
         held(sourceId, infoFile(sourceId, Kind.MOVIE, id).name, MovieInfo.serializer())
@@ -445,12 +507,19 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
         /** False once a write failed; [commit] then refuses. */
         var ok: Boolean = true
 
+        /** The meta a [commit] takes the place of, as it is at that moment, for its `extra`. */
+        internal var replaced: Meta? = null
+            private set
+
         private var index: BufferedWriter? = null
         private val recentMovies = ArrayList<RecentMovie>()
         private val recentSeries = ArrayList<RecentSeries>()
 
         /** Per kind, the groups carried over from the committed catalog: its index there to the index here. */
         private val carried = HashMap<String, HashMap<Int, Int>>()
+
+        /** Per kind, the groups that keep their index and every title Recently added lists of them ([replaceItems]). */
+        private val refreshed = HashMap<String, HashSet<Int>>()
 
         init {
             dir.deleteRecursively()
@@ -479,6 +548,20 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
                 return
             }
             addToIndex(kind, groupIndex, items)
+        }
+
+        /**
+         * [putItems] for a group of the committed catalog that stays at its index. While its new
+         * items still hold what Recently added lists of it, that list is made from the committed
+         * one and these items, and the groups carried beside it are not read for it.
+         */
+        fun replaceItems(kind: String, groupIndex: Int, items: List<CatalogItem>) {
+            putItems(kind, groupIndex, items)
+            val old = recent(sourceId)
+            val listed = if (kind == Kind.MOVIE) old.movie.filter { it.groupIndex == groupIndex }.map { it.item } else old.series.filter { it.groupIndex == groupIndex }.map { it.item }
+            val byId = if (listed.isEmpty()) emptyMap() else items.associateBy { it.id }
+            fun added(item: CatalogItem?) = (item as? Movie)?.added ?: (item as? Series)?.added ?: 0
+            if (listed.all { added(byId[it.id]) >= added(it) }) refreshed.getOrPut(kind) { HashSet() }.add(groupIndex)
         }
 
         /**
@@ -583,6 +666,7 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
                 try {
                     val target = dir(sourceId)
                     target.mkdirs()
+                    replaced = meta(sourceId)
                     File(target, "meta.json").delete()
                     // A carried group's file stays, or goes to its new index by way of a name no
                     // group has: two groups may be trading places.
@@ -714,8 +798,10 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
                     Kind.SERIES -> old.series.map { it.groupIndex to it.item }
                     else -> continue
                 }
-                if (listed && entries.all { it.first in moved }) {
-                    for ((from, item) in entries) addToRecent(moved.getValue(from), item)
+                val fresh = refreshed[kind].orEmpty()
+                if (listed && entries.all { it.first in moved || it.first in fresh }) {
+                    // Those of the groups put again came in with their items.
+                    for ((from, item) in entries) moved[from]?.let { addToRecent(it, item) }
                 } else {
                     for ((from, to) in moved.entries.sortedBy { it.value }) items(sourceId, kind, from)?.forEach { addToRecent(to, it) }
                 }
@@ -754,6 +840,44 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
         val w = lazyWriter(sourceId, kind)
         val put = w.put(groupIndex, items)
         return w.close() && put
+    }
+
+    /**
+     * Puts new items in the place of some groups of one kind that were fetched before, in one
+     * commit: `items` is asked for one group at a time, every other group is carried, and the
+     * groups keep their indexes. Not [LazyWriter.put], which adds a group's lines to search.txt
+     * and would leave the old ones standing. The catalog keeps its time: its categories are the
+     * same. False, and nothing changed, when a group list does not read or a write failed.
+     */
+    fun replaceGroups(sourceId: String, kind: String, changed: Collection<Int>, items: (Int) -> List<CatalogItem>): Boolean {
+        val old = meta(sourceId) ?: return false
+        if (Kind.catalog.any { groups(sourceId, it) == null }) return false
+        val w = beginSync(sourceId)
+        try {
+            for (k in Kind.catalog) if (k != kind) w.keepKind(k)
+            val groups = groups(sourceId, kind)!!.toMutableList()
+            for (i in groups.indices) {
+                if (i in changed) {
+                    val list = items(i)
+                    w.replaceItems(kind, i, list)
+                    groups[i] = groups[i].copy(count = list.size, wholeEmpty = null)
+                } else if (!w.carry(kind, i, i) && groups[i].count >= 0) {
+                    groups[i] = groups[i].copy(count = -1)
+                }
+            }
+            w.putGroups(kind, groups)
+            val total = when {
+                // What the live category pass worked out (XtreamIndexer.finishLive).
+                kind == Kind.LIVE && old.liveIndexed == true -> groups.sumOf { it.count.coerceAtLeast(0) }
+                groups.all { it.count >= 0 } -> groups.sumOf { it.count }
+                else -> -1
+            }
+            // The meta as it is by the time of the swap: the background index may have written it meanwhile.
+            return w.commit(old.counts) { _ -> (w.replaced ?: old).let { it.copy(counts = it.counts.with(kind, total)) } }
+        } catch (e: Exception) {
+            w.abort()
+            throw e
+        }
     }
 
     /** Starts a run of on-demand groups of one kind written into the committed catalog. */

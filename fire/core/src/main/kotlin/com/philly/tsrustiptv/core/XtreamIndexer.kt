@@ -6,7 +6,9 @@
 // has hundreds of categories of each, and movies had no index at all. Then one category at a
 // time through `Catalog.items` (so each fetch waits its turn in the provider queue): the series
 // and then the live channels of the shown categories their whole list left out, which is few or
-// none. When every live group is in, the source gets its real channel count. The relay's source
+// none. A list sorted in once is asked for again a day later (`LIST_AGE_MS`), or at once after the
+// person's own Refresh, and only the categories whose titles changed are written: that is how new
+// movies, shows and channels of an account that is set up arrive. When every live group is in, the source gets its real channel count. The relay's source
 // skips the whole lists: the relay searches it (its live channels still come one category at a
 // time). Streaming still needs that source's service categories on disk, so after its
 // series pass a matched plan fetches the movie categories that name a streaming service (and the
@@ -19,7 +21,7 @@
 // The app (App.kt) runs one for its lifetime on an IO thread and passes `idleFor`: the time since
 // a stream last played, the player was last open or the app was last in the background. A fetch
 // starts only once that is past the plan's `idleMs` (3 s for the whole lists and series, 20 s for
-// a live category). Without `idleFor`, a fetch runs every `idleMs`. `run` and `step` belong to
+// a live category or the daily round of the lists). Without `idleFor`, a fetch runs every `idleMs`. `run` and `step` belong to
 // that one thread; `current`, `active` and `revision` may be read from any thread.
 //
 // With a relay, Search asks the relay for the relay source (Catalog.search). `run` tells the relay
@@ -38,6 +40,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.abs
 
 class XtreamIndexer(
     private val catalog: Catalog,
@@ -76,10 +79,14 @@ class XtreamIndexer(
     @Volatile private var replan = false
 
     /**
-     * "sourceId|kind" of whole-list passes that failed three times or were refused; not tried again this run.
+     * "sourceId|kind" of whole-list passes that failed three times or were refused; not tried again
+     * for a day in this run ([gaveUp]).
      * Thread-safe because [willFill] reads it from the Streaming index's thread.
      */
     private val wholeFailed: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** Sources with categories written again in this round of their lists: the screens hear of it once, at its end. */
+    private val changed = HashSet<String>()
 
     /**
      * Sources whose plan stopped on AUTH or EXPIRED, until their next sync ends; any thread may
@@ -138,14 +145,31 @@ class XtreamIndexer(
         val lang = store.str("groupLanguage")
         val relay = catalog.relaySearches(sourceId)
         // Streaming lists movies and series: the live list still to come fills none of its categories.
-        if (!relay && WHOLE_KINDS.any { it != Kind.LIVE && it !in meta.wholeIndexed.orEmpty() && "$sourceId|$it" !in wholeFailed }) return true
+        if (!relay && WHOLE_KINDS.any { it != Kind.LIVE && it !in meta.wholeIndexed.orEmpty() && !gaveUp(sourceId, meta, it) }) return true
         if (meta.seriesIndexed.orEmpty() != lang && "$sourceId|$lang" !in seriesGaveUp) return true
         return relay && meta.matchedIndexed.orEmpty() != lang && "$sourceId|$lang" !in matchedGaveUp
     }
 
+    /** True for a day after a kind's whole list was gone through or given up, unless a Refresh asked for it since. */
+    private fun recent(meta: Meta, kind: String): Boolean = abs(clock() - (meta.wholeAt?.get(kind) ?: 0)) <= LIST_AGE_MS
+
+    /** True while a whole list that was never sorted in is left alone. */
+    private fun gaveUp(sourceId: String, meta: Meta, kind: String): Boolean = "$sourceId|$kind" in wholeFailed && recent(meta, kind)
+
+    /** The kinds whose whole list is to be asked for, those never sorted in first. */
+    private fun wanted(sourceId: String, meta: Meta): List<String> {
+        val (sorted, never) = WHOLE_KINDS.partition { it in meta.wholeIndexed.orEmpty() }
+        return never.filter { !gaveUp(sourceId, meta, it) } + sorted.filter { !recent(meta, it) }
+    }
+
+    /** True when some source's list has come due while nothing was planned. */
+    private fun anyDue(): Boolean = store.sources().any { s ->
+        s.id !in stopped && !catalog.relaySearches(s.id) && lazyMeta(s)?.let { wanted(s.id, it).isNotEmpty() } == true
+    }
+
     /**
      * Picks what to index next: the first on-demand source with a whole list (live, series, then
-     * movies) not sorted in yet, or whose series aren't indexed in the current Categories
+     * movies) not sorted in yet or due again, or whose series aren't indexed in the current Categories
      * language, or (the relay's source only) whose streaming service categories aren't, or whose
      * live channels aren't. Series and service categories come before live. A source the
      * provider refused is left out until its next sync, and so are the service categories of a
@@ -159,7 +183,10 @@ class XtreamIndexer(
             if (s.id == skip || s.id in stopped) continue
             val meta = lazyMeta(s) ?: continue
             val relay = catalog.relaySearches(s.id)
-            val whole = if (relay) null else WHOLE_KINDS.firstOrNull { it !in meta.wholeIndexed.orEmpty() && "${s.id}|$it" !in wholeFailed }
+            val whole = if (relay) null else wanted(s.id, meta).firstOrNull()
+            if (whole == null) listsDone(s, meta)
+            // The daily round leaves a start its first moments; what the person asked for does not wait.
+            val daily = whole != null && whole in meta.wholeIndexed.orEmpty() && meta.wholeAt?.get(whole) != 0L
             // Another source's incomplete series round is tried again at the next replan, as it
             // was before Streaming; the relay source's waits for its sync, so its service
             // categories are not held back.
@@ -167,7 +194,7 @@ class XtreamIndexer(
             // Other sources' whole-list passes already cover every category.
             val needMatched = relay && meta.matchedIndexed.orEmpty() != language && "${s.id}|$language" !in matchedGaveUp
             next = when {
-                whole != null -> Plan(s.id, whole, 3000, whole = true)
+                whole != null -> Plan(s.id, whole, if (daily) 20000 else 3000, whole = true)
                 needSeries -> Plan(s.id, Kind.SERIES, 3000)
                 needMatched -> Plan(s.id, Kind.MOVIE, 5000, matched = true)
                 meta.liveIndexed != true -> Plan(s.id, Kind.LIVE, 20000)
@@ -176,6 +203,18 @@ class XtreamIndexer(
             if (next != null) break
         }
         current = next
+    }
+
+    /**
+     * No whole list of the source is left to ask for: the source takes the counts and the time its
+     * titles are from, and the screens load their lists again if categories changed.
+     */
+    private fun listsDone(source: Source, meta: Meta) {
+        val at = WHOLE_KINDS.minOf { if (it in meta.wholeUnsure.orEmpty() || it !in meta.wholeIndexed.orEmpty()) 0 else meta.wholeAt?.get(it) ?: 0 } / 1000
+        val news = changed.remove(source.id)
+        if (!news && (at == 0L || at == source.titlesAt)) return
+        store.updateSource(source.id, quiet = !news) { it.copy(titlesAt = if (at > 0) at else it.titlesAt, counts = if (news) meta.counts else it.counts) }
+        revisionFlow.value++
     }
 
     /** The meta of a source whose catalog holds groups fetched on demand, else null. */
@@ -239,6 +278,7 @@ class XtreamIndexer(
         catalog.relayIndexReady()
         var lastStep = clock()
         var relayCheckAt = 0L
+        var dueCheckAt = 0L
         while (isActive) {
             delay(tickMs)
             if (catalog.relayBuilding && clock() >= relayCheckAt) {
@@ -249,6 +289,11 @@ class XtreamIndexer(
                 // Category indexes may have moved, even during a pass.
                 replan = false
                 plan()
+            }
+            // The app may stay open for days: what comes due meanwhile is looked for every minute.
+            if (current == null && clock() >= dueCheckAt) {
+                dueCheckAt = clock() + 60_000
+                if (anyDue()) plan()
             }
             if (later.isNotEmpty() && catalog.syncProgress.value?.active != true && (idleFor?.invoke() ?: (clock() - lastStep)) >= 5000) {
                 stepLater()
@@ -328,6 +373,8 @@ class XtreamIndexer(
      * whole is not asked for again, and the categories written stay written.
      */
     private suspend fun stepWhole(bg: Plan, source: Source) {
+        // A device starts with a wrong clock and sets it from the network: what looked due may not be.
+        if (cache.meta(source.id)?.let { bg.kind in wanted(source.id, it) } == false) return plan()
         val out = coroutineScope {
             val job = async { catalog.indexWhole(source.id, bg.kind) }
             while (withTimeoutOrNull(tickMs) { job.join() } == null) {
@@ -342,7 +389,9 @@ class XtreamIndexer(
         }
         when {
             out is Outcome.Ok -> {
-                cache.updateMeta(source.id) { it.copy(wholeIndexed = it.wholeIndexed.orEmpty() + bg.kind) }
+                val before = cache.meta(source.id)
+                if (out.data > 0 && (before?.wholeAt?.containsKey(bg.kind) == true || bg.kind in before?.wholeIndexed.orEmpty())) changed.add(source.id)
+                cache.updateMeta(source.id) { it.copy(wholeIndexed = (it.wholeIndexed.orEmpty() + bg.kind).distinct(), wholeAt = it.wholeAt.orEmpty() + (bg.kind to clock())) }
                 revisionFlow.value++
                 plan()
             }
@@ -350,22 +399,26 @@ class XtreamIndexer(
             // is given up. The account itself says whether it is refused.
             out is Outcome.Err && out.code == ErrorCode.AUTH -> {
                 if (catalog.account(source.id).errOrNull()?.code == ErrorCode.AUTH) return stop(source)
-                wholeFailed.add("${source.id}|${bg.kind}")
-                plan()
+                giveUp(source, bg.kind)
             }
             out is Outcome.Err && out.code == ErrorCode.EXPIRED -> stop(source)
             out is Outcome.Err && out.code == ErrorCode.CANCELLED -> bg.waitUntil = clock() + 30000
             else -> {
                 // Skipped after three failures: the categories still come one by one.
                 bg.fails++
-                if (bg.fails >= 3) {
-                    wholeFailed.add("${source.id}|${bg.kind}")
-                    plan()
-                } else {
-                    bg.waitUntil = clock() + 30000
-                }
+                if (bg.fails >= 3) giveUp(source, bg.kind) else bg.waitUntil = clock() + 30000
             }
         }
+    }
+
+    /**
+     * Leaves a whole list alone for a day. One that was sorted in before is left alone across starts
+     * too, so a list that breaks off is not downloaded three times at each of them.
+     */
+    private fun giveUp(source: Source, kind: String) {
+        wholeFailed.add("${source.id}|$kind")
+        cache.updateMeta(source.id) { it.copy(wholeAt = it.wholeAt.orEmpty() + (kind to clock()), wholeUnsure = (it.wholeUnsure.orEmpty() + kind).distinct()) }
+        plan()
     }
 
     /**
@@ -468,6 +521,9 @@ class XtreamIndexer(
          * is the smallest, and it replaces a request per live category, twenty seconds apart.
          */
         val WHOLE_KINDS = listOf(Kind.LIVE, Kind.SERIES, Kind.MOVIE)
+
+        /** How old a whole list grows before it is asked for again: a day, less the hours by which one evening starts earlier than the last. */
+        const val LIST_AGE_MS = 20 * 3600 * 1000L
 
         /** Waits after give-ways in a row of one matched category; the last repeats. */
         val GIVE_WAY_WAITS = longArrayOf(5_000, 30_000, 120_000)

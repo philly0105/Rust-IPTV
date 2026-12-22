@@ -34,7 +34,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -184,7 +183,7 @@ fun VodBrowseScreen(kind: String) {
                 ) {
                     EmptyState(empty.title, message = empty.message, icon = empty.icon, actionLabel = empty.actionLabel, onAction = model::onEmptyAction)
                 }
-                model.titles.isNotEmpty() -> key(model.gridEpoch) { Grid(model) }
+                model.titles.isNotEmpty() -> Grid(model)
             }
         }
     }
@@ -339,9 +338,11 @@ private fun Categories(model: VodBrowseModel, rows: Int) {
 
 @Composable
 private fun Grid(model: VodBrowseModel) {
-    // A new grid starts at its top; the grid of a tab opened again where it stood when it was left.
+    // One grid for every category, so its cells are filled again and not made again. It starts at
+    // its top, the grid of a tab opened again where it stood when it was left.
     val state = rememberLazyGridState(initialFirstVisibleItemIndex = model.gridFirst)
     val titles = model.titles
+    val slots = model.gridSlots
     val sourceId = model.source?.id ?: ""
     val marks = model.marks
 
@@ -409,7 +410,7 @@ private fun Grid(model: VodBrowseModel) {
             verticalArrangement = Arrangement.spacedBy(14.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            items(titles.size, key = { titles[it].item.id }, contentType = { "poster" }) { index ->
+            items(titles.size, key = { index -> titles[index].item.id.let { slots[it] ?: it } }, contentType = { "poster" }) { index ->
                 val title = titles[index]
                 val itemRef = remember(title, sourceId) { ref(sourceId, model.kind, title.item.id) }
                 val meta = remember(title) { Vod.metaLine(title.item) }

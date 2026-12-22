@@ -915,9 +915,17 @@ request to the provider, so a walk down the column asks for the category it stop
 each row passed; and All or Recently added before the catalog is held, which read every group
 file. The rest counts from the last key down, not from the focus change, and a held key repeats
 every 50 ms, so nothing opens while a key is held, also when the main thread handles a repeat
-late. Select opens at once. A view that starts at its first poster gets a grid of its own
-(`gridEpoch`): one that arrives within the frame its category was chosen in never shows the
-wait, and would otherwise open as far down as the grid before it was scrolled.
+late. Select opens at once.
+
+The posters of the category before stay up while the next one is read, 150 ms at most
+(`OLD_POSTERS_MS`, counted from the first step when several follow each other), so the grid does not
+go empty for the few milliseconds a cached category takes; one that takes longer shows the spinner
+from then on. The same goes for a sort or a filter. Meanwhile `viewReady` is false and nothing acts
+on the old titles: Select and Play do nothing, Right stays in the column, Menu opens without a title.
+The new view starts at its first poster (`gridToStart`). There is one grid for all of them, and the
+first 18 titles of a view are keyed by their place instead of their id (`Vod.gridSlots`), so a step
+fills the cells on screen again instead of making new ones. Each title keeps its key until the next
+view, which is what lets a reload follow it.
 
 Titles that replace a grid in place (a reload, a sync, marks) leave the person where they were:
 the poster last focused is followed to its new place (`Vod.gridPlace`), and Compose keeps the first

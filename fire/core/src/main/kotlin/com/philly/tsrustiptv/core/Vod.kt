@@ -384,6 +384,18 @@ object Vod {
         return index.coerceIn(0, (next.size - 1).coerceAtLeast(0))
     }
 
+    /**
+     * The first `count` titles of a view by id, each with its place. A grid that keys them by it and
+     * every other title by its id draws the first posters of the next view in the cells the first
+     * ones of this view were in. The numbers stay with their titles while the view stands, so a
+     * reload that moves a title moves its cell too.
+     */
+    fun gridSlots(titles: List<VodTitle>, count: Int): Map<String, Int> {
+        val out = HashMap<String, Int>()
+        for (i in 0 until minOf(count, titles.size)) out[titles[i].item.id] = i
+        return out
+    }
+
     // ---- text ------------------------------------------------------------------------------------
 
     private fun ratingOf(rating: String): Double {

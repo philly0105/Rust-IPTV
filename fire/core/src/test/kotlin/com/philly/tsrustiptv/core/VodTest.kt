@@ -143,6 +143,19 @@ class VodTest {
         assertEquals(0, Vod.gridPlace(old, emptyList(), 2))
     }
 
+    @Test fun gridSlotsGiveTheNextViewTheCellsOfTheLast() {
+        fun grid(vararg ids: String) = ids.map { VodTitle(Movie(id = it, name = it)) }
+        fun keys(titles: List<VodTitle>, slots: Map<String, Int>) = titles.map { slots[it.item.id] ?: it.item.id }
+        val first = grid("a", "b", "c", "d")
+        val next = grid("x", "a", "y", "b", "c")
+        assertEquals(listOf(0, 1, 2, "d"), keys(first, Vod.gridSlots(first, 3)))
+        val slots = Vod.gridSlots(next, 3)
+        assertEquals("the same first keys, and none twice for a title both views hold", listOf(0, 1, 2, "b", "c"), keys(next, slots))
+        assertEquals("a reload: each title keeps its key", listOf("n", 0, 1, 2, "b", "c"), keys(grid("n", "x", "a", "y", "b", "c"), slots))
+        assertEquals("fewer titles than cells", listOf(0), keys(grid("a"), Vod.gridSlots(grid("a"), 3)))
+        assertEquals(emptyMap<String, Int>(), Vod.gridSlots(emptyList(), 3))
+    }
+
     @Test fun years() {
         assertEquals(2010, Vod.yearOf("2010"))
         assertEquals(1999, Vod.yearOf("1999-12-31"))

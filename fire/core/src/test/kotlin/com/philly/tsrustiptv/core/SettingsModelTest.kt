@@ -31,7 +31,7 @@ class SettingsModelTest {
         private val table = HashMap<String, String>()
 
         init {
-            val values = File(Fixtures.root, "../../../fire/app/src/main/res/values")
+            val values = File(Fixtures.root, "../app/src/main/res/values")
             val entry = Regex("<string name=\"([a-z0-9_]+)\">(.*?)</string>", RegexOption.DOT_MATCHES_ALL)
             for (name in listOf("strings.xml", "strings_settings.xml")) {
                 for (m in entry.findAll(File(values, name).readText())) {

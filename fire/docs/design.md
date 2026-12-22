@@ -6,16 +6,16 @@ When code and this file disagree, fix one of them in the same change.
 ## Goal
 
 A sideloaded Fire TV app (Android, Fire OS 6 and later) that does what the Roku channel
-(https://github.com/philly0105/roku-rust-iptv) does, driven entirely by the Fire TV remote. It loads M3U playlists, Xtream Codes accounts
-and Stalker portals itself. Like the Roku channel, a private install can carry sources and the
-settings of the home relay (`roku/relay/`, running on the owner's server) in an import file,
-pushed next to the app rather than built into it (see Private import).
+(https://github.com/philly0105/roku-rust-iptv) does, driven entirely by the Fire TV remote. It loads
+M3U playlists, Xtream Codes accounts and Stalker portals itself. Like the Roku channel, a private
+install can carry sources and the settings of the home relay (`roku/relay/`, running on the owner's
+server) in an import file, pushed next to the app rather than built into it (see Private import).
 
 The Roku channel has its own repository; a path that starts with `roku/`, here and in the code's
-comments, is a path in it. The Roku channel is the reference for behaviour: `roku/docs/design.md`, then the BrightScript in
-`roku/app/components/`. Port its logic and its wording; don't invent protocol behaviour. This
-file says only where the Fire TV app differs and how the Kotlin code is laid out. Where this
-file is silent, do what the Roku channel does.
+comments, is a path in it. The Roku channel is the reference for behaviour: `roku/docs/design.md`,
+then the BrightScript in `roku/app/components/`. Port its logic and its wording; don't invent
+protocol behaviour. This file says only where the Fire TV app differs and how the Kotlin code is
+laid out. Where this file is silent, do what the Roku channel does.
 
 ## What differs from the Roku channel
 

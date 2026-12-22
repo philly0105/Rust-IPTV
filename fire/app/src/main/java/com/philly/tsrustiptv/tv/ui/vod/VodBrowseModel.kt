@@ -162,6 +162,9 @@ class VodBrowseModel(
     var gridEpoch by mutableStateOf(0)
         private set
 
+    /** Set with titles that begin differently under a grid nobody has moved in: it goes back to its first poster. */
+    var gridToStart by mutableStateOf(false)
+
     /** Focus requests: the index to focus (the screen scrolls to it first), -1 for none. */
     var focusGrid by mutableStateOf(-1)
     var focusCategory by mutableStateOf(-1)
@@ -477,8 +480,8 @@ class VodBrowseModel(
 
     /**
      * Builds the current category's view. `quiet` keeps the old posters on screen until it
-     * arrives, and the poster that had focus keeps it (marks refresh, reload); otherwise the view
-     * starts at its first poster.
+     * arrives, and the poster that had focus keeps it (marks refresh, reload), while a grid nobody
+     * has moved in stays at its start; otherwise the view starts at its first poster.
      */
     private fun open(quiet: Boolean) {
         val s = source ?: return
@@ -548,7 +551,12 @@ class VodBrowseModel(
             is Outcome.Ok -> {
                 missingRetry = 0
                 val hadFocus = area == VodArea.Grid
-                titles = out.data.items
+                val next = out.data.items
+                // The grid follows the poster it starts with when newer ones come in above it.
+                val atStart = !hadFocus && gridIndex == 0 && gridFirst == 0
+                gridToStart = atStart && next.firstOrNull()?.item?.id != titles.firstOrNull()?.item?.id
+                val place = if (atStart) 0 else Vod.gridPlace(titles, next, gridIndex)
+                titles = next
                 titlesAt = at
                 decades = out.data.decades
                 viewReady = true
@@ -557,7 +565,7 @@ class VodBrowseModel(
                     showEmptyCategory()
                 } else {
                     empty = null
-                    gridIndex = gridIndex.coerceIn(0, titles.size - 1)
+                    gridIndex = place
                     if (focusGridOnLoad || !userMoved || hadFocus) focusGrid = gridIndex
                 }
                 focusGridOnLoad = false

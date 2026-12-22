@@ -853,6 +853,12 @@ late. Select opens at once. A view that starts at its first poster gets a grid o
 (`gridEpoch`): one that arrives within the frame its category was chosen in never shows the
 wait, and would otherwise open as far down as the grid before it was scrolled.
 
+Titles that replace a grid in place (a reload, a sync, marks) leave the person where they were:
+the poster last focused is followed to its new place (`Vod.gridPlace`), and Compose keeps the first
+poster in view by its id. A grid nobody has moved in (focus elsewhere, on its first poster, at its
+top) goes back to its first poster instead (`gridToStart`), or six newer titles would push
+themselves out of view above it.
+
 A tab opened again shows what it was left on. When the screen leaves, the model keeps (`VodKept`,
 one per kind, for as long as the app runs) the source, the category and the decade, and, when
 the grid had between 1 and 5,000 titles (`KEPT_MAX`, about 2 MB at most and mostly titles the

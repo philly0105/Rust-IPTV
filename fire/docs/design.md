@@ -870,6 +870,12 @@ late. Select opens at once. A view that starts at its first poster gets a grid o
 (`gridEpoch`): one that arrives within the frame its category was chosen in never shows the
 wait, and would otherwise open as far down as the grid before it was scrolled.
 
+Titles that replace a grid in place (a reload, a sync, marks) leave the person where they were:
+the poster last focused is followed to its new place (`Vod.gridPlace`), and Compose keeps the first
+poster in view by its id. A grid nobody has moved in (focus elsewhere, on its first poster, at its
+top) goes back to its first poster instead (`gridToStart`), or six newer titles would push
+themselves out of view above it.
+
 A tab opened again shows what it was left on. When the screen leaves, the model keeps (`VodKept`,
 one per kind, for as long as the app runs) the source, the category and the decade, and, when
 the grid had between 1 and 5,000 titles (`KEPT_MAX`, about 2 MB at most and mostly titles the
@@ -895,7 +901,9 @@ does not pass its old titles off as read under the new basis:
 
 A grid that was empty, larger than `KEPT_MAX` (All of a large playlist) or still loading is not
 kept: the tab then opens on the kept category and loads it. A source that is gone drops
-everything kept, and the tab opens on its default category.
+everything kept, and the tab opens on its default category. Movies and Series share one choice of
+source (`vodSource`), so a tab kept on another source than the one picked since, on the other tab,
+opens on the picked one's default category.
 
 On the series page the index of the focused episode changes with every Left and Right, so only
 the plot line under the row reads it while composing (`EpisodePlot`); the page reads it when a
@@ -1144,7 +1152,10 @@ spinner, the rails and the hero are there at once, built under the parental rule
 moment (the hero's details as last shown are kept beside the load, for the same card only, and
 a locked title still shows none). Then the rule above applies: the same stamp reads nothing, a moved one loads at once
 (without the 300 ms wait) and the answer is applied in place, so for that moment a card's
-order or progress can be one load old. With no kept load, or one that may not be shown, Home
+order or progress can be one load old. A rail nobody has moved in (no focus, on its first card,
+its row at the start) stays at its start when cards change (`RailState.setCards`), so the title
+just watched shows first in Continue watching and Down lands on it; a rail with focus, moved along
+or scrolled follows the card it was on. With no kept load, or one that may not be shown, Home
 opens on its wait as before. Sources without a catalog are still synced once per screen, and
 the details of rebuilt titles asked once per screen, from the kept load too. What's on for the
 channel rails is asked once the load has answered or found nothing to load, not from the first
@@ -1191,9 +1202,10 @@ surface at rest, white with an edge on Daylight), `Spinner`, `ProgressBar`, `Log
 so list the important ones first), `Toast`. `Items.kt`: `PosterCard` (lifts on focus; a film mark
 and the title stand in for a missing or loading image) and `ChannelRow` (accent fill, no growth:
 it spans its list). `TopTabs.kt` (the tab bar: Left and Right walk the tabs, and a tab opens its
-screen once focus has rested on it for 200 ms, with focus staying in the bar; Select opens it at
-once and goes into it. A held key passes tabs faster than that, so only the first tab of a hold
-and the one it stops on open). `Dialogs.kt`: `ContextMenu` (with `MenuItem`), `ConfirmDialog`,
+screen once focus has rested on it, with focus staying in the bar; Select opens it at once and
+goes into it. The rest (`TabRest`) is 200 ms after a lone press and 450 ms after one less than
+500 ms behind another, so of the tabs a walk or a held key passes only the first opens, and the one
+it stops on). `Dialogs.kt`: `ContextMenu` (with `MenuItem`), `ConfirmDialog`,
 `DialogScrim`, all on the same raised panel (light on Daylight over a darkened screen).
 `KeyboardDialog.kt`: `KeyboardDialog` (an on-screen keyboard driven by the D-pad; a paired
 keyboard types into it directly, Enter on it is Done, Play/Pause is Done, Rewind deletes) and

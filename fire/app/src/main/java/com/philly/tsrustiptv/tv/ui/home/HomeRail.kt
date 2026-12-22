@@ -127,12 +127,19 @@ class RailState {
     /**
      * New cards. `focusIndex` follows the card it was on; when that card is gone it stays where it
      * was (clamped) and the answer is false: focus must be given again.
+     *
+     * A rail nobody has moved in (no focus, on its first card, its row at the start) stays at its
+     * start instead, so a card put first shows and is the one focus lands on. The row would follow
+     * the card it started with, and leave the new one off its left edge.
      */
     fun setCards(next: List<HomeCard>, fresh: Boolean = false): Boolean {
+        val atStart = cards.isNotEmpty() && !hasFocus && focusIndex == 0 &&
+            list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0
         val old = focused?.key
         val at = if (old == null || fresh) -1 else next.indexOfFirst { it.key == old }
-        focusIndex = if (at >= 0) at else if (fresh) 0 else focusIndex.coerceIn(0, (next.size - 1).coerceAtLeast(0))
+        focusIndex = if (atStart || fresh) 0 else if (at >= 0) at else focusIndex.coerceIn(0, (next.size - 1).coerceAtLeast(0))
         cards = next
+        if (atStart) list.requestScrollToItem(0)
         // An emptied rail leaves the screen without a focus event.
         if (next.isEmpty()) hasFocus = false
         val keys = next.mapTo(HashSet()) { it.key }

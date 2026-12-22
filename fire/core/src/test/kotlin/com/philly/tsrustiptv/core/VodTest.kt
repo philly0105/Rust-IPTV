@@ -131,6 +131,18 @@ class VodTest {
         assertEquals(0, Vod.pageJump(0, 1, 5, 2, 0))
     }
 
+    @Test fun gridPlaceFollowsTheTitle() {
+        fun grid(vararg ids: String) = ids.map { VodTitle(Movie(id = it, name = it)) }
+        val old = grid("a", "b", "c", "d")
+        assertEquals("nothing changed", 2, Vod.gridPlace(old, grid("a", "b", "c", "d"), 2))
+        assertEquals("newer titles came in above", 4, Vod.gridPlace(old, grid("x", "y", "a", "b", "c", "d"), 2))
+        assertEquals("the title just watched went first", 0, Vod.gridPlace(old, grid("c", "a", "b", "d"), 2))
+        assertEquals("the title is gone: the same place", 2, Vod.gridPlace(old, grid("a", "b", "d"), 2))
+        assertEquals("the last one is gone", 2, Vod.gridPlace(old, grid("a", "b", "c"), 3))
+        assertEquals("a view that starts anew", 0, Vod.gridPlace(emptyList(), old, 0))
+        assertEquals(0, Vod.gridPlace(old, emptyList(), 2))
+    }
+
     @Test fun years() {
         assertEquals(2010, Vod.yearOf("2010"))
         assertEquals(1999, Vod.yearOf("1999-12-31"))

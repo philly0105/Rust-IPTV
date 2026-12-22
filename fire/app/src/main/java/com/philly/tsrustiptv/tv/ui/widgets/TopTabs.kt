@@ -42,14 +42,38 @@ import com.philly.tsrustiptv.core.clockText
 import com.philly.tsrustiptv.tv.App
 import com.philly.tsrustiptv.tv.ui.RailItem
 import com.philly.tsrustiptv.tv.ui.Tsr
+import com.philly.tsrustiptv.tv.ui.isLeftKey
+import com.philly.tsrustiptv.tv.ui.isRightKey
+import com.philly.tsrustiptv.tv.ui.onPreviewKeys
 import kotlinx.coroutines.delay
 
 /**
- * How long focus rests on a tab before its screen opens, in milliseconds. A held key repeats every
- * 50 ms or so, so the tabs it passes stay shut; the first tab of a hold does open, because a key
- * waits about 400 ms before it starts to repeat.
+ * How long focus rests on a tab before its screen opens, in milliseconds, by the Left and Right
+ * presses so far. A lone press opens its tab soon. A press shortly after another is a walk along
+ * the bar, whose presses come some 300 ms apart (every 50 ms from a held key): it rests longer, so
+ * the tabs on the way stay shut. The first tab of a walk does open, as nothing tells its press
+ * from a lone one. Goes by when the keys were pressed, not by when a busy main thread got to them.
  */
-private const val SWITCH_MS = 200L
+internal class TabRest {
+    private var last = -WALK_MS
+
+    var ms = LONE_REST_MS
+        private set
+
+    /** Left or Right pressed (or repeated) at `at`, in the key event's time. */
+    fun onStep(at: Long) {
+        ms = if (at - last < WALK_MS) WALK_REST_MS else LONE_REST_MS
+        last = at
+    }
+
+    private companion object {
+        const val LONE_REST_MS = 200L
+        const val WALK_REST_MS = 450L
+
+        /** Presses closer together than this are a walk. */
+        const val WALK_MS = 500L
+    }
+}
 
 /**
  * `selectedId` is the tab id of the screen that is open. `requesters` holds one requester per tab
@@ -72,12 +96,13 @@ fun TopTabs(
     var focusedId by remember { mutableStateOf<String?>(null) }
     val switch by rememberUpdatedState(onSwitch)
     val selected = requesters[selectedId] ?: requesters.values.first()
+    val rest = remember { TabRest() }
 
     // Resting on another tab opens its screen; focus stays in the bar.
     LaunchedEffect(focusedId) {
         val id = focusedId ?: return@LaunchedEffect
         if (id == selectedId) return@LaunchedEffect
-        delay(SWITCH_MS)
+        delay(rest.ms)
         switch(id)
     }
 
@@ -86,6 +111,10 @@ fun TopTabs(
             .fillMaxWidth()
             .height(Tsr.layout.tabsH)
             .padding(start = Tsr.layout.safeX - 14.dp, end = Tsr.layout.safeX)
+            .onPreviewKeys { key ->
+                if (key.isLeftKey || key.isRightKey) rest.onStep(key.nativeKeyEvent.eventTime)
+                false
+            }
             .onFocusChanged {
                 if (barFocused != it.hasFocus) {
                     barFocused = it.hasFocus

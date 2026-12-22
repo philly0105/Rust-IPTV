@@ -371,6 +371,19 @@ object Vod {
     /** The index a Rewind / Fast forward page jump lands on in a grid: whole rows, clamped to the list. */
     fun pageJump(current: Int, pages: Int, columns: Int, rows: Int, count: Int): Int = pageIndex(current, pages, columns * rows, count)
 
+    /**
+     * The poster a grid stands on once `next` takes the place of `old`: the same title wherever it
+     * went, or the same place when it is gone.
+     */
+    fun gridPlace(old: List<VodTitle>, next: List<VodTitle>, index: Int): Int {
+        val id = old.getOrNull(index)?.item?.id
+        if (id != null && next.getOrNull(index)?.item?.id != id) {
+            val at = next.indexOfFirst { it.item.id == id }
+            if (at >= 0) return at
+        }
+        return index.coerceIn(0, (next.size - 1).coerceAtLeast(0))
+    }
+
     // ---- text ------------------------------------------------------------------------------------
 
     private fun ratingOf(rating: String): Double {

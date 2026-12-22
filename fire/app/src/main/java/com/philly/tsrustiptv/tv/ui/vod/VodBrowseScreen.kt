@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -344,15 +345,22 @@ private fun Grid(model: VodBrowseModel) {
     val sourceId = model.source?.id ?: ""
     val marks = model.marks
 
+    // Between the composition that brings the new titles and their layout, so no frame shows the
+    // grid further down.
+    if (model.gridToStart) SideEffect {
+        model.gridToStart = false
+        state.requestScrollToItem(0)
+    }
     LaunchedEffect(state) {
         snapshotFlow { state.firstVisibleItemIndex }.collect { model.gridFirst = it }
     }
     LaunchedEffect(model.focusGrid) {
         val wanted = model.focusGrid
         if (wanted < 0) return@LaunchedEffect
-        // A grid that has not been laid out yet has nothing in view: its first frame says whether
-        // the wanted poster is (it is, in a grid that opens where it was left).
-        if (state.layoutInfo.totalItemsCount == 0) withFrameNanos { }
+        // A grid that has not been laid out yet, or not with these titles, does not know what is in
+        // view: its next frame says whether the wanted poster is (it is, in a grid that opens where
+        // it was left, and when newer titles came in above the poster with focus).
+        if (state.layoutInfo.totalItemsCount != titles.size) withFrameNanos { }
         if (state.layoutInfo.visibleItemsInfo.none { it.index == wanted }) state.scrollToItem(wanted)
     }
 

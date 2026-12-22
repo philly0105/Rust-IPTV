@@ -969,7 +969,9 @@ read by following its blocks back; a guide sorted by channel gives a channel one
 one sorted by time a block per batch. Committing a generation writes `index.json`, then moves
 readers to the new index, and only then deletes the older generations. A read that loses its
 file to that delete reads the new generation for the rest of its channels, that one included,
-rather than answering "no guide". A generation with a write to `guide.bin` that failed is not
+rather than answering "no guide". When the file that can't be read is the current generation's (a
+power cut before its bytes reached the disk), the source counts as having no guide, so it is
+downloaded again at once. A generation with a write to `guide.bin` that failed is not
 committed, even when another of the guide's addresses was read whole: after a failed write no
 block is sure to lie where the index would say, so the ingest fails and the guide before it
 stays. An index of another `format` (before `guide.bin` a generation was a file per channel)

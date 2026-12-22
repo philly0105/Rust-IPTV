@@ -17,6 +17,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.OutputStream
+import java.io.RandomAccessFile
 import java.util.Calendar
 import java.util.TimeZone
 import java.util.concurrent.CountDownLatch
@@ -410,6 +411,47 @@ class EpgServiceTest {
         val sky = data["c2"]!!
         assertEquals("not an empty guide", 5, sky.size)
         assertTrue("from the new generation", sky.all { it.title.startsWith("N ") })
+    }
+
+    /**
+     * The index names a guide file whose bytes never reached the flash (a power cut after the
+     * commit): it counts as missing, so the guide is downloaded again instead of every channel
+     * reading as "no guide" until it is 12 hours old.
+     */
+    @Test fun anUnreadableGuideIsMissing() = runBlocking {
+        for (damage in listOf("empty", "zeros", "zeros at the end")) {
+            val app = TestApp()
+            val svc = service(app)
+            val source = Source(id = "epgcut", type = "m3u", epgUrl = "http://guide.test/cut.xml")
+            app.store.saveSource(source)
+            val channels = writeCatalog(app, source.id)
+            val now = steadyNow()
+            app.http.on("cut.xml", body = guideXml(now))
+            assertEquals(2, svc.ingestNow(source.id).getOrNull()!!.channels)
+            val idx = svc.readIndex(source.id)!!
+            val file = File(File(app.cache.epgDir(source.id), idx.gen), EpgService.GUIDE_FILE)
+            val good = svc.rangeAt(source.id, channels, now - 3600, now + 3600, false, 12, now).getOrNull()!!
+            assertEquals(5, good["c1"]!!.size)
+            assertFalse("found good just now", svc.maybeIngest(source, now))
+
+            // The block that lies last in the file is lost in each case.
+            val size = file.length()
+            RandomAccessFile(file, "rw").use {
+                it.setLength(if (damage == "zeros at the end") idx.blocks.values.max() else 0)
+                if (damage != "empty") it.setLength(size)
+            }
+            svc.dropMemory()
+            assertFalse("not known before a read", svc.needsIngest(source, now))
+            val cut = svc.rangeAt(source.id, channels, now - 3600, now + 3600, false, 12, now).getOrNull()!!
+            assertTrue("$damage: no channel shows another one's programmes", cut.all { (id, list) -> list.isEmpty() || list == good[id] })
+            assertTrue("$damage: a channel of the lost part has none", cut["c1"]!!.isEmpty() || cut["c2"]!!.isEmpty())
+            assertNull(damage, svc.readIndex(source.id))
+            assertTrue("$damage: due at once, not in a minute", svc.maybeIngest(source, now))
+            svc.ingestNow(source.id)
+            assertTrue(svc.readIndex(source.id)!!.gen != idx.gen)
+            assertEquals("$damage: the new guide answers", good, svc.rangeAt(source.id, channels, now - 3600, now + 3600, false, 12, now).getOrNull()!!)
+            assertFalse(svc.needsIngest(source, now))
+        }
     }
 
     @Test fun ingestDownloads() = runBlocking {

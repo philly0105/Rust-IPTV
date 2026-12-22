@@ -292,6 +292,43 @@ class Catalog(
         }
     }
 
+    /**
+     * For a series page that shows the kept details: asks the provider again when they are older
+     * than [Model.SYNC_MAX_AGE] (Xtream; its details survive every sync, and new episodes are only
+     * in them), and answers them when they changed. Null while the kept ones stand: they are
+     * recent, the request failed, or the answer lists so few episodes that it is not believed
+     * ([looksCut]). Home reads the kept details of every resume card and never calls this, so the
+     * age costs one request per page opened, not one per card.
+     */
+    suspend fun seriesInfoAgain(sourceId: String, id: String): SeriesInfo? {
+        val source = store.source(sourceId)?.takeIf { it.type == "xtream" } ?: return null
+        val old = { isOld(cache.seriesInfoAt(source.id, id)) }
+        if (!withContext(io) { old() }) return null
+        return provider {
+            val kept = cache.readSeriesInfo(source.id, id)
+            if (kept == null || !old()) return@provider notCached
+            val out = registry.get(source.type).seriesInfo(source, id, env)
+            val now = out.getOrNull()
+            fun episodes(info: SeriesInfo) = info.seasons.sumOf { it.episodes.size }
+            when {
+                now != null && !looksCut(episodes(kept), episodes(now)) -> {
+                    cache.writeSeriesInfo(source.id, id, now)
+                    if (now == kept) notCached else out
+                }
+                // An answer, but none to put in their place: the kept ones stand, and are asked
+                // for again when they are old once more. After a failure the next page asks.
+                now != null || out.errOrNull()?.code == ErrorCode.NOT_FOUND -> {
+                    cache.writeSeriesInfo(source.id, id, kept)
+                    notCached
+                }
+                else -> notCached
+            }
+        }.getOrNull()
+    }
+
+    /** True for a time (Unix milliseconds) further back than [Model.SYNC_MAX_AGE], or ahead of the clock. */
+    private fun isOld(at: Long): Boolean = System.currentTimeMillis() - at !in 0..Model.SYNC_MAX_AGE * 1000
+
     /** Xtream details cached before they carried the series' name and poster (see [SeriesInfo.v]). */
     private fun seriesInfoOutdated(source: Source, info: SeriesInfo): Boolean = source.type == "xtream" && info.v < 1
 

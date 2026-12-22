@@ -50,8 +50,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -70,6 +73,9 @@ class App : Application() {
 
         /** The share of the app's heap size the image memory cache may fill. */
         private const val IMAGE_MEMORY = 0.15
+
+        /** How often a request behind a screen looks whether playback started. */
+        private const val BEHIND_CHECK_MS = 250L
     }
 
     /** Work that must outlive a screen (a sync started from Sources, say). Main thread. */
@@ -234,6 +240,22 @@ class App : Application() {
         val now = System.currentTimeMillis()
         if (player.streaming || playerOpen || !inFront) lastBusy = now
         return now - lastBusy
+    }
+
+    /**
+     * Runs a request a screen makes behind what it already shows (kept details or a kept list asked
+     * for again). Playback comes first: with a stream on, the player open or the app away it is
+     * not made, and one of those starting stops it. Null when it did not run to its end.
+     */
+    suspend fun <T : Any> behindTheScreen(ask: suspend () -> T?): T? = coroutineScope {
+        val job = async { if (idleMs() > 0) ask() else null }
+        while (withTimeoutOrNull(BEHIND_CHECK_MS) { job.join() } == null) if (idleMs() == 0L) job.cancel()
+        try {
+            job.await()
+        } catch (e: CancellationException) {
+            ensureActive()
+            null
+        }
     }
 
     /**

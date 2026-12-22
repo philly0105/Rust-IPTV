@@ -72,6 +72,7 @@ import com.philly.tsrustiptv.tv.App
 import com.philly.tsrustiptv.tv.R
 import com.philly.tsrustiptv.tv.ui.Hint
 import com.philly.tsrustiptv.tv.ui.LocalNav
+import com.philly.tsrustiptv.tv.ui.LocalScreenActive
 import com.philly.tsrustiptv.tv.ui.OnResult
 import com.philly.tsrustiptv.tv.ui.PlayerResult
 import com.philly.tsrustiptv.tv.ui.Route
@@ -264,27 +265,68 @@ fun SeriesDetailScreen(params: Route.SeriesDetail) {
         if (!revealed) askPin(nav, context, if (fromService) "" else series.name, onCancel = { nav.close() }) { revealed = true }
     }
 
+    /** Puts the details on the page. */
+    fun showDetails(data: SeriesInfo) {
+        val sorted = Vod.sortedSeasons(data.seasons)
+        var at = 0
+        seasonStart = sorted.map { s -> at.also { at += s.episodes.size } }
+        seasons = sorted
+        order = Vod.episodeOrder(sorted)
+        info = data
+    }
+
+    /** The episode the Resume button would play: where the list opens. */
+    fun resumeIndex(): Int = Vod.resumeTarget(order, marks.positions, marks.watched, sourceId)?.index ?: 0
+
+    /**
+     * New details came in behind the page: the list stays on the episode it was on, and focus with
+     * it. A page nobody has moved in goes to the episode Resume means now, which may be the new one.
+     */
+    fun showNewDetails(data: SeriesInfo) {
+        val untouched = area == SeriesArea.Buttons && lastEpisode == resumeIndex() && seasonIndex == seasonOf(lastEpisode)
+        val episode = order.getOrNull(lastEpisode)?.episode?.id
+        val seasonNum = seasons.getOrNull(seasonIndex)?.num
+        val before = lastEpisode
+        showDetails(data)
+        val same = order.indexOfFirst { it.episode.id == episode }
+        when {
+            untouched -> {
+                lastEpisode = resumeIndex()
+                seasonIndex = seasonOf(lastEpisode)
+            }
+            else -> {
+                seasonIndex = seasons.indexOfFirst { it.num == seasonNum }.takeIf { it >= 0 } ?: seasonOf(same.coerceAtLeast(0))
+                lastEpisode = if (same >= 0) same else seasonStart.getOrElse(seasonIndex) { 0 }
+            }
+        }
+        if (lastEpisode != before) {
+            scrollOnly = area != SeriesArea.Episodes
+            wantEpisode = lastEpisode
+        }
+    }
+
     LaunchedEffect(revealed, attempt) {
         if (!revealed) return@LaunchedEffect
         error = null
         when (val out = app.catalog.seriesInfo(sourceId, series.id)) {
             is Outcome.Err -> if (out.code != ErrorCode.CANCELLED) error = out
             is Outcome.Ok -> {
-                val sorted = Vod.sortedSeasons(out.data.seasons)
-                val all = Vod.episodeOrder(sorted)
-                var at = 0
-                seasonStart = sorted.map { s -> at.also { at += s.episodes.size } }
-                seasons = sorted
-                order = all
-                info = out.data
-                // The list opens on the episode the Resume button would play.
-                val first = Vod.resumeTarget(all, marks.positions, marks.watched, sourceId)?.index ?: 0
+                showDetails(out.data)
+                val first = resumeIndex()
                 seasonIndex = seasonOf(first)
                 lastEpisode = first
                 scrollOnly = true
                 wantEpisode = first
             }
         }
+    }
+
+    // The page opened with details kept from an earlier visit: new episodes come in behind it. Not
+    // while the player or a menu covers the page; back on top it looks again.
+    val active = LocalScreenActive.current
+    val shown = info != null
+    LaunchedEffect(shown, active) {
+        if (shown && active) app.behindTheScreen { app.catalog.seriesInfoAgain(sourceId, series.id) }?.let { showNewDetails(it) }
     }
 
     // After the player: the list shows the episode it ended on (its season comes up first), and

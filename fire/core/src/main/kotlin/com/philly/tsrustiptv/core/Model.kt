@@ -110,6 +110,12 @@ fun demoSource(): Source = Source(id = "demo", type = "demo", name = "Demo")
 fun isStale(source: Source, nowSec: Long, maxAgeSec: Long = Model.SYNC_MAX_AGE): Boolean =
     source.lastSync <= 0 || nowSec - source.lastSync > maxAgeSec
 
+/**
+ * True when an answer lists so much less than what is kept that it is taken for a server in trouble
+ * and not for news: nothing at all, or under half with more than ten gone.
+ */
+fun looksCut(kept: Int, now: Int): Boolean = kept > 0 && (now == 0 || (kept - now > 10 && now * 2 < kept))
+
 // ---- items ---------------------------------------------------------------------------------------
 
 /** Request headers a provider or playlist asks for. */

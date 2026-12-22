@@ -41,6 +41,8 @@ import com.philly.tsrustiptv.core.Outcome
 import com.philly.tsrustiptv.core.Parental
 import com.philly.tsrustiptv.core.Source
 import com.philly.tsrustiptv.core.Store
+import com.philly.tsrustiptv.core.StreamError
+import com.philly.tsrustiptv.core.StreamRetries
 import com.philly.tsrustiptv.core.nowSec
 import com.philly.tsrustiptv.core.pageIndex
 import com.philly.tsrustiptv.core.parseRef
@@ -98,7 +100,6 @@ internal data class Preview(
     val ref: String = "",
     val item: Channel? = null,
     val state: String = "none",
-    val retried: Boolean = false,
     val message: String = "",
 )
 
@@ -232,6 +233,7 @@ internal class LiveState(
     private var guideTimer: Job? = null
     private var groupTimer: Job? = null
     private var previewJob: Job? = null
+    private var previewRetries = StreamRetries()
 
     private val listener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) = onPlayerState(playbackState)
@@ -794,17 +796,24 @@ internal class LiveState(
     private fun startPreview(item: Channel) {
         stopPreview()
         preview = Preview(ref = refOf(item), item = item, state = "loading")
+        previewRetries = StreamRetries()
         app.player.player.addListener(listener)
         requestPreviewAddress(item)
     }
 
-    private fun requestPreviewAddress(item: Channel) {
+    /** Asks for the preview's address and plays it, `waitMs` from now; stopping the preview ends the wait. */
+    private fun requestPreviewAddress(item: Channel, waitMs: Long = 0) {
         val id = sourceId
         val r = refOf(item)
         // The stream never waits behind guide pages on the provider queue: the listing in flight
         // and the rows that wait are dropped (unmarked) and asked again once the address is answered.
         dropGuide()
         previewJob = scope.launch {
+            if (waitMs > 0) {
+                delay(waitMs)
+                // Rows may have been asked for meanwhile.
+                dropGuide()
+            }
             when (val out = app.catalog.streamUrl(id, Kind.LIVE, item)) {
                 // Only for the preview still waiting on this address: a late answer after a stop
                 // (the app left, the screen covered, another channel) never starts a stream: every
@@ -832,11 +841,12 @@ internal class LiveState(
         val item = preview.item ?: return
         val code = previewErrorCode(error)
         Log.w("Tsrust", "live preview error ${error.errorCode} ($code)")
-        if (!preview.retried && code != "unsupported") {
-            // One retry with a fresh stream address (they can expire), then the message.
-            preview = preview.copy(retried = true, state = "loading")
-            app.player.stop()
-            requestPreviewAddress(item)
+        val wait = previewRetries.next(StreamError.entries.first { it.id == code })
+        if (wait != null) {
+            // Again with a fresh stream address (they can expire), after a pause when that may help.
+            preview = preview.copy(state = "loading")
+            app.player.stop(again = true)
+            requestPreviewAddress(item, wait)
             return
         }
         previewFailed(streamErrorText(code))

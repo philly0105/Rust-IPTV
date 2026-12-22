@@ -12,12 +12,12 @@
 //     engine.awaitClosed()                    // suspends until its connections are really closed
 //
 // Built for Fire TV: audio passthrough is whatever the platform reports for the TV or receiver
-// (nothing forces it), tunneling stays off, the buffer starts a channel quickly, rides out short
-// gaps and keeps the last seconds for a rewind, unplugging the audio output pauses, playback speed
+// (nothing forces it), tunneling stays off, the buffer starts a channel quickly and rides out short
+// gaps, unplugging the audio output pauses, playback speed
 // is never bent to chase a live edge (only the movie player's speed choice changes it), MPEG-TS
 // joined mid-stream is read, a provider's "no" (HTTP 4xx or a connection limit code such as 509)
-// is reported at once instead of being asked again, and a stream that fails before it has played
-// is reported after one more ask (LoadErrors).
+// is reported at once instead of being asked again, and so is a stream that fails before it has
+// played (LoadErrors): the callers space its retries (StreamRetries).
 //
 // `adb shell setprop log.tag.TsrPlayer DEBUG` makes it count in the log: every stream started,
 // every request made for one, how long the player and a video decoder took to build, each first
@@ -145,7 +145,7 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
     private val calls: MutableSet<Call> = ConcurrentHashMap.newKeySet()
 
     // A stream's host that doesn't answer in 8 s is down: the app's 15 s is for catalog calls, and
-    // a stream is asked for up to four times before the error shows.
+    // a stream is asked for more than once before the error shows.
     private val streamClient: OkHttpClient by lazy {
         okHttp.newBuilder().connectTimeout(8, TimeUnit.SECONDS).eventListenerFactory { call ->
             calls.add(call)
@@ -183,14 +183,13 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
         // held, whichever is less: the buffer lives on the Java heap, and ExoPlayer's default size
         // target (about 144 MB) would not fit on this device.
         val bytes = (Runtime.getRuntime().maxMemory() / 5).coerceIn(16L shl 20, 48L shl 20).toInt()
+        // No back buffer: it comes out of the same allowance, and a 4K file of 25 Mbit/s or more would
+        // be left with next to nothing ahead.
         val load = DefaultLoadControl.Builder()
             .setBufferDurationsMs(15_000, 50_000, 1_000, 3_000)
             .setTargetBufferBytes(bytes)
             .setPrioritizeTimeOverSizeThresholds(false)
-        // The last 12 s stay in the buffer, back to a keyframe, so a 10 s rewind plays from memory
-        // instead of asking the provider for the file again. They come out of the same allowance
-        // (nothing more is held), so a small heap keeps all of it for what lies ahead.
-        if (bytes >= 32 shl 20) load.setBackBuffer(12_000, true)
+            .build()
         val audio = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
         return ExoPlayer.Builder(context)
             // Used on the main thread, whichever thread builds it (warmUp builds it on another).
@@ -198,7 +197,7 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
             // A hardware decoder that fails to start falls back to the next one for the format.
             .setRenderersFactory(DefaultRenderersFactory(context).setEnableDecoderFallback(true))
             .setTrackSelector(selector)
-            .setLoadControl(load.build())
+            .setLoadControl(load)
             .setAudioAttributes(audio, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
@@ -286,6 +285,7 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
         cancelCalls()
         openConnections.set(0)
         held = ref
+        awaited = false
         played = false
         format = when (type) {
             StreamType.HLS -> "hls"
@@ -301,8 +301,12 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
         streaming = true
     }
 
-    /** Stops and drops the stream, closing its connection. */
-    fun stop() {
+    /**
+     * Stops and drops the stream, closing its connection. `again`: the caller asks for it again
+     * after a pause ([awaited]).
+     */
+    fun stop(again: Boolean = false) {
+        awaited = again
         if (streaming) debug { "stream $starts released" }
         created?.let {
             it.stop()
@@ -355,6 +359,14 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
     var streaming = false
         private set
 
+    /**
+     * True while a stream that failed waits to be asked for again, until the next [play] or [stop]:
+     * nothing is loaded, but the background index must not take the pause for an idle provider.
+     */
+    @Volatile
+    var awaited = false
+        private set
+
     /** The `ref` [play] was given for the stream that is loaded, "" when it got none. */
     private var held = ""
 
@@ -372,18 +384,18 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
     /**
      * ExoPlayer asks again when a load fails. An HTTP 4xx, or one of the connection limit codes
      * the player knows (509 too), is the provider refusing (wrong account, connection limit, no
-     * such stream), and asking again only counts more connections against the account, so those
-     * fail at once. A stream that has not played yet is not asked for four times over three
-     * seconds either: the player's plan retries it with a fresh address, so ExoPlayer asks once
-     * more and then reports, and a progressive stream answered with a 5xx is reported at once.
-     * Once a stream has played, ExoPlayer's own reconnects are as they were
-     * (PlayerLogic.answerIsFinal, loadRetries).
+     * such stream), and asking again at once only counts more connections against the account, so
+     * those fail at once. So does every failure of a progressive stream that has not played yet:
+     * the player's plan and Live TV's preview retry it, spaced and with a fresh address
+     * (StreamRetries), and HLS or DASH asks once more before it reports. Once a stream has
+     * played, ExoPlayer's own reconnects are as they were (PlayerLogic.answerIsFinal,
+     * loadRetries).
      */
     @UnstableApi
     private inner class LoadErrors(private val progressive: Boolean) : DefaultLoadErrorHandlingPolicy() {
         override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
-            val refused = loadErrorInfo.exception as? HttpDataSource.InvalidResponseCodeException
-            if (refused != null && PlayerLogic.answerIsFinal(refused.responseCode, progressive, played)) return C.TIME_UNSET
+            val status = (loadErrorInfo.exception as? HttpDataSource.InvalidResponseCodeException)?.responseCode ?: 0
+            if (PlayerLogic.answerIsFinal(status, progressive, played)) return C.TIME_UNSET
             return super.getRetryDelayMsFor(loadErrorInfo)
         }
 

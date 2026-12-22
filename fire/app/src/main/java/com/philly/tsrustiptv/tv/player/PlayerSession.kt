@@ -11,6 +11,7 @@
 package com.philly.tsrustiptv.tv.player
 
 import android.content.Context
+import android.net.ConnectivityManager
 import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.OptIn
@@ -309,6 +310,9 @@ class PlayerSession(
     private var streamPlayed = false
     // When the stream that plays was last sought (a seek buffers without running dry).
     private var seekedAt = 0L
+
+    // How long a start waits for the network (elapsedRealtime), set when the app comes back.
+    private var networkBy = 0L
 
     private var work: Job? = null
     private var zapJob: Job? = null
@@ -675,8 +679,9 @@ class PlayerSession(
     }
 
     /**
-     * Carries out a plan's answer, in order. Steps that wait (a relay stop, an address, a relay
-     * start) run one after the other in one job; a new answer replaces the job still running.
+     * Carries out a plan's answer, in order. Steps that wait (a relay stop, the pause before a
+     * retry, an address, a relay start) run one after the other in one job; a new answer replaces
+     * the job still running, and leaving the player or the app ends it.
      */
     private fun run(actions: List<PlayerAction>) {
         if (actions.isEmpty()) return
@@ -692,6 +697,7 @@ class PlayerSession(
                 when (action) {
                     // Waited for, so the relay has let go of the provider before the next step.
                     is PlayerAction.RelayStop -> stopRelay(action.sid).join()
+                    is PlayerAction.Wait -> delay(action.ms)
                     is PlayerAction.Direct -> direct(action)
                     is PlayerAction.RelayStart -> relayStart(action)
                     else -> perform(action)
@@ -721,7 +727,7 @@ class PlayerSession(
             PlayerAction.OfferOthers -> offerOthers()
             is PlayerAction.PlayRelay -> playRelay(action)
             // The steps that wait run in `run`.
-            is PlayerAction.RelayStop, is PlayerAction.Direct, is PlayerAction.RelayStart -> {}
+            is PlayerAction.RelayStop, is PlayerAction.Wait, is PlayerAction.Direct, is PlayerAction.RelayStart -> {}
         }
     }
 
@@ -742,6 +748,15 @@ class PlayerSession(
      */
     private val superseded: Boolean get() = mode == "live" && tunedRef != ref
 
+    /**
+     * Back from standby, the TV may take several seconds to join its Wi-Fi: no stream is asked for
+     * until there is a network, or [networkBy] has passed. At any other time this waits for nothing.
+     */
+    private suspend fun awaitNetwork() {
+        val network = context.getSystemService(ConnectivityManager::class.java) ?: return
+        while (network.activeNetwork == null && SystemClock.elapsedRealtime() < networkBy) delay(200)
+    }
+
     private suspend fun direct(action: PlayerAction.Direct) {
         if (stopped || superseded) return
         // What was asked for, not `item`: during a zap pause or behind the PIN pad that is already
@@ -749,6 +764,7 @@ class PlayerSession(
         val it = tunedItem ?: return
         newStream(context.getString(R.string.player_loading, PlayerLogic.itemName(it)))
         relayed = false
+        awaitNetwork()
         // The stream that was released has closed its connection before the next one is asked for.
         engine.awaitClosed()
         // And a relay session that held the provider has ended.
@@ -768,7 +784,9 @@ class PlayerSession(
                 var type = PlayerEngine.typeOf(address)
                 if (action.otherType) type = if (type == StreamType.HLS) StreamType.PROGRESSIVE else StreamType.HLS
                 clearTrackChoices()
-                engine.play(address, action.startSec * 1000L, type, playSpeed())
+                // A seek made while a retry waited moved the start.
+                val at = if (mode == "live") action.startSec else resumeAt
+                engine.play(address, at * 1000L, type, playSpeed())
             }
         }
     }
@@ -1281,6 +1299,13 @@ class PlayerSession(
         seekTarget = -1
         seekJob?.cancel()
         val p = plan ?: return
+        if (!p.onRelay && player.playbackState == Player.STATE_IDLE) {
+            // Nothing is loaded while a retry waits its turn: it starts at the target.
+            vod?.start = target
+            resumeAt = target
+            positionSec = target
+            return
+        }
         val actions = p.seek(target, playerDuration())
         if (actions.any { it is PlayerAction.RelayStart }) {
             // Outside the relay's playlist: the relay starts again at the target.
@@ -2068,6 +2093,7 @@ class PlayerSession(
     fun onStart() {
         if (!background) return
         background = false
+        networkBy = SystemClock.elapsedRealtime() + 15_000
         // An error stays up, unless its title is locked: Try again would play it without the PIN.
         if (closed || item == null || (error != null && !pinNeeded(item))) return
         error = null

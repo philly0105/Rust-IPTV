@@ -8,8 +8,8 @@
 //     app.player     the one PlayerEngine  app.scope     a main-thread scope that outlives screens
 //     app.streaming  the Streaming queries app.featured  a featured title's details
 //
-// The graph is built off the main thread (the Store reads its files, the HTTP client sets up
-// TLS); `ready` completes when it is there. MainActivity waits for it, so screens never see it
+// The graph is built off the main thread (the Store reads its files); `ready` completes
+// when it is there. MainActivity waits for it, so screens never see it
 // half built. Nothing of the graph may be read before `ready`.
 package com.philly.tsrustiptv.tv
 
@@ -85,8 +85,16 @@ class App : Application() {
     /** Completes when the graph below is built. */
     val ready = CompletableDeferred<Unit>()
 
-    lateinit var okHttp: OkHttpClient
-        private set
+    /**
+     * The shared client. Building it sets up TLS, which no first frame needs: it is started with
+     * the graph on a thread of its own, `ready` does not wait for it, and the first request does.
+     */
+    val okHttp: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .build()
+    }
     lateinit var http: Http
         private set
     lateinit var player: PlayerEngine
@@ -170,25 +178,16 @@ class App : Application() {
                     DebugSources.images(this)
                 }.build()
         }
+        scope.launch(Dispatchers.IO) { okHttp }
         scope.launch {
             withContext(Dispatchers.IO) {
-                // Building the client sets up TLS, the slow part of the graph beside the Store's
-                // read: each has a thread of its own, and the main thread starts the activity
-                // meanwhile.
-                val client = async {
-                    OkHttpClient.Builder()
-                        .connectTimeout(15, TimeUnit.SECONDS)
-                        .readTimeout(20, TimeUnit.SECONDS)
-                        .build()
-                }
                 store = Store(File(filesDir, "store"))
                 cache = Cache(File(filesDir, "tsr"))
                 parental = Parental(store)
-                okHttp = client.await()
-                http = OkHttpHttp(okHttp)
+                http = OkHttpHttp { okHttp }
                 // Costs nothing yet: the ExoPlayer is built by warmUp below, 3 s after the start,
                 // or by a stream that starts sooner, and the stream client with the first stream.
-                player = PlayerEngine(this@App, okHttp)
+                player = PlayerEngine(this@App) { okHttp }
                 catalog = Catalog(
                     store, cache, http, parental,
                     registry = ProviderRegistry.default().with(DebugSources.providers),

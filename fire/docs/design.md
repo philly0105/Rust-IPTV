@@ -1150,9 +1150,9 @@ sample while it is on), `featured` (the `FeaturedQueries` for a featured title's
 `scope` (a main-thread scope that outlives screens). Screens read `streaming` and `featured`,
 never `streamingIndex`. `App` runs `streamingIndex.run()` on an IO coroutine of its own beside
 the background index, so neither delays nor stops the other. The graph is built off the main
-thread, the `OkHttpClient` (its TLS set-up) on one IO thread while the `Store` reads its files on
-another, and nothing of it may be read before `App.ready` completes; `App.onCreate` itself only
-registers the image loader. `MainActivity` shows the shell once `App.ready` completes, with the
+thread: the `Store` reads its files on one IO thread, and nothing of it may be read before `App.ready` completes. The `OkHttpClient` (its TLS
+set-up) is built on another, and `ready` does not wait for it: the first request does.
+`App.onCreate` itself only registers the image loader. `MainActivity` shows the shell once `App.ready` completes, with the
 first screen (`startRoute`) already on the navigator, so that screen's load starts with the
 shell's first frame. `MainActivity` is the one activity, launch mode `singleTask`, so every
 launcher route reuses it. `App.foreground` is the instance that started last: only it touches

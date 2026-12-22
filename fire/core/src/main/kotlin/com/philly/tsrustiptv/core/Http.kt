@@ -101,8 +101,12 @@ fun httpErrorFor(status: Int, failure: String = ""): Outcome.Err = when {
     else -> err(ErrorCode.NETWORK, "HTTP $status")
 }
 
-/** [Http] over the app's shared OkHttpClient. */
-class OkHttpHttp(private val client: OkHttpClient) : Http {
+/** [Http] over the app's shared OkHttpClient, which is asked for with the first request. */
+class OkHttpHttp(shared: () -> OkHttpClient) : Http {
+    constructor(client: OkHttpClient) : this({ client })
+
+    private val client by lazy(shared)
+
     /** The call each thread is waiting on, for [abort]. */
     private val inFlight = ConcurrentHashMap<Thread, Call>()
 

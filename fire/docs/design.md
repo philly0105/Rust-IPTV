@@ -787,7 +787,7 @@ answer gives. Otherwise they are the panel's own and all stay.
 The pass queues behind the provider mutex like any provider call but gives way: a provider
 call that is waiting or arrives while it runs cancels it (it answers `cancelled`), and the
 indexer cancels it when a stream starts, the player opens or the app goes away. It is taken up
-30 s later where it stood:
+5 s later (30 s from the second time on) where it stood:
 
 - A list that came in whole is kept and is not asked for again: giving way costs the provider
   nothing. It is asked for again only when it is over a day old, when a sync has written the

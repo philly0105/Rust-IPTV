@@ -404,6 +404,46 @@ class StreamingIndexTest {
         assertTrue(app.http.calls.isEmpty())
     }
 
+    @Test fun theFirstTitlesOfEachKindShowDuringThePass() = runBlocking {
+        // A new account: the sync wrote the category lists, the pass brings the titles a kind at a time.
+        val app = TestApp()
+        val category = { kind: String, name: String -> FixtureGroup(StreamingFixtures.category(kind, name), null) }
+        StreamingFixtures.writeSource(
+            app, "sb",
+            movies = listOf(category(Kind.MOVIE, "NETFLIX MOVIES"), category(Kind.MOVIE, "APPLE+ MOVIES")),
+            series = listOf(category(Kind.SERIES, "NETFLIX REALITY")),
+        )
+        val revision = MutableStateFlow(0)
+        val now = java.util.concurrent.atomic.AtomicLong(1_000_000L)
+        val index = streamingIndexOf(app, revision = revision, willFill = { true }, clock = now::get, indexerActive = { true })
+        val job = launch(Dispatchers.Default) { index.run() }
+        suspend fun shown() = index.wall().tiles.sumOf { it.movies } to index.wall().tiles.sumOf { it.series }
+        try {
+            withTimeout(10_000) { while (!index.status.value.ready || index.status.value.building) delay(10) }
+            assertEquals(0 to 0, shown())
+
+            // The clock stands still: no wait of the throttle can have run out.
+            app.cache.writeLazyItems("sb", Kind.SERIES, 0, listOf(Series("1", "Tarn Hollow", added = 1_700_003_000)))
+            revision.value++
+            withTimeout(10_000) { while (shown() != 0 to 1) delay(10) }
+            app.cache.writeLazyItems("sb", Kind.MOVIE, 0, listOf(Movie("1", "Ostrel Vane", added = 1_700_003_000)))
+            revision.value++
+            withTimeout(10_000) { while (shown() != 1 to 1) delay(10) }
+
+            // Both kinds show titles: what else the pass brings waits for the two minutes.
+            withTimeout(10_000) { while (index.status.value.building) delay(10) }
+            app.cache.writeLazyItems("sb", Kind.MOVIE, 1, listOf(Movie("2", "Wendrel Moor", added = 1_700_003_000)))
+            revision.value++
+            delay(2500)
+            assertEquals(1 to 1, shown())
+            now.addAndGet(120_000)
+            withTimeout(10_000) { while (shown() != 2 to 1) delay(10) }
+        } finally {
+            job.cancel()
+        }
+        assertTrue(app.http.calls.isEmpty())
+    }
+
     @Test fun aStorageFailureIsReportedAndTheOldGenerationKeepsAnswering() = runBlocking {
         val app = TestApp()
         StreamingFixtures.small(app)

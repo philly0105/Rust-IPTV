@@ -234,6 +234,33 @@ class StoreTest {
         assertEquals(written, File(asyncDir, "positions.json").lastModified())
     }
 
+    @Test fun aFileThatDoesNotReadBackIsKeptAside() {
+        for (i in 1..40) store.toggleFavorite("s1|live|$i", "Channel $i")
+        store.toggleMyList("s1|series|4", "Show")
+        store.setWatched("s1|movie|3", true)
+        val file = File(dir, "favorites.json")
+        val torn = file.readText().dropLast(1)
+        file.writeText(torn)
+        File(dir, "watched.json").writeText("")
+        val s = Store(dir, async = false)
+        assertTrue(s.list(Store.FAVORITES).isEmpty() && s.watched().isEmpty())
+        assertTrue("the other lists are read", s.inMyList("s1|series|4"))
+        // The next change starts a new list and leaves the old file alone.
+        s.toggleFavorite("s1|live|50", "New")
+        assertEquals(torn, File(dir, "favorites.json.bad1").readText())
+        assertTrue(File(dir, "watched.json.bad1").exists())
+        assertEquals(listOf("s1|live|50"), Store(dir, async = false).list(Store.FAVORITES).map { it.r })
+        // A second one does not replace the first.
+        file.writeText("[{")
+        val again = Store(dir, async = false)
+        assertEquals(torn, File(dir, "favorites.json.bad1").readText())
+        assertEquals("[{", File(dir, "favorites.json.bad2").readText())
+        // Reset forgets those too.
+        again.clearAll()
+        assertEquals(emptyList<String>(), dir.list()!!.filter { "bad" in it })
+        assertEquals(Store.sections.size, dir.list()!!.size)
+    }
+
     @Test fun asyncWritesLandAfterFlushAndClearAllForgets() {
         val asyncDir = Fixtures.tempDir("store-async")
         val s = Store(asyncDir)

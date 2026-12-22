@@ -461,7 +461,11 @@ written atomically (temp file, then rename) on a writer thread: a setter changes
 the section's new state for the writer and returns, and the changes made to a section while its
 write waits go out as one write (a full watched list is 150 KB of JSON, which no longer lands on
 the main thread with each mark). The writer never takes the store's lock, so no setter or
-reader waits for it. Sections and caps: sources (20),
+reader waits for it. Every section but history and positions, which are written while something
+plays, is synced to the device before the rename. A file that does not read back at start is
+renamed (`favorites.json.bad1`, then `.bad2`) and its section starts empty, so the next change does
+not write over it; nothing reads such a file again, and Reset deletes it.
+Sections and caps: sources (20),
 settings, favorites (1,000), history (live, 50), positions (300), mylist (500), watched (5,000),
 locks (500), hidden (1,000). A full list drops its oldest entry, except `locks` and `sources`,
 which refuse. Entries are `Entry` with the Roku shape (`r` ref, `n` name, `t` unix seconds, `p`
@@ -606,19 +610,31 @@ markers, years and titles and to the same catalog files byte for byte.
 
 Search matching and ranking (`Search.kt`, home): the worker exposes it as `search(query, limit)`
 by calling its `SearchEngine`, `search(query, sources, limit, cache, keep)`, where
-`keep(ref, groupName)` refuses what parental controls and the Categories setting hide. A search
-goes in three steps:
+`keep(ref, groupName)` refuses what parental controls and the Categories setting hide.
+
+The keys on the screen are letters, digits and space, so a word of the query may run over the
+punctuation inside a name: `greys` finds Grey's Anatomy, `spiderman` Spider-Man, `swat` S.W.A.T.,
+`911` 9-1-1 (`CatalogSearch.joined`; the punctuation is still a space too, so `brien` finds
+O'Brien). These rank below every name whose words start with the query's, so they never push one
+out of the results. So that two words that happen to stand together do not answer short texts, a
+joined word of up to three letters must be all of the run (`ent` is not `EN-The Ring`), and over a
+space it takes four letters that end where a word ends (`starwars`), or five anywhere when no name
+starts with the text. Nothing about this is in `search.txt`: names are written as they are and
+folded as they are read, so an index of an earlier version needs no rebuild.
+
+A search goes in three steps:
 
 - Reading. Every source's `search.txt` is read as bytes, the files laid end to end and cut into
   shares of 256 KB or more, one thread each: the caller's and up to two of the search's own
   pool, so three at most and one core left to the screen. A share starts at the first line that
   begins in it, and the shares' matches are joined in file order, so equal ranks still go by
-  catalog order. A name of plain ASCII that does not hold the query's longest word is left
-  after one pass over its bytes; every other name is folded and scored.
-- The next letter. The lines whose name holds every word of the query somewhere are all a
-  longer query can match. They are kept as the index holds them, their bytes and places within
+  catalog order. A name of plain ASCII that does not hold the query's longest word, joined words
+  included, is left after one pass over its bytes; every other name is folded and scored.
+- The next letter. The lines whose name holds every word of the query, inside a word or from the
+  start of one on over what follows it, are all a longer query can match. They are kept as the
+  index holds them, their bytes and places within
   1 MB (`KEPT_BYTES`); a query that matches more keeps none. A query that can only match among
-  the kept lines (each word of the last query is inside one of its words: a letter more, a word
+  the kept lines (each word of the last query begins one of its words: a letter more, a word
   more) is asked of them and reads no file, as long as no source's index changed
   (`Cache.generation` and the size and time of `search.txt`, taken before the read). Anything
   else reads the files again: a letter taken back, another list of sources, a category the
@@ -635,7 +651,8 @@ A search whose caller was cancelled stops: its threads look every 4,096 lines, t
 before each read. Measured on the benchmark library (170,000 lines in 7.4 MB of `search.txt`,
 desktop JVM): three letters answer in 10 ms where reading on one thread and decoding
 every result's category took 46 ms, and the fourth letter after them in 2 ms instead of 39.
-The answers are those of that earlier search, hit for hit and in the same order: it is kept in
+The answers are those of that earlier search, hit for hit and in the same order, with the joined
+words after them (or before them, where names only hold the text inside a word): it is kept in
 the test sources (`SearchBefore.kt`) and `SearchTest` asks both the same texts on a generated
 library, typed letter by letter, taken back and unrelated, with the files cut in one, three and
 many shares. One case can differ: a group file that holds the same id twice answers with the
@@ -1594,7 +1611,10 @@ a sync that ended, the background index's `revision`, `store.sourcesChanged`, Cl
 runs (`indexer.active`), the pass's `revision` and the 60 s poll refresh at most every two minutes
 (`PASS_REFRESH_MS`) and once more when the pass ends: every refresh merges all the services again
 and reloads the open Streaming screens, and the pass moves its revision every five or ten
-categories. So during a pass the wall's counts and a service's rails fill in every two minutes,
+categories. A step of the pass does not wait while some source has service categories of a kind
+and none of them was fetched when the loaded generation was built (`Loaded.awaitsFirst`): the first
+films and the first series of a new account, or after Clear cache, show as soon as they are on
+disk. After that, during a pass, the wall's counts and a service's rails fill in every two minutes,
 not every few categories; the other reasons refresh at once as before. A refresh runs only while
 the idle gate is open, no sync running and 3 s since the player last held a stream or was open or
 the app was last away (`App.idleMs`); the build waits on the same gate between categories.

@@ -227,8 +227,9 @@ class StreamingIndex(
             // A background pass moves its revision every few categories, and each refresh then
             // builds what it fetched and merges every service again, which reloads every open
             // Streaming screen. While the pass runs, its steps and the poll wait for
-            // PASS_REFRESH_MS since the last refresh; its end is refreshed at once.
-            if (passDue && (!indexerActive() || clock() - lastRefresh >= PASS_REFRESH_MS)) due = true
+            // PASS_REFRESH_MS since the last refresh; its end is refreshed at once, and so is a
+            // step while a kind of some source shows nothing yet (a new account, Clear cache).
+            if (passDue && (!indexerActive() || loaded?.awaitsFirst != false || clock() - lastRefresh >= PASS_REFRESH_MS)) due = true
             // A query found the loaded generation damaged: rebuild at the next idle moment, not at the next poll.
             if (rebuildDue) {
                 rebuildDue = false
@@ -1085,6 +1086,10 @@ class StreamingIndex(
         private val byService = summary.services.associateBy { it.id }
 
         fun digest(service: ServiceId): ServiceDigest? = byService[service.id]
+
+        /** Some source has categories of a kind for the services, and not one of them was fetched when this was built. */
+        val awaitsFirst: Boolean = summary.services.flatMap { it.groups }.groupBy { it.s to it.k }.values
+            .any { groups -> groups.all { it.st == StreamingFiles.UNKNOWN } }
     }
 
     /**
@@ -1120,7 +1125,7 @@ class StreamingIndex(
         const val TICK_MS = 1000L
         const val POLL_MS = 60_000L
 
-        /** The least time between two refreshes that only a running background pass asked for. */
+        /** The least time between two refreshes that only a running background pass asked for, once every kind shows titles. */
         const val PASS_REFRESH_MS = 120_000L
         const val IDLE_MS = 3000L
         const val GATE_POLL_MS = 500L

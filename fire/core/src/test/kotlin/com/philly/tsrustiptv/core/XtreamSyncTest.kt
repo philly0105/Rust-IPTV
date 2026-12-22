@@ -245,8 +245,9 @@ class XtreamSyncTest {
         assertEquals(-1, counts.movie)
 
         // Live and series are as they were: their passes stay recorded, and so does the live count.
+        // The movie list is due again: nothing else would fill the new category.
         val meta = app.cache.meta(s.id)!!
-        assertEquals(listOf(Kind.LIVE, Kind.SERIES, Kind.MOVIE), meta.wholeIndexed)
+        assertEquals(listOf(Kind.LIVE, Kind.SERIES), meta.wholeIndexed)
         assertEquals(true, meta.liveIndexed)
         assertEquals("english", meta.seriesIndexed)
         assertEquals(6, counts.live)
@@ -496,10 +497,7 @@ class XtreamSyncTest {
         val each = TestApp()
         val s = source()
         for (app in listOf(whole, each)) {
-            val panel = Panel(app.http)
-            // Numbers of the panel's own, not places in an answer: they stay as they are.
-            panel.rows.getValue(Kind.LIVE).add(Row(104, "Channel 900", listOf("1"), num = 900))
-            panel.rows.getValue(Kind.LIVE).add(Row(203, "No Number", listOf("2"), num = 0))
+            Panel(app.http)
             assertTrue(xt.sync(s, app.env, quiet).isOk)
         }
         assertEquals(2, xt.indexWhole(s, Kind.LIVE, whole.env).getOrNull())
@@ -507,13 +505,134 @@ class XtreamSyncTest {
         for (g in 0..2) assertTrue(xt.loadGroup(s, Kind.LIVE, g, each.env).isOk)
 
         for (g in 0..1) assertEquals("category $g", each.cache.items(s.id, Kind.LIVE, g), whole.cache.items(s.id, Kind.LIVE, g))
-        assertEquals("numbered within the category, the panel's own numbers kept", listOf(1, 2, 3, 900), whole.cache.items(s.id, Kind.LIVE, 0)!!.map { (it as Channel).num })
-        assertEquals(listOf(1, 2, 3, 0), whole.cache.items(s.id, Kind.LIVE, 1)!!.map { (it as Channel).num })
-        assertEquals(listOf("201", "102", "202", "203"), whole.cache.items(s.id, Kind.LIVE, 1)!!.map { it.id })
+        assertEquals("numbered within the category", listOf(1, 2, 3), whole.cache.items(s.id, Kind.LIVE, 0)!!.map { (it as Channel).num })
+        assertEquals(listOf(1, 2, 3), whole.cache.items(s.id, Kind.LIVE, 1)!!.map { (it as Channel).num })
+        assertEquals(listOf("201", "102", "202"), whole.cache.items(s.id, Kind.LIVE, 1)!!.map { it.id })
         // The category the list has nothing for is marked, not written: opening it still asks.
-        assertEquals(listOf(4, 4, -1), whole.cache.groups(s.id, Kind.LIVE)!!.map { it.count })
+        assertEquals(listOf(3, 3, -1), whole.cache.groups(s.id, Kind.LIVE)!!.map { it.count })
         assertEquals(true, whole.cache.groups(s.id, Kind.LIVE)!![2].wholeEmpty)
-        assertEquals(listOf(0, 1), whole.cache.findByIds(s.id, Kind.LIVE, listOf("102", "203")).map { it.groupIndex })
+        assertEquals(listOf(0, 1), whole.cache.findByIds(s.id, Kind.LIVE, listOf("102", "202")).map { it.groupIndex })
+    }
+
+    /** Numbers of the panel's own all stay, also those of the first channels, which happen to be their places in the list. */
+    @Test fun aPanelsOwnChannelNumbersStay() {
+        val app = TestApp()
+        val panel = Panel(app.http)
+        val own = listOf(1, 2, 3, 4, 5, 50, 0)
+        panel.rows[Kind.LIVE] = ArrayList(own.mapIndexed { i, n -> Row(600 + i, "Channel $i", listOf(if (i < 2) "1" else "2"), num = n) })
+        val s = source()
+        assertTrue(xt.sync(s, app.env, quiet).isOk)
+        assertEquals(2, xt.indexWhole(s, Kind.LIVE, app.env).getOrNull())
+        assertEquals(own, (0..1).flatMap { g -> app.cache.items(s.id, Kind.LIVE, g)!!.map { (it as Channel).num } })
+    }
+
+    // ---- what a bad day must not leave behind --------------------------------------------------
+
+    /** Runs the background index to its end. */
+    private suspend fun index(app: TestApp) {
+        var now = System.currentTimeMillis()
+        val idx = XtreamIndexer(app.catalog, app.store, app.cache, clock = { now })
+        idx.plan()
+        var steps = 0
+        while (idx.active && steps++ < 60) {
+            idx.step()
+            now += 31_000
+        }
+        assertFalse(idx.active)
+    }
+
+    private suspend fun syncAndIndex(app: TestApp, s: Source) {
+        assertTrue(app.catalog.sync(s.id, force = true).isOk)
+        index(app)
+    }
+
+    private fun found(app: TestApp, s: Source, kind: String, vararg ids: String): List<String> = app.cache.findByIds(s.id, kind, ids.toList()).map { it.item.id }
+
+    /** Movies dropped with their categories come back into search once the panel has them again. */
+    @Test fun moviesComeBackAfterABadDay() = runBlocking {
+        val days = mapOf<String, (TestApp, Panel, Source) -> Unit>(
+            "no movies at all" to { app, panel, s ->
+                panel.bodies["get_vod_categories"] = "[]"
+                panel.bodies["get_vod_streams"] = "[]"
+                runBlocking { syncAndIndex(app, s) }
+                assertEquals(emptyList<Group>(), app.cache.groups(s.id, Kind.MOVIE))
+                panel.bodies.clear()
+            },
+            "categories numbered anew" to { _, panel, _ ->
+                panel.categories[Kind.MOVIE] = ArrayList(panel.categories.getValue(Kind.MOVIE).map { "9" + it.first to it.second })
+                panel.rows[Kind.MOVIE] = ArrayList(panel.rows.getValue(Kind.MOVIE).map { Row(it.id, it.name, it.cats.map { c -> "9$c" }, added = it.added) })
+            },
+            "a group list cut short" to { app, _, s -> app.cache.file(s.id, "movie-groups.json").let { it.writeText(it.readText().take(60)) } },
+        )
+        for ((day, happens) in days) {
+            val app = TestApp()
+            val panel = Panel(app.http)
+            val s = source()
+            app.store.saveSource(s)
+            syncAndIndex(app, s)
+            assertEquals(day, listOf("301", "302"), found(app, s, Kind.MOVIE, "301", "302"))
+            happens(app, panel, s)
+            syncAndIndex(app, s)
+            assertEquals(day, listOf("301", "302"), found(app, s, Kind.MOVIE, "301", "302"))
+            assertTrue(day, Kind.MOVIE in app.cache.meta(s.id)!!.wholeIndexed!!)
+        }
+    }
+
+    /** A movie category the panel adds is filled by the index, as series and live ones are. */
+    @Test fun aNewMovieCategoryIsFilled() = runBlocking {
+        val app = TestApp()
+        val panel = Panel(app.http)
+        val s = source()
+        app.store.saveSource(s)
+        syncAndIndex(app, s)
+        panel.categories.getValue(Kind.MOVIE).add("13" to "New Shelf")
+        panel.rows.getValue(Kind.MOVIE).add(Row(999, "Brand New Film", listOf("13"), added = 1_800_000_000))
+        syncAndIndex(app, s)
+        assertEquals(listOf("999"), found(app, s, Kind.MOVIE, "999"))
+        assertEquals("999", app.cache.recent(s.id).movie.first().item.id)
+
+        // One the version before left unfilled, with the list on record as sorted in: the same.
+        panel.categories.getValue(Kind.MOVIE).add("14" to "Newer Shelf")
+        panel.rows.getValue(Kind.MOVIE).add(Row(998, "Another New Film", listOf("14")))
+        assertTrue(app.catalog.sync(s.id, force = true).isOk)
+        assertTrue(app.cache.updateMeta(s.id) { it.copy(wholeIndexed = listOf(Kind.LIVE, Kind.SERIES, Kind.MOVIE)) })
+        syncAndIndex(app, s)
+        assertEquals(listOf("998"), found(app, s, Kind.MOVIE, "998"))
+    }
+
+    /** A category file a power cut left empty is no file: the next sync has the category fetched again. */
+    @Test fun anEmptiedCategoryFileIsFetchedAgain() = runBlocking {
+        for ((kind, id) in listOf(Kind.LIVE to "101", Kind.SERIES to "401", Kind.MOVIE to "301")) {
+            val app = TestApp()
+            Panel(app.http)
+            val s = source()
+            app.store.saveSource(s)
+            syncAndIndex(app, s)
+            app.cache.file(s.id, "$kind-g-0.json").writeText("")
+            assertFalse(app.cache.hasItems(s.id, kind, 0))
+            syncAndIndex(app, s)
+            assertEquals(kind, listOf(id), found(app, s, kind, id))
+            assertEquals(kind, 1, app.cache.readText(s.id, "search.txt").lines().count { it.startsWith("$kind\t$id\t0\t") })
+        }
+    }
+
+    /** `[]` or an account object in place of a whole list is a failed pass, not a sorted one. */
+    @Test fun aListWithoutTitlesIsNoList() = runBlocking {
+        for (body in listOf("[]", "{\"user_info\":{\"auth\":0}}", "")) {
+            val app = TestApp()
+            val panel = Panel(app.http)
+            val s = source()
+            app.store.saveSource(s)
+            assertTrue(app.catalog.sync(s.id, force = true).isOk)
+            panel.bodies["get_vod_streams"] = body
+            index(app)
+            assertEquals(listOf(Kind.LIVE, Kind.SERIES), app.cache.meta(s.id)!!.wholeIndexed)
+            assertTrue(app.cache.groups(s.id, Kind.MOVIE)!!.all { it.wholeEmpty == null })
+            // The next start asks again, and the panel is back.
+            panel.bodies.clear()
+            index(app)
+            assertEquals(listOf("301"), found(app, s, Kind.MOVIE, "301"))
+        }
     }
 
     /**

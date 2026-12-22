@@ -191,9 +191,9 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
     /** A JSON file in the source's folder decoded straight from the file, or null (not kept in memory). */
     fun <T> decode(sourceId: String, name: String, serializer: KSerializer<T>): T? = readJson(file(sourceId, name), serializer)
 
-    /** True when the group's item file exists. */
+    /** True when the group has its item file. One cut to nothing (a power cut) is none: the smallest is `[]`. */
     fun hasItems(sourceId: String, kind: String, groupIndex: Int): Boolean =
-        lock.read { itemFile(sourceId, kind, groupIndex).isFile }
+        lock.read { itemFile(sourceId, kind, groupIndex).length() > 0 }
 
     fun readMovieInfo(sourceId: String, id: String): MovieInfo? =
         held(sourceId, infoFile(sourceId, Kind.MOVIE, id).name, MovieInfo.serializer())
@@ -203,6 +203,9 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
 
     fun readSeriesInfo(sourceId: String, id: String): SeriesInfo? =
         held(sourceId, infoFile(sourceId, Kind.SERIES, id).name, SeriesInfo.serializer())
+
+    /** When the cached details of a series were written (Unix milliseconds), 0 without any. */
+    fun seriesInfoAt(sourceId: String, id: String): Long = lock.read { infoFile(sourceId, Kind.SERIES, id).lastModified() }
 
     fun writeSeriesInfo(sourceId: String, id: String, info: SeriesInfo): Boolean =
         writeFile(infoFile(sourceId, Kind.SERIES, id), json.encodeToString(SeriesInfo.serializer(), info))
@@ -488,7 +491,7 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
          * once, and put nothing at the index it goes to.
          */
         fun carry(kind: String, from: Int, to: Int): Boolean {
-            if (!itemFile(sourceId, kind, from).isFile) return false
+            if (!hasItems(sourceId, kind, from)) return false
             carried.getOrPut(kind) { HashMap() }[from] = to
             return true
         }
@@ -839,7 +842,7 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
                         val updated = groups.toMutableList()
                         for ((i, n) in counts) if (i in updated.indices) updated[i] = updated[i].copy(count = n, wholeEmpty = null)
                         wroteGroups = true
-                        file(sourceId, "$kind-groups.json").writeText(json.encodeToString(groupList, updated))
+                        replaceText(file(sourceId, "$kind-groups.json"), json.encodeToString(groupList, updated))
                     }
                     if (movies.isNotEmpty() || series.isNotEmpty()) {
                         val old = recent(sourceId)
@@ -851,7 +854,7 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
                         val merged = Recent(m, s)
                         if (merged != old) {
                             wroteRecent = true
-                            file(sourceId, "recent.json").writeText(json.encodeToString(Recent.serializer(), merged))
+                            replaceText(file(sourceId, "recent.json"), json.encodeToString(Recent.serializer(), merged))
                         }
                     }
                     true
@@ -976,12 +979,29 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
     private fun writeFile(f: File, text: String): Boolean = lock.read {
         try {
             f.parentFile?.mkdirs()
-            f.writeText(text)
+            replaceText(f, text)
             true
         } catch (e: Exception) {
             false
         } finally {
             f.parentFile?.let { memory.wrote(it.name, f.name, isCatalogFile(f.name)) }
+        }
+    }
+
+    /**
+     * Writes a small file whole or not at all: beside its place first, then renamed into it. Full
+     * storage or a kill halfway leaves the file as it was, where a group list written in place
+     * would no longer read, and the next sync would drop every category it names.
+     */
+    private fun replaceText(f: File, text: String) {
+        val next = File(f.path + ".tmp")
+        try {
+            next.writeText(text)
+            // Android replaces the target on rename; the JVM on Windows needs it gone first, and
+            // can do neither while a reader has it open.
+            if (!next.renameTo(f) && !(f.delete() && next.renameTo(f))) f.writeText(text)
+        } finally {
+            next.delete()
         }
     }
 

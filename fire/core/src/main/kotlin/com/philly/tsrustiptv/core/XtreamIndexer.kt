@@ -76,7 +76,7 @@ class XtreamIndexer(
     @Volatile private var replan = false
 
     /**
-     * "sourceId|kind" of whole-list passes that failed three times; not tried again this run.
+     * "sourceId|kind" of whole-list passes that failed three times or were refused; not tried again this run.
      * Thread-safe because [willFill] reads it from the Streaming index's thread.
      */
     private val wholeFailed: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
@@ -346,7 +346,14 @@ class XtreamIndexer(
                 revisionFlow.value++
                 plan()
             }
-            out is Outcome.Err && (out.code == ErrorCode.AUTH || out.code == ErrorCode.EXPIRED) -> stop(source)
+            // Some panels refuse a list in one piece to an account they serve otherwise: that list
+            // is given up. The account itself says whether it is refused.
+            out is Outcome.Err && out.code == ErrorCode.AUTH -> {
+                if (catalog.account(source.id).errOrNull()?.code == ErrorCode.AUTH) return stop(source)
+                wholeFailed.add("${source.id}|${bg.kind}")
+                plan()
+            }
+            out is Outcome.Err && out.code == ErrorCode.EXPIRED -> stop(source)
             out is Outcome.Err && out.code == ErrorCode.CANCELLED -> bg.waitUntil = clock() + 30000
             else -> {
                 // Skipped after three failures: the categories still come one by one.

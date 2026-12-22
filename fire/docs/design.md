@@ -312,7 +312,8 @@ follow with the next flush, every 50 groups (`Cache.LAZY_FLUSH`) and at `close()
 files are decoded and written once per batch instead of once per group: a category's count in
 the Movies or Series column can run up to 50 categories behind its titles while the background
 pass writes. Each flush reads both files as they are, so another writer's change in between is
-kept. `close()` belongs in a `finally`; a run killed between two flushes leaves files without
+kept. They, `meta.json` and the info files are written beside their place and renamed into it
+(`replaceText`), so a full disk or a kill never leaves half a group list. `close()` belongs in a `finally`; a run killed between two flushes leaves files without
 counts, which the next whole-list pass takes in (`adopt`). `writeLazyItems` is a run of one.
 
 ```kotlin
@@ -515,6 +516,7 @@ crash at every start. Functions mirror the Roku ops:
 | `itemsByRefs(sourceId, wanted)` | the same for a source's refs of every kind in one call, each `ItemWant(kind, id, groupIndex?)` with the group index its saved entry remembers |
 | `recent(sourceId)` | the newest movies and series (`recent.json`) |
 | `movieInfo`, `seriesInfo` (`polite`) | `polite = true` (a featured title's details) queues behind a yielding fetch instead of cancelling it, and counts as no one waiting. Details are cached after the first answer (M3U series info rebuilt each time); Xtream series details carry the series' name and poster, marked `SeriesInfo.v = 1`, and a file cached before reads `v = 0` and is asked for again inside the provider queue: a new answer replaces it, a panel that no longer has the series (`notFound`) gets the old details marked so they are asked once only, and any other error serves the old details as they are |
+| `seriesInfoAgain(sourceId, id)` | for a series page that already shows the kept details: asks an Xtream panel again when they are over 12 hours old (the file's time) and answers the new ones when they differ, else nothing. The kept ones stand after a failure and after an answer without episodes. The page runs it through `App.behindTheScreen`, which does not start it while something plays and stops it when something starts. Only the page asks: Home reads the kept details of every resume card, and an age rule in `seriesInfoOutdated` would cost a request per card |
 | `streamUrl(sourceId, kind, item, start?, duration?)` | `StreamAddress(url, format, headers)` |
 | `account(sourceId)` | `Account?` |
 | `shortEpg(sourceId, channel)` | the provider's own listing, for the guide |
@@ -663,7 +665,8 @@ move: the counts, when the background index has filled categories since the last
 when the server's clock offset or the
 output formats changed. When the categories did change, the ones kept keep their items as files
 (`SyncWriter.carry`, see Cache): a kept category costs a rename at most, not a decode and an
-encode of its titles. The new meta carries `wholeIndexed` and `matchedIndexed` over, and
+encode of its titles. The new meta carries `matchedIndexed` over, `wholeIndexed` for each kind
+whose categories all have their titles or are marked empty (`wholeStands`), and
 `liveIndexed` and `seriesIndexed` for a kind whose categories are as they were, whose category
 pass then has nothing to come back for; a kind with a category added, removed, moved or renamed
 gets its pass again. `liveIndexed` has no language on its record as `seriesIndexed` has, so it
@@ -671,6 +674,13 @@ is carried only while every live category the Categories setting shows has its f
 (`liveFetched`): a sync that finds one without (its request failed three times, or the setting
 shows it only since the pass) takes the record back, and the live pass asks for those
 categories after it. The live count stands meanwhile.
+
+A kind leaves `wholeIndexed`, so that its whole list is asked for again, when a sync finds
+categories without titles that the list was not found empty for: the panel numbered its
+categories anew, listed none for a day, or added one, or the group list on disk did not read.
+One movie category is enough, since movies have no category pass; up to ten series or live ones
+are left to theirs. An item file of no bytes counts as none (`hasItems`), so a category a power
+cut emptied is fetched again after the next sync.
 
 Requests per sync: a first sync 4 and a re-sync 4, as before (one more for each kind the panel
 has no categories for). What changed is what follows a re-sync. It used to drop `seriesIndexed`
@@ -705,10 +715,10 @@ on disk (`EpgService.beginIngest`), and would read and keep them for the hidden 
 channels too. A hidden category is fetched when it is opened, as before. Movie and series
 lists fill every category, as they always did. A channel's number needs care there. Panels number the
 rows of an answer 1, 2, 3 as they write it, so `num` is a channel's place in the whole list in
-one answer and its place in its category in the other, and Live TV and the guide show it. A
-`num` that equals the row's place in the whole list is taken for such a counter and becomes
-the channel's place in its category, which is what the category's own answer gives; any other
-number is the panel's own and stays.
+one answer and its place in its category in the other, and Live TV and the guide show it. When
+every channel of the whole list has its place as its `num`, the numbers are taken for such a
+counter and each becomes the channel's place in its category, which is what the category's own
+answer gives. Otherwise they are the panel's own and all stay.
 
 The pass queues behind the provider mutex like any provider call but gives way: a provider
 call that is waiting or arrives while it runs cancels it (it answers `cancelled`), and the
@@ -733,10 +743,12 @@ indexer cancels it when a stream starts, the player opens or the app goes away. 
 - A category written has its file and is not written again; the list is deleted once it is
   sorted, the spill folder once every category is written.
 
-A pass that fails (the list is not JSON, the storage is full) deletes all three and starts
-clean. A pass that starts clean also removes `xt-spill/`, the one folder the version before
+A pass that fails (the list is not JSON or holds no title at all, the storage is full) deletes
+all three and starts clean. A pass that starts clean also removes `xt-spill/`, the one folder the version before
 sorted every kind into, which a pass of that version left behind when it was killed. After
-three failures a kind is left to the category passes until the app restarts. A
+three failures a kind is left to the category passes until the app restarts, and at once when the
+panel refuses the list (401, 403) while the account itself is fine: the pass asks for the account
+then, and only a refused account stops the source. A
 source deleted or a cache cleared takes the files along with the folder. Then one category at
 a time through `Catalog.items` (so each fetch waits its turn in the provider queue): the series
 and then the live channels of the shown categories their whole list left out. For live that is

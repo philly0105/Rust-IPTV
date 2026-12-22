@@ -1127,7 +1127,10 @@ spinner, the rails and the hero are there at once, built under the parental rule
 moment (the hero's details as last shown are kept beside the load, for the same card only, and
 a locked title still shows none). Then the rule above applies: the same stamp reads nothing, a moved one loads at once
 (without the 300 ms wait) and the answer is applied in place, so for that moment a card's
-order or progress can be one load old. With no kept load, or one that may not be shown, Home
+order or progress can be one load old. A rail nobody has moved in (no focus, on its first card,
+its row at the start) stays at its start when cards change (`RailState.setCards`), so the title
+just watched shows first in Continue watching and Down lands on it; a rail with focus, moved along
+or scrolled follows the card it was on. With no kept load, or one that may not be shown, Home
 opens on its wait as before. Sources without a catalog are still synced once per screen, and
 the details of rebuilt titles asked once per screen, from the kept load too. What's on for the
 channel rails is asked once the load has answered or found nothing to load, not from the first

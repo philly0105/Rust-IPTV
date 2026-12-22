@@ -606,19 +606,31 @@ markers, years and titles and to the same catalog files byte for byte.
 
 Search matching and ranking (`Search.kt`, home): the worker exposes it as `search(query, limit)`
 by calling its `SearchEngine`, `search(query, sources, limit, cache, keep)`, where
-`keep(ref, groupName)` refuses what parental controls and the Categories setting hide. A search
-goes in three steps:
+`keep(ref, groupName)` refuses what parental controls and the Categories setting hide.
+
+The keys on the screen are letters, digits and space, so a word of the query may run over the
+punctuation inside a name: `greys` finds Grey's Anatomy, `spiderman` Spider-Man, `swat` S.W.A.T.,
+`911` 9-1-1 (`CatalogSearch.joined`; the punctuation is still a space too, so `brien` finds
+O'Brien). These rank below every name whose words start with the query's, so they never push one
+out of the results. So that two words that happen to stand together do not answer short texts, a
+joined word of up to three letters must be all of the run (`ent` is not `EN-The Ring`), and over a
+space it takes four letters that end where a word ends (`starwars`), or five anywhere when no name
+starts with the text. Nothing about this is in `search.txt`: names are written as they are and
+folded as they are read, so an index of an earlier version needs no rebuild.
+
+A search goes in three steps:
 
 - Reading. Every source's `search.txt` is read as bytes, the files laid end to end and cut into
   shares of 256 KB or more, one thread each: the caller's and up to two of the search's own
   pool, so three at most and one core left to the screen. A share starts at the first line that
   begins in it, and the shares' matches are joined in file order, so equal ranks still go by
-  catalog order. A name of plain ASCII that does not hold the query's longest word is left
-  after one pass over its bytes; every other name is folded and scored.
-- The next letter. The lines whose name holds every word of the query somewhere are all a
-  longer query can match. They are kept as the index holds them, their bytes and places within
+  catalog order. A name of plain ASCII that does not hold the query's longest word, joined words
+  included, is left after one pass over its bytes; every other name is folded and scored.
+- The next letter. The lines whose name holds every word of the query, inside a word or from the
+  start of one on over what follows it, are all a longer query can match. They are kept as the
+  index holds them, their bytes and places within
   1 MB (`KEPT_BYTES`); a query that matches more keeps none. A query that can only match among
-  the kept lines (each word of the last query is inside one of its words: a letter more, a word
+  the kept lines (each word of the last query begins one of its words: a letter more, a word
   more) is asked of them and reads no file, as long as no source's index changed
   (`Cache.generation` and the size and time of `search.txt`, taken before the read). Anything
   else reads the files again: a letter taken back, another list of sources, a category the
@@ -635,7 +647,8 @@ A search whose caller was cancelled stops: its threads look every 4,096 lines, t
 before each read. Measured on the benchmark library (170,000 lines in 7.4 MB of `search.txt`,
 desktop JVM): three letters answer in 10 ms where reading on one thread and decoding
 every result's category took 46 ms, and the fourth letter after them in 2 ms instead of 39.
-The answers are those of that earlier search, hit for hit and in the same order: it is kept in
+The answers are those of that earlier search, hit for hit and in the same order, with the joined
+words after them (or before them, where names only hold the text inside a word): it is kept in
 the test sources (`SearchBefore.kt`) and `SearchTest` asks both the same texts on a generated
 library, typed letter by letter, taken back and unrelated, with the files cut in one, three and
 many shares. One case can differ: a group file that holds the same id twice answers with the

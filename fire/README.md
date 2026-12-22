@@ -99,7 +99,8 @@ services' own fonts or logos; **Settings > About > Fonts** shows their licences.
   lists your sources, and **Select** opens them to add, edit, refresh or remove one.
 - In Search: type on the keys (or a paired keyboard; **Select** on the search field or **Menu** on
   the keys opens the full keyboard). **Right** from the keys' right edge goes to the results, or
-  before anything is typed to the recent searches; **Back** returns to the keys.
+  before anything is typed to the recent searches; **Back** returns to the keys. Punctuation can be
+  left out: `greys anatomy`, `spiderman` and `911` find Grey's Anatomy, Spider-Man and 9-1-1.
 - In the player's options, **Back** in a list (audio, subtitles, sleep timer, speed, picture
   shape) returns to the options; **Menu** closes them.
 - In Streaming: **Select** on a tile opens the service; **Menu** on a tile offers to hide it. On a

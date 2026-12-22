@@ -7,6 +7,10 @@
 // shorter name, then to catalog order. Names and queries are compared lowercased, with Latin
 // accents folded and punctuation turned into single spaces ([CatalogSearch.normalize]).
 //
+// The keys on the screen are letters, digits and space, so a query word may also run over the
+// punctuation inside a name: "greys" is Grey's, "spiderman" Spider-Man, "swat" S.W.A.T. Such
+// joined words rank below every word-prefix match (see [CatalogSearch.joined]).
+//
 // Each source's search.txt (Cache.kt: kind \t id \t groupIndex \t name) is read as a byte stream
 // and each name is folded into one reused buffer, so a line costs no allocation until it matches;
 // a match keeps only its rank and where its line starts. The files are read in shares, one
@@ -37,8 +41,12 @@ object CatalogSearch : SearchEngine {
         "ğĞ" to "g", "ìíîïīıįÌÍÎÏĪİĮ" to "i", "łľŁĽ" to "l", "ñńňÑŃŇ" to "n",
         "òóôõöøōőÒÓÔÕÖØŌŐ" to "o", "řŘ" to "r", "śšşșŚŠŞȘ" to "s", "ťţțŤŢȚ" to "t",
         "ùúûüūůűųÙÚÛÜŪŮŰŲ" to "u", "ýÿÝŸ" to "y", "źżžŹŻŽ" to "z", "ßẞ" to "ss", "æÆ" to "ae",
-        "œŒ" to "oe", "‘’‚‛“”„«»‹›–—―•·…★☆♦♥™®©°" to " ",
+        "œŒ" to "oe", "‘’‚‛“”„«»‹›–—―•·…★☆♦♥™®©°‐‑ʼ′´" to " ",
     )
+
+    /** Punctuation that stands inside a word or a title's name; people type such a name without it. */
+    private const val JOINTS = "'`-./*&,‘’‛ʼ′´‐‑–·"
+    private val asciiJoint = BooleanArray(128) { it.toChar() in JOINTS }
 
     private val foldLow = arrayOfNulls<String>(0x250)
     private val foldHigh = HashMap<Int, String>()
@@ -103,8 +111,6 @@ object CatalogSearch : SearchEngine {
 
     /** A query taken apart. `probe` is its longest word, tested first. */
     class Query internal constructor(val phrase: String, val words: List<Word>, val probe: String) {
-        internal val probeChars = probe.toCharArray()
-
         /** The probe when it is ASCII (lowercase letters and digits, as [normalize] leaves them), else null. */
         internal val probeAscii = if (probe.all { it.code < 128 }) probe.toByteArray(Charsets.US_ASCII) else null
         internal val spaced = " $phrase".toCharArray()
@@ -133,28 +139,88 @@ object CatalogSearch : SearchEngine {
      *    55  the name holds the query as a phrase at a word start
      *    50  every word is a whole word of the name
      *    40  every word starts a word of the name
-     *     1  every word is somewhere in the name (only used when nothing scores 40 or more)
+     *    30  the same, some word only once the punctuation inside the name is left out ("greys")
+     *    20  the same, some word only as whole words of the name written together ("starwars")
+     *     2  every word starts words written together or is somewhere in the name
+     *     1  every word is somewhere in the name
+     *    -1  no match, but one a longer query can become ("thea" for "The Artist")
+     * 2 and 1 are only used when nothing scores 40 or more. `joints` tells which spaces of the name
+     * stand for punctuation inside a word; null when none does.
      */
-    fun score(name: String, q: Query): Int = score(name.toCharArray(), name.length, q)
+    fun score(name: String, q: Query): Int = score(name.toCharArray(), name.length, null, q)
 
-    internal fun score(name: CharArray, len: Int, q: Query): Int {
-        if (indexOf(name, len, q.probeChars) < 0) return 0
-        var prefixAll = true
+    /** The least score of a name whose words all start with the query's: what 2 and 1 give way to. */
+    private const val STRONG = 40
+    private const val JOINED = 30
+    private const val TOGETHER = 20
+    private const val BEGUN = 2
+    private const val INSIDE = 1
+    private const val HELD = -1
+
+    internal fun score(name: CharArray, len: Int, joints: BooleanArray?, q: Query): Int {
+        var least = STRONG
         var wholeAll = true
         for (w in q.words) {
-            if (indexOf(name, len, w.plain) < 0) return 0
-            if (indexOf(name, len, w.start) < 0) {
-                prefixAll = false
-            } else if (wholeAll && indexOf(name, len, w.whole) < 0) {
-                wholeAll = false
+            if (indexOf(name, len, w.start) >= 0) {
+                if (wholeAll && indexOf(name, len, w.whole) < 0) wholeAll = false
+                continue
             }
+            var s = joined(name, len, joints, w.plain)
+            if (s < INSIDE && indexOf(name, len, w.plain) >= 0) s = INSIDE
+            if (s == 0) return 0
+            least = minOf(least, s)
         }
-        if (!prefixAll) return 1
+        if (least < STRONG) return least
         if (len == q.whole.size && startsWith(name, len, q.whole)) return 100
         val score = if (wholeAll) 50 else 40
         if (startsWith(name, len, q.spaced)) return score + 35
         if (indexOf(name, len, q.spaced) >= 0) return score + 15
         return score
+    }
+
+    /**
+     * How well `w` matches words of the name written together, from the start of one of them on;
+     * 0 when it does not. Two words that only happen to stand next to each other must not answer
+     * for a short query ("ent" for "EN-The Ring", "thea" for "The Artist"), so:
+     *  - over punctuation alone, fewer than 4 letters must be all of what the spaces around it
+     *    enclose ("911" for 9-1-1), and 4 or more may stop anywhere;
+     *  - over a space, 4 letters or more that end where a word ends are [TOGETHER], and 5 or more
+     *    that stop inside one are [BEGUN].
+     * Anything else is [HELD]: a letter more can make it a match, so the line is kept for that.
+     */
+    private fun joined(name: CharArray, len: Int, joints: BooleanArray?, w: CharArray): Int {
+        var best = 0
+        var p = 1
+        while (p < len) {
+            var i = p
+            var j = 0
+            var crossed = false
+            var spaced = false
+            while (j < w.size && i < len) {
+                if (name[i] == ' ') {
+                    crossed = true
+                    if (joints == null || !joints[i]) spaced = true
+                } else if (name[i] == w[j]) {
+                    j++
+                } else {
+                    break
+                }
+                i++
+            }
+            if (j == w.size && crossed) {
+                val wordEnds = name[i] == ' '
+                val s = when {
+                    spaced -> if (wordEnds && w.size >= 4) TOGETHER else if (w.size >= 5) BEGUN else HELD
+                    w.size >= 4 -> JOINED
+                    wordEnds && (joints == null || !joints[i] && !joints[p - 1]) -> JOINED
+                    else -> HELD
+                }
+                if (best == 0 || s > best) best = s
+            }
+            while (p < len && name[p] != ' ') p++
+            p++
+        }
+        return best
     }
 
     private fun startsWith(hay: CharArray, len: Int, needle: CharArray): Boolean {
@@ -292,7 +358,7 @@ object CatalogSearch : SearchEngine {
 
     /**
      * What the last search left for the next: its words, what every source's index was like, and
-     * the lines that hold all those words. Good for as long as the indexes are still like that.
+     * the lines a longer query can match. Good for as long as the indexes are still like that.
      */
     private class Memo(val words: List<String>, val seen: List<Seen>, val kept: List<Kept>)
 
@@ -320,7 +386,10 @@ object CatalogSearch : SearchEngine {
 
     /** What one thread found in its share of the lines. */
     private class Share(room: AtomicLong) {
-        val strong = Array(kindNames.size) { Matches() }
+        /** Scores of [TOGETHER] and more, shown whatever else is found. */
+        val near = Array(kindNames.size) { Matches() }
+
+        /** Scores of [BEGUN] and less, shown when no thread found a strong one. */
         val loose = Array(kindNames.size) { Matches() }
         var kept: Kept? = Kept(room)
     }
@@ -343,10 +412,12 @@ object CatalogSearch : SearchEngine {
     }
 
     /**
-     * True when a name that holds every word of `q` holds every word of `before` too: each of
-     * those is inside a word of `q`. What matched `before` at all then holds every match of `q`.
+     * True when every name `q` matches is among those kept for `before`: each word of `before`
+     * begins a word of `q`. Where the longer word is found inside a name or over words written
+     * together, its beginning is found from the same place, so [score] was not 0. (A piece from
+     * the middle would not do: joined words only count from the start of a word.)
      */
-    private fun narrows(before: List<String>, q: Query): Boolean = before.all { b -> q.words.any { it.w.contains(b) } }
+    private fun narrows(before: List<String>, q: Query): Boolean = before.all { b -> q.words.any { it.w.startsWith(b) } }
 
     override fun search(
         query: String,
@@ -386,7 +457,10 @@ object CatalogSearch : SearchEngine {
         // that still answers for this text, after a read of the files there is nothing.
         if (shared.keeping) memo = Memo(q.words.map { it.w }, seen, shares.mapNotNull { it.kept })
         val strong = shared.anyStrong
-        val found = List(kindNames.size) { k -> ranked(shares.map { if (strong) it.strong[k] else it.loose[k] }) }
+        val found = List(kindNames.size) { k ->
+            val near = shares.map { it.near[k] }
+            ranked(if (strong) near else near + shares.map { it.loose[k] })
+        }
 
         val out = List(kindNames.size) { ArrayList<ItemHit>() }
         // An item listed in two groups (groups fetched one by one) is one result.
@@ -523,6 +597,9 @@ object CatalogSearch : SearchEngine {
         private val probe = q.probeAscii
         private var buf = ByteArray(0)
         private var name = CharArray(512)
+
+        /** Per space of `name`, whether it stands for [JOINTS] and nothing else. */
+        private var joints = BooleanArray(512)
         private var lineCount = 0
 
         /**
@@ -596,15 +673,15 @@ object CatalogSearch : SearchEngine {
             val kind = kindOf(bytes, from, a)
             if (kind < 0) return
             val len = foldName(bytes, c + 1, to)
-            val score = score(name, len, q)
+            val score = score(name, len, joints, q)
             if (score == 0) return
-            if (score > 1) {
-                if (!shared.anyStrong) shared.anyStrong = true
-                found.strong[kind].add(score, len, place)
-            } else if (!shared.anyStrong) {
+            if (score >= TOGETHER) {
+                if (score >= STRONG && !shared.anyStrong) shared.anyStrong = true
+                found.near[kind].add(score, len, place)
+            } else if (score != HELD && !shared.anyStrong) {
                 found.loose[kind].add(score, len, place)
             }
-            // Every word is in the name: the next query, a letter longer, can only match such lines.
+            // The next query, a letter longer, can only match lines that did not score 0.
             val kept = found.kept ?: return
             if (!shared.keeping || !kept.add(bytes, from, to, place)) {
                 shared.keeping = false
@@ -614,10 +691,10 @@ object CatalogSearch : SearchEngine {
 
         /**
          * True when the name at bytes[from, to) is all ASCII and does not hold the probe, whatever
-         * the case of its letters. Folding such a name changes its letters' case and its
-         * punctuation only, so it cannot match, and most lines of an index are left at that:
-         * one pass over the bytes, nothing folded. A name with any other byte answers false and
-         * is folded and scored as before.
+         * the case of its letters, not even over words written together ([joined]). Folding such
+         * a name changes its letters' case and its punctuation only, so it cannot match, and most
+         * lines of an index are left at that: one pass over the bytes, nothing folded. A name
+         * with any other byte answers false and is folded and scored.
          */
         private fun lacksProbe(bytes: ByteArray, from: Int, to: Int, probe: ByteArray): Boolean {
             val first = probe[0].toInt().toChar()
@@ -628,11 +705,17 @@ object CatalogSearch : SearchEngine {
                 if (b < 0) return false
                 if (i <= last && ascii[b] == first) {
                     var j = 1
-                    while (j < probe.size) {
-                        val next = bytes[i + j].toInt()
+                    var k = i + 1
+                    while (j < probe.size && k < to) {
+                        val next = bytes[k].toInt()
                         if (next < 0) return false
-                        if (ascii[next].code != probe[j].toInt()) break
-                        j++
+                        val ch = ascii[next]
+                        if (ch.code == probe[j].toInt()) {
+                            j++
+                        } else if (ch != ' ' || i > from && ascii[bytes[i - 1].toInt()] != ' ') {
+                            break // another letter, or a gap in a match that began inside a word
+                        }
+                        k++
                     }
                     if (j == probe.size) return false
                 }
@@ -651,12 +734,20 @@ object CatalogSearch : SearchEngine {
             return -1
         }
 
-        /** Folds the UTF-8 name at bytes[from, to) into `name` as " normalized name "; its length. */
+        /**
+         * Folds the UTF-8 name at bytes[from, to) into `name` as " normalized name " and marks its
+         * `joints`; its length.
+         */
         private fun foldName(bytes: ByteArray, from: Int, to: Int): Int {
             val need = (to - from) * 2 + 2
-            if (name.size < need) name = CharArray(need)
+            if (name.size < need) {
+                name = CharArray(need)
+                joints = BooleanArray(need)
+            }
             val out = name
+            val joint = joints
             var n = 0
+            joint[n] = false
             out[n++] = ' '
             var i = from
             while (i < to) {
@@ -664,7 +755,14 @@ object CatalogSearch : SearchEngine {
                 if (b >= 0) {
                     i++
                     val ch = ascii[b]
-                    if (ch != ' ' || out[n - 1] != ' ') out[n++] = ch
+                    if (ch != ' ') {
+                        out[n++] = ch
+                    } else if (out[n - 1] != ' ') {
+                        joint[n] = asciiJoint[b]
+                        out[n++] = ch
+                    } else if (!asciiJoint[b]) {
+                        joint[n - 1] = false
+                    }
                     continue
                 }
                 // A UTF-8 sequence of 2 to 4 bytes; a broken one counts as one unknown character.
@@ -685,12 +783,23 @@ object CatalogSearch : SearchEngine {
                 val lower = Character.toLowerCase(cp)
                 val f = folded(cp) ?: folded(lower)
                 if (f != null) {
-                    for (ch in f) if (ch != ' ' || out[n - 1] != ' ') out[n++] = ch
+                    for (ch in f) {
+                        if (ch != ' ') {
+                            out[n++] = ch
+                        } else if (out[n - 1] != ' ') {
+                            joint[n] = cp.toChar() in JOINTS
+                            out[n++] = ch
+                        } else if (cp.toChar() !in JOINTS) {
+                            joint[n - 1] = false
+                        }
+                    }
                 } else if (Character.isValidCodePoint(lower)) {
                     n += Character.toChars(lower, out, n)
                 }
             }
             if (out[n - 1] != ' ') out[n++] = ' '
+            // The end of the name ends its last word, whatever was written there.
+            joint[n - 1] = false
             return n
         }
     }

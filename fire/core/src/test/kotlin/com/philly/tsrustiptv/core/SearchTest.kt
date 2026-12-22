@@ -199,6 +199,113 @@ class SearchTest {
         assertEquals("m7", cache.recent("fx").movie[0].item.id)
     }
 
+    // ---- names with punctuation, typed without it ----------------------------------------------------
+
+    /** A cache of one source "p" with one category of films of these names. */
+    private fun films(names: List<String>): Pair<Cache, List<Source>> {
+        val cache = Cache(Fixtures.tempDir("search-films"))
+        val w = cache.beginSync("p")
+        w.putGroups(Kind.MOVIE, listOf(Group("g", "Films", names.size, Kind.MOVIE)))
+        w.putItems(Kind.MOVIE, 0, names.mapIndexed { i, name -> Movie(id = "$i", name = name) })
+        assertTrue(w.commit(Counts(movie = names.size)))
+        return cache to listOf(Source(id = "p", type = "m3u"))
+    }
+
+    @Test fun namesAreFoundTypedWithoutTheirPunctuation() {
+        val (cache, source) = films(
+            listOf(
+                "Grey's Anatomy", "Schitt’s Creek", "Bob's Burgers", "Spider-Man: Far from Home", "WALL-E", "WALL·E: Été", "S.W.A.T.", "9-1-1: Lone Star",
+                "X-Men", "Conan O'Brien", "AC/DC Live", "Face/Off", "M*A*S*H", "Don`t Look Up", "Ocean‘s Eleven", "Spider‑Man 2", "10,000 BC", "Star Wars", "Harbor Lights",
+            ),
+        )
+        fun find(text: String) = names(search(cache, text, source, 30))
+        for ((text, want) in listOf(
+            "grey" to "Grey's Anatomy", "greys" to "Grey's Anatomy", "greys anatomy" to "Grey's Anatomy", "grey s anatomy" to "Grey's Anatomy", "greys ana" to "Grey's Anatomy",
+            "anatomy greys" to "Grey's Anatomy", "schitts" to "Schitt’s Creek", "schitts creek" to "Schitt’s Creek", "bobs burgers" to "Bob's Burgers",
+            "swat" to "S.W.A.T.", "s w a t" to "S.W.A.T.", "911" to "9-1-1: Lone Star", "911 lone" to "9-1-1: Lone Star", "xmen" to "X-Men", "x men" to "X-Men",
+            "brien" to "Conan O'Brien", "obrien" to "Conan O'Brien", "conan obrien" to "Conan O'Brien", "acdc" to "AC/DC Live", "faceoff" to "Face/Off", "mash" to "M*A*S*H",
+            "dont look up" to "Don`t Look Up", "oceans eleven" to "Ocean‘s Eleven", "10000 bc" to "10,000 BC", "starwars" to "Star Wars", "starwar" to "Star Wars",
+        )) assertEquals("\"$text\"", listOf(want), find(text))
+        assertEquals(listOf("WALL-E", "WALL·E: Été"), find("walle"))
+        for (text in listOf("spiderman", "spider man", "spiderm")) assertEquals("\"$text\"", listOf("Spider‑Man 2", "Spider-Man: Far from Home"), find(text))
+    }
+
+    @Test fun joinedWordsRankBelowTheRestAndDoNotFloodShortTexts() {
+        val (cache, source) = films(
+            listOf(
+                "Spider-Man", "Spider Man", "Spiderman and His Amazing Friends", "My Spiderman", "EN-The Ring", "EN-Tangled", "The Artist", "The A Team",
+                "In A Violent Nature", "Entourage", "Theatre", "Inara", "Talent", "Wallet", "WALL-E",
+            ),
+        )
+        fun find(text: String) = names(search(cache, text, source, 30))
+        assertEquals(listOf("Spiderman and His Amazing Friends", "My Spiderman", "Spider-Man", "Spider Man"), find("spiderman"))
+        assertEquals(listOf("Wallet", "WALL-E"), find("walle"))
+        assertEquals(listOf("Entourage"), find("ent"))
+        assertEquals(listOf("Inara"), find("ina"))
+        // Four letters that are two whole words of the name come last; the start of the next word does not count.
+        assertEquals(listOf("Theatre", "The A Team"), find("thea"))
+        assertEquals(listOf("Theatre"), find("theat"))
+        // What is only inside a word still shows when nothing starts with the text, after a joined word.
+        assertEquals(listOf("The Artist"), find("thear"))
+        // The middle of a joined word does not find it, and what it finds does not answer for the whole word.
+        assertEquals(listOf("My Spiderman", "Spiderman and His Amazing Friends"), find("derma"))
+        assertEquals(4, find("spiderman").size)
+        val (few, one) = films(listOf("Outswat", "S.W.A.T."))
+        assertEquals(listOf("S.W.A.T.", "Outswat"), names(search(few, "swat", one, 30)))
+    }
+
+    /** Names of short pieces and every kind of break between them, so that pieces run into each other often. */
+    private fun brokenName(r: Random): String {
+        val pieces = listOf("a", "s", "The", "at", "E", "Man", "Ma", "Star", "Wars", "War", "Tar", "É", "Straße", "9", "1", "Tea", "Team", "n", "Ant")
+        val breaks = listOf("'", "-", ".", "/", "’", "·", " ", " ", " ", " ", ": ", " - ", ". ", "|", "", "–")
+        val sb = StringBuilder(if (r.nextInt(6) == 0) "'" else "")
+        repeat(1 + r.nextInt(6)) { sb.append(pieces[r.nextInt(pieces.size)]).append(breaks[r.nextInt(breaks.size)]) }
+        return sb.toString()
+    }
+
+    /**
+     * A text typed letter by letter, which asks only the lines kept from the text before, finds
+     * what a search that reads the files finds; and what the search before found is still found,
+     * in the same order and ahead of the joined words when it starts with the text.
+     */
+    @Test fun aLongerTextFindsWhatAFreshSearchFinds() {
+        val r = Random(20261221)
+        val names = List(3000) { brokenName(r) }.filter { it.any(Char::isLetterOrDigit) }
+        val (cache, source) = films(names)
+        val all = Int.MAX_VALUE
+        val texts = ArrayList<String>()
+        repeat(120) {
+            val name = CatalogSearch.normalize(names[r.nextInt(names.size)])
+            val typed = name.filter { it != ' ' || r.nextInt(3) == 0 }
+            texts += typed.take(8)
+        }
+        texts += listOf("starwars", "theteam", "9119", "manat", "a s", "st ar", "tea m")
+        var kept = 0
+        for (text in texts) {
+            for (n in 1..text.length) {
+                val q = text.take(n)
+                val reads = CatalogSearch.indexReads.get()
+                val narrowed = search(cache, q, source, all)
+                if (CatalogSearch.indexReads.get() == reads) {
+                    kept++
+                    // Another text in between, so that this one is read from the files; its lines are kept again.
+                    search(cache, "zz", source, 1)
+                    assertEquals("\"$q\"", search(cache, q, source, all).map { it.ref }, narrowed.map { it.ref })
+                }
+                if (n == text.length) {
+                    val before = SearchBefore.search(q, source, all, cache) { _, _ -> true }
+                    val query = CatalogSearch.query(q)
+                    if (query != null && before.isNotEmpty() && CatalogSearch.score(" ${CatalogSearch.normalize(before[0].name)} ", query) >= 40) {
+                        assertEquals("\"$q\": the new ones come last", before, narrowed.take(before.size))
+                    } else {
+                        assertTrue("\"$q\" lost a name", narrowed.containsAll(before))
+                    }
+                }
+            }
+        }
+        assertTrue("only $kept texts were asked of kept lines", kept > 300)
+    }
+
     // ---- the search before, and the next letter -----------------------------------------------------
 
     private val firstWords = listOf(

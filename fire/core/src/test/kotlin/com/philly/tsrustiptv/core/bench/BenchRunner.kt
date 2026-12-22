@@ -937,7 +937,7 @@ object BenchRunner {
             val lines = HashMap<String, NowEntry>()
             // Returns once every part was read: a playlist source has nothing to fetch.
             coroutineScope {
-                LiveGuide(this, lines, { list }, { focus }, { 0L }) { asked, fetch -> g.epg.nowNext(M3U, asked, fetch, fetchMax = 1).getOrNull() }.ask()
+                LiveGuide(this, lines, { list.items }, { focus }, { 0L }) { asked, fetch -> g.epg.nowNext(M3U, asked, fetch, fetchMax = 1).getOrNull() }.ask()
             }
             "${lines.size} channels, ${lines.values.count { it.now != null }} with a programme on now"
         }

@@ -113,9 +113,6 @@ class PlayerLogicTest {
         val list = listOf(prog(0, 100), prog(100, 200), prog(200, 300))
         assertEquals(1, PlayerLogic.nowIndex(list, 150))
         assertEquals(-1, PlayerLogic.nowIndex(list, 300))
-        assertEquals(1..15, PlayerLogic.window(5, 100, 4, 10))
-        assertEquals(0..2, PlayerLogic.window(0, 3, 4, 10))
-        assertTrue(PlayerLogic.window(0, 0, 4, 10).isEmpty())
     }
 
     @Test fun nowCache() {

@@ -674,10 +674,11 @@ fun ChannelOverlay(session: PlayerSession, modifier: Modifier = Modifier) {
         }
     }
     LaunchedEffect(Unit) { focusRow(start) }
-    // Guide data for the rows around the focused one, once the focus rests.
+    // Guide data for the rows around the focused one: with the list, and once a held key stops.
     LaunchedEffect(focused) {
-        delay(350)
-        session.askOverlayGuide(focused)
+        session.overlayFocused(focused)
+        if (focused != start) delay(80)
+        session.askOverlayGuide()
     }
 
     val count = stringResource(R.string.player_channel_count, channels.size)

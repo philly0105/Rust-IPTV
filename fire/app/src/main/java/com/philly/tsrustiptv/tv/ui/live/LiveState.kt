@@ -725,7 +725,7 @@ internal class LiveState(
      * Now/next of the rows around the focused one. The provider is asked for one channel at a time
      * (`fetchMax` 1), so each line shows with its own answer.
      */
-    private val guide = LiveGuide(scope, nowCache, { list }, { channelFocus }, SystemClock::elapsedRealtime) { channels, fetch ->
+    private val guide = LiveGuide(scope, nowCache, { list.items }, { channelFocus }, SystemClock::elapsedRealtime) { channels, fetch ->
         app.epg.nowNext(sourceId, channels, fetch, fetchMax = 1).getOrNull()
     }
 

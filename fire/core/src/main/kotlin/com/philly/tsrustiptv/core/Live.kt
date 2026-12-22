@@ -81,15 +81,17 @@ class LiveList(
 }
 
 /**
- * Now/next for the rows of Live TV's channel list around the focused one. What the guide holds
- * (XMLTV, a cached listing) is read at once and shown part by part, the rows nearest the focused
- * one first. A row the guide holds nothing for gets its listing from the provider: one request at
- * a time, the nearest row first, each line shown as its own answer arrives, and only once the rows
- * have stood still for [REST_MS], so a held key asks the provider nothing for the rows it passes.
+ * Now/next for the rows of a channel list (Live TV's, the player's) around the focused one. What
+ * the guide holds (XMLTV, a cached listing) is read at once and shown part by part, the rows
+ * nearest the focused one first. A row the guide holds nothing for gets its listing from the
+ * provider: one request at a time, the nearest row first, each line shown as its own
+ * answer arrives, and only once the rows have stood still for [REST_MS], so a held key asks the
+ * provider nothing for the rows it passes.
  *
  * `lines` is the screen's map of channel id to what its row shows; a row asked and not answered
  * yet holds a mark there (`NowEntry.asked`, with the programmes known before), so it isn't asked
- * twice and shows what it can meanwhile. `list` and `focus` are read each time a row is chosen.
+ * twice and shows what it can meanwhile. `list` and `focus` are read each time a row is chosen;
+ * `after` is how many rows below the focused one get a line.
  * `guide` answers now/next by channel id: with `fetch` off from what is held, leaving a channel it
  * holds nothing for out; with `fetch` on for one channel, asking the provider. Null says the guide
  * failed. Everything runs on `scope`'s thread.
@@ -97,9 +99,10 @@ class LiveList(
 class LiveGuide(
     private val scope: CoroutineScope,
     private val lines: MutableMap<String, NowEntry>,
-    private val list: () -> LiveList,
+    private val list: () -> List<Channel>,
     private val focus: () -> Int,
     private val uptimeMs: () -> Long,
+    private val after: Int = AFTER,
     private val guide: suspend (channels: List<Channel>, fetch: Boolean) -> Map<String, NowNext>?,
 ) {
     /** Rows marked as asked whose answer is still to come, by channel id, each with its mark. */
@@ -116,7 +119,14 @@ class LiveGuide(
     private val reads = ArrayList<Job>()
     private var pumpJob: Job? = null
 
-    private fun window(): IntRange = Live.window(focus(), list().size, BEFORE, AFTER)
+    private fun window(): IntRange = Live.window(focus(), list().size, BEFORE, after)
+
+    /** The row of each channel in `w`; of one listed twice there, the row nearer the focused one. */
+    private fun places(rows: List<Channel>, w: IntRange): Map<String, Int> {
+        val at = HashMap<String, Int>()
+        for (i in w.sortedByDescending { abs(it - focus()) }) at[rows[i].id] = i
+        return at
+    }
 
     /** The rows just moved or came on screen: the provider is asked nothing until they have stood still. */
     fun rest() {
@@ -126,25 +136,26 @@ class LiveGuide(
     /** Asks for the rows around the focused one whose now/next is missing, old or over. */
     fun ask() {
         val rows = list()
-        if (rows.size == 0) return
+        if (rows.isEmpty()) return
         val now = nowSec()
         val w = window()
+        val places = places(rows, w)
         // A fetch for a row focus has left behind is given up: the rows here are fetched first.
-        if (fetching.isNotEmpty() && rows.indexById[fetching]?.let { it in w } != true) {
+        if (fetching.isNotEmpty() && fetching !in places) {
             pumpJob?.cancel()
             pumpJob = null
             unmark(fetching)
             fetching = ""
         }
         // A channel without an id is never answered.
-        val stale = Live.staleChannels(rows.items, w.first, w.last, lines, now, MAX_AGE).filter { it.id.isNotEmpty() }
+        val stale = Live.staleChannels(rows, w.first, w.last, lines, now, MAX_AGE).filter { it.id.isNotEmpty() }
         if (stale.isNotEmpty()) {
             // Marked as asked, so a guide without data isn't asked again every scroll.
             val marks = stale.associate { it.id to (lines[it.id] ?: NowEntry(0)).copy(asked = true) }
             lines.putAll(marks)
             asked.putAll(marks)
             val byId = stale.associateBy { it.id }
-            val parts = Live.outwards(byId.keys, rows.indexById, focus(), w).map { byId.getValue(it) }.chunked(PART)
+            val parts = Live.outwards(byId.keys, places, focus(), w).map { byId.getValue(it) }.chunked(PART)
             reads.removeAll { !it.isActive }
             reads += scope.launch {
                 for (part in parts) {
@@ -186,14 +197,16 @@ class LiveGuide(
                     continue
                 }
                 val rows = list()
-                val order = Live.outwards(queue, rows.indexById, focus(), window())
+                val w = window()
+                val places = places(rows, w)
+                val order = Live.outwards(queue, places, focus(), w)
                 if (order.size < queue.size) {
                     val near = order.toHashSet()
                     for (gone in queue.filter { it !in near }) unmark(gone)
                 }
                 val id = order.firstOrNull() ?: break
                 fetching = id
-                val data = guide(listOf(rows.items[rows.indexById.getValue(id)]), true)
+                val data = guide(listOf(rows[places.getValue(id)]), true)
                 fetching = ""
                 queue.remove(id)
                 val v = data?.get(id)

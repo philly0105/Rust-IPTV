@@ -70,7 +70,7 @@ class LiveGuideTest {
     private class Screen(scope: TestScope, var list: LiveList, val guide: FakeGuide) {
         var focus = 0
         val lines = HashMap<String, NowEntry>()
-        val rows = LiveGuide(scope, lines, { list }, { focus }, { scope.testScheduler.currentTime }, guide::ask)
+        val rows = LiveGuide(scope, lines, { list.items }, { focus }, { scope.testScheduler.currentTime }, guide = guide::ask)
 
         /** The ids of the rows that show a programme. */
         fun shown(): Set<String> = lines.filterValues { it.now != null }.keys
@@ -129,6 +129,24 @@ class LiveGuideTest {
         )
         assertEquals("never two requests at a time", 1, s.guide.most)
         assertEquals(ids(6..22).toSet(), s.shown())
+    }
+
+    /** The player gets the list as it is: a channel can be in it twice. It shows ten rows below the focused one. */
+    @Test fun aChannelListedTwiceGetsItsLine() = runTest {
+        val twice = channels.take(30) + channels[5]
+        val guide = FakeGuide()
+        val lines = HashMap<String, NowEntry>()
+        var focus = 4
+        val rows = LiveGuide(this, lines, { twice }, { focus }, { testScheduler.currentTime }, after = 10, guide = guide::ask)
+        rows.ask()
+        advanceUntilIdle()
+        assertEquals(ids(0..14).toSet(), lines.filterValues { it.now != null }.keys)
+        focus = 30
+        lines.clear()
+        rows.ask()
+        advanceUntilIdle()
+        assertEquals("at its other row too", ids(26..29).toSet() + "c5", lines.filterValues { it.now != null }.keys)
+        assertEquals(guide.fetched.distinct(), guide.fetched)
     }
 
     @Test fun aMoveOfOneRowStrandsNothing() = runTest {
@@ -297,7 +315,7 @@ class LiveGuideTest {
         var title: String? = null
         val lines = HashMap<String, NowEntry>()
         var focus = 0
-        val rows = LiveGuide(this, lines, { LiveList(channels) }, { focus }, { testScheduler.currentTime }) { asked, _ ->
+        val rows = LiveGuide(this, lines, { channels }, { focus }, { testScheduler.currentTime }) { asked, _ ->
             asked.associate { it.id to NowNext(title?.let { t -> Programme(0, Long.MAX_VALUE, t) }) }
         }
         rows.ask()
@@ -419,7 +437,7 @@ class LiveGuideTest {
         var focus = 10
         val lines = HashMap<String, NowEntry>()
         val jobs = Job(coroutineContext.job)
-        val rows = LiveGuide(CoroutineScope(coroutineContext + jobs), lines, { list }, { focus }, { 0L }) { asked, fetch ->
+        val rows = LiveGuide(CoroutineScope(coroutineContext + jobs), lines, { list.items }, { focus }, { 0L }) { asked, fetch ->
             epg.nowNext("s", asked, fetch, fetchMax = 1).getOrNull()
         }
         suspend fun idle() {

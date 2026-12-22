@@ -40,6 +40,7 @@ import com.philly.tsrustiptv.core.Channel
 import com.philly.tsrustiptv.core.Episode
 import com.philly.tsrustiptv.core.ErrorCode
 import com.philly.tsrustiptv.core.Kind
+import com.philly.tsrustiptv.core.LiveGuide
 import com.philly.tsrustiptv.core.Movie
 import com.philly.tsrustiptv.core.NowEntry
 import com.philly.tsrustiptv.core.NowNext
@@ -324,11 +325,8 @@ class PlayerSession(
     private var nowJob: Job? = null
     /** The channel nowJob fetches the listing of ("" for a cache-only ask). */
     private var nowJobId = ""
-    private var overlayJob: Job? = null
-    // What overlayJob marked as asked: the shared mark, the channels, and the entries it replaced.
-    private var overlayMark: NowEntry? = null
-    private var overlayAsked: List<Channel> = emptyList()
-    private var overlayPrev: Map<String, NowEntry> = emptyMap()
+    /** The focused row of the channel list. */
+    private var overlayRow = 0
     private var guideJob: Job? = null
     private var tickJob: Job? = null
 
@@ -764,6 +762,7 @@ class PlayerSession(
         val it = tunedItem ?: return
         newStream(context.getString(R.string.player_loading, PlayerLogic.itemName(it)))
         relayed = false
+        dropGuide()
         awaitNetwork()
         // The stream that was released has closed its connection before the next one is asked for.
         engine.awaitClosed()
@@ -772,10 +771,12 @@ class PlayerSession(
         if (stopped || superseded) return
         val r = req
         val span = if (mode == "catchup") PlayerLogic.catchupSpan(r?.start, r?.duration, r?.programme) else null
+        // The channel list may have asked again meanwhile.
+        dropGuide()
         val out = backend.streamUrl(sourceId, kind, it, span?.first, span?.second)
         if (stopped || (out is Outcome.Err && out.code == ErrorCode.CANCELLED)) return
         // The address is in: now the channel's guide may take the provider queue.
-        if (item === it) askNowNext(fetch = true)
+        if (item === it) askGuideAgain()
         if (superseded) return
         when (out) {
             is Outcome.Err -> showError(errorText(context, out))
@@ -802,6 +803,7 @@ class PlayerSession(
         }
         newStream(context.getString(if (action.mode == "compat") R.string.player_relay_compat else R.string.player_relay_start))
         relaySourceId = sourceId
+        dropGuide()
         engine.awaitClosed()
         PlayerMemory.relayStop?.join()
         if (stopped) return
@@ -809,6 +811,7 @@ class PlayerSession(
             p.stop()
             return
         }
+        dropGuide()
         Log.i(TAG, "relay start at ${action.ss} s, ${action.mode}")
         val out = if (action.mode == "live" && it is Channel) {
             backend.relayLive(sourceId, it)
@@ -827,7 +830,7 @@ class PlayerSession(
                     return
                 }
                 run(p.relayStarted(out.data))
-                if (item === it) askNowNext(fetch = true)
+                if (item === it) askGuideAgain()
             }
             is Outcome.Err -> {
                 if (out.code == ErrorCode.CANCELLED) return
@@ -1412,54 +1415,37 @@ class PlayerSession(
         nowJobId = ""
     }
 
-    /** Guide data for the channel overlay's rows around the focused one. */
-    fun askOverlayGuide(focused: Int) {
-        if (panel != PlayerPanel.CHANNELS || channels.isEmpty()) return
-        val now = nowSec()
-        val rows = PlayerLogic.window(focused, channels.size, 4, 10)
-        if (PlayerLogic.staleChannels(channels, rows, nowCache, now).isEmpty()) return
-        // The batch still running is dropped; its rows still in view are part of this ask (listings it
-        // already fetched come back from the disk cache).
-        cancelOverlayJob()
-        val stale = PlayerLogic.staleChannels(channels, rows, nowCache, now)
-        if (stale.isEmpty()) return
-        val mark = NowEntry(now)
-        overlayPrev = stale.mapNotNull { c -> nowCache[c.id]?.let { c.id to it } }.toMap()
-        stale.forEach { nowCache[it.id] = mark }
-        overlayMark = mark
-        overlayAsked = stale
-        val source = sourceId
-        overlayJob = scope.launch {
-            var ask = stale
-            while (true) {
-                val out = backend.nowNext(source, ask)
-                val data = out.getOrNull() ?: break
-                storeNowNext(out)
-                // Channels past the guide's fetch cap are left out of the answer: they are asked
-                // again while answers make progress (a channel without an id never is answered).
-                val left = ask.filter { it.id.isNotEmpty() && it.id !in data && nowCache[it.id] === mark }
-                if (left.isEmpty() || data.isEmpty()) break
-                ask = left
-            }
-        }
+    /**
+     * Now/next of the channel list's rows around the focused one, as in Live TV: what is cached at
+     * once, a listing only the provider has one channel at a time. Its marks live in [nowCache]
+     * beside [askNowNext]'s; a channel both ask for is fetched once (EpgService).
+     */
+    private val overlayGuide = LiveGuide(scope, nowCache, { channels }, { overlayRow }, SystemClock::elapsedRealtime, after = 10) { rows, fetch ->
+        backend.nowNext(sourceId, rows, fetch).getOrNull()
     }
 
-    /** Stops the overlay's batch; the rows it marked without an answer are asked again next time. */
-    private fun cancelOverlayJob() {
-        val job = overlayJob ?: return
-        overlayJob = null
-        if (job.isActive) {
-            val mark = overlayMark
-            for (c in overlayAsked) {
-                if (nowCache[c.id] !== mark) continue
-                val prev = overlayPrev[c.id]
-                if (prev != null) nowCache[c.id] = prev else nowCache.remove(c.id)
-            }
-        }
-        job.cancel()
-        overlayAsked = emptyList()
-        overlayPrev = emptyMap()
-        overlayMark = null
+    /** Focus is on this row of the channel list: the provider is asked nothing until it has rested. */
+    fun overlayFocused(row: Int) {
+        overlayRow = row
+        overlayGuide.rest()
+    }
+
+    /** Guide data for the channel list's rows around the focused one. */
+    fun askOverlayGuide() {
+        if (panel == PlayerPanel.CHANNELS && !stopped) overlayGuide.ask()
+    }
+
+    /** A stream is about to be asked for: no listing is fetched ahead of it. */
+    private fun dropGuide() {
+        if (nowJobId.isNotEmpty()) cancelNowJob()
+        overlayGuide.drop()
+    }
+
+    /** The stream is answered for: the listings [dropGuide] stopped are asked for again. */
+    private fun askGuideAgain() {
+        askNowNext(fetch = true)
+        overlayGuide.rest()
+        askOverlayGuide()
     }
 
     private fun storeNowNext(out: Outcome<Map<String, NowNext>>) {
@@ -1538,7 +1524,7 @@ class PlayerSession(
 
     fun closePanels() {
         panel = PlayerPanel.NONE
-        cancelOverlayJob()
+        overlayGuide.drop()
         guideJob?.cancel()
     }
 
@@ -2056,7 +2042,6 @@ class PlayerSession(
         if (mode == "live" && store.source(sourceId) != null) rememberPrevious()
         release()
         closed = true
-        cancelOverlayJob()
         listOf(zapJob, hideJob, barJob, seekJob, nowJob, guideJob, tickJob).forEach { it?.cancel() }
         // The resume point is queued for the store's writer, which finishes it on its own; the main
         // thread doesn't wait for the disk here.
@@ -2072,6 +2057,7 @@ class PlayerSession(
         resumeAt = at
         vod?.start = at
         work?.cancel()
+        overlayGuide.drop()
         pingJob?.cancel()
         stallJob?.cancel()
         for (action in plan?.stop(at) ?: listOf(PlayerAction.StopPlayer)) {

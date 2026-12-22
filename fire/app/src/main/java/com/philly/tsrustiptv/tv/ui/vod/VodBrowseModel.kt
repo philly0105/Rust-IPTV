@@ -111,6 +111,15 @@ class VodBrowseModel(
          * playlist) is read again.
          */
         const val KEPT_MAX = 5000
+
+        /**
+         * How long the posters of one view stay up while the next is read, in milliseconds: a
+         * category the cache holds arrives well inside it, and the spinner is for the others.
+         */
+        private const val OLD_POSTERS_MS = 150L
+
+        /** The cells a new view takes over from the one before ([gridSlots]): the rows in view and the next. */
+        private const val SLOTS = COLUMNS * (ROWS + 1)
     }
 
     private val views = VodViews(app.cache, app.store, app.parental)
@@ -137,7 +146,10 @@ class VodBrowseModel(
     var titles by mutableStateOf<List<VodTitle>>(emptyList())
         private set
 
-    /** True once the current category's view has arrived. */
+    /**
+     * True once the current category's view has arrived. Until then the posters on screen, if any,
+     * are those of the view before, and nothing the person presses may act on them.
+     */
     var viewReady by mutableStateOf(false)
         private set
 
@@ -156,14 +168,18 @@ class VodBrowseModel(
     var gridFirst = 0
 
     /**
-     * Counts the views that start at their first poster. The screen makes a new grid for each: a
-     * view that arrives within the frame its category was chosen in never shows the wait between,
-     * and would otherwise open as far down as the last grid was scrolled.
+     * The grid's key for its first titles as their view arrived, by id: the place each had. A new
+     * view's first posters so take the cells of the ones before, which are filled again instead of
+     * made. Any other title is keyed by its id, and none changes its key while the view stands, so
+     * titles that come in above are still followed (`Vod.gridSlots`).
      */
-    var gridEpoch by mutableStateOf(0)
+    var gridSlots by mutableStateOf<Map<String, Int>>(emptyMap())
         private set
 
-    /** Set with titles that begin differently under a grid nobody has moved in: it goes back to its first poster. */
+    /**
+     * Set with the titles of a new view, and with ones that begin differently under a grid nobody
+     * has moved in: the grid goes back to its first poster.
+     */
     var gridToStart by mutableStateOf(false)
 
     /** Focus requests: the index to focus (the screen scrolls to it first), -1 for none. */
@@ -198,6 +214,9 @@ class VodBrowseModel(
     private var groupsJob: Job? = null
     private var viewJob: Job? = null
     private var catJob: Job? = null
+
+    /** Runs while the posters of the view before may stay up; the spinner takes their place at its end. */
+    private var waitJob: Job? = null
 
     val sourceName: String get() = nameOf(source)
 
@@ -248,6 +267,7 @@ class VodBrowseModel(
         categories = view.categories
         catIndex = index
         titles = view.titles
+        gridSlots = Vod.gridSlots(titles, SLOTS)
         decades = view.decades
         viewReady = true
         gridIndex = view.gridIndex.coerceIn(0, titles.size - 1)
@@ -331,6 +351,7 @@ class VodBrowseModel(
         val keep = quiet && categories.isNotEmpty()
         if (!keep) {
             viewJob?.cancel()
+            waitJob?.cancel()
             categories = emptyList()
             catIndex = -1
             titles = emptyList()
@@ -388,7 +409,6 @@ class VodBrowseModel(
                     setActive(index)
                     open(quiet = true)
                 } else {
-                    spinner = ""
                     setActive(index)
                     // The column takes focus on its active category until the posters arrive
                     // (also when the error that had focus went away with the reload).
@@ -460,7 +480,7 @@ class VodBrowseModel(
 
     /** Right from the column: the posters, or the button of what stands in for them. */
     fun enterGrid() {
-        if (titles.isNotEmpty()) {
+        if (viewReady && titles.isNotEmpty()) {
             focusGrid = gridIndex.coerceIn(0, titles.size - 1)
         } else if (empty?.action?.isNotEmpty() == true) {
             focusEmpty = true
@@ -487,23 +507,31 @@ class VodBrowseModel(
     /**
      * Builds the current category's view. `quiet` keeps the old posters on screen until it
      * arrives, and the poster that had focus keeps it (marks refresh, reload), while a grid nobody
-     * has moved in stays at its start; otherwise the view starts at its first poster.
+     * has moved in stays at its start. Otherwise the view starts at its first poster: the old ones
+     * stay up for [OLD_POSTERS_MS] at most, out of reach of every key, and give way to the new
+     * ones or to the spinner.
      */
     private fun open(quiet: Boolean) {
         val s = source ?: return
         val cat = categories.getOrNull(catIndex) ?: return
         viewJob?.cancel()
         if (!quiet) {
-            // The posters (or what stood in for them) go: focus waits on the category meanwhile.
-            if (area == VodArea.Grid) focusGridOnLoad = true
-            if (area == VodArea.Grid || area == VodArea.Empty) focusCategory = catIndex
+            leaveGrid()
             viewReady = false
-            titles = emptyList()
-            gridIndex = 0
-            gridFirst = 0
-            gridEpoch++
             empty = null
-            spinner = text(R.string.vod_loading_titles)
+            if (spinner.isNotEmpty()) {
+                // The wait is on screen already (a first load, a slow category): it goes on.
+                spinner = text(R.string.vod_loading_titles)
+            } else if (waitJob?.isActive != true) {
+                // One that runs is left to run out, or posters could stay up for as long as the
+                // person goes on stepping.
+                waitJob = scope.launch {
+                    delay(OLD_POSTERS_MS)
+                    leaveGrid()
+                    titles = emptyList()
+                    spinner = text(R.string.vod_loading_titles)
+                }
+            }
         }
         val args = VodOpen(
             sourceId = s.id, kind = kind, category = cat.id, groupIndex = cat.groupIndex, groupName = cat.groupName, groups = groups,
@@ -526,7 +554,8 @@ class VodBrowseModel(
                 when (val got = app.catalog.items(s.id, kind, cat.groupIndex)) {
                     is Outcome.Err -> {
                         if (got.code == ErrorCode.CANCELLED) return@launch
-                        spinner = ""
+                        endWait()
+                        if (!viewReady) titles = emptyList()
                         return@launch showError(got, "retryOpen")
                     }
                     is Outcome.Ok -> {
@@ -536,11 +565,23 @@ class VodBrowseModel(
                 }
             }
             val out = views.open(items) { done, total ->
-                if (!quiet && total > 0) spinner = text(R.string.vod_loading_titles_percent, done * 100 / total)
+                if (!quiet && total > 0 && waitJob?.isActive != true) spinner = text(R.string.vod_loading_titles_percent, done * 100 / total)
             }
             onOpened(out, at)
             if (out is Outcome.Ok) askAgain(s, cat)
         }
+    }
+
+    /** The posters (or what stood in for them) go: focus waits on the category meanwhile. */
+    private fun leaveGrid() {
+        if (area == VodArea.Grid) focusGridOnLoad = true
+        if (area == VodArea.Grid || area == VodArea.Empty) focusCategory = catIndex
+    }
+
+    /** What was waited for is here, or will not come. */
+    private fun endWait() {
+        waitJob?.cancel()
+        spinner = ""
     }
 
     /**
@@ -555,7 +596,7 @@ class VodBrowseModel(
     }
 
     private fun onOpened(out: Outcome<VodView>, at: VodBasis?) {
-        spinner = ""
+        endWait()
         when (out) {
             is Outcome.Err -> {
                 if (out.code == ErrorCode.NOT_FOUND && missingRetry < 1) {
@@ -570,9 +611,16 @@ class VodBrowseModel(
                 missingRetry = 0
                 val hadFocus = area == VodArea.Grid
                 val next = out.data.items
+                // The posters still up, if any, are another view's: this one starts at its first.
+                val fresh = !viewReady
+                if (fresh) {
+                    gridIndex = 0
+                    gridFirst = 0
+                    gridSlots = Vod.gridSlots(next, SLOTS)
+                }
                 // The grid follows the poster it starts with when newer ones come in above it.
-                val atStart = !hadFocus && gridIndex == 0 && gridFirst == 0
-                gridToStart = atStart && next.firstOrNull()?.item?.id != titles.firstOrNull()?.item?.id
+                val atStart = fresh || (!hadFocus && gridIndex == 0 && gridFirst == 0)
+                gridToStart = fresh || (atStart && next.firstOrNull()?.item?.id != titles.firstOrNull()?.item?.id)
                 val place = if (atStart) 0 else Vod.gridPlace(titles, next, gridIndex)
                 titles = next
                 titlesAt = at
@@ -584,7 +632,12 @@ class VodBrowseModel(
                 } else {
                     empty = null
                     gridIndex = place
-                    if (focusGridOnLoad || !userMoved || hadFocus) focusGrid = gridIndex
+                    if (focusGridOnLoad || !userMoved || hadFocus) {
+                        focusGrid = gridIndex
+                        // Not both: a view that arrives before the category took the focus would
+                        // leave it to chance which of the two takes it last.
+                        focusCategory = -1
+                    }
                 }
                 focusGridOnLoad = false
             }
@@ -593,6 +646,7 @@ class VodBrowseModel(
 
     /** Opens a poster (or, for a movie with Play, plays it), asking for the PIN first when it is locked. */
     fun openTitle(index: Int, action: String) {
+        if (!viewReady) return
         val s = source ?: return
         val title = titles.getOrNull(index) ?: return
         if (app.parental.needsPin(ref(s.id, kind, title.item.id), title.groupName)) {
@@ -664,13 +718,13 @@ class VodBrowseModel(
     private fun showNoSources(title: String, message: String) {
         groupsJob?.cancel()
         viewJob?.cancel()
+        endWait()
         source = null
         categories = emptyList()
         catIndex = -1
         catId = ""
         titles = emptyList()
         viewReady = false
-        spinner = ""
         empty = VodEmpty(if (kind == Kind.SERIES) R.drawable.ic_series else R.drawable.ic_movies, title, message, text(R.string.vod_open_sources), "sources")
         focusEmpty = true
     }
@@ -678,13 +732,13 @@ class VodBrowseModel(
     /** The source's last sync listed no groups of this kind. */
     private fun showNoGroups(s: Source) {
         viewJob?.cancel()
+        endWait()
         groups = emptyList()
         categories = emptyList()
         catIndex = -1
         catId = ""
         titles = emptyList()
         viewReady = false
-        spinner = ""
         val icon = if (kind == Kind.SERIES) R.drawable.ic_series else R.drawable.ic_movies
         val title = text(if (kind == Kind.SERIES) R.string.vod_no_groups_series else R.string.vod_no_groups_movie, nameOf(s))
         showEmpty(VodEmpty(icon, title, text(R.string.vod_no_groups_body), text(R.string.vod_refresh_short), "refresh"))
@@ -735,7 +789,7 @@ class VodBrowseModel(
         val items = ArrayList<MenuItem>()
         var menuTitle = text(R.string.vod_options)
         val index = gridIndex
-        val title = if (fromGrid) titles.getOrNull(index) else null
+        val title = if (fromGrid && viewReady) titles.getOrNull(index) else null
         if (title != null) {
             val r = ref(s.id, kind, title.item.id)
             menuTitle = title.item.name

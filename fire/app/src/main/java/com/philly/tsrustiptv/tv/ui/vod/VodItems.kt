@@ -71,6 +71,7 @@ import com.philly.tsrustiptv.core.initials
 import com.philly.tsrustiptv.tv.R
 import com.philly.tsrustiptv.tv.ui.Tsr
 import com.philly.tsrustiptv.tv.ui.TsrLook
+import com.philly.tsrustiptv.tv.ui.widgets.CellPicture
 import com.philly.tsrustiptv.tv.ui.widgets.FocusLevel
 import com.philly.tsrustiptv.tv.ui.widgets.ProgressBar
 import com.philly.tsrustiptv.tv.ui.widgets.TsrShape
@@ -87,14 +88,16 @@ val VodEpisodeCardH = 150.dp
 
 /**
  * A 2:3 picture. The title's initials show until the image loads, and stay when there is none.
- * Coil loads the image at the size it is drawn. `progress` (0..1) draws a resume bar, `watched` a
- * tick instead.
+ * Coil loads the image at the size it is drawn: `cell` asks for no larger a file than that takes
+ * ([CellPicture]); a title page gets the picture at `url`, over the cell's while it loads.
+ * `progress` (0..1) draws a resume bar, `watched` a tick instead.
  */
 @Composable
 fun PosterArt(
     name: String,
     url: String,
     modifier: Modifier = Modifier,
+    cell: Boolean = false,
     progress: Float = 0f,
     watched: Boolean = false,
     initialsStyle: TextStyle = Tsr.type.headline,
@@ -103,7 +106,11 @@ fun PosterArt(
     Box(modifier.clip(Tsr.look.shape).background(colors.surface2), contentAlignment = Alignment.Center) {
         Text(initials(name), style = initialsStyle, color = colors.fgSubtle)
         if (url.isNotEmpty()) {
-            AsyncImage(model = url, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            val context = LocalContext.current
+            val model = remember(url, cell) {
+                if (cell) CellPicture(url) else ImageRequest.Builder(context).data(url).placeholderMemoryCacheKey(CellPicture.memoryKey(url)).build()
+            }
+            AsyncImage(model = model, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
         Marks(progress, watched)
     }
@@ -230,7 +237,7 @@ fun VodPosterCell(
                 onFocus(it)
             }),
     ) {
-        PosterArt(title, posterUrl, Modifier.fillMaxWidth().aspectRatio(2f / 3f).growRing(focused, colors.accent, look), progress = progress, watched = watched)
+        PosterArt(title, posterUrl, Modifier.fillMaxWidth().aspectRatio(2f / 3f).growRing(focused, colors.accent, look), cell = true, progress = progress, watched = watched)
         Spacer(Modifier.height(6.dp))
         Column(Modifier.fillMaxWidth().height(VodCaptionH - 6.dp)) {
             if (focused && meta.isNotEmpty()) {

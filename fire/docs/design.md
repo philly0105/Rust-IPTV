@@ -62,6 +62,15 @@ web remote, IPTVnator backups, watch statistics, languages other than English.
   cache of 15% of the app's heap size; and keeps downloaded files in Coil's own disk cache (2% of
   the disk, 10 to 250 MB, in the app's cache folder). Its only fetcher is the one added there:
   Coil's service loader is off.
+- A poster cell (the Movies and Series grid, the cards of Home, Library, Search and Streaming, the
+  poster that stands in for Home's backdrop) hands Coil a `CellPicture` instead of an address. Once
+  the cell's size is known, `CellPictures` asks for a smaller version of a poster on TMDB's image
+  server (`image.tmdb.org/t/p/<size>/`, which panels hand out): the smallest that covers the cell
+  grown by focus, and never a larger one than the panel named (`core/PosterSize.kt`). `w342` has a
+  third of the pixels of `w600_and_h900`. When it fails or does not cover the cell, the panel's
+  own address is loaded, once. Every other address stays as it is, and no host is asked that the
+  panel did not name. Title pages and backdrops load the picture they were given; a title page
+  shows the cell's while its poster loads.
 - No new third-party service. The Privacy section of `fire/README.md` lists every outside
   connection.
 
@@ -916,9 +925,17 @@ request to the provider, so a walk down the column asks for the category it stop
 each row passed; and All or Recently added before the catalog is held, which read every group
 file. The rest counts from the last key down, not from the focus change, and a held key repeats
 every 50 ms, so nothing opens while a key is held, also when the main thread handles a repeat
-late. Select opens at once. A view that starts at its first poster gets a grid of its own
-(`gridEpoch`): one that arrives within the frame its category was chosen in never shows the
-wait, and would otherwise open as far down as the grid before it was scrolled.
+late. Select opens at once.
+
+The posters of the category before stay up while the next one is read, 150 ms at most
+(`OLD_POSTERS_MS`, counted from the first step when several follow each other), so the grid does not
+go empty for the few milliseconds a cached category takes; one that takes longer shows the spinner
+from then on. The same goes for a sort or a filter. Meanwhile `viewReady` is false and nothing acts
+on the old titles: Select and Play do nothing, Right stays in the column, Menu opens without a title.
+The new view starts at its first poster (`gridToStart`). There is one grid for all of them, and the
+first 18 titles of a view are keyed by their place instead of their id (`Vod.gridSlots`), so a step
+fills the cells on screen again instead of making new ones. Each title keeps its key until the next
+view, which is what lets a reload follow it.
 
 Titles that replace a grid in place (a reload, a sync, marks) leave the person where they were:
 the poster last focused is followed to its new place (`Vod.gridPlace`), and Compose keeps the first
@@ -2107,6 +2124,10 @@ after 10 wrong codes, no outside connections. The pages are the Roku's (`Sources
   focus animation moves frame for frame as the `animateFloatAsState` it replaced did, a turn back
   included) and `GuideRowTest` (what a guide row and its cells are handed when focus moves
   sideways: nothing new, but for the two cells focus left and reached).
+- `:core` is compiled without the Compose plugin, so the compiler takes its classes for changeable
+  and compares them by identity, and every reload would compose every card again.
+  `app/compose-stability.conf` lists the models it may compare with `equals`. `StabilityListTest`
+  fails when a class there has a property that can change, or no `equals` of its own.
 - Device checks run on the Android TV emulator and on the Fire TV over `adb` (`fire/README.md`).
 
 Streaming's rules are pinned by the desktop's own cases, exported into

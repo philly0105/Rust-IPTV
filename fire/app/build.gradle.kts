@@ -40,6 +40,15 @@ android {
     buildFeatures { compose = true }
 }
 
+composeCompiler {
+    // The models of :core, which the Compose compiler does not see into: the ones it may compare by
+    // value, so a reload that brings equal ones composes nothing again.
+    stabilityConfigurationFiles.add(layout.projectDirectory.file("compose-stability.conf"))
+}
+
+// StabilityListTest reads the list: a change to it runs the tests again.
+tasks.withType<Test>().configureEach { inputs.file("compose-stability.conf") }
+
 dependencies {
     implementation(project(":core"))
     implementation(platform(libs.compose.bom))

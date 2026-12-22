@@ -115,6 +115,7 @@ import com.philly.tsrustiptv.tv.ui.isUpKey
 import com.philly.tsrustiptv.tv.ui.onKeys
 import com.philly.tsrustiptv.tv.ui.syncStageText
 import com.philly.tsrustiptv.tv.ui.widgets.ActionButton
+import com.philly.tsrustiptv.tv.ui.widgets.CellPicture
 import com.philly.tsrustiptv.tv.ui.widgets.EmptyState
 import com.philly.tsrustiptv.tv.ui.widgets.ProgressBar
 import com.philly.tsrustiptv.tv.ui.widgets.Spinner
@@ -751,7 +752,7 @@ private fun HeroArt(card: HomeCard, info: HeroInfo?) {
     }
     if (!backdropReady && card.image.isNotEmpty()) {
         AsyncImage(
-            model = card.image, contentDescription = null, contentScale = ContentScale.Crop,
+            model = CellPicture(card.image), contentDescription = null, contentScale = ContentScale.Crop,
             modifier = Modifier.offset(layout.contentRight - 140.dp, 74.dp).size(140.dp, 210.dp).clip(RoundedCornerShape(layout.radius)),
         )
     }

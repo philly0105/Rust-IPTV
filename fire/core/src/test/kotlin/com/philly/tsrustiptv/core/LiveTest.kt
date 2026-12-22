@@ -125,6 +125,15 @@ class LiveTest {
         assertTrue(Live.outwards(emptyList(), index, 0, 0..6).isEmpty())
     }
 
+    @Test fun whatTheProviderIsAskedForFirst() {
+        val items = listOf("a" to "", "b" to "1", "c" to "", "d" to "", "e" to "", "f" to "2").map { (id, guide) -> Channel(id = id, epgId = guide) }
+        val index = items.withIndex().associate { (i, c) -> c.id to i }
+        fun order(focus: Int, ids: Collection<String> = index.keys, window: IntRange = 0..5) = Live.fetchOrder(ids, index, items, focus, window)
+        assertEquals("the focused row, those with a guide id nearest first, then the others", listOf("d", "f", "b", "e", "c", "a"), order(3))
+        assertEquals("the focused row is answered already", listOf("f", "b", "e", "c", "a"), order(3, index.keys - "d"))
+        assertEquals("rows outside the window are left out", listOf("d", "e", "c"), order(3, window = 2..4))
+    }
+
     /** A guide answer through a fake, as the screen keeps it: asked rows are not asked again. */
     @Test fun nowNextThroughAFake() {
         val asked = ArrayList<List<String>>()
@@ -317,6 +326,24 @@ class LiveTest {
         assertEquals("the group is fetched once for both its channels", 1, provider.fetched)
         Live.loadRefs(app.catalog, app.cache, app.parental, "demo", entries, "all")
         assertEquals("and read from the cache after that", 1, provider.fetched)
+    }
+
+    @Test fun groupsThatOpenFromTheCache() = runBlocking {
+        val app = TestApp(ProviderRegistry(mapOf("demo" to SharedProvider(lazy = true))))
+        assertFalse("no catalog yet", Live.groupHeld(app.cache, "demo", 0))
+        app.catalog.groups("demo", Kind.LIVE)
+        val late = listOf(LiveRef("a", 0), LiveRef("late", 2))
+        assertTrue("its file is there", Live.groupHeld(app.cache, "demo", 0))
+        assertFalse("nobody fetched it", Live.groupHeld(app.cache, "demo", 2))
+        assertTrue("saved channels of groups with a file", Live.groupHeld(app.cache, "demo", -1, listOf(LiveRef("a", 0), LiveRef("b"))))
+        assertTrue("none saved", Live.groupHeld(app.cache, "demo", -1))
+        assertFalse("one saved from a group nobody fetched", Live.groupHeld(app.cache, "demo", -1, late))
+        app.catalog.channels("demo", 2)
+        assertTrue("fetched", Live.groupHeld(app.cache, "demo", 2) && Live.groupHeld(app.cache, "demo", -1, late))
+
+        val whole = TestApp(ProviderRegistry(mapOf("demo" to SharedProvider(lazy = false))))
+        whole.catalog.groups("demo", Kind.LIVE)
+        assertTrue("a provider that has every group is not asked for a saved one", Live.groupHeld(whole.cache, "demo", -1, late))
     }
 
     /** A source with one group of 20,000 channels. */

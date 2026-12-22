@@ -984,23 +984,25 @@ Same contract as the Roku EpgTask as suspend functions: `range`, `nowNext`, `ing
 `EpgService.progress: StateFlow`. Provider listings come only through `Catalog.shortEpg`, one
 channel at a time, cached per channel for 6 hours (an empty listing for 1 hour). `nowNext(...,
 fetch = false)` answers from cached listings only and never waits on the provider queue. One
-`nowNext` call fetches at most 12 listings (`fetchMax`) and leaves the channels past that out of
-its answer; the player's channel list, which marks the rows it asks so they are not asked twice,
-asks those again in the same job while answers make progress, and a batch dropped before its
-answer unmarks its rows. A channel is then not asked again for 10 minutes (or until its programme
-ends) only once it was answered or the guide failed.
+`nowNext` call fetches at most 12 listings (`fetchMax`), those of channels with a guide id
+(`epgId`) first, and leaves the channels past that out of its answer.
 
-Live TV fills its now and next lines row by row (`LiveGuide` in `core/Live.kt`), for the focused
-row, four above it and twelve below. It marks the rows it asks, as the player does; a marked row
-keeps the programmes known before, and one without any says that its guide is loading.
+Live TV and the player's channel list fill their now and next lines row by row (`LiveGuide` in
+`core/Live.kt`), for the focused row, four above it and twelve below (ten in the player). It marks
+the rows it asks, so they are not asked twice; a marked row keeps the programmes known before, and
+in Live TV one without any says that its guide is loading. A channel is not asked again for 10
+minutes (or until its programme ends) once it was answered or the guide failed.
 
 - What the guide holds (XMLTV, a cached listing) is read with `fetch = false` as soon as a list
   opens, the screen comes back or the 30 s tick runs, and 80 ms after focus stops on a row. The
   rows are read six at a time, the focused row and its neighbours first, and each part is shown
   when it is read.
 - A row left out of that answer needs the provider. Those rows are fetched one request at a time
-  (`fetchMax = 1`), the row nearest the focused one first (the row below before the row above),
-  and each line is shown with its own answer.
+  and each line is shown with its own answer. The focused row is first, then the rows whose
+  channel has a guide id, then those without one, each the nearest to the focused row first (the
+  row below before the row above). A channel without a guide id costs two requests at an Xtream
+  panel, which mostly has nothing for it, so it waits for the others; it is not skipped, as a
+  panel may have a listing for it all the same (`Live.fetchOrder`, the Guide's rows too).
 - The provider is asked nothing until the rows have stood still for 350 ms (`LiveGuide.REST_MS`:
   after a focus move, a list opening, the screen coming back, a preview's address answered), so a
   held key fetches nothing for the rows it passes.
@@ -1008,10 +1010,18 @@ keeps the programmes known before, and one without any says that its guide is lo
   next request starts from where focus is then. Once focus stops, a request for a row that is no
   longer among them is cancelled, and waiting rows that left are unmarked, to be asked again when
   they come back.
-- Covering the screen, opening another group or source and asking for a preview's address stop
-  all of it and unmark the waiting rows at once.
+- Covering the screen, opening another group or source, closing the player's channel list and
+  asking for a stream's address stop all of it and unmark the waiting rows at once.
 - When a guide download ends (`EpgService.progress`), every row counts as old and is asked again
-  (`LiveGuide.renew`).
+  (`LiveGuide.renew`). The player's channel list does neither this nor the 30 s tick.
+
+Walking the groups column of Live TV or the Guide opens the group focus rests on, as Movies does
+(`Live.restOnGroup`): after 100 ms when that costs a read of the cache (`Live.groupHeld`: the
+group has its file; for Live TV's Favorites and Recently watched, so has every group a channel was
+saved from), else after 300 ms in Live TV and 400 ms in the Guide, since the group is fetched from
+the provider. A held key repeats every 50 ms, so it opens nothing on the way. A group opened early
+asks the provider for nothing sooner than before: its listings, and the look for a newer version
+of an old on-demand group, wait until focus has had the long rest too.
 
 XMLTV is streamed and parsed in chunks; it never holds a whole feed in memory. The parser reads the
 file's bytes where they lie in its buffer (the text is taken as UTF-8): a programme of a channel
@@ -1373,9 +1383,9 @@ the Roku's. Playing direct first keeps the two apart most of the time.
 
 A guide listing is not fetched ahead of a stream address on the provider queue. On a tune or zap the player
 shows now and next from cached listings only, and fetches the channel's listing once the stream
-address is answered (or when the PIN pad is up and no stream is asked, unless the app is away). Live TV's preview drops
-the listing in flight and the rows that wait before asking for its address and asks the guide
-again once it is answered.
+address is answered (or when the PIN pad is up and no stream is asked, unless the app is away). The player (a retry with its channel list
+open) and Live TV's preview drop the listing in flight and the rows that wait before asking for an
+address and ask the guide again once it is answered.
 
 Full screen from Live TV's preview keeps the stream. The preview names its channel when it
 starts the engine (`engine.play(..., ref)`). Select on the previewed channel while that stream

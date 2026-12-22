@@ -225,12 +225,6 @@ object PlayerLogic {
     fun nowIndex(programmes: List<Programme>, nowSec: Long): Int =
         programmes.indexOfFirst { it.start <= nowSec && nowSec < it.stop }
 
-    /** The rows to ask the guide about around the focused one, clamped; empty for an empty list. */
-    fun window(focus: Int, total: Int, before: Int, after: Int): IntRange {
-        if (total <= 0) return IntRange.EMPTY
-        return (focus - before).coerceIn(0, total - 1)..(focus + after).coerceIn(0, total - 1)
-    }
-
     /**
      * Channels of `items[rows]` whose now and next are missing, older than `maxAge` seconds, or
      * whose programme on now has ended.

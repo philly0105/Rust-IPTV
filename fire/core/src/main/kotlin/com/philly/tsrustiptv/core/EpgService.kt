@@ -275,7 +275,9 @@ class EpgService(
     /**
      * Programmes of `channels` overlapping `from`..`to` (unix seconds), by channel id. With `fetch`
      * the worker asks the provider for at most `fetchMax` channels that have no cached listing; with
-     * it off such a channel is left out. A channel present with an empty list has no guide.
+     * it off such a channel is left out. A channel present with an empty list has no guide. Those
+     * with a guide id are fetched first: one without costs two requests at an Xtream panel and
+     * mostly has no guide.
      */
     suspend fun range(
         sourceId: String,
@@ -320,7 +322,7 @@ class EpgService(
                 var fallback = idx != null && idx.partial && !noListings
                 val max = if (fetchMax > 0) fetchMax else 12
                 var fetched = 0
-                for (ch in channels) {
+                for (ch in if (fetch) channels.sortedBy { it.epgId.isEmpty() } else channels) {
                     if (ch.id.isEmpty()) continue
                     var guide = idx
                     if (guide != null) {

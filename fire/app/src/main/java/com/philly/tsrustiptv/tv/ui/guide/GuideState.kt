@@ -4,8 +4,8 @@
 // guide download's status. GuideScreen.kt draws it and sends it the keys.
 //
 // Loading: a range request with fetch off gets what is cached for the visible rows at once;
-// channels left out of its answer queue up and are fetched one request at a time, skipping rows
-// that scrolled away, so a provider never sees more than one guide request from this screen.
+// channels left out of its answer queue up and are fetched one request at a time (Live.fetchOrder),
+// skipping rows that scrolled away, so a provider never sees more than one guide request from this screen.
 package com.philly.tsrustiptv.tv.ui.guide
 
 import android.content.Context
@@ -111,6 +111,9 @@ internal class GuideDetail(
     val catchUp: Boolean = false,
     val desc: String = "",
 )
+
+/** The rest on a group before it opens when its channels must be fetched, and before its rows ask the provider. */
+private const val GROUP_REST_MS = 400L
 
 internal enum class GuideArea { NONE, GROUPS, GRID, EMPTY }
 
@@ -361,11 +364,19 @@ internal class GuideState(
         focusedGroup = i
         groupTimer?.cancel()
         if (i == groupIdx) return
-        // Resting on a group shows its guide; passing over it doesn't load it.
+        // Resting on a group shows its guide; passing over it doesn't load it. Favorites and
+        // Recently watched only ever read the cache here.
         groupTimer = scope.launch {
-            delay(400)
-            if (area == GuideArea.GROUPS && focusedGroup == i && i != groupIdx) selectGroup(i, false)
+            Live.restOnGroup(GROUP_REST_MS, held = { groupHeld(i) }) {
+                if (area == GuideArea.GROUPS && focusedGroup == i && i != groupIdx) selectGroup(i, false)
+            }
         }
+    }
+
+    private suspend fun groupHeld(i: Int): Boolean {
+        val s = source ?: return false
+        val g = groups?.getOrNull(i) ?: return false
+        return !g.isGroup || Live.groupHeld(app.cache, s.id, g.index)
     }
 
     fun onGroupSelected(i: Int) {
@@ -583,19 +594,23 @@ internal class GuideState(
         pumpFetch()
     }
 
-    /** One provider fetch at a time, for rows still on screen. */
+    /**
+     * One provider fetch at a time, for rows still on screen, the focused one first. Nothing is
+     * fetched while focus moves through the groups: a group it passes is not worth a request.
+     */
     private fun pumpFetch() {
         if (fetchJob?.isActive == true) return
         val s = source ?: return
         fetchJob = scope.launch {
             while (true) {
-                val id = fetchQueue.removeFirstOrNull() ?: break
+                while (groupTimer?.isActive == true) groupTimer?.join()
+                val gone = fetchQueue.filter { id -> chanIndex[id]?.let { EpgGuide.worthFetching(it, rowTop) } != true }.toSet()
+                asked.removeAll(gone)
+                fetchQueue.removeAll(gone)
+                val id = Live.fetchOrder(fetchQueue, chanIndex, channels, focusRow, channels.indices).firstOrNull() ?: break
+                fetchQueue.remove(id)
                 if (progs.containsKey(id)) continue
-                val index = chanIndex[id] ?: -1
-                if (index < 0 || !EpgGuide.worthFetching(index, rowTop)) {
-                    asked.remove(id)
-                    continue
-                }
+                val index = chanIndex.getValue(id)
                 val v = view
                 val out = app.epg.range(s.id, listOf(channels[index]), v.loadFrom, v.loadTo, fetch = true)
                 progs[id] = out.getOrNull()?.get(id) ?: emptyList()

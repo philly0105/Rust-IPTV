@@ -7,6 +7,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
 import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -70,7 +71,7 @@ class LiveGuideTest {
     private class Screen(scope: TestScope, var list: LiveList, val guide: FakeGuide) {
         var focus = 0
         val lines = HashMap<String, NowEntry>()
-        val rows = LiveGuide(scope, lines, { list }, { focus }, { scope.testScheduler.currentTime }, guide::ask)
+        val rows = LiveGuide(scope, lines, { list.items }, { focus }, { scope.testScheduler.currentTime }, guide = guide::ask)
 
         /** The ids of the rows that show a programme. */
         fun shown(): Set<String> = lines.filterValues { it.now != null }.keys
@@ -129,6 +130,75 @@ class LiveGuideTest {
         )
         assertEquals("never two requests at a time", 1, s.guide.most)
         assertEquals(ids(6..22).toSet(), s.shown())
+    }
+
+    @Test fun rowsWithAGuideIdAreFetchedFirst() = runTest {
+        // Every third channel has a guide id: c0, c3, c6, ...
+        val mixed = channels.mapIndexed { i, c -> if (i % 3 == 0) c.copy(epgId = "guide$i") else c }
+        val s = Screen(this, LiveList(mixed), FakeGuide())
+        s.moveTo(10)
+        advanceUntilIdle()
+        assertEquals(
+            "the focused row, those with a guide id, then the rest: none is skipped",
+            listOf("c10", "c9", "c12", "c6", "c15", "c18", "c21", "c11", "c8", "c13", "c7", "c14", "c16", "c17", "c19", "c20", "c22"),
+            s.guide.fetched,
+        )
+        assertEquals(ids(6..22).toSet(), s.shown())
+        assertEquals(1, s.guide.most)
+    }
+
+    /** The player gets the list as it is: a channel can be in it twice. It shows ten rows below the focused one. */
+    @Test fun aChannelListedTwiceGetsItsLine() = runTest {
+        val twice = channels.take(30) + channels[5]
+        val guide = FakeGuide()
+        val lines = HashMap<String, NowEntry>()
+        var focus = 4
+        val rows = LiveGuide(this, lines, { twice }, { focus }, { testScheduler.currentTime }, after = 10, guide = guide::ask)
+        rows.ask()
+        advanceUntilIdle()
+        assertEquals(ids(0..14).toSet(), lines.filterValues { it.now != null }.keys)
+        focus = 30
+        lines.clear()
+        rows.ask()
+        advanceUntilIdle()
+        assertEquals("at its other row too", ids(26..29).toSet() + "c5", lines.filterValues { it.now != null }.keys)
+        assertEquals(guide.fetched.distinct(), guide.fetched)
+    }
+
+    /** The groups column of Live TV and the Guide: what a walk down it opens, and when. */
+    @Test fun aGroupOnDiskOpensAfterAShortRest() = runTest {
+        val opened = ArrayList<Pair<Int, Long>>()
+        val looked = ArrayList<Int>()
+        val onDisk = setOf(1, 2, 3, 4, 5, 6, 7, 8, 30)
+        var timer: Job? = null
+        fun focus(group: Int) {
+            timer?.cancel()
+            timer = launch {
+                Live.restOnGroup(400, held = { looked += group; group in onDisk }) { opened += group to testScheduler.currentTime }
+            }
+        }
+        // A held key repeats every 50 ms.
+        for (group in 0..29) {
+            focus(group)
+            advanceTimeBy(50)
+        }
+        assertTrue("nothing opens on the way, and no file is looked for", opened.isEmpty() && looked.isEmpty())
+        var from = testScheduler.currentTime
+        focus(30)
+        advanceTimeBy(101)
+        assertEquals("on disk", listOf(30 to from + 100), opened)
+        assertTrue("the rest goes on for what the group asks of the provider", timer!!.isActive)
+        advanceUntilIdle()
+        assertEquals("opened once", 1, opened.size)
+        assertEquals(from + 400, testScheduler.currentTime)
+
+        opened.clear()
+        from = testScheduler.currentTime
+        focus(40)
+        advanceTimeBy(300)
+        focus(41)
+        advanceUntilIdle()
+        assertEquals("one to fetch waits as before, one passed is not fetched", listOf(41 to from + 700), opened)
     }
 
     @Test fun aMoveOfOneRowStrandsNothing() = runTest {
@@ -297,7 +367,7 @@ class LiveGuideTest {
         var title: String? = null
         val lines = HashMap<String, NowEntry>()
         var focus = 0
-        val rows = LiveGuide(this, lines, { LiveList(channels) }, { focus }, { testScheduler.currentTime }) { asked, _ ->
+        val rows = LiveGuide(this, lines, { channels }, { focus }, { testScheduler.currentTime }) { asked, _ ->
             asked.associate { it.id to NowNext(title?.let { t -> Programme(0, Long.MAX_VALUE, t) }) }
         }
         rows.ask()
@@ -419,7 +489,7 @@ class LiveGuideTest {
         var focus = 10
         val lines = HashMap<String, NowEntry>()
         val jobs = Job(coroutineContext.job)
-        val rows = LiveGuide(CoroutineScope(coroutineContext + jobs), lines, { list }, { focus }, { 0L }) { asked, fetch ->
+        val rows = LiveGuide(CoroutineScope(coroutineContext + jobs), lines, { list.items }, { focus }, { 0L }) { asked, fetch ->
             epg.nowNext("s", asked, fetch, fetchMax = 1).getOrNull()
         }
         suspend fun idle() {

@@ -14,6 +14,8 @@
 //   epg/                  guide data, owned by the epg area
 //   anything else         provider side files (readText / writeText), kept across syncs
 //
+// Beside the source folders, {root}/home.json: Home as the next start draws it first (SavedHome).
+//
 // A sync writes into {root}/{sourceId}~new/ through a SyncWriter and the commit swaps it in:
 //   val w = cache.beginSync(source.id)
 //   val groups = w.putGroups(Kind.LIVE, groups)     // sets each group's index, cleans names
@@ -153,6 +155,17 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
 
     /** A read buffer for [ItemSlices], lent to one batch of reads by id at a time. */
     private val sliceBuffer = AtomicReference<ByteArray?>()
+
+    private val homeFile = File(root, "home.json")
+
+    /** The saved Home as [readHome] found it or [writeHome] last wrote it, null without one. */
+    @Volatile
+    var home: SavedHome? = null
+        private set
+
+    /** How often [dropHome] ran: written under the write lock. */
+    @Volatile
+    private var homeDrops = 0
 
     init {
         root.mkdirs()
@@ -494,6 +507,38 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
         return remembered(memKey(sourceId, f.name), f) as List<CatalogItem>?
     }
 
+    // ---- the saved Home ----------------------------------------------------------------------------
+
+    /** Reads home.json into [home], once when the app starts. Missing, damaged or of another format is none. */
+    fun readHome() = lock.read { home = readJson(homeFile, SavedHome.serializer())?.takeIf { it.v == SavedHome.FORMAT } }
+
+    /** What [writeHome] wants of the time its load was made: take it before the load. */
+    fun homeStamp(): Int = homeDrops
+
+    /**
+     * Writes home.json, unless it holds the same already. False when it could not be written, and
+     * when Clear cache, a source's removal or a renamed category came after `stamp`: the load it
+     * was made from is from before that, and the file would bring back what they took away.
+     */
+    fun writeHome(next: SavedHome, stamp: Int): Boolean = lock.read {
+        if (homeDrops != stamp) return false
+        if (next == home) return true
+        try {
+            replaceText(homeFile, json.encodeToString(SavedHome.serializer(), next))
+            home = next
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** The saved Home may hold what is gone now. Call with the write lock held. */
+    private fun dropHome() {
+        homeDrops++
+        homeFile.delete()
+        home = null
+    }
+
     // ---- sync ------------------------------------------------------------------------------------
 
     /** Starts a sync into an empty staging folder. */
@@ -518,6 +563,13 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
         /** Per kind, the groups carried over from the committed catalog: its index there to the index here. */
         private val carried = HashMap<String, HashMap<Int, Int>>()
 
+        /**
+         * A category of the committed catalog is gone or has another name. Locks and hidden
+         * categories go by name, so a title saved under the old one would escape a rule on the
+         * new one: the commit drops the saved Home.
+         */
+        private var renamed = false
+
         /** Per kind, the groups that keep their index and every title Recently added lists of them ([replaceItems]). */
         private val refreshed = HashMap<String, HashSet<Int>>()
 
@@ -537,6 +589,8 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
          */
         fun putGroups(kind: String, groups: List<Group>): List<Group> {
             val out = indexed(kind, groups)
+            val names = out.mapTo(HashSet()) { it.name }
+            if (groups(sourceId, kind).orEmpty().any { it.name !in names }) renamed = true
             write(file("$kind-groups.json"), json.encodeToString(ListSerializer(Group.serializer()), out))
             return out
         }
@@ -666,6 +720,7 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
                 try {
                     val target = dir(sourceId)
                     target.mkdirs()
+                    if (renamed) dropHome()
                     replaced = meta(sourceId)
                     File(target, "meta.json").delete()
                     // A carried group's file stays, or goes to its new index by way of a name no
@@ -1025,6 +1080,7 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
     fun clearSource(sourceId: String) {
         lock.write {
             dir(sourceId).deleteRecursively()
+            dropHome()
             memory.wroteSource(dir(sourceId).name)
         }
     }
@@ -1033,6 +1089,7 @@ class Cache(val root: File, memoryBytes: Long = memoryFor(Runtime.getRuntime().m
     fun clearAll() {
         lock.write {
             root.listFiles()?.forEach { it.deleteRecursively() }
+            dropHome()
             memory.wroteAll()
         }
     }

@@ -9,6 +9,7 @@ package com.philly.tsrustiptv.core
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 
 /** A Store entry to resolve. `restore`: rebuild the title from its saved name when the catalog dropped it. */
 data class HomeEntry(val entry: Entry, val restore: Boolean = false)
@@ -76,6 +77,61 @@ data class HomeStamp(
      * sources, and no Clear cache in between. Cards are built from it under today's parental rules.
      */
     fun showsUnder(now: HomeStamp): Boolean = ids == now.ids && cleared == now.cleared
+}
+
+/**
+ * Home as the next start of the app draws it before its first load (home.json, see
+ * `Cache.writeHome`): what the titles its rails showed resolved to, a rail's first cards of each,
+ * and the hero's details. `Home.saved` makes it and `Home.fromSaved` turns it back into a load.
+ * It holds no list and no position (those are the Store's), and what a card shows of a title only:
+ * no stream address, header or provider key, so nothing in it can be played.
+ */
+@Serializable
+data class SavedHome(
+    /** [FORMAT], or the file is of another version of the app and reads as missing. */
+    val v: Int = 0,
+    /** The sources it was made from: with others saved now it is not shown. */
+    val sources: List<String> = emptyList(),
+    /** The titles of the Store's lists, each once. */
+    val titles: List<SavedCard> = emptyList(),
+    val recentMovies: List<SavedCard> = emptyList(),
+    val recentSeries: List<SavedCard> = emptyList(),
+    /** The hero's details with its card's key. */
+    val heroKey: String = "",
+    val hero: HeroInfo? = null,
+) {
+    companion object {
+        const val FORMAT = 1
+    }
+}
+
+/** What one ref resolved to. An episode's `series` is its series. */
+@Serializable
+data class SavedCard(
+    val ref: String,
+    val group: String = "",
+    val groupIndex: Int? = null,
+    val live: Channel? = null,
+    val movie: Movie? = null,
+    val series: Series? = null,
+    val episode: Episode? = null,
+    val seriesId: String = "",
+    val season: Int = 0,
+    val restored: Boolean = false,
+) {
+    fun res(): HomeRes? {
+        val p = parseRef(ref) ?: return null
+        val own = p.kind != Kind.EPISODE
+        return HomeRes(
+            ref, p.kind, p.sourceId, p.id, groupIndex, group, item = if (own) live ?: movie ?: series else null, episode = episode,
+            seriesId = seriesId, series = if (own) null else series, season = season, restored = restored,
+        )
+    }
+
+    fun recent(): RecentEntry? {
+        val res = res()
+        return RecentEntry(res?.sourceId ?: return null, groupIndex ?: 0, group, res.item ?: return null)
+    }
 }
 
 class HomeResolver(private val catalog: Catalog, private val cache: Cache) {

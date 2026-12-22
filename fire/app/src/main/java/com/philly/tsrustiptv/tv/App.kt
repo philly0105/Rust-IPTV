@@ -8,8 +8,8 @@
 //     app.player     the one PlayerEngine  app.scope     a main-thread scope that outlives screens
 //     app.streaming  the Streaming queries app.featured  a featured title's details
 //
-// The graph is built off the main thread (the Store reads its files); `ready` completes
-// when it is there. MainActivity waits for it, so screens never see it
+// The graph is built off the main thread (the Store and the saved Home are read from their
+// files); `ready` completes when it is there. MainActivity waits for it, so screens never see it
 // half built. Nothing of the graph may be read before `ready`.
 package com.philly.tsrustiptv.tv
 
@@ -181,8 +181,10 @@ class App : Application() {
         scope.launch(Dispatchers.IO) { okHttp }
         scope.launch {
             withContext(Dispatchers.IO) {
-                store = Store(File(filesDir, "store"))
                 cache = Cache(File(filesDir, "tsr"))
+                // A small file, read beside the Store's: `ready` waits for both.
+                launch { cache.readHome() }
+                store = Store(File(filesDir, "store"))
                 parental = Parental(store)
                 http = OkHttpHttp { okHttp }
                 // Costs nothing yet: the ExoPlayer is built by warmUp below, 3 s after the start,

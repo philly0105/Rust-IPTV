@@ -5,6 +5,7 @@
 //
 //   Requests    requestLists(names): the Store lists HomeResolver.load resolves
 //   Cards       cards, homeRails, librarySections, searchRails
+//   Saved Home  saved, fromSaved: what the next start draws before its first load
 //   Actions     heroActions, menuItems, defaultAction, playAction, playRequest
 //   Layout      cardMetrics, visibleCount, railOffset, pageY (in dp), railAhead
 //   Searches    pushRecent, recentSearches, saveRecentSearch, removeRecentSearch; SearchFlow
@@ -13,6 +14,7 @@
 // and actions carry a label key (HomeLabel) the app maps to a string.
 package com.philly.tsrustiptv.core
 
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -110,6 +112,7 @@ data class HomeRail(val id: String, val cardType: String, val cards: List<HomeCa
 data class HomeHero(val card: HomeCard, val resume: Boolean)
 
 /** What the hero's line shows of a title's details (from MovieInfo or SeriesInfo). */
+@Serializable
 data class HeroInfo(
     val year: String = "",
     val genre: String = "",
@@ -168,6 +171,12 @@ class Home(private val store: Store, private val parental: Parental, private val
 
         /** Cards in Home's Continue watching rail. */
         const val RESUME_MAX = 60
+
+        /** The Store lists Home's rails are made from. */
+        val homeLists = listOf(RESUME, FAV_LIVE, HISTORY, MYLIST)
+
+        /** Cards of each rail the saved Home holds: a page of the widest one and some to spare. */
+        const val SAVED_CARDS = 12
 
         /** How many cards each of Home's Store rails shows: what `HomeResolver.load` resolves for Home. */
         val railLimits = mapOf(RESUME to RESUME_MAX, FAV_LIVE to 30, HISTORY to 20, MYLIST to 30)
@@ -518,6 +527,77 @@ class Home(private val store: Store, private val parental: Parental, private val
         HomeRail("recentMovie", HomeCard.POSTER, recentCards("recentMovie", Kind.MOVIE, data.recentMovies, 30)),
         HomeRail("recentSeries", HomeCard.POSTER, recentCards("recentSeries", Kind.SERIES, data.recentSeries, 30)),
     )
+
+    // ---- the saved Home --------------------------------------------------------------------------
+
+    /**
+     * What the next start may draw before its first load, from the load Home shows (its lists are
+     * [homeLists]), the `sources` it was made from and the hero's details with their card's key.
+     */
+    fun saved(data: HomeLoad, sources: List<String>, hero: Pair<String, HeroInfo>?): SavedHome {
+        val logins = HashMap<String, List<String>>()
+
+        // A picture's address is kept unless it carries a login: user info, a query, or a part of
+        // the path that is the source's own.
+        fun image(sourceId: String, url: String): String {
+            val login = logins.getOrPut(sourceId) {
+                store.source(sourceId)?.let { listOf(it.username, it.password, it.mac) }.orEmpty().filter { it.isNotEmpty() }
+            }
+            return if ('?' in url || '@' in url || url.split('/').any { it in login }) "" else url
+        }
+
+        fun channel(sourceId: String, c: Channel) = Channel(c.id, c.name, logo = image(sourceId, c.logo), quality = c.quality)
+        fun movie(sourceId: String, m: Movie) = Movie(m.id, m.name, image(sourceId, m.poster), year = m.year, rating = m.rating, added = m.added)
+        fun series(sourceId: String, s: Series) = Series(s.id, s.name, image(sourceId, s.poster), year = s.year, rating = s.rating, added = s.added)
+
+        fun title(r: HomeRes): SavedCard {
+            val item = r.item
+            return SavedCard(
+                r.ref, r.group, r.groupIndex,
+                live = (item as? Channel)?.let { channel(r.sourceId, it) },
+                movie = (item as? Movie)?.let { movie(r.sourceId, it) },
+                series = (item as? Series ?: r.series)?.let { series(r.sourceId, it) },
+                episode = r.episode?.let { Episode(it.id, it.num, it.title, still = image(r.sourceId, it.still)) },
+                seriesId = r.seriesId, season = r.season, restored = r.restored,
+            )
+        }
+
+        fun recent(kind: String, entries: List<RecentEntry>): List<SavedCard> = entries.asSequence()
+            .map { HomeRes(ref(it.sourceId, kind, it.item.id), kind, it.sourceId, it.item.id, it.groupIndex, it.group, it.item) }
+            .filter { !parental.isHidden(it.ref, it.group) }
+            .take(SAVED_CARDS).map(::title).toList()
+
+        val heroSource = hero?.let { parseRef(it.first)?.sourceId } ?: ""
+        return SavedHome(
+            v = SavedHome.FORMAT,
+            sources = sources,
+            titles = homeLists.flatMap { name ->
+                data.lists[name].orEmpty().asSequence().filter { shows(name, it) }.take(SAVED_CARDS).mapNotNull { it.res }.map(::title).toList()
+            }.distinctBy { it.ref },
+            recentMovies = recent(Kind.MOVIE, data.recentMovies),
+            recentSeries = recent(Kind.SERIES, data.recentSeries),
+            heroKey = hero?.first ?: "",
+            hero = hero?.second?.let { it.copy(backdrop = image(heroSource, it.backdrop)) },
+        )
+    }
+
+    /**
+     * The load a saved Home stands for, to be shown until the first real one is there. The lists
+     * are the Store's of now, in their order and with their positions, without the entries the
+     * file has no title for: what was removed or watched since is not in it. [homeRails] makes the
+     * cards under the parental rules of now, as from any load. Null when the sources differ.
+     */
+    fun fromSaved(saved: SavedHome): HomeLoad? {
+        if (saved.sources != store.sources().map { it.id }) return null
+        val titles = saved.titles.associateBy { it.ref }
+        return HomeLoad(
+            lists = requestLists(homeLists).mapValues { (_, entries) ->
+                entries.mapNotNull { e -> titles[e.entry.r]?.let { Resolved(e.entry, it.res()) } }
+            },
+            recentMovies = saved.recentMovies.mapNotNull { it.recent() },
+            recentSeries = saved.recentSeries.mapNotNull { it.recent() },
+        )
+    }
 
     /**
      * The rails of one library tab, empty ones left out. `data` is the resolver's answer for lists

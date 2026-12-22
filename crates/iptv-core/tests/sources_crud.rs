@@ -308,11 +308,26 @@ async fn startup_pass_skips_a_fresh_source() {
 async fn concurrent_refreshes_share_one_import() {
     let mut env = env().await;
     let st = env.state.clone();
-    let src = add_text(&st, "T", TWO).await;
+    let stub = stub(ONE).await;
+    let src = sources::add(st.clone(), url_args(&stub.url(), true))
+        .await
+        .map_err(|e| e.error)
+        .unwrap();
+    // A changed playlist: an unchanged one is not saved, so it never waits
+    // for the save slot below.
+    stub.set_body(TWO);
     drain(&mut env.events);
-    let (a, b) = tokio::join!(
+    // A small import can end before the second refresh starts, and then there
+    // is nothing to join: the import waits for the save slot until both have
+    // started.
+    let slot = sources::save_slot(&st).await.unwrap();
+    let (a, b, ()) = tokio::join!(
         sources::refresh(st.clone(), &src.id),
-        sources::refresh(st.clone(), &src.id)
+        sources::refresh(st.clone(), &src.id),
+        async {
+            tokio::task::yield_now().await;
+            drop(slot);
+        }
     );
     assert!(a.is_ok() && b.is_ok());
     assert_eq!(a.unwrap().id, b.unwrap().id);

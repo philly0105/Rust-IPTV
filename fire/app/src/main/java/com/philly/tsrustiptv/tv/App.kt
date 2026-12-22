@@ -44,6 +44,7 @@ import com.philly.tsrustiptv.tv.debug.DebugSources
 import com.philly.tsrustiptv.tv.player.PlayerEngine
 import com.philly.tsrustiptv.tv.ui.ToastKind
 import com.philly.tsrustiptv.tv.ui.errorText
+import com.philly.tsrustiptv.tv.ui.syncDoneText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -302,7 +303,7 @@ class App : Application() {
             // Deleted meanwhile (Reset, the Sources screen): nothing to update or report.
             if (store.source(source.id) == null) continue
             when (val out = catalog.sync(source.id)) {
-                is Outcome.Ok -> toast(getString(R.string.sync_done, source.name), ToastKind.Success)
+                is Outcome.Ok -> toast(syncDoneText(this, source, refresh = false), ToastKind.Success)
                 is Outcome.Err -> {
                     // Stopped by Clear cache or Reset, or deleted while it waited: not a failure.
                     if (out.code == ErrorCode.CANCELLED || store.source(source.id) == null) continue

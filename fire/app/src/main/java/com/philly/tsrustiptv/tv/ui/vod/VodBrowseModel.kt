@@ -44,6 +44,7 @@ import com.philly.tsrustiptv.tv.ui.Navigator
 import com.philly.tsrustiptv.tv.ui.Route
 import com.philly.tsrustiptv.tv.ui.ToastKind
 import com.philly.tsrustiptv.tv.ui.errorText
+import com.philly.tsrustiptv.tv.ui.syncDoneText
 import com.philly.tsrustiptv.tv.ui.syncStageText
 import com.philly.tsrustiptv.tv.ui.widgets.MenuItem
 import kotlinx.coroutines.CoroutineScope
@@ -255,7 +256,12 @@ class VodBrowseModel(
     /** Loads the screen, behind the kept grid when [restore] put one up. */
     fun start() {
         // The kept grid is on screen and nothing it was read from changed: there is nothing to read.
-        if (keptCurrent) return
+        if (keptCurrent) {
+            val s = source ?: return
+            val cat = categories.getOrNull(catIndex) ?: return
+            viewJob = scope.launch { askAgain(s, cat) }
+            return
+        }
         loadSources(quiet = titles.isNotEmpty())
     }
 
@@ -526,7 +532,19 @@ class VodBrowseModel(
                 if (!quiet && total > 0) spinner = text(R.string.vod_loading_titles_percent, done * 100 / total)
             }
             onOpened(out, at)
+            if (out is Outcome.Ok) askAgain(s, cat)
         }
+    }
+
+    /**
+     * The category on screen came from the cache. When it is old the provider is asked for it
+     * again behind the posters, and only a list that changed takes their place, as a reload does.
+     */
+    private suspend fun askAgain(s: Source, cat: VodCategory) {
+        if (!cat.lazy) return
+        val count = app.behindTheScreen { app.catalog.itemsAgain(s.id, kind, cat.groupIndex) } ?: return
+        groups = groups.map { if (it.index == cat.groupIndex) it.copy(count = count) else it }
+        open(quiet = true)
     }
 
     private fun onOpened(out: Outcome<VodView>, at: VodBasis?) {
@@ -665,8 +683,8 @@ class VodBrowseModel(
         nav.toast(text(R.string.vod_refreshing, nameOf(s)))
         // On the app's scope: the sync goes on when this screen is left.
         app.scope.launch {
-            when (val out = app.catalog.sync(s.id, force = true)) {
-                is Outcome.Ok -> nav.toast(text(R.string.sync_done, nameOf(s)), ToastKind.Success)
+            when (val out = app.catalog.refresh(s.id)) {
+                is Outcome.Ok -> nav.toast(syncDoneText(app, s.copy(name = nameOf(s)), refresh = true), ToastKind.Success)
                 // Stopped by Clear cache or Reset, or the source deleted meanwhile: not a failure.
                 is Outcome.Err -> if (out.code != ErrorCode.CANCELLED && app.store.source(s.id) != null) {
                     nav.toast(text(R.string.sync_failed, nameOf(s)) + " " + errorText(context, out), ToastKind.Error)

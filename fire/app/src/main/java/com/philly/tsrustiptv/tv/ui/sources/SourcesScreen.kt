@@ -88,6 +88,7 @@ import com.philly.tsrustiptv.tv.ui.isRewKey
 import com.philly.tsrustiptv.tv.ui.isRightKey
 import com.philly.tsrustiptv.tv.ui.isUpKey
 import com.philly.tsrustiptv.tv.ui.onKeys
+import com.philly.tsrustiptv.tv.ui.syncDoneText
 import com.philly.tsrustiptv.tv.ui.widgets.ActionButton
 import com.philly.tsrustiptv.tv.ui.widgets.MenuItem
 import com.philly.tsrustiptv.tv.ui.widgets.ProgressBar
@@ -135,7 +136,7 @@ private class SourcesModel(private val app: App, private val nav: Navigator, pri
             CatalogStatus(progressText(context, progress), "accent", Sources.progressFraction(progress).toFloat())
         refreshing.containsKey(source.id) -> CatalogStatus(context.getString(R.string.sources_queued), "accent", -1f)
         failed.containsKey(source.id) -> CatalogStatus(context.getString(R.string.sources_last_error), "bad", -1f)
-        else -> CatalogStatus(phraseText(context, Sources.ageText(source.lastSync, now)), "muted", -1f)
+        else -> CatalogStatus(phraseText(context, Sources.updatedText(source, now)), "muted", -1f)
     }
 
     fun refresh(source: Source) {
@@ -144,14 +145,14 @@ private class SourcesModel(private val app: App, private val nav: Navigator, pri
         failed.remove(source.id)
         nav.toast(context.getString(R.string.sources_refreshing, source.name))
         app.scope.launch {
-            val out = app.catalog.sync(source.id, force = true)
+            val out = app.catalog.refresh(source.id)
             refreshing.remove(source.id)
             val name = app.store.source(source.id)?.name ?: source.name
             when (out) {
                 is Outcome.Ok -> {
                     // The account may have changed with the catalog: ask again.
                     accounts.remove(source.id)
-                    nav.toast(context.getString(R.string.sync_done, name), ToastKind.Success)
+                    nav.toast(syncDoneText(app, source.copy(name = name), refresh = true), ToastKind.Success)
                 }
                 is Outcome.Err -> {
                     // Stopped by Clear cache or Reset, or deleted meanwhile: nothing failed.
@@ -201,9 +202,11 @@ fun SourcesScreen() {
 
     val stamp by app.store.sourcesChanged.collectAsState()
     val progress by app.catalog.syncProgress.collectAsState()
-    // Read again when a sync ends too: one that found nothing new moves only the source's
-    // "Updated" time, which sourcesChanged does not announce.
-    val sources = remember(stamp, progress?.active) { app.store.sources() }
+    val titles by app.indexer.revision.collectAsState()
+    // Read again when a sync ends too, and when the background index is through with the title
+    // lists: one that found nothing new moves only the source's "Updated" time, which
+    // sourcesChanged does not announce.
+    val sources = remember(stamp, progress?.active, titles) { app.store.sources() }
     val max = Sources.maxSources
     val full = sources.size >= max
     val hasDemo = sources.any { it.id == demoSource().id }

@@ -52,6 +52,7 @@ import com.philly.tsrustiptv.tv.ui.PlayRequest
 import com.philly.tsrustiptv.tv.ui.Route
 import com.philly.tsrustiptv.tv.ui.ToastKind
 import com.philly.tsrustiptv.tv.ui.errorText
+import com.philly.tsrustiptv.tv.ui.syncDoneText
 import com.philly.tsrustiptv.tv.ui.pinErrorText
 import com.philly.tsrustiptv.tv.ui.unlockPromptText
 import com.philly.tsrustiptv.tv.ui.widgets.MenuItem
@@ -538,7 +539,28 @@ internal class LiveState(
                 is Outcome.Ok -> setItems(out.data)
                 is Outcome.Err -> if (out.code != ErrorCode.CANCELLED) showError(errorText(app, out))
             }
+            if (entries != null || out !is Outcome.Ok) return@launch
+            // The group came from the cache: an old one is asked for again behind the list, and
+            // only one that changed takes its place.
+            app.behindTheScreen { app.catalog.itemsAgain(id, Kind.LIVE, entry.index) } ?: return@launch
+            Live.loadGroup(app.catalog, parental, id, entry.index, entry.name, quality).getOrNull()?.let { swapItems(it) }
         }
+    }
+
+    /**
+     * Puts the group's new channels in the place of the ones on screen. The rows are keyed by
+     * channel, so the list and focus stay where they are; only the index of the focused channel
+     * moves, and one that is gone hands focus to its place.
+     */
+    private fun swapItems(loaded: LiveList) {
+        if (listState != ListState.LIST || loaded.size == 0) return setItems(loaded)
+        val index = loaded.indexById[focusedChannelId()]
+        val pane = at() == Area.PANE
+        list = loaded
+        channelFocus = index ?: channelFocus.coerceAtMost(loaded.size - 1)
+        if (index == null && pane) focusPane(channelFocus)
+        guide.rest()
+        askGuide()
     }
 
     // ---- the channel list ------------------------------------------------------------------------
@@ -1003,10 +1025,10 @@ internal class LiveState(
         nav.toast(app.getString(R.string.live_toast_refreshing, source.name), ToastKind.Info)
         // The catalog is rewritten: sourcesChanged reloads the lists; this only reports the outcome.
         app.scope.launch {
-            val out = app.catalog.sync(source.id, force = true)
+            val out = app.catalog.refresh(source.id)
             syncing = false
             when (out) {
-                is Outcome.Ok -> nav.toast(app.getString(R.string.sync_done, source.name), ToastKind.Success)
+                is Outcome.Ok -> nav.toast(syncDoneText(app, source, refresh = true), ToastKind.Success)
                 // Stopped by Clear cache or Reset, or the source deleted meanwhile: not a failure.
                 is Outcome.Err -> if (out.code != ErrorCode.CANCELLED && store.source(source.id) != null) {
                     nav.toast(app.getString(R.string.sync_failed, source.name) + " " + errorText(app, out), ToastKind.Error)

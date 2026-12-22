@@ -9,8 +9,10 @@ import com.philly.tsrustiptv.core.DayLabel
 import com.philly.tsrustiptv.core.ErrorCode
 import com.philly.tsrustiptv.core.Outcome
 import com.philly.tsrustiptv.core.PinError
+import com.philly.tsrustiptv.core.Source
 import com.philly.tsrustiptv.core.dayLabel
 import com.philly.tsrustiptv.core.positionText
+import com.philly.tsrustiptv.tv.App
 import com.philly.tsrustiptv.tv.R
 
 /** What an error code means and what to do, one or two short sentences. */
@@ -53,6 +55,20 @@ fun dayText(context: Context, sec: Long, nowSec: Long): String = when (val d = d
     DayLabel.Yesterday -> context.getString(R.string.day_yesterday)
     is DayLabel.Date -> d.text
 }
+
+/**
+ * What a sync that ended well is reported as. An Xtream sync looks at the categories only, and the
+ * person's own Refresh (`refresh`) has the background index go through the titles after it, except
+ * on the relay's source, whose titles are asked for as categories are opened.
+ */
+fun syncDoneText(app: App, source: Source, refresh: Boolean): String = app.getString(
+    when {
+        source.type != "xtream" -> R.string.sync_done
+        refresh && !app.catalog.relaySearches(source.id) -> R.string.sync_done_titles
+        else -> R.string.sync_done_categories
+    },
+    source.name,
+)
 
 /** A sync stage (`SyncProgress.stage`) for a progress line. */
 fun syncStageText(context: Context, stage: String): String = context.getString(

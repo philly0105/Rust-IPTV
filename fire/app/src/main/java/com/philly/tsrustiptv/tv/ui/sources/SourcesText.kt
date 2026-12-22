@@ -3,7 +3,7 @@
 // `src_strings` keys.
 //
 //     sourcesText(context, "type.xtream")                  // "Xtream Codes"
-//     phraseText(context, Sources.ageText(lastSync, now))   // "Updated 5 min ago"
+//     phraseText(context, Sources.updatedText(source, now)) // "Updated 5 min ago"
 package com.philly.tsrustiptv.tv.ui.sources
 
 import android.content.Context
@@ -67,6 +67,7 @@ private fun sourcesStringId(key: String): Int = when (key) {
     "count.series" -> R.string.sources_count_series
     "count.none" -> R.string.sources_count_none
     "age.never" -> R.string.sources_age_never
+    "age.categories" -> R.string.sources_age_categories
     "age.now" -> R.string.sources_age_now
     "age.min" -> R.string.sources_age_min
     "age.hours" -> R.string.sources_age_hours

@@ -312,6 +312,48 @@ class Home(private val store: Store, private val parental: Parental, private val
             return out.map { it.key to it.value }
         }
 
+        /**
+         * Finds out what is on for the channels of `cards`, for those `lines` (by source, then
+         * channel id) has no answer for or an old one. What the guide holds comes first and at
+         * once; then the provider is asked for the others, one channel at a time in the cards'
+         * order, so each line shows with its own answer. `show` runs after each, with the ids
+         * answered. `guide` as in [LiveGuide]; a source it fails for is left for the next call.
+         */
+        suspend fun whatsOn(
+            cards: List<HomeCard>,
+            lines: MutableMap<String, MutableMap<String, NowEntry>>,
+            guide: suspend (sourceId: String, channels: List<Channel>, fetch: Boolean) -> Map<String, NowNext>?,
+            show: (sourceId: String, ids: Set<String>) -> Unit,
+        ) {
+            val waiting = ArrayList<Pair<String, Channel>>()
+            val failed = HashSet<String>()
+
+            suspend fun ask(sourceId: String, channels: List<Channel>, fetch: Boolean): Map<String, NowNext>? {
+                if (sourceId in failed) return null
+                val answer = guide(sourceId, channels, fetch)
+                if (answer == null) {
+                    failed.add(sourceId)
+                    return null
+                }
+                val at = nowSec()
+                val known = lines.getOrPut(sourceId) { HashMap() }
+                // A failed or ended listing comes back with nothing on now: marked all the same.
+                for ((id, v) in answer) known[id] = NowEntry(at, v.now, v.next)
+                if (answer.isNotEmpty()) show(sourceId, answer.keys)
+                return answer
+            }
+
+            for ((sourceId, channels) in channelsBySource(cards)) {
+                val due = Live.staleChannels(channels, 0, channels.lastIndex, lines[sourceId] ?: emptyMap(), nowSec(), LiveGuide.MAX_AGE)
+                // A favourite is often in the history too. A channel without an id is never answered.
+                for (part in due.filter { it.id.isNotEmpty() }.distinctBy { it.id }.chunked(LiveGuide.PART)) {
+                    val held = ask(sourceId, part, false) ?: break
+                    part.filter { it.id !in held }.mapTo(waiting) { sourceId to it }
+                }
+            }
+            for ((sourceId, channel) in waiting) ask(sourceId, listOf(channel), true)
+        }
+
         /** What a channel card shows from nowNext's answer, or null when the guide has nothing on now. */
         fun nowPatch(card: HomeCard, nowNext: Map<String, NowNext>, nowSec: Long): NowPatch? {
             val now = nowNext[card.id]?.now ?: return null

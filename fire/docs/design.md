@@ -1215,6 +1215,8 @@ opens on its wait as before. Sources without a catalog are still synced once per
 the details of rebuilt titles asked once per screen, from the kept load too. What's on for the
 channel rails is asked once the load has answered or found nothing to load, not from the first
 frame: a listing request started there would be aborted by the load's answer and sent again.
+What the guide holds is shown at once, then the provider is asked for the other channels one at a
+time in the rails' order, each card showing its own answer (`Home.whatsOn`).
 
 Home composes a rail from the moment the page, placed for the focused row, has the rail's top
 above the footer, and keeps it composed from then on; 400 ms after the view last changed (or

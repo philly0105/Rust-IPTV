@@ -214,7 +214,7 @@ fun HomeScreen() {
     var tilesFocused by remember { mutableStateOf(false) }
     val now = remember { mutableStateMapOf<String, NowPatch>() }
     // What the guide answered, by source and channel id, with when it was asked.
-    val nowCache = remember { HashMap<String, HashMap<String, NowEntry>>() }
+    val nowCache = remember { HashMap<String, MutableMap<String, NowEntry>>() }
 
     // The row that has focus, or had it last.
     var rowId by remember { mutableStateOf(HERO) }
@@ -357,31 +357,31 @@ fun HomeScreen() {
     }
 
     // What's on, for the channel rails: after every reload and every minute, only while the screen
-    // is on top and the app is in front. A channel is asked again after 10 minutes or once its
-    // programme has ended, like Live TV does, so a guide without data (or a failing panel) isn't
-    // asked every minute; the cards redraw from the cache each minute.
+    // is on top and the app is in front: what the guide holds at once, then the others from the
+    // provider one at a time, each card with its own answer (Home.whatsOn). A channel is asked
+    // again after 10 minutes or once its programme has ended, like Live TV does, so a guide
+    // without data (or a failing panel) isn't asked every minute; the cards redraw from the cache
+    // each minute.
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
     val ticking = active && lifecycleState.isAtLeast(Lifecycle.State.STARTED)
     LaunchedEffect(ticking, applied) {
         if (!ticking || applied == 0) return@LaunchedEffect
         while (true) {
             val cards = homeRails.filter { it.second == HomeCard.CHANNEL }.flatMap { states.getValue(it.first).cards }
-            for ((sourceId, channels) in Home.channelsBySource(cards)) {
-                val cache = nowCache.getOrPut(sourceId) { HashMap() }
-                val due = Live.staleChannels(channels, 0, channels.lastIndex, cache, nowSec(), 600)
-                if (due.isEmpty()) continue
-                val answer = app.epg.nowNext(sourceId, due).getOrNull() ?: continue
-                // A failed or ended listing comes back with nothing on now: marked all the same.
-                // Channels past the fetch cap are absent and stay due.
-                val at = nowSec()
-                for ((id, v) in answer) cache[id] = NowEntry(at, v.now, v.next)
+            fun draw(some: List<HomeCard>) {
+                val t = nowSec()
+                for (card in some) {
+                    val entry = nowCache[card.sourceId]?.get(card.id)
+                    val patch = Home.nowPatch(card, mapOf(card.id to NowNext(Live.cachedNow(entry, t))), t)
+                    if (patch != null) now[card.key] = patch else now.remove(card.key)
+                }
             }
-            val t = nowSec()
-            for (card in cards) {
-                val entry = nowCache[card.sourceId]?.get(card.id)
-                val patch = Home.nowPatch(card, mapOf(card.id to NowNext(Live.cachedNow(entry, t))), t)
-                if (patch != null) now[card.key] = patch else now.remove(card.key)
-            }
+            draw(cards)
+            Home.whatsOn(
+                cards, nowCache,
+                guide = { sourceId, channels, fetch -> app.epg.nowNext(sourceId, channels, fetch, fetchMax = 1).getOrNull() },
+                show = { sourceId, ids -> draw(cards.filter { it.sourceId == sourceId && it.id in ids }) },
+            )
             delay(60_000)
         }
     }

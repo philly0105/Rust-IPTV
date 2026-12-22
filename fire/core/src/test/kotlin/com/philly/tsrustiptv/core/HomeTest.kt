@@ -568,6 +568,39 @@ class HomeTest {
         assertFalse(w.resolver.detailsArrived(data))
     }
 
+    @Test fun whatsOnShowsTheHeldGuideFirstThenAsksOneChannelAtATime() = runBlocking {
+        fun card(source: String, id: String, list: String) =
+            HomeCard("$source|live|$id", Kind.LIVE, source, id, list, HomeCard.CHANNEL, item = Channel(id, id))
+        // 20 favourites, two of them in the history as well, and a channel of a source whose guide fails.
+        val cards = (1..20).map { card("a", "c$it", Home.FAV_LIVE) } + card("a", "c3", Home.HISTORY) + card("a", "c20", Home.HISTORY) +
+            card("a", "", Home.HISTORY) + card("b", "x", Home.HISTORY) + card("b", "y", Home.HISTORY)
+        val lines = HashMap<String, MutableMap<String, NowEntry>>()
+        val held = setOf("c2", "c19")
+        val asked = ArrayList<List<String>>()
+        val shown = ArrayList<Set<String>>()
+        suspend fun round() = Home.whatsOn(
+            cards, lines,
+            guide = { source, channels, fetch ->
+                if (fetch) asked.add(channels.map { it.id })
+                when {
+                    source == "b" -> null
+                    fetch -> channels.associate { it.id to NowNext() }
+                    else -> channels.filter { it.id in held }.associate { it.id to NowNext(Programme(0, Long.MAX_VALUE, "On")) }
+                }
+            },
+            show = { _, ids -> shown.add(ids.toSet()) },
+        )
+        round()
+        assertEquals("what the guide holds shows before anything is asked", listOf(setOf("c2"), setOf("c19")), shown.take(2))
+        val rest = (1..20).map { "c$it" } - held
+        assertEquals("each other channel once, in order, past the twelfth too", rest.map { listOf(it) }, asked)
+        assertEquals(rest.map { setOf(it) }, shown.drop(2))
+        // A channel without a guide counts as answered: a minute later nothing is asked.
+        asked.clear()
+        round()
+        assertEquals(emptyList<List<String>>(), asked)
+    }
+
     @Test fun recentSearches() {
         assertEquals(listOf("news", "bbc", "sky"), Home.pushRecent(listOf("bbc", "News", "sky"), "news ", 3))
         assertEquals(listOf("d", "a", "b"), Home.pushRecent(listOf("a", "b", "c"), "d", 3))

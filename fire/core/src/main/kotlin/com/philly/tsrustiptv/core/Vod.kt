@@ -58,7 +58,7 @@ data class VodViewOptions(
 data class VodView(val items: List<VodTitle>, val decades: List<DecadeCount>)
 
 /** The Store's marks for one kind of one source (see [Vod.marks]). */
-class VodMarks(
+data class VodMarks(
     val watched: Set<String>,
     /** Newest first. */
     val positions: List<Entry>,

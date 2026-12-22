@@ -2078,6 +2078,10 @@ after 10 wrong codes, no outside connections. The pages are the Roku's (`Sources
   focus animation moves frame for frame as the `animateFloatAsState` it replaced did, a turn back
   included) and `GuideRowTest` (what a guide row and its cells are handed when focus moves
   sideways: nothing new, but for the two cells focus left and reached).
+- `:core` is compiled without the Compose plugin, so the compiler takes its classes for changeable
+  and compares them by identity, and every reload would compose every card again.
+  `app/compose-stability.conf` lists the models it may compare with `equals`. `StabilityListTest`
+  fails when a class there has a property that can change, or no `equals` of its own.
 - Device checks run on the Android TV emulator and on the Fire TV over `adb` (`fire/README.md`).
 
 Streaming's rules are pinned by the desktop's own cases, exported into

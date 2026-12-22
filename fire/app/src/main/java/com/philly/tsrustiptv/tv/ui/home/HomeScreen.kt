@@ -19,6 +19,7 @@
 // rested: a Home that opens composes the rails it shows, not all six.
 package com.philly.tsrustiptv.tv.ui.home
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -451,6 +452,16 @@ fun HomeScreen() {
     val waiting = !loaded || syncsRunning > 0 || syncing
     val failed = syncError
     val showEmpty = rows.isEmpty() && (!waiting || failed != null)
+
+    // The time from launch to Home's rails, for logcat ("Fully drawn"): the frame that has them is
+    // on its way when the next one starts.
+    val activity = LocalActivity.current
+    LaunchedEffect(rows.isNotEmpty()) {
+        if (rows.isEmpty() || HomeMemory.reported) return@LaunchedEffect
+        withFrameNanos { }
+        HomeMemory.reported = true
+        activity?.reportFullyDrawn()
+    }
 
     // What Select does on the focused card, for the footer. Read through a derived state: moving
     // along a rail composes the screen again only when the label changes, not for every card.

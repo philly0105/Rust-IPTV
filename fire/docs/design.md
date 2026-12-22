@@ -1239,6 +1239,9 @@ The first Home of a process has no kept load and builds its first frame from `ho
   on the new one. A write whose load began before any of those is refused (`Cache.homeStamp`).
 - Missing, damaged or of another `SavedHome.FORMAT`, Home opens on its wait.
 
+When Home's rails are first drawn in a process it calls `reportFullyDrawn`, so logcat's "Fully
+drawn" line has the time from launch to content (it means that only for a start on Home).
+
 Home composes a rail from the moment the page, placed for the focused row, has the rail's top
 above the footer, and keeps it composed from then on; 400 ms after the view last changed (or
 after focus left the tab bar) it composes the one rail under the last in view as well, never

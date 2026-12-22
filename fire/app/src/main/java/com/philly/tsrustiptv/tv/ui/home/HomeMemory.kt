@@ -42,6 +42,9 @@ object HomeMemory {
     @Volatile
     var heroInfo: Pair<String, HeroInfo>? = null
 
+    /** `reportFullyDrawn` was called: once per process. Main thread. */
+    var reported = false
+
     private var saving: Job? = null
 
     /**

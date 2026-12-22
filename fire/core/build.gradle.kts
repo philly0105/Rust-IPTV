@@ -26,7 +26,7 @@ dependencies {
 
 tasks.test {
     // The Roku channel's fixtures are the shared provider samples.
-    systemProperty("fixtures", rootProject.file("../roku/tests/fixtures").absolutePath)
+    systemProperty("fixtures", rootProject.file("fixtures").absolutePath)
     // The heap test needs a JVM of its own size: heapTest below runs it.
     filter { excludeTestsMatching("*StreamingIndexHeapTest") }
 }
@@ -43,7 +43,7 @@ val heapTest by tasks.registering(Test::class) {
     classpath = sourceSets.test.get().runtimeClasspath
     maxHeapSize = "48m"
     jvmArgs("-XX:-CompactStrings")
-    systemProperty("fixtures", rootProject.file("../roku/tests/fixtures").absolutePath)
+    systemProperty("fixtures", rootProject.file("fixtures").absolutePath)
     filter { includeTestsMatching("*StreamingIndexHeapTest") }
 }
 

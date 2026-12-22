@@ -9,7 +9,7 @@
 //        through the same SyncWriter), so its ids and episode files are exactly the app's.
 //
 // Titles, channel names and addresses are invented; category names follow the shapes real
-// providers send (see ServiceDetect.kt and roku/tests/fixtures/xtream/netflix). No request leaves
+// providers send (see ServiceDetect.kt and fire/fixtures/xtream/netflix). No request leaves
 // the machine: providers get BenchHttp, which answers from files under `answers/`.
 package com.philly.tsrustiptv.core.bench
 

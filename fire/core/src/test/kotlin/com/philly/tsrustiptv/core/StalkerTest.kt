@@ -16,7 +16,7 @@ import org.junit.Test
  * Port of roku/tests/stalker.test.brs: endpoint discovery, request building, answer
  * classification, playback commands, the session (probe, handshake, profile, re-handshake), a
  * whole sync, details, stream links, catch-up, the guide and the account, against
- * roku/tests/fixtures/stalker/portal.json.
+ * fire/fixtures/stalker/portal.json.
  */
 class StalkerTest {
     private val stk = StalkerProvider

@@ -1,6 +1,6 @@
 // Which streaming service a category name names, with its facets and language (streaming area).
 // A port of the desktop's match_group and its tables (catalogue.rs:274-311, 437-734), pinned by
-// the 418 exported cases in roku/tests/fixtures/services/detection-cases.json.
+// the 418 exported cases in fire/fixtures/services/detection-cases.json.
 //
 // No regular expression: the name is folded to upper case, split into tokens and read against
 // fixed word tables, so the JVM tests and Fire OS 6 give the same answers. The fold uses the

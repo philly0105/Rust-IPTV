@@ -30,7 +30,7 @@ internal data class FixtureGroup(
  * Catalogs for the Streaming index tests (contract B 10): written straight into the cache the way a
  * sync writes them (beginSync, putGroups, putItems one group at a time, commit), so building them
  * makes no request. Category names come from the account's category lists in
- * `roku/tests/fixtures/xtream/netflix` or from the exported desktop cases; every title is invented.
+ * `fire/fixtures/xtream/netflix` or from the exported desktop cases; every title is invented.
  *
  * - [small]: two sources, eight services, merged copies, a non-English title, a Dolby Vision-only
  *   category, a 4K category, origin tags and provider years. Its refs are named for tests that lock

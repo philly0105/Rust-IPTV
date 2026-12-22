@@ -8,7 +8,7 @@ import org.junit.Test
 
 /**
  * The desktop's catalog scenarios (services_rpc.rs, exported to
- * roku/tests/fixtures/services/merge-scenarios.json) run end to end through the Kotlin ports:
+ * fire/fixtures/services/merge-scenarios.json) run end to end through the Kotlin ports:
  * ServiceDetect assigns each category, TitleRules names each row, TitleMerge ranks the copies,
  * and the test-only mergeAll from TitleMergeTest groups them into titles.
  */

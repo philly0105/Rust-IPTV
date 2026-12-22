@@ -1,6 +1,6 @@
 # Tsrust IPTV for Fire TV
 
-A sideloaded Fire TV app that does what the [Roku channel](../roku/README.md) does: it loads M3U
+A sideloaded Fire TV app that does what the [Roku channel](https://github.com/philly0105/roku-rust-iptv) does: it loads M3U
 playlists, Xtream Codes accounts and Stalker portals itself and is driven entirely by the Fire TV
 remote. It is a native Android app (Kotlin, Compose for TV, ExoPlayer), ported from the Roku
 channel's logic. [docs/design.md](docs/design.md) is the design every part is built against.
@@ -128,7 +128,7 @@ them under Add source.
 ### Private import and the relay
 
 A private install can be given its sources, and the settings of the home relay
-(`roku/relay/`), in a file with the Roku channel's format: a list of sources, or
+(`relay/` in the Roku channel's repository), in a file with the Roku channel's format: a list of sources, or
 `{"sources": [...], "relay": {"url": "http://host:port", "key": "...", "sourceName": "My panel"}}`.
 
 The file is not packaged in the APK, because every other app on the TV can read an APK. Push it

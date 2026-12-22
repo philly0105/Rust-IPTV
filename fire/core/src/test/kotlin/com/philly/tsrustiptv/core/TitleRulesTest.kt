@@ -14,7 +14,7 @@ import org.junit.Test
 
 /**
  * TitleRules against the desktop's own cases: the 222 shared title cases, the title.rs and
- * index.rs unit-test literals and the fold table, all exported to roku/tests/fixtures/services
+ * index.rs unit-test literals and the fold table, all exported to fire/fixtures/services
  * (contract A 6). Then the cases ported by hand, with invented titles.
  */
 class TitleRulesTest {

@@ -8,7 +8,7 @@
 // tsrdemo:// scheme DemoPosterFetcher draws, and every movie and episode plays one of the three
 // public test streams the built-in Demo already uses, so the app gains no outside connection.
 //
-// Category names are taken from the relay fixture (roku/tests/fixtures/xtream/netflix) and from
+// Category names are taken from the relay fixture (fire/fixtures/xtream/netflix) and from
 // the desktop's exported detection cases, decorations included, so the real matcher, the title
 // rules and the merge step all see the shapes a provider sends: superscript quality marks, a
 // language-tagged category the English setting hides, kids, docu and anime categories, Disney+

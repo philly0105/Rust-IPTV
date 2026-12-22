@@ -37,7 +37,7 @@ internal fun mergeAll(copies: List<TestCopy>): List<TestTitle> {
 
 /**
  * TitleMerge against the desktop's key_years and resolve_base cases (exported to
- * roku/tests/fixtures/services/title-rules-cases.json), the rank test of index.rs ported by hand,
+ * fire/fixtures/services/title-rules-cases.json), the rank test of index.rs ported by hand,
  * and invented catalogs through mergeAll.
  */
 class TitleMergeTest {

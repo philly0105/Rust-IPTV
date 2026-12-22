@@ -5,13 +5,14 @@ When code and this file disagree, fix one of them in the same change.
 
 ## Goal
 
-A sideloaded Fire TV app (Android, Fire OS 6 and later) that does what the Roku channel in
-`roku/` does, driven entirely by the Fire TV remote. It loads M3U playlists, Xtream Codes accounts
+A sideloaded Fire TV app (Android, Fire OS 6 and later) that does what the Roku channel
+(https://github.com/philly0105/roku-rust-iptv) does, driven entirely by the Fire TV remote. It loads M3U playlists, Xtream Codes accounts
 and Stalker portals itself. Like the Roku channel, a private install can carry sources and the
 settings of the home relay (`roku/relay/`, running on the owner's server) in an import file,
 pushed next to the app rather than built into it (see Private import).
 
-The Roku channel is the reference for behaviour: `roku/docs/design.md`, then the BrightScript in
+The Roku channel has its own repository; a path that starts with `roku/`, here and in the code's
+comments, is a path in it. The Roku channel is the reference for behaviour: `roku/docs/design.md`, then the BrightScript in
 `roku/app/components/`. Port its logic and its wording; don't invent protocol behaviour. This
 file says only where the Fire TV app differs and how the Kotlin code is laid out. Where this
 file is silent, do what the Roku channel does.
@@ -2131,7 +2132,7 @@ after 10 wrong codes, no outside connections. The pages are the Roku's (`Sources
 - Device checks run on the Android TV emulator and on the Fire TV over `adb` (`fire/README.md`).
 
 Streaming's rules are pinned by the desktop's own cases, exported into
-`roku/tests/fixtures/services/` (each file's `about` says where its cases come from):
+`fire/fixtures/services/` (each file's `about` says where its cases come from):
 `detection-cases.json` (the service matcher's cases), `language-cases.json` (the English-only
 verdicts), `title-cases.json` (the 222 shared title cases), `title-rules-cases.json` (the unit-test
 literals of the title rules and the copied fold table) and `merge-scenarios.json` (the desktop's

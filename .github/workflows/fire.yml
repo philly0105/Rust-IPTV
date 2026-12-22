@@ -6,12 +6,10 @@ on:
   push:
     paths:
       - 'fire/**'
-      - 'roku/tests/fixtures/**'
       - '.github/workflows/fire.yml'
   pull_request:
     paths:
       - 'fire/**'
-      - 'roku/tests/fixtures/**'
       - '.github/workflows/fire.yml'
   workflow_dispatch:
 

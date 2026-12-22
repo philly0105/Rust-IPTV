@@ -1,7 +1,7 @@
 // The language a category or title names, and the English-only rule inside a streaming service
 // (streaming area). A port of the desktop's catalog/language.rs (the reading half, :58-365) and
 // of group_language, local_language and in_english_scope (catalogue.rs:315-427), pinned by the
-// exported cases in roku/tests/fixtures/services/.
+// exported cases in fire/fixtures/services/.
 //
 // The desktop's keyword regexes are spelled out as word tables. Their `(?i)` matching becomes a
 // per-code-point simple upper case that keeps the regex's case orbits (ſ reads as S, the Kelvin

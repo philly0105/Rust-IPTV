@@ -5,7 +5,7 @@ import java.io.File
 import java.nio.file.Files
 
 /**
- * The Roku channel's shared provider samples (`roku/tests/fixtures`), reached through the
+ * The Roku channel's shared provider samples (`fire/fixtures`), reached through the
  * `fixtures` system property that `core/build.gradle.kts` sets:
  *
  *     http.on("get_live_streams", body = Fixtures.text("xtream/live-streams-1.json"))

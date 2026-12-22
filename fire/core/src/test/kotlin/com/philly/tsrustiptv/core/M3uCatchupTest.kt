@@ -7,7 +7,7 @@ import org.junit.Test
 
 /**
  * Port of roku/tests/m3u-catchup.test.brs: the catch-up address builder against the desktop's
- * shared cases (roku/tests/fixtures/m3u/catchup-url-cases.json), plus the template tokens.
+ * shared cases (fire/fixtures/m3u/catchup-url-cases.json), plus the template tokens.
  */
 class M3uCatchupTest {
     private val s = 1791712800L

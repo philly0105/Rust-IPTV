@@ -1,6 +1,6 @@
 // M3U catch-up addresses (m3u area): the archive URL builder of roku/app/components/lib/M3u.brs
 // (a port of crates/iptv-core/src/catchup/m3u.rs; shared cases in
-// roku/tests/fixtures/m3u/catchup-url-cases.json). Builds text only, never makes a request.
+// fire/fixtures/m3u/catchup-url-cases.json). Builds text only, never makes a request.
 package com.philly.tsrustiptv.core
 
 import java.util.Calendar

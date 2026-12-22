@@ -23,7 +23,7 @@ import java.util.zip.GZIPOutputStream
 /**
  * Port of roku/tests/xtream.test.brs: URL building, lenient readers, base64 guide text,
  * normalisation, and a whole sync, details and account against the fixtures of
- * roku/tests/fixtures/xtream.
+ * fire/fixtures/xtream.
  */
 class XtreamTest {
     private val xt = XtreamProvider

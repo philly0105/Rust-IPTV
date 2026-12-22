@@ -1179,9 +1179,10 @@ surface at rest, white with an edge on Daylight), `Spinner`, `ProgressBar`, `Log
 so list the important ones first), `Toast`. `Items.kt`: `PosterCard` (lifts on focus; a film mark
 and the title stand in for a missing or loading image) and `ChannelRow` (accent fill, no growth:
 it spans its list). `TopTabs.kt` (the tab bar: Left and Right walk the tabs, and a tab opens its
-screen once focus has rested on it for 200 ms, with focus staying in the bar; Select opens it at
-once and goes into it. A held key passes tabs faster than that, so only the first tab of a hold
-and the one it stops on open). `Dialogs.kt`: `ContextMenu` (with `MenuItem`), `ConfirmDialog`,
+screen once focus has rested on it, with focus staying in the bar; Select opens it at once and
+goes into it. The rest (`TabRest`) is 200 ms after a lone press and 450 ms after one less than
+500 ms behind another, so of the tabs a walk or a held key passes only the first opens, and the one
+it stops on). `Dialogs.kt`: `ContextMenu` (with `MenuItem`), `ConfirmDialog`,
 `DialogScrim`, all on the same raised panel (light on Daylight over a darkened screen).
 `KeyboardDialog.kt`: `KeyboardDialog` (an on-screen keyboard driven by the D-pad; a paired
 keyboard types into it directly, Enter on it is Done, Play/Pause is Done, Rewind deletes) and

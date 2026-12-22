@@ -7,6 +7,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
 import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -147,6 +148,42 @@ class LiveGuideTest {
         advanceUntilIdle()
         assertEquals("at its other row too", ids(26..29).toSet() + "c5", lines.filterValues { it.now != null }.keys)
         assertEquals(guide.fetched.distinct(), guide.fetched)
+    }
+
+    /** The groups column of Live TV and the Guide: what a walk down it opens, and when. */
+    @Test fun aGroupOnDiskOpensAfterAShortRest() = runTest {
+        val opened = ArrayList<Pair<Int, Long>>()
+        val looked = ArrayList<Int>()
+        val onDisk = setOf(1, 2, 3, 4, 5, 6, 7, 8, 30)
+        var timer: Job? = null
+        fun focus(group: Int) {
+            timer?.cancel()
+            timer = launch {
+                Live.restOnGroup(400, held = { looked += group; group in onDisk }) { opened += group to testScheduler.currentTime }
+            }
+        }
+        // A held key repeats every 50 ms.
+        for (group in 0..29) {
+            focus(group)
+            advanceTimeBy(50)
+        }
+        assertTrue("nothing opens on the way, and no file is looked for", opened.isEmpty() && looked.isEmpty())
+        var from = testScheduler.currentTime
+        focus(30)
+        advanceTimeBy(101)
+        assertEquals("on disk", listOf(30 to from + 100), opened)
+        assertTrue("the rest goes on for what the group asks of the provider", timer!!.isActive)
+        advanceUntilIdle()
+        assertEquals("opened once", 1, opened.size)
+        assertEquals(from + 400, testScheduler.currentTime)
+
+        opened.clear()
+        from = testScheduler.currentTime
+        focus(40)
+        advanceTimeBy(300)
+        focus(41)
+        advanceUntilIdle()
+        assertEquals("one to fetch waits as before, one passed is not fetched", listOf(41 to from + 700), opened)
     }
 
     @Test fun aMoveOfOneRowStrandsNothing() = runTest {

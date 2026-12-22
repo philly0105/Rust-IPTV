@@ -319,6 +319,24 @@ class LiveTest {
         assertEquals("and read from the cache after that", 1, provider.fetched)
     }
 
+    @Test fun groupsThatOpenFromTheCache() = runBlocking {
+        val app = TestApp(ProviderRegistry(mapOf("demo" to SharedProvider(lazy = true))))
+        assertFalse("no catalog yet", Live.groupHeld(app.cache, "demo", 0))
+        app.catalog.groups("demo", Kind.LIVE)
+        val late = listOf(LiveRef("a", 0), LiveRef("late", 2))
+        assertTrue("its file is there", Live.groupHeld(app.cache, "demo", 0))
+        assertFalse("nobody fetched it", Live.groupHeld(app.cache, "demo", 2))
+        assertTrue("saved channels of groups with a file", Live.groupHeld(app.cache, "demo", -1, listOf(LiveRef("a", 0), LiveRef("b"))))
+        assertTrue("none saved", Live.groupHeld(app.cache, "demo", -1))
+        assertFalse("one saved from a group nobody fetched", Live.groupHeld(app.cache, "demo", -1, late))
+        app.catalog.channels("demo", 2)
+        assertTrue("fetched", Live.groupHeld(app.cache, "demo", 2) && Live.groupHeld(app.cache, "demo", -1, late))
+
+        val whole = TestApp(ProviderRegistry(mapOf("demo" to SharedProvider(lazy = false))))
+        whole.catalog.groups("demo", Kind.LIVE)
+        assertTrue("a provider that has every group is not asked for a saved one", Live.groupHeld(whole.cache, "demo", -1, late))
+    }
+
     /** A source with one group of 20,000 channels. */
     private object BigProvider : UnsupportedProvider() {
         const val COUNT = 20_000

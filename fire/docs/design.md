@@ -1011,6 +1011,14 @@ minutes (or until its programme ends) once it was answered or the guide failed.
 - When a guide download ends (`EpgService.progress`), every row counts as old and is asked again
   (`LiveGuide.renew`). The player's channel list does neither this nor the 30 s tick.
 
+Walking the groups column of Live TV or the Guide opens the group focus rests on, as Movies does
+(`Live.restOnGroup`): after 100 ms when that costs a read of the cache (`Live.groupHeld`: the
+group has its file; for Live TV's Favorites and Recently watched, so has every group a channel was
+saved from), else after 300 ms in Live TV and 400 ms in the Guide, since the group is fetched from
+the provider. A held key repeats every 50 ms, so it opens nothing on the way. A group opened early
+asks the provider for nothing sooner than before: its listings, and the look for a newer version
+of an old on-demand group, wait until focus has had the long rest too.
+
 XMLTV is streamed and parsed in chunks; it never holds a whole feed in memory. The parser reads the
 file's bytes where they lie in its buffer (the text is taken as UTF-8): a programme of a channel
 that is not kept, or outside the kept days, makes no object, and a kept one its title and

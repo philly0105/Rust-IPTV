@@ -307,6 +307,34 @@ object Live {
         return out
     }
 
+    /**
+     * Focus came to rest on a group of the column (Live TV, the Guide): opens it after the short
+     * rest Movies gives a cached category ([Vod.REST_CACHED_MS], two repeats of a held key) when
+     * `held` says it costs a read of the cache, else after `slowMs`. A focus move cancels this, so
+     * a held key opens no group it passes and a walk asks the provider for none. It ends with the
+     * long rest in both cases: what a group opened early asks of the provider waits for that.
+     */
+    suspend fun restOnGroup(slowMs: Long, held: suspend () -> Boolean, open: () -> Unit) {
+        delay(Vod.REST_CACHED_MS)
+        val early = held()
+        if (early) open()
+        delay(slowMs - Vod.REST_CACHED_MS)
+        if (!early) open()
+    }
+
+    /**
+     * True when opening a group reads the cache only: the group at `groupIndex` has its file, or,
+     * for Favorites and Recently watched (-1), so has every group its channels (`refs`) were saved
+     * from. [loadRefs] fetches an on-demand group that has none.
+     */
+    suspend fun groupHeld(cache: Cache, sourceId: String, groupIndex: Int, refs: List<LiveRef> = emptyList()): Boolean = withContext(Dispatchers.IO) {
+        if (groupIndex >= 0) {
+            cache.hasItems(sourceId, Kind.LIVE, groupIndex)
+        } else {
+            cache.meta(sourceId)?.lazy != true || refs.mapNotNull { it.g }.distinct().all { cache.hasItems(sourceId, Kind.LIVE, it) }
+        }
+    }
+
     /** The position of a group id in the column, or -1. */
     fun columnIndex(column: List<LiveGroupEntry>, groupId: String): Int = column.indexOfFirst { it.id == groupId }
 

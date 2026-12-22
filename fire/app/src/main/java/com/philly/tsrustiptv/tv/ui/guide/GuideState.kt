@@ -112,6 +112,9 @@ internal class GuideDetail(
     val desc: String = "",
 )
 
+/** The rest on a group before it opens when its channels must be fetched, and before its rows ask the provider. */
+private const val GROUP_REST_MS = 400L
+
 internal enum class GuideArea { NONE, GROUPS, GRID, EMPTY }
 
 /** A wish to move focus; a new object each time, so the screen acts on every one. */
@@ -361,11 +364,19 @@ internal class GuideState(
         focusedGroup = i
         groupTimer?.cancel()
         if (i == groupIdx) return
-        // Resting on a group shows its guide; passing over it doesn't load it.
+        // Resting on a group shows its guide; passing over it doesn't load it. Favorites and
+        // Recently watched only ever read the cache here.
         groupTimer = scope.launch {
-            delay(400)
-            if (area == GuideArea.GROUPS && focusedGroup == i && i != groupIdx) selectGroup(i, false)
+            Live.restOnGroup(GROUP_REST_MS, held = { groupHeld(i) }) {
+                if (area == GuideArea.GROUPS && focusedGroup == i && i != groupIdx) selectGroup(i, false)
+            }
         }
+    }
+
+    private suspend fun groupHeld(i: Int): Boolean {
+        val s = source ?: return false
+        val g = groups?.getOrNull(i) ?: return false
+        return !g.isGroup || Live.groupHeld(app.cache, s.id, g.index)
     }
 
     fun onGroupSelected(i: Int) {
@@ -583,12 +594,16 @@ internal class GuideState(
         pumpFetch()
     }
 
-    /** One provider fetch at a time, for rows still on screen. */
+    /**
+     * One provider fetch at a time, for rows still on screen. Nothing is
+     * fetched while focus moves through the groups: a group it passes is not worth a request.
+     */
     private fun pumpFetch() {
         if (fetchJob?.isActive == true) return
         val s = source ?: return
         fetchJob = scope.launch {
             while (true) {
+                while (groupTimer?.isActive == true) groupTimer?.join()
                 val id = fetchQueue.removeFirstOrNull() ?: break
                 if (progs.containsKey(id)) continue
                 val index = chanIndex[id] ?: -1

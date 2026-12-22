@@ -43,6 +43,7 @@ import com.philly.tsrustiptv.core.Source
 import com.philly.tsrustiptv.core.Store
 import com.philly.tsrustiptv.core.StreamError
 import com.philly.tsrustiptv.core.StreamRetries
+import com.philly.tsrustiptv.core.Vod
 import com.philly.tsrustiptv.core.nowSec
 import com.philly.tsrustiptv.core.pageIndex
 import com.philly.tsrustiptv.core.parseRef
@@ -456,11 +457,30 @@ internal class LiveState(
         onFocused(Area.GROUPS)
         groupFocus = index
         groupTimer?.cancel()
+        // Rows of a group focus may be passing over ask the provider nothing.
+        guide.rest()
         groupTimer = scope.launch {
-            delay(300)
-            val entry = column.getOrNull(groupFocus)
-            if (at() == Area.GROUPS && entry != null && entry.id != groupId) openGroup(groupFocus)
+            var opened = false
+            Live.restOnGroup(Vod.REST_SLOW_MS, held = { column.getOrNull(index)?.let { groupHeld(it) } == true }) {
+                val entry = column.getOrNull(groupFocus)
+                if (at() == Area.GROUPS && entry != null && entry.id != groupId) {
+                    openGroup(groupFocus)
+                    opened = true
+                }
+            }
+            // The provider's rest for the rows counts from here, also for a group opened early.
+            if (opened) guide.rest()
         }
+    }
+
+    /** Opening this group reads the cache only. */
+    private suspend fun groupHeld(entry: LiveGroupEntry): Boolean {
+        val refs = when (entry.id) {
+            Live.FAV_ID -> Live.entryRefs(favEntries())
+            Live.RECENT_ID -> Live.entryRefs(recentEntries())
+            else -> emptyList()
+        }
+        return Live.groupHeld(app.cache, sourceId, entry.index, refs)
     }
 
     /** Select on a group: open it (now, not after the pause) and move to its channels. */
@@ -544,7 +564,8 @@ internal class LiveState(
             }
             if (entries != null || out !is Outcome.Ok) return@launch
             // The group came from the cache: an old one is asked for again behind the list, and
-            // only one that changed takes its place.
+            // only one that changed takes its place. Not while focus may only be passing by.
+            while (groupTimer?.isActive == true) groupTimer?.join()
             app.behindTheScreen { app.catalog.itemsAgain(id, Kind.LIVE, entry.index) } ?: return@launch
             Live.loadGroup(app.catalog, parental, id, entry.index, entry.name, quality).getOrNull()?.let { swapItems(it) }
         }

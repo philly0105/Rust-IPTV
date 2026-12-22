@@ -878,7 +878,9 @@ does not pass its old titles off as read under the new basis:
 
 A grid that was empty, larger than `KEPT_MAX` (All of a large playlist) or still loading is not
 kept: the tab then opens on the kept category and loads it. A source that is gone drops
-everything kept, and the tab opens on its default category.
+everything kept, and the tab opens on its default category. Movies and Series share one choice of
+source (`vodSource`), so a tab kept on another source than the one picked since, on the other tab,
+opens on the picked one's default category.
 
 On the series page the index of the focused episode changes with every Left and Right, so only
 the plot line under the row reads it while composing (`EpisodePlot`); the page reads it when a

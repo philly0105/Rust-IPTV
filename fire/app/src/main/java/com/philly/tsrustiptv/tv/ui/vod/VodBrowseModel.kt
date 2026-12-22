@@ -226,6 +226,10 @@ class VodBrowseModel(
             kept.remove(kind)
             return
         }
+        // Movies and Series share one choice of source: another one picked on the other tab since
+        // is what `start` opens.
+        val chosen = app.store.str("vodSource")
+        if (chosen != s.id && shown.any { it.id == chosen }) return
         // Enough for the load in `start` to open on that category again.
         sources = shown
         source = s

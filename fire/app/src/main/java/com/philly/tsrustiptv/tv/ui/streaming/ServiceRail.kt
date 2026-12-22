@@ -156,8 +156,13 @@ class ServiceRailState(val rowId: String) {
     /** The card with focus, null on the See all tile or an empty rail. */
     val focused: RailCard? get() = cards.getOrNull(focusIndex)
 
-    /** New cards; focus follows the card it was on. False when that card is gone. */
+    /**
+     * New cards; focus follows the card it was on. False when that card is gone. A rail nobody has
+     * moved in stays at its start, so a card put first shows (Home's RailState does the same).
+     */
     fun setCards(next: List<RailCard>, more: Boolean, fresh: Boolean = false): Boolean {
+        val atStart = cards.isNotEmpty() && !hasFocus && focusIndex == 0 &&
+            list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0
         val old = keyAt(focusIndex)
         val at = when {
             old == null || fresh -> -1
@@ -165,9 +170,10 @@ class ServiceRailState(val rowId: String) {
             else -> next.indexOfFirst { it.key == old }
         }
         val count = next.size + if (more) 1 else 0
-        focusIndex = if (at >= 0) at else if (fresh) 0 else focusIndex.coerceIn(0, (count - 1).coerceAtLeast(0))
+        focusIndex = if (atStart || fresh) 0 else if (at >= 0) at else focusIndex.coerceIn(0, (count - 1).coerceAtLeast(0))
         cards = next
         this.more = more
+        if (atStart) list.requestScrollToItem(0)
         // An emptied rail leaves the screen without a focus event.
         if (next.isEmpty()) hasFocus = false
         val keys = next.mapTo(HashSet()) { it.key }

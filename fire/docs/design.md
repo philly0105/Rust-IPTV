@@ -1192,13 +1192,9 @@ connection back, `engine.player` is the ExoPlayer for listeners and tracks, `eng
 is true while a stream is loaded. A stream starts playing with 1 s of media buffered, and after
 a stall with 3 s. The buffer holds up to 50 s or a fifth of the heap (16 to 48 MB), whichever is
 less: it lives on the Java heap, and ExoPlayer's default size target would not fit on the
-device. When that allowance is 32 MB or more, the last 12 s played stay in it (back to a
-keyframe), so a 10 s rewind plays from memory instead of asking the provider for the file again;
-they come out of the same allowance, so a file of 20 Mbit/s keeps about 30 MB behind and plays
-with only a few seconds buffered ahead. A file whose 12 s are more than the allowance (from
-about 25 Mbit/s on a 38 MB allowance) still plays: when less than half a second is buffered
-ahead and the allowance is full, ExoPlayer drops what lies behind and loads on, so such a file
-runs its buffer down to that point about every 12 s. The stream's own HTTP client gives a host
+device. Nothing already played is kept, so a rewind asks the provider for the file again: a back
+buffer comes out of the same allowance, and 12 s of it left a 4K file of 25 Mbit/s or more with
+as little as half a second ahead. The stream's own HTTP client gives a host
 8 s to accept the connection (catalog calls keep the app's 15 s).
 
 ExoPlayer does not ask again when a load answers HTTP 4xx or a connection limit code such as

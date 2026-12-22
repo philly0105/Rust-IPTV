@@ -12,8 +12,8 @@
 //     engine.awaitClosed()                    // suspends until its connections are really closed
 //
 // Built for Fire TV: audio passthrough is whatever the platform reports for the TV or receiver
-// (nothing forces it), tunneling stays off, the buffer starts a channel quickly, rides out short
-// gaps and keeps the last seconds for a rewind, unplugging the audio output pauses, playback speed
+// (nothing forces it), tunneling stays off, the buffer starts a channel quickly and rides out short
+// gaps, unplugging the audio output pauses, playback speed
 // is never bent to chase a live edge (only the movie player's speed choice changes it), MPEG-TS
 // joined mid-stream is read, a provider's "no" (HTTP 4xx or a connection limit code such as 509)
 // is reported at once instead of being asked again, and so is a stream that fails before it has
@@ -183,14 +183,13 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
         // held, whichever is less: the buffer lives on the Java heap, and ExoPlayer's default size
         // target (about 144 MB) would not fit on this device.
         val bytes = (Runtime.getRuntime().maxMemory() / 5).coerceIn(16L shl 20, 48L shl 20).toInt()
+        // No back buffer: it comes out of the same allowance, and a 4K file of 25 Mbit/s or more would
+        // be left with next to nothing ahead.
         val load = DefaultLoadControl.Builder()
             .setBufferDurationsMs(15_000, 50_000, 1_000, 3_000)
             .setTargetBufferBytes(bytes)
             .setPrioritizeTimeOverSizeThresholds(false)
-        // The last 12 s stay in the buffer, back to a keyframe, so a 10 s rewind plays from memory
-        // instead of asking the provider for the file again. They come out of the same allowance
-        // (nothing more is held), so a small heap keeps all of it for what lies ahead.
-        if (bytes >= 32 shl 20) load.setBackBuffer(12_000, true)
+            .build()
         val audio = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
         return ExoPlayer.Builder(context)
             // Used on the main thread, whichever thread builds it (warmUp builds it on another).
@@ -198,7 +197,7 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
             // A hardware decoder that fails to start falls back to the next one for the format.
             .setRenderersFactory(DefaultRenderersFactory(context).setEnableDecoderFallback(true))
             .setTrackSelector(selector)
-            .setLoadControl(load.build())
+            .setLoadControl(load)
             .setAudioAttributes(audio, true)
             .setHandleAudioBecomingNoisy(true)
             .build()

@@ -1083,19 +1083,22 @@ async fn a_probe_stopped_by_a_pause_backs_off_until_its_result_is_forgotten() {
     c.ok("downloads.cancel", json!({"id": d.id})).await;
 }
 
-/// Movie 1 of 40 MiB at 6 MiB/s per connection on a source that reports
+/// Movie 1 of 64 MiB at 6 MiB/s per connection on a source that reports
 /// one connection and enforces none, probed in steps of `step`, run to
-/// completion.
+/// completion. A round starts at a once-a-second check while 32 MiB are
+/// left: the first 32 MiB leave a busy machine five of those checks, and
+/// the last 32 MiB outlast a 2 s step.
 async fn ends_mid_probe(c: &Ctx, source: &str, seed: u64, step: Duration) -> Panel {
     iptv_core::downloads::set_probe_timing(&c.state, step, WEEK);
     let panel = Panel::spawn(seed).await;
     panel.set_reported(1);
-    panel.file(1, 40 * MIB, 6 * 1024);
+    let size = 64 * MIB;
+    panel.file(1, size, 6 * 1024);
     let s = add_xtream_source(&c.state, source, &panel).await;
     add_movie(&c.state, &s, 1, "Movie 1", None, "mp4").await;
     let d = c.start_movie(&s, 1, &panel.movie_url(1)).await;
     let path = c.completed(d.id).await;
-    dl_panel::is_exact(1, 40 * MIB, &path).unwrap();
+    dl_panel::is_exact(1, size, &path).unwrap();
     tokio::time::sleep(Duration::from_millis(300)).await;
     panel
 }

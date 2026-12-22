@@ -11,6 +11,7 @@
 package com.philly.tsrustiptv.tv.player
 
 import android.content.Context
+import android.net.ConnectivityManager
 import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.OptIn
@@ -309,6 +310,9 @@ class PlayerSession(
     private var streamPlayed = false
     // When the stream that plays was last sought (a seek buffers without running dry).
     private var seekedAt = 0L
+
+    // How long a start waits for the network (elapsedRealtime), set when the app comes back.
+    private var networkBy = 0L
 
     private var work: Job? = null
     private var zapJob: Job? = null
@@ -744,6 +748,15 @@ class PlayerSession(
      */
     private val superseded: Boolean get() = mode == "live" && tunedRef != ref
 
+    /**
+     * Back from standby, the TV may take several seconds to join its Wi-Fi: no stream is asked for
+     * until there is a network, or [networkBy] has passed. At any other time this waits for nothing.
+     */
+    private suspend fun awaitNetwork() {
+        val network = context.getSystemService(ConnectivityManager::class.java) ?: return
+        while (network.activeNetwork == null && SystemClock.elapsedRealtime() < networkBy) delay(200)
+    }
+
     private suspend fun direct(action: PlayerAction.Direct) {
         if (stopped || superseded) return
         // What was asked for, not `item`: during a zap pause or behind the PIN pad that is already
@@ -751,6 +764,7 @@ class PlayerSession(
         val it = tunedItem ?: return
         newStream(context.getString(R.string.player_loading, PlayerLogic.itemName(it)))
         relayed = false
+        awaitNetwork()
         // The stream that was released has closed its connection before the next one is asked for.
         engine.awaitClosed()
         // And a relay session that held the provider has ended.
@@ -2079,6 +2093,7 @@ class PlayerSession(
     fun onStart() {
         if (!background) return
         background = false
+        networkBy = SystemClock.elapsedRealtime() + 15_000
         // An error stays up, unless its title is locked: Try again would play it without the PIN.
         if (closed || item == null || (error != null && !pinNeeded(item))) return
         error = null

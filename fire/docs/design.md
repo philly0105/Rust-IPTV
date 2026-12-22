@@ -1290,7 +1290,8 @@ keyframe; the stream is still not asked for again.
 When the app leaves the front (`onStop`), the player saves the position, gives the stream and
 the relay session back, cancels a pending zap and writes the store; `MainActivity` stops the
 engine; Live TV stops its preview (a pending address included) and its guide tick. Back in
-front, the player starts again where it was, through the PIN pad when the channel or title is
+front, the player starts again where it was, once the device has a network (Wi-Fi takes a few
+seconds to return after standby; it waits up to 15 s), through the PIN pad when the channel or title is
 locked and the session is not unlocked (it locked when the app left). An error left on screen
 stays, unless its channel or title is locked: then the PIN pad replaces it, so Try again can't
 play it without the PIN. Catch-up resumes where it was after the PIN, as movies and episodes do. A player opened while the app is stopped (a late Play, the Last channel start screen) starts as

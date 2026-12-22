@@ -243,6 +243,16 @@ class LiveTest {
         assertEquals(0, list.reordered(emptyList()).size)
     }
 
+    @Test fun whereFocusLandsWhenRowsLeave() {
+        val list = LiveList(listOf("a", "b", "c", "d").map { Channel(id = it) })
+        assertEquals("a row that stays keeps focus", "b", list.landing(1, setOf("d", "b", "a")))
+        assertEquals("a row that left: the next one", "c", list.landing(1, setOf("a", "c", "d")))
+        assertEquals("the next that is still there", "d", list.landing(1, setOf("a", "d")))
+        assertEquals("nothing below: the last", "c", list.landing(3, setOf("a", "b", "c")))
+        assertEquals("nothing left", "", list.landing(1, emptySet()))
+        assertEquals("", LiveList.empty.landing(0, setOf("a")))
+    }
+
     /**
      * Two groups that share a channel, and a third fetched on demand. `lazy` is what the catalog's
      * meta says: only then may a group without a file be asked of the provider.

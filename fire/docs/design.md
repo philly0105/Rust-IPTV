@@ -414,7 +414,8 @@ hold: no group file is decoded and `search.txt` is not read from the start.
   is decoded or kept for them. On an on-demand catalog Live TV still fetches a saved channel's
   group when it has no file yet; a provider that has every group is never asked. When an entry
   only moved or left (every return from the player moves one in Recently watched), Live TV puts
-  the list it holds in the new order (`LiveList.reordered`) instead of reading it again.
+  the list it holds in the new order (`LiveList.reordered`) instead of reading it again. Focus
+  stays on its channel, or goes to the next one left when that was removed (`LiveList.landing`).
 
 ```kotlin
 // A source's saved refs, kinds mixed, each with the group its Entry remembers (`g`) or none.

@@ -63,6 +63,15 @@ class LiveList(
     fun reordered(ids: List<String>): LiveList =
         LiveList(ids.distinct().mapNotNull { id -> indexById[id]?.let { items[it] } }, groupIndexes, groupNames)
 
+    /**
+     * The channel focus lands on when only the channels `kept` stay: the one at `index` when it
+     * does, else the next one that stays, else the last. "" when none does.
+     */
+    fun landing(index: Int, kept: Set<String>): String {
+        for (i in index.coerceAtLeast(0) until items.size) if (items[i].id in kept) return items[i].id
+        return items.lastOrNull { it.id in kept }?.id ?: ""
+    }
+
     companion object {
         val empty = LiveList(emptyList())
     }

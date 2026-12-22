@@ -675,8 +675,9 @@ class PlayerSession(
     }
 
     /**
-     * Carries out a plan's answer, in order. Steps that wait (a relay stop, an address, a relay
-     * start) run one after the other in one job; a new answer replaces the job still running.
+     * Carries out a plan's answer, in order. Steps that wait (a relay stop, the pause before a
+     * retry, an address, a relay start) run one after the other in one job; a new answer replaces
+     * the job still running, and leaving the player or the app ends it.
      */
     private fun run(actions: List<PlayerAction>) {
         if (actions.isEmpty()) return
@@ -692,6 +693,7 @@ class PlayerSession(
                 when (action) {
                     // Waited for, so the relay has let go of the provider before the next step.
                     is PlayerAction.RelayStop -> stopRelay(action.sid).join()
+                    is PlayerAction.Wait -> delay(action.ms)
                     is PlayerAction.Direct -> direct(action)
                     is PlayerAction.RelayStart -> relayStart(action)
                     else -> perform(action)
@@ -721,7 +723,7 @@ class PlayerSession(
             PlayerAction.OfferOthers -> offerOthers()
             is PlayerAction.PlayRelay -> playRelay(action)
             // The steps that wait run in `run`.
-            is PlayerAction.RelayStop, is PlayerAction.Direct, is PlayerAction.RelayStart -> {}
+            is PlayerAction.RelayStop, is PlayerAction.Wait, is PlayerAction.Direct, is PlayerAction.RelayStart -> {}
         }
     }
 
@@ -768,7 +770,9 @@ class PlayerSession(
                 var type = PlayerEngine.typeOf(address)
                 if (action.otherType) type = if (type == StreamType.HLS) StreamType.PROGRESSIVE else StreamType.HLS
                 clearTrackChoices()
-                engine.play(address, action.startSec * 1000L, type, playSpeed())
+                // A seek made while a retry waited moved the start.
+                val at = if (mode == "live") action.startSec else resumeAt
+                engine.play(address, at * 1000L, type, playSpeed())
             }
         }
     }
@@ -1281,6 +1285,13 @@ class PlayerSession(
         seekTarget = -1
         seekJob?.cancel()
         val p = plan ?: return
+        if (!p.onRelay && player.playbackState == Player.STATE_IDLE) {
+            // Nothing is loaded while a retry waits its turn: it starts at the target.
+            vod?.start = target
+            resumeAt = target
+            positionSec = target
+            return
+        }
         val actions = p.seek(target, playerDuration())
         if (actions.any { it is PlayerAction.RelayStart }) {
             // Outside the relay's playlist: the relay starts again at the target.

@@ -744,8 +744,8 @@ the categories the list had nothing for (each is asked once and then has its fil
 not), and every shown category when the panel refused the whole list three times. `App` starts
 one indexer for the app's lifetime on an IO thread once the graph is ready, with an idle gate:
 a fetch starts only after the plan's idle time (3 s for the whole lists and series, 20 s for a
-live category) with no stream loaded,
-the player closed and the app in front (`PlayerEngine.streaming`, `App.playerOpen`,
+live category) with no stream loaded or waiting for its retry,
+the player closed and the app in front (`PlayerEngine.streaming`, `awaited`, `App.playerOpen`,
 `App.inFront`). A category fetch already running when a stream starts finishes beside it, as a
 sync does. `indexer.revision` (a `StateFlow`) goes up as newly indexed titles become findable; the
 Search screen reruns the shown query on it once no search is running and the remote has been
@@ -1202,16 +1202,24 @@ runs its buffer down to that point about every 12 s. The stream's own HTTP clien
 8 s to accept the connection (catalog calls keep the app's 15 s).
 
 ExoPlayer does not ask again when a load answers HTTP 4xx or a connection limit code such as
-509: that is the provider refusing, and asking again only counts more connections against the
-account, so the error is reported at once. Until a stream has played (reached ready once), the
-playback plan below is the retry layer and ExoPlayer is not a second one: a failed load is asked
-for once more, at once, and then reported, and a progressive stream answered with any other bad
-status (a 5xx) is reported without another ask (`PlayerLogic.answerIsFinal`, `loadRetries`). A
-channel that is down so shows Trying again after one or two requests and the error card after
-two to four, in well under a second, where ExoPlayer's own count took eight requests and six
-seconds; a host that never answers reaches the card in about 32 s (four connection attempts of
-8 s). Once a stream has played, ExoPlayer reconnects as it does by default (three more asks, six
-for live MPEG-TS), so a drop in the middle is ridden out as before.
+509: that is the provider refusing, and asking again at once only counts more connections against
+the account, so the error is reported at once. Until a stream has played (reached ready once),
+`StreamRetries` is the retry layer, for the playback plan below and for Live TV's preview alike,
+and ExoPlayer is not a second one: any failed load of a progressive stream is reported without
+another ask, and HLS and DASH ask once more, at once (`PlayerLogic.answerIsFinal`,
+`loadRetries`). Once a stream has played, ExoPlayer reconnects as it does by default (three more
+asks, six for live MPEG-TS), so a drop in the middle is ridden out as before.
+
+`StreamRetries` asks again, with a fresh address, 1 s after a failure and 2 s after the next one.
+That rides out an outage of two seconds (a 5xx or no connection), and a panel with one stream
+allowed that frees the slot of the stream just closed a moment late (403, 429, 458, 509). A
+channel that is down shows Trying again at once and the error card after about 3 s and three
+requests. A stream that drops after it has played is first asked for again at once. 401, 404 and
+410 don't heal by waiting: one more ask, at once, then the card. The retries end 5 s after the
+first failure, so a host that never answers is asked twice (8 s each) and reaches the card in
+about 17 s. The stream is released before the wait, and the wait is part of the job that asks for
+the address, so a zap, Back, the app leaving or the preview stopping ends it and no request
+follows. A seek made during the wait moves where the stream starts.
 
 `engine.warmUp` runs once, three seconds after the app's graph is ready and only while the app
 is in front and no stream has started: off the main thread it reads the device's decoder list
@@ -1232,15 +1240,17 @@ it. The shell calls `PlayerScreen(request)`; it stops playback and then calls
 
 Relay fallback, only for the source the relay settings name and only when they exist:
 
-- Movie or episode: on a playback error, on 18 seconds of buffering without progress, or when
+- Movie or episode: on a playback error (one that never played for want of a connection or a 5xx
+  has its direct retries first: the relay would meet the same outage), on 18 seconds of buffering without progress, or when
   the file has an audio track and none of them can be decoded (ExoPlayer reports the track as
   unsupported), the player stops the direct stream, then calls `relayStart(mode = copy)` from
   the current position. If that errors or stalls it retries once with `compat`. While a relay
   session plays it sends `relayPing` every 15 s and `relayStop` when it ends. Seeks inside the
   relay playlist are local; a seek outside it restarts the relay at the new offset
   (`offset` + the playlist's own time is the title position).
-- Live: on a playback error or 18 seconds of buffering, retry direct once, then `relayLive`.
-- A stream that has played for 30 s earns its retry again, direct or relayed, so each drop of a
+- Live: on a playback error the direct retries above, on 18 seconds of buffering one retry
+  direct, then `relayLive`.
+- A stream that has played for 30 s earns its retries again, direct or relayed, so each drop of a
   long-playing stream gets its reconnect or relay restart, while one that dies at once does not
   loop. (The Roku gives a relay session one restart for its lifetime.)
 - The direct stream is released before the relay is asked, so the provider never sees two

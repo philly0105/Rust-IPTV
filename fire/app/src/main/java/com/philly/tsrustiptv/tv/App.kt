@@ -232,7 +232,7 @@ class App : Application() {
      */
     private fun idleMs(): Long {
         val now = System.currentTimeMillis()
-        if (player.streaming || playerOpen || !inFront) lastBusy = now
+        if (player.streaming || player.awaited || playerOpen || !inFront) lastBusy = now
         return now - lastBusy
     }
 

@@ -316,21 +316,21 @@ object PlayerLogic {
         error == StreamError.AUTH || error == StreamError.REFUSED || error == StreamError.NOT_FOUND || error == StreamError.LIMIT
 
     /**
-     * True when the platform player must not ask again after a load answered HTTP `status`. A 4xx or
-     * a connection limit code is the provider refusing, whenever it comes: asking again only counts
-     * more connections against the account. Any other bad status (a 5xx: the channel is down) is
-     * final too for a progressive stream that has not played yet, because the plan retries that
-     * once with a fresh address; one that has played reconnects as the platform player does, and
-     * HLS and DASH keep their own handling.
+     * True when the platform player must not ask again after a load failed with HTTP `status` (0
+     * when it failed without an answer: no connection). A 4xx or a connection limit code is the
+     * provider refusing, whenever it comes: asking again at once only counts more connections
+     * against the account. Any other failure is final too for a progressive stream that has not
+     * played yet, because [StreamRetries] spaces the retries of that; one that has played
+     * reconnects as the platform player does, and HLS and DASH keep their own handling.
      */
     fun answerIsFinal(status: Int, progressive: Boolean, played: Boolean): Boolean =
         status in 400..499 || isRefusal(streamError(status, PlayerFault.OTHER)) || (progressive && !played)
 
     /**
      * How many failed loads in a row the platform player rides out before it reports the error.
-     * Before the stream has played: one (it asks once more, at once), then the plan decides, so a
-     * dead channel is reported after two requests instead of four spread over three seconds. Once it
-     * has played: `own`, the platform player's count, so a drop mid-stream reconnects as before.
+     * Before the stream has played: one (HLS and DASH ask once more, at once; for a progressive
+     * stream see [answerIsFinal]), then [StreamRetries] decides. Once it has played: `own`, the
+     * platform player's count, so a drop mid-stream reconnects as before.
      */
     fun loadRetries(played: Boolean, own: Int): Int = if (played) own else 1
 
@@ -476,6 +476,50 @@ object PlayerLogic {
     )
 }
 
+// ---- retries -------------------------------------------------------------------------------------
+
+/**
+ * When a stream that failed is asked for again, by the full-screen player's plan and by Live TV's
+ * preview. An outage (a 5xx, no connection) and a refusal that may be the provider still counting
+ * the stream just closed (403, 429, 458, 509) are asked again after 1 s and after 2 s more, so
+ * two seconds of either pass without a message and a dead channel is reported after about three.
+ * What waiting doesn't heal gets one more ask, at once (the address may have expired), a format
+ * the device can't play none. The retries belong to one failure: they end 5 s after it, so a
+ * host that takes long to fail isn't waited for three times, until [reset].
+ */
+class StreamRetries(private val clock: () -> Long = System::currentTimeMillis) {
+    private val waits = longArrayOf(0, 1_000, 2_000)
+
+    /** The next of `waits`. */
+    private var step = 0
+    private var failedAt = 0L
+
+    /** Every retry is allowed again. */
+    fun reset() {
+        step = 0
+    }
+
+    /**
+     * How long to wait before the stream is asked for again after `error`, in milliseconds; null
+     * when it isn't and the error is reported. `dropped`: the stream had played, so an outage is
+     * first asked past at once.
+     */
+    fun next(error: StreamError, dropped: Boolean = false): Long? {
+        val now = clock()
+        if (step == 0) failedAt = now
+        if (now - failedAt >= 5_000) return null
+        val at = when (error) {
+            StreamError.UNSUPPORTED, StreamError.DRM -> return null
+            StreamError.NETWORK -> if (dropped) step else step.coerceAtLeast(1)
+            StreamError.REFUSED, StreamError.LIMIT -> step.coerceAtLeast(1)
+            StreamError.AUTH, StreamError.NOT_FOUND, StreamError.UNKNOWN -> if (step == 0) 0 else return null
+        }
+        if (at >= waits.size) return null
+        step = at + 1
+        return waits[at]
+    }
+}
+
 // ---- the playback plan ---------------------------------------------------------------------------
 
 /** One step the player carries out; a plan answers them in the order they must happen. */
@@ -501,6 +545,9 @@ sealed interface PlayerAction {
     /** Seek the stream that plays to `sec` of its own timeline. */
     data class Seek(val sec: Int) : PlayerAction
 
+    /** Let `ms` pass before the next step; whatever replaces or ends the plan's steps ends the wait. */
+    data class Wait(val ms: Long) : PlayerAction
+
     /** What the spinner says while the next step runs. */
     data class Status(val note: PlayerNote) : PlayerAction
 
@@ -516,10 +563,11 @@ enum class PlayerNote { RETRYING, COMPAT }
 /**
  * What to do when a stream starts, fails, stalls, ends or is sought (docs/design.md, Playback).
  *
- * Direct first. For the relay's source: a movie or episode that errors, stalls for 18 s or has
- * nothing decodable goes to the relay in copy mode from where it was, then once to compat; a live
- * channel is retried direct once, then goes to the relay. Other sources get one retry with a fresh
- * address. Every list of actions stops what runs before it starts anything.
+ * Direct first, asked for again with a fresh address as [StreamRetries] says. For the relay's
+ * source: a movie or episode that errors, stalls for 18 s or has nothing decodable goes to the
+ * relay in copy mode from where it was, then once to compat (one that never started for want of a
+ * connection or a 5xx has its direct retries first); a live channel has its direct retries, then
+ * goes to the relay. Every list of actions stops what runs before it starts anything.
  *
  * `mode` is live, vod or catchup. `relay`: [PlayerLogic.relayApplies]. `startCompat`: compat was
  * what worked for this title earlier in the session, so the fallback skips copy.
@@ -544,7 +592,7 @@ class PlaybackPlan(
     var compatTried = startCompat
         private set
 
-    private var directRetried = false
+    private val retries = StreamRetries(clock)
     private var typeRetried = false
     private var relayRetried = false
     private var playingSince: Long? = null
@@ -567,7 +615,7 @@ class PlaybackPlan(
     fun start(at: Int): List<PlayerAction> {
         val actions = stopActions()
         session = null
-        directRetried = false
+        retries.reset()
         typeRetried = false
         relayRetried = false
         compatTried = startCompat
@@ -589,6 +637,7 @@ class PlaybackPlan(
      * read as the type its address suggested.
      */
     fun error(error: StreamError, at: Int, parse: Boolean = false): List<PlayerAction> {
+        val dropped = playingSince != null
         settle()
         val s = session
         if (s != null) return relayTrouble(s, error, at)
@@ -597,16 +646,14 @@ class PlaybackPlan(
             return listOf(PlayerAction.StopPlayer, PlayerAction.Direct(at, otherType = true))
         }
         if (error == StreamError.DRM) return fail(error)
-        val refusal = PlayerLogic.isRefusal(error)
-        if (relay && !refusal) {
-            // A file falls back at once; a channel gets one more direct try first, unless its format
-            // is the problem, which a second try doesn't change.
-            if (!isLive) return toRelay(at, if (compatTried) "compat" else "copy")
-            if (directRetried || error == StreamError.UNSUPPORTED) return toRelay(0, "live")
-        }
-        // One retry with a fresh address (they can expire), then the message.
-        if (!directRetried && error != StreamError.UNSUPPORTED) return retryDirect(at)
-        return fail(error)
+        val relayCan = relay && !PlayerLogic.isRefusal(error)
+        // A file falls back at once, unless it never started for an outage: the relay would meet
+        // the same one. (Once it has played, the platform player has ridden out what it could.)
+        val fallBack = relayCan && !isLive && (dropped || error != StreamError.NETWORK)
+        val wait = if (fallBack) null else retries.next(error, dropped)
+        if (wait != null) return retryDirect(at, wait)
+        if (!relayCan) return fail(error)
+        return if (isLive) toRelay(0, "live") else toRelay(at, if (compatTried) "compat" else "copy")
     }
 
     /** The stream has buffered for [PlayerLogic.STALL_MS] without its buffer growing. */
@@ -615,7 +662,8 @@ class PlaybackPlan(
         val s = session
         if (s != null) return relayTrouble(s, StreamError.NETWORK, at)
         if (isLive) {
-            if (!directRetried) return retryDirect(at)
+            // It has waited long enough: at once, and only when nothing was retried before it.
+            if (retries.next(StreamError.NETWORK, dropped = true) == 0L) return retryDirect(at)
             return if (relay) toRelay(0, "live") else emptyList()
         }
         return if (relay) toRelay(at, if (compatTried) "compat" else "copy") else emptyList()
@@ -694,7 +742,7 @@ class PlaybackPlan(
     private fun settle() {
         val since = playingSince
         if (since != null && clock() - since >= 30_000) {
-            directRetried = false
+            retries.reset()
             relayRetried = false
         }
         playingSince = null
@@ -706,10 +754,13 @@ class PlaybackPlan(
         return listOf(PlayerAction.StopPlayer, PlayerAction.RelayStop(s.sid))
     }
 
-    private fun retryDirect(at: Int): List<PlayerAction> {
-        directRetried = true
-        return listOf(PlayerAction.StopPlayer, PlayerAction.Status(PlayerNote.RETRYING), PlayerAction.Direct(at))
-    }
+    /** The stream is released before the wait, so the provider's slot is free while it passes. */
+    private fun retryDirect(at: Int, wait: Long = 0): List<PlayerAction> = listOfNotNull(
+        PlayerAction.StopPlayer,
+        PlayerAction.Status(PlayerNote.RETRYING),
+        if (wait > 0) PlayerAction.Wait(wait) else null,
+        PlayerAction.Direct(at),
+    )
 
     /** Stop what runs, then ask the relay. */
     private fun toRelay(ss: Int, relayMode: String): List<PlayerAction> {

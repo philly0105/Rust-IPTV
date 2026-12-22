@@ -347,8 +347,12 @@ class PlayerLogicTest {
     @Test fun otherSourcesNeverUseTheRelay() {
         val plan = PlaybackPlan("vod", relay = false)
         plan.start(0)
-        // One retry with a fresh address, then the message.
-        assertEquals(listOf(stop, PlayerAction.Status(PlayerNote.RETRYING), PlayerAction.Direct(50)), plan.error(StreamError.NETWORK, 50))
+        // Two retries with a fresh address, spaced, then the message.
+        assertEquals(listOf(stop, PlayerAction.Status(PlayerNote.RETRYING), PlayerAction.Wait(1_000), PlayerAction.Direct(50)), plan.error(StreamError.NETWORK, 50))
+        assertEquals(
+            listOf(stop, PlayerAction.Status(PlayerNote.RETRYING), PlayerAction.Wait(2_000), PlayerAction.Direct(50)),
+            plan.error(StreamError.NETWORK, 50),
+        )
         assertEquals(listOf(stop, PlayerAction.Fail(StreamError.NETWORK)), plan.error(StreamError.NETWORK, 50))
         assertEquals(emptyList<PlayerAction>(), plan.stalled(50))
         assertEquals(listOf<PlayerAction>(PlayerAction.OfferOthers), plan.undecodable(50))
@@ -363,7 +367,12 @@ class PlayerLogicTest {
         for (error in listOf(StreamError.AUTH, StreamError.REFUSED, StreamError.NOT_FOUND, StreamError.LIMIT)) {
             val plan = PlaybackPlan("vod", relay = true)
             plan.start(0)
-            assertEquals(listOf(stop, PlayerAction.Status(PlayerNote.RETRYING), PlayerAction.Direct(0)), plan.error(error, 0))
+            if (error == StreamError.REFUSED || error == StreamError.LIMIT) {
+                assertEquals(listOf(stop, PlayerAction.Status(PlayerNote.RETRYING), PlayerAction.Wait(1_000), PlayerAction.Direct(0)), plan.error(error, 0))
+                plan.error(error, 0)
+            } else {
+                assertEquals(listOf(stop, PlayerAction.Status(PlayerNote.RETRYING), PlayerAction.Direct(0)), plan.error(error, 0))
+            }
             assertEquals("$error", listOf(stop, PlayerAction.Fail(error)), plan.error(error, 0))
             assertFalse(plan.onRelay)
         }
@@ -380,13 +389,14 @@ class PlayerLogicTest {
         assertEquals(listOf(stop, PlayerAction.RelayStart(30, "copy")), plan.error(StreamError.UNSUPPORTED, 30, parse = true))
     }
 
-    @Test fun liveRetriesDirectOnceThenTheRelay() {
+    @Test fun liveRetriesDirectThenTheRelay() {
         var now = 0L
         val plan = PlaybackPlan("live", relay = true, clock = { now })
         plan.start(0)
         val retry = plan.error(StreamError.NETWORK, 0)
-        assertEquals(listOf(stop, PlayerAction.Status(PlayerNote.RETRYING), PlayerAction.Direct(0)), retry)
+        assertEquals(listOf(stop, PlayerAction.Status(PlayerNote.RETRYING), PlayerAction.Wait(1_000), PlayerAction.Direct(0)), retry)
         assertStopsFirst(retry)
+        now = 19_000
         val toRelay = plan.stalled(0)
         assertEquals(listOf(stop, PlayerAction.RelayStart(0, "live")), toRelay)
         assertStopsFirst(toRelay)
@@ -401,6 +411,85 @@ class PlayerLogicTest {
         val ts = PlaybackPlan("live", relay = true)
         ts.start(0)
         assertEquals(listOf(stop, PlayerAction.RelayStart(0, "live")), ts.error(StreamError.UNSUPPORTED, 0))
+    }
+
+    private class Tuned(val plays: Boolean, val ms: Long, val requests: Int)
+
+    /**
+     * A tune while the provider is out for its first `outageMs`: every request before that fails
+     * `answerMs` after it was sent, with HTTP `status` (0: no connection). The platform player
+     * reports each failure at once, as `answerIsFinal` makes it do for a progressive stream.
+     */
+    private fun tune(outageMs: Long, status: Int, mode: String = "live", relay: Boolean = false, answerMs: Long = 60): Tuned {
+        var now = 0L
+        var requests = 0
+        val plan = PlaybackPlan(mode, relay, clock = { now })
+        var actions = plan.start(0)
+        while (true) {
+            assertStopsFirst(actions)
+            for (action in actions) when (action) {
+                is PlayerAction.Wait -> now += action.ms
+                is PlayerAction.Direct -> {
+                    requests++
+                    now += answerMs
+                    if (now >= outageMs) return Tuned(true, now, requests)
+                }
+                is PlayerAction.Fail, is PlayerAction.RelayStart -> return Tuned(false, now, requests)
+                else -> {}
+            }
+            assertTrue(PlayerLogic.answerIsFinal(status, progressive = true, played = false))
+            actions = plan.error(PlayerLogic.streamError(status, PlayerFault.NETWORK), 0)
+        }
+    }
+
+    @Test fun shortOutagesAreRiddenOut() {
+        for (status in listOf(0, 502, 503)) {
+            for (mode in listOf("live", "vod", "catchup")) {
+                for (outage in listOf(500L, 1_000L, 2_000L)) {
+                    assertTrue("$status $mode $outage", tune(outage, status, mode).plays)
+                }
+            }
+            // Down for good: said after about 3 s and three requests.
+            val dead = tune(Long.MAX_VALUE, status)
+            assertFalse(dead.plays)
+            assertTrue("$status ${dead.ms}", dead.ms in 2_500..3_500)
+            assertEquals(3, dead.requests)
+            // The relay would meet the same outage, so it is asked only once the retries are used up.
+            assertTrue(tune(2_000, status, "live", relay = true).plays)
+            assertTrue(tune(2_000, status, "vod", relay = true).plays)
+        }
+        // A host that never answers isn't waited for three times over.
+        assertEquals(2, tune(Long.MAX_VALUE, 0, answerMs = 8_000).requests)
+    }
+
+    @Test fun aSlotFreedLateIsWaitedFor() {
+        for (status in listOf(403, 429, 458, 509)) {
+            assertTrue("$status", tune(500, status).plays)
+            assertTrue("$status", tune(2_000, status).plays)
+            assertEquals("$status: a real refusal costs few requests", 3, tune(Long.MAX_VALUE, status).requests)
+        }
+        // These don't heal by waiting: one more ask with a fresh address, at once.
+        for (status in listOf(401, 404, 410)) {
+            val none = tune(Long.MAX_VALUE, status)
+            assertEquals("$status", 2, none.requests)
+            assertTrue("$status", none.ms < 500)
+        }
+    }
+
+    @Test fun aDropIsAskedPastAtOnceThenSpaced() {
+        var now = 0L
+        val retries = StreamRetries { now }
+        assertEquals(listOf(0L, 1_000L, 2_000L, null), List(4) { retries.next(StreamError.NETWORK, dropped = true) })
+        retries.reset()
+        // The provider may still count the stream that dropped.
+        assertEquals(listOf(1_000L, 2_000L, null), List(3) { retries.next(StreamError.LIMIT, dropped = true) })
+        retries.reset()
+        assertEquals(1_000L, retries.next(StreamError.NETWORK))
+        now = 5_000
+        assertNull("the retries belong to the first failure", retries.next(StreamError.NETWORK))
+        retries.reset()
+        assertNull(retries.next(StreamError.UNSUPPORTED))
+        assertNull(retries.next(StreamError.DRM))
     }
 
     @Test fun liveReconnectsAfterEachDrop() {

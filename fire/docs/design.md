@@ -461,7 +461,11 @@ written atomically (temp file, then rename) on a writer thread: a setter changes
 the section's new state for the writer and returns, and the changes made to a section while its
 write waits go out as one write (a full watched list is 150 KB of JSON, which no longer lands on
 the main thread with each mark). The writer never takes the store's lock, so no setter or
-reader waits for it. Sections and caps: sources (20),
+reader waits for it. Every section but history and positions, which are written while something
+plays, is synced to the device before the rename. A file that does not read back at start is
+renamed (`favorites.json.bad1`, then `.bad2`) and its section starts empty, so the next change does
+not write over it; nothing reads such a file again, and Reset deletes it.
+Sections and caps: sources (20),
 settings, favorites (1,000), history (live, 50), positions (300), mylist (500), watched (5,000),
 locks (500), hidden (1,000). A full list drops its oldest entry, except `locks` and `sources`,
 which refuse. Entries are `Entry` with the Roku shape (`r` ref, `n` name, `t` unix seconds, `p`

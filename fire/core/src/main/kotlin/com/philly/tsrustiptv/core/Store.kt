@@ -6,7 +6,8 @@
 // section waits for the writer go out as one write.
 //
 // Lists hold entries oldest first. A full list drops its oldest entry, except `locks` and
-// `sources`, which refuse. Every write publishes `changes`; a write to sources also bumps
+// `sources`, which refuse. A file that does not read back is kept under another name and its section
+// starts empty. Every write publishes `changes`; a write to sources also bumps
 // `sourcesChanged`. All methods are safe to call from any thread and never touch the disk on the
 // caller's thread. `list`, `keys`, `watched` and `watchedSet` hand out one view of a section,
 // made by the first read after a write and shared, unchangeable, by every reader until the next.
@@ -71,11 +72,17 @@ class Store(private val dir: File, async: Boolean = true) {
 
         val sections = listOf(SOURCES, SETTINGS, FAVORITES, HISTORY, POSITIONS, MYLIST, WATCHED, LOCKS, HIDDEN)
 
+        /** The end of the name of a file put aside, before its number: `favorites.json.bad1`. */
+        private const val ASIDE = ".json.bad"
+
         /** How many entries each section keeps. */
         val caps = mapOf(
             SOURCES to 20, FAVORITES to 1000, HISTORY to 50, POSITIONS to 300, MYLIST to 500,
             WATCHED to 5000, LOCKS to 500, HIDDEN to 1000,
         )
+
+        /** Written while something plays or with every channel change, so not worth a sync each time. */
+        private val unsynced = setOf(HISTORY, POSITIONS)
 
         private val listSections = listOf(FAVORITES, HISTORY, POSITIONS, MYLIST, LOCKS, HIDDEN)
 
@@ -407,6 +414,10 @@ class Store(private val dir: File, async: Boolean = true) {
         lists.values.forEach { it.clear() }
         watched.clear()
         sections.forEach { saved(it) }
+        // What was put aside holds the same things, a source's login among them.
+        val dropAside = { dir.listFiles()?.forEach { if (ASIDE in it.name) it.delete() } }
+        writer?.execute { dropAside() } ?: dropAside()
+        Unit
     }
 
     // ---- internals -------------------------------------------------------------------------------
@@ -448,8 +459,9 @@ class Store(private val dir: File, async: Boolean = true) {
     }
 
     /**
-     * Temp file, then rename, so a crash never leaves half a section. Sources and settings, which
-     * change rarely, are synced to the device before the rename. A failure is remembered in `failed`.
+     * Temp file, then rename, so a crash never leaves half a section. All but the `unsynced`
+     * sections, which change rarely, are synced to the device before the rename, so a power cut
+     * does not either. A failure is remembered in `failed`.
      */
     private fun write(section: String, text: String) {
         var ok = true
@@ -458,7 +470,7 @@ class Store(private val dir: File, async: Boolean = true) {
             val temp = File(dir, "$section.json.tmp")
             FileOutputStream(temp).use { out ->
                 out.write(text.toByteArray(Charsets.UTF_8))
-                if (section == SOURCES || section == SETTINGS) out.fd.sync()
+                if (section !in unsynced) out.fd.sync()
             }
             if (!temp.renameTo(target)) {
                 target.delete()
@@ -474,10 +486,18 @@ class Store(private val dir: File, async: Boolean = true) {
         if (ok) failed.remove(section) else failed.add(section)
     }
 
+    /** A section's file, null when there is none. One that does not read back is put aside: the section's next write would replace it. */
     @OptIn(ExperimentalSerializationApi::class)
-    private fun <T> read(section: String, serializer: kotlinx.serialization.KSerializer<T>): T? = try {
-        File(dir, "$section.json").takeIf { it.isFile }?.let { f -> FileInputStream(f).use { json.decodeFromStream(serializer, it) } }
-    } catch (e: Exception) {
-        null
+    private fun <T> read(section: String, serializer: kotlinx.serialization.KSerializer<T>): T? {
+        val file = File(dir, "$section.json")
+        if (!file.isFile) return null
+        return try {
+            FileInputStream(file).use { json.decodeFromStream(serializer, it) }
+        } catch (e: Exception) {
+            var n = 1
+            while (File(dir, "$section$ASIDE$n").exists()) n++
+            file.renameTo(File(dir, "$section$ASIDE$n"))
+            null
+        }
     }
 }

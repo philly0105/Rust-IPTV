@@ -132,6 +132,21 @@ class LiveGuideTest {
         assertEquals(ids(6..22).toSet(), s.shown())
     }
 
+    @Test fun rowsWithAGuideIdAreFetchedFirst() = runTest {
+        // Every third channel has a guide id: c0, c3, c6, ...
+        val mixed = channels.mapIndexed { i, c -> if (i % 3 == 0) c.copy(epgId = "guide$i") else c }
+        val s = Screen(this, LiveList(mixed), FakeGuide())
+        s.moveTo(10)
+        advanceUntilIdle()
+        assertEquals(
+            "the focused row, those with a guide id, then the rest: none is skipped",
+            listOf("c10", "c9", "c12", "c6", "c15", "c18", "c21", "c11", "c8", "c13", "c7", "c14", "c16", "c17", "c19", "c20", "c22"),
+            s.guide.fetched,
+        )
+        assertEquals(ids(6..22).toSet(), s.shown())
+        assertEquals(1, s.guide.most)
+    }
+
     /** The player gets the list as it is: a channel can be in it twice. It shows ten rows below the focused one. */
     @Test fun aChannelListedTwiceGetsItsLine() = runTest {
         val twice = channels.take(30) + channels[5]

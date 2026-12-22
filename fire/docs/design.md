@@ -983,8 +983,8 @@ Same contract as the Roku EpgTask as suspend functions: `range`, `nowNext`, `ing
 `EpgService.progress: StateFlow`. Provider listings come only through `Catalog.shortEpg`, one
 channel at a time, cached per channel for 6 hours (an empty listing for 1 hour). `nowNext(...,
 fetch = false)` answers from cached listings only and never waits on the provider queue. One
-`nowNext` call fetches at most 12 listings (`fetchMax`) and leaves the channels past that
-out of its answer.
+`nowNext` call fetches at most 12 listings (`fetchMax`), those of channels with a guide id
+(`epgId`) first, and leaves the channels past that out of its answer.
 
 Live TV and the player's channel list fill their now and next lines row by row (`LiveGuide` in
 `core/Live.kt`), for the focused row, four above it and twelve below (ten in the player). It marks
@@ -997,8 +997,11 @@ minutes (or until its programme ends) once it was answered or the guide failed.
   rows are read six at a time, the focused row and its neighbours first, and each part is shown
   when it is read.
 - A row left out of that answer needs the provider. Those rows are fetched one request at a time
-  the row nearest the focused one first (the row below before the row above), and each line is
-  shown with its own answer.
+  and each line is shown with its own answer. The focused row is first, then the rows whose
+  channel has a guide id, then those without one, each the nearest to the focused row first (the
+  row below before the row above). A channel without a guide id costs two requests at an Xtream
+  panel, which mostly has nothing for it, so it waits for the others; it is not skipped, as a
+  panel may have a listing for it all the same (`Live.fetchOrder`, the Guide's rows too).
 - The provider is asked nothing until the rows have stood still for 350 ms (`LiveGuide.REST_MS`:
   after a focus move, a list opening, the screen coming back, a preview's address answered), so a
   held key fetches nothing for the rows it passes.

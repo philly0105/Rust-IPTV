@@ -125,6 +125,15 @@ class LiveTest {
         assertTrue(Live.outwards(emptyList(), index, 0, 0..6).isEmpty())
     }
 
+    @Test fun whatTheProviderIsAskedForFirst() {
+        val items = listOf("a" to "", "b" to "1", "c" to "", "d" to "", "e" to "", "f" to "2").map { (id, guide) -> Channel(id = id, epgId = guide) }
+        val index = items.withIndex().associate { (i, c) -> c.id to i }
+        fun order(focus: Int, ids: Collection<String> = index.keys, window: IntRange = 0..5) = Live.fetchOrder(ids, index, items, focus, window)
+        assertEquals("the focused row, those with a guide id nearest first, then the others", listOf("d", "f", "b", "e", "c", "a"), order(3))
+        assertEquals("the focused row is answered already", listOf("f", "b", "e", "c", "a"), order(3, index.keys - "d"))
+        assertEquals("rows outside the window are left out", listOf("d", "e", "c"), order(3, window = 2..4))
+    }
+
     /** A guide answer through a fake, as the screen keeps it: asked rows are not asked again. */
     @Test fun nowNextThroughAFake() {
         val asked = ArrayList<List<String>>()

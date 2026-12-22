@@ -84,7 +84,7 @@ class LiveList(
  * Now/next for the rows of a channel list (Live TV's, the player's) around the focused one. What
  * the guide holds (XMLTV, a cached listing) is read at once and shown part by part, the rows
  * nearest the focused one first. A row the guide holds nothing for gets its listing from the
- * provider: one request at a time, the nearest row first, each line shown as its own
+ * provider: one request at a time in the order of [Live.fetchOrder], each line shown as its own
  * answer arrives, and only once the rows have stood still for [REST_MS], so a held key asks the
  * provider nothing for the rows it passes.
  *
@@ -184,8 +184,8 @@ class LiveGuide(
     /**
      * Fetches the waiting rows' listings, one request at a time. A focus move doesn't stop it: the
      * request in flight ends, and the next one waits until the rows have stood still and starts
-     * from where focus is then. Rows that left the window are let go: they are asked again when
-     * they come back.
+     * where [Live.fetchOrder] says from where focus is then. Rows that left the window are let go:
+     * they are asked again when they come back.
      */
     private fun pump() {
         if (pumpJob?.isActive == true || queue.isEmpty()) return
@@ -199,7 +199,7 @@ class LiveGuide(
                 val rows = list()
                 val w = window()
                 val places = places(rows, w)
-                val order = Live.outwards(queue, places, focus(), w)
+                val order = Live.fetchOrder(queue, places, rows, focus(), w)
                 if (order.size < queue.size) {
                     val near = order.toHashSet()
                     for (gone in queue.filter { it !in near }) unmark(gone)
@@ -531,6 +531,17 @@ object Live {
         rows.sortWith(compareBy({ abs(it.second - focus) }, { it.second < focus }))
         return rows.map { it.first }
     }
+
+    /**
+     * The order the provider is asked for listings in: the focused row, then [outwards] the rows
+     * whose channel has a guide id, then those without one. A channel without a guide id costs two
+     * requests at an Xtream panel and mostly has no guide, so it holds up no row that has one.
+     */
+    fun fetchOrder(ids: Collection<String>, indexById: Map<String, Int>, items: List<Channel>, focus: Int, window: IntRange): List<String> =
+        outwards(ids, indexById, focus, window).sortedBy { id ->
+            val row = indexById.getValue(id)
+            row != focus && items[row].epgId.isEmpty()
+        }
 
     // ---- preview ---------------------------------------------------------------------------------
 

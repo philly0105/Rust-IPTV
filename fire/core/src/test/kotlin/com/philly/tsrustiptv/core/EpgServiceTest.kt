@@ -800,6 +800,10 @@ class EpgServiceTest {
         assertEquals("On 2", nn.now!!.title)
         assertEquals("Later 2", nn.next!!.title)
 
+        val mixed = listOf(Channel(id = "4"), Channel(id = "5"), Channel(id = "6", epgId = "six"))
+        assertEquals("one with a guide id is fetched first", setOf("6"), range(mixed, now, now + 7200, now, max = 1).keys)
+        assertEquals("the others after it", setOf("4", "5", "6"), range(mixed, now, now + 7200, now).keys)
+
         fake.fail = true
         val nine = listOf(Channel(id = "9", name = "Nine"))
         assertEquals("failed fetch reads as no guide", emptyList<Programme>(), range(nine, now, now + 3600, now)["9"])

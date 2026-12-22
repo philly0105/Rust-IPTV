@@ -79,6 +79,24 @@ object EpgGuide {
         return if (nearStart || nearEnd) withSpan(view) else view
     }
 
+    /**
+     * True while focus is on what is on now: the cell drawn under it in its row (a run of gaps is
+     * one) holds now.
+     */
+    fun onNow(view: GuideView, programmes: List<Programme>?): Boolean {
+        if (!view.nowInView) return false
+        val cells = viewCells(view, programmes)
+        return Epg.cellAt(cells, view.focusTime) == Epg.cellAt(cells, view.now)
+    }
+
+    /**
+     * For a screen covered at `leftAt` with focus on what was on then ([onNow]) that shows again:
+     * true when time has left the view behind, so it goes to now. Within the same half hour (a
+     * dialog, a short look) it stays as it was while focus is still right.
+     */
+    fun leftBehind(view: GuideView, programmes: List<Programme>?, leftAt: Long): Boolean =
+        Epg.slotFloor(leftAt, view.tz) != Epg.slotFloor(view.now, view.tz) || !onNow(view, programmes)
+
     /** True when two views hold the same span of data (so what is loaded stays good). */
     fun sameSpan(a: GuideView, b: GuideView): Boolean = a.loadFrom == b.loadFrom && a.loadTo == b.loadTo
 

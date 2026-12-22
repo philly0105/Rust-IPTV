@@ -985,7 +985,8 @@ list; on the right a details panel for the focused programme above the grid of s
 A run of half hours without guide data is drawn as one cell and is one stop for Left and Right;
 on an empty stretch past the screen each press moves the view two hours. Up from the grid's top
 row or the first group goes to the tab bar; Back goes from the grid to the groups and from the
-groups to the tab bar.
+groups to the tab bar. When the player closes, focus is on the channel it ended on, and a grid that
+was on now when it opened goes to now; one that looked at another time or day stays there.
 
 One ingest per source at a time: a second call, forced or not, joins the one queued or running
 (a forced call makes a queued one download). Within 30 minutes of a failure for the same

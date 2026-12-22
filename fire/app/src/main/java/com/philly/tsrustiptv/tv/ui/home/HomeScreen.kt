@@ -14,10 +14,12 @@
 // loads again when it is on top and the stamp has moved (a Store write, a sync, the parental
 // session), not each time it comes back on top. The last load outlives the screen (HomeMemory),
 // so a Home opened again has its rails in its first frame and brings them up to date in place.
+// The first Home after a start does the same with the one the last run left on disk (Cache.home).
 // A rail is composed once the page brings it into view, and the one under it after focus has
 // rested: a Home that opens composes the rails it shows, not all six.
 package com.philly.tsrustiptv.tv.ui.home
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -51,6 +53,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -118,7 +121,9 @@ import com.philly.tsrustiptv.tv.ui.widgets.Spinner
 import com.philly.tsrustiptv.tv.ui.widgets.TsrShape
 import com.philly.tsrustiptv.tv.ui.widgets.defaultFocus
 import com.philly.tsrustiptv.tv.ui.widgets.focusRing
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private const val HERO = "hero"
@@ -187,26 +192,41 @@ fun HomeScreen() {
         val rails = home.homeRails(kept.load)
         if (rails.all { it.cards.isEmpty() }) null else kept to rails
     }
+    // The first Home of the process: the rails of the last run, from disk, under the same rules.
+    val saved = remember { if (HomeMemory.last == null) app.cache.home else null }
+    val savedRails = remember { saved?.let(home::fromSaved)?.let(home::homeRails)?.takeIf { rails -> rails.any { it.cards.isNotEmpty() } } }
+    val opening = seed?.second ?: savedRails
+    // False while the rails are the ones from disk: until the load under way has answered, their
+    // cards only show (they hold nothing to play), and nothing is asked for them.
+    var fresh by remember { mutableStateOf(savedRails == null) }
     // The load on screen with its stamp, and whether this screen made it (or took it from memory).
     val onScreen = remember { arrayOf(seed?.first) }
     val loadedHere = remember { booleanArrayOf(false) }
 
     val states = remember {
         homeRails.associate { (id, _) ->
-            id to RailState().also { state -> seed?.second?.firstOrNull { it.id == id }?.let { state.setCards(it.cards) } }
+            id to RailState().also { state -> opening?.firstOrNull { it.id == id }?.let { state.setCards(it.cards) } }
         }
     }
-    var loaded by remember { mutableStateOf(seed != null) }
+    var loaded by remember { mutableStateOf(opening != null) }
     // Counts the loads applied, and starts at 0 for rails from memory too: what's on is asked once
     // the load below has answered or found the rails standing. Asked from the first frame, its
     // listing request would be aborted by the load that follows at once, and sent again.
     var applied by remember { mutableIntStateOf(0) }
     // Goes on from the kept load's count, so a Home opened again finds its stamp standing.
     var reloadTick by remember { mutableIntStateOf(seed?.first?.stamp?.tick ?: 0) }
-    var hero by remember { mutableStateOf(seed?.let { Home.pickHero(it.second) }) }
+    var hero by remember { mutableStateOf(opening?.let { Home.pickHero(it) }) }
     var heroActions by remember { mutableStateOf(hero?.let { home.heroActions(it.card) } ?: emptyList()) }
     // The hero's details as they were last shown: a Home opened again has its backdrop and plot at once.
-    var heroInfo by remember { mutableStateOf(if (seed != null) HomeMemory.heroInfo else null) }
+    var heroInfo by remember {
+        mutableStateOf(
+            when {
+                seed != null -> HomeMemory.heroInfo
+                savedRails != null -> saved?.hero?.let { saved.heroKey to it }
+                else -> null
+            },
+        )
+    }
     var heroIndex by remember { mutableIntStateOf(0) }
     val heroButtons = remember { List(2) { FocusRequester() } }
     var tileIndex by remember { mutableIntStateOf(0) }
@@ -214,7 +234,7 @@ fun HomeScreen() {
     var tilesFocused by remember { mutableStateOf(false) }
     val now = remember { mutableStateMapOf<String, NowPatch>() }
     // What the guide answered, by source and channel id, with when it was asked.
-    val nowCache = remember { HashMap<String, HashMap<String, NowEntry>>() }
+    val nowCache = remember { HashMap<String, MutableMap<String, NowEntry>>() }
 
     // The row that has focus, or had it last.
     var rowId by remember { mutableStateOf(HERO) }
@@ -281,6 +301,7 @@ fun HomeScreen() {
             val kept = states.getValue(rail.id).setCards(rail.cards)
             if (had == rail.id && !kept) lost = true
         }
+        fresh = true
         val picked = Home.pickHero(rails)
         val buttons = if (picked == null) emptyList() else home.heroActions(picked.card)
         if (had == HERO && buttons.map { it.id } != heroActions.map { it.id }) lost = true
@@ -298,11 +319,30 @@ fun HomeScreen() {
         }
     }
 
+    var pressed by remember { mutableStateOf<Job?>(null) }
+
+    /**
+     * Runs what a key asks of a card. A press on a card from disk waits for the load, a moment
+     * away, and then acts on the card the load brought (on none when the title is gone).
+     */
+    fun onCard(card: HomeCard, run: (HomeCard) -> Unit) {
+        pressed?.cancel()
+        if (fresh) {
+            run(card)
+            return
+        }
+        pressed = scope.launch {
+            snapshotFlow { fresh }.first { it }
+            states.getValue(card.listId).cards.firstOrNull { it.key == card.key }?.let(run)
+        }
+    }
+
     // ---- data ----
 
     LaunchedEffect(active, change.stamp, sourcesChanged, unlocked, reloadTick) {
         if (!active) return@LaunchedEffect
         val ids = app.store.sources().map { it.id }
+        val fileStamp = app.cache.homeStamp()
         // Taken before the load: a catalog write that lands during it counts against the stamp.
         var stamp = resolver.stamp(change.stamp, sourcesChanged, unlocked, reloadTick, ids)
         val last = onScreen[0]
@@ -319,12 +359,13 @@ fun HomeScreen() {
             delay(300)
             stamp = resolver.stamp(change.stamp, sourcesChanged, unlocked, reloadTick, ids)
         }
-        val data = resolver.load(home.requestLists(listOf(Home.RESUME, Home.FAV_LIVE, Home.HISTORY, Home.MYLIST)), ids, 30, Home.railLimits, home::shows)
+        val data = resolver.load(home.requestLists(Home.homeLists), ids, 30, Home.railLimits, home::shows)
         show(data)
         loadedHere[0] = true
-        val kept = HomeMemory.Kept(stamp, data)
+        val kept = HomeMemory.Kept(stamp, data, fileStamp)
         onScreen[0] = kept
         HomeMemory.last = kept
+        HomeMemory.save(app, home)
     }
 
     val syncing = progress?.active == true
@@ -357,40 +398,42 @@ fun HomeScreen() {
     }
 
     // What's on, for the channel rails: after every reload and every minute, only while the screen
-    // is on top and the app is in front. A channel is asked again after 10 minutes or once its
-    // programme has ended, like Live TV does, so a guide without data (or a failing panel) isn't
-    // asked every minute; the cards redraw from the cache each minute.
+    // is on top and the app is in front: what the guide holds at once, then the others from the
+    // provider one at a time, each card with its own answer (Home.whatsOn). A channel is asked
+    // again after 10 minutes or once its programme has ended, like Live TV does, so a guide
+    // without data (or a failing panel) isn't asked every minute; the cards redraw from the cache
+    // each minute.
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
     val ticking = active && lifecycleState.isAtLeast(Lifecycle.State.STARTED)
     LaunchedEffect(ticking, applied) {
         if (!ticking || applied == 0) return@LaunchedEffect
         while (true) {
             val cards = homeRails.filter { it.second == HomeCard.CHANNEL }.flatMap { states.getValue(it.first).cards }
-            for ((sourceId, channels) in Home.channelsBySource(cards)) {
-                val cache = nowCache.getOrPut(sourceId) { HashMap() }
-                val due = Live.staleChannels(channels, 0, channels.lastIndex, cache, nowSec(), 600)
-                if (due.isEmpty()) continue
-                val answer = app.epg.nowNext(sourceId, due).getOrNull() ?: continue
-                // A failed or ended listing comes back with nothing on now: marked all the same.
-                // Channels past the fetch cap are absent and stay due.
-                val at = nowSec()
-                for ((id, v) in answer) cache[id] = NowEntry(at, v.now, v.next)
+            fun draw(some: List<HomeCard>) {
+                val t = nowSec()
+                for (card in some) {
+                    val entry = nowCache[card.sourceId]?.get(card.id)
+                    val patch = Home.nowPatch(card, mapOf(card.id to NowNext(Live.cachedNow(entry, t))), t)
+                    if (patch != null) now[card.key] = patch else now.remove(card.key)
+                }
             }
-            val t = nowSec()
-            for (card in cards) {
-                val entry = nowCache[card.sourceId]?.get(card.id)
-                val patch = Home.nowPatch(card, mapOf(card.id to NowNext(Live.cachedNow(entry, t))), t)
-                if (patch != null) now[card.key] = patch else now.remove(card.key)
-            }
+            draw(cards)
+            Home.whatsOn(
+                cards, nowCache,
+                guide = { sourceId, channels, fetch -> app.epg.nowNext(sourceId, channels, fetch, fetchMax = 1).getOrNull() },
+                show = { sourceId, ids -> draw(cards.filter { it.sourceId == sourceId && it.id in ids }) },
+            )
             delay(60_000)
         }
     }
 
     // The hero's details (plot, genre, backdrop). A locked title's wait for the PIN, as on its page.
     val heroCard = hero?.card
-    LaunchedEffect(heroCard?.key, active, unlocked) {
+    LaunchedEffect(heroCard?.key, active, unlocked, fresh) {
         val card = heroCard
-        if (card == null || !active || heroInfo?.first == card.key || home.isLocked(card)) return@LaunchedEffect
+        if (card == null || !active || !fresh || home.isLocked(card)) return@LaunchedEffect
+        // Details from disk show meanwhile and are asked for all the same, once.
+        if (heroInfo?.first == card.key && heroInfo === HomeMemory.heroInfo) return@LaunchedEffect
         val info = when {
             card.kind == Kind.MOVIE -> app.catalog.movieInfo(card.sourceId, card.id).getOrNull()?.hero()
             card.kind == Kind.SERIES -> app.catalog.seriesInfo(card.sourceId, card.id).getOrNull()?.hero()
@@ -400,6 +443,7 @@ fun HomeScreen() {
         if (info != null) {
             heroInfo = card.key to info
             HomeMemory.heroInfo = heroInfo
+            HomeMemory.save(app, home)
         }
     }
 
@@ -408,6 +452,16 @@ fun HomeScreen() {
     val waiting = !loaded || syncsRunning > 0 || syncing
     val failed = syncError
     val showEmpty = rows.isEmpty() && (!waiting || failed != null)
+
+    // The time from launch to Home's rails, for logcat ("Fully drawn"): the frame that has them is
+    // on its way when the next one starts.
+    val activity = LocalActivity.current
+    LaunchedEffect(rows.isNotEmpty()) {
+        if (rows.isEmpty() || HomeMemory.reported) return@LaunchedEffect
+        withFrameNanos { }
+        HomeMemory.reported = true
+        activity?.reportFullyDrawn()
+    }
 
     // What Select does on the focused card, for the footer. Read through a derived state: moving
     // along a rail composes the screen again only when the label changes, not for every card.
@@ -497,7 +551,7 @@ fun HomeScreen() {
                 at >= 0 && rowId == LIBRARY && key.isRightKey -> tileIndex >= libraryTiles.size - 1
                 at >= 0 && rowId == HERO && key.isPlayKey -> {
                     val card = hero?.card
-                    if (card != null && !key.isRepeat) actions.act(card, Home.playAction(card), emptyList())
+                    if (card != null && !key.isRepeat) onCard(card) { actions.act(it, Home.playAction(it), emptyList()) }
                     true
                 }
                 else -> false
@@ -522,8 +576,8 @@ fun HomeScreen() {
                                 meta = remember(shown, info) { home.heroMeta(shown.card, info) },
                                 actions = heroActions,
                                 buttons = heroButtons,
-                                onAction = { actions.act(shown.card, it, emptyList()) },
-                                onMenu = { actions.showMenu(shown.card, emptyList()) },
+                                onAction = { action -> onCard(shown.card) { actions.act(it, action, emptyList()) } },
+                                onMenu = { onCard(shown.card) { actions.showMenu(it, emptyList()) } },
                                 onFocus = { index, focused ->
                                     if (focused) {
                                         heroIndex = index
@@ -567,9 +621,9 @@ fun HomeScreen() {
                                     .onFocusChanged { if (it.hasFocus) rowId = id },
                                 defaultFocus = rows.firstOrNull() == id,
                                 now = now,
-                                onSelect = { actions.act(it, Home.defaultAction(it), state.cards) },
-                                onPlay = { actions.act(it, Home.playAction(it), state.cards) },
-                                onMenu = { actions.showMenu(it, state.cards) },
+                                onSelect = { card -> onCard(card) { actions.act(it, Home.defaultAction(it), state.cards) } },
+                                onPlay = { card -> onCard(card) { actions.act(it, Home.playAction(it), state.cards) } },
+                                onMenu = { card -> onCard(card) { actions.showMenu(it, state.cards) } },
                             )
                         }
                     }

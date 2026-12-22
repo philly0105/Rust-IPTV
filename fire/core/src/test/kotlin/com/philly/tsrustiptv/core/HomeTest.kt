@@ -568,6 +568,207 @@ class HomeTest {
         assertFalse(w.resolver.detailsArrived(data))
     }
 
+    /** Home's load as the app makes it, written to disk, and what a new process reads of it. */
+    private fun World.restart(hero: Pair<String, HeroInfo>? = null): SavedHome? {
+        val stamp = app.cache.homeStamp()
+        val sources = app.store.sources().map { it.id }
+        val data = runBlocking { resolver.load(home.requestLists(Home.homeLists), sources, 30, Home.railLimits, home::shows) }
+        assertTrue(app.cache.writeHome(home.saved(data, sources, hero), stamp))
+        return nextStart()
+    }
+
+    private fun World.nextStart(): SavedHome? = Cache(app.cache.root).also { it.readHome() }.home
+
+    private fun World.firstRails(saved: SavedHome): Map<String, List<String>> =
+        home.homeRails(home.fromSaved(saved)!!).associate { rail -> rail.id to rail.cards.map { it.key } }
+
+    @Test fun theNextStartDrawsTheLastHome() {
+        val w = World()
+        w.fill()
+        val before = w.homeRails()
+        val hero = before[0].cards[0].key to HeroInfo(genre = "Short", plot = "A plot", backdrop = "http://img/b.jpg")
+        val saved = w.restart(hero)!!
+        val after = w.home.homeRails(w.home.fromSaved(saved)!!)
+        for ((a, b) in before.zip(after)) {
+            assertEquals(a.id, a.cards.map { listOf(it.key, it.title, it.subtitle, it.image, it.progress, it.group, it.quality) },
+                b.cards.take(a.cards.size).map { listOf(it.key, it.title, it.subtitle, it.image, it.progress, it.group, it.quality) })
+        }
+        val card = Home.pickHero(after)!!.card
+        assertEquals(hero, saved.heroKey to saved.hero)
+        assertEquals(saved.heroKey, card.key)
+        assertEquals(ids(w.home.heroActions(before[0].cards[0])), ids(w.home.heroActions(card)))
+        assertEquals(w.home.heroMeta(before[0].cards[0], hero.second), w.home.heroMeta(card, saved.hero))
+
+        // The Store's lists are those of now: a title watched since goes first, one removed is gone.
+        w.app.store.setPosition("demo|movie|d-m-3", "Sintel", 400, 600)
+        w.app.store.toggleMyList("demo|series|d-s-2", "Open Movie Classics")
+        val rails = w.firstRails(saved)
+        assertEquals(listOf("demo|movie|d-m-3", "demo|episode|d-e-5"), rails[Home.RESUME])
+        assertEquals(emptyList<String>(), rails[Home.MYLIST])
+    }
+
+    @Test fun aSavedHomeShowsNothingLockedOrHiddenSince() {
+        val w = World()
+        w.fill()
+        val saved = w.restart()!!
+        val s = w.app.store
+        assertTrue("demo|live|d-l-1" in w.firstRails(saved).getValue(Home.FAV_LIVE))
+        s.setHidden("demo|live|d-l-1", "Demo News FHD", true)
+        s.setHidden(Parental.groupKey("demo", Kind.SERIES, "Demo series"), "Demo series", true)
+        w.app.parental.setPin("2468")
+        s.setLocked(Parental.groupKey("demo", Kind.LIVE, "Sports"), "Sports", true)
+        s.setLocked("demo|movie|d-m-3", "Sintel", true)
+        val rails = w.firstRails(saved)
+        assertEquals(listOf("demo|live|d-l-6"), rails[Home.FAV_LIVE])
+        assertEquals("a locked category", emptyList<String>(), rails[Home.HISTORY])
+        assertEquals("a locked film and an episode of a hidden category", emptyList<String>(), rails[Home.RESUME])
+        assertEquals(emptyList<String>(), rails["recentSeries"])
+        assertFalse("demo|movie|d-m-3" in rails.getValue("recentMovie"))
+
+        // Saved with the PIN entered, read by a run in which it is not.
+        assertTrue(w.app.parental.checkPin("2468"))
+        val open = w.restart()!!
+        assertTrue("demo|movie|d-m-3" in w.firstRails(open).getValue(Home.RESUME))
+        w.app.parental.lock()
+        assertFalse("demo|movie|d-m-3" in w.firstRails(open).values.flatten())
+
+        // A title rebuilt without its category goes once one could hide it.
+        s.saveSource(Source(id = "panel", type = "xtream"))
+        w.app.parental.checkPin("2468")
+        s.setPosition("panel|movie|91", "Old film", 40, 600)
+        val rebuilt = w.restart()!!
+        assertTrue("panel|movie|91" in w.firstRails(rebuilt).getValue(Home.RESUME))
+        w.app.parental.lock()
+        assertFalse("panel|movie|91" in w.firstRails(rebuilt).getValue(Home.RESUME))
+    }
+
+    @Test fun aSavedHomeGoesWithWhatItWasMadeFrom() = runBlocking {
+        val w = World()
+        w.fill()
+        val saved = w.restart()!!
+        // Another set of sources.
+        w.app.store.saveSource(Source(id = "panel", type = "xtream"))
+        assertNull(w.home.fromSaved(saved))
+        w.app.store.deleteSource("panel")
+        assertTrue(w.home.fromSaved(saved) != null)
+        w.app.store.deleteSource("demo")
+        assertNull(w.home.fromSaved(saved))
+        assertTrue(w.app.catalog.forget("demo").isOk)
+        assertNull("the removed source's titles leave the disk", w.nextStart())
+
+        // Clear cache, and a load from before it that would be written after it.
+        w.app.store.saveSource(demoSource())
+        assertTrue(w.app.catalog.sync("demo", force = true).isOk)
+        val again = w.restart()!!
+        val stamp = w.app.cache.homeStamp()
+        w.app.catalog.clearAll()
+        assertNull(w.app.cache.home)
+        assertNull(w.nextStart())
+        assertFalse(w.app.cache.writeHome(again, stamp))
+        assertNull(w.nextStart())
+    }
+
+    @Test fun aRenamedCategoryDropsTheSavedHome() {
+        // Rules go by the category's name: a title saved under the old one would escape them.
+        val w = World()
+        fun commit(vararg names: String) {
+            val sync = w.app.cache.beginSync("demo")
+            sync.putGroups(Kind.MOVIE, names.map { Group(it, it) })
+            assertTrue(sync.commit(Counts()))
+        }
+        commit("One", "Two")
+        w.restart()
+        commit("One", "Two", "Three")
+        assertTrue("a category added takes nothing away", w.nextStart() != null)
+        commit("One", "Private", "Three")
+        assertNull(w.nextStart())
+    }
+
+    @Test fun aSavedHomeThatDoesNotReadIsNone() {
+        val w = World()
+        w.fill()
+        assertNull("none yet", w.nextStart())
+        val saved = w.restart()!!
+        val file = java.io.File(w.app.cache.root, "home.json")
+        val text = file.readText()
+        for (bad in listOf("", text.take(text.length / 2), "\u0000".repeat(100), "[]")) {
+            file.writeText(bad)
+            assertNull(w.nextStart())
+        }
+        file.writeText(text.replaceFirst("\"v\":${SavedHome.FORMAT}", "\"v\":${SavedHome.FORMAT + 1}"))
+        assertNull("another version's", w.nextStart())
+        // The same content is not written again.
+        file.writeText("kept")
+        assertTrue(w.app.cache.writeHome(saved, w.app.cache.homeStamp()))
+        assertEquals("kept", file.readText())
+    }
+
+    @Test fun aSavedHomeHoldsNoLoginAndNoStreamAddress() {
+        val w = World()
+        val s = w.app.store
+        s.saveSource(Source(id = "p", type = "xtream", username = "usr1", password = "pwd1"))
+        val head = StreamHeaders(userAgent = "secret-agent")
+        val channel = Channel(
+            "1", "News", logo = "http://host/logo.png?token=secret", url = "http://host/secret", headers = head, cmd = "secret",
+            catchup = Catchup("append", "http://host/secret"), quality = "hd",
+        )
+        val film = Movie("2", "Film", poster = "http://host/pwd1/2.jpg", url = "http://host/secret", headers = head, cmd = "secret")
+        val episode = Episode("4", 1, "Pilot", still = "http://secret@host/4.jpg", url = "http://host/secret", headers = head, cmd = "secret", mediaId = "secret")
+        val show = Series("3", "Show", poster = "http://img/3.jpg")
+        fun entry(kind: String, id: String) = Entry(r = "p|$kind|$id", n = "", p = 10, d = 100)
+        val data = HomeLoad(
+            lists = mapOf(
+                Home.FAV_LIVE to listOf(Resolved(entry("live", "1"), HomeRes("p|live|1", Kind.LIVE, "p", "1", item = channel))),
+                Home.RESUME to listOf(
+                    Resolved(entry("movie", "2"), HomeRes("p|movie|2", Kind.MOVIE, "p", "2", item = film)),
+                    Resolved(
+                        entry("episode", "4"),
+                        HomeRes("p|episode|4", Kind.EPISODE, "p", "4", episode = episode, seriesId = "3", series = show, season = 1, list = listOf(episode), index = 0),
+                    ),
+                ),
+            ),
+            recentMovies = listOf(RecentEntry("p", 0, "Films", film)),
+        )
+        val hero = "p|movie|2" to HeroInfo(plot = "A plot", backdrop = "http://host/usr1/b.jpg")
+        assertTrue(w.app.cache.writeHome(w.home.saved(data, listOf("p"), hero), w.app.cache.homeStamp()))
+        val text = java.io.File(w.app.cache.root, "home.json").readText()
+        for (word in listOf("secret", "usr1", "pwd1")) assertFalse(word, word in text)
+        for (word in listOf("News", "Film", "Pilot", "http://img/3.jpg", "A plot")) assertTrue(word, word in text)
+    }
+
+    @Test fun whatsOnShowsTheHeldGuideFirstThenAsksOneChannelAtATime() = runBlocking {
+        fun card(source: String, id: String, list: String) =
+            HomeCard("$source|live|$id", Kind.LIVE, source, id, list, HomeCard.CHANNEL, item = Channel(id, id))
+        // 20 favourites, two of them in the history as well, and a channel of a source whose guide fails.
+        val cards = (1..20).map { card("a", "c$it", Home.FAV_LIVE) } + card("a", "c3", Home.HISTORY) + card("a", "c20", Home.HISTORY) +
+            card("a", "", Home.HISTORY) + card("b", "x", Home.HISTORY) + card("b", "y", Home.HISTORY)
+        val lines = HashMap<String, MutableMap<String, NowEntry>>()
+        val held = setOf("c2", "c19")
+        val asked = ArrayList<List<String>>()
+        val shown = ArrayList<Set<String>>()
+        suspend fun round() = Home.whatsOn(
+            cards, lines,
+            guide = { source, channels, fetch ->
+                if (fetch) asked.add(channels.map { it.id })
+                when {
+                    source == "b" -> null
+                    fetch -> channels.associate { it.id to NowNext() }
+                    else -> channels.filter { it.id in held }.associate { it.id to NowNext(Programme(0, Long.MAX_VALUE, "On")) }
+                }
+            },
+            show = { _, ids -> shown.add(ids.toSet()) },
+        )
+        round()
+        assertEquals("what the guide holds shows before anything is asked", listOf(setOf("c2"), setOf("c19")), shown.take(2))
+        val rest = (1..20).map { "c$it" } - held
+        assertEquals("each other channel once, in order, past the twelfth too", rest.map { listOf(it) }, asked)
+        assertEquals(rest.map { setOf(it) }, shown.drop(2))
+        // A channel without a guide counts as answered: a minute later nothing is asked.
+        asked.clear()
+        round()
+        assertEquals(emptyList<List<String>>(), asked)
+    }
+
     @Test fun recentSearches() {
         assertEquals(listOf("news", "bbc", "sky"), Home.pushRecent(listOf("bbc", "News", "sky"), "news ", 3))
         assertEquals(listOf("d", "a", "b"), Home.pushRecent(listOf("a", "b", "c"), "d", 3))

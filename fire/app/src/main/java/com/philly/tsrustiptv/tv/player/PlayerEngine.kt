@@ -106,7 +106,7 @@ enum class VideoScale(val forced: Float = 0f) {
     }
 }
 
-class PlayerEngine(private val context: Context, private val okHttp: OkHttpClient) {
+class PlayerEngine(private val context: Context, private val okHttp: () -> OkHttpClient) {
     private var created: ExoPlayer? = null
 
     /** Stream connections that are open right now (ExoPlayer closes them on its own threads). */
@@ -147,7 +147,7 @@ class PlayerEngine(private val context: Context, private val okHttp: OkHttpClien
     // A stream's host that doesn't answer in 8 s is down: the app's 15 s is for catalog calls, and
     // a stream is asked for more than once before the error shows.
     private val streamClient: OkHttpClient by lazy {
-        okHttp.newBuilder().connectTimeout(8, TimeUnit.SECONDS).eventListenerFactory { call ->
+        okHttp().newBuilder().connectTimeout(8, TimeUnit.SECONDS).eventListenerFactory { call ->
             calls.add(call)
             object : EventListener() {
                 override fun callEnd(call: Call) {

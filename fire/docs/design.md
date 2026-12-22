@@ -268,6 +268,8 @@ Same files as the Roku cache, under `<filesDir>/tsr/{sourceId}/`: `meta.json`,
 `ids.idx` (where `search.txt` lists each id, see Reads by id), `recent.json`,
 `episode-g-{n}.json` (M3U), `info-series-{id}.json`, `info-movie-{id}.json`,
 `epg/` (owned by epg; `epgDir`), and provider side files through `readText`/`writeText`/`file`.
+Beside those folders lies `home.json`, what the next start draws of Home before its first load
+(`readHome`, `writeHome`, see Home and Library).
 A sync writes into `{sourceId}~new/` through `cache.beginSync(sourceId)`, a `SyncWriter`
 (`putGroups` sets each group's `index` and cleans its name, `putItems`, `carry`, `keepKind`,
 `dropKind`, `file(name)` for provider catalog files, `commit(counts, complete) { meta -> meta }`,
@@ -1149,9 +1151,10 @@ sample while it is on), `featured` (the `FeaturedQueries` for a featured title's
 `scope` (a main-thread scope that outlives screens). Screens read `streaming` and `featured`,
 never `streamingIndex`. `App` runs `streamingIndex.run()` on an IO coroutine of its own beside
 the background index, so neither delays nor stops the other. The graph is built off the main
-thread, the `OkHttpClient` (its TLS set-up) on one IO thread while the `Store` reads its files on
-another, and nothing of it may be read before `App.ready` completes; `App.onCreate` itself only
-registers the image loader. `MainActivity` shows the shell once `App.ready` completes, with the
+thread: the `Store` reads its files on one IO thread and the saved Home (`Cache.readHome`) is read
+on another, and nothing of it may be read before `App.ready` completes. The `OkHttpClient` (its TLS
+set-up) is built on a third, and `ready` does not wait for it: the first request does.
+`App.onCreate` itself only registers the image loader. `MainActivity` shows the shell once `App.ready` completes, with the
 first screen (`startRoute`) already on the navigator, so that screen's load starts with the
 shell's first frame. `MainActivity` is the one activity, launch mode `singleTask`, so every
 launcher route reuses it. `App.foreground` is the instance that started last: only it touches
@@ -1209,11 +1212,34 @@ a locked title still shows none). Then the rule above applies: the same stamp re
 order or progress can be one load old. A rail nobody has moved in (no focus, on its first card,
 its row at the start) stays at its start when cards change (`RailState.setCards`), so the title
 just watched shows first in Continue watching and Down lands on it; a rail with focus, moved along
-or scrolled follows the card it was on. With no kept load, or one that may not be shown, Home
+or scrolled follows the card it was on. With no kept load or saved Home, or one that may not be shown, Home
 opens on its wait as before. Sources without a catalog are still synced once per screen, and
 the details of rebuilt titles asked once per screen, from the kept load too. What's on for the
 channel rails is asked once the load has answered or found nothing to load, not from the first
 frame: a listing request started there would be aborted by the load's answer and sent again.
+What the guide holds is shown at once, then the provider is asked for the other channels one at a
+time in the rails' order, each card showing its own answer (`Home.whatsOn`).
+
+The first Home of a process has no kept load and builds its first frame from `home.json` instead
+(`Cache.home`, a `SavedHome`), then loads at once as above.
+
+- It holds what the first 12 cards of each rail resolved to (`Home.SAVED_CARDS`) and the hero's
+  details, and of a title only what its card shows: no stream address, header or provider key, and
+  no picture address that carries a login. So its cards only show: a press on one waits for the
+  load and acts on the card that brought.
+- `Home.fromSaved` makes a load of it: the lists are the Store's of that moment, in their order and
+  with their positions, so what was removed or watched since is not there, and the cards are built
+  under the parental rules of that moment (the session starts locked). With another set of
+  sources it is not used.
+- `HomeMemory.save` writes it on an IO thread 3 s after the last load or details, when it would
+  change. Home loads only while it is on top, so nothing is written over and over during playback.
+- Clear cache, Reset and a removed source delete it, and so does a sync that renames or drops a
+  category: rules go by a category's name, and a title saved under the old one would escape a rule
+  on the new one. A write whose load began before any of those is refused (`Cache.homeStamp`).
+- Missing, damaged or of another `SavedHome.FORMAT`, Home opens on its wait.
+
+When Home's rails are first drawn in a process it calls `reportFullyDrawn`, so logcat's "Fully
+drawn" line has the time from launch to content (it means that only for a start on Home).
 
 Home composes a rail from the moment the page, placed for the focused row, has the rail's top
 above the footer, and keeps it composed from then on; 400 ms after the view last changed (or

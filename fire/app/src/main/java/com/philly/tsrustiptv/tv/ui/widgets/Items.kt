@@ -83,7 +83,7 @@ fun PosterCard(
                 if (!loaded) PosterFace(R.drawable.ic_movies, title)
                 if (posterUrl.isNotEmpty()) {
                     AsyncImage(
-                        model = posterUrl,
+                        model = CellPicture(posterUrl),
                         contentDescription = null,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,

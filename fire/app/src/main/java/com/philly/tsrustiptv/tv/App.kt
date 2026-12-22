@@ -45,6 +45,7 @@ import com.philly.tsrustiptv.tv.player.PlayerEngine
 import com.philly.tsrustiptv.tv.ui.ToastKind
 import com.philly.tsrustiptv.tv.ui.errorText
 import com.philly.tsrustiptv.tv.ui.syncDoneText
+import com.philly.tsrustiptv.tv.ui.widgets.CellPictures
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -166,6 +167,8 @@ class App : Application() {
                 .memoryCache { MemoryCache.Builder().maxSizePercent(context, IMAGE_MEMORY).build() }
                 .components {
                     add(OkHttpNetworkFetcherFactory(callFactory = { okHttp }))
+                    // Poster cells load a smaller version of a TMDB poster.
+                    add(CellPictures())
                     // Debug builds draw the demo art in code; release adds nothing.
                     DebugSources.images(this)
                 }.build()

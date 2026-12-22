@@ -62,6 +62,7 @@ import com.philly.tsrustiptv.tv.ui.streaming.look.LocalServiceLook
 import com.philly.tsrustiptv.tv.ui.streaming.look.TextPart
 import com.philly.tsrustiptv.tv.ui.streaming.look.cased
 import com.philly.tsrustiptv.tv.ui.streaming.look.tracked
+import com.philly.tsrustiptv.tv.ui.widgets.CellPicture
 import com.philly.tsrustiptv.tv.ui.widgets.ProgressBar
 import com.philly.tsrustiptv.tv.ui.widgets.TsrShape
 import com.philly.tsrustiptv.tv.ui.widgets.focusLift
@@ -253,7 +254,7 @@ fun ServicePosterCard(
                         color = colors.fgSubtle, textAlign = TextAlign.Center, maxLines = 4, overflow = TextOverflow.Ellipsis,
                     )
                     if (title.poster.isNotEmpty()) {
-                        AsyncImage(model = title.poster, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        AsyncImage(model = CellPicture(title.poster), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     }
                     Badge(title.badge)
                     Resume(card.saved?.progress ?: 0f)

@@ -26,6 +26,7 @@ import coil3.compose.AsyncImagePainter
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.toBitmap
+import com.philly.tsrustiptv.tv.ui.widgets.CellPicture
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -88,7 +89,7 @@ fun rememberPosterArt(url: String): PosterArt {
     val scope = rememberCoroutineScope()
     return remember(url) {
         // No hardware bitmap: the field is made by reading the poster's pixels.
-        PosterArt(url, ImageRequest.Builder(context).data(url).allowHardware(false).build(), scope)
+        PosterArt(url, ImageRequest.Builder(context).data(CellPicture(url)).allowHardware(false).build(), scope)
     }
 }
 

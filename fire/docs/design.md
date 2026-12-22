@@ -62,6 +62,15 @@ web remote, IPTVnator backups, watch statistics, languages other than English.
   cache of 15% of the app's heap size; and keeps downloaded files in Coil's own disk cache (2% of
   the disk, 10 to 250 MB, in the app's cache folder). Its only fetcher is the one added there:
   Coil's service loader is off.
+- A poster cell (the Movies and Series grid, the cards of Home, Library, Search and Streaming, the
+  poster that stands in for Home's backdrop) hands Coil a `CellPicture` instead of an address. Once
+  the cell's size is known, `CellPictures` asks for a smaller version of a poster on TMDB's image
+  server (`image.tmdb.org/t/p/<size>/`, which panels hand out): the smallest that covers the cell
+  grown by focus, and never a larger one than the panel named (`core/PosterSize.kt`). `w342` has a
+  third of the pixels of `w600_and_h900`. When it fails or does not cover the cell, the panel's
+  own address is loaded, once. Every other address stays as it is, and no host is asked that the
+  panel did not name. Title pages and backdrops load the picture they were given; a title page
+  shows the cell's while its poster loads.
 - No new third-party service. The Privacy section of `fire/README.md` lists every outside
   connection.
 

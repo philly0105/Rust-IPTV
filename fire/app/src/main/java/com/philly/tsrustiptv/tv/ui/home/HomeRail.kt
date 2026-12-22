@@ -70,6 +70,7 @@ import com.philly.tsrustiptv.tv.ui.isRepeat
 import com.philly.tsrustiptv.tv.ui.isRewKey
 import com.philly.tsrustiptv.tv.ui.isRightKey
 import com.philly.tsrustiptv.tv.ui.onKeys
+import com.philly.tsrustiptv.tv.ui.widgets.CellPicture
 import com.philly.tsrustiptv.tv.ui.widgets.LogoPlate
 import com.philly.tsrustiptv.tv.ui.widgets.ProgressBar
 import com.philly.tsrustiptv.tv.ui.widgets.TsrShape
@@ -264,7 +265,7 @@ private fun PosterTile(card: HomeCard, modifier: Modifier, onClick: () -> Unit, 
                 textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis,
             )
             if (card.image.isNotEmpty()) {
-                AsyncImage(model = card.image, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                AsyncImage(model = CellPicture(card.image), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             }
             if (card.watched) {
                 Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(18.dp).clip(CircleShape).background(colors.success), contentAlignment = Alignment.Center) {

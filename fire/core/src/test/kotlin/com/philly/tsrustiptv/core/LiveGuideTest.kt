@@ -237,9 +237,96 @@ class LiveGuideTest {
         assertTrue("not asked again while the mark is fresh", guide.reads.isEmpty() && guide.started.isEmpty())
     }
 
+    /** Rows whose programme just ended, the next one known, and a guide that must ask the provider. */
+    private fun rolling(s: Screen): Long {
+        val now = nowSec()
+        for (c in s.list.items) s.lines[c.id] = NowEntry(now - 700, Programme(now - 3600, now - 5, "Old"), Programme(now - 5, now + 3600, "Known"))
+        return now
+    }
+
+    @Test fun aKnownProgrammeStaysWhileItsRowIsAsked() = runTest {
+        val s = Screen(this, LiveList(channels.take(13)), FakeGuide(fetchMs = 500))
+        val now = rolling(s)
+        s.moveTo(0)
+        advanceTimeBy(LiveGuide.REST_MS + 700)
+        runCurrent()
+        assertEquals("the first answer is there", setOf("On c0"), s.lines.values.mapNotNull { it.now?.title }.filter { it != "Old" }.toSet())
+        assertEquals("every other row still shows what it knows", 12, s.lines.values.count { Live.cachedNow(it, now)?.title == "Known" })
+        s.rows.ask()
+        runCurrent()
+        assertEquals("rows on their way are not asked again", 3, s.guide.reads.size)
+
+        s.rows.drop()
+        assertEquals("nor blanked when the asking stops", 12, s.lines.values.count { Live.cachedNow(it, now)?.title == "Known" })
+        assertTrue(s.lines.values.none { it.asked })
+        s.moveTo(0)
+        advanceUntilIdle()
+        assertEquals("asked again, they fill", ids(0..12).toSet(), s.lines.filterValues { it.now?.title?.startsWith("On") == true }.keys)
+    }
+
+    @Test fun aRowWithoutAnAnswerIsLoadingNotEmpty() = runTest {
+        val guide = FakeGuide(fetchMs = 500)
+        val s = Screen(this, LiveList(channels.take(2)), guide)
+        val row = channels[0]
+        assertTrue("before it is asked", Live.guideComing(row, s.lines[row.id]))
+        s.moveTo(0)
+        runCurrent()
+        assertTrue("while it is asked", Live.guideComing(row, s.lines[row.id]))
+        advanceUntilIdle()
+        assertFalse("answered", Live.guideComing(row, s.lines[row.id]))
+        assertFalse("answered with nothing", Live.guideComing(row, NowEntry(nowSec())))
+        assertFalse("a channel without an id is never asked", Live.guideComing(Channel(id = ""), null))
+    }
+
+    @Test fun aGuideThatFailsKeepsWhatIsKnown() = runTest {
+        val guide = FakeGuide()
+        val s = Screen(this, LiveList(channels.take(3)), guide)
+        val now = rolling(s)
+        guide.failing = true
+        s.moveTo(0)
+        advanceUntilIdle()
+        assertEquals(3, s.lines.values.count { !it.asked && Live.cachedNow(it, now)?.title == "Known" })
+        guide.failing = false
+        s.rows.ask()
+        advanceUntilIdle()
+        assertTrue("not asked again at once", guide.reads.isEmpty() && guide.started.isEmpty())
+    }
+
+    /** A guide download that ends (XMLTV) answers rows that had been told "nothing" minutes ago. */
+    @Test fun aNewGuideIsAskedForEveryRow() = runTest {
+        var title: String? = null
+        val lines = HashMap<String, NowEntry>()
+        var focus = 0
+        val rows = LiveGuide(this, lines, { LiveList(channels) }, { focus }, { testScheduler.currentTime }) { asked, _ ->
+            asked.associate { it.id to NowNext(title?.let { t -> Programme(0, Long.MAX_VALUE, t) }) }
+        }
+        rows.ask()
+        runCurrent()
+        title = "New"
+        rows.ask()
+        runCurrent()
+        assertNull("an answer holds for ten minutes", lines["c0"]!!.now)
+
+        rows.renew()
+        rows.ask()
+        runCurrent()
+        assertEquals(ids(0..12).toSet(), lines.filterValues { it.now?.title == "New" }.keys)
+
+        title = "Newer"
+        focus = 100
+        rows.renew()
+        rows.ask()
+        runCurrent()
+        assertEquals("a row out of sight keeps its line until it is asked", "New", lines["c0"]!!.now!!.title)
+        focus = 0
+        rows.ask()
+        runCurrent()
+        assertEquals("when it comes back", "Newer", lines["c0"]!!.now!!.title)
+    }
+
     /**
-     * Random moves, jumps, a held key, ticks, drops, hidden rows and a list put in another order,
-     * with reads and requests of every length: once the screen is left alone no row keeps a mark
+     * Random moves, jumps, a held key, ticks, drops, new guides, hidden rows and a list put in
+     * another order, with reads and requests of every length: once the screen is left alone no row keeps a mark
      * without an answer, the rows around focus all show their line, no channel was fetched twice
      * and the provider never saw two requests at once.
      */
@@ -275,6 +362,11 @@ class LiveGuideTest {
                     s.list = s.list.reordered(s.list.items.map { it.id }.shuffled(random))
                     s.moveTo(s.focus)
                 }
+                // A guide download ended.
+                9 -> {
+                    s.rows.renew()
+                    s.rows.ask()
+                }
             }
             advanceTimeBy(listOf(0L, 10L, 60L, 200L, 500L)[random.nextInt(5)])
             runCurrent()
@@ -282,7 +374,7 @@ class LiveGuideTest {
         s.moveTo(s.focus)
         advanceUntilIdle()
         assertTrue("seed $seed: two requests at once", guide.most <= 1)
-        assertEquals("seed $seed: rows marked as asked and never answered", emptySet<String>(), s.lines.keys - s.shown())
+        assertEquals("seed $seed: rows marked as asked and never answered", emptySet<String>(), s.lines.filterValues { it.asked || it.now == null }.keys)
         val around = Live.window(s.focus, s.list.size, LiveGuide.BEFORE, LiveGuide.AFTER).map { s.list.items[it].id }
         assertEquals("seed $seed: rows around focus without their line", emptyList<String>(), around.filter { it !in s.shown() })
         assertEquals("seed $seed: a channel fetched twice", guide.fetched.distinct(), guide.fetched)

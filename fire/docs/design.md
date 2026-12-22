@@ -917,7 +917,8 @@ answer unmarks its rows. A channel is then not asked again for 10 minutes (or un
 ends) only once it was answered or the guide failed.
 
 Live TV fills its now and next lines row by row (`LiveGuide` in `core/Live.kt`), for the focused
-row, four above it and twelve below. It marks the rows it asks, as the player does.
+row, four above it and twelve below. It marks the rows it asks, as the player does; a marked row
+keeps the programmes known before, and one without any says that its guide is loading.
 
 - What the guide holds (XMLTV, a cached listing) is read with `fetch = false` as soon as a list
   opens, the screen comes back or the 30 s tick runs, and 80 ms after focus stops on a row. The
@@ -935,6 +936,8 @@ row, four above it and twelve below. It marks the rows it asks, as the player do
   they come back.
 - Covering the screen, opening another group or source and asking for a preview's address stop
   all of it and unmark the waiting rows at once.
+- When a guide download ends (`EpgService.progress`), every row counts as old and is asked again
+  (`LiveGuide.renew`).
 
 XMLTV is streamed and parsed in chunks; it never holds a whole feed in memory. The parser reads the
 file's bytes where they lie in its buffer (the text is taken as UTF-8): a programme of a channel

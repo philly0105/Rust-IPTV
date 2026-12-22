@@ -26,6 +26,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
 import com.philly.tsrustiptv.core.Channel
+import com.philly.tsrustiptv.core.EpgProgress
 import com.philly.tsrustiptv.core.ErrorCode
 import com.philly.tsrustiptv.core.Group
 import com.philly.tsrustiptv.core.Kind
@@ -725,6 +726,14 @@ internal class LiveState(
     private fun dropGuide() {
         guideTimer?.cancel()
         guide.drop()
+    }
+
+    /** A guide download (XMLTV) ended: the rows show the new guide, not what the old one answered. */
+    fun onEpgProgress(p: EpgProgress) {
+        if (p.stage != "done" || p.sourceId != sourceId) return
+        guide.renew()
+        // While a stream address is asked the rows wait: they are asked once it is answered.
+        if (previewJob?.isActive != true) askGuide()
     }
 
     /** Every 30 s: progress bars move, finished programmes roll over, ended rows are asked again. */

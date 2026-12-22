@@ -1607,7 +1607,10 @@ a sync that ended, the background index's `revision`, `store.sourcesChanged`, Cl
 runs (`indexer.active`), the pass's `revision` and the 60 s poll refresh at most every two minutes
 (`PASS_REFRESH_MS`) and once more when the pass ends: every refresh merges all the services again
 and reloads the open Streaming screens, and the pass moves its revision every five or ten
-categories. So during a pass the wall's counts and a service's rails fill in every two minutes,
+categories. A step of the pass does not wait while some source has service categories of a kind
+and none of them was fetched when the loaded generation was built (`Loaded.awaitsFirst`): the first
+films and the first series of a new account, or after Clear cache, show as soon as they are on
+disk. After that, during a pass, the wall's counts and a service's rails fill in every two minutes,
 not every few categories; the other reasons refresh at once as before. A refresh runs only while
 the idle gate is open, no sync running and 3 s since the player last held a stream or was open or
 the app was last away (`App.idleMs`); the build waits on the same gate between categories.

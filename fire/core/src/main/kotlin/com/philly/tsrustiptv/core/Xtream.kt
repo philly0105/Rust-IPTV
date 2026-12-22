@@ -1057,13 +1057,16 @@ object XtreamProvider : Provider {
             // it stays done only while every live category shown has its file.
             val sameKinds = pending.filter { it.same }.map { it.kind }
             val liveIndexed = if (old?.liveIndexed == true && Kind.LIVE in sameKinds && liveFetched(env, source.id)) true else null
+            val wholeIndexed = old?.wholeIndexed?.filter { kind -> pending.firstOrNull { it.kind == kind }?.let { wholeStands(env, source.id, it) } != false }
             // A catalog that lost its index or its Recently added is written again, which makes them.
             val whole = cache.file(source.id, "search.txt").isFile && cache.file(source.id, "recent.json").isFile
             if (w == null && old?.lazy == true && whole && pending.all { it.same }) {
                 // The catalog is as the panel has it. Only its counts can have moved, when the
-                // background index has filled categories since the last sync, and the record of
-                // the live pass, when it has a category to fetch.
-                if (counts != old.counts || liveIndexed != old.liveIndexed) cache.updateMeta(source.id) { it.copy(counts = counts, liveIndexed = liveIndexed) }
+                // background index has filled categories since the last sync, and the records of
+                // the live pass and the whole lists, when they have a category to fetch.
+                if (counts != old.counts || liveIndexed != old.liveIndexed || wholeIndexed != old.wholeIndexed) {
+                    cache.updateMeta(source.id) { it.copy(counts = counts, liveIndexed = liveIndexed, wholeIndexed = wholeIndexed) }
+                }
                 return Outcome.Ok(counts)
             }
 
@@ -1079,12 +1082,15 @@ object XtreamProvider : Provider {
                     }
                 }
             }
-            // The categories kept keep their items, so the whole-list index stays done, and so does
-            // the relay source's matched-category pass: a re-sync does not ask for them again.
+            // The categories kept keep their items, so the whole-list index stays done where that
+            // left nothing out, and so does the relay source's matched-category pass: a re-sync
+            // does not ask for them again.
             val committed = writer.commit(counts) {
                 it.copy(
                     lazy = true,
-                    wholeIndexed = old?.wholeIndexed,
+                    wholeIndexed = wholeIndexed,
+                    wholeAt = old?.wholeAt,
+                    wholeUnsure = old?.wholeUnsure,
                     matchedIndexed = old?.matchedIndexed,
                     liveIndexed = liveIndexed,
                     seriesIndexed = old?.seriesIndexed.takeIf { Kind.SERIES in sameKinds },
@@ -1126,6 +1132,22 @@ object XtreamProvider : Provider {
         val every = env.store.str("groupLanguage") == "all"
         return groups.indices.all { i -> (!every && !isEnglishGroup(groups[i].name)) || env.cache.hasItems(sourceId, Kind.LIVE, i) }
     }
+
+    /**
+     * True while a kind's whole list has nothing to bring that the catalog lacks. False once
+     * categories are without titles that the list was not found empty for: the panel numbered them
+     * anew, or listed none for a day, or the group list on disk did not read. For series and live
+     * a few such categories stay with their category pass; movies have none, so one is enough.
+     */
+    private fun wholeStands(env: ProviderEnv, sourceId: String, p: Pending): Boolean {
+        val lazy = p.lazy ?: return p.found !is Found.Kept || env.cache.groups(sourceId, p.kind) != null
+        val every = p.kind != Kind.LIVE || env.store.str("groupLanguage") == "all"
+        val missing = lazy.groups.indices.count { i -> lazy.from[i] < 0 && lazy.groups[i].wholeEmpty != true && (every || isEnglishGroup(lazy.groups[i].name)) }
+        return missing <= if (p.kind == Kind.MOVIE) 0 else PASS_CATEGORIES
+    }
+
+    /** Categories without titles that the series and live category passes fetch one by one; past them, the whole list is asked for. */
+    private const val PASS_CATEGORIES = 10
 
     /**
      * Asks the panel for one kind: its categories, or its whole list when it has none. Only an
@@ -1194,30 +1216,86 @@ object XtreamProvider : Provider {
         val file = listFile(env.cache, source.id)
         try {
             fetchList(env, cfg, action, listOf("category_id" to catId), 120000, file).orElse { return it }
-            // One read of the answer: the category's items are built while its rows are counted.
-            // Entries without a category count as its own; duplicate ids keep the first.
-            var matching = 0
-            var foreign = 0
-            val byId = LinkedHashMap<String, CatalogItem>()
-            Xt.forEachRow(file, action) { r ->
-                if (r is JsonObject) {
-                    val named = hasCategory(r)
-                    val own = named && inCategory(r, catId)
-                    if (own) matching++ else if (named) foreign++
-                    if (own || !named) {
-                        val item = item(kind, r, catId)
-                        if (item != null && item.id !in byId) byId[item.id] = item
-                    }
-                }
-            }.orElse { return it }
             // Mostly entries of other categories: the panel ignored category_id, and the answer
             // is read once more, into every category.
-            if (foreign > matching) return spreadWhole(env.cache, source.id, kind, groups, groupIndex, file, action)
-            val items = byId.values.toList()
-            if (!env.cache.writeLazyItems(source.id, kind, groupIndex, items)) return err(ErrorCode.STORAGE, "the category could not be saved")
+            val items = ownItems(file, kind, catId, action).orElse { return it }
+                ?: return spreadWhole(env.cache, source.id, kind, groups, groupIndex, file, action)
+            // A category with a count was fetched before and lost its file: search.txt has its lines.
+            val saved = if (groups[groupIndex].count >= 0) {
+                env.cache.replaceGroups(source.id, kind, listOf(groupIndex)) { items }
+            } else {
+                env.cache.writeLazyItems(source.id, kind, groupIndex, items)
+            }
+            if (!saved) return err(ErrorCode.STORAGE, "the category could not be saved")
             return Outcome.Ok(items)
         } finally {
             file.delete()
+        }
+    }
+
+    /**
+     * A category's items from the answer to a request for it, or null when that is mostly entries
+     * of other categories. One read: the items are built while the rows are counted. Entries
+     * without a category count as its own; duplicate ids keep the first.
+     */
+    private fun ownItems(file: File, kind: String, catId: String, action: String): Outcome<List<CatalogItem>?> {
+        var matching = 0
+        var foreign = 0
+        val byId = LinkedHashMap<String, CatalogItem>()
+        Xt.forEachRow(file, action) { r ->
+            if (r is JsonObject) {
+                val named = hasCategory(r)
+                val own = named && inCategory(r, catId)
+                if (own) matching++ else if (named) foreign++
+                if (own || !named) {
+                    val item = item(kind, r, catId)
+                    if (item != null && item.id !in byId) byId[item.id] = item
+                }
+            }
+        }.orElse { return it }
+        return Outcome.Ok(if (foreign > matching) null else byId.values.toList())
+    }
+
+    /** A category's own answer as items, null when the panel ignores category_id. */
+    private fun askCategory(env: ProviderEnv, cfg: Config, sourceId: String, kind: String, catId: String): Outcome<List<CatalogItem>?> {
+        val file = listFile(env.cache, sourceId)
+        try {
+            fetchList(env, cfg, listAction(kind), listOf("category_id" to catId), 120000, file).orElse { return it }
+            return ownItems(file, kind, catId, listAction(kind))
+        } finally {
+            file.delete()
+        }
+    }
+
+    /**
+     * An opened category whose items are old: one request, and the new items in their place when
+     * they differ. An answer that is empty or lost most of the category ([looksCut]) leaves it as
+     * it is: with nothing else to go by it is as likely a server in trouble. The daily whole list
+     * ([indexWhole]) is what a category that really shrank waits for.
+     */
+    override fun loadAgain(source: Source, kind: String, groupIndex: Int, env: ProviderEnv): Outcome<Int?> {
+        val cfg = config(source).orElse { return it }
+        val group = env.cache.groups(source.id, kind)?.getOrNull(groupIndex) ?: return err(ErrorCode.NOT_FOUND, "no such group")
+        val items = askCategory(env, cfg, source.id, kind, group.id).orElse { return it } ?: return Outcome.Ok(null)
+        val kept = if (group.count >= 0) group.count else env.cache.items(source.id, kind, groupIndex)?.size ?: 0
+        if (looksCut(kept, items.size) || env.cache.holdsItems(source.id, kind, groupIndex, items)) return Outcome.Ok(null)
+        if (!env.cache.replaceGroups(source.id, kind, listOf(groupIndex)) { items }) return err(ErrorCode.STORAGE, "the category could not be saved")
+        return Outcome.Ok(items.size)
+    }
+
+    /**
+     * Refresh: every whole list is due again, and none downloaded before is sorted from. Pressed
+     * once more before the first came in, it leaves what is under way alone.
+     */
+    override fun askListsAgain(source: Source, env: ProviderEnv) {
+        val due = Kind.catalog.associateWith { 0L }
+        if (env.cache.meta(source.id).let { it == null || it.wholeAt == due }) return
+        env.cache.updateMeta(source.id) { it.copy(wholeAt = due) }
+        for (kind in Kind.catalog) {
+            env.cache.file(source.id, "xt-whole-$kind.json").delete()
+            val spill = env.cache.file(source.id, "xt-spill-$kind")
+            sortings.remove(spill.path)
+            spill.deleteRecursively()
         }
     }
 
@@ -1270,23 +1348,57 @@ object XtreamProvider : Provider {
      * [indexWhole]. One pass runs at a time; the next may run on another thread.
      */
     private class Sorting(val groups: Long, val listBytes: Long, val listTime: Long) {
-        /** Rows of the list that are in the spill files. */
+        /** Rows of the list that are in the spill files, or belong in none. */
         @Volatile var rows = 0
+
+        /** True once one of them was a title: a list without any is no answer. */
+        @Volatile var titles = false
+
+        /** True while every channel among them had its place in the list as its number: see [numbered]. */
+        @Volatile var counted = true
 
         /** Every row is: the list is gone, and the categories are being written. */
         @Volatile var sorted = false
+
+        // Written and read by the one pass that runs, and handed to the next by the volatile fields.
+
+        /** How many rows each category has in its spill file. */
+        val placed = HashMap<Int, Int>()
+
+        /** The categories this pass is through with: written, found as they were, or left as they are. */
+        val done = HashSet<Int>()
+
+        /** Whether the list can be believed about titles that are gone ([isFull]), once that is known. */
+        var full: Boolean? = null
+
+        /** The categories whose spill file holds their own answer by now ([confirm]). */
+        val confirmed = HashSet<Int>()
     }
 
     private val sortings = java.util.concurrent.ConcurrentHashMap<String, Sorting>()
 
     /**
      * The background index's whole-list pass (XtreamIndexer): the kind's whole list in one
-     * request, sorted into the committed catalog's categories that have no items yet (of live
-     * categories, those the Categories setting shows). Each is
-     * written with its search lines as if it had been opened; a category the list holds nothing
-     * for stays without a file (opening it still asks the provider) and is marked
-     * [Group.wholeEmpty] once every category is written, so Streaming can tell "empty" from
-     * "never fetched". An interrupted or failed pass marks nothing.
+     * request, sorted into the committed catalog's categories (of live categories, those the
+     * Categories setting shows).
+     *
+     * A category without items is written at once with its search lines, as if it had been
+     * opened; one the list holds nothing for stays without a file (opening it still asks the
+     * provider) and is marked [Group.wholeEmpty] once every category is through, so Streaming
+     * can tell "empty" from "never fetched". An interrupted or failed pass marks nothing.
+     *
+     * A category that has its items is compared with them, and those that differ are written in
+     * one commit at the end ([Cache.replaceGroups]); the others keep their files, so whatever
+     * is built from the catalog has only the changed ones to do again. What the provider no
+     * longer lists goes, but a list is only believed to say so when it is as full as the catalog:
+     * - One with over a tenth fewer titles than the categories held (and more than ten), or with
+     *   a round thousand of rows, which is what a cap looks like, takes nothing away: new titles
+     *   come in, and those it lacks stay behind them. The kind goes on record as
+     *   [Meta.wholeUnsure].
+     * - A category that would be emptied or lose most of its titles ([looksCut]) by a list that is
+     *   full otherwise, or that has fewer in one that is not, is asked for by itself,
+     *   [CONFIRM_MAX] of them at most, and its own answer counts (see [confirm]). So a provider
+     *   that really dropped a tenth of its titles is followed within some rounds.
      *
      * The list is read a row at a time. Each row becomes its item once, and the item's JSON is
      * appended to the spill file of each of its categories (`xt-spill-{kind}/{groupIndex}`), so
@@ -1301,13 +1413,14 @@ object XtreamProvider : Provider {
      *   only by the process that wrote it and for the same categories: after a restart, or once
      *   the Categories setting has changed the categories to fill, the kept list is sorted from
      *   its first row, and once a sync has changed them the list is asked for again);
-     * - a category written before has its file and is not written again.
+     * - a category the pass is through with is passed over; after a restart it is compared
+     *   once more, and found as it is.
      * A pass that fails starts clean the next time.
      */
     override fun indexWhole(source: Source, kind: String, env: ProviderEnv): Outcome<Int> {
         val cfg = config(source).orElse { return it }
         val cache = env.cache
-        val groups = cache.groups(source.id, kind) ?: return err(ErrorCode.NOT_FOUND, "no catalog")
+        var groups = cache.groups(source.id, kind) ?: return err(ErrorCode.NOT_FOUND, "no catalog")
         val action = listAction(kind)
         val list = cache.file(source.id, "xt-whole-$kind.json")
         val download = cache.file(source.id, "xt-whole-$kind.tmp")
@@ -1317,6 +1430,8 @@ object XtreamProvider : Provider {
         try {
             // A run that was cut off between two of its flushes left files without their counts.
             groups.forEachIndexed { i, g -> if (g.count < 0 && cache.hasItems(source.id, kind, i)) writer.adopt(i) }
+            if (!writer.close()) return err(ErrorCode.STORAGE, "the categories could not be saved")
+            groups = cache.groups(source.id, kind) ?: return err(ErrorCode.NOT_FOUND, "no catalog")
             // Live channels come in for the categories the Categories setting shows, which are the
             // ones the category pass fetched before there was a live list: the guide keeps
             // listings for every channel on disk, and would read and keep them for the hidden
@@ -1324,7 +1439,9 @@ object XtreamProvider : Provider {
             val every = kind != Kind.LIVE || env.store.str("groupLanguage") == "all"
             val shown = BooleanArray(groups.size) { every || isEnglishGroup(groups[it].name) }
             val slot = HashMap<String, Int>()
-            groups.forEachIndexed { i, g -> if (shown[i] && !cache.hasItems(source.id, kind, i)) slot.putIfAbsent(g.id, i) }
+            // Not the group of titles outside the panel's categories ([spreadWhole]), which no row
+            // names, nor that of a kind without categories, which every sync writes itself.
+            groups.forEachIndexed { i, g -> if (shown[i] && g.lazy == true && !(g.id == "0" && g.name == "Uncategorized")) slot.putIfAbsent(g.id, i) }
             if (slot.isEmpty()) return Outcome.Ok(0)
 
             // The categories and which of them are filled: a pass is taken up only for those it
@@ -1363,29 +1480,65 @@ object XtreamProvider : Provider {
 
             var written = 0
             val empty = ArrayList<Int>()
+            val held = ArrayList<Int>()
             for (gi in slot.values.toSortedSet()) {
                 if (Thread.currentThread().isInterrupted) throw InterruptedException()
+                if (gi in state.done) continue
                 val f = File(spill, "$gi")
-                if (!f.isFile) {
+                if (cache.hasItems(source.id, kind, gi)) {
+                    held.add(gi)
+                } else if (!f.isFile) {
                     empty.add(gi)
-                    continue
+                } else {
+                    if (!writer.put(gi, sortedItems(kind, f, state))) {
+                        keep = false
+                        return err(ErrorCode.STORAGE, "the category could not be saved")
+                    }
+                    state.done.add(gi)
+                    f.delete()
+                    written++
                 }
-                // Duplicate ids keep the first, as in a category's own answer.
-                val byId = LinkedHashMap<String, CatalogItem>()
-                f.forEachLine { line -> spilled(kind, line).let { byId.putIfAbsent(it.id, it) } }
-                if (!writer.put(gi, numbered(byId.values.toList()))) {
+            }
+            if (!writer.close()) {
+                keep = false
+                return err(ErrorCode.STORAGE, "the categories could not be saved")
+            }
+
+            val full = state.full ?: isFull(state, groups, held).also { state.full = it }
+            confirm(env, cfg, source.id, kind, groups, held, full, spill, state)
+            fun items(gi: Int): List<CatalogItem> {
+                val listed = sortedItems(kind, File(spill, "$gi"), state)
+                return if (full || gi in state.confirmed) listed else withLost(cache.items(source.id, kind, gi), listed)
+            }
+            val changed = ArrayList<Int>()
+            for (gi in held) {
+                if (Thread.currentThread().isInterrupted) throw InterruptedException()
+                if (gi in state.done) continue
+                if (cache.holdsItems(source.id, kind, gi, items(gi))) {
+                    state.done.add(gi)
+                    File(spill, "$gi").delete()
+                } else {
+                    changed.add(gi)
+                }
+            }
+            if (changed.isNotEmpty()) {
+                val saved = cache.replaceGroups(source.id, kind, changed) { gi ->
+                    if (Thread.currentThread().isInterrupted) throw InterruptedException()
+                    items(gi)
+                }
+                if (!saved) {
                     keep = false
-                    return err(ErrorCode.STORAGE, "the category could not be saved")
+                    return err(ErrorCode.STORAGE, "the categories could not be saved")
                 }
-                f.delete()
-                written++
+            }
+            if (full == (kind in cache.meta(source.id)?.wholeUnsure.orEmpty())) {
+                cache.updateMeta(source.id) { it.copy(wholeUnsure = if (full) it.wholeUnsure.orEmpty() - kind else it.wholeUnsure.orEmpty() + kind) }
             }
             keep = false
-            if (!writer.close()) return err(ErrorCode.STORAGE, "the categories could not be saved")
             // Only a missing groups file makes this fail; those categories then read as never
             // fetched, which is what they looked like before the mark existed.
             if (empty.isNotEmpty()) cache.markWholeEmpty(source.id, kind, empty)
-            return Outcome.Ok(written)
+            return Outcome.Ok(written + changed.size)
         } catch (e: InterruptedException) {
             throw e
         } catch (e: Exception) {
@@ -1403,6 +1556,55 @@ object XtreamProvider : Provider {
         }
     }
 
+    /** A category's items as the list has them. Duplicate ids keep the first, as in a category's own answer. */
+    private fun sortedItems(kind: String, f: File, state: Sorting): List<CatalogItem> {
+        val byId = LinkedHashMap<String, CatalogItem>()
+        if (f.isFile) f.forEachLine { line -> spilled(kind, line).let { byId.putIfAbsent(it.id, it) } }
+        return numbered(byId.values.toList(), state.counted)
+    }
+
+    /** True when the list can be believed about what the provider no longer has: see [indexWhole]. */
+    private fun isFull(state: Sorting, groups: List<Group>, held: Collection<Int>): Boolean {
+        val had = held.sumOf { groups[it].count.coerceAtLeast(0) }
+        val has = held.sumOf { state.placed[it] ?: 0 }
+        return state.rows % 1000 != 0 && had - has <= maxOf(10, had / 10)
+    }
+
+    /** `listed` and behind it what `old` has and it lacks; an old list that does not read has nothing to keep. */
+    private fun withLost(old: List<CatalogItem>?, listed: List<CatalogItem>): List<CatalogItem> {
+        val ids = listed.mapTo(HashSet()) { it.id }
+        return listed + old.orEmpty().filter { it.id !in ids }
+    }
+
+    /**
+     * Asks for the categories by themselves whose titles the list says are gone: those a full
+     * list would empty or cut down, and those with fewer in one that is not full. Each answer
+     * takes the place of the list's rows. Without one to go by (it failed, there are too many, it
+     * is empty where the list was not, or it is cut down itself and no full list says the same)
+     * a category stays as it is under a full list, and loses nothing under another.
+     */
+    private fun confirm(env: ProviderEnv, cfg: Config, sourceId: String, kind: String, groups: List<Group>, held: List<Int>, full: Boolean, spill: File, state: Sorting) {
+        val doubtful = held.filter { gi ->
+            val had = groups[gi].count
+            val has = state.placed[gi] ?: 0
+            gi !in state.done && gi !in state.confirmed && if (full) looksCut(had, has) else has < had
+        }
+        var answers = true
+        for ((n, gi) in doubtful.withIndex()) {
+            val out = if (answers && n < CONFIRM_MAX) askCategory(env, cfg, sourceId, kind, groups[gi].id) else null
+            if (Thread.currentThread().isInterrupted) throw InterruptedException()
+            if (out is Outcome.Err) answers = false
+            val own = out?.getOrNull()
+            if (own == null || (if (full) own.isEmpty() && (state.placed[gi] ?: 0) > 0 else looksCut(groups[gi].count, own.size))) {
+                if (full) state.done.add(gi)
+                continue
+            }
+            File(spill, "$gi").bufferedWriter().use { w -> for (item in own) w.append(encoded(item)).append('\n') }
+            state.placed[gi] = own.size
+            state.confirmed.add(gi)
+        }
+    }
+
     /**
      * Sorts the rows of the kept list from row `state.rows` on into the spill files of their
      * categories. `state.rows` moves only once the rows it counts are in the files, so a pass
@@ -1411,41 +1613,56 @@ object XtreamProvider : Provider {
      */
     private fun sortWhole(kind: String, groups: List<Group>, slot: Map<String, Int>, list: File, spill: File, state: Sorting, action: String): Outcome<Unit> {
         val staged = HashMap<Int, StringBuilder>()
+        val placed = HashMap<Int, Int>()
         var chars = 0
         var read = state.rows
+        var titles = state.titles
+        var counted = state.counted
+        val id = if (kind == Kind.SERIES) "series_id" else "stream_id"
         fun flush() {
             for ((gi, rows) in staged) FileOutputStream(File(spill, "$gi"), true).bufferedWriter().use { it.append(rows) }
             staged.clear()
             chars = 0
+            for ((gi, n) in placed) state.placed.merge(gi, n, Int::plus)
+            placed.clear()
+            state.titles = titles
+            state.counted = counted
             state.rows = read
         }
         Xt.forEachRow(list, action, skip = state.rows) { r ->
             if (Thread.currentThread().isInterrupted) throw InterruptedException()
             read++
-            if (r is JsonObject) {
+            if (r is JsonObject && Xt.s(r[id]).isNotEmpty()) {
+                titles = true
+                if (kind == Kind.LIVE && Xt.i(r["num"]) != read) counted = false
                 for (catId in (listOf(Xt.s(r["category_id"])) + Xt.strings(r["category_ids"])).distinct()) {
                     val gi = slot[catId] ?: continue
-                    var item = item(kind, r, groups[gi].id) ?: break
-                    // A number that is only the row's place in the whole list: see [numbered].
-                    if (item is Channel && item.num == read) item = item.copy(num = -1)
-                    val text = when (item) {
-                        is Channel -> Model.json.encodeToString(Channel.serializer(), item)
-                        is Movie -> Model.json.encodeToString(Movie.serializer(), item)
-                        is Series -> Model.json.encodeToString(Series.serializer(), item)
-                    }
+                    val item = item(kind, r, groups[gi].id) ?: break
+                    val text = encoded(item)
                     staged.getOrPut(gi) { StringBuilder() }.append(text).append('\n')
+                    placed.merge(gi, 1, Int::plus)
                     chars += text.length + 1
                 }
                 if (chars >= SPILL_CHARS) flush()
             }
         }.orElse { return it }
         flush()
+        // An account with categories has titles: `[]`, or an object that is no list, is a server
+        // in trouble, and must not pass for a list that was sorted in.
+        if (!state.titles) return err(ErrorCode.FORMAT, "$action: the list holds no titles")
         state.sorted = true
         list.delete()
         return Outcome.Ok(Unit)
     }
 
-    /** An item as [sortWhole] wrote it to a spill file. */
+    /** An item as a line of a spill file. */
+    private fun encoded(item: CatalogItem): String = when (item) {
+        is Channel -> Model.json.encodeToString(Channel.serializer(), item)
+        is Movie -> Model.json.encodeToString(Movie.serializer(), item)
+        is Series -> Model.json.encodeToString(Series.serializer(), item)
+    }
+
+    /** An item as [encoded] wrote it to a spill file. */
     private fun spilled(kind: String, line: String): CatalogItem = when (kind) {
         Kind.LIVE -> Model.json.decodeFromString(Channel.serializer(), line)
         Kind.MOVIE -> Model.json.decodeFromString(Movie.serializer(), line)
@@ -1457,17 +1674,21 @@ object XtreamProvider : Provider {
      * channels of an answer 1, 2, 3 as they write it, so in the whole list a channel's `num` is
      * its place in the whole list, and in a category's answer its place in the category. Live TV
      * and the guide show that number, and it must not depend on which of the two requests brought
-     * the channel in: a number that was the row's place in the list ([sortWhole] marks it -1)
-     * becomes the channel's place in its category. Any other number is the panel's own and stays.
+     * the channel in: when every channel of the list had its place as its number (`counted`), a
+     * channel's number becomes its place in its category. Otherwise the numbers are the panel's
+     * own and all stay, those that happen to match their place too.
      */
-    private fun numbered(items: List<CatalogItem>): List<CatalogItem> =
-        if (items.none { it is Channel && it.num < 0 }) items else items.mapIndexed { i, it -> if (it is Channel && it.num < 0) it.copy(num = i + 1) else it }
+    private fun numbered(items: List<CatalogItem>, counted: Boolean): List<CatalogItem> =
+        if (!counted) items else items.mapIndexed { i, it -> if (it is Channel) it.copy(num = i + 1) else it }
 
     /** The whole-list download's time limit: 76 MB of movies at 0.13 MB/s. */
     private const val WHOLE_TIMEOUT_MS = 600000
 
     /** How long a downloaded whole list is sorted from before it is asked for again: a day. */
     private const val WHOLE_KEEP_MS = 24 * 3600 * 1000L
+
+    /** The most categories a pass asks for by themselves because the whole list would empty them. */
+    private const val CONFIRM_MAX = 20
 
     /** Rows held before they go to the spill files: about 4 MB of heap. */
     private const val SPILL_CHARS = 2 shl 20

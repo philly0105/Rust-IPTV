@@ -312,8 +312,16 @@ follow with the next flush, every 50 groups (`Cache.LAZY_FLUSH`) and at `close()
 files are decoded and written once per batch instead of once per group: a category's count in
 the Movies or Series column can run up to 50 categories behind its titles while the background
 pass writes. Each flush reads both files as they are, so another writer's change in between is
-kept. `close()` belongs in a `finally`; a run killed between two flushes leaves files without
+kept. They, `meta.json` and the info files are written beside their place and renamed into it
+(`replaceText`), so a full disk or a kill never leaves half a group list. `close()` belongs in a `finally`; a run killed between two flushes leaves files without
 counts, which the next whole-list pass takes in (`adopt`). `writeLazyItems` is a run of one.
+
+`put` is for a group without items: it adds lines to `search.txt` and takes none away. New items
+for groups that have some go through `replaceGroups(sourceId, kind, changed) { groupIndex -> items }`:
+one `SyncWriter` commit that carries every other group, so `search.txt`, `ids.idx` and
+`recent.json` come out as a first fetch would leave them and only the changed files get a new time.
+The groups keep their indexes and the catalog its `syncedAt`. `holdsItems` says beforehand whether
+a group holds the very items at hand, encoding them against the file's bytes with nothing decoded.
 
 ```kotlin
 val run = cache.lazyWriter(sourceId, Kind.MOVIE)
@@ -514,12 +522,15 @@ crash at every start. Functions mirror the Roku ops:
 | function | answers |
 | --- | --- |
 | `sync(sourceId, force)` | counts; progress on `Catalog.syncProgress: StateFlow<SyncProgress?>` |
+| `refresh(sourceId)` | the person's own Refresh: a forced `sync` after marking every whole list as due (`Meta.wholeAt` 0), so the background index asks for them right after it |
+| `itemsAgain(sourceId, kind, groupIndex)` | for a screen that shows an on-demand group from the cache: asks for the category again when neither its file nor its kind's whole list is from the last 12 hours, and answers how many items it has when they changed. Queued `polite`, so a whole list on its way is not cancelled for it; an empty answer, or one that lost over half of the category, changes nothing. Movies, Series and Live TV run it through `App.behindTheScreen` and read the group again on a change |
 | `groups(sourceId, kind)` | groups with `index`, names cleaned, other languages left out per the `groupLanguage` setting; a missing groups file syncs once, and a kind still without one after that answers an empty list until the next sync. The answer for a group list is worked out once and shared until the groups file or the setting changes (the last twelve lists are kept); it refuses changes |
 | `items(sourceId, kind, groupIndex, yields)` | the group's items; `channels`, `movies`, `series` are the typed forms. A background fetch passes `yields = true`: any other provider call that waits or arrives cancels it (it answers `cancelled`, the request is aborted, nothing is written). The list stays in the cache's memory while it fits (Cache, In memory), so a second open decodes nothing; it is shared and refuses changes |
 | `itemsByRef(sourceId, kind, ids)` | `ItemHit`s in the order asked, through `ids.idx` and single items of the group files (Cache, Reads by id) |
 | `itemsByRefs(sourceId, wanted)` | the same for a source's refs of every kind in one call, each `ItemWant(kind, id, groupIndex?)` with the group index its saved entry remembers |
 | `recent(sourceId)` | the newest movies and series (`recent.json`) |
 | `movieInfo`, `seriesInfo` (`polite`) | `polite = true` (a featured title's details) queues behind a yielding fetch instead of cancelling it, and counts as no one waiting. Details are cached after the first answer (M3U series info rebuilt each time); Xtream series details carry the series' name and poster, marked `SeriesInfo.v = 1`, and a file cached before reads `v = 0` and is asked for again inside the provider queue: a new answer replaces it, a panel that no longer has the series (`notFound`) gets the old details marked so they are asked once only, and any other error serves the old details as they are |
+| `seriesInfoAgain(sourceId, id)` | for a series page that already shows the kept details: asks an Xtream panel again when they are over 12 hours old (the file's time) and answers the new ones when they differ, else nothing. The kept ones stand after a failure and after an answer without episodes. The page runs it through `App.behindTheScreen`, which does not start it while something plays and stops it when something starts. Only the page asks: Home reads the kept details of every resume card, and an age rule in `seriesInfoOutdated` would cost a request per card |
 | `streamUrl(sourceId, kind, item, start?, duration?)` | `StreamAddress(url, format, headers)` |
 | `account(sourceId)` | `Account?` |
 | `shortEpg(sourceId, channel)` | the provider's own listing, for the guide |
@@ -681,7 +692,8 @@ move: the counts, when the background index has filled categories since the last
 when the server's clock offset or the
 output formats changed. When the categories did change, the ones kept keep their items as files
 (`SyncWriter.carry`, see Cache): a kept category costs a rename at most, not a decode and an
-encode of its titles. The new meta carries `wholeIndexed` and `matchedIndexed` over, and
+encode of its titles. The new meta carries `matchedIndexed` over, `wholeIndexed` for each kind
+whose categories all have their titles or are marked empty (`wholeStands`), and
 `liveIndexed` and `seriesIndexed` for a kind whose categories are as they were, whose category
 pass then has nothing to come back for; a kind with a category added, removed, moved or renamed
 gets its pass again. `liveIndexed` has no language on its record as `seriesIndexed` has, so it
@@ -689,6 +701,13 @@ is carried only while every live category the Categories setting shows has its f
 (`liveFetched`): a sync that finds one without (its request failed three times, or the setting
 shows it only since the pass) takes the record back, and the live pass asks for those
 categories after it. The live count stands meanwhile.
+
+A kind leaves `wholeIndexed`, so that its whole list is asked for again, when a sync finds
+categories without titles that the list was not found empty for: the panel numbered its
+categories anew, listed none for a day, or added one, or the group list on disk did not read.
+One movie category is enough, since movies have no category pass; up to ten series or live ones
+are left to theirs. An item file of no bytes counts as none (`hasItems`), so a category a power
+cut emptied is fetched again after the next sync.
 
 Requests per sync: a first sync 4 and a re-sync 4, as before (one more for each kind the panel
 has no categories for). What changed is what follows a re-sync. It used to drop `seriesIndexed`
@@ -706,14 +725,41 @@ then series, then movies, unlike the Roku (which can't hold them and has the rel
 series lists are 75 MB each, with hundreds of categories; its live list is 5 to 15 MB) and saves
 it to `xt-whole-{kind}.json` (`.tmp` until it is whole). It reads the list a row at a time,
 builds each row's item once and appends the item's JSON to the spill file of each of its
-categories that has no items yet (`xt-spill-{kind}/{groupIndex}`, rows held in memory up to
-about 4 MB between appends), then writes those categories as one run (`Cache.lazyWriter`), so
-search, browsing and Recently added see every title. Categories already fetched stay as they
-are; one the list holds nothing for stays unfetched. Meta `wholeIndexed` records the kinds
-done, and an Xtream sync carries it over with the categories it keeps, so the lists are fetched
-once per catalog (again after Clear cache). The relay's source skips this: the relay searches
-it. Measured on the 51k-series, 187k-movie account (desktop JVM, before rows were parsed once):
+categories (`xt-spill-{kind}/{groupIndex}`, rows held in memory up to
+about 4 MB between appends), then writes the categories without items as one run
+(`Cache.lazyWriter`), so search, browsing and Recently added see every title; one the list holds
+nothing for stays unfetched. Meta `wholeIndexed` records the kinds
+done, and an Xtream sync carries it over with the categories it keeps. The relay's source skips
+this: the relay searches it, and its categories are brought up to date as they are opened. Measured on the 51k-series, 187k-movie account (desktop JVM, before rows were parsed once):
 10 s and 14 s, under 15 MB of heap, 58 MB of cache.
+
+A sync asks for category names only, so new titles in a category that has its items come from
+the same lists, gone through again once a day. `Meta.wholeAt` holds when each kind's list was
+last gone through; 20 hours later (`LIST_AGE_MS`, short of a day so that one evening may start
+earlier than the last) it is due, after 20 s of idle time, and at once (3 s) after a Refresh. Each
+category that has items is compared with the list's rows, one category in memory at a time, and
+those that differ go into one `Cache.replaceGroups` at the end: Streaming then finds the other
+files' times as they were and makes only the changed categories' copies again. The screens hear
+of it once, when no list of the source is left to ask for (`listsDone`, `sourcesChanged`).
+
+What the list no longer has goes, but only on the word of a list as full as the catalog:
+
+- A list that holds no title is a failed pass. After three failures the kind is left alone for a
+  day, across starts too.
+- A list with over a tenth fewer titles than the categories hold (and more than ten), or with a round
+  thousand of rows (what a cap looks like), takes nothing away: new titles come in, and those the
+  list lacks stay behind them. The kind goes into `Meta.wholeUnsure`, so its age is not counted as
+  fresh and an opened category is asked for again.
+- When a full list would empty a category or take over half of it (`looksCut`), or a list that is
+  not full has fewer titles for one, the category is asked for by itself, 20 at most per pass
+  (`confirm`), and its own answer counts. It loses nothing when that fails, is empty where the list
+  was not, or is itself cut down with no full list saying the same. A provider that really dropped
+  a large part is followed this way within some rounds.
+
+So a list that lost up to a tenth without being a round number is believed. `Source.titlesAt` is
+the age of the oldest of the three lists once all came in in full, and the Sources screen goes by it for
+an Xtream source (`Sources.updatedText`); `lastSync` is when the categories were looked at. The
+toast after a sync says so too (`syncDoneText`).
 
 Live channels come in the same way since the live list is one of the whole lists: one request
 where there was one per live category, each 20 s of idle time apart (150 categories took 151 s
@@ -723,10 +769,10 @@ on disk (`EpgService.beginIngest`), and would read and keep them for the hidden 
 channels too. A hidden category is fetched when it is opened, as before. Movie and series
 lists fill every category, as they always did. A channel's number needs care there. Panels number the
 rows of an answer 1, 2, 3 as they write it, so `num` is a channel's place in the whole list in
-one answer and its place in its category in the other, and Live TV and the guide show it. A
-`num` that equals the row's place in the whole list is taken for such a counter and becomes
-the channel's place in its category, which is what the category's own answer gives; any other
-number is the panel's own and stays.
+one answer and its place in its category in the other, and Live TV and the guide show it. When
+every channel of the whole list has its place as its `num`, the numbers are taken for such a
+counter and each becomes the channel's place in its category, which is what the category's own
+answer gives. Otherwise they are the panel's own and all stay.
 
 The pass queues behind the provider mutex like any provider call but gives way: a provider
 call that is waiting or arrives while it runs cancels it (it answers `cancelled`), and the
@@ -748,13 +794,15 @@ indexer cancels it when a stream starts, the player opens or the app goes away. 
   its first row: a category that joined halfway would get the rest of the list and lack the
   rows passed over. A sync that changed them (a renamed live category that is shown only since
   counts) has the list asked for again, as above.
-- A category written has its file and is not written again; the list is deleted once it is
-  sorted, the spill folder once every category is written.
+- A category the pass is through with is passed over (after a restart it is compared once more);
+  the list is deleted once it is sorted, the spill folder once every category is through.
 
-A pass that fails (the list is not JSON, the storage is full) deletes all three and starts
-clean. A pass that starts clean also removes `xt-spill/`, the one folder the version before
+A pass that fails (the list is not JSON or holds no title at all, the storage is full) deletes
+all three and starts clean. A pass that starts clean also removes `xt-spill/`, the one folder the version before
 sorted every kind into, which a pass of that version left behind when it was killed. After
-three failures a kind is left to the category passes until the app restarts. A
+three failures a kind is left to the category passes for a day or until the app restarts, and at once when the
+panel refuses the list (401, 403) while the account itself is fine: the pass asks for the account
+then, and only a refused account stops the source. A
 source deleted or a cache cleared takes the files along with the folder. Then one category at
 a time through `Catalog.items` (so each fetch waits its turn in the provider queue): the series
 and then the live channels of the shown categories their whole list left out. For live that is
@@ -762,7 +810,7 @@ the categories the list had nothing for (each is asked once and then has its fil
 not), and every shown category when the panel refused the whole list three times. `App` starts
 one indexer for the app's lifetime on an IO thread once the graph is ready, with an idle gate:
 a fetch starts only after the plan's idle time (3 s for the whole lists and series, 20 s for a
-live category) with no stream loaded,
+live category and the daily round of the lists) with no stream loaded,
 the player closed and the app in front (`PlayerEngine.streaming`, `App.playerOpen`,
 `App.inFront`). A category fetch already running when a stream starts finishes beside it, as a
 sync does. `indexer.revision` (a `StateFlow`) goes up as newly indexed titles become findable; the
@@ -2003,7 +2051,8 @@ after 10 wrong codes, no outside connections. The pages are the Roku's (`Sources
   requests of every sync and pass it runs (an unchanged account, changed categories, a whole-list
   pass cut while it sorts and while it writes, a kept list from before a sync that brought a
   category, the live list against the categories' own answers, a cache the version before
-  left).
+  left, the daily round against a first index of the same panel, and lists that are empty, cut
+  off, capped or short).
 - `./gradlew :app:assembleDebug` must build with no warnings turned into errors; run it before
   handing off.
 - `./gradlew :app:testDebugUnitTest` runs the app's JVM tests (`app/src/test`, and

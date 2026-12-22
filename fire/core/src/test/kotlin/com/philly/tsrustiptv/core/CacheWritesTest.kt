@@ -293,4 +293,19 @@ class CacheWritesTest {
         assertTrue(cache.groups("s", Kind.MOVIE)!!.all { it.count == big.size })
         assertEquals(File(cache.dir("s"), "movie-g-39.json").length(), File(cache.dir("s"), "movie-g-0.json").length())
     }
+
+    /** The small files are written whole or not at all: one that can't be written leaves the last one readable. */
+    @Test fun aGroupListThatCannotBeWrittenStaysAsItWas() {
+        val cache = Cache(Fixtures.tempDir("whole"))
+        library(cache, "a")
+        val groups = cache.groups("a", Kind.MOVIE)
+        val meta = cache.meta("a")
+        // The place it is written in first is taken, as good as a disk without room.
+        for (name in listOf("movie-groups.json", "meta.json")) File(cache.file("a", "$name.tmp"), "x").mkdirs()
+        assertFalse(cache.markWholeEmpty("a", Kind.MOVIE, listOf(4)))
+        assertFalse(cache.writeLazyItems("a", Kind.MOVIE, 4, listOf(movie("n", "m4", 5))))
+        assertFalse(cache.updateMeta("a") { it.copy(liveIndexed = true) })
+        assertEquals(groups, Cache(cache.root).groups("a", Kind.MOVIE))
+        assertEquals(meta, Cache(cache.root).meta("a"))
+    }
 }

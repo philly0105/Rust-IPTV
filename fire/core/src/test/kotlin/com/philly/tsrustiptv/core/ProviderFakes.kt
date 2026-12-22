@@ -106,6 +106,11 @@ class FakePanel(private val http: FakeHttp, private val worker: Boolean = false)
         val action = queryParam(url, "action").ifEmpty { "account" }
         fail[action]?.let { return HttpResult(it, "", httpErrorFor(it)) }
         bodies[action]?.let { return HttpResult(200, it, null) }
+        // Asked for every channel, the panel answers those of its categories in one list.
+        if (action == "get_live_streams" && queryParam(url, "category_id").isEmpty()) {
+            val all = listOf("1", "2").flatMap { Xt.list(Fixtures.json("xtream/live-streams-$it.json")) }
+            return HttpResult(200, all.joinToString(",", "[", "]"), null)
+        }
         val name = when (action) {
             "get_live_categories" -> "live-categories"
             "get_live_streams" -> "live-streams-" + queryParam(url, "category_id")

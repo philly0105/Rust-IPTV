@@ -136,7 +136,7 @@ private object RefreshAll {
                 val failed = ArrayList<Outcome.Err>()
                 var stopped = false
                 for (source in sources) {
-                    val out = app.catalog.sync(source.id, force = force)
+                    val out = if (force) app.catalog.refresh(source.id) else app.catalog.sync(source.id)
                     if (out !is Outcome.Err) continue
                     // Stopped by Clear cache or Reset, or the source was deleted meanwhile: not a failure.
                     if (out.code == ErrorCode.CANCELLED || app.store.source(source.id) == null) stopped = true else failed.add(out)

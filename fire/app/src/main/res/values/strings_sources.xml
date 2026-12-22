@@ -51,6 +51,7 @@
     <string name="sources_count_series">%1$s series</string>
     <string name="sources_count_none">Not loaded yet</string>
     <string name="sources_age_never">Never updated</string>
+    <string name="sources_age_categories">Categories loaded, titles not all checked yet</string>
     <string name="sources_age_now">Updated just now</string>
     <string name="sources_age_min">Updated %1$s min ago</string>
     <string name="sources_age_hours">Updated %1$s h ago</string>

@@ -48,6 +48,8 @@
     <string name="sync_updating">Updating %1$s…</string>
     <string name="sync_updating_many">Updating %1$d sources…</string>
     <string name="sync_done">%1$s is up to date</string>
+    <string name="sync_done_categories">%1$s: the category list is up to date</string>
+    <string name="sync_done_titles">%1$s: the category list is up to date, now checking for new titles</string>
     <string name="sync_failed">Couldn\'t update %1$s.</string>
     <string name="sync_stage_connect">Connecting</string>
     <string name="sync_stage_live">Live channels</string>

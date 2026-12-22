@@ -464,6 +464,64 @@ class CatalogTest {
         assertEquals(4, calls.get())
     }
 
+    /** A series page shows the kept details at once and asks for old ones again behind them. */
+    @Test fun oldSeriesDetailsAreAskedForAgainFromTheirPageOnly() = runBlocking {
+        fun show(episodes: Int) = SeriesInfo(name = "Show", v = 1, seasons = listOf(Season(1, "Season 1", (1..episodes).map { Episode("e$it", it) })))
+        var answer: Outcome<SeriesInfo> = Outcome.Ok(show(3))
+        val calls = AtomicInteger()
+        val p = object : UnsupportedProvider() {
+            override fun seriesInfo(source: Source, id: String, env: ProviderEnv): Outcome<SeriesInfo> {
+                calls.incrementAndGet()
+                return answer
+            }
+        }
+        val app = TestApp(ProviderRegistry(mapOf("xtream" to p, "stalker" to p)))
+        app.store.saveSource(Source(id = "x", type = "xtream"))
+        app.store.saveSource(Source(id = "k", type = "stalker"))
+        val file = app.cache.file("x", "info-series-1.json")
+        fun age(hours: Int) = assertTrue(file.setLastModified(System.currentTimeMillis() - hours * 3_600_000L))
+        app.cache.writeSeriesInfo("x", "1", show(2))
+        age(11)
+        assertNull("recent: nothing is asked", app.catalog.seriesInfoAgain("x", "1"))
+        assertNull("nothing kept: the page itself asks", app.catalog.seriesInfoAgain("x", "2"))
+        assertEquals(0, calls.get())
+
+        age(13)
+        assertEquals("the kept ones answer at once", show(2), app.catalog.seriesInfo("x", "1").getOrNull())
+        assertFalse("and Home is not told they are out of date", app.catalog.seriesInfoOutdated("x", show(2)))
+        assertEquals(0, calls.get())
+        assertEquals(show(3), app.catalog.seriesInfoAgain("x", "1"))
+        assertEquals(show(3), app.catalog.seriesInfo("x", "1").getOrNull())
+        assertNull(app.catalog.seriesInfoAgain("x", "1"))
+        assertEquals(1, calls.get())
+
+        // The same again: no news, and recent from here on.
+        age(13)
+        assertNull(app.catalog.seriesInfoAgain("x", "1"))
+        assertNull(app.catalog.seriesInfoAgain("x", "1"))
+        assertEquals(2, calls.get())
+
+        // A failure keeps them, and the next page asks again.
+        age(13)
+        answer = err(ErrorCode.NETWORK)
+        repeat(2) { assertNull(app.catalog.seriesInfoAgain("x", "1")) }
+        assertEquals(4, calls.get())
+
+        // Gone from the panel, or a page of details without its episodes: kept, and left alone for a while.
+        for (bad in listOf(err(ErrorCode.NOT_FOUND), Outcome.Ok(show(0)))) {
+            age(13)
+            answer = bad
+            repeat(2) { assertNull(app.catalog.seriesInfoAgain("x", "1")) }
+        }
+        assertEquals(6, calls.get())
+        assertEquals(show(3), app.catalog.seriesInfo("x", "1").getOrNull())
+
+        app.cache.writeSeriesInfo("k", "1", show(2))
+        assertTrue(app.cache.file("k", "info-series-1.json").setLastModified(1000))
+        assertNull("Xtream only", app.catalog.seriesInfoAgain("k", "1"))
+        assertEquals(6, calls.get())
+    }
+
     /** Builds addresses without a request, as Xtream does. */
     private object LocalXtream : UnsupportedProvider() {
         override val streamUrlIsLocal: Boolean get() = true

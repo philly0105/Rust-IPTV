@@ -503,6 +503,16 @@ object Sources {
         return parts.ifEmpty { listOf(Phrase("count.none")) }
     }
 
+    /**
+     * How fresh a source's titles are. An Xtream sync asks for the categories only, so such a
+     * source goes by its title lists, and says so while those have not all come in.
+     */
+    fun updatedText(source: Source, nowSec: Long): Phrase = when {
+        source.type != "xtream" || source.lastSync <= 0 -> ageText(source.lastSync, nowSec)
+        source.titlesAt > 0 -> ageText(source.titlesAt, nowSec)
+        else -> Phrase("age.categories")
+    }
+
     /** "Updated 5 min ago" and friends for a source's lastSync. */
     fun ageText(lastSync: Long, nowSec: Long): Phrase {
         if (lastSync <= 0) return Phrase("age.never")

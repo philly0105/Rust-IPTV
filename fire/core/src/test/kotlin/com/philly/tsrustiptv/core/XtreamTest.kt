@@ -736,7 +736,7 @@ class XtreamTest {
         assertFalse("a new category is unknown, not empty", app.cache.hasItems(s.id, Kind.MOVIE, 0))
         val meta = app.cache.meta(s.id)!!
         assertEquals("english", meta.matchedIndexed)
-        assertEquals(listOf(Kind.SERIES, Kind.MOVIE), meta.wholeIndexed)
+        assertEquals("the movie list is due again for the new category", listOf(Kind.SERIES), meta.wholeIndexed)
         assertEquals(0, panel.callsTo("get_vod_streams"))
 
         // A category that gained titles since (it has its file now) loses the mark at the next sync.

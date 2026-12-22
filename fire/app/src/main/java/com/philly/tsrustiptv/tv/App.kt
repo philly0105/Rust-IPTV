@@ -44,14 +44,18 @@ import com.philly.tsrustiptv.tv.debug.DebugSources
 import com.philly.tsrustiptv.tv.player.PlayerEngine
 import com.philly.tsrustiptv.tv.ui.ToastKind
 import com.philly.tsrustiptv.tv.ui.errorText
+import com.philly.tsrustiptv.tv.ui.syncDoneText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -70,6 +74,9 @@ class App : Application() {
 
         /** The share of the app's heap size the image memory cache may fill. */
         private const val IMAGE_MEMORY = 0.15
+
+        /** How often a request behind a screen looks whether playback started. */
+        private const val BEHIND_CHECK_MS = 250L
     }
 
     /** Work that must outlive a screen (a sync started from Sources, say). Main thread. */
@@ -237,6 +244,22 @@ class App : Application() {
     }
 
     /**
+     * Runs a request a screen makes behind what it already shows (kept details or a kept list asked
+     * for again). Playback comes first: with a stream on, the player open or the app away it is
+     * not made, and one of those starting stops it. Null when it did not run to its end.
+     */
+    suspend fun <T : Any> behindTheScreen(ask: suspend () -> T?): T? = coroutineScope {
+        val job = async { if (idleMs() > 0) ask() else null }
+        while (withTimeoutOrNull(BEHIND_CHECK_MS) { job.join() } == null) if (idleMs() == 0L) job.cancel()
+        try {
+            job.await()
+        } catch (e: CancellationException) {
+            ensureActive()
+            null
+        }
+    }
+
+    /**
      * Reads the import file of a private install, which the installer pushes to
      * `<external files>/import/sources.json` (adb push to /sdcard/Android/data/<package>/files/import/):
      * only while the app has no sources and no relay (first run, or after Reset), adds its sources
@@ -280,7 +303,7 @@ class App : Application() {
             // Deleted meanwhile (Reset, the Sources screen): nothing to update or report.
             if (store.source(source.id) == null) continue
             when (val out = catalog.sync(source.id)) {
-                is Outcome.Ok -> toast(getString(R.string.sync_done, source.name), ToastKind.Success)
+                is Outcome.Ok -> toast(syncDoneText(this, source, refresh = false), ToastKind.Success)
                 is Outcome.Err -> {
                     // Stopped by Clear cache or Reset, or deleted while it waited: not a failure.
                     if (out.code == ErrorCode.CANCELLED || store.source(source.id) == null) continue

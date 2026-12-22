@@ -153,7 +153,7 @@
     <string name="settings_refresh_one">Downloads your source\'s channels, movies and series again.</string>
     <string name="settings_refresh_many">Downloads the channels, movies and series of all {count} sources again.</string>
     <string name="settings_refresh_started">Refreshing all sources...</string>
-    <string name="settings_refresh_done">All sources are up to date</string>
+    <string name="settings_refresh_done">All sources are refreshed. New titles may still be coming in.</string>
     <string name="settings_refresh_failed">{count} of {total} sources couldn\'t refresh. {error}</string>
     <string name="settings_refresh_running">A refresh is already running</string>
     <string name="settings_updating_name">Updating {name}...</string>

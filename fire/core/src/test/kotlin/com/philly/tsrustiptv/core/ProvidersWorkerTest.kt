@@ -180,7 +180,7 @@ class ProvidersWorkerTest {
     /**
      * The whole-list pass, with the account's real Netflix categories (fixtures/xtream/netflix):
      * one request per kind fills every category not fetched yet, so Search, browsing and Recently
-     * added see titles nobody opened. A category already fetched is left as it is.
+     * added see titles nobody opened. A category already fetched is brought up to the list.
      */
     @Test fun wholeListPass() = runBlocking {
         val w = Worker()
@@ -204,7 +204,7 @@ class ProvidersWorkerTest {
         assertTrue(cat.sync("wx", force = true).isOk)
         val seriesGroups = w.app.cache.groups("wx", Kind.SERIES)!!
         val kids = seriesGroups.indexOfFirst { it.id == "213" }
-        // NETFLIX KIDS was opened before: the pass leaves it alone.
+        // NETFLIX KIDS was opened before, and the panel has another title there by now.
         assertTrue(w.app.cache.writeLazyItems("wx", Kind.SERIES, kids, listOf(Series(id = "77", name = "NF - Opened Before", groupId = "213"))))
 
         val idx = w.indexer
@@ -231,8 +231,9 @@ class ProvidersWorkerTest {
         assertTrue("the 4K Netflix version", st.any { it.ref == "wx|series|2" && it.group.startsWith("NETFLIX SERIES") })
         assertTrue(st.any { it.ref == "wx|series|3" })
         assertEquals("listed in two categories, found once", 1, cat.search("squid game", 30).getOrNull()!!.count { it.ref == "wx|series|4" })
-        assertEquals("a category fetched before is kept", listOf("77"), w.app.cache.items("wx", Kind.SERIES, kids)!!.map { it.id })
-        assertTrue(cat.search("kept out", 30).getOrNull()!!.none { it.ref == "wx|series|6" })
+        assertEquals("a category fetched before follows the list", listOf("6"), w.app.cache.items("wx", Kind.SERIES, kids)!!.map { it.id })
+        assertTrue(cat.search("kept out", 30).getOrNull()!!.any { it.ref == "wx|series|6" })
+        assertTrue("and what it lost is out of the index", cat.search("opened before", 30).getOrNull()!!.isEmpty())
         assertTrue(cat.search("lost somewhere", 30).getOrNull()!!.isEmpty())
         assertEquals(40000, w.app.cache.items("wx", Kind.SERIES, seriesGroups.indexOfFirst { it.id == "156" })!!.size - 1)
         val empty = seriesGroups.indexOfFirst { it.id == "2072" }
@@ -266,6 +267,34 @@ class ProvidersWorkerTest {
         w.app.relay = RelaySettings("http://10.0.0.5:8090", "k", "wx")
         idx.plan()
         assertTrue(idx.current?.whole == false)
+    }
+
+    /** A panel that refuses the live list in one piece, and only that: the other lists still come, and live by category. */
+    @Test fun aRefusedListIsNotARefusedAccount() = runBlocking {
+        for (status in listOf(401, 403)) {
+            val w = Worker()
+            assertTrue(w.app.catalog.sync("wx", force = true).isOk)
+            w.app.http.on("action=get_live_streams") { call ->
+                when (val category = ProviderFakes.queryParam(call.url, "category_id")) {
+                    "" -> HttpResult(status, "", httpErrorFor(status))
+                    "3" -> HttpResult(200, "[]", null)
+                    else -> HttpResult(200, Fixtures.text("xtream/live-streams-$category.json"), null)
+                }
+            }
+            val idx = w.indexer
+            idx.plan()
+            var steps = 0
+            while (idx.active && steps++ < 30) {
+                idx.step()
+                w.now += 31_000
+            }
+            assertFalse(idx.active)
+            assertEquals(listOf(Kind.SERIES, Kind.MOVIE), w.app.cache.meta("wx")!!.wholeIndexed)
+            assertEquals(1, w.indexed(Kind.MOVIE, "301"))
+            assertEquals(1, w.indexed(Kind.LIVE, "101"))
+            val live = w.app.http.calls.filter { it.url.contains("action=get_live_streams") }.map { ProviderFakes.queryParam(it.url, "category_id") }
+            assertEquals("the list is asked for once, then each category", listOf("", "1", "2", "3"), live)
+        }
     }
 
     /** The whole list gives way: to a browsing request at once, to playback through the indexer. */
@@ -700,7 +729,7 @@ class ProvidersWorkerTest {
         withTimeout(10_000) {
             while (w.app.cache.meta("wy")?.liveIndexed != true) delay(10)
         }
-        assertEquals("the first source is asked once, and refuses", 1, refused())
+        assertEquals("the first source is asked for a list and for the account, and refuses both", 2, refused())
         assertFalse(idx.willFill("wx"))
         assertEquals("english", w.app.cache.meta("wy")!!.seriesIndexed)
         assertEquals(listOf(Kind.LIVE, Kind.SERIES, Kind.MOVIE), w.app.cache.meta("wy")!!.wholeIndexed)
@@ -712,7 +741,7 @@ class ProvidersWorkerTest {
             while (w.app.cache.meta("wy")?.seriesIndexed != "english" || idx.active) delay(10)
         }
         delay(200)
-        assertEquals("nothing more after another source's sync", 1, refused())
+        assertEquals("nothing more after another source's sync", 2, refused())
 
         // The Categories setting changes: the second source's series pass runs again.
         w.app.store.setSetting("groupLanguage", "all")
@@ -720,7 +749,7 @@ class ProvidersWorkerTest {
             while (w.app.cache.meta("wy")?.seriesIndexed != "all") delay(10)
         }
         job.cancelAndJoin()
-        assertEquals("nothing more after a Categories change", 1, refused())
+        assertEquals("nothing more after a Categories change", 2, refused())
         idx.plan()
         assertTrue(idx.current?.sourceId != "wx")
         assertFalse(idx.willFill("wx"))

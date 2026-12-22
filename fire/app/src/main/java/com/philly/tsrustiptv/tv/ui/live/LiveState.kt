@@ -26,6 +26,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
 import com.philly.tsrustiptv.core.Channel
+import com.philly.tsrustiptv.core.EpgProgress
 import com.philly.tsrustiptv.core.ErrorCode
 import com.philly.tsrustiptv.core.Group
 import com.philly.tsrustiptv.core.Kind
@@ -635,13 +636,15 @@ internal class LiveState(
             else -> return
         }
         if (open == loadedRefs) return
+        val ids = open.mapNotNull { parseRef(it)?.id }
+        // Focus stays on its channel, or goes to the next one left when that was removed.
+        if (focusId !in ids) focusId = list.landing(channelFocus, ids.toHashSet())
         // An entry moved (a channel was watched again, as on every return from the player) or
         // left: the channels are all here, so the list on screen is put in the new order. Nothing
         // is read and no loading state shows. A new entry needs its channel: the group is read.
         if (listState == ListState.LIST && listJob?.isActive != true && loadedRefs.toHashSet().containsAll(open)) {
             loadedRefs = open
-            if (focusId.isEmpty()) focusId = focusedChannelId()
-            setItems(list.reordered(open.mapNotNull { parseRef(it)?.id }))
+            setItems(list.reordered(ids))
             return
         }
         reopenGroup()
@@ -723,6 +726,14 @@ internal class LiveState(
     private fun dropGuide() {
         guideTimer?.cancel()
         guide.drop()
+    }
+
+    /** A guide download (XMLTV) ended: the rows show the new guide, not what the old one answered. */
+    fun onEpgProgress(p: EpgProgress) {
+        if (p.stage != "done" || p.sourceId != sourceId) return
+        guide.renew()
+        // While a stream address is asked the rows wait: they are asked once it is answered.
+        if (previewJob?.isActive != true) askGuide()
     }
 
     /** Every 30 s: progress bars move, finished programmes roll over, ended rows are asked again. */

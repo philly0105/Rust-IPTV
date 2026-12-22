@@ -143,6 +143,8 @@ fun LiveScreen(params: Route.Live) {
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { state.stopPreview() }
     LaunchedEffect(Unit) { app.store.changes.drop(1).collect { state.storeChanged() } }
     LaunchedEffect(Unit) { app.parental.unlocked.collect { state.unlocked = it } }
+    // The first value is a download that ended before this screen opened.
+    LaunchedEffect(Unit) { app.epg.progress.drop(1).collect { if (it != null) state.onEpgProgress(it) } }
     LaunchedEffect(Unit) {
         app.store.sourcesChanged.drop(1).collectLatest {
             delay(500)
@@ -622,7 +624,7 @@ private fun Details(state: LiveState) {
         }
         Spacer(Modifier.height(16.dp))
         if (now == null && next == null) {
-            NoGuide()
+            NoGuide(loading = Live.guideComing(item, entry))
             return@Column
         }
         if (now != null) {
@@ -665,9 +667,9 @@ private fun Kicker(label: String, time: String) {
     }
 }
 
-/** The details' state for a channel the guide has nothing for. */
+/** The details' state for a channel the guide has nothing for, or whose answer is still `loading`. */
 @Composable
-private fun NoGuide() {
+private fun NoGuide(loading: Boolean) {
     val colors = Tsr.colors
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(Tsr.layout.radius)).background(colors.surface).padding(14.dp),
@@ -676,8 +678,11 @@ private fun NoGuide() {
         Icon(painterResource(R.drawable.ic_guide), contentDescription = null, modifier = Modifier.size(22.dp), tint = colors.fgSubtle)
         Spacer(Modifier.width(12.dp))
         Column {
-            Text(stringResource(R.string.live_no_guide), style = Tsr.type.body, fontWeight = FontWeight.SemiBold, color = colors.fg, maxLines = 1)
-            Text(stringResource(R.string.live_no_guide_body), style = Tsr.type.caption, color = colors.fgMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val title = if (loading) R.string.live_guide_loading else R.string.live_no_guide
+            Text(stringResource(title), style = Tsr.type.body, fontWeight = FontWeight.SemiBold, color = colors.fg, maxLines = 1)
+            if (!loading) {
+                Text(stringResource(R.string.live_no_guide_body), style = Tsr.type.caption, color = colors.fgMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }

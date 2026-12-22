@@ -414,7 +414,8 @@ hold: no group file is decoded and `search.txt` is not read from the start.
   is decoded or kept for them. On an on-demand catalog Live TV still fetches a saved channel's
   group when it has no file yet; a provider that has every group is never asked. When an entry
   only moved or left (every return from the player moves one in Recently watched), Live TV puts
-  the list it holds in the new order (`LiveList.reordered`) instead of reading it again.
+  the list it holds in the new order (`LiveList.reordered`) instead of reading it again. Focus
+  stays on its channel, or goes to the next one left when that was removed (`LiveList.landing`).
 
 ```kotlin
 // A source's saved refs, kinds mixed, each with the group its Entry remembers (`g`) or none.
@@ -941,7 +942,8 @@ answer unmarks its rows. A channel is then not asked again for 10 minutes (or un
 ends) only once it was answered or the guide failed.
 
 Live TV fills its now and next lines row by row (`LiveGuide` in `core/Live.kt`), for the focused
-row, four above it and twelve below. It marks the rows it asks, as the player does.
+row, four above it and twelve below. It marks the rows it asks, as the player does; a marked row
+keeps the programmes known before, and one without any says that its guide is loading.
 
 - What the guide holds (XMLTV, a cached listing) is read with `fetch = false` as soon as a list
   opens, the screen comes back or the 30 s tick runs, and 80 ms after focus stops on a row. The
@@ -959,6 +961,8 @@ row, four above it and twelve below. It marks the rows it asks, as the player do
   they come back.
 - Covering the screen, opening another group or source and asking for a preview's address stop
   all of it and unmark the waiting rows at once.
+- When a guide download ends (`EpgService.progress`), every row counts as old and is asked again
+  (`LiveGuide.renew`).
 
 XMLTV is streamed and parsed in chunks; it never holds a whole feed in memory. The parser reads the
 file's bytes where they lie in its buffer (the text is taken as UTF-8): a programme of a channel
@@ -994,7 +998,9 @@ read by following its blocks back; a guide sorted by channel gives a channel one
 one sorted by time a block per batch. Committing a generation writes `index.json`, then moves
 readers to the new index, and only then deletes the older generations. A read that loses its
 file to that delete reads the new generation for the rest of its channels, that one included,
-rather than answering "no guide". A generation with a write to `guide.bin` that failed is not
+rather than answering "no guide". When the file that can't be read is the current generation's (a
+power cut before its bytes reached the disk), the source counts as having no guide, so it is
+downloaded again at once. A generation with a write to `guide.bin` that failed is not
 committed, even when another of the guide's addresses was read whole: after a failed write no
 block is sure to lie where the index would say, so the ingest fails and the guide before it
 stays. An index of another `format` (before `guide.bin` a generation was a file per channel)
@@ -1010,7 +1016,8 @@ list; on the right a details panel for the focused programme above the grid of s
 A run of half hours without guide data is drawn as one cell and is one stop for Left and Right;
 on an empty stretch past the screen each press moves the view two hours. Up from the grid's top
 row or the first group goes to the tab bar; Back goes from the grid to the groups and from the
-groups to the tab bar.
+groups to the tab bar. When the player closes, focus is on the channel it ended on, and a grid that
+was on now when it opened goes to now; one that looked at another time or day stays there.
 
 One ingest per source at a time: a second call, forced or not, joins the one queued or running
 (a forced call makes a queued one download). Within 30 minutes of a failure for the same

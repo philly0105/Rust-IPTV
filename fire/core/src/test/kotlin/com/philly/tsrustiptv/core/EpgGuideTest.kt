@@ -113,6 +113,30 @@ class EpgGuideTest {
         assertEquals(slot, back.viewStart)
     }
 
+    /** The screen was covered (the player) for a while: does the view go to now when it shows again? */
+    @Test fun backFromThePlayer() {
+        val left = EpgGuide.atNow(now, 0)
+        fun after(view: GuideView, sec: Long) = EpgGuide.tick(view, now + sec, 0)
+        assertTrue("focus on what is on now", EpgGuide.onNow(left, row))
+        assertTrue("a row without guide data too", EpgGuide.onNow(left, null))
+        assertFalse("a moment later nothing moves", EpgGuide.leftBehind(after(left, 60), row, now))
+        assertTrue("the programme ended", EpgGuide.leftBehind(after(left, 660), row, now))
+        assertTrue("now is off the screen", EpgGuide.leftBehind(after(left, 3 * h), row, now))
+        // C runs three hours: focus is still right an hour on, but the view starts in the past.
+        val c = left.copy(now = now + 900, focusTime = now + 900)
+        assertTrue(EpgGuide.onNow(c, row))
+        assertTrue("another half hour", EpgGuide.leftBehind(after(c, h), row, now + 900))
+
+        // A row without data left idle past its half hour is one cell on screen: still on now.
+        assertTrue(EpgGuide.onNow(after(left, 2400), emptyList()))
+        // Browsing: the next programme, the one before, another day.
+        val next = (EpgGuide.moveCell(left, row, 1) as CellMove.To).view
+        assertFalse(EpgGuide.onNow(next, row))
+        assertFalse(EpgGuide.onNow((EpgGuide.moveCell(left, row, -1) as CellMove.To).view, row))
+        assertFalse(EpgGuide.onNow(EpgGuide.jumpDay(left, 1)!!, row))
+        assertFalse(EpgGuide.onNow(EpgGuide.jumpDay(left, 1)!!, null))
+    }
+
     @Test fun endsOfTheGuide() {
         // Left of the first cell held goes to the groups; right of the last one is the end.
         var v = EpgGuide.atNow(now, 0)

@@ -218,6 +218,12 @@ class EpgService(
 
     /** A source whose guide needed no ingest when last looked at: the key of its addresses, and when. */
     private val notDue = ConcurrentHashMap<String, Pair<String, Long>>()
+
+    /**
+     * A source's guide generation whose file could not be read while it was the current one
+     * ([readIndex] answers none for it). The generation an ingest commits next has another name.
+     */
+    private val unreadable = ConcurrentHashMap<String, String>()
     private var progressAt = 0L
 
     /** Raised by [reset]: an ingest started before it stops and writes nothing. */
@@ -316,22 +322,29 @@ class EpgService(
                 var fetched = 0
                 for (ch in channels) {
                     if (ch.id.isEmpty()) continue
-                    val guide = idx
+                    var guide = idx
                     if (guide != null) {
                         var xid = xmltvIdOf(guide, ch)
                         var list = xmltvList(source.id, guide, xid)
                         if (list == null) {
                             // The generation read went while this loop ran (an ingest committed a
                             // new one): the rest is read from the new one, this channel again.
-                            val next = readIndex(source.id)
-                            if (next != null && next.gen != guide.gen) {
-                                idx = next
-                                fallback = next.partial && !noListings
-                                xid = xmltvIdOf(next, ch)
-                                list = xmltvList(source.id, next, xid)
+                            // Still the current one, its file is damaged: the source has no guide
+                            // until the ingest below has downloaded it again.
+                            guide = readIndex(source.id)
+                            if (guide != null && guide.gen == idx?.gen) {
+                                unreadable[source.id] = guide.gen
+                                notDue.remove(source.id)
+                                guide = readIndex(source.id)
+                            }
+                            idx = guide
+                            fallback = guide != null && guide.partial && !noListings
+                            if (guide != null) {
+                                xid = xmltvIdOf(guide, ch)
+                                list = xmltvList(source.id, guide, xid)
                             }
                         }
-                        if (xid.isNotEmpty() || !fallback) {
+                        if (guide != null && (xid.isNotEmpty() || !fallback)) {
                             out[ch.id] = Epg.between(Epg.shift(list ?: emptyList(), Epg.shiftSecs(ch.tvgShift)), from, to)
                             continue
                         }
@@ -724,7 +737,7 @@ class EpgService(
 
     /**
      * The source's guide index, kept in memory; a guide whose folder vanished (the cache was
-     * cleared) or that is stored in another format reads as missing.
+     * cleared), whose file can't be read or that is stored in another format reads as missing.
      */
     internal fun readIndex(sourceId: String): EpgIndex? {
         val root = cache.epgDir(sourceId)
@@ -739,7 +752,7 @@ class EpgService(
         // An index of another format stays held until an ingest swaps its own in: every range asks
         // here, and a large index.json is not read and decoded again for each while that download
         // runs (or keeps failing).
-        return idx.takeIf { it.format == EpgIndex.FORMAT }
+        return idx.takeIf { it.format == EpgIndex.FORMAT && it.gen != unreadable[sourceId] }
     }
 
     /** Forgets what is held in memory (tests: read the files again). */
@@ -747,6 +760,7 @@ class EpgService(
         indexes.clear()
         mem.clear()
         notDue.clear()
+        unreadable.clear()
     }
 
     /**
@@ -788,8 +802,8 @@ class EpgService(
 
     /**
      * The stored XMLTV programmes (sorted) of guide channel `xid`, empty for "". Null when the
-     * guide file can't be read: every generation named by an index has one, so the generation was
-     * replaced (or the cache cleared) meanwhile. Nothing is kept then.
+     * guide file can't be read: the generation was replaced (or the cache cleared) meanwhile, or
+     * its bytes never reached the disk (a power cut). Nothing is kept then.
      */
     private fun xmltvList(sourceId: String, idx: EpgIndex, xid: String): List<Programme>? {
         val last = idx.blocks[xid] ?: return emptyList()
@@ -819,8 +833,9 @@ class EpgService(
                 raf.readFully(head.array())
                 val before = head.getLong(0)
                 val length = head.getInt(8)
-                // A damaged file must neither loop nor ask for an array of any size.
-                if (before >= at || length < 0 || length > size - at - BLOCK_HEAD) throw IOException("damaged guide file")
+                // A damaged file must neither loop nor ask for an array of any size. No block is
+                // written empty: a head of zeros would lead to another channel's block at 0.
+                if (before >= at || length <= 0 || length > size - at - BLOCK_HEAD) throw IOException("damaged guide file")
                 parts.add(ByteArray(length).also { raf.readFully(it) })
                 at = before
             }

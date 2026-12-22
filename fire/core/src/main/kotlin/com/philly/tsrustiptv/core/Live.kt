@@ -24,8 +24,11 @@ data class LiveGroupEntry(val id: String, val name: String, val count: Int, val 
 /** A saved channel to find again: its id and the group index it was saved from, when known. */
 data class LiveRef(val id: String, val g: Int? = null)
 
-/** The guide data kept for one channel: when it was asked (Unix seconds), and what came back. */
-data class NowEntry(val at: Long, val now: Programme? = null, val next: Programme? = null)
+/**
+ * The guide data kept for one channel: when it was asked (Unix seconds), and what came back.
+ * `asked` while a new answer is on its way ([LiveGuide]); the programmes are the ones known before.
+ */
+data class NowEntry(val at: Long, val now: Programme? = null, val next: Programme? = null, val asked: Boolean = false)
 
 /** The remembered Live TV place (the `liveLast` setting): source, group id, channel id. */
 data class LivePlace(val s: String = "", val g: String = "", val c: String = "") {
@@ -63,6 +66,15 @@ class LiveList(
     fun reordered(ids: List<String>): LiveList =
         LiveList(ids.distinct().mapNotNull { id -> indexById[id]?.let { items[it] } }, groupIndexes, groupNames)
 
+    /**
+     * The channel focus lands on when only the channels `kept` stay: the one at `index` when it
+     * does, else the next one that stays, else the last. "" when none does.
+     */
+    fun landing(index: Int, kept: Set<String>): String {
+        for (i in index.coerceAtLeast(0) until items.size) if (items[i].id in kept) return items[i].id
+        return items.lastOrNull { it.id in kept }?.id ?: ""
+    }
+
     companion object {
         val empty = LiveList(emptyList())
     }
@@ -76,10 +88,11 @@ class LiveList(
  * have stood still for [REST_MS], so a held key asks the provider nothing for the rows it passes.
  *
  * `lines` is the screen's map of channel id to what its row shows; a row asked and not answered
- * yet holds a mark there (a `NowEntry` without programmes), so it isn't asked twice. `list` and
- * `focus` are read each time a row is chosen. `guide` answers now/next by channel id: with `fetch`
- * off from what is held, leaving a channel it holds nothing for out; with `fetch` on for one
- * channel, asking the provider. Null says the guide failed. Everything runs on `scope`'s thread.
+ * yet holds a mark there (`NowEntry.asked`, with the programmes known before), so it isn't asked
+ * twice and shows what it can meanwhile. `list` and `focus` are read each time a row is chosen.
+ * `guide` answers now/next by channel id: with `fetch` off from what is held, leaving a channel it
+ * holds nothing for out; with `fetch` on for one channel, asking the provider. Null says the guide
+ * failed. Everything runs on `scope`'s thread.
  */
 class LiveGuide(
     private val scope: CoroutineScope,
@@ -127,11 +140,9 @@ class LiveGuide(
         val stale = Live.staleChannels(rows.items, w.first, w.last, lines, now, MAX_AGE).filter { it.id.isNotEmpty() }
         if (stale.isNotEmpty()) {
             // Marked as asked, so a guide without data isn't asked again every scroll.
-            val mark = NowEntry(now)
-            for (channel in stale) {
-                lines[channel.id] = mark
-                asked[channel.id] = mark
-            }
+            val marks = stale.associate { it.id to (lines[it.id] ?: NowEntry(0)).copy(asked = true) }
+            lines.putAll(marks)
+            asked.putAll(marks)
             val byId = stale.associateBy { it.id }
             val parts = Live.outwards(byId.keys, rows.indexById, focus(), w).map { byId.getValue(it) }.chunked(PART)
             reads.removeAll { !it.isActive }
@@ -141,11 +152,10 @@ class LiveGuide(
                     val at = nowSec()
                     for (channel in part) {
                         // Asked again since, or dropped: this answer is not that row's any more.
-                        if (asked[channel.id] !== mark) continue
+                        if (asked[channel.id] !== marks[channel.id]) continue
                         val v = data?.get(channel.id)
                         when {
-                            // The guide failed: the row stays marked, like one that was answered.
-                            data == null -> asked.remove(channel.id)
+                            data == null -> failed(channel.id)
                             v != null -> {
                                 asked.remove(channel.id)
                                 lines[channel.id] = NowEntry(at, v.now, v.next)
@@ -186,18 +196,32 @@ class LiveGuide(
                 val data = guide(listOf(rows.items[rows.indexById.getValue(id)]), true)
                 fetching = ""
                 queue.remove(id)
-                // A guide that failed leaves the row marked, like one that was answered.
                 val v = data?.get(id)
-                if (asked.remove(id) != null && v != null) lines[id] = NowEntry(nowSec(), v.now, v.next)
+                if (v == null) failed(id) else if (asked.remove(id) != null) lines[id] = NowEntry(nowSec(), v.now, v.next)
             }
         }
     }
 
+    /**
+     * The guide failed: the row keeps what it knows that isn't over, and like one that was answered
+     * it is not asked again for a while.
+     */
+    private fun failed(id: String) {
+        val mark = asked.remove(id) ?: return
+        val now = nowSec()
+        lines[id] = NowEntry(now, Live.cachedNow(mark, now), Live.cachedNext(mark, now))
+    }
+
     /** A row that waits for its answer is no longer asked. */
     private fun unmark(id: String) {
-        val mark = asked.remove(id)
-        if (mark != null && lines[id] === mark) lines.remove(id)
+        asked.remove(id)?.let { restore(id, it) }
         queue.remove(id)
+    }
+
+    /** Takes a mark off its row: what was known stays, as old as it was, so the next [ask] asks again. */
+    private fun restore(id: String, mark: NowEntry) {
+        if (lines[id] !== mark) return
+        if (mark.now == null && mark.next == null) lines.remove(id) else lines[id] = mark.copy(asked = false)
     }
 
     /**
@@ -211,9 +235,18 @@ class LiveGuide(
         pumpJob?.cancel()
         pumpJob = null
         fetching = ""
-        for ((id, mark) in asked) if (lines[id] === mark) lines.remove(id)
+        for ((id, mark) in asked) restore(id, mark)
         asked.clear()
         queue.clear()
+    }
+
+    /**
+     * The guide has new data (a download ended): every row counts as old, so the next [ask] asks
+     * for it again. The lines stay until their new answer.
+     */
+    fun renew() {
+        drop()
+        for (id in lines.keys.toList()) lines[id] = lines.getValue(id).copy(at = 0)
     }
 
     companion object {
@@ -415,13 +448,14 @@ object Live {
 
     /**
      * Channels of `items[first..last]` whose now/next is missing, older than `maxAge` seconds, or
-     * whose programme on now has ended.
+     * whose programme on now has ended, without those already asked.
      */
     fun staleChannels(items: List<Channel>, first: Int, last: Int, cache: Map<String, NowEntry>, nowSec: Long, maxAge: Long): List<Channel> {
         val out = ArrayList<Channel>()
         for (i in first.coerceAtLeast(0)..last.coerceAtMost(items.size - 1)) {
             val item = items[i]
             val entry = cache[item.id]
+            if (entry?.asked == true) continue
             val stale = entry == null || nowSec - entry.at > maxAge || (entry.now != null && entry.now.stop <= nowSec)
             if (stale) out.add(item)
         }
@@ -441,6 +475,9 @@ object Live {
 
     /** The next programme after the one on now from a cache entry, or null. */
     fun cachedNext(entry: NowEntry?, nowSec: Long): Programme? = entry?.next?.takeIf { it.start > nowSec }
+
+    /** True while a channel's guide data is on its way: nothing known of it is no answer yet. */
+    fun guideComing(channel: Channel, entry: NowEntry?): Boolean = channel.id.isNotEmpty() && (entry == null || entry.asked)
 
     /**
      * The order rows get their guide data in: those of `ids` whose row is inside `window`, the

@@ -190,6 +190,9 @@ internal class GuideState(
     /** The screen is covered (the player may be on). */
     private var covered = false
 
+    /** When the screen was covered with focus on what was on now; 0 when focus was elsewhere. */
+    private var leftOnNow = 0L
+
     /** The catalog was written again while the screen was covered: groups reload when it shows. */
     private var catalogDirty = false
 
@@ -693,6 +696,7 @@ internal class GuideState(
         covered = !active
         if (!started) return
         if (!active) {
+            leftOnNow = if (EpgGuide.onNow(view, focusProgs)) now else 0
             // Nothing asks a provider for listings while the player may be on.
             cancelLoads()
             groupTimer?.cancel()
@@ -701,6 +705,7 @@ internal class GuideState(
         onClock()
         if (source == null) return
         startIngest(false)
+        if (leftOnNow > 0 && EpgGuide.leftBehind(view, focusProgs, leftOnNow)) goNow(false)
         // A sync landed while the screen was covered: the groups are read now, the rows with them.
         if (catalogDirty) reloadGroups() else loadVisible()
     }
@@ -736,7 +741,10 @@ internal class GuideState(
         startIngest(false)
     }
 
-    /** Focus follows the channel the player ended on (it may have zapped). */
+    /**
+     * Focus follows the channel the player ended on (it may have zapped): to what is on there now
+     * when the grid was on now, else at the time it was left at.
+     */
     fun focusPlayed(channelId: String) {
         val index = chanIndex[channelId] ?: run {
             // The list is being read again (a sync landed while the player was on): it opens there.
@@ -746,7 +754,8 @@ internal class GuideState(
         if (index == focusRow) return
         focusRow = index
         rowTop = Epg.scrollTop(index, rowTop, EpgGuide.ROWS, channels.size)
-        goNow(false)
+        if (leftOnNow > 0) goNow(false)
+        loadVisible()
     }
 
     // ---- focus -----------------------------------------------------------------------------------
@@ -774,6 +783,9 @@ internal class GuideState(
     }
 
     val focusChannel: Channel? get() = channels.getOrNull(focusRow)
+
+    /** The focused row's programmes, null while they aren't loaded. */
+    private val focusProgs: List<Programme>? get() = focusChannel?.let { progs[it.id] }
 
     /** The focused cell, null when there is no row. */
     val focusCell: GuideCell?

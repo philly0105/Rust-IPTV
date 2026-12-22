@@ -517,6 +517,10 @@ class PlayerSession(
         if (immediate) {
             startStream()
         } else {
+            // The channel left is released now, not after the pause: its decoder is gone and the
+            // provider has its slot back by the time the next is asked for. A locked one keeps
+            // what plays: the PIN may be refused.
+            if (!pinNeeded(list[i])) perform(PlayerAction.StopPlayer)
             zapJob = scope.launch {
                 delay(PlayerLogic.ZAP_PAUSE_MS)
                 startStream()

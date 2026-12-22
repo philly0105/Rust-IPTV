@@ -50,8 +50,14 @@ import com.philly.tsrustiptv.tv.ui.streaming.look.Entrances
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookLevel
 import com.philly.tsrustiptv.tv.ui.widgets.LocalFocusLayer
 
-/** The overlay fades out over its last 200 ms. */
+/** The overlay fades out over its last 200 ms, in a look's own time (see PACE). */
 internal const val FADE_MS = 200f
+
+/**
+ * The entrances play in this share of the length their look gives: every beat is a share of the
+ * whole, so they keep their choreography and the page is there about 350 ms sooner.
+ */
+internal const val PACE = 0.65f
 
 /** The longest entrance a look may ask for (contract C 1). */
 internal const val MAX_MS = 1200
@@ -237,7 +243,7 @@ fun EntranceHost(
             null
         } else {
             val beats = Entrances.beats(look.spec.id)
-            EntranceClock(look.spec.entrance.durationMs, beats.rest, beats.reveal).also { it.frame(System.nanoTime(), false) }
+            EntranceClock((look.spec.entrance.durationMs * PACE).toInt(), beats.rest, beats.reveal).also { it.frame(System.nanoTime(), false) }
         }
     }
     var playing by remember(service) { mutableStateOf(clock != null) }
@@ -332,7 +338,7 @@ fun EntranceHost(
                     .fillMaxSize()
                     .graphicsLayer {
                         val left = (1f - progress) * (clock?.durationMs ?: 1f)
-                        alpha = (left / FADE_MS).coerceIn(0f, 1f)
+                        alpha = (left / (FADE_MS * PACE)).coerceIn(0f, 1f)
                     },
             ) {
                 art({ progress }, look)

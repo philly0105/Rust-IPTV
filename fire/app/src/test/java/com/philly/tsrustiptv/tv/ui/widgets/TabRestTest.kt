@@ -15,10 +15,10 @@ class TabRestTest {
         }
     }
 
-    @Test fun aLonePressOpensItsTabSoon() {
-        assertEquals(listOf(200L), rests(5_000))
-        assertEquals("the first press after start", listOf(200L), rests(0))
-        assertEquals("presses with a pause between them", listOf(200L, 200L), rests(5_000, 7_000))
+    @Test fun aLonePressOpensItsTabAtOnce() {
+        assertEquals(listOf(0L), rests(5_000))
+        assertEquals("the first press after start", listOf(0L), rests(0))
+        assertEquals("presses with a pause between them", listOf(0L, 0L), rests(5_000, 7_000))
     }
 
     @Test fun walkingTheBarOpensNoTabOnTheWay() {
@@ -29,6 +29,6 @@ class TabRestTest {
 
     @Test fun aHeldKeyOpensNoTabAfterItsFirst() {
         // The first repeat comes after 400 ms, the others every 50.
-        assertEquals(listOf(200L, 450L, 450L, 450L), rests(5_000, 5_400, 5_450, 5_500))
+        assertEquals(listOf(0L, 450L, 450L, 450L), rests(5_000, 5_400, 5_450, 5_500))
     }
 }

@@ -671,11 +671,10 @@ many shares. One case can differ: a group file that holds the same id twice answ
 copy a read by id finds (the one nearest the line's place, or the first of a list in memory),
 where the decoded group gave the last.
 
-The Search screen starts a search 150 ms after the last letter (`TYPING_WAIT_MS`; it was 350 ms
-while a search took that long itself): a letter on the remote takes 300 to 600 ms, so each
-letter's results are up before the next is chosen, and letters that come faster (a paired
-keyboard, a held Delete) start one search for the text they end on. A letter typed while a
-search runs drops it at once.
+The Search screen searches a letter chosen on its own keys at once: a letter on the remote takes
+300 to 600 ms, so its results are up before the next is chosen. Letters that can come faster (a
+paired keyboard, a held Delete) wait 150 ms (`TYPING_WAIT_MS`) and start one search for the text
+they end on. A letter typed while a search runs drops it at once.
 
 An Xtream sync is the account check and the three category lists: four requests, whatever
 the size of the account (a kind the panel has no categories for costs one more, its whole
@@ -1258,7 +1257,7 @@ so list the important ones first), `Toast`. `Items.kt`: `PosterCard` (lifts on f
 and the title stand in for a missing or loading image) and `ChannelRow` (accent fill, no growth:
 it spans its list). `TopTabs.kt` (the tab bar: Left and Right walk the tabs, and a tab opens its
 screen once focus has rested on it, with focus staying in the bar; Select opens it at once and
-goes into it. The rest (`TabRest`) is 200 ms after a lone press and 450 ms after one less than
+goes into it. The rest (`TabRest`) is nothing after a lone press and 450 ms after one less than
 500 ms behind another, so of the tabs a walk or a held key passes only the first opens, and the one
 it stops on). `Dialogs.kt`: `ContextMenu` (with `MenuItem`), `ConfirmDialog`,
 `DialogScrim`, all on the same raised panel (light on Daylight over a darkened screen).
@@ -1385,7 +1384,9 @@ mode as well as Ask mode, because a list loaded while unlocked still holds locke
 episodes.
 
 A zap shows the new channel at once and asks for its stream after a pause of 250 ms
-(`PlayerLogic.ZAP_PAUSE_MS`), or after the PIN. The pause turns a burst of presses into one
+(`PlayerLogic.ZAP_PAUSE_MS`), or after the PIN. The stream that is left is released as the pause
+starts (a locked channel leaves it playing behind the pad), so its decoder is torn down and the
+provider's slot is free by the time the next is asked for. The pause turns a burst of presses into one
 tune; presses further apart than that each tune their channel, one after the other. Until the
 new stream is asked for, the player's ref is ahead of the stream asked for, and an answer for
 that stream
@@ -1778,7 +1779,7 @@ face and weight), the shape (`LookShape`: card and button radii, `CardKind` POST
 rails and for Continue watching, a hairline at rest), the focus (`LookFocus`: GROW, GLOW or
 OUTLINE, a scale up to 1.08, 120 to 260 ms, a caption under every card or the focused one only),
 the featured variant (BILLBOARD, art to the right and top edges; FRAMED, Disney+'s art inside a
-rounded card), the entrance's length (600 to 1,200 ms) and the wordmark (`WordmarkSpec`: outlines
+rounded card), the entrance's length (600 to 1,200 ms; it plays in 0.65 of that, `PACE`) and the wordmark (`WordmarkSpec`: outlines
 in SVG path syntax, copied from the desktop's `brand.tsx`). Each service has its own
 `<Name>Look.kt` and `<Name>Entrance.kt` under `looks/`; `Looks.all` lists the twelve in
 `ServiceId` order and `Looks.get(id)` finds one. `DefaultLook` is what a look starts from and

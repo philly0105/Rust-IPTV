@@ -66,7 +66,7 @@ class XtreamIndexer(
         var incomplete = false
         var downloaded = 0
 
-        /** Give-ways in a row of the matched category at [gaveWayAt] (an index into the order). */
+        /** Give-ways of a whole list, or in a row of the matched category at [gaveWayAt] (an index into the order). */
         var gaveWay = 0
         var gaveWayAt = -1
     }
@@ -402,7 +402,8 @@ class XtreamIndexer(
                 giveUp(source, bg.kind)
             }
             out is Outcome.Err && out.code == ErrorCode.EXPIRED -> stop(source)
-            out is Outcome.Err && out.code == ErrorCode.CANCELLED -> bg.waitUntil = clock() + 30000
+            // The first time it is mostly one short call (Sources asks for the account after a Refresh).
+            out is Outcome.Err && out.code == ErrorCode.CANCELLED -> bg.waitUntil = clock() + if (bg.gaveWay++ == 0) 5000 else 30000
             else -> {
                 // Skipped after three failures: the categories still come one by one.
                 bg.fails++

@@ -45,6 +45,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
@@ -312,7 +313,11 @@ private fun Art(state: FeaturedState, title: StreamingTitle, modifier: Modifier,
         if (backdrop.isNotEmpty()) {
             AsyncImage(
                 model = backdrop, contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = shown.value },
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    alpha = shown.value
+                    // One picture and nothing over it: no buffer for each frame of the fade (VodBackdrop).
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                },
                 onSuccess = { ready = true },
             )
         }

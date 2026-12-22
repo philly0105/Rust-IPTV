@@ -49,7 +49,7 @@ import kotlinx.coroutines.delay
 
 /**
  * How long focus rests on a tab before its screen opens, in milliseconds, by the Left and Right
- * presses so far. A lone press opens its tab soon. A press shortly after another is a walk along
+ * presses so far. A lone press opens its tab at once. A press shortly after another is a walk along
  * the bar, whose presses come some 300 ms apart (every 50 ms from a held key): it rests longer, so
  * the tabs on the way stay shut. The first tab of a walk does open, as nothing tells its press
  * from a lone one. Goes by when the keys were pressed, not by when a busy main thread got to them.
@@ -67,7 +67,7 @@ internal class TabRest {
     }
 
     private companion object {
-        const val LONE_REST_MS = 200L
+        const val LONE_REST_MS = 0L
         const val WALK_REST_MS = 450L
 
         /** Presses closer together than this are a walk. */

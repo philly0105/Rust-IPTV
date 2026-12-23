@@ -4,7 +4,7 @@ import { extendTailwindMerge } from 'tailwind-merge';
 /**
  * tailwind-merge taught the C10 theme: `shadow-1` to `shadow-3` are box-shadow
  * sizes (not colors), so `cn('shadow-1', 'shadow-2')` keeps only the last;
- * the type scale (`text-caption` ... `text-display`) is font sizes, so
+ * the type scale (`text-2xs` ... `text-display`) is font sizes, so
  * `cn('text-body', 'text-fg')` keeps both (an unknown `text-*` would count as a
  * colour and drop the size); `ease-enter` / `ease-exit` are timing functions,
  * and the globals.css keyframes are known `animate-*` values. `text-match-parent`
@@ -16,7 +16,7 @@ const twMerge = extendTailwindMerge({
   extend: {
     theme: {
       shadow: ['1', '2', '3'],
-      text: ['caption', 'body-sm', 'body', 'title-sm', 'title', 'headline', 'display'],
+      text: ['2xs', 'caption', 'body-sm', 'ui', 'body', 'title-sm', 'title', 'headline', 'page', 'display'],
       ease: ['enter', 'exit'],
       animate: [
         'shimmer',
@@ -32,6 +32,9 @@ const twMerge = extendTailwindMerge({
         'sheet-out',
         'live-pulse',
         'indeterminate',
+        'page-in',
+        'dissolve',
+        'rise',
       ],
     },
     classGroups: {

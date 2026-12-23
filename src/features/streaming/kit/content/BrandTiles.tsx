@@ -26,7 +26,7 @@ export function BrandTile({ view, href, current, rootProps }: BrandTileProps) {
   const body = (
     <>
       <span data-svc="brand-art" aria-hidden>
-        {view.artUrl && <Poster src={view.artUrl} alt="" label={view.name} aspect="wide" sourceId={view.artSourceId} rounded="md" tint="dark" className="svc-poster" />}
+        {view.artUrl && <Poster src={view.artUrl} alt="" label={view.name} aspect="wide" sourceId={view.artSourceId} rounded="md" className="svc-poster" />}
         <span data-svc="brand-name">{view.name}</span>
       </span>
       {view.count && (

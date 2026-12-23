@@ -4,7 +4,6 @@
   "stop": "Stopp",
   "close": "Player schließen",
   "expand": "Player ausklappen",
-  "dragToMove": "Ziehen, um den Player zu verschieben",
   "seek": "Spulen",
   "seekBack": "{{count}} Sekunden zurück",
   "seekForward": "{{count}} Sekunden vor",

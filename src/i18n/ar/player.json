@@ -4,7 +4,6 @@
   "stop": "إيقاف",
   "close": "إغلاق المشغل",
   "expand": "توسيع المشغل",
-  "dragToMove": "اسحب لتحريك المشغل",
   "seek": "تنقّل",
   "seekBack": "رجوع {{count}} ثانية",
   "seekForward": "تقديم {{count}} ثانية",

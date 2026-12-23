@@ -6,7 +6,8 @@
  * property that html font-size follows. Both are mirrored to localStorage and
  * applied when this module loads, so a cold start paints in the right colours
  * and size before settings arrive. Also mirrors prefers-reduced-motion to
- * html[data-reduced-motion].
+ * html[data-reduced-motion]. Which colour the room has within a theme comes
+ * from the picture on screen (ambient.ts).
  */
 
 import { useCallback, useEffect, useLayoutEffect, useSyncExternalStore } from 'react';
@@ -20,6 +21,7 @@ import { ACCENTS, DENSITIES, UI_SCALE_MAX, UI_SCALE_MIN } from '@/api/types';
 import type { Accent, Density, ServiceId, Settings, Theme } from '@/api/types';
 import { setUiScaleState } from '@/ui/scale';
 
+import { applyRoomToDocument } from './ambient';
 import { useShellStore } from './store';
 
 const STORAGE_KEY = 'tsrust.theme';
@@ -199,19 +201,27 @@ export function applyThemeToDocument(resolved: ResolvedTheme, reducedMotion: boo
   else delete html.dataset['reducedMotion'];
 }
 
-/** The window size at which {@link viewportScaleFactor} enlarges the interface: a 4K screen at 100 %. */
-export const BIG_SCREEN = { width: 3000, height: 1600, factor: 1.5 } as const;
+/** The window size from which one rem is `rem` px: a 4K screen at 100 %. */
+export const BIG_SCREEN = { width: 3000, height: 1600, rem: 24 } as const;
+/** One rem, in px, for the windows below {@link BIG_SCREEN}: `min` up to `from` px wide, then growing to `max`. */
+export const WINDOW_REM = { min: 16, max: 21, from: 1440, slope: 0.0045, step: 0.25 } as const;
+/** The root size in px that --ui-scale multiplies (globals.css), and what the px lengths given to src/ui/scale.ts are meant for. */
+export const ROOT_PX = 15;
 
 /**
- * A 4K screen at 100 % (a PC on a TV, a TV browser that reports 3840 CSS px) drew the app at
- * desktop size, unreadable from a sofa: 15 px text on a 3840 px row. From 3000 CSS px wide and
- * 1600 tall the interface grows by half on top of the user's UI scale. 3440x1440 ultrawides and
- * 1440p monitors stay as they are. Breakpoints are viewport tests, so they do not move.
- * public/theme-boot.js repeats this.
+ * The window's share of --ui-scale, on top of the user's own. Everything is sized in rem, so a wider
+ * window gets bigger things and more of them: one rem is 16 px up to 1440 px wide and 21 px at 2560,
+ * in quarter-pixel steps, so dragging the window's edge does not lay the page out anew on every
+ * pixel. A 4K screen at 100 % (a PC on a TV, a TV browser that reports 3840 CSS px) is read from a
+ * sofa and gets 24 px. Breakpoints are viewport tests, so they do not move. public/theme-boot.js
+ * repeats this.
  */
 export function viewportScaleFactor(): number {
-  if (typeof window === 'undefined') return 1;
-  return window.innerWidth >= BIG_SCREEN.width && window.innerHeight >= BIG_SCREEN.height ? BIG_SCREEN.factor : 1;
+  if (typeof window === 'undefined') return WINDOW_REM.min / ROOT_PX;
+  if (window.innerWidth >= BIG_SCREEN.width && window.innerHeight >= BIG_SCREEN.height) return BIG_SCREEN.rem / ROOT_PX;
+  const { min, max, from, slope, step } = WINDOW_REM;
+  const rem = Math.min(max, Math.max(min, min + (window.innerWidth - from) * slope));
+  return Math.round(rem / step) * step / ROOT_PX;
 }
 
 function subscribeResize(cb: () => void): () => void {
@@ -222,9 +232,10 @@ function subscribeResize(cb: () => void): () => void {
 
 /**
  * Applies the appearance settings (C1): data-accent, data-oled (only while
- * `resolved` is dark), data-density and --ui-scale (the user's scale times
- * {@link viewportScaleFactor}). Call after {@link applyThemeToDocument} so OLED
- * follows the theme in effect.
+ * `resolved` is dark), data-density, --ui-scale (the user's scale times
+ * {@link viewportScaleFactor}) and the room's colours. Call after
+ * {@link applyThemeToDocument} so OLED follows the theme in effect, and after
+ * {@link applyServiceToDocument}, whose look keeps its own colours.
  */
 export function applyAppearanceToDocument(appearance: Appearance, resolved: ResolvedTheme): void {
   if (typeof document === 'undefined') return;
@@ -242,6 +253,7 @@ export function applyAppearanceToDocument(appearance: Appearance, resolved: Reso
   const scale = Math.round(a.uiScale * viewportScaleFactor() * 10000) / 10000;
   html.style.setProperty('--ui-scale', String(scale));
   setUiScaleState(scale, a.density);
+  applyRoomToDocument({ theme: oled ? 'oled' : resolved, accent: a.accent, off: 'service' in html.dataset });
 }
 
 // Apply the stored theme and appearance as early as this module loads.
@@ -431,8 +443,8 @@ export function ThemeSync({ settingsTheme, appearance }: ThemeSyncProps) {
   const reducedMotion = useReducedMotion();
   const eff = useAppearance();
   const [effAccent, effOled, effDensity, effScale] = [eff.accent, eff.oledBlack, eff.density, eff.uiScale];
-  // Re-applies when the window crosses the big-screen size (applyAppearanceToDocument reads it).
-  const viewportFactor = useSyncExternalStore(subscribeResize, viewportScaleFactor, () => 1);
+  // Re-applies when the window's share of the scale changes (applyAppearanceToDocument reads it).
+  const viewportFactor = useSyncExternalStore(subscribeResize, viewportScaleFactor, viewportScaleFactor);
   // A streaming service on show owns the window's colours: every look is dark, drawn on its own
   // blacks (so no OLED override), under a dark title bar. Clearing it puts the user's theme back.
   const takeover = useShellStore((s) => s.takeover);

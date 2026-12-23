@@ -1,18 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { CalendarClock, ChevronDown, EyeOff, Heart, History, ListPlus, ListTree, Lock, PanelLeftClose, PanelLeftOpen, Radio as RadioIcon, Search, SlidersHorizontal, Tv, X } from 'lucide-react';
-import {
-  memo,
-  useCallback,
-  useDeferredValue,
-  useEffect,
-  useMemo,
-  useReducer,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type ReactNode,
-} from 'react';
+import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 
@@ -604,7 +592,7 @@ export function LivePage({ mode = 'live' }: { mode?: 'live' | 'radio' }) {
   const phone = useMediaQuery('(max-width: 639px)');
   const headerAside = phone && stageBusy && !isRadio;
   const toolbarGuideHref = headerAside ? headerGuideHref : '';
-  useEffect(() => {
+  useLayoutEffect(() => {
     shell.setHeader({
       title,
       // The count is what a narrow header keeps; the source and group truncate before it (v-live-15).

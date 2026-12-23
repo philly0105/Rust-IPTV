@@ -8,27 +8,36 @@ import { Kbd } from './Misc';
 import { useMergedRef } from './Tooltip';
 
 /**
- * The text field look shared by Input, Textarea, Select, SearchInput and any field a feature
- * has to build itself (CommitInput, a filter box in a dialog): the 3:1 control border, a hover
- * firm-up, and on focus the focus-colour border with a 3px glow (the global rule in globals.css
- * draws the glow; there is no offset outline on fields). The glow sits outside the box, so a
- * scroll container holding fields keeps a little padding on every side (Dialog's body does).
+ * The text field look shared by Input, Textarea and any field a feature has to build itself
+ * (CommitInput, a filter box in a dialog): sunk into the sheet, with the 3:1 control border, a
+ * hover firm-up, and on focus the focus colour on the border itself (the global rule in
+ * globals.css; there is no offset outline on fields).
  *
- * On a touch screen a field takes the buttons' 44 px floor (TOUCH_TARGET): at its own 30 or
- * 38 px it sat between 44 px buttons in every toolbar (Live's search between the groups button
- * and the quality filter, My List's search beside its menu), so no row of controls lined up,
- * and a 30 px field was a small target too. A minimum height, so a mouse keeps h-8 and h-10.
+ * On a touch screen a field takes the buttons' 44 px floor (TOUCH_TARGET), so it lines up with
+ * the buttons beside it there too. A minimum height, so a mouse keeps h-9 and h-11.
  */
 const fieldBase =
-  'w-full rounded-md border border-border bg-surface text-fg placeholder:text-fg-subtle ' +
-  'hover:border-fg-subtle focus-visible:border-focus disabled:cursor-not-allowed disabled:opacity-50 ' +
+  'w-full rounded-lg border border-border bg-field text-fg placeholder:text-fg-subtle ' +
+  'hover:border-fg-subtle focus-visible:border-focus disabled:cursor-not-allowed disabled:opacity-42 ' +
   'aria-[invalid=true]:border-danger motion-safe:transition-colors ' +
   TOUCH_TARGET;
 
-/** Field classes for a hand-built input: `fieldClass('sm', 'font-mono')`. Sizes match Input (md) and SearchInput (sm). */
+/** Field classes for a hand-built input: `fieldClass('sm', 'font-mono')`. Sizes match Input (md) and an `sm` button. */
 export function fieldClass(size: 'sm' | 'md' = 'md', className?: string): string {
-  return cn(fieldBase, 'px-3 text-sm', size === 'sm' ? 'h-8' : 'h-10', className);
+  return cn(fieldBase, size === 'sm' ? 'h-9 px-3 text-sm' : 'h-11 px-3.5 text-ui', className);
 }
+
+/**
+ * The pill a Select and a SearchInput sit in: the secondary button's, because both are pressed
+ * before anything is typed or chosen, and stand in a row with buttons. A magnifier or a chevron
+ * says what each is, so the edge can stay a hairline (WCAG 1.4.11 asks for 3:1 only where the edge
+ * is what identifies the control).
+ */
+const pillField =
+  'w-full rounded-control border border-transparent pill-dark text-fg placeholder:text-fg-subtle hover:pill-dark-hover ' +
+  'focus-visible:border-focus focus-visible:shadow-[inset_0_0_0_1px_var(--color-focus)] disabled:cursor-not-allowed disabled:opacity-42 ' +
+  'aria-[invalid=true]:border-danger motion-safe:transition-[background-color,box-shadow,border-color] forced-colors:border-[CanvasText] ' +
+  TOUCH_TARGET;
 
 interface FieldChrome {
   /** Visible label rendered above the control and wired with htmlFor. */
@@ -51,7 +60,7 @@ function FieldFrame({
   return (
     <div className={cn('flex flex-col gap-1.5', className)}>
       {label && (
-        <label htmlFor={id} className="text-sm font-medium text-fg">
+        <label htmlFor={id} className="text-ui font-medium text-fg">
           {label}
         </label>
       )}
@@ -99,7 +108,7 @@ export function Input({
     <FieldFrame id={id} label={label} hint={hint} error={error} className={wrapperClassName}>
       <input
         id={id}
-        className={cn(fieldBase, 'h-10 px-3 text-sm', className)}
+        className={cn(fieldBase, 'h-11 px-3.5 text-ui', className)}
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy(id, { hint, error })}
         onChange={(e) => {
@@ -136,7 +145,7 @@ export function Textarea({
       <textarea
         id={id}
         rows={rows}
-        className={cn(fieldBase, 'px-3 py-2 text-sm leading-relaxed', className)}
+        className={cn(fieldBase, 'px-3.5 py-2.5 text-ui leading-relaxed', className)}
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy(id, { hint, error })}
         onChange={(e) => {
@@ -176,7 +185,7 @@ export function Select({
 }: SelectProps) {
   const autoId = useId();
   const id = idProp ?? autoId;
-  const selectClass = cn(fieldBase, 'h-10 appearance-none ps-3 pe-9 text-sm', className);
+  const selectClass = cn(pillField, 'h-11 cursor-pointer appearance-none ps-4.5 pe-10 text-ui font-medium', className);
   // `w-auto` asks for a select as wide as its longest option. Chrome's own width for an
   // `appearance: none` select falls a few px short at some UI scales and densities, which cut
   // "Recently added" to "Recently adde" (L1-visual-20). An invisible copy of every label, with
@@ -211,7 +220,8 @@ export function Select({
           {...rest}
         >
           {options.map((o) => (
-            <option key={o.value} value={o.value} disabled={o.disabled}>
+            // The browser's own list is opaque: it takes the menu colours rather than a see-through pill's.
+            <option key={o.value} value={o.value} disabled={o.disabled} className="bg-deep text-fg">
               {o.label}
             </option>
           ))}
@@ -219,7 +229,7 @@ export function Select({
         <ChevronDown
           aria-hidden
           size={16}
-          className="pointer-events-none absolute top-1/2 end-3 -translate-y-1/2 text-fg-muted"
+          className="pointer-events-none absolute top-1/2 end-4 -translate-y-1/2 text-fg-muted"
         />
       </div>
     </FieldFrame>
@@ -233,15 +243,13 @@ export interface SwitchProps extends Omit<ComponentPropsWithRef<'button'>, 'onCh
 
 /**
  * The switch's colours per state, exported so src/ui/test/contrast.test.ts checks the pairs the
- * switch really draws (it reads the token names out of these classes). The knob takes the
- * state's own high-contrast tone: a white knob was 1.2:1 on the light off track and 1.8:1 on the
- * bright amber fill. The on track's edge is the accent's indicator tone, which is the fill itself
- * in dark and a deep shade around the bright light-theme fill, so the on track keeps a 3:1
- * outline on a white panel too (WCAG 1.4.11).
+ * switch really draws. On is pale with a dark knob and a tick on it, as everything that is on is
+ * pale; off is a see-through track with a white knob. The knob keeps 3:1 on both tracks, and its
+ * side and the tick say the state without the colour (WCAG 1.4.1, 1.4.11).
  */
 export const SWITCH_TONES = {
-  off: { track: 'border-border bg-surface-3 hover:border-fg-subtle', knob: 'bg-fg-muted' },
-  on: { track: 'border-accent-mark bg-accent-solid hover:bg-accent-solid-hover', knob: 'bg-accent-solid-fg' },
+  off: { track: 'border-edge bg-active hover:bg-pressed', knob: 'bg-fg' },
+  on: { track: 'border-transparent bg-pale hover:halo', knob: 'bg-ink' },
 } as const;
 
 /**
@@ -256,11 +264,9 @@ export const SWITCH_FORCED = {
 } as const;
 
 /**
- * The one switch (role="switch"; Space and Enter toggle, as on any button). Off: a recessed
- * track with the 3:1 control border and a muted knob. On: the solid accent fill with a knob in
- * its text colour (SWITCH_TONES). The knob slides with motion allowed. Name it with a
- * <label htmlFor> (a label click toggles it) or aria-label. Toggle and the settings SwitchRow
- * render it.
+ * The one switch (role="switch"; Space and Enter toggle, as on any button). The knob slides with
+ * motion allowed. Name it with a <label htmlFor> (a label click toggles it) or aria-label. Toggle
+ * and the settings SwitchRow render it.
  */
 export function Switch({ checked, onCheckedChange, className, onClick, ...rest }: SwitchProps) {
   const tones = checked ? SWITCH_TONES.on : SWITCH_TONES.off;
@@ -275,8 +281,8 @@ export function Switch({ checked, onCheckedChange, className, onClick, ...rest }
         if (!e.defaultPrevented) onCheckedChange(!checked);
       }}
       className={cn(
-        'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border motion-safe:transition-colors',
-        'disabled:cursor-not-allowed disabled:opacity-50',
+        'relative inline-flex h-8 w-13.5 shrink-0 items-center rounded-full border motion-safe:transition-[background-color,box-shadow]',
+        'disabled:cursor-not-allowed disabled:opacity-42',
         tones.track,
         'forced-color-adjust-none',
         forced.track,
@@ -288,12 +294,14 @@ export function Switch({ checked, onCheckedChange, className, onClick, ...rest }
         aria-hidden
         data-switch-knob=""
         className={cn(
-          'inline-block size-4.5 rounded-full shadow-1 motion-safe:transition-transform motion-safe:duration-(--duration-fast)',
+          'inline-flex size-6 items-center justify-center rounded-full motion-safe:transition-[translate,background-color] motion-safe:duration-(--duration-fast) motion-safe:ease-enter',
           tones.knob,
           forced.knob,
-          checked ? 'translate-x-5.5 rtl:-translate-x-5.5' : 'translate-x-0.5 rtl:-translate-x-0.5',
+          checked ? 'translate-x-6.25 rtl:-translate-x-6.25' : 'translate-x-0.75 rtl:-translate-x-0.75',
         )}
-      />
+      >
+        {checked && <Check aria-hidden size={14} strokeWidth={3} className="text-pale forced-colors:text-[Highlight]" />}
+      </span>
     </button>
   );
 }
@@ -337,7 +345,7 @@ export function Toggle({ checked, onChange, label, description, disabled, id: id
       onClick={onRowClick}
     >
       <div className={cn('min-w-0', hideLabel && 'sr-only')}>
-        <label htmlFor={id} className="text-sm font-medium text-fg">
+        <label htmlFor={id} className="text-ui font-medium text-fg">
           {label}
         </label>
         {description && (
@@ -366,10 +374,9 @@ export interface CheckboxProps extends Omit<ComponentPropsWithRef<'input'>, 'typ
 }
 
 /**
- * Checkbox: a native input (so labels, forms, Space and screen readers work as usual) drawn as
- * an 18px box with the 3:1 control border; checked and mixed fill with the solid accent inside an
- * outline in the mark tone, as the on Switch does, so the box keeps 3:1 on a white panel where
- * the fill is the bright tone. Wrap it in a <label> with its text, or give it aria-label.
+ * Checkbox: a native input (so labels, forms, Space and screen readers work as usual) drawn as a
+ * small box with the 3:1 control border; checked and mixed fill pale with a dark mark, as the
+ * Switch does. Wrap it in a <label> with its text, or give it aria-label.
  */
 export function Checkbox({ indeterminate = false, onChange, onCheckedChange, className, wrapperClassName, ref, ...rest }: CheckboxProps) {
   const inner = useRef<HTMLInputElement | null>(null);
@@ -378,7 +385,7 @@ export function Checkbox({ indeterminate = false, onChange, onCheckedChange, cla
     if (inner.current) inner.current.indeterminate = indeterminate;
   }, [indeterminate]);
   return (
-    <span className={cn('relative inline-flex size-4.5 shrink-0', wrapperClassName)}>
+    <span className={cn('relative inline-flex size-5 shrink-0', wrapperClassName)}>
       <input
         ref={mergedRef}
         type="checkbox"
@@ -387,9 +394,9 @@ export function Checkbox({ indeterminate = false, onChange, onCheckedChange, cla
           onCheckedChange?.(e.target.checked);
         }}
         className={cn(
-          'peer m-0 size-full cursor-pointer appearance-none rounded-xs border border-border bg-surface motion-safe:transition-colors',
-          'not-checked:not-indeterminate:hover:border-fg-subtle checked:border-accent-mark checked:bg-accent-solid indeterminate:border-accent-mark indeterminate:bg-accent-solid',
-          'disabled:cursor-not-allowed disabled:opacity-50',
+          'peer m-0 size-full cursor-pointer appearance-none rounded-xs border border-border bg-field motion-safe:transition-colors',
+          'not-checked:not-indeterminate:hover:border-fg checked:border-pale checked:bg-pale indeterminate:border-pale indeterminate:bg-pale',
+          'disabled:cursor-not-allowed disabled:opacity-42',
           className,
         )}
         {...rest}
@@ -397,12 +404,12 @@ export function Checkbox({ indeterminate = false, onChange, onCheckedChange, cla
       <Check
         aria-hidden
         strokeWidth={3}
-        className="pointer-events-none absolute inset-0 m-auto size-3 text-accent-solid-fg opacity-0 peer-checked:opacity-100 peer-indeterminate:opacity-0"
+        className="pointer-events-none absolute inset-0 m-auto size-3.5 text-ink opacity-0 peer-checked:opacity-100 peer-indeterminate:opacity-0"
       />
       <Minus
         aria-hidden
         strokeWidth={3}
-        className="pointer-events-none absolute inset-0 m-auto size-3 text-accent-solid-fg opacity-0 peer-indeterminate:opacity-100"
+        className="pointer-events-none absolute inset-0 m-auto size-3.5 text-ink opacity-0 peer-indeterminate:opacity-100"
       />
     </span>
   );
@@ -419,9 +426,8 @@ export interface SliderProps extends Omit<ComponentPropsWithRef<'input'>, 'type'
 
 /**
  * The one range slider: a native input (arrows, Home/End, Page keys) drawn by the `slider`
- * utility (globals.css). The part up to the value fills in the accent's mark tone, the rest is a
- * recessed track with the 3:1 control border, and the thumb is the solid accent with a ring of the
- * surface; the fill follows the input's direction, so it grows from the right in RTL. Focus is
+ * utility (globals.css). The part up to the value is white, the rest see-through white, and the
+ * fill follows the input's direction, so it grows from the right in RTL. Focus is
  * the global outline. Name it with a <label htmlFor> or aria-label, and pass `aria-valuetext`
  * when the number alone does not say it ("6.5 stars", "110 %").
  */
@@ -448,19 +454,19 @@ export interface RadioProps extends Omit<ComponentPropsWithRef<'input'>, 'type' 
 }
 
 /**
- * Radio: a native input (arrow keys move within its `name` group) drawn as an 18px circle with
- * the control border; checked draws the accent ring and dot. The dot is only a fill, which forced
+ * Radio: a native input (arrow keys move within its `name` group) drawn as a circle with the
+ * control border; checked it fills pale with a dark dot. The dot is only a fill, which forced
  * colours (Windows High Contrast) paint over, so there the input goes back to the system's own
  * radio. Most screens want RadioGroup.
  */
 export function Radio({ className, wrapperClassName, ...rest }: RadioProps) {
   return (
-    <span className={cn('relative inline-flex size-4.5 shrink-0', wrapperClassName)}>
+    <span className={cn('relative inline-flex size-5 shrink-0', wrapperClassName)}>
       <input
         type="radio"
         className={cn(
-          'peer m-0 size-full cursor-pointer appearance-none rounded-full border border-border bg-surface motion-safe:transition-colors',
-          'not-checked:hover:border-fg-subtle checked:border-2 checked:border-accent-mark disabled:cursor-not-allowed disabled:opacity-50',
+          'peer m-0 size-full cursor-pointer appearance-none rounded-full border border-border bg-field motion-safe:transition-colors',
+          'not-checked:hover:border-fg checked:border-pale checked:bg-pale disabled:cursor-not-allowed disabled:opacity-42',
           'forced-colors:appearance-auto',
           className,
         )}
@@ -469,7 +475,7 @@ export function Radio({ className, wrapperClassName, ...rest }: RadioProps) {
       <span
         aria-hidden
         data-radio-dot=""
-        className="pointer-events-none absolute inset-0 m-auto size-2 scale-0 rounded-full bg-accent-mark peer-checked:scale-100 motion-safe:transition-transform motion-safe:duration-(--duration-fast) forced-colors:hidden"
+        className="pointer-events-none absolute inset-0 m-auto size-2 scale-0 rounded-full bg-ink peer-checked:scale-100 motion-safe:transition-transform motion-safe:duration-(--duration-fast) forced-colors:hidden"
       />
     </span>
   );
@@ -512,8 +518,8 @@ export function RadioGroup<T extends string>({ label, value, options, onValueCha
           <label
             key={o.value}
             className={cn(
-              'flex cursor-pointer items-start gap-3 rounded-md px-3 py-3 motion-safe:transition-colors',
-              selected ? 'bg-selected' : 'hover:bg-hover',
+              'flex cursor-pointer items-start gap-3 rounded-lg px-3.5 py-3 motion-safe:transition-colors',
+              selected ? 'bg-active' : 'hover:bg-hover',
               o.disabled && 'cursor-not-allowed opacity-60',
             )}
           >
@@ -545,13 +551,20 @@ export interface SearchInputProps extends Omit<ComponentPropsWithRef<'input'>, '
   onSubmit?: (value: string) => void;
   /** Accessible name when there is no visible label. Defaults to the placeholder. */
   label?: string;
-  size?: 'sm' | 'md';
+  /** `lg` is a page of its own: the Search page's field. */
+  size?: 'sm' | 'md' | 'lg';
   /**
    * The key that focuses the field (`mod+f`), drawn as compact caps at its end while it rests
    * empty and unfocused, as the header's field shows it. Display only: bind the key elsewhere.
    */
   shortcut?: string;
 }
+
+const SEARCH_SIZES = {
+  sm: 'h-9 text-sm',
+  md: 'h-11 text-ui',
+  lg: 'h-17 ps-16 pe-18 text-title font-semibold placeholder:font-semibold pointer-coarse:pe-18',
+} as const;
 
 export function SearchInput({
   value,
@@ -571,7 +584,7 @@ export function SearchInput({
   const mergedRef = useMergedRef(ref, input);
   return (
     <div className={cn('relative flex items-center', className)}>
-      <Search aria-hidden size={16} className="pointer-events-none absolute start-3 text-fg-subtle" />
+      <Search aria-hidden size={size === 'lg' ? 24 : 16} className={cn('pointer-events-none absolute z-1 text-fg-muted', size === 'lg' ? 'start-6' : 'start-4')} />
       <input
         ref={mergedRef}
         type="search"
@@ -590,19 +603,19 @@ export function SearchInput({
           }
         }}
         className={cn(
-          fieldBase,
+          pillField,
           // pe-12 on touch: the clear button's 44 px hit band reaches 43.75 px in from the end
           // there, so the text stops short of it and a tap at the end of a query moves the caret
           // instead of clearing the search.
-          'peer ps-9 pe-9 text-sm pointer-coarse:pe-12 [&::-webkit-search-cancel-button]:hidden',
-          size === 'sm' ? 'h-8' : 'h-10',
+          'peer ps-10.5 pe-10 font-medium placeholder:font-normal pointer-coarse:pe-12 [&::-webkit-search-cancel-button]:hidden',
+          SEARCH_SIZES[size],
           // Room for the key hint while it shows; a long placeholder ends in an ellipsis before it.
           shortcut && 'text-ellipsis pointer-fine:[&:placeholder-shown:not(:focus)]:pe-16',
         )}
         {...rest}
       />
       {shortcut && !value && (
-        <Kbd combo={shortcut} size="sm" className="pointer-events-none absolute end-1.5 peer-focus:hidden pointer-coarse:hidden" />
+        <Kbd combo={shortcut} size="sm" className="pointer-events-none absolute end-3 peer-focus:hidden pointer-coarse:hidden" />
       )}
       {value && (
         <button
@@ -616,9 +629,12 @@ export function SearchInput({
           // In the 44 px touch field the clear button grows to 36 px, the most it can draw inside
           // the field's border, and an invisible 4 px band around it makes the 44 px touch target;
           // the input's end padding grows with it (pointer-coarse:pe-12).
-          className="absolute end-1 inline-flex size-[calc(28rem/15)] items-center justify-center rounded-sm text-fg-subtle hover:bg-hover hover:text-fg active:bg-active motion-safe:transition-colors pointer-coarse:size-[calc(36rem/15)] pointer-coarse:after:absolute pointer-coarse:after:-inset-[calc(4rem/15)] pointer-coarse:after:content-['']"
+          className={cn(
+            'absolute inline-flex size-[calc(28rem/15)] items-center justify-center rounded-control text-fg-muted hover:bg-active hover:text-fg active:bg-pressed motion-safe:transition-colors pointer-coarse:size-[calc(36rem/15)] pointer-coarse:after:absolute pointer-coarse:after:-inset-[calc(4rem/15)] pointer-coarse:after:content-[\'\']',
+            size === 'lg' ? 'end-4 size-11' : 'end-1.5',
+          )}
         >
-          <X aria-hidden size={14} />
+          <X aria-hidden size={size === 'lg' ? 20 : 14} />
         </button>
       )}
     </div>

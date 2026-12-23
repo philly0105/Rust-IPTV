@@ -653,7 +653,7 @@ export function FullscreenChannelPanel({ available }: { available: boolean }) {
                         className={cn(
                           'flex h-full w-full items-center gap-3 rounded-md px-2 text-start focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
                           // The playing channel: the rail's tick on a neutral fill, never an amber wash.
-                          isCurrent(c) ? 'tuning-tick bg-white/12' : 'hover:bg-white/8',
+                          isCurrent(c) ? 'on-pale' : 'hover:bg-white/8',
                         )}
                       >
                         <span className="w-10 shrink-0 text-end font-numeric text-body-sm text-on-glass-muted tabular-nums">

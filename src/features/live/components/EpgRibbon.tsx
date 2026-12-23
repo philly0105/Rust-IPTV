@@ -368,7 +368,7 @@ export function EpgRibbon(props: EpgRibbonProps) {
                   "27 min left" and leaves the category out (it used to read "2.. N"). The Now card
                   makes room for them first (the art goes, then the buttons wrap). */}
               <p className={cn('flex min-w-0 items-center gap-2 overflow-hidden text-fg-muted', details ? 'text-caption md:mt-0.5' : 'text-xs')}>
-                {shownIsLive ? <LivePill size="sm" dot="none" /> : null}
+                {shownIsLive ? <LivePill size="sm" dot="still" /> : null}
                 {showingCatchup ? <span className="shrink-0 text-accent" data-testid="ribbon-playing">{t('playingNow')}</span> : null}
                 {shown === upcoming ? <span className="shrink-0" data-testid="ribbon-up-next">{t('upNext')}</span> : null}
                 <span className="shrink-0 whitespace-nowrap tabular-nums" data-testid="ribbon-time">
@@ -509,7 +509,7 @@ export function EpgRibbon(props: EpgRibbonProps) {
   const phoneLine =
     details && !phoneOpen ? (
       <div className="relative flex min-h-11 items-center gap-2 ps-4 pe-2 md:hidden" data-testid="ribbon-phone-line">
-        {shownIsLive ? <LivePill size="sm" dot="none" /> : null}
+        {shownIsLive ? <LivePill size="sm" dot="still" /> : null}
         {showingCatchup ? <span className="shrink-0 text-caption text-accent">{t('playingNow')}</span> : null}
         <p dir="auto" className="min-w-0 flex-1 truncate text-match-parent text-body-sm font-medium text-fg">
           {shown?.title ?? (plainName || t('guide'))}
@@ -945,7 +945,7 @@ const TimelineBlock = memo(function TimelineBlock({
       ? // On now: the raised block (white with a shadow in light, the next surface step in dark).
         // Opaque, so the now line (painted first) and the hour lines stay off its title; the line
         // shows above and below it and as a stub at its foot. Amber only in the elapsed share below.
-        'border-edge bg-surface text-fg shadow-1 dark:bg-surface-3'
+        'border-edge bg-surface-3 text-fg shadow-1'
       : block.when === 'past'
         ? catchup
           ? 'border-edge bg-surface-2 text-fg-muted hover:border-border hover:text-fg'
@@ -985,7 +985,7 @@ const TimelineBlock = memo(function TimelineBlock({
     >
       {block.when === 'now' ? (
         <>
-          <span aria-hidden className="absolute start-0 end-0 bottom-0 h-0.5 bg-surface-3 dark:bg-pressed">
+          <span aria-hidden className="absolute start-0 end-0 bottom-0 h-0.5 bg-pressed">
             <span className="block h-full bg-accent-mark" style={{ width: `${progress * 100}%` }} />
           </span>
           {/* The now line's stub at the foot, where the progress ends. */}
@@ -1074,7 +1074,7 @@ function ProgramList(props: ViewProps) {
                 onClick={() => props.onActivate(p)}
                 onFocus={() => props.onFocusProgram(p)}
                 className={`flex h-full w-full items-center gap-3 px-4 text-start outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset ${
-                  playing || (when === 'now' && !props.playingProgramStart) ? 'tuning-tick bg-selected' : 'hover:bg-hover'
+                  playing || (when === 'now' && !props.playingProgramStart) ? 'on-pale' : 'hover:bg-hover'
                 } ${when === 'past' && !catchup && !playing ? 'text-fg-subtle' : 'text-fg'}`}
               >
                 <span className="flex w-24 shrink-0 flex-col text-xs tabular-nums text-fg-muted">
@@ -1110,7 +1110,7 @@ function ProgramList(props: ViewProps) {
                   </span>
                 ) : null}
                 {when === 'now' ? (
-                  <LivePill size="sm" dot="none" />
+                  <LivePill size="sm" dot="still" />
                 ) : when === 'past' && catchup ? (
                   <span className="inline-flex shrink-0 items-center gap-1 text-xs text-accent">
                     <History className="size-3.5" aria-hidden />

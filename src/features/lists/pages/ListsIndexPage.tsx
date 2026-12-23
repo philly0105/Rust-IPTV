@@ -1,7 +1,7 @@
 /** `/lists`: opens the first list, or invites the user to create one. */
 
 import { ListPlus, ListVideo } from 'lucide-react';
-import { useEffect } from 'react';
+import { useLayoutEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate } from 'react-router';
 
@@ -21,7 +21,7 @@ export function ListsIndexPage() {
   // import runs, and leaving the state then would close the dialog mid-import.
   const adding = useNoSourcesAdding();
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     shell.setHeader({ title: t('title') });
   }, [i18n.language]);
 

@@ -613,7 +613,7 @@ export const Tile = memo(function Tile({
               sheetHeader={{
                 title: tile.caption ?? spoken,
                 subtitle: [t('tileSheetSubtitle', { slot: number }), tile.caption ? spoken : programme].filter(Boolean).join(' · '),
-                media: <ChannelMark src={tile.logo} sourceId={tile.ref.sourceId} name={name} tint="theme" className="size-9 rounded-md" />,
+                media: <ChannelMark src={tile.logo} sourceId={tile.ref.sourceId} name={name} className="size-9 rounded-md" />,
               }}
               items={[
                 // The tile being heard says so: giving it the sound again would do nothing. On a muted

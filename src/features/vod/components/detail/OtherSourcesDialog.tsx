@@ -70,7 +70,7 @@ export function OtherSourcesList({ current, currentSourceName, others, sources, 
         const pinned = isPinned(pin, item.ref);
         const rating = formatRating(item.rating, i18n.language);
         return (
-          <li key={`${item.ref.sourceId}|${item.ref.itemId}`} className={cn('flex items-center gap-3 py-3', pinned && 'tuning-tick ps-3')}>
+          <li key={`${item.ref.sourceId}|${item.ref.itemId}`} className={cn('flex items-center gap-3 py-3', pinned && 'rounded-lg px-3 on-pale')}>
             <div className="w-10 shrink-0 overflow-hidden rounded-sm">
               <PosterCellWidthContext.Provider value={thumbWidth}>
                 <Poster src={item.posterUrl} sourceId={item.ref.sourceId} alt="" label={item.title} aspect="poster" />

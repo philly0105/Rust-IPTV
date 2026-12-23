@@ -1222,7 +1222,7 @@ const LiveBadge = memo(function LiveBadge({ status, pulseKey, className }: { sta
 });
 
 /** Live DVR window: scrub only when the window is at least 30 s. */
-function liveWindowOf(seekable: TimeRange | undefined): TimeRange | undefined {
+export function liveWindowOf(seekable: TimeRange | undefined): TimeRange | undefined {
   return seekable && seekable.end - seekable.start >= 30 ? seekable : undefined;
 }
 
@@ -1256,14 +1256,16 @@ function ElapsedTime({ shown }: { shown: boolean }) {
 
 /**
  * The seek bar, with its own subscriptions to the position and buffer (the bar around it stays
- * put). `times`: the elapsed time and the duration at its ends (VOD outside the mini player).
+ * put). `times`: the elapsed time and the duration at its ends (VOD outside the bottom strip).
+ * `edge`: along the strip's top edge (StripParts), see `SeekBar`.
  */
-function PositionSeekBar({
+export function PositionSeekBar({
   shown,
   live,
   duration,
   edgeSlack,
   times,
+  edge = false,
   onSeek,
 }: {
   shown: boolean;
@@ -1271,6 +1273,7 @@ function PositionSeekBar({
   duration: number | undefined;
   edgeSlack: number;
   times: boolean;
+  edge?: boolean;
   onSeek(seconds: number, step?: boolean): void;
 }) {
   const position = useWhileShown(usePlayerStore, (s) => s.positionSeconds, shown);
@@ -1286,6 +1289,7 @@ function PositionSeekBar({
       buffered={buffered}
       live={!!liveWindow}
       edgeSlack={edgeSlack}
+      edge={edge}
       onSeek={onSeek}
       className={times ? 'min-w-0 flex-1' : undefined}
     />
@@ -1294,7 +1298,7 @@ function PositionSeekBar({
   // the bar fills from the left. The elapsed time stays at the played end, the length at the other.
   if (!times || live)
     return (
-      <div dir="ltr" className="px-1">
+      <div dir="ltr" className={edge ? undefined : 'px-1'}>
         {bar}
       </div>
     );

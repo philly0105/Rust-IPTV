@@ -1,0 +1,123 @@
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { useEffect, useState, type ComponentPropsWithRef, type CSSProperties, type Ref } from 'react';
+import { flushSync } from 'react-dom';
+
+import { cn } from './cn';
+import { motionOff } from './motion';
+import { useMergedRef } from './Tooltip';
+
+/** Physical edges of a sideways scroller that hide content. RTL scrollLeft runs from 0 to negative. */
+export function hiddenTabEdges(b: { scrollLeft: number; scrollWidth: number; clientWidth: number; rtl: boolean }): {
+  left: boolean;
+  right: boolean;
+} {
+  const max = b.scrollWidth - b.clientWidth;
+  if (max <= 1) return { left: false, right: false };
+  const x = b.rtl ? b.scrollLeft + max : b.scrollLeft;
+  return { left: x > 1, right: x < max - 1 };
+}
+
+const NO_EDGES = { left: false, right: false };
+
+/** Which ends of `list` hide something, kept up to date as it scrolls and resizes. */
+export function useHiddenEdges(list: HTMLElement | null): { left: boolean; right: boolean } {
+  const [edges, setEdges] = useState(NO_EDGES);
+  useEffect(() => {
+    if (!list) return;
+    const measure = () => {
+      const next = hiddenTabEdges({
+        scrollLeft: list.scrollLeft,
+        scrollWidth: list.scrollWidth,
+        clientWidth: list.clientWidth,
+        rtl: getComputedStyle(list).direction === 'rtl',
+      });
+      setEdges((prev) => (prev.left === next.left && prev.right === next.right ? prev : next));
+    };
+    list.addEventListener('scroll', measure, { passive: true });
+    // P2-RAILS-5: the first reading comes from the observer too, after the browser's own layout.
+    // Read here, right after the page committed (search opening on its tabs), it forced that layout.
+    // The callback comes before paint, and flushSync puts the fade on screen in that frame.
+    const ro = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => flushSync(measure));
+    if (ro) {
+      ro.observe(list);
+      // Chips that arrive or go change what is hidden without changing the row's own box.
+      if (list.firstElementChild) ro.observe(list.firstElementChild);
+      if (list.lastElementChild && list.lastElementChild !== list.firstElementChild) ro.observe(list.lastElementChild);
+    } else measure();
+    const mo = typeof MutationObserver === 'undefined' ? undefined : new MutationObserver(measure);
+    mo?.observe(list, { childList: true });
+    return () => {
+      list.removeEventListener('scroll', measure);
+      ro?.disconnect();
+      mo?.disconnect();
+    };
+  }, [list]);
+  return edges;
+}
+
+/** The fade at the ends that hide chips: past the arrow with a mouse, at the very edge for a finger. */
+function fadeMask(edges: { left: boolean; right: boolean }): CSSProperties | undefined {
+  if (!edges.left && !edges.right) return undefined;
+  const start = edges.left ? 'transparent var(--chip-arrow), #000 calc(var(--chip-arrow) + 1.75rem)' : '#000 0';
+  const end = edges.right ? '#000 calc(100% - var(--chip-arrow) - 1.75rem), transparent calc(100% - var(--chip-arrow))' : '#000 100%';
+  const mask = `linear-gradient(to right, ${start}, ${end})`;
+  return { maskImage: mask, WebkitMaskImage: mask };
+}
+
+/** How far a selected chip is kept from an end that hides more, in px: the row's own scroll padding. */
+export function chipFadePx(list: HTMLElement): number {
+  return parseFloat(getComputedStyle(list).scrollPaddingInlineStart) || 24;
+}
+
+const ARROW =
+  'absolute top-1/2 z-1 inline-flex size-9 -translate-y-1/2 items-center justify-center rounded-control bg-hover text-fg hover:bg-active active:bg-pressed ' +
+  'motion-safe:transition-[background-color,scale] motion-safe:active:scale-90 pointer-coarse:hidden';
+
+export interface ChipRowProps extends ComponentPropsWithRef<'div'> {
+  /** Classes for the box around the row (its width, its margins). `className` styles the row itself. */
+  wrapperClassName?: string;
+  /** Space between chips; the default suits chips with no fill at rest. */
+  gap?: string;
+}
+
+/**
+ * A row of chips that never wraps: what does not fit scrolls sideways. The end that hides chips
+ * fades out and, for a mouse, carries an arrow, because a wheel does not scroll sideways and a cut
+ * label alone does not say "there is more". The arrows are a second way to do what the row's own
+ * scrolling does, so they stay out of the Tab order and out of a screen reader's way: the chips
+ * themselves are reached with the keyboard, and the browser scrolls to the focused one.
+ */
+export function ChipRow({ wrapperClassName, className, gap = 'gap-1.5', children, ref, style, ...rest }: ChipRowProps) {
+  const [list, setList] = useState<HTMLDivElement | null>(null);
+  const merged = useMergedRef<HTMLDivElement>(ref as Ref<HTMLDivElement> | undefined, setList);
+  const edges = useHiddenEdges(list);
+  const page = (dir: 1 | -1) => list?.scrollBy?.({ left: dir * list.clientWidth * 0.7, behavior: motionOff() ? 'auto' : 'smooth' });
+  return (
+    <div className={cn('relative min-w-0 max-w-full [--chip-arrow:2.25rem] pointer-coarse:[--chip-arrow:0rem]', wrapperClassName)}>
+      <div
+        ref={merged}
+        // The padding, taken back by the margin, is room for a chip's focus ring and for the touch
+        // band around it, which the scroll clip would otherwise cut.
+        className={cn(
+          'relative -m-1.5 flex items-center overflow-x-auto p-1.5 scrollbar-none [scroll-padding-inline:calc(var(--chip-arrow)+1.75rem)]',
+          gap,
+          className,
+        )}
+        style={{ ...fadeMask(edges), ...style }}
+        {...rest}
+      >
+        {children}
+      </div>
+      {edges.left && (
+        <button type="button" aria-hidden tabIndex={-1} data-chip-arrow="left" onClick={() => page(-1)} className={cn(ARROW, '[left:0]')}>
+          <ChevronLeft aria-hidden size={16} />
+        </button>
+      )}
+      {edges.right && (
+        <button type="button" aria-hidden tabIndex={-1} data-chip-arrow="right" onClick={() => page(1)} className={cn(ARROW, '[right:0]')}>
+          <ChevronRight aria-hidden size={16} />
+        </button>
+      )}
+    </div>
+  );
+}

@@ -164,7 +164,7 @@ function KnownServiceFrame({ service }: { service: ServiceId }) {
 }
 
 /**
- * Entering the takeover takes the rail (or the phone tab bar) away, and with it the link that was
+ * Entering the takeover takes the top bar (and the phone's tab bar) away, and with it the link that was
  * pressed: focus lands on the open tab instead of falling to the page's body. A cold start, where
  * nothing had focus, leaves it alone.
  */
@@ -173,7 +173,7 @@ function useFocusOnEnter(service: ServiceId): void {
   serviceRef.current = service;
   useEffect(() => {
     const before = document.activeElement;
-    const leaving = before?.closest('[data-testid="shell-rail"], [data-testid="tab-bar"], [data-testid="more-sheet"], [cmdk-root]') ?? null;
+    const leaving = before?.closest('[data-testid="top-bar"], [data-testid="tab-bar"], [data-testid="more-sheet"], [cmdk-root]') ?? null;
     if (!leaving) return;
     const frame = requestAnimationFrame(() => {
       const active = document.activeElement;

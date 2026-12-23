@@ -12,8 +12,8 @@
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <!-- One per OS scheme for browsers that run no script; theme-boot.js writes the app's own theme into both. -->
-    <meta name="theme-color" content="#0c1320" media="(prefers-color-scheme: dark)" />
-    <meta name="theme-color" content="#edf0f5" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1b2a21" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#324238" media="(prefers-color-scheme: light)" />
     <!-- Blocking on purpose: sets the saved theme before the first paint (after the theme-color metas it updates). -->
     <script src="/theme-boot.js"></script>
     <!-- Web: asks for the settings and the sources while the app's modules load. Blocking like theme-boot.js, so it loads with the first requests and runs first. -->
@@ -30,7 +30,7 @@
       -->
       <div
         data-boot-splash
-        style="position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; background: var(--color-bg, #0c1320); color: var(--color-fg-muted, #a9b3c6); font-family: var(--font-display, Bahnschrift, 'Segoe UI', system-ui, sans-serif); font-size: 20px; font-weight: 600; letter-spacing: 0.04em"
+        style="position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; background: var(--color-bg, #1b2a21); color: var(--color-fg, #ffffff); font-family: var(--font-display, 'Segoe UI', system-ui, sans-serif); font-size: 20px; font-weight: 600; letter-spacing: -0.025em"
       >
         <svg width="72" height="72" viewBox="0 0 64 64" aria-hidden="true">
           <defs>

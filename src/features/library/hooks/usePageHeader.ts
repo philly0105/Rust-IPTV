@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useLayoutEffect, type ReactNode } from 'react';
 
 import { useShell } from '../deps';
 
@@ -17,7 +17,7 @@ export function usePageHeader(title: string, subtitle?: string, actions?: ReactN
   const searchValue = search?.value;
   const searchChange = search?.onChange;
   const searchPlaceholder = search?.placeholder;
-  useEffect(() => {
+  useLayoutEffect(() => {
     const h: { title: string; subtitle?: string; actions?: ReactNode; search?: HeaderSearch } = { title };
     if (subtitle) h.subtitle = subtitle;
     if (actions) h.actions = actions;

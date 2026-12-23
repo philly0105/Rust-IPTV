@@ -50,7 +50,6 @@ export function PreviewPanel({ view, labels, actions, id, label, pinned, href, s
       aspect="wide"
       sourceId={view.ref.sourceId}
       rounded="md"
-      tint="dark"
       className="svc-poster"
     />
   );

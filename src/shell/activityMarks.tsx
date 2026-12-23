@@ -1,10 +1,9 @@
 /**
- * Small marks that say something is running away from its page: a download in the queue on the
- * rail's Downloads row, a recording being written on its Scheduled row, and either on Library's
- * folded More row and the phone tab bar's More tab. A dot in the mark tone (no count, no motion),
- * so it never competes with the current page's tick, with its meaning in screen-reader text that
- * joins the row's name. Each mark reads its own query, so a progress burst re-renders the dot and
- * not the rail.
+ * Small marks that say something is running away from its page: a download in the queue on
+ * Library's Downloads tab, a recording being written on its Scheduled tab, and either on Library in
+ * the top bar and on the phone tab bar's More tab. A dot in the mark tone (no count, no motion), so
+ * it never competes with the page you are on, with its meaning in screen-reader text that joins the
+ * link's name. Each mark reads its own query, so a progress burst re-renders the dot and not the bar.
  */
 
 import { useTranslation } from 'react-i18next';
@@ -33,22 +32,26 @@ function useActivityText(kind: ActivityKind): string | null {
   return parts.length ? parts.join(', ') : null;
 }
 
+const PLACEMENT = {
+  corner: 'absolute -top-0.5 -end-0.5 ring-2 ring-surface',
+  word: 'absolute top-2 end-2',
+  end: 'ms-auto',
+} as const;
+
 /**
- * The dot. `corner`: on the top end of an icon (the icon rail, the tab bar), whose box must be
- * `relative`. `end`: at the end of a labelled row. Hidden from assistive tech: `ActivityText`,
- * placed after the row's label, says the same.
+ * The dot. `corner`: on the top end of an icon (the phone's tab bar), whose box must be `relative`.
+ * `word`: beside the last letter of a pill with only a word in it (the top bar), `relative` too.
+ * `end`: after a label. Hidden from assistive tech: `ActivityText`, placed after the label, says
+ * the same.
  */
-export function ActivityMark({ kind, placement }: { kind: ActivityKind; placement: 'corner' | 'end' }) {
+export function ActivityMark({ kind, placement }: { kind: ActivityKind; placement: keyof typeof PLACEMENT }) {
   const text = useActivityText(kind);
   if (!text) return null;
   return (
     <span
       aria-hidden
       data-activity-mark={kind}
-      className={cn(
-        'size-2 shrink-0 rounded-full bg-accent-mark',
-        placement === 'corner' ? 'absolute -top-0.5 -end-0.5 ring-2 ring-surface' : 'ms-auto',
-      )}
+      className={cn('size-2 shrink-0 rounded-full bg-accent-mark', PLACEMENT[placement])}
     />
   );
 }

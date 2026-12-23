@@ -52,11 +52,11 @@ import { Dialog, Kbd, Poster, cn, toast, errorDescription } from '@/ui';
 
 import { channelNumberQuery, useChannelNumberHits } from './channelNumberSearch';
 import { useCommandList } from './commands';
+import { fadeMask } from './fadeMask';
 import { containsWords, SETTING_TARGETS, SETTINGS_SECTIONS } from './settingTargets';
 import { LIBRARY_LINKS, readLastSource, watchLinks } from './navigation';
 import { playFromShell, type PlayItemArgs } from './playFromShell';
 import { takePaletteKeys } from './paletteKeys';
-import { railFadeMask } from './Rail';
 import { railLinks, routeSourceId } from './railLinks';
 import { useShellStore } from './store';
 import { useStreamingNav } from './streamingNav';
@@ -852,7 +852,7 @@ export function CommandPalette() {
           ref={listRef}
           onPointerMove={steer}
           data-fade-bottom={moreBelow || undefined}
-          style={railFadeMask(false, moreBelow)}
+          style={fadeMask(false, moreBelow)}
           // Tall enough on a 900 px window for the first suggested action to show whole.
           className="max-h-[min(64vh,32rem)] overflow-y-auto overscroll-contain p-2"
         >

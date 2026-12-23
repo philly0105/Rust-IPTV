@@ -4,7 +4,6 @@
   "stop": "Arrêter",
   "close": "Fermer le lecteur",
   "expand": "Agrandir le lecteur",
-  "dragToMove": "Faites glisser pour déplacer le lecteur",
   "seek": "Avancer ou reculer",
   "seekBack": "Reculer de {{count}} secondes",
   "seekForward": "Avancer de {{count}} secondes",

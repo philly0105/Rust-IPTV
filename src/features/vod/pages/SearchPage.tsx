@@ -943,7 +943,7 @@ const ProgrammeList = memo(function ProgrammeList({
                           <span dir="auto" className="truncate text-sm font-medium text-fg">
                             {hit.program.title}
                           </span>
-                          {airing && <LivePill size="sm" dot="none" className="shrink-0" />}
+                          {airing && <LivePill size="sm" dot="still" className="shrink-0" />}
                         </span>
                         <span className="flex min-w-0 items-baseline text-xs text-fg-muted" data-testid="search-programme-channel">
                           {channelOf(hit)}

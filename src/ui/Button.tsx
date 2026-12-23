@@ -21,51 +21,58 @@ export interface ButtonProps extends ComponentPropsWithRef<'button'> {
   loading?: boolean;
 }
 
+/**
+ * What every button shares: a pill (a streaming service's look gives it its own corner), and a
+ * press that gives a little and springs back.
+ */
 const base =
-  'inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md font-medium select-none ' +
-  'disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 ' +
-  'motion-safe:transition-[color,background-color,border-color,opacity,translate] motion-safe:duration-(--duration-fast) ' +
-  // Pressed: a step darker than hover (per variant below) and, with motion allowed, a one-pixel push.
-  'motion-safe:active:translate-y-px disabled:active:translate-y-0 aria-disabled:active:translate-y-0';
+  'inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-control font-semibold tracking-[-0.012em] select-none ' +
+  'disabled:cursor-not-allowed disabled:opacity-42 aria-disabled:cursor-not-allowed aria-disabled:opacity-42 ' +
+  'motion-safe:transition-[color,background-color,box-shadow,opacity,scale] motion-safe:duration-(--duration-fast) motion-safe:ease-enter ' +
+  'motion-safe:active:scale-[0.955] motion-safe:active:duration-70 disabled:active:scale-100 aria-disabled:active:scale-100';
 
-/** Exported for tests: each variant's rest, hover and pressed classes. */
+/**
+ * Exported for tests: each variant's rest, hover and pressed classes. The looks themselves are
+ * the utilities of the same names in globals.css.
+ *
+ * A button that stays on (aria-pressed: Favorite, Record while it records, Muted) turns pale with
+ * dark text whatever its variant, so "on" is one look everywhere.
+ */
 export const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
-  // The solid accent pair: bright amber with ink text in dark and light alike (tokens.css). A disabled
-  // primary turns neutral rather than a half-transparent amber that reads as olive. Its shadow-1 would
-  // replace the base focus glow, so focus draws the glow itself (DS-FOCUS). In light the bright fill
-  // is 1.5 to 2.2:1 on a white panel and the shadow faint, so an inset hairline in the mark tone
-  // gives it an edge, as the slider thumb and the on switch have.
-  primary:
-    'bg-accent-solid text-accent-solid-fg shadow-1 hover:bg-accent-solid-hover active:bg-accent-solid-pressed active:shadow-none ' +
-    'light:not-disabled:ring-1 light:not-disabled:ring-inset light:not-disabled:ring-accent-mark/45 ' +
-    'focus-visible:shadow-[0_0_0_4px_var(--color-glow)] disabled:bg-surface-3 disabled:text-fg-subtle disabled:shadow-none disabled:opacity-100',
-  // A filled surface with the quiet container edge; the 3:1 border belongs to form controls only.
-  secondary: 'bg-surface-2 text-fg border border-edge hover:bg-surface-3 active:bg-pressed',
-  // A labelled ghost button (Cancel, Clear history, Take the tour) is text in the full text tone:
-  // in the muted tone, with no fill at rest, it read as a caption or a disabled control rather than
-  // something to press. An icon-only ghost button keeps the quieter icon tone (GHOST_ICON).
-  ghost: 'bg-transparent text-fg hover:bg-hover active:bg-active',
-  danger: 'bg-danger-solid text-white hover:bg-danger-solid-hover active:bg-danger-solid-pressed',
+  // "Do it": white with near-black text, one per view. It cannot get brighter, so a ring of light
+  // appears around it under the pointer.
+  primary: 'bg-accent-solid text-accent-solid-fg hover:bg-accent-solid-hover hover:halo active:bg-accent-solid-pressed',
+  // "You can": dark, so it reads on the page and on a picture alike.
+  secondary: 'pill-dark text-fg hover:pill-dark-hover aria-expanded:pill-dark-hover active:bg-pressed',
+  // Text with room around it (Cancel, See all, Clear history). An icon-only one keeps a quieter
+  // tone (GHOST_ICON).
+  ghost: 'bg-transparent text-fg hover:bg-active aria-expanded:bg-active active:bg-pressed',
+  // Pink words, red only under the pointer: a red slab beside every Cancel shouted.
+  danger: 'pill-danger hover:bg-danger-solid hover:text-white hover:shadow-none active:bg-danger-solid-pressed active:text-white',
 };
 const variants = BUTTON_VARIANTS;
+
+/** "It is on": pale with dark text, for any pressed button. */
+export const BUTTON_ON = 'aria-pressed:on-pale aria-pressed:shadow-none aria-pressed:hover:halo';
 
 /**
  * Touch screens (pointer: coarse) get a 44 px floor (DS-TOUCH-TARGETS), written against the
  * 15 px root so it follows the UI scale but not compact density: a finger does not shrink. Every
- * size takes it, lg too (h-12 is 39 px in compact). Spacing utilities are not a floor: size-11
- * is 41 px on the 15 px root, not 44.
+ * size takes it, lg too (h-13 is under it in compact). Spacing utilities are not a floor: they
+ * shrink with density.
  */
 export const TOUCH_TARGET = 'pointer-coarse:min-h-[calc(44rem/15)]';
 export const TOUCH_TARGET_SQUARE = 'pointer-coarse:min-h-[calc(44rem/15)] pointer-coarse:min-w-[calc(44rem/15)]';
 
+/** `sm` inside rows, cards and sheets; `md` for toolbars and dialogs; `lg` under a hero's words. */
 const sizes: Record<ButtonSize, string> = {
-  sm: cn('h-8 px-3 text-sm', TOUCH_TARGET),
-  md: cn('h-10 px-4 text-sm', TOUCH_TARGET),
-  lg: cn('h-12 px-6 text-base', TOUCH_TARGET),
+  sm: cn('h-9 gap-1.5 px-3.5 text-sm', TOUCH_TARGET),
+  md: cn('h-11 gap-2 px-4.5 text-ui', TOUCH_TARGET),
+  lg: cn('h-13 gap-2.5 px-5.5 text-base', TOUCH_TARGET),
 };
 
 export function buttonClass(variant: ButtonVariant = 'secondary', size: ButtonSize = 'md', className?: string): string {
-  return cn(base, variants[variant], sizes[size], className);
+  return cn(base, variants[variant], BUTTON_ON, sizes[size], className);
 }
 
 export function Button({
@@ -135,20 +142,21 @@ export interface IconButtonProps extends Omit<ComponentPropsWithRef<'button'>, '
 
 /**
  * An icon-only ghost button's tone: a bare glyph in the full text tone outweighs the labels around
- * it (a row of card actions, the header's toggles), so it rests muted and lights up under the
- * pointer, as it did before labelled ghost buttons took the text tone.
+ * it (a row's actions, a toolbar's toggles), so it rests muted and lights up under the pointer.
  */
 export const GHOST_ICON = 'text-fg-muted hover:text-fg active:text-fg';
 
+/** Round. A small thing gives more when pressed than a wide one, so it reads as a press at all. */
 const iconSizes: Record<ButtonSize, string> = {
-  sm: cn('h-8 w-8', TOUCH_TARGET_SQUARE),
-  md: cn('h-10 w-10', TOUCH_TARGET_SQUARE),
-  lg: cn('h-12 w-12', TOUCH_TARGET_SQUARE),
+  sm: cn('size-9', TOUCH_TARGET_SQUARE),
+  md: cn('size-11', TOUCH_TARGET_SQUARE),
+  lg: cn('size-13', TOUCH_TARGET_SQUARE),
 };
+const iconPress = 'motion-safe:active:scale-90';
 
 /**
- * Icon-only button. It shows the kit Tooltip (themed, on hover after a short delay and at once
- * on keyboard focus) instead of the native title box, with the shortcut as key caps.
+ * Icon-only button. It shows the kit Tooltip (a white name tag, on hover after a short delay and
+ * at once on keyboard focus) instead of the native title box, with the shortcut as key caps.
  */
 export function IconButton({
   label,
@@ -187,9 +195,10 @@ export function IconButton({
           base,
           variants[variant],
           variant === 'ghost' && GHOST_ICON,
+          BUTTON_ON,
           iconSizes[size],
+          iconPress,
           'px-0',
-          pressed && 'bg-selected text-fg',
           className,
         )}
         aria-disabled={loading || undefined}

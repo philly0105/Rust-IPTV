@@ -8,7 +8,7 @@ import { intlLocale } from '@/lib/intl';
 
 import { cn } from '../cn';
 import { bindInputModality, focusFromPointer, focusIfPlayerOwnsFocus, focusIsLost, formatTime, pressKeepsFocus, SEEK_STEP_JL } from '../format';
-import { showOsd, UP_NEXT_SECONDS, useMediaStore } from '../media';
+import { showOsd, useMediaStore } from '../media';
 import { consumeMenuDismiss } from '../menuDismiss';
 import { useStageEndedAction } from '../stage';
 import { exitPip, usePipStore } from '../pip';
@@ -34,6 +34,7 @@ import { InlinePlayer } from './InlinePlayer';
 import { FullscreenChannelPanel, LiveProgrammeLine, PlayerChannelName, RadioPlayer, SleepPrompt, StreamInfoPanel, TitleLogo, VideoContextMenu, ZapBanner } from './lazyParts';
 import { MpvSurface } from './MpvSurface';
 import { ReconnectNotice, useReconnectLabel } from './ReconnectNotice';
+import { useUnmutePromptShown, useUpNextCountdown } from './stripState';
 import { SHORT_PLAYER_PX, useNarrow, useSmallPlayer } from './useNarrow';
 import { useZapBannerShown, useZapHover } from './zapHooks';
 
@@ -195,17 +196,9 @@ function OsdReadout({
  */
 function UpNextCard({ variant = 'overlay', compact = false, short = false }: { variant?: 'overlay' | 'strip'; compact?: boolean; short?: boolean }) {
   const { t } = useTranslation('player');
-  const upNext = useMediaStore((s) => s.upNext);
+  const upNext = useUpNextCountdown();
   // Clear of the bar, which is taller in fullscreen.
   const fullscreen = usePlayerStore((s) => s.isFullscreen || s.isWindowFilled);
-  const [now, setNow] = useState(() => Date.now());
-  // Display only: the store's timer advances at zero (see `playUpNextNow` / the up-next timer).
-  useEffect(() => {
-    if (!upNext) return;
-    setNow(Date.now());
-    const id = setInterval(() => setNow(Date.now()), 250);
-    return () => clearInterval(id);
-  }, [upNext]);
   // Play now takes focus only when the player has it: an episode ending in the mini player
   // must not pull focus out of the list the user is browsing.
   const playNowRef = useRef<HTMLButtonElement>(null);
@@ -214,13 +207,7 @@ function UpNextCard({ variant = 'overlay', compact = false, short = false }: { v
     if (hasUpNext) focusIfPlayerOwnsFocus(playNowRef.current);
   }, [hasUpNext]);
   if (!upNext) return null;
-  const left = Math.max(0, Math.ceil((upNext.deadline - now) / 1000));
-  const progress = Math.min(1, Math.max(0, 1 - left / UP_NEXT_SECONDS));
-  // An episode's own line ("S01E02 · Low Tide") leads, the series name follows as a quieter one.
-  const episode = upNext.source.subtitle;
-  const series = episode ? upNext.source.title : undefined;
-  const lead = episode ?? upNext.source.title;
-  const name = series ? `${lead} · ${series}` : lead;
+  const { left, progress, lead, series, name } = upNext;
   // The mini player is too narrow for the card: a bar across its bottom edge instead. A short
   // player (a phone's 16:9) has no height for it above the bar: the strip's one line, across the top.
   const tight = compact && variant === 'overlay';
@@ -664,14 +651,14 @@ function MpvPlayer({ compact, thumb }: { compact: boolean; thumb: boolean }) {
     >
       <div className={cn('min-h-0', overlay ? 'absolute inset-0' : 'relative flex-1')}>
         <MpvSurface className={overlay ? 'absolute! inset-0' : undefined} />
-        {/* Notices cover the bottom of the picture; the native view keeps one steady size. */}
-        {!overlay && (
+        {/* Notices cover the bottom of the picture; the native view keeps one steady size. The bottom strip says them beside it. */}
+        {!overlay && !thumb && (
           <div data-mpv-overlay="" data-mpv-notices="" className="absolute inset-x-0 bottom-0 z-10">
             <MpvNotices compact={compact} />
           </div>
         )}
       </div>
-      {/* A phone bar's thumbnail is the picture alone: the bar beside it has the controls. */}
+      {/* In the bottom strip the picture is alone: the strip beside it has the controls. */}
       {!thumb && (
         <>
           {/* Over the video; cut out of the native window while open. Below the PiP bar in PiP. */}
@@ -765,13 +752,6 @@ function MpvPlayer({ compact, thumb }: { compact: boolean; thumb: boolean }) {
   );
 }
 
-/** The unmute prompt is up: the browser muted a start it would not allow with sound. */
-function useUnmutePromptShown(): boolean {
-  const autoMuted = useMediaStore((s) => !!s.autoMuted);
-  const muted = usePlayerStore((s) => s.muted);
-  return autoMuted && muted;
-}
-
 /**
  * "Tap to unmute" (PL-MUTED-AUTOPLAY). A browser that refuses sound without a gesture (a reload
  * restoring playback, a reopened app) gets the stream started muted instead of paused; the bar
@@ -861,9 +841,9 @@ export interface PlayerSurfaceProps {
   compact: boolean;
   channelPanelAvailable: boolean;
   /**
-   * The thumbnail of a phone's mini player bar (PlayerDock): the picture (or a station's art)
-   * and nothing over it. The bar beside it names what plays and holds play, pause and close, and
-   * a tap anywhere on it expands the player, so the thumbnail takes no pointer of its own.
+   * The picture in the bottom strip (PlayerDock): the picture (or a station's art) and nothing over
+   * it. The strip beside it names what plays and holds the controls, and a press anywhere on it
+   * opens the item's page, so the picture takes no pointer of its own.
    */
   thumb?: boolean;
 }
@@ -1025,7 +1005,7 @@ export function PlayerSurface({ compact, channelPanelAvailable, thumb = false }:
   if (mode === 'radio') {
     return (
       <div className="player-stage-dark relative h-full w-full">
-        <RadioPlayer variant={thumb ? 'thumb' : compact ? 'bar' : 'stage'} />
+        <RadioPlayer variant={thumb ? 'thumb' : 'stage'} />
         <InlinePlayer as="audio" thumb={thumb} className="pointer-events-none absolute! inset-0 bg-transparent!" />
       </div>
     );
@@ -1153,7 +1133,7 @@ export function PlayerSurface({ compact, channelPanelAvailable, thumb = false }:
       }}
     >
       <InlinePlayer as="video" compact={compact} short={shortPlayer} thumb={thumb} />
-      {/* A phone bar's thumbnail is the picture alone (see `thumb`). */}
+      {/* In the bottom strip the picture is alone (see `thumb`). */}
       {!thumb && (
         <>
           {/* Click surface sits above the video so clicks never reach native controls. */}

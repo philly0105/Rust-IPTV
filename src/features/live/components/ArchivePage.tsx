@@ -56,7 +56,7 @@ export function ArchivePage() {
   const title = (channel && plainChannelName(channel.name, prefs.stripCountryPrefix)) || t('archiveTitle');
   const browsable = !!channel && !!kind && canBrowseArchive(channel, kind);
   const subtitle = [browsable ? t('archiveDays', { count: archiveDayCount(channel) }) : '', source.data?.name ?? ''].filter(Boolean).join(' · ') || undefined;
-  useEffect(() => {
+  useLayoutEffect(() => {
     shell.setHeader({ title, subtitle });
   }, [shell, title, subtitle]);
 
@@ -307,7 +307,7 @@ function ArchiveBrowser({ channel, kind, name, offsetMinutes, back }: BrowserPro
 
   return (
     <>
-      <div className="@container/archive flex shrink-0 flex-col gap-4 lg:sticky lg:top-0 lg:w-[min(46%,44rem)] lg:self-start">
+      <div className="@container/archive flex shrink-0 flex-col gap-4 lg:sticky lg:top-(--top-bar) lg:w-[min(46%,44rem)] lg:self-start">
         <div className="flex flex-wrap items-center gap-3">
           <BackButton to={back.to} label={back.label} onClick={back.goBack} />
         </div>
@@ -470,7 +470,7 @@ function ProgramRow({ program, state, playing, tabIndex, buttonRef, onFocus, onP
   const floating = (action && !playing && !onNow) || onDownload;
 
   return (
-    <li className={cn('group/row relative flex items-center gap-1 rounded-md', playing || onNow ? 'tuning-tick bg-selected' : '')}>
+    <li className={cn('group/row relative flex items-center gap-1 rounded-md', playing || onNow ? 'on-pale' : '')}>
       <button
         ref={buttonRef}
         type="button"
@@ -495,7 +495,7 @@ function ProgramRow({ program, state, playing, tabIndex, buttonRef, onFocus, onP
             <span dir="auto" className={cn('truncate text-body-sm', dimmed ? '' : 'font-medium')}>
               {program.title}
             </span>
-            {onNow ? <LivePill size="sm" dot="none" /> : null}
+            {onNow ? <LivePill size="sm" dot="still" /> : null}
             {playing ? (
               <span className="inline-flex shrink-0 items-center gap-1 text-caption text-accent" data-testid="archive-playing">
                 <AudioLines size={12} aria-hidden />
@@ -575,7 +575,7 @@ function ProgramDetails({
   return (
     <section aria-label={program.title} className="hidden flex-col gap-2 lg:flex" data-testid="archive-details">
       <p className="flex items-center gap-2 text-caption text-fg-muted">
-        {onNow ? <LivePill size="sm" dot="none" /> : null}
+        {onNow ? <LivePill size="sm" dot="still" /> : null}
         <span className="tabular-nums">
           {formatDay(at, i18n.language)} {formatRange(program, i18n.language)}
         </span>

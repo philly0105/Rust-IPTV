@@ -96,7 +96,7 @@ export function CategoryPickerDialog({ open, onClose, kind, categories, currentI
                     title={c.name || undefined}
                     className={cn(
                       'flex h-11 items-center gap-3 rounded-md px-3 text-sm',
-                      current ? 'tuning-tick bg-selected font-medium text-fg' : 'text-fg-muted hover:bg-hover hover:text-fg focus-visible:bg-hover focus-visible:text-fg',
+                      current ? 'on-pale font-semibold' : 'text-fg-muted hover:bg-hover hover:text-fg focus-visible:bg-hover focus-visible:text-fg',
                     )}
                   >
                     {/* "EN | ACTION" as group names read: the name, its language's tag after it, quiet. */}

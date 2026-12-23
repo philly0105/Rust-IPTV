@@ -1,493 +1,290 @@
 /*
- * Design tokens. Visual direction: "Night Tuner 2".
- * Deep ink-navy surfaces, one amber accent borrowed from a backlit radio dial, Inter for the
- * interface and Barlow Semi Condensed for the dial numerals (fonts.css). Every text colour meets
- * WCAG AA (4.5:1) on bg and all surfaces; src/ui/test/contrast.test.ts computes every pair from
- * this file.
+ * Design tokens. Visual direction: "Marquee".
+ * The artwork is the interface: a page takes the colour of the picture it shows, and everything on
+ * it is white on that colour. What you press is a pill: white says "do it" (one per view), dark
+ * says "you can", pale says "it is on". One typeface, Geist, in a handful of sizes (fonts.css).
  *
- * Lines. Three tokens, from quiet to strong:
- *   --color-divider  the hairline between regions already told apart by spacing or a heading
- *                    (rail edge, header rule, list separators, footer rules). Decorative.
- *   --color-edge     the outline of a container: cards, panels, dialogs, menus, toasts,
- *                    tooltips, settings groups, source cards, guide cells, chips, key caps,
- *                    poster rings, secondary buttons. About 1.3:1; decorative, because a
- *                    container is identified by its surface, shadow and content. Surface steps
- *                    and elevation carry the structure.
- *   --color-border   --color-border marks the edge of a component the user operates, where
- *                    the edge is what identifies it (WCAG 1.4.11): inputs, selects, the off
- *                    switch track, checkboxes, radios, PIN cells. It reaches 3:1 against bg and
- *                    every surface in every theme. Nothing else uses it.
+ * The room. The colours below marked "the room" follow the picture. src/ui/room.ts works all of
+ * them out from one hue and chroma, at a fixed lightness per theme; src/shell/ambient.ts writes
+ * them inline on <html> whenever the picture changes. The values here are the same function's
+ * answer for its default seed, for the first paint and for pages with no picture
+ * (src/ui/test/room.test.ts keeps the two alike). src/ui/test/contrast.test.ts checks every pair
+ * for every hue.
+ *   bg         the page itself
+ *   surface    a sheet on it (settings groups, cards of rows), a step darker than the page
+ *   surface-2, surface-3  white veils over the page: fields' fills, hovered and nested things
+ *   deep       menus, dialogs, dark buttons, the strip with the picture: solid, nothing shines
+ *              through what someone has to read
+ *   lift       a dark button under the pointer, a raised thumb
+ *   pale, ink  "this is on": the chosen chip, tab, segment, row, and the text on it
+ *   light      the glow around the player, bars in a chart
  *
- * States. --color-hover and --color-active are see-through layers (white in dark, ink in light)
- * that read on any surface, for ghost buttons, rail links, menu items and list rows.
- * --color-selected is the opaque neutral fill of the current item (rail link, category, channel
- * row, list row, chosen day), paired with the amber tuning tick (globals.css); --color-raised is
- * the thumb of a segmented control or pill tab. Selection is never an amber wash.
+ * Lines. --color-divider and --color-edge are hairlines (decorative: a container is told by its
+ * fill). --color-border is the edge of a control someone types into or switches, where the edge is
+ * what identifies it (WCAG 1.4.11): 3:1 against the page and every surface.
  *
- * Accent. Amber marks the primary action (one per view), focus, the active nav tick, progress,
- * the playing / now marker and live progress. Nothing decorative. Three tones per theme:
- *   --color-accent (+ -hover, -pressed, -fg)  the text tone: links, accent text, active icons.
- *     4.5:1 as text in every theme, so the light theme takes a deep shade (#8f4f00).
- *   --color-accent-mark  the indicator tone for marks that are not text: the tuning tick,
- *     progress fills, tab underlines, the radio dot, the on switch's outline, slider fills,
- *     the airing foot in the guide. 3:1 against bg, every surface and the selected fill. In
- *     dark it equals the accent. In light it sits between the text shade and the solid fill
- *     (#c26900 for amber), because the deep text shade drawn as a bar or a tick reads as brown.
- *   --color-accent-solid (+ -hover, -pressed, -fg)  the fill of primary buttons, the on switch
- *     and other filled accent controls, with its own text colour: the bright dial tone with ink
- *     text, in both themes and for every accent, so a primary button, the on switch and the
- *     accent swatch look alike whichever accent is chosen. In dark it equals the accent; in
- *     light the deep shade is the text tone only.
- * Status fills (white text): --color-live-solid for LIVE pills, --color-danger-solid (+ -hover)
- * for destructive buttons. --color-live and --color-danger stay the text tones.
+ * States. --color-hover and --color-active are see-through white, for bare buttons and rows.
+ * --color-selected is the fill of the current item where pale would shout (the page's own link in
+ * the top bar). A chosen option is pale with ink text.
  *
- * Elevation: --elevation-1 (cards, raised thumbs, the primary button), --elevation-2 (menus,
- * popovers, toasts, tooltips, floating panels), --elevation-3 (dialogs, drawers, sheets). They
- * differ per theme (inner top highlight in dark, navy-tinted in light, a faint white ring on
- * OLED black), so globals.css maps the shadow-1/2/3 utilities to these variables instead of
- * values: Tailwind 4 inlines literal @theme shadows into the utility, which froze every theme on
- * the dark values (DS-ELEVATION-THEMES; the contrast test guards the mapping).
+ * Accent. White does the work an accent colour did. Three tones keep their jobs:
+ *   accent (+ -hover, -pressed, -fg)  links and marks written as text, in the pale tone
+ *   accent-mark   progress, ticks, the now line: white
+ *   accent-solid (+ -hover, -pressed, -fg)  the main button: white with near-black text
+ * Status fills carry white text: live-solid, danger-solid. --color-live-dot is the red dot beside
+ * the word "Live" and in every Record button.
  *
- * Appearance (C1): theme.tsx sets these
- * attributes on <html>, and the blocks below key off them.
- *   data-theme   dark | light (the two base blocks, amber accent)
- *   data-accent  amber | teal | violet | rose | lime | sky | coral; each non-amber
- *                accent swaps only the accent family (accent, hover, pressed,
- *                accent-fg, the mark, the solid fill family, focus, glow), once for dark and once for light
- *   data-oled    present when OLED black is on and the dark theme is in effect;
- *                swaps the surfaces to true black and keeps the accent
+ * Elevation: --elevation-1 (cards), -2 (menus, popovers, toasts), -3 (dialogs, drawers, sheets).
+ * globals.css maps the shadow-1/2/3 utilities to these variables instead of values: Tailwind 4
+ * inlines literal @theme shadows into the utility, which froze every theme on the dark values.
+ *
+ * Appearance: theme.tsx sets these attributes on <html>.
+ *   data-theme   dark | light. Light is the same room with the lamps up: white text on a brighter
+ *                colour, not a white page
+ *   data-accent  amber (the room follows the picture) or teal | violet | rose | lime | sky | coral
+ *                (the room keeps that hue)
+ *   data-oled    present when OLED black is on and the dark theme is in effect: the page and its
+ *                sheets are true black, and the picture's colour stays in the buttons
  *   data-density comfortable | compact (spacing scale and chrome sizes)
- *   --ui-scale   inline custom property, 0.9 to 1.25; html font-size follows it
- * The contrast test checks all 7 accents in dark, light and OLED, plus the
- * glass tokens (C8) composited over black and over white.
+ *   --ui-scale   inline custom property; html font-size follows it
  *
- * The page background (--color-bg) of each theme is copied into public/theme-boot.js and the
- * theme-color meta in index.html (src/ui/test/themeBoot.test.ts), so it changes only together
- * with them.
+ * --color-bg of each theme is copied into public/theme-boot.js and the theme-color meta in
+ * index.html (src/ui/test/themeBoot.test.ts), so it changes only together with them.
  *
- * Glass (C8) is for chrome drawn over video or artwork: player controls, the
- * zap banner, the dashboard hero, multi-view tile chrome. It stays dark in
- * every theme, so text on it uses --color-on-glass / --color-on-glass-muted
- * and accents on it use --color-glass-accent (the bright dial tone, also in
- * the light theme) with --color-glass-accent-fg for text on that fill.
- * Consumers outside src/ui read them as var(--color-glass, <fallback>).
+ * Glass is for chrome over video and artwork: the deep tone, see-through. It never needs its own
+ * accent: marks on it are white.
  */
 
 :root,
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --color-bg: #0c1320;
-  --color-surface: #121a29;
-  --color-surface-2: #182131;
-  --color-surface-3: #202a3c;
-  --color-pressed: #293447;
-  --color-raised: #263146;
-  --color-selected: #233047;
-  --color-border: #6c7a95;
-  --color-edge: #252f40;
-  --color-divider: #1d2637;
-  /* A step under white (15:1 on bg): full-white titles halated on the navy page in a dark room. */
-  --color-fg: #e3e7ee;
-  --color-fg-muted: #a9b3c5;
-  --color-fg-subtle: #8f9ab0;
-  --color-accent: #f5b544;
-  --color-accent-hover: #ffc865;
-  --color-accent-pressed: #e09a26;
-  --color-accent-fg: #1b1204;
-  --color-accent-mark: #f5b544;
-  --color-accent-solid: #f5b544;
-  --color-accent-solid-hover: #ffc865;
-  --color-accent-solid-pressed: #e09a26;
-  --color-accent-solid-fg: #1b1204;
-  --color-danger: #ff7a7a;
-  --color-danger-solid: #d6333d;
-  --color-danger-solid-hover: #c02a34;
-  --color-danger-solid-pressed: #ab232c;
-  --color-success: #4fd49b;
-  --color-warning: #eccb5c;
-  --color-live: #ff6a70;
-  --color-live-solid: #d92d3a;
+
+  /* The room (src/ui/room.ts, dark, default seed). */
+  --color-bg: #1b2a21;
+  --color-surface: #101c15;
+  --color-surface-2: #303d35;
+  --color-surface-3: #3f4c45;
+  --color-pressed: #4d5952;
+  --color-raised: #2e3d34;
+  --color-selected: #49554d;
+  --color-border: #9da3a0;
+  --color-fg-muted: #d6d9d7;
+  --color-fg-subtle: #bbbfbc;
+  --color-deep: #09130d;
+  --color-lift: #2e3d34;
+  --color-pale: #d6e8dd;
+  --color-ink: #111b15;
+  --color-light: #6d907b;
+  --color-accent: #d6e8dd;
+  --color-accent-hover: #ffffff;
+  --color-accent-pressed: #bccdc3;
+  --color-accent-fg: #111b15;
+  --color-glass: rgb(9 19 13 / 0.74);
+  --color-glass-strong: rgb(9 19 13 / 0.9);
+  --color-on-glass-muted: #d3d5d3;
+
+  /* The same in every room. */
+  --color-fg: #ffffff;
+  --color-edge: rgb(255 255 255 / 0.14);
+  --color-divider: rgb(255 255 255 / 0.1);
+  --color-accent-mark: #ffffff;
+  --color-accent-solid: #ffffff;
+  --color-accent-solid-hover: #ffffff;
+  --color-accent-solid-pressed: #dfe2dc;
+  --color-accent-solid-fg: #0c0d0b;
+  --color-danger: #ffc0b8;
+  --color-danger-solid: #c8281c;
+  --color-danger-solid-hover: #b02217;
+  --color-danger-solid-pressed: #981c12;
+  --color-success: #a5ebbe;
+  --color-warning: #ffd88a;
+  --color-live: #ffc0b8;
+  --color-live-solid: #c8281c;
+  --color-live-dot: #ff4b3e;
 
   /* State layers: see-through, so one value reads on every surface. */
-  --color-hover: rgb(238 241 246 / 0.06);
-  --color-active: rgb(238 241 246 / 0.1);
+  --color-hover: rgb(255 255 255 / 0.09);
+  --color-active: rgb(255 255 255 / 0.16);
 
-  /* Derived (not in C10; used by shell chrome). */
-  --color-scrim: rgb(4 8 16 / 0.72);
-  --color-focus: #ffc865;
+  /* What a text field is filled with: a shadow, so it reads as sunk in, on the page and in a dialog. */
+  --color-field: rgb(0 0 0 / 0.28);
+  /* The rest of a progress bar, on the page and on sheets; `on-pale` and `on-white` turn it round. */
+  --color-track: rgb(255 255 255 / 0.3);
+
+  --color-scrim: rgb(0 0 0 / 0.6);
+  --color-focus: #ffffff;
+  /* The gap between a control and its focus ring: in shadow, so the ring stands off a white pill. */
+  --color-glow: rgb(0 0 0 / 0.45);
   /* Loading placeholders (the skeleton-surface utility) and the band their shimmer sweeps. */
   --color-skeleton: var(--color-surface-2);
   --color-skeleton-shine: var(--color-surface-3);
   /*
    * Plates behind channel logos (ChannelLogo, the multi-view ChannelMark), chosen by the logo's
-   * own colours rather than the theme: a white logo needs the dark plate on the light page too.
+   * own colours: a black logo needs the light plate, a white one the dark plate.
    * Read as bg-(--color-logo-plate) and bg-(--color-logo-plate-dark).
    */
-  --color-logo-plate: #eef1f5;
-  --color-logo-plate-dark: #161d2a;
-  --color-glow: rgb(245 181 68 / 0.22);
+  --color-logo-plate: #f2f3f1;
+  --color-logo-plate-dark: #15181a;
 
-  /* Glass (C8): overlays drawn over video or artwork. */
-  --color-glass: rgb(12 19 32 / 0.72);
-  --color-glass-strong: rgb(12 19 32 / 0.88);
   --color-glass-border: rgb(255 255 255 / 0.14);
-  --color-on-glass: #f4f6fa;
-  --color-on-glass-muted: #c8cfdc;
-  /*
-   * The accent as drawn on glass: always the bright dial tone with ink text,
-   * because glass is dark in every theme. Set here and in the dark accent
-   * blocks only, so the light theme inherits the bright tone.
-   */
-  --color-glass-accent: #f5b544;
-  --color-glass-accent-fg: #1b1204;
+  --color-on-glass: #ffffff;
+  --color-glass-accent: #ffffff;
+  --color-glass-accent-fg: #0c0d0b;
 
-  /* A lit top edge on raised panels, then the drop shadow. */
-  --elevation-1: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 1px 2px rgb(0 0 0 / 0.35), 0 2px 8px rgb(0 0 0 / 0.22);
-  --elevation-2: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 2px 6px rgb(0 0 0 / 0.3), 0 12px 32px rgb(0 0 0 / 0.45);
-  --elevation-3: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 4px 12px rgb(0 0 0 / 0.32), 0 24px 64px rgb(0 0 0 / 0.55);
+  --elevation-1: 0 0.125rem 0.5rem rgb(0 0 0 / 0.18);
+  --elevation-2: inset 0 0 0 1px var(--color-edge), 0 1.25rem 3.5rem rgb(0 0 0 / 0.45);
+  --elevation-3: inset 0 0 0 1px var(--color-edge), 0 2rem 6rem rgb(0 0 0 / 0.5);
 }
 
 :root[data-theme='light'] {
-  color-scheme: light;
-  --color-bg: #edf0f5;
-  --color-surface: #ffffff;
-  --color-surface-2: #f3f5f8;
-  --color-surface-3: #e6e9ef;
-  --color-pressed: #d8dde6;
-  --color-raised: #ffffff;
-  --color-selected: #dde5f1;
-  --color-border: #78839a;
-  --color-edge: #d8dee7;
-  --color-divider: #e1e5ec;
-  --color-fg: #0f1626;
-  --color-fg-muted: #465165;
-  --color-fg-subtle: #556073;
-  --color-accent: #8f4f00;
-  --color-accent-hover: #743f00;
-  --color-accent-pressed: #5c3200;
-  --color-accent-fg: #ffffff;
-  --color-accent-mark: #c26900;
-  --color-accent-solid: #f5b544;
-  --color-accent-solid-hover: #ffc865;
-  --color-accent-solid-pressed: #e09a26;
-  --color-accent-solid-fg: #1b1204;
-  --color-danger: #a81f1f;
-  --color-danger-solid: #b42020;
-  --color-danger-solid-hover: #961a1a;
-  --color-danger-solid-pressed: #7d1515;
-  --color-success: #136641;
-  --color-warning: #755200;
-  --color-live: #c41f2a;
-  --color-live-solid: #c41f2a;
+  /* The room (src/ui/room.ts, light, default seed). */
+  --color-bg: #324238;
+  --color-surface: #26332a;
+  --color-surface-2: #404f46;
+  --color-surface-3: #4b5950;
+  --color-pressed: #55625a;
+  --color-raised: #47564c;
+  --color-selected: #536058;
+  --color-border: #b1b7b3;
+  --color-fg-muted: #e6e8e7;
+  --color-fg-subtle: #d6d9d7;
+  --color-deep: #1e2922;
+  --color-lift: #47564c;
+  --color-pale: #d6e8dd;
+  --color-ink: #111b15;
+  --color-light: #6d907b;
+  --color-accent: #d6e8dd;
+  --color-accent-hover: #ffffff;
+  --color-accent-pressed: #bfd1c6;
+  --color-accent-fg: #111b15;
+  --color-glass: rgb(30 41 34 / 0.74);
+  --color-glass-strong: rgb(30 41 34 / 0.9);
+  --color-on-glass-muted: #d7d8d7;
 
-  --color-hover: rgb(15 22 38 / 0.06);
-  --color-active: rgb(15 22 38 / 0.09);
-
-  --color-scrim: rgb(18 26 42 / 0.45);
-  --color-focus: #8f4f00;
-  /*
-   * surface-2 is 1.05:1 on the light page, so a loading page read as blank: the placeholder is a
-   * step darker, and its shimmer brightens rather than darkens.
-   */
-  --color-skeleton: #e1e5ec;
-  --color-skeleton-shine: rgb(255 255 255 / 0.7);
-  --color-glow: rgb(143 79 0 / 0.16);
-
-  /* Glass stays dark in the light theme: it sits on video and artwork, not on the page. */
-  --color-glass: rgb(18 26 42 / 0.74);
-  --color-glass-strong: rgb(18 26 42 / 0.88);
-  --color-glass-border: rgb(255 255 255 / 0.16);
-  --color-on-glass: #f4f6fa;
-  --color-on-glass-muted: #c8cfdc;
-
-  /* Navy-tinted, softer than the dark theme's black shadows. */
-  --elevation-1: 0 1px 2px rgb(15 22 38 / 0.06), 0 1px 4px rgb(15 22 38 / 0.06);
-  --elevation-2: 0 2px 6px rgb(15 22 38 / 0.07), 0 12px 32px rgb(15 22 38 / 0.14);
-  --elevation-3: 0 4px 12px rgb(15 22 38 / 0.08), 0 24px 64px rgb(15 22 38 / 0.2);
+  --color-hover: rgb(255 255 255 / 0.08);
+  --color-active: rgb(255 255 255 / 0.13);
 }
 
 /*
- * OLED black: true-black page and panels for OLED screens, raised controls kept
- * a step lighter so they still read as controls. Only the dark theme has it.
- * A shadow is invisible on black, so depth comes from a faint white ring.
+ * OLED black: a true-black page and sheets for OLED screens. Only the dark theme has it. A shadow
+ * is invisible on black, so menus and dialogs carry a hairline.
  */
 :root[data-oled]:not([data-theme='light']) {
+  /* The room (src/ui/room.ts, oled, default seed). */
   --color-bg: #000000;
   --color-surface: #000000;
-  --color-surface-2: #0b0e13;
-  --color-surface-3: #151a23;
-  --color-pressed: #212835;
-  --color-raised: #1c222c;
-  --color-selected: #1a2130;
-  --color-edge: #1d232d;
-  --color-divider: #151a22;
-
-  --color-hover: rgb(238 241 246 / 0.07);
-  --color-active: rgb(238 241 246 / 0.11);
-  /* A neutral step off black, not the navy plate. */
-  --color-logo-plate-dark: #151a23;
+  --color-surface-2: #171717;
+  --color-surface-3: #292929;
+  --color-pressed: #383838;
+  --color-raised: #1c2720;
+  --color-selected: #333333;
+  --color-border: #7a7a7a;
+  --color-fg-muted: #cccccc;
+  --color-fg-subtle: #adadad;
+  --color-deep: #060d09;
+  --color-lift: #1c2720;
+  --color-pale: #d6e8dd;
+  --color-ink: #131a16;
+  --color-light: #6d907b;
+  --color-accent: #d6e8dd;
+  --color-accent-hover: #ffffff;
+  --color-accent-pressed: #b8c8be;
+  --color-accent-fg: #131a16;
+  --color-glass: rgb(6 13 9 / 0.74);
+  --color-glass-strong: rgb(6 13 9 / 0.9);
+  --color-on-glass-muted: #d2d3d3;
 
   --color-scrim: rgb(0 0 0 / 0.78);
-  --color-glass: rgb(0 0 0 / 0.72);
-  --color-glass-strong: rgb(0 0 0 / 0.88);
-  --color-glass-border: rgb(255 255 255 / 0.14);
 
-  --elevation-1: 0 0 0 1px rgb(255 255 255 / 0.05), 0 2px 8px rgb(0 0 0 / 0.6);
-  --elevation-2: 0 0 0 1px rgb(255 255 255 / 0.07), 0 12px 32px rgb(0 0 0 / 0.8);
-  --elevation-3: 0 0 0 1px rgb(255 255 255 / 0.09), 0 24px 64px rgb(0 0 0 / 0.9);
+  --elevation-1: none;
+  --elevation-2: 0 0 0 1px rgb(255 255 255 / 0.16), 0 1.25rem 3.5rem rgb(0 0 0 / 0.8);
+  --elevation-3: 0 0 0 1px rgb(255 255 255 / 0.18), 0 2rem 6rem rgb(0 0 0 / 0.9);
 }
 
 /*
- * Accents. Amber is the base blocks above. Each other accent is one hue tuned
- * twice: a bright dial colour with ink text for dark (and OLED), and a deep
- * shade with white text for light. The mark tone repeats the accent in dark and
- * is a mid shade in light (see the header). Focus is the hover tone in dark and the
- * accent itself in light, as with amber. The solid fill family is the bright
- * dial tone with ink text in both themes, as for amber (see the header).
+ * A streaming service has the window (src/features/streaming/services/<id>/theme.css sets its own
+ * colours, type and radii). The room's own tones, which those looks do not name, come from them:
+ * dark buttons from its raised surface, "on" as its text colour turned round.
  */
-:root[data-accent='teal'] {
-  --color-accent: #3ccfbd;
-  --color-accent-hover: #62e0d0;
-  --color-accent-pressed: #22b5a4;
-  --color-accent-fg: #03201c;
-  --color-accent-mark: #3ccfbd;
-  --color-accent-solid: #3ccfbd;
-  --color-accent-solid-hover: #62e0d0;
-  --color-accent-solid-pressed: #22b5a4;
-  --color-accent-solid-fg: #03201c;
-  --color-focus: #62e0d0;
-  --color-glow: rgb(60 207 189 / 0.22);
-  --color-glass-accent: #3ccfbd;
-  --color-glass-accent-fg: #03201c;
-}
-:root[data-theme='light'][data-accent='teal'] {
-  --color-accent: #00685d;
-  --color-accent-hover: #00544b;
-  --color-accent-pressed: #00423b;
-  --color-accent-fg: #ffffff;
-  --color-accent-mark: #008e7e;
-  --color-accent-solid: #3ccfbd;
-  --color-accent-solid-hover: #62e0d0;
-  --color-accent-solid-pressed: #22b5a4;
-  --color-accent-solid-fg: #03201c;
-  --color-focus: #00685d;
-  --color-glow: rgb(0 104 93 / 0.16);
-}
-
-:root[data-accent='violet'] {
-  --color-accent: #b7a0ff;
-  --color-accent-hover: #c9b8ff;
-  --color-accent-pressed: #9f85f5;
-  --color-accent-fg: #170c33;
-  --color-accent-mark: #b7a0ff;
-  --color-accent-solid: #b7a0ff;
-  --color-accent-solid-hover: #c9b8ff;
-  --color-accent-solid-pressed: #9f85f5;
-  --color-accent-solid-fg: #170c33;
-  --color-focus: #c9b8ff;
-  --color-glow: rgb(183 160 255 / 0.22);
-  --color-glass-accent: #b7a0ff;
-  --color-glass-accent-fg: #170c33;
-}
-:root[data-theme='light'][data-accent='violet'] {
-  --color-accent: #6a42cf;
-  --color-accent-hover: #5833b6;
-  --color-accent-pressed: #47279a;
-  --color-accent-fg: #ffffff;
-  --color-accent-mark: #8460ea;
-  --color-accent-solid: #b7a0ff;
-  --color-accent-solid-hover: #c9b8ff;
-  --color-accent-solid-pressed: #9f85f5;
-  --color-accent-solid-fg: #170c33;
-  --color-focus: #6a42cf;
-  --color-glow: rgb(106 66 207 / 0.16);
-}
-
-:root[data-accent='rose'] {
-  --color-accent: #ff8fb3;
-  --color-accent-hover: #ffaac6;
-  --color-accent-pressed: #f2709b;
-  --color-accent-fg: #2e0614;
-  --color-accent-mark: #ff8fb3;
-  --color-accent-solid: #ff8fb3;
-  --color-accent-solid-hover: #ffaac6;
-  --color-accent-solid-pressed: #f2709b;
-  --color-accent-solid-fg: #2e0614;
-  --color-focus: #ffaac6;
-  --color-glow: rgb(255 143 179 / 0.22);
-  --color-glass-accent: #ff8fb3;
-  --color-glass-accent-fg: #2e0614;
-}
-:root[data-theme='light'][data-accent='rose'] {
-  --color-accent: #b3215a;
-  --color-accent-hover: #971a4b;
-  --color-accent-pressed: #7b143d;
-  --color-accent-fg: #ffffff;
-  --color-accent-mark: #da3772;
-  --color-accent-solid: #ff8fb3;
-  --color-accent-solid-hover: #ffaac6;
-  --color-accent-solid-pressed: #f2709b;
-  --color-accent-solid-fg: #2e0614;
-  --color-focus: #b3215a;
-  --color-glow: rgb(179 33 90 / 0.16);
-}
-
-:root[data-accent='lime'] {
-  --color-accent: #b4e05a;
-  --color-accent-hover: #c7ee78;
-  --color-accent-pressed: #9ccb3d;
-  --color-accent-fg: #141f02;
-  --color-accent-mark: #b4e05a;
-  --color-accent-solid: #b4e05a;
-  --color-accent-solid-hover: #c7ee78;
-  --color-accent-solid-pressed: #9ccb3d;
-  --color-accent-solid-fg: #141f02;
-  --color-focus: #c7ee78;
-  --color-glow: rgb(180 224 90 / 0.22);
-  --color-glass-accent: #b4e05a;
-  --color-glass-accent-fg: #141f02;
-}
-:root[data-theme='light'][data-accent='lime'] {
-  --color-accent: #476800;
-  --color-accent-hover: #3a5500;
-  --color-accent-pressed: #2e4400;
-  --color-accent-fg: #ffffff;
-  --color-accent-mark: #628c00;
-  --color-accent-solid: #b4e05a;
-  --color-accent-solid-hover: #c7ee78;
-  --color-accent-solid-pressed: #9ccb3d;
-  --color-accent-solid-fg: #141f02;
-  --color-focus: #476800;
-  --color-glow: rgb(71 104 0 / 0.16);
-}
-
-:root[data-accent='sky'] {
-  --color-accent: #6cc2ff;
-  --color-accent-hover: #8fd2ff;
-  --color-accent-pressed: #4aa9ee;
-  --color-accent-fg: #03182b;
-  --color-accent-mark: #6cc2ff;
-  --color-accent-solid: #6cc2ff;
-  --color-accent-solid-hover: #8fd2ff;
-  --color-accent-solid-pressed: #4aa9ee;
-  --color-accent-solid-fg: #03182b;
-  --color-focus: #8fd2ff;
-  --color-glow: rgb(108 194 255 / 0.22);
-  --color-glass-accent: #6cc2ff;
-  --color-glass-accent-fg: #03182b;
-}
-:root[data-theme='light'][data-accent='sky'] {
-  --color-accent: #0a5ca6;
-  --color-accent-hover: #084c8a;
-  --color-accent-pressed: #063d70;
-  --color-accent-fg: #ffffff;
-  --color-accent-mark: #167bd6;
-  --color-accent-solid: #6cc2ff;
-  --color-accent-solid-hover: #8fd2ff;
-  --color-accent-solid-pressed: #4aa9ee;
-  --color-accent-solid-fg: #03182b;
-  --color-focus: #0a5ca6;
-  --color-glow: rgb(10 92 166 / 0.16);
-}
-
-:root[data-accent='coral'] {
-  --color-accent: #ff9474;
-  --color-accent-hover: #ffac92;
-  --color-accent-pressed: #f2795a;
-  --color-accent-fg: #2b0d04;
-  --color-accent-mark: #ff9474;
-  --color-accent-solid: #ff9474;
-  --color-accent-solid-hover: #ffac92;
-  --color-accent-solid-pressed: #f2795a;
-  --color-accent-solid-fg: #2b0d04;
-  --color-focus: #ffac92;
-  --color-glow: rgb(255 148 116 / 0.22);
-  --color-glass-accent: #ff9474;
-  --color-glass-accent-fg: #2b0d04;
-}
-:root[data-theme='light'][data-accent='coral'] {
-  --color-accent: #ad3b16;
-  --color-accent-hover: #923012;
-  --color-accent-pressed: #78270e;
-  --color-accent-fg: #ffffff;
-  --color-accent-mark: #d6532a;
-  --color-accent-solid: #ff9474;
-  --color-accent-solid-hover: #ffac92;
-  --color-accent-solid-pressed: #f2795a;
-  --color-accent-solid-fg: #2b0d04;
-  --color-focus: #ad3b16;
-  --color-glow: rgb(173 59 22 / 0.16);
+:root[data-service] {
+  --color-deep: var(--color-surface-2);
+  --color-lift: var(--color-pressed);
+  --color-pale: var(--color-fg);
+  --color-ink: var(--color-bg);
+  --color-light: var(--color-accent);
+  --color-live-dot: var(--color-live);
+  --color-field: var(--color-surface);
+  --color-track: var(--color-surface-3);
+  --radius-control: var(--radius-md);
+  --radius-sheet: var(--radius-xl);
 }
 
 :root {
   /*
-   * Type. Inter first everywhere (fonts.css); the Windows faces follow, so a blocked font file
-   * still looks like the app on Windows, then system-ui for scripts Inter has no glyphs for
-   * (Arabic, CJK), per glyph. --font-numeric is the tuner-dial face for channel numbers, clocks,
-   * the channel-number OSD and LIVE pills only; Bahnschrift and DIN Alternate are its fallbacks.
+   * Type. Geist first everywhere (fonts.css), then Inter for the Greek it has no letters for, then
+   * the system's own faces, which also draw the scripts neither covers (Arabic, CJK), per glyph.
+   * --font-numeric is the same face: numbers that change or line up take tabular figures (the
+   * `tabular` utility) instead of a face of their own.
    */
-  --font-sans: 'Inter Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
-  --font-display: 'Inter Variable', 'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
-  --font-numeric: 'Barlow Semi Condensed', Bahnschrift, 'DIN Alternate', 'Inter Variable', 'Segoe UI', system-ui, sans-serif;
+  --font-sans: 'Geist Variable', 'Inter Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  --font-display: 'Geist Variable', 'Inter Variable', 'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  --font-numeric: 'Geist Variable', 'Inter Variable', 'Segoe UI', system-ui, sans-serif;
   --font-mono: 'Cascadia Mono', 'Cascadia Code', Consolas, ui-monospace, 'SF Mono', monospace;
 
   /*
    * Motion. Three durations (read as duration-(--duration-fast) and in the animate-* tokens);
    * the two curves are the ease-enter / ease-exit utilities in globals.css @theme. Enter
    * decelerates into place, exit accelerates away and takes the next shorter step (about 70 %
-   * of the enter time). The reduced-motion rules in globals.css cut every animation and
-   * transition to nothing.
+   * of the enter time). --duration-wash is the room changing colour (the room-wash utility). The
+   * reduced-motion rules in globals.css cut every animation and transition to nothing.
    */
-  --duration-fast: 120ms;
-  --duration-base: 180ms;
+  --duration-fast: 160ms;
+  --duration-base: 200ms;
   --duration-slow: 280ms;
+  --duration-wash: 650ms;
 
   /* UI scale (C1). theme.tsx sets --ui-scale inline on <html>; px chrome sizes follow it. */
   --ui-scale: 1;
   /* Backdrop blur for the glass-blur utility (C5): 10px at most, src/perf-budget.test.ts. */
   --blur-glass: 10px;
 
-  --rail-width: calc(248px * var(--ui-scale));
-  --rail-width-collapsed: calc(72px * var(--ui-scale));
-  --header-height: calc(60px * var(--ui-scale));
-  --panel-width: calc(340px * var(--ui-scale));
-  /* Height of a rail link (Rail.tsx and the Appearance preview). */
-  --rail-item-height: 2.5rem;
+  /* What a finger or a pointer presses is a pill; what it opens is a sheet with wide corners. */
+  --radius-control: 999px;
+  --radius-sheet: 1.75rem;
+
   /*
-   * Side padding of the shell header and of every Page (src/ui/Page.tsx), so page content
-   * starts on the header title's line: 1rem on phones, 1.5rem from sm, 2rem from lg.
+   * The top bar floats over the page (src/shell/TopBar.tsx), --bar-height tall with a phone's
+   * status bar. --top-bar is what a page keeps clear for it: a page starts that far down, and what
+   * sticks while the page scrolls sticks there too. The two part only while the bar has stepped
+   * aside (ShellLayout). --strip is the bar with the picture along the bottom edge.
    */
-  --page-gutter: 1rem;
+  --bar-size: 5.375rem;
+  --bar-height: calc(var(--bar-size) + env(safe-area-inset-top, 0px));
+  --top-bar: var(--bar-height);
+  --strip: 5.25rem;
+  --panel-width: calc(340px * var(--ui-scale));
+  /*
+   * Side margin of every page and of the bars, so everything starts on one line: 1.25rem on
+   * phones, and from sm it widens with the window.
+   */
+  --page-gutter: 1.25rem;
 }
 @media (width >= 40rem) {
   :root {
-    --page-gutter: 1.5rem;
+    --page-gutter: clamp(2rem, 4.5vw, 7rem);
   }
 }
-@media (width >= 64rem) {
+/* A low window (a laptop at 125 %) keeps more of the page and less of the bars. */
+@media (height < 51.25rem) {
   :root {
-    --page-gutter: 2rem;
+    --bar-size: 5rem;
+    --strip: 4.5rem;
   }
 }
-
-/*
- * A window too short for the rail at full height (a 1080p screen at 125 %, a 900 px laptop): with
- * Live TV, Movies and Series in the Watch group, Library and the sources fell below the fold. The
- * rail's links tighten toward compact density's, so the whole rail fits.
- */
-@media (height < 60rem) {
-  :root:not([data-density='compact']) {
-    --rail-item-height: 2.25rem;
-  }
-}
-/*
- * Under a finger the rail's rows meet the kit's 44 px touch floor (TOUCH_TARGET) at any window
- * height: a tablet's landscape window is short, and 36 px rows with no gap sent taps to the
- * neighbour. The rail scrolls below its Watch group when that no longer fits. Compact keeps its own.
- */
-@media (pointer: coarse) {
-  :root:not([data-density='compact']) {
-    --rail-item-height: calc(44rem / 15);
+@media (width < 40rem) {
+  :root {
+    --bar-size: 4.25rem;
+    --strip: 4.25rem;
   }
 }
 
@@ -498,32 +295,22 @@
  */
 :root[data-density='compact'] {
   --spacing: 0.21875rem;
-  --rail-width: calc(224px * var(--ui-scale));
-  --header-height: calc(52px * var(--ui-scale));
+  --bar-size: 4.75rem;
+  --strip: 4.5rem;
   --panel-width: calc(316px * var(--ui-scale));
-  --rail-item-height: 2.125rem;
 }
 
 /* ==== Guide genre colours (CB-GUIDE-GENRE) ==== begin
- * The stripe at a guide cell's inline start and the dot on its filter chip, one per programme
- * bucket (src/features/live/guide/genre.ts). Marks, not text: each keeps 3:1 against every
- * surface, the selected fill and the airing cell in dark, light and OLED
- * (src/ui/test/contrast.test.ts, "guide genre stripes"). Read as var(--color-genre-*), so no
- * @theme mapping. Muted in dark so a column of stripes does not shout; deep in light.
+ * The dot on a genre's filter chip and the mark on a guide cell, one per programme bucket
+ * (src/features/live/guide/genre.ts). Marks, not text: each keeps 3:1 against every surface, the
+ * selected fill and the airing cell in every room (src/ui/test/contrast.test.ts, "guide genre
+ * stripes"). Read as var(--color-genre-*), so no @theme mapping.
  */
-:root,
-:root[data-theme='dark'] {
-  --color-genre-movie: #a68cf2;
-  --color-genre-sports: #47bd80;
-  --color-genre-news: #519ceb;
-  --color-genre-kids: #ec85c0;
-  --color-genre-series: #39bdbe;
-}
-:root[data-theme='light'] {
-  --color-genre-movie: #6d45e0;
-  --color-genre-sports: #15804a;
-  --color-genre-news: #1f63c6;
-  --color-genre-kids: #b8307f;
-  --color-genre-series: #0b767c;
+:root {
+  --color-genre-movie: #d3c4ff;
+  --color-genre-sports: #a9ecc3;
+  --color-genre-news: #b4d9ff;
+  --color-genre-kids: #ffc3e2;
+  --color-genre-series: #9ee8e6;
 }
 /* ==== Guide genre colours ==== end */

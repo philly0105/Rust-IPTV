@@ -15,7 +15,7 @@ import { useLongPress, type LongPressHandlers } from '@/features/live/hooks/useL
 import { usePrefetchIntent, type PrefetchTarget } from '@/features/vod/hooks/prefetch';
 import type { PosterMenuItem } from '@/features/vod/hooks/usePosterMenu';
 import { intlLocale, listSeparator } from '@/lib/intl';
-import { CARD_ART, CARD_ROOT, MetaLine, Poster, PosterWidthContext, ProgressBar, QUARTER_BLUR, TINT_THEME, Tooltip, WatchedChip, cn, initialsOf, tintOf, tintVars, useImageChain, withAlpha } from '@/ui';
+import { CARD_ART, CARD_ROOT, MetaLine, Poster, PosterWidthContext, ProgressBar, QUARTER_BLUR, TINT, Tooltip, WatchedChip, cn, initialsOf, tintOf, tintVars, useImageChain, withAlpha } from '@/ui';
 
 import type { RailCardProps } from './DashboardRail';
 import { useStableNavigate } from './stableNavigate';
@@ -574,20 +574,14 @@ const LOGO_MARK = cn(
 
 /**
  * The channel's glow over `surface-2`, in the channel's tint (src/ui/tint.ts), the colour its mark
- * has here and its monogram has in Live TV. The dark themes take the tint's deep top stop
- * (`--logo-glow-dark`); the light theme its pale one (`--logo-glow-light`), because the deep tint
- * showed on a pale card as a grey smudge in its corner.
+ * has here and its monogram has in Live TV.
  */
-const LOGO_GLOW = cn(
-  'absolute inset-0 bg-surface-2',
-  'bg-[radial-gradient(120%_90%_at_30%_20%,var(--logo-glow-dark),transparent_70%)]',
-  'light:bg-[radial-gradient(120%_90%_at_30%_20%,var(--logo-glow-light),transparent_70%)]',
-);
+const LOGO_GLOW = 'absolute inset-0 bg-surface-2 bg-[radial-gradient(120%_90%_at_30%_20%,var(--logo-glow),transparent_70%)]';
 
 /** The custom properties {@link LOGO_GLOW} reads for a channel. */
 function logoGlowVars(name: string): CSSProperties {
   const tint = tintOf(name);
-  return { '--logo-glow-dark': withAlpha(tint.dark[0], 0.55), '--logo-glow-light': withAlpha(tint.light[1], 0.6) } as CSSProperties;
+  return { '--logo-glow': withAlpha(tint.dark[0], 0.55) } as CSSProperties;
 }
 
 /** A channel logo centred on the channel's own tint: the art of a channel with no programme picture. */
@@ -1009,13 +1003,13 @@ export function SourceCard({ rail, source }: { rail: RailCardProps; source: Sour
   return (
     <Link to={sourceHomePath(source)} {...rail} className={cardRoot}>
       <div
-        // The source's tint, pale in the light theme, as its monogram in the rail.
-        className={cn(CARD_ART, TINT_THEME, 'flex aspect-video w-full flex-col justify-between p-4')}
+        // The source's tint, as its monogram has everywhere.
+        className={cn(CARD_ART, TINT, 'flex aspect-video w-full flex-col justify-between p-4')}
         style={tintVars(source.name)}
       >
         {/* Decorative: the link's name reads the source name first, then its kind (sr-only below). */}
         <span aria-hidden className="font-display text-headline">{initialsOf(source.name)}</span>
-        <span aria-hidden className="self-start rounded-sm bg-black/35 px-1.5 py-0.5 text-caption font-semibold text-white light:bg-white/70 light:text-fg">
+        <span aria-hidden className="self-start rounded-sm bg-black/35 px-1.5 py-0.5 text-caption font-semibold text-white">
           {t(kindShortKey(source.kind))}
         </span>
         {source.lastError && (

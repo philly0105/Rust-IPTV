@@ -167,7 +167,7 @@ export const GuideHeaderSearch = memo(function GuideHeaderSearch({ title, subtit
   const roomy = useMediaQuery('(min-width: 1360px)');
   const label = t('searchLabel');
   const placeholder = roomy ? t('searchPlaceholder') : label;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!field) {
       setHeader({ title, subtitle });
       return;
@@ -227,7 +227,7 @@ export const GuideHeaderSearch = memo(function GuideHeaderSearch({ title, subtit
       }}
       // Fixed, so the header's edge and the page's scroll box do not clip it. Before a layout
       // exists it sits under the header at the page's end; the measurement places it under the field.
-      className={cn('fixed z-30', !place && 'end-2 top-[calc(var(--header-height)+0.375rem)]')}
+      className={cn('fixed z-30', !place && 'end-2 top-[calc(var(--top-bar)+4rem)]')}
       style={place ?? undefined}
     />
   ) : null;

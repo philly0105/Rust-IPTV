@@ -4,7 +4,6 @@
   "stop": "停止",
   "close": "プレーヤーを閉じる",
   "expand": "プレーヤーを展開",
-  "dragToMove": "ドラッグしてプレーヤーを移動",
   "seek": "シーク",
   "seekBack": "{{count}}秒戻る",
   "seekForward": "{{count}}秒進む",

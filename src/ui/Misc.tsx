@@ -102,17 +102,17 @@ export interface KbdProps {
   className?: string;
   /**
    * `md` (default) for key caps in running text, lists and dialogs; `sm` for a cap inside a
-   * 30 px control (the header's search slot): 19 px with a 10 px label, the tooltip's size.
+   * control (a search field) or a tooltip.
    */
   size?: 'sm' | 'md';
 }
 
-const KBD_SIZES = { sm: 'h-5 min-w-5 px-1 text-2xs', md: 'h-6 min-w-6 px-1.5 text-xs' } as const;
+const KBD_SIZES = { sm: 'h-5 min-w-5 px-1 text-2xs', md: 'h-7 min-w-7 px-2 text-caption' } as const;
 
 export function Kbd({ combo, children, className, size = 'md' }: KbdProps) {
   const { t } = useTranslation('common');
   const keyClass = cn(
-    'inline-flex items-center justify-center rounded-xs border border-edge border-b-2 bg-surface-2 font-sans font-medium text-fg-muted',
+    'inline-flex items-center justify-center rounded-xs border border-edge bg-active font-sans font-medium text-fg',
     KBD_SIZES[size],
   );
   if (combo) {
@@ -143,11 +143,10 @@ export interface BadgeProps extends ComponentPropsWithRef<'span'> {
 }
 
 const badgeVariants: Record<BadgeVariant, string> = {
-  neutral: 'bg-surface-3 text-fg-muted',
-  // Accent text on a neutral chip: a solid amber chip would compete with the primary action.
-  accent: 'bg-surface-3 text-accent',
-  // White on the solid LIVE red, in the tuner-dial face (DS-SEMANTIC-FILLS).
-  live: 'bg-live-solid text-white font-numeric tracking-wide uppercase',
+  neutral: 'bg-active text-fg',
+  accent: 'on-pale',
+  // White on the solid red, for the few places where the red dot of LivePill has no room to read.
+  live: 'bg-live-solid text-white',
   success: 'bg-success/15 text-success',
   warning: 'bg-warning/15 text-warning',
   danger: 'bg-danger/15 text-danger',
@@ -158,7 +157,7 @@ const badgeVariants: Record<BadgeVariant, string> = {
  * Puts each run of text in a block that can shrink and truncate. Badge is inline-flex, so bare
  * text under a caller's max-w would clip with no ellipsis. Icons and other elements stay flex
  * items beside it (the gap keeps them apart). leading-normal: under the badge's leading-none the
- * clip (overflow: hidden) would cut descenders (g, y, p) and Arabic marks; the line still fits h-5.
+ * clip (overflow: hidden) would cut descenders (g, y, p) and Arabic marks; the line still fits the badge.
  */
 function truncatingText(children: ReactNode): ReactNode[] {
   const out: ReactNode[] = [];
@@ -187,7 +186,7 @@ export function Badge({ variant = 'neutral', className, children, ...rest }: Bad
   return (
     <span
       className={cn(
-        'inline-flex h-5 shrink-0 items-center gap-1 rounded-sm px-1.5 text-xs leading-none font-semibold tabular',
+        'inline-flex h-5.5 shrink-0 items-center gap-1 rounded-xs px-2 text-caption leading-none font-semibold tabular',
         badgeVariants[variant],
         className,
       )}
@@ -199,35 +198,40 @@ export function Badge({ variant = 'neutral', className, children, ...rest }: Bad
 }
 
 export interface LivePillProps {
-  /** `md` (default): a badge-sized pill for cards and lists. `sm`: the small pill inside guide and ribbon cells. */
+  /** `md` (default): beside a card's or a hero's facts. `sm`: inside guide and ribbon cells. */
   size?: 'sm' | 'md';
   /**
    * `pulse` (default): a dot that pulses a few times as it appears (motion-safe, and only while
-   * on screen). `still`: the dot without the pulse, for rails of many cards, where every running
-   * animation keeps the compositor busy. `none`: the word alone.
+   * on screen). `still`: the dot without the pulse, for rows of many, where every running
+   * animation keeps the compositor busy.
    */
-  dot?: 'pulse' | 'still' | 'none';
+  dot?: 'pulse' | 'still';
   className?: string;
 }
 
 /**
- * The one LIVE mark: white on the solid live red, upper case in the tuner-dial face
- * (DS-SEMANTIC-FILLS). Use it wherever a programme or channel is on air now; the player's own
- * status readout (on air, standby, no signal) is a different control.
+ * The one LIVE mark: a red dot and the word, in the text around it. Use it wherever a programme or
+ * channel is on air now; the player's own status readout (on air, standby, no signal) is a
+ * different control.
  */
 export function LivePill({ size = 'md', dot = 'pulse', className }: LivePillProps) {
   const { t } = useTranslation('common');
   return (
-    <Badge variant="live" data-live-pill="" className={cn(size === 'sm' && 'h-4 gap-1 rounded-xs px-1 text-2xs', className)}>
-      {dot !== 'none' && (
-        <span
-          ref={dot === 'pulse' ? pauseWhenOffscreen : undefined}
-          aria-hidden
-          className={cn('h-1.5 w-1.5 rounded-full bg-white', dot === 'pulse' && 'motion-safe:animate-live-pulse')}
-        />
+    <span
+      data-live-pill=""
+      className={cn(
+        'inline-flex shrink-0 items-center font-semibold whitespace-nowrap text-fg',
+        size === 'sm' ? 'gap-1 text-caption' : 'gap-1.5 text-body-sm',
+        className,
       )}
+    >
+      <span
+        ref={dot === 'pulse' ? pauseWhenOffscreen : undefined}
+        aria-hidden
+        className={cn('shrink-0 rounded-full bg-live-dot', size === 'sm' ? 'size-1.5' : 'size-2', dot === 'pulse' && 'motion-safe:animate-live-pulse')}
+      />
       {t('live')}
-    </Badge>
+    </span>
   );
 }
 
@@ -242,13 +246,13 @@ export interface MetaLineProps extends Omit<ComponentPropsWithRef<'p'>, 'childre
  * A line of metadata joined by one separator: "2021 · 1 h 52 min · PG-13". The dots are drawn,
  * not spoken; a screen reader hears the facts with a comma between them. Wraps between items,
  * never inside one, and a separator travels with the item after it, so no line ends on a dot.
- * Caption size and muted colour by default; pass classes to change either.
+ * Small and muted by default; pass classes to change either.
  */
 export function MetaLine({ items, as: Tag = 'p', className, ...rest }: MetaLineProps) {
   const shown = items.filter((i) => i !== null && i !== undefined && i !== false && i !== '');
   if (shown.length === 0) return null;
   return (
-    <Tag className={cn('flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-caption text-fg-muted', className)} {...rest}>
+    <Tag className={cn('flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-body-sm text-fg-muted', className)} {...rest}>
       {shown.map((item, i) =>
         i === 0 ? (
           <span key={i} className="min-w-0">
@@ -271,11 +275,13 @@ export function MetaLine({ items, as: Tag = 'p', className, ...rest }: MetaLineP
 }
 
 /**
- * The inline text link: accent text, underline on hover, the pressed accent while held. Use it
- * on <a> and router <Link> elements inside running text and empty states, and on link-styled
- * buttons. A link that acts like a button (a call to action) is a Button or buttonClass instead.
+ * The inline text link: the pale tone with a thin underline that turns solid under the pointer. The
+ * tone alone is too close to the white text around it to say "link". Use it on <a> and router
+ * <Link> elements inside running text and empty states, and on link-styled buttons. A link that
+ * acts like a button (a call to action) is a Button or buttonClass instead.
  */
-export const TEXT_LINK = 'rounded-xs font-medium text-accent underline-offset-2 hover:underline active:text-accent-pressed';
+export const TEXT_LINK =
+  'rounded-xs font-medium text-accent underline decoration-current/40 underline-offset-4 hover:decoration-current active:text-accent-pressed';
 
 export interface ProgressBarProps {
   value: number;
@@ -293,12 +299,11 @@ export interface ProgressBarProps {
   /** Unknown progress: animated stripe. */
   indeterminate?: boolean;
   /**
-   * `accent` (default) fills in the mark tone. `glass`: for every bar drawn on artwork or video
-   * (C8), a dark glass track and the bright glass accent, in every theme. A theme colour never
-   * sits on a picture, so a bar inside `CARD_ART`, a thumbnail or the hero takes `glass`.
-   * `quiet` and `glass-quiet`: a neutral fill on the same two tracks, for progress that is not
-   * the user's own (how far a programme on air has run) in a row of many, where amber on every
-   * card read as stripes and stopped meaning "here".
+   * `accent` (default) fills in the mark tone, white on a see-through track, and turns round on a
+   * pale or white fill. `glass`: for every bar drawn on artwork or video (C8), a dark track in
+   * every theme, because a see-through one is lost on pale art. `quiet` and `glass-quiet`: a
+   * softer fill on the same two tracks, for progress that is not the user's own (how far a
+   * programme on air has run) in a list of many.
    */
   tone?: 'accent' | 'success' | 'danger' | 'fg' | 'quiet' | 'glass' | 'glass-quiet';
   size?: 'xs' | 'sm' | 'md';
@@ -309,7 +314,7 @@ export interface ProgressBarProps {
  * track it really draws. On a picture the track is the strong glass, which stays dark whatever the
  * artwork is: a see-through light track left the fill at 1.3:1 on pale art.
  */
-export const PROGRESS_TRACK = { theme: 'bg-surface-3', glass: 'bg-glass-strong' } as const;
+export const PROGRESS_TRACK = { theme: 'bg-track', glass: 'bg-glass-strong' } as const;
 
 /** The fill per tone, exported with the tracks so contrast.test.ts checks what the bar draws. */
 export const PROGRESS_FILL = {
@@ -351,7 +356,7 @@ export function ProgressBar({
       className={cn(
         'relative w-full overflow-hidden rounded-full',
         tone === 'glass' || tone === 'glass-quiet' ? PROGRESS_TRACK.glass : PROGRESS_TRACK.theme,
-        { xs: 'h-0.75', sm: 'h-1.5', md: 'h-2.5' }[size],
+        { xs: 'h-0.75', sm: 'h-1', md: 'h-2' }[size],
         className,
       )}
     >
@@ -373,17 +378,16 @@ export interface WatchedChipProps {
 }
 
 /**
- * The one "watched" mark on artwork: a small round glass chip with a tick, at the art's top-end
- * corner (posters, My List cards, episode thumbnails). Watched is a state, so it is never amber,
- * and a watched title shows no progress bar. Hidden from assistive tech: the card's name says
- * "Watched".
+ * The one "watched" mark on artwork: a small round pale chip with a tick, at the art's top-end
+ * corner (posters, My List cards, episode thumbnails). Pale, because it is a state that is on; a
+ * watched title shows no progress bar. Hidden from assistive tech: the card's name says "Watched".
  */
 export function WatchedChip({ className, testId }: WatchedChipProps) {
   return (
     <span
       aria-hidden
       data-testid={testId}
-      className={cn('inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-glass-strong text-on-glass shadow-1', className)}
+      className={cn('inline-flex size-6 shrink-0 items-center justify-center rounded-full on-pale shadow-1', className)}
     >
       <Check aria-hidden size={13} strokeWidth={3} />
     </span>
@@ -391,27 +395,24 @@ export function WatchedChip({ className, testId }: WatchedChipProps) {
 }
 
 /**
- * Classes of a filter chip, for a Link or a custom element drawn as one (`FilterChip` is the button).
- * A chip is as tall as an `sm` button or field (h-8), so a row of chips lines up with the "All
- * categories" button or the sort menu beside it, and its label is body text in the full text tone:
- * a caption in the muted tone read as a disabled tag rather than something to press. A count after
- * the label stays quiet (FilterChip).
+ * The chip: a bare word in a pill's space, pale when it is the one that is on. For the parts of a
+ * page (Tabs), groups, days, seasons and filters; a row of them is a ChipRow. No fill at rest, so
+ * a long row stays quiet and the one that is on is found at a glance.
  *
- * On a touch screen a chip grows to 36 px, and an invisible band above and below takes its target
- * to the buttons' 44 px: a row of 44 px pills was heavy, a 30 px one a small target beside the
- * 44 px buttons there. A chip row that scrolls sideways clips the band to its padding box, so
- * such a row keeps `py-1.5` (with `-my-1.5` to stay the same height), as VodFilterBar does;
- * without it the target stays 36 px.
+ * On a touch screen an invisible band above and below takes the target to the buttons' 44 px.
  */
-export function filterChipClass(on: boolean, className?: string): string {
+export function chipClass(on: boolean, className?: string): string {
   return cn(
-    'relative inline-flex h-8 min-w-0 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-body-sm font-medium motion-safe:transition-colors',
-    'pointer-coarse:min-h-[calc(36rem/15)] pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-[calc(4rem/15)]',
-    // A chosen filter is inverted, never amber: amber marks actions and progress.
-    on ? 'border-transparent bg-fg text-bg hover:bg-fg/90' : 'border-edge bg-surface-2 text-fg hover:bg-surface-3 active:bg-pressed',
+    'relative inline-flex h-10 min-w-0 shrink-0 items-center gap-2 rounded-control px-4.25 text-ui font-medium whitespace-nowrap',
+    'motion-safe:transition-[color,background-color,scale] motion-safe:active:scale-[0.955] disabled:cursor-not-allowed disabled:opacity-42',
+    'pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-[calc(3rem/15)]',
+    on ? 'on-pale font-semibold hover:halo' : 'text-fg-muted hover:bg-active hover:text-fg active:bg-pressed',
     className,
   );
 }
+
+/** Classes of a filter chip, for a Link or a custom element drawn as one (`FilterChip` is the button). */
+export const filterChipClass = chipClass;
 
 export interface FilterChipProps extends Omit<ComponentPropsWithRef<'button'>, 'type'> {
   /** The chip is on: its filter applies (aria-pressed). */
@@ -437,7 +438,7 @@ export function FilterChip({ pressed, dot, icon, count, className, children, ...
       <span dir="auto" className="min-w-0 truncate">
         {children}
       </span>
-      {count !== undefined && count !== null ? <span className={cn('tabular shrink-0', !pressed && 'text-fg-subtle')}>{count}</span> : null}
+      {count !== undefined && count !== null ? <span className="tabular shrink-0 text-caption font-normal text-fg-subtle">{count}</span> : null}
     </button>
   );
 }

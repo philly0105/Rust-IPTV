@@ -15,6 +15,8 @@ export interface SeekBarProps {
   live?: boolean;
   /** Seconds behind the live edge that still read as "Live" (see `LIVE_EDGE_SLACK`). */
   edgeSlack?: number;
+  /** The track lies on the top edge of its box (the bottom strip), with the room to aim under it. */
+  edge?: boolean;
   /** `step`: an arrow or Page key, one of a run the store coalesces (`pendingSeek`). */
   onSeek(seconds: number, step?: boolean): void;
   className?: string;
@@ -31,10 +33,10 @@ export function clampTip(x: number, width: number): number {
 
 /**
  * The preview labels over the bar: the glass tooltip's look. The time under the pointer is what
- * the user reads while aiming, so it is body size; the mini player keeps the caption (PV-18).
+ * the user reads while aiming, so it is body size (PV-18).
  */
 const SEEK_LABEL =
-  'pointer-events-none absolute bottom-7 rounded-sm border border-glass-border bg-glass-strong px-2.5 py-1 font-numeric text-body-sm text-on-glass tabular-nums shadow-2 pointer-coarse:bottom-10 [[data-player-mini]_&]:px-2 [[data-player-mini]_&]:py-0.5 [[data-player-mini]_&]:text-caption';
+  'pointer-events-none absolute bottom-7 rounded-sm border border-glass-border bg-glass-strong px-2.5 py-1 font-numeric text-body-sm text-on-glass tabular-nums shadow-2 pointer-coarse:bottom-10';
 
 /**
  * The seek bar (PL-BAR-HIERARCHY): a 4 px track that thickens under the pointer, the buffered
@@ -43,7 +45,7 @@ const SEEK_LABEL =
  * locally and commits one seek on release. Under a coarse pointer the hit area grows to 36 px
  * around the same track and the thumb to 16 px (PL-TOUCH-ERGONOMICS).
  */
-export function SeekBar({ min, max, value, buffered, live, edgeSlack, onSeek, className }: SeekBarProps) {
+export function SeekBar({ min, max, value, buffered, live, edgeSlack, edge = false, onSeek, className }: SeekBarProps) {
   const { t } = useTranslation('player');
   const trackRef = useRef<HTMLDivElement>(null);
   const [preview, setPreview] = useState<number | null>(null);
@@ -116,7 +118,10 @@ export function SeekBar({ min, max, value, buffered, live, edgeSlack, onSeek, cl
       // A finger gets the 44 px floor: the row is 34 px tall and the hit area reaches 10 px up over
       // the picture (not down, where the buttons are), so the bar and the row keep their size.
       className={cn(
-        'group/seek relative flex h-6 cursor-pointer touch-none items-center select-none pointer-coarse:h-9 pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:top-[calc(100%-44rem/15)] pointer-coarse:before:bottom-0',
+        'group/seek relative flex cursor-pointer touch-none select-none',
+        edge
+          ? 'h-3.5 items-start'
+          : 'h-6 items-center pointer-coarse:h-9 pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:top-[calc(100%-44rem/15)] pointer-coarse:before:bottom-0',
         className,
       )}
       onPointerDown={onPointerDown}
@@ -126,7 +131,12 @@ export function SeekBar({ min, max, value, buffered, live, edgeSlack, onSeek, cl
       onPointerLeave={() => setHover(null)}
       onKeyDown={onKeyDown}
     >
-      <div className="relative h-1 w-full overflow-hidden rounded-full bg-white/25 group-hover/seek:h-1.5 group-focus-visible/seek:h-1.5 group-data-[scrubbing]/seek:h-1.5 motion-safe:transition-[height] motion-safe:duration-(--duration-fast)">
+      <div
+        className={cn(
+          'relative w-full overflow-hidden bg-white/25 group-hover/seek:h-1.5 group-focus-visible/seek:h-1.5 group-data-[scrubbing]/seek:h-1.5 motion-safe:transition-[height] motion-safe:duration-(--duration-fast)',
+          edge ? 'h-0.5' : 'h-1 rounded-full',
+        )}
+      >
         {live && buffered.length === 0 && (
           // Live rewind without buffered ranges (mpv's cache): everything up to the edge is cached.
           <div
@@ -152,12 +162,15 @@ export function SeekBar({ min, max, value, buffered, live, edgeSlack, onSeek, cl
       <div
         aria-hidden
         data-testid="seek-thumb"
-        className="pointer-events-none absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 scale-0 rounded-full bg-accent shadow-[0_0_0_3px_rgb(0_0_0/0.25)] group-hover/seek:scale-100 group-focus-visible/seek:scale-100 group-data-[scrubbing]/seek:scale-100 motion-safe:transition-transform motion-safe:duration-(--duration-fast) pointer-coarse:size-4"
+        className={cn(
+          'pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 scale-0 rounded-full bg-accent shadow-[0_0_0_3px_rgb(0_0_0/0.25)] group-hover/seek:scale-100 group-focus-visible/seek:scale-100 group-data-[scrubbing]/seek:scale-100 motion-safe:transition-transform motion-safe:duration-(--duration-fast) pointer-coarse:size-4',
+          edge ? 'top-[0.1875rem]' : 'top-1/2',
+        )}
         style={{ left: `${pct(shown)}%` }}
       />
       {live && (
         <>
-          <div aria-hidden className="pointer-events-none absolute top-1/2 right-0 size-2 -translate-y-1/2 rounded-full bg-live" />
+          <div aria-hidden className={cn('pointer-events-none absolute right-0 size-2 -translate-y-1/2 rounded-full bg-live', edge ? 'top-[0.1875rem]' : 'top-1/2')} />
           {/* How far back the rewind window reaches, at its start (shown with the thumb). */}
           <div
             aria-hidden

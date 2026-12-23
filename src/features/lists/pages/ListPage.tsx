@@ -6,7 +6,7 @@
  */
 
 import { ChevronDown, ListOrdered, ListTree, ListVideo, Plus, Settings2, Trash2, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
 
@@ -354,7 +354,7 @@ export function ListPage() {
       : dropped > 0
         ? t('countWithUnavailable', { channels: countText(playable), unavailable: t('unavailableCount', { count: dropped, formatted: fmt.format(dropped) }) })
         : countText(playable);
-  useEffect(() => {
+  useLayoutEffect(() => {
     shell.setHeader({
       title,
       ...(subtitle ? { subtitle } : {}),

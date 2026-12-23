@@ -76,11 +76,25 @@ function opensAsSheet(): boolean {
 }
 
 /**
- * A destructive item (Remove, Delete): red as a whole, its icon included, with a red wash under
- * the pointer and focus, so it never looks like its neutral neighbours until it is read. Exported
- * for src/ui/test/contrast.test.ts, which holds the red text to 4.5:1 on the strongest wash.
+ * A menu item: the one under the pointer or the keyboard turns white with dark text, so where you
+ * are is never in doubt. Shared by the other menus that build their own rows (the channel menu,
+ * the player's).
  */
-export const MENU_DANGER = 'text-danger hover:bg-danger/10 focus-visible:bg-danger/15 active:bg-danger/20';
+export const MENU_ITEM =
+  'flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-3.5 py-2 text-ui font-medium outline-hidden select-none ' +
+  'focus-visible:shadow-none focus-visible:outline-none aria-disabled:cursor-not-allowed aria-disabled:opacity-42';
+export const MENU_ITEM_PLAIN = 'text-fg not-aria-disabled:hover:on-white focus-visible:on-white active:bg-accent-solid-pressed';
+
+/**
+ * A destructive item (Remove, Delete): pink as a whole, its icon included, and solid red with white
+ * text under the pointer and focus, so it never looks like its neighbours. Exported for
+ * src/ui/test/contrast.test.ts.
+ */
+export const MENU_DANGER =
+  'text-danger not-aria-disabled:hover:bg-danger-solid not-aria-disabled:hover:text-white focus-visible:bg-danger-solid focus-visible:text-white active:bg-danger-solid-pressed';
+
+/** The box a menu's items sit in: solid, with the widest corners after a dialog's. */
+export const MENU_BOX = 'min-w-56 max-w-80 rounded-xl bg-deep p-1.75 shadow-2';
 
 function isAction(i: MenuItem): i is MenuAction {
   return !('type' in i);
@@ -391,12 +405,12 @@ export function Menu({ items, label, trigger, triggerIcon, triggerClassName, too
                   : { top: 0, left: 0, visibility: 'hidden' }
             }
             className={cn(
-              'fixed z-[60] border-edge bg-surface',
+              'fixed z-[60] bg-deep',
               // The sheet takes focus as a whole; as on the kit Dialog's panel, a ring around all of
               // it would read as a stray highlight, so the global focus-visible outline is off there.
               sheet
-                ? 'inset-x-0 bottom-0 max-h-[calc(100dvh-3rem)] overflow-y-auto overscroll-contain rounded-t-xl border-t px-2 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom,0px))] text-body shadow-3 outline-none focus-visible:shadow-3 focus-visible:outline-none'
-                : 'min-w-48 max-w-80 rounded-lg border p-1 shadow-2',
+                ? 'inset-x-0 bottom-0 max-h-[calc(100dvh-3rem)] overflow-y-auto overscroll-contain rounded-t-sheet px-2 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom,0px))] text-body shadow-3 outline-none focus-visible:shadow-3 focus-visible:outline-none'
+                : MENU_BOX,
               closing
                 ? cn('pointer-events-none', sheet ? 'motion-safe:animate-sheet-out' : 'motion-safe:animate-pop-out')
                 : sheet
@@ -407,10 +421,10 @@ export function Menu({ items, label, trigger, triggerIcon, triggerClassName, too
           >
             {sheet && sheetHeader && (
               <>
-                <div className="flex min-w-0 items-center gap-2.5 px-2.5 pt-2 pb-2" data-testid="menu-sheet-header">
+                <div className="flex min-w-0 items-center gap-3 px-3.5 pt-2.5 pb-2.5" data-testid="menu-sheet-header">
                   {sheetHeader.media ? <span className="shrink-0">{sheetHeader.media}</span> : null}
                   <span className="flex min-w-0 flex-col">
-                    <span dir="auto" className="truncate text-body font-medium text-fg">
+                    <span dir="auto" className="truncate text-body font-semibold text-fg">
                       {sheetHeader.title}
                     </span>
                     {sheetHeader.subtitle ? (
@@ -420,7 +434,7 @@ export function Menu({ items, label, trigger, triggerIcon, triggerClassName, too
                     ) : null}
                   </span>
                 </div>
-                <div role="separator" className="my-1 h-px bg-divider" />
+                <div role="separator" className="mx-3 my-1.5 h-px bg-divider" />
               </>
             )}
             {items.map((item) =>
@@ -444,32 +458,25 @@ export function Menu({ items, label, trigger, triggerIcon, triggerClassName, too
                       item.onSelect();
                     }
                   }}
-                  className={cn(
-                    // In the sheet the items take the body size, as the channel menu's sheet does.
-                    'flex h-9 cursor-pointer items-center gap-3 rounded-md px-3 outline-hidden select-none',
-                    sheet ? 'text-body' : 'text-sm',
-                    TOUCH_TARGET,
-                    // The fill follows keyboard focus only: a menu opened by a click or a tap focuses its first
-                    // item too, and a filled first item read as already chosen.
-                    'hover:bg-hover focus-visible:bg-active active:bg-pressed focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus aria-disabled:cursor-not-allowed aria-disabled:opacity-40',
-                    item.danger ? MENU_DANGER : 'text-fg',
-                  )}
+                  // A menu opened by a click or a tap focuses its first item too; the fill follows
+                  // keyboard focus only, or that first item would read as already chosen.
+                  className={cn(MENU_ITEM, sheet && 'text-body', TOUCH_TARGET, item.danger ? MENU_DANGER : MENU_ITEM_PLAIN)}
                 >
                   {item.icon && (
-                    <span aria-hidden data-menu-icon="" className={cn('flex w-4 shrink-0 justify-center', item.danger ? 'text-danger' : 'text-fg-muted')}>
+                    <span aria-hidden data-menu-icon="" className={cn('flex w-5 shrink-0 justify-center', !item.danger && 'text-fg-muted')}>
                       {item.icon}
                     </span>
                   )}
                   <span className="min-w-0 flex-1 truncate">{item.label}</span>
                   {/* A key hint means nothing to a finger. */}
-                  {item.hint && <span className="text-xs text-fg-subtle pointer-coarse:hidden">{item.hint}</span>}
+                  {item.hint && <span className="text-caption font-normal text-fg-subtle pointer-coarse:hidden">{item.hint}</span>}
                 </div>
               ) : (
-                <div key={item.id} role="separator" className="my-1 h-px bg-divider" />
+                <div key={item.id} role="separator" className="mx-3 my-1.5 h-px bg-divider" />
               ),
             )}
             {actions.length === 0 && (
-              <div className="px-3 py-2 text-sm text-fg-subtle">{t('noActions')}</div>
+              <div className="px-3.5 py-2.5 text-ui text-fg-subtle">{t('noActions')}</div>
             )}
           </div>,
           portalContainer(),

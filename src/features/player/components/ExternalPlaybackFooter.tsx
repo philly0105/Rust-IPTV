@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { Settings } from '@/api/types';
-import { Tooltip } from '@/ui/Tooltip';
+import { Button, IconButton } from '@/ui/Button';
 
 import { cn } from '../cn';
 import { bindExternalEvents, stopExternalPlayback } from '../external';
@@ -14,7 +14,7 @@ import { usePlayerSettings } from '../useSettings';
 const PLAYER_NAMES = { mpv: 'mpv', vlc: 'VLC' } as const;
 
 /**
- * A slim footer while MPV or VLC plays outside the app: what is playing and how to stop it.
+ * A strip while MPV or VLC plays outside the app, in the bottom strip's look: what is playing and how to stop it.
  * Rendered once by the shell layout; hidden when no external player runs.
  */
 export function ExternalPlaybackFooter({ className }: { className?: string }) {
@@ -43,42 +43,36 @@ export function ExternalPlaybackFooter({ className }: { className?: string }) {
     <div
       role="status"
       className={cn(
-        'flex items-center gap-3 border-t border-divider bg-surface-2 px-4 py-2 text-body-sm text-fg motion-safe:animate-fade-in',
+        'flex min-h-16 items-center gap-4 border-t border-divider bg-deep px-(--page-gutter) py-2 text-ui text-fg room-wash motion-safe:animate-fade-in',
         className,
       )}
     >
-      <ExternalLink className="size-4 shrink-0 text-fg-muted" aria-hidden />
-      <span className="shrink-0 text-fg-muted">{t('externalPlaying', { player: name })}</span>
-      <span className="min-w-0 truncate font-medium" title={shown.title}>
-        {shown.title}
+      <span aria-hidden className="flex size-11 shrink-0 items-center justify-center rounded-control bg-active">
+        <ExternalLink size={20} />
       </span>
-      {runs.length > 1 && <span className="shrink-0 rounded-xs bg-surface-3 px-1.5 text-caption text-fg-muted tabular-nums">{runs.length}</span>}
-      <span className="ms-auto hidden shrink-0 text-caption text-fg-muted md:inline">{t('externalStopHint', { player: name })}</span>
-      <button
-        type="button"
+      <p className="min-w-0 leading-snug">
+        <span className="block truncate font-semibold" title={shown.title}>
+          {shown.title}
+        </span>
+        <span className="flex items-center gap-2 text-sm text-fg-muted">
+          {t('externalPlaying', { player: name })}
+          {runs.length > 1 && <span className="rounded-control bg-active px-2 text-caption tabular-nums">{runs.length}</span>}
+        </span>
+      </p>
+      <span className="ms-auto hidden min-w-0 truncate text-sm text-fg-muted md:inline">{t('externalStopHint', { player: name })}</span>
+      <Button
+        size="sm"
+        className="max-md:ms-auto"
+        icon={<Square size={14} className="fill-current" aria-hidden />}
+        loading={stopping}
         onClick={() => {
           setStopping(true);
           void stopExternalPlayback().finally(() => setStopping(false));
         }}
-        disabled={stopping}
-        aria-busy={stopping || undefined}
-        className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-edge bg-surface px-2.5 text-caption font-medium text-fg hover:bg-surface-3 active:bg-pressed disabled:opacity-50 pointer-coarse:min-h-[calc(44rem/15)]"
       >
-        <Square className="size-3 fill-current" aria-hidden />
         {t('externalStop', { player: name })}
-      </button>
-      {latest && (
-        <Tooltip content={t('dismiss')} describe={false}>
-          <button
-            type="button"
-            aria-label={t('dismiss')}
-            onClick={() => setDismissed(latest.startedAt)}
-            className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-fg-muted hover:bg-hover hover:text-fg pointer-coarse:size-[calc(44rem/15)]"
-          >
-            <X className="size-4" />
-          </button>
-        </Tooltip>
-      )}
+      </Button>
+      {latest && <IconButton label={t('dismiss')} icon={<X size={20} aria-hidden />} onClick={() => setDismissed(latest.startedAt)} className="-ms-2" />}
     </div>
   );
 }

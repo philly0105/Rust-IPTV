@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { clsx } from 'clsx';
 import { CircleStop, ListFilter, Plus, RefreshCw, Trash2 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router';
 
@@ -595,7 +595,7 @@ export function SourcesPage() {
     { id: 'remove-all', label: t('removeAllMenu'), icon: <Trash2 aria-hidden className="size-4" />, danger: true, onSelect: headerRemoveAll },
   ];
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setHeader({
       title: t('title'),
       // The count with its noun, as every header's scope reads ("3 sources"); none while empty.

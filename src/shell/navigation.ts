@@ -1,8 +1,8 @@
 /**
- * The shell's destinations, grouped the way the rail shows them (SH-rail-ia): Watch (where
- * playback starts), Library (what the user kept, downloaded, recorded or watched) and the
- * sources below them. The rail, the phone tab bar's More sheet, the boot skeleton and the
- * command palette's order all read these lists, so the groups never drift apart.
+ * The shell's destinations: Watch (where playback starts) and Library (what the user kept,
+ * downloaded, recorded or watched). The top bar, the Library page's tabs, the phone tab bar's More
+ * sheet, the boot skeleton and the command palette's order all read these lists, so they never
+ * drift apart.
  */
 
 import {
@@ -18,10 +18,13 @@ import {
   House,
   Layers,
   LayoutGrid,
+  Library,
   ListVideo,
   MonitorPlay,
   Radio,
   Search,
+  Server,
+  SlidersHorizontal,
   Trophy,
   Tv,
   type LucideIcon,
@@ -31,7 +34,7 @@ import type { Source } from '@/api/types';
 
 import { railLinkCurrent, railLinkIds, routeSourceId, sourceBasePath, sourceHomePath } from './railLinks';
 
-/** The sections of a source that the Watch group links to directly. */
+/** The sections of a source that the top bar links to directly. */
 export type SourceSection = 'live' | 'movies' | 'series';
 
 export interface NavLinkDef {
@@ -50,48 +53,39 @@ export interface NavLinkDef {
   section?: SourceSection;
   /** Stepped back: there are no sources, and the page has nothing to show until one is added. */
   dim?: boolean;
-  /** Its page is of use with no sources (Home's welcome, Search, Sports, Lists): never stepped back. */
+  /** Its page is of use with no sources (Home's welcome, Search, Game Day, Lists): never stepped back. */
   noSourceNeeded?: boolean;
-  /**
-   * Left out of the rail, kept in the palette's Go to list: the header's search box stands for
-   * it on every page from sm up, and Ctrl+F opens the page (Search). Phones have their Search tab.
-   */
-  notInRail?: boolean;
-  /** One of Library's less used pages: the rail folds it under the group's More row. */
-  more?: boolean;
-  /** What runs away from the page that the row marks while it runs (activityMarks.tsx). */
+  /** What runs away from the page that the link marks while it runs (activityMarks.tsx). */
   activity?: 'downloads' | 'recording';
   /**
-   * The Streaming row: shown only while the page is on and has a tab to open (useStreamingNav),
-   * so `watchLinks` leaves it out unless told it shows.
+   * Streaming: shown only while the page is on and has a tab to open (useStreamingNav), so
+   * `watchLinks` leaves it out unless told it shows.
    */
   streaming?: boolean;
 }
 
 /**
  * Where Live TV, Movies or Series leads with no sources: the Sources page, as the phone tab's Live
- * TV, saying which row led there (`for`), so that row stays current there (sectionCurrent) rather
- * than giving its mark to Manage sources.
+ * TV, saying which link led there (`for`), so that link stays current there (sectionCurrent) rather
+ * than giving its mark to Sources and settings.
  */
 export function noSourcesTarget(section: SourceSection): string {
   return `/sources?for=${section}`;
 }
 
-/** The section whose row led to the Sources page (`/sources?for=…`), else null. */
+/** The section whose link led to the Sources page (`/sources?for=…`), else null. */
 export function sourcesFor(pathname: string, search: string): SourceSection | null {
   if (pathname !== '/sources') return null;
   const section = new URLSearchParams(search).get('for');
   return section === 'live' || section === 'movies' || section === 'series' ? section : null;
 }
 
-// Home is a house, not a layout glyph: collapsed, the rail is icons only, and a
-// tile-shaped Home would echo Multi-view's grid (LayoutGrid, as in its page and menus).
+// Home is a house, not a layout glyph: a tile-shaped Home would echo Multi-view's grid (LayoutGrid,
+// as in its page and menus).
 export const WATCH_LINKS: readonly NavLinkDef[] = [
   { to: '/dashboard', labelKey: 'navDashboard', icon: House, noSourceNeeded: true },
-  // The header's search box sat a hand's width away from this row on every page: one way in is enough.
-  { to: '/search', labelKey: 'navSearch', icon: Search, notInRail: true, noSourceNeeded: true },
-  // A source's sections, with the icons of its own links (railLinks). Most people have one source,
-  // and these three, the most used pages, sat in its entry at the foot of the rail, under Library.
+  { to: '/search', labelKey: 'navSearch', icon: Search, noSourceNeeded: true },
+  // A source's sections, with the icons of its own links (railLinks).
   // The tour's first step points here: Live TV leads to a source with channels to watch (liveTabTarget).
   { to: noSourcesTarget('live'), labelKey: 'railLive', icon: Tv, section: 'live', tour: 'live' },
   { to: '/epg', labelKey: 'navGuide', icon: CalendarRange },
@@ -100,15 +94,15 @@ export const WATCH_LINKS: readonly NavLinkDef[] = [
   { to: noSourcesTarget('series'), labelKey: 'railSeries', icon: Layers, section: 'series' },
   // A tab per streaming service found in the playlists' group names, beside the catalog it draws on.
   { to: '/streaming', labelKey: 'navStreaming', icon: MonitorPlay, streaming: true },
-  // Games from ESPN with the channels that carry them; the label is the page's title.
+  // Game Day: games from ESPN with the channels that carry them; the label is the page's title.
   // ESPN's games show with no sources too, only without channels to watch them on.
   { to: '/sports', labelKey: 'sports:title', icon: Trophy, noSourceNeeded: true },
   { to: '/multiview', labelKey: 'navMultiview', icon: LayoutGrid },
 ];
 
 export const LIBRARY_LINKS: readonly NavLinkDef[] = [
-  // The tour's "Movies, series and My List" step falls back on this row: unlike Movies, which a
-  // rail with no movies leaves out, it is always on screen, also collapsed.
+  // The tour's "Movies, series and My List" step falls back on Library's link in the bar, which
+  // stands for this page: unlike Movies, which a bar with no movies leaves out, it is always there.
   { to: '/my-list', labelKey: 'navMyList', icon: Bookmark, tour: 'vod' },
   { to: '/favorites', labelKey: 'navFavorites', icon: Heart },
   // Run 2: custom channel lists and watch stats reuse their pages' titles.
@@ -116,30 +110,30 @@ export const LIBRARY_LINKS: readonly NavLinkDef[] = [
   // ListVideo, as the list page, its column and its empty state draw a channel list (library-12).
   { to: '/lists', labelKey: 'lists:title', icon: ListVideo, noSourceNeeded: true },
   { to: '/recent', labelKey: 'navRecent', icon: History },
-  // The rest are visited now and then, not every evening: the rail folds them under More.
-  { to: '/downloads', labelKey: 'navDownloads', icon: Download, more: true, activity: 'downloads' },
-  { to: '/my-videos', labelKey: 'navMyVideos', icon: HardDrive, more: true },
+  { to: '/downloads', labelKey: 'navDownloads', icon: Download, activity: 'downloads' },
+  { to: '/my-videos', labelKey: 'navMyVideos', icon: HardDrive },
   // recording:
-  { to: '/scheduled', labelKey: 'navScheduled', icon: AlarmClock, more: true, activity: 'recording' },
-  { to: '/stats', labelKey: 'stats:title', icon: ChartColumn, more: true },
+  { to: '/scheduled', labelKey: 'navScheduled', icon: AlarmClock, activity: 'recording' },
+  { to: '/stats', labelKey: 'stats:title', icon: ChartColumn },
 ];
 
-/** The Watch links the rail and its boot skeleton show (Streaming among them only while it shows). */
-export const RAIL_WATCH_LINKS = WATCH_LINKS.filter((l) => !l.notInRail);
-
-/** The phone tab bar's width limit (Tailwind `sm`): below it the rail goes and the bar shows. */
-export const PHONE_QUERY = '(max-width: 639px)';
+/** Whether `pathname` is `to` or a page under it. */
+const under = (pathname: string, to: string) => pathname === to || pathname.startsWith(`${to}/`);
 
 /**
- * Below 1100 px (about 69rem) the rail docks as icons and opens over the page (Expand sidebar). At
- * 1024 the 248 px labelled rail left Live TV a 300 px list ("Around the H…"), so a 1024 px tablet
- * gets the icon rail too (v-live-05).
+ * The Library page `pathname` belongs to: a list belongs to Lists, one source's favorites or history
+ * (`/s/:id/favorites`) to Favorites or Recently watched. Undefined for a page outside Library.
  */
-export const RAIL_DOCK_QUERY = '(max-width: 1099px)';
+export function libraryLink(pathname: string): NavLinkDef | undefined {
+  const own = /^\/s\/[^/]+(\/(?:favorites|recent))(?:\/|$)/.exec(pathname)?.[1];
+  return LIBRARY_LINKS.find((l) => (own ? l.to === own : under(pathname, l.to)));
+}
+
+/** The phone tab bar's width limit (Tailwind `sm`): below it the bar of places is at the foot. */
+export const PHONE_QUERY = '(max-width: 639px)';
 
 // ---------------------------------------------------------------------------
-// The last source the user opened, for the phone tab bar's Live TV tab and the Watch group's
-// Live TV, Movies and Series.
+// The last source the user opened, for the top bar's Live, Movies and Series and the phone's tabs.
 
 const LAST_SOURCE_KEY = 'tsrust.lastSource';
 
@@ -182,7 +176,7 @@ export function liveTabTarget(sources: readonly Source[] | undefined, lastSource
 
 /**
  * The catch-up archive opened from the TV guide (the guide passes `state.from`, and the archive's
- * Back leads there): the rail and the tab bar mark the guide on it rather than Live TV.
+ * Back leads there): the bars mark the guide on it rather than Live TV.
  */
 export function archiveFromGuide(pathname: string, state: unknown): boolean {
   if (!pathname.startsWith('/live/archive/')) return false;
@@ -197,7 +191,7 @@ export function isLiveRoute(pathname: string): boolean {
 
 /**
  * Where the Movies or Series link goes: that section of `preferredId` when that source has it,
- * else of the first source that has it. "Has it" is the rail's own rule (railLinkIds): always for
+ * else of the first source that has it. "Has it" is a source's own rule (railLinkIds): always for
  * a Stalker portal and for an Xtream account before its first import, otherwise by the count.
  * Null when no source has it.
  */
@@ -221,15 +215,15 @@ export function sectionTarget(section: SourceSection, sources: readonly Source[]
 
 /**
  * Whether the page on show belongs to a section link, in any source: Live TV stands for the live
- * pages and the archive (isLiveRoute without radio, which has its own row), Movies and Series for what
+ * pages and the archive (isLiveRoute without radio, which has its own link), Movies and Series for what
  * railLinkCurrent counts for a source's own link (a movie's detail and player beside Movies). With
  * no sources, the Sources page the link led to (`search` holds its `for`). Callers pass `search`
  * only while there are no sources: `for` outlives the first add, and then the page is the sources'.
  */
 export function sectionCurrent(section: SourceSection, pathname: string, search = ''): boolean {
   if (sourcesFor(pathname, search) === section) return true;
-  // Radio has a row of its own (the lone source's in Watch, a source's own link otherwise), so
-  // Live TV leaves its pages to that row rather than lighting up beside it.
+  // Radio has a link of its own in the phone's sheet and the palette, so Live TV leaves its pages to
+  // that one there rather than lighting up beside it. The top bar has no Radio: see barCurrent.
   if (section === 'live') return isLiveRoute(pathname) && !/^\/s\/[^/]+\/radio(\/|$)/.test(pathname);
   // The route's own source segment, as it is in the path: decoding and encoding it again could
   // spell it differently.
@@ -238,7 +232,7 @@ export function sectionCurrent(section: SourceSection, pathname: string, search 
 }
 
 /**
- * The Watch links as the rail and the palette offer them: Live TV, Movies and Series pointed at a
+ * The Watch links as the bar, the sheet and the palette offer them: Live TV, Movies and Series pointed at a
  * source by sectionTarget, Movies or Series left out while no source has them, Streaming left
  * out unless `streaming` says it shows (useStreamingNav), and every link whose page needs a source
  * stepped back (`dim`) while there are none.
@@ -255,10 +249,9 @@ export function watchLinks(sources: readonly Source[] | undefined, preferredId: 
 }
 
 /**
- * Radio as a Watch link, for the rail and the phone's More sheet: only with exactly one source,
- * whose entry is then a single row to the Sources page (its other links were Watch's and
- * Library's own pages over again), and only when that source has stations by railLinkIds' rules.
- * Null otherwise: with two or more sources each one's Radio stays in its own entry.
+ * Radio as a Watch link, for the phone's More sheet: only with exactly one source, and only when
+ * that source has stations by railLinkIds' rules. Null otherwise: with two or more sources each
+ * one's Radio stays in its own card there.
  */
 export function loneSourceRadio(sources: readonly Source[] | undefined): NavLinkDef | null {
   if (sources?.length !== 1) return null;
@@ -266,3 +259,63 @@ export function loneSourceRadio(sources: readonly Source[] | undefined): NavLink
   if (!railLinkIds(only, { hasRadio: only.radioCount > 0 }).includes('radio')) return null;
   return { to: `${sourceBasePath(only.id)}/radio`, labelKey: 'railRadio', icon: Radio };
 }
+
+// ---------------------------------------------------------------------------
+// The top bar.
+
+/** What the top bar lists: the everyday places, one word each. */
+export type BarId = 'home' | 'live' | 'guide' | 'movies' | 'series' | 'streaming' | 'sports' | 'library' | 'search';
+
+export interface BarLink {
+  id: BarId;
+  to: string;
+  labelKey: string;
+  icon: LucideIcon;
+  dim?: boolean;
+  tour?: 'live' | 'vod' | 'search';
+  activity?: 'any';
+}
+
+const BAR_IDS: Record<string, BarId> = { '/dashboard': 'home', '/epg': 'guide', '/streaming': 'streaming', '/sports': 'sports' };
+/** Shorter words than the pages' own titles where there are any; the phone's tabs use them too. */
+const BAR_LABELS: Partial<Record<BarId, string>> = { home: 'tabHome', live: 'tabLive', guide: 'tabGuide' };
+
+/**
+ * The top bar's links, in order: Home, Live, Guide, Movies, Series, Streaming (while it shows),
+ * Game Day, Library, Search. Multi-view is opened from Live TV, Game Day and the player instead.
+ */
+export function barLinks(sources: readonly Source[] | undefined, preferredId: string | null, streaming: boolean): BarLink[] {
+  const watch = watchLinks(sources, preferredId, streaming).flatMap((l): BarLink[] => {
+    const id = l.section ?? BAR_IDS[l.to];
+    if (!id) return [];
+    return [{ id, to: l.to, labelKey: BAR_LABELS[id] ?? l.labelKey, icon: l.icon, ...(l.dim ? { dim: true } : {}), ...(l.tour ? { tour: l.tour } : {}) }];
+  });
+  return [
+    ...watch,
+    // Downloads and recordings run on pages inside Library, so their mark shows on it.
+    { id: 'library', to: LIBRARY_LINKS[0]!.to, labelKey: 'navGroupLibrary', icon: Library, tour: 'vod', activity: 'any' },
+    { id: 'search', to: '/search', labelKey: 'navSearch', icon: Search, tour: 'search' },
+  ];
+}
+
+/**
+ * The place the page on show belongs to, for the top bar: Live also stands for a source's radio and
+ * for Multi-view, which it leads to; a page deeper in belongs to the place above it. Null for a page
+ * in no place (Sources, Settings, a page that is not there). `search` counts only while there are no
+ * sources (sectionCurrent).
+ */
+export function barCurrent(pathname: string, search: string, state: unknown): BarId | null {
+  if (archiveFromGuide(pathname, state)) return 'guide';
+  if (isLiveRoute(pathname) || under(pathname, '/multiview') || sectionCurrent('live', pathname, search)) return 'live';
+  for (const section of ['movies', 'series'] as const) if (sectionCurrent(section, pathname, search)) return section;
+  for (const [to, id] of Object.entries(BAR_IDS)) if (under(pathname, to)) return id;
+  if (libraryLink(pathname)) return 'library';
+  if (under(pathname, '/search') || /^\/s\/[^/]+\/search(\/|$)/.test(pathname)) return 'search';
+  return null;
+}
+
+/** The two pages behind "Sources and settings". */
+export const SETUP_LINKS: readonly NavLinkDef[] = [
+  { to: '/sources', labelKey: 'sources', icon: Server, noSourceNeeded: true },
+  { to: '/settings', labelKey: 'navSettings', icon: SlidersHorizontal, noSourceNeeded: true },
+];

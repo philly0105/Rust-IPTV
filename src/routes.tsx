@@ -19,12 +19,12 @@ import { sportsRoutes } from '@/features/sports/routes';
 import { statsRoutes } from '@/features/stats/routes';
 import { streamingDevRoutes, streamingRoutes } from '@/features/streaming/routes';
 import { vodRoutes } from '@/features/vod/routes';
-import { ShellLayout, sourceHomePath, useShellHeader, useShellStore } from '@/shell';
+import { ShellLayout, sourceHomePath, useShellHeader } from '@/shell';
 import { useOffline } from '@/shell/connection';
-import { liveTabTarget, PHONE_QUERY, RAIL_DOCK_QUERY, readLastSource } from '@/shell/navigation';
+import { liveTabTarget, PHONE_QUERY, readLastSource } from '@/shell/navigation';
 import { routeSourceId } from '@/shell/railLinks';
 import { setRouteWarmer } from '@/shell/routeIntent';
-import { ShellSkeleton } from '@/shell/ShellLayout';
+import { ShellSkeleton } from '@/shell/ShellSkeleton';
 import { loadDashboard, StartupRedirect } from '@/shell/StartupRedirect';
 import { useMediaQuery } from '@/shell/useMediaQuery';
 import { buttonClass, EmptyState, ERROR_TITLE_KEYS, ErrorState } from '@/ui';
@@ -67,15 +67,12 @@ export function NotFoundPage() {
  * wait and the real shell all share one geometry and nothing jumps between them.
  */
 export function AppLoading() {
-  const railPref = useShellStore((s) => s.railCollapsed);
-  const railHiddenPref = useShellStore((s) => s.railHidden);
-  const narrow = useMediaQuery(RAIL_DOCK_QUERY);
   const phone = useMediaQuery(PHONE_QUERY);
   // Home's blocks only where Home is coming; any other page gets the neutral line, so its own
-  // layout (Live's columns, a grid) does not replace a Home-shaped placeholder.
+  // layout (Live's shelves, a grid) does not replace a Home-shaped placeholder.
   const { pathname } = window.location;
   const home = pathname === '/' || pathname === '/dashboard';
-  return <ShellSkeleton collapsed={railPref || narrow} railHidden={railHiddenPref && narrow && !phone} phone={phone} homeBody={home} testId="app-loading" />;
+  return <ShellSkeleton phone={phone} homeBody={home} testId="app-loading" />;
 }
 
 /** A lazy page chunk that failed to download (offline, or a stale build after an update). */
@@ -116,7 +113,7 @@ export function resetChunkFailureForTests(): void {
 
 /**
  * Error boundary for every page (a render crash, a failed lazy chunk, a
- * loader error). It renders inside the shell, so the rail and the player
+ * loader error). It renders inside the shell, so the bar and the player
  * stay usable; Try again reloads the page, which refetches the chunk.
  *
  * A page chunk that failed while the shell's offline strip is up waits quietly
@@ -319,7 +316,7 @@ setRouteWarmer(preloadRoute);
 
 /**
  * Starts the first data of the screen a navigation is loading, while its page chunks download
- * (NAV-1). The rail, the palette, keyboard shortcuts and Back otherwise asked for it only once the
+ * (NAV-1). The bar, the palette, keyboard shortcuts and Back otherwise asked for it only once the
  * chunk had loaded and the page had rendered. Once per location: the state changes several times
  * while one navigation loads. A navigation with nothing to load commits at once, and its page asks
  * for itself.

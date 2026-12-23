@@ -84,17 +84,6 @@ const WRAPPER_HOVER_LAYER =
   'motion-safe:transition-[translate] motion-safe:duration-(--duration-fast) motion-safe:ease-enter motion-safe:group-hover/poster:-translate-y-0.5 motion-safe:group-has-[a:active]/poster:translate-y-0';
 
 /**
- * Over a pale initials tile in light (no artwork, or it failed), a dark glass band was the heaviest
- * thing on the page: there the bar is the theme's amber on the theme's track, flush with the foot,
- * as Home's ContinueCard draws it. Over artwork, and in dark, it stays glass.
- */
-// Whole class names, so Tailwind finds them in the source.
-const FALLBACK_LIGHT_BAND = 'light:group-has-[[data-poster-fallback]]/art:bg-transparent light:group-has-[[data-poster-fallback]]/art:p-0';
-const FALLBACK_LIGHT_BAR =
-  'light:group-has-[[data-poster-fallback]]/art:h-1 light:group-has-[[data-poster-fallback]]/art:rounded-none light:group-has-[[data-poster-fallback]]/art:bg-surface-3 ' +
-  'light:group-has-[[data-poster-fallback]]/art:[&>div]:rounded-none light:group-has-[[data-poster-fallback]]/art:[&>div]:bg-accent-mark';
-
-/**
  * A My List corner that only hover brings up never shows on a screen without hover (Tailwind's
  * hover variants apply only where the device can hover), so there it must not take taps either:
  * an invisible target on a third of a phone poster would save or remove the title instead of
@@ -340,8 +329,8 @@ function PosterCardBody({
         )}
         {hasProgress && (
           // Glass on the artwork in every theme; the link's name already says how far, so the bar is drawn only.
-          <div className={cn('pointer-events-none absolute inset-x-0 bottom-0 bg-glass/60 px-1.5 pb-1.5 pt-1', FALLBACK_LIGHT_BAND)}>
-            <ProgressBar value={progress} max={1} tone="glass" decorative className={FALLBACK_LIGHT_BAR} />
+          <div className="pointer-events-none absolute inset-x-2.5 bottom-2.5">
+            <ProgressBar value={progress} max={1} tone="glass" decorative />
           </div>
         )}
         {artCorner}

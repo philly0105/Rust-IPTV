@@ -4,7 +4,6 @@
   "stop": "Interrompi",
   "close": "Chiudi lettore",
   "expand": "Espandi player",
-  "dragToMove": "Trascina per spostare il lettore",
   "seek": "Cerca posizione",
   "seekBack": "Indietro di {{count}} secondi",
   "seekForward": "Avanti di {{count}} secondi",

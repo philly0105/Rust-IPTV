@@ -19,7 +19,7 @@
  */
 
 import { CalendarX2, Hd, SearchX, Star, TriangleAlert, Tv } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 
@@ -163,7 +163,7 @@ export function SportsPage() {
   const title = t('title');
   const placeholder = t('searchTeams');
   const [query, setQuery] = useState('');
-  useEffect(() => {
+  useLayoutEffect(() => {
     setHeader({ title, search: { value: query, onChange: setQuery, placeholder } });
   }, [setHeader, title, query, placeholder]);
 

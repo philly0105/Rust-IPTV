@@ -1,18 +1,17 @@
 /**
- * Phones (below sm, CB-PHONE-NAV): a bottom tab bar instead of the rail. The collapsed rail took
- * 72 px, a fifth of a 390 px screen, for nineteen unlabelled icons, and every page under it
- * truncated or wrapped. The bar holds Home, Live TV, the guide, Search and More; More opens a
- * sheet with the Watch pages the bar has no tab for (Movies and Series first), the Library pages,
- * the sources and Settings.
+ * Phones (below sm, CB-PHONE-NAV): a bottom tab bar instead of the top bar's row of places, which
+ * needs a window. The bar holds Home, Live TV, the guide, Search and More; More opens a sheet with
+ * the places the bar has no tab for (Movies, Series and Game Day first), the Library pages, the
+ * sources and Settings.
  *
  * The bar sits in the shell's column under the outlet, not over it, so no page needs bottom
  * padding for it. Overlays that float over the page read its height from --shell-bottom-inset on
  * <html> (SHELL_BOTTOM_INSET), which the shell sets while it shows; the toast stack measures the
- * bar itself (data-toast-avoid, ui/Toast.tsx) and lifts above it, as above the mini player.
+ * bar itself (data-toast-avoid, ui/Toast.tsx) and lifts above it, as above the player's strip.
  *
- * The tabs carry short labels of their own (tabHome, tabLive, tabGuide): a fifth of a 360 px
- * phone holds about ten letters at the tab's text size (the 12 px caption), and the rail's longer
- * names were cut off in German, Greek, Polish and Belarusian.
+ * The tabs carry short labels of their own (tabHome, tabLive, tabGuide), the top bar's too: a
+ * fifth of a 360 px phone holds about ten letters at the tab's text size (the 12 px caption), and
+ * the pages' longer names were cut off in German, Greek, Polish and Belarusian.
  */
 
 import { CalendarRange, ChevronRight, House, Menu as MenuIcon, Plus, Search, Server, Settings as SettingsIcon, Tv, type LucideIcon } from 'lucide-react';
@@ -60,13 +59,17 @@ const tabClass = (active: boolean) =>
   cn(
     // No side padding and a slightly tight track: the 12 px labels keep a fifth of a 390 px phone for
     // their words ("Περισσότερα", "Guía de TV"), and a longer one ends in an ellipsis.
-    'relative flex h-full w-full flex-col items-center justify-center gap-1 rounded-md text-caption font-medium tracking-tight outline-offset-[-2px] select-none',
+    'relative flex h-full w-full flex-col items-center justify-center gap-0.5 rounded-md text-caption font-medium tracking-tight outline-offset-[-2px] select-none',
     'motion-safe:transition-colors motion-safe:duration-(--duration-fast)',
-    // The current tab: the accent tick along the bar's top edge, an accent icon and full text.
-    active
-      ? 'text-fg before:absolute before:inset-x-[30%] before:top-0 before:h-0.5 before:rounded-b-full before:bg-accent-mark'
-      : 'text-fg-muted active:bg-active',
+    active ? 'text-fg' : 'text-fg-muted',
   );
+
+/**
+ * A tab's icon. The current one sits in a pale pill, as everything that is on does, so the place is
+ * marked by a shape and not only by a brighter word.
+ */
+const tabIconClass = (active: boolean) =>
+  cn('relative inline-flex h-7 w-14 shrink-0 items-center justify-center rounded-control motion-safe:transition-colors', active && 'on-pale');
 
 /** The route is of a source the loaded list does not have. */
 function sourceGone(sources: readonly Source[] | undefined, pathname: string): boolean {
@@ -132,7 +135,7 @@ export const TabBar = memo(function TabBar() {
       data-testid="tab-bar"
       // Toasts lift above the bar instead of covering it (ui/Toast.tsx, TOAST_AVOID_SELECTOR).
       data-toast-avoid=""
-      className="shrink-0 border-t border-divider bg-surface pb-[env(safe-area-inset-bottom,0px)]"
+      className="shrink-0 border-t border-divider bg-deep pb-[env(safe-area-inset-bottom,0px)] room-wash"
     >
       <ul className="grid grid-cols-5 px-1" style={{ height: TAB_BAR_HEIGHT }}>
         {tabs.map((tab) => (
@@ -151,8 +154,8 @@ export const TabBar = memo(function TabBar() {
             onClick={() => setMoreOpen(true)}
             className={tabClass(moreActive)}
           >
-            <span className="relative shrink-0">
-              <MenuIcon aria-hidden size={22} className={cn(moreActive && 'text-accent')} />
+            <span className={tabIconClass(moreActive)}>
+              <MenuIcon aria-hidden size={20} />
               {/* Downloads and Scheduled live in the sheet: a running download or recording shows here. */}
               <ActivityMark kind="any" placement="corner" />
             </span>
@@ -168,13 +171,15 @@ export const TabBar = memo(function TabBar() {
 
 /**
  * One tab. On a phone (touch) intent prefetch is off; in a window narrowed below 640 px with a mouse,
- * a rest on a tab starts the page's code and first data, as on the rail.
+ * a rest on a tab starts the page's code and first data, as in the top bar.
  */
 function TabLink({ tab: { id, to, label, icon: Icon, active, tour } }: { tab: Tab }) {
   const intent = useRouteIntent(to);
   return (
     <Link {...intent} to={to} aria-current={active ? 'page' : undefined} data-tab={id} data-tour={tour} className={tabClass(active)}>
-      <Icon aria-hidden size={22} className={cn('shrink-0', active && 'text-accent')} />
+      <span className={tabIconClass(active)}>
+        <Icon aria-hidden size={20} />
+      </span>
       <span className="max-w-full truncate">{label}</span>
     </Link>
   );
@@ -182,18 +187,17 @@ function TabLink({ tab: { id, to, label, icon: Icon, active, tour } }: { tab: Ta
 
 const rowClass = (active: boolean) =>
   cn(
-    'flex min-h-12 items-center gap-3 rounded-md px-3 text-body font-medium',
-    active ? 'tuning-tick bg-selected text-fg' : 'text-fg hover:bg-hover active:bg-active',
+    'flex min-h-12 items-center gap-3 rounded-lg px-3.5 text-body font-medium',
+    active ? 'on-pale' : 'text-fg hover:bg-hover active:bg-active',
   );
 
 /** The Watch rows the bar has a tab for (Live TV is the one with a section, handled apart). */
 const TAB_PAGES = new Set(['/dashboard', '/epg', '/search']);
 
 /**
- * The sheet's Watch tiles: the rail's Watch rows that have no tab (Movies, Series, Sports,
- * Multi-view), each marked current by the rail's rule, and the only source's Radio where the
- * rail puts it, after Live TV. Movies and Series lead the sheet because the bar has no room for
- * them: before, they were 30 px chips in the source's card under eight Library tiles.
+ * The sheet's Watch tiles: the places that have no tab (Movies, Series, Game Day, Multi-view), each
+ * marked current by the top bar's rule, and the only source's Radio first. Movies and Series lead
+ * the sheet because the bar has no room for them.
  */
 function sheetWatchLinks(
   sources: readonly Source[] | undefined,
@@ -233,12 +237,12 @@ function SheetTile({ to, label, icon: Icon, active }: { to: string; label: strin
         to={to}
         aria-current={active ? 'page' : undefined}
         className={cn(
-          'flex h-full flex-col items-center gap-1.5 rounded-lg px-1 py-2.5 text-center text-caption font-medium',
-          active ? 'bg-selected text-fg' : 'text-fg-muted hover:bg-hover active:bg-active',
+          'flex h-full flex-col items-center gap-1.5 rounded-xl px-1 py-2.5 text-center text-caption font-medium',
+          active ? 'on-pale' : 'text-fg-muted hover:bg-hover active:bg-active',
         )}
       >
-        <span aria-hidden className="flex size-11 items-center justify-center rounded-lg border border-edge bg-surface-2">
-          <Icon size={20} className={cn(active ? 'text-accent' : 'text-fg')} />
+        <span aria-hidden className={cn('flex size-11 items-center justify-center rounded-control', !active && 'bg-active text-fg')}>
+          <Icon size={20} />
         </span>
         <span className="line-clamp-2 break-words">{label}</span>
       </Link>
@@ -274,7 +278,7 @@ function MoreSheet({
   // On the Sources page a Movies or Series tile led to, that tile is current, not Manage sources.
   const current = (to: string) => !sourcesFor(pathname, search) && (pathname === to || pathname.startsWith(`${to}/`));
   const list = sources ?? [];
-  // One source is one row to the Sources page, as in the rail: its Live TV has a tab and its
+  // One source is one row to the Sources page: its Live TV has a tab and its
   // Radio, Movies and Series are Watch tiles, so a card of chips would repeat them.
   const lone = list.length === 1 ? list[0] : undefined;
   return (
@@ -324,11 +328,11 @@ function MoreSheet({
             end
             // The row stands for Manage sources, which has no row of its own with one source.
             aria-label={`${lone.name}, ${t('manageSources')}`}
-            className={({ isActive }) => cn(rowClass(isActive), 'border border-edge py-2', !isActive && 'bg-surface-2')}
+            className={({ isActive }) => cn(rowClass(isActive), 'py-2', !isActive && 'bg-hover')}
           >
             <SourceMonogram name={lone.name} className="size-9 rounded-md text-sm" />
             <span className="flex min-w-0 flex-1 flex-col">
-              {/* text-match-parent: a Latin name in an RTL layout stays beside its monogram (as in the rail). */}
+              {/* text-match-parent: a Latin name in an RTL layout stays beside its monogram. */}
               <span dir="auto" className="truncate text-match-parent">
                 {lone.name}
               </span>
@@ -339,10 +343,10 @@ function MoreSheet({
         ) : (
           <ul className="flex flex-col gap-1">
             {list.map((s) => (
-              <li key={s.id} className="flex flex-col gap-2 rounded-lg border border-edge bg-surface-2 p-3">
+              <li key={s.id} className="flex flex-col gap-2 rounded-xl bg-hover p-3">
                 <div className="flex min-w-0 items-center gap-3">
                   <SourceMonogram name={s.name} className="size-9 rounded-md text-sm" />
-                  {/* text-match-parent: a Latin name in an RTL layout stays beside its monogram (as in the rail). */}
+                  {/* text-match-parent: a Latin name in an RTL layout stays beside its monogram. */}
                   <span dir="auto" title={s.name} className="min-w-0 flex-1 truncate text-match-parent text-body font-medium text-fg">
                     {s.name}
                   </span>
@@ -359,8 +363,8 @@ function MoreSheet({
                         <NavLink
                           to={l.to}
                           className={cn(
-                            'inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-body-sm font-medium',
-                            active ? 'bg-fg text-bg' : 'bg-surface-3 text-fg hover:bg-pressed active:bg-pressed',
+                            'inline-flex h-9 items-center gap-1.5 rounded-control px-3.5 text-body-sm font-medium',
+                            active ? 'on-pale' : 'bg-active text-fg active:bg-pressed',
                           )}
                         >
                           <l.icon aria-hidden size={14} />
@@ -386,7 +390,7 @@ function MoreSheet({
           <li key={to}>
             {/* A plain Link, as the tiles: NavLink would call Manage sources current on the Sources page Live TV, Movies or Series led to. */}
             <Link to={to} aria-current={current(to) ? 'page' : undefined} className={rowClass(current(to))}>
-              <Icon aria-hidden size={18} className={cn('shrink-0', current(to) ? 'text-accent' : 'text-fg-muted')} />
+              <Icon aria-hidden size={18} className="shrink-0 text-fg-muted" />
               <span className="min-w-0 flex-1 truncate">{label}</span>
               <ChevronRight aria-hidden size={16} className="shrink-0 text-fg-subtle rtl:rotate-180" />
             </Link>

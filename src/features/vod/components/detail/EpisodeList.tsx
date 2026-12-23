@@ -189,7 +189,7 @@ export function EpisodeList({
               className={cn(
                 '-mx-2 group flex h-full items-center gap-3 rounded-lg px-2 sm:gap-4',
                 'hover:bg-hover motion-safe:transition-colors',
-                playing && 'tuning-tick bg-selected ps-3 hover:bg-selected',
+                playing && 'on-pale',
               )}
               data-testid="episode-row"
             >

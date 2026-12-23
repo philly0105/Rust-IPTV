@@ -153,7 +153,7 @@ export function ChannelHistory({ fit = UNMEASURED }: { fit?: MenuFit }) {
               className={cn(
                 'flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-start pointer-coarse:min-h-[calc(44rem/15)]',
                 // The channel on now: the rail's tick on a neutral fill, as in the channel list.
-                playing ? 'tuning-tick bg-white/12' : 'hover:bg-white/10 focus-visible:bg-white/10',
+                playing ? 'on-pale' : 'hover:bg-white/10 focus-visible:bg-white/10',
               )}
             >
               <Logo entry={entry} />

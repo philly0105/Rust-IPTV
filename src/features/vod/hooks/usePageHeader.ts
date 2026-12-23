@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 
 import { useShell, type HeaderBack, type HeaderSearch } from '@/shell';
 
@@ -25,7 +25,7 @@ export function usePageHeader(header: PageHeader, deps: readonly unknown[]): voi
   const headerRef = useRef(header);
   headerRef.current = header;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const h = headerRef.current;
     const out: Parameters<typeof shell.setHeader>[0] = { title: h.title };
     if (h.documentTitle) out.documentTitle = h.documentTitle;

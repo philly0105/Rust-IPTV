@@ -208,7 +208,7 @@ function PreviewDetails(props: GuidePreviewProps & { channel: Channel; program: 
         <MetaLine
           className="min-w-0 shrink-0"
           items={[
-            when === 'now' ? <LivePill key="live" size="sm" dot="none" /> : null,
+            when === 'now' ? <LivePill key="live" size="sm" dot="still" /> : null,
             <span key="time" className="tabular-nums">
               {when !== 'now' && localDayKey(start) !== localDayKey(now) ? `${formatDay(start, lang)} ` : ''}
               {formatRange(program, lang)}

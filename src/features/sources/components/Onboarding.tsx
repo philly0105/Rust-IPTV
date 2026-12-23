@@ -83,8 +83,8 @@ function TileArrow({ className }: { className?: string }) {
 /**
  * First-run empty state: the three ways to add a source, plus backup restore. A large empty state
  * takes the headline size (display is for hero and detail titles), and on a wide page the block
- * sits at the optical centre of the window rather than at its top. Reached from the rail's Live
- * TV, Movies or Series row (`section`), the lead says that section needs a source first.
+ * sits at the optical centre of the window rather than at its top. Reached from the bar's Live,
+ * Movies or Series (`section`), the lead says that section needs a source first.
  */
 export function Onboarding({ onPick, section }: { onPick: (kind: SourceKind) => void; section?: string | null }) {
   const { t } = useTranslation('sources');
@@ -93,7 +93,7 @@ export function Onboarding({ onPick, section }: { onPick: (kind: SourceKind) => 
       aria-labelledby="sources-onboarding-title"
       // The Page's own padding (py-6) and the header make up the rest of the window's height; the
       // larger bottom padding lifts the block a little above the middle, where it looks centred.
-      className="flex w-full max-w-5xl flex-col gap-8 py-4 @2xl:min-h-[calc(100dvh-var(--header-height)-3rem)] @2xl:justify-center @2xl:pb-16"
+      className="flex w-full max-w-5xl flex-col gap-8 py-4 @2xl:min-h-[calc(100dvh-var(--top-bar)-3rem)] @2xl:justify-center @2xl:pb-16"
       data-testid="sources-onboarding"
     >
       <div className="flex max-w-2xl flex-col gap-2">

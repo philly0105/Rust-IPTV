@@ -4,7 +4,6 @@
   "stop": "중지",
   "close": "플레이어 닫기",
   "expand": "플레이어 펼치기",
-  "dragToMove": "드래그하여 플레이어 이동",
   "seek": "탐색",
   "seekBack": "{{count}}초 뒤로",
   "seekForward": "{{count}}초 앞으로",

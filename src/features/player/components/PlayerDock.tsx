@@ -1,5 +1,5 @@
-import { GripHorizontal, Maximize2, Pause, Play, RotateCcw, X } from 'lucide-react';
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { Maximize2, X } from 'lucide-react';
+import { memo, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useInRouterContext, useNavigate } from 'react-router';
@@ -9,7 +9,7 @@ import '../player.css';
 
 import { PHONE_QUERY } from '@/shell/navigation';
 import { useMediaQuery } from '@/shell/useMediaQuery';
-import { IconButton } from '@/ui/Button';
+import { Button, IconButton } from '@/ui/Button';
 import { focusableIn } from '@/ui/focus';
 import { Tooltip } from '@/ui/Tooltip';
 
@@ -24,87 +24,29 @@ import { bindParentalGuard } from '../parentalGuard';
 import { lockLandscapeForVideo, unlockOrientation } from '../fullscreen';
 import { exitPip, usePipStore } from '../pip';
 import { expandPath, noteStageShown, setRehome, useStageTarget } from '../stage';
-import { flushProgress, replay, reportFullscreen, selectEnded, usePlayerStore, type PlayerState } from '../store';
+import { flushProgress, reportFullscreen, usePlayerStore, type PlayerState } from '../store';
 import { usePlaybackShortcuts } from '../usePlaybackShortcuts';
 import { bindSettingsEvents, usePlayerSettings } from '../useSettings';
-import { retryPlayback } from './Controls';
+import { RecordControl } from './Controls';
 import { PlayerSurface } from './PlayerSurface';
-import { PlayerChannelName, SleepTimerHost, ZapAnnouncer, ZapHeaderLine } from './lazyParts';
-import { useZapBannerShown, useZapHover } from './zapHooks';
+import { SleepTimerHost, ZapAnnouncer } from './lazyParts';
+import { StripLine, StripPip, StripPlay, StripProgress, StripReadout, StripStation, StripTitle, StripUnmute, StripUpNext, StripVolume } from './StripParts';
+import { useZapBannerShown } from './zapHooks';
 
-/** The surface follows the stores itself: a dock render (a move, the mini frame) passes it by. */
+/** The surface follows the stores itself: a dock render (a move, the strip coming and going) passes it by. */
 const MemoSurface = memo(PlayerSurface);
 
-const POS_KEY = 'player.mini.pos';
 /** A phone held sideways: the window is wide but short, under a finger. */
 export const LANDSCAPE_PHONE_QUERY = '(orientation: landscape) and (max-height: 500px) and (pointer: coarse)';
-const MARGIN = 16;
 /**
- * A phone's mini player bar (below sm, over the tab bar): its height, in rem against the 15 px
- * root like the tab bar's, so it follows the UI scale and not density. While it shows,
- * `--player-bar-inset` on <html> holds it, and the shell's outlet gives up that much room above the tab bar.
+ * The bottom strip's height (tokens.css `--strip`: lower on a low window, on a phone and in compact).
+ * While the strip shows, `--player-bar-inset` on <html> holds it, and the shell's column gives up
+ * that much room at its foot, so the strip never covers anything.
  */
-export const PLAYER_BAR_HEIGHT = 'calc(64rem / 15)';
-/** A finger moved this far before the bar follows it down (px), and this far closes it. */
+export const PLAYER_BAR_HEIGHT = 'var(--strip)';
+/** A finger moved this far before the strip follows it down (px), and this far closes it. */
 const SWIPE_SLOP_PX = 8;
 const SWIPE_CLOSE_PX = 32;
-
-/**
- * The mini frame's offset from the inline-end edge (right in LTR, left in RTL) and the bottom.
- * Logical, so in Arabic it docks bottom-left, away from the rail on the right.
- */
-interface MiniPos {
-  end: number;
-  bottom: number;
-}
-
-function readPos(): MiniPos {
-  try {
-    const raw = localStorage.getItem(POS_KEY);
-    if (raw) {
-      // `right` is the name builds before the logical dock saved the same offset under.
-      const p = JSON.parse(raw) as Partial<MiniPos> & { right?: unknown };
-      const end = typeof p.end === 'number' ? p.end : p.right;
-      if (typeof end === 'number' && typeof p.bottom === 'number') return { end, bottom: p.bottom };
-    }
-  } catch {
-    // default
-  }
-  return { end: MARGIN, bottom: MARGIN };
-}
-
-/** A probe as tall as the shell's bottom inset, measured instead of parsed (it may be a calc with env()). */
-let insetProbe: HTMLDivElement | null = null;
-
-/**
- * The height the shell keeps clear at the bottom of the window (a phone's tab bar and the home
- * indicator), in px: `--shell-bottom-inset`, 0 where the shell sets none. The mini frame's
- * `bottom` offset counts from above it.
- */
-export function shellBottomInset(): number {
-  if (typeof document === 'undefined') return 0;
-  if (!insetProbe?.isConnected) {
-    insetProbe = document.createElement('div');
-    insetProbe.setAttribute('aria-hidden', 'true');
-    insetProbe.style.cssText = 'position:fixed;left:0;bottom:0;width:0;visibility:hidden;pointer-events:none;height:var(--shell-bottom-inset,0px)';
-    document.body.appendChild(insetProbe);
-  }
-  return insetProbe.offsetHeight;
-}
-
-function clampPos(p: MiniPos, w: number, h: number): MiniPos {
-  const maxEnd = Math.max(MARGIN, window.innerWidth - w - MARGIN);
-  const maxBottom = Math.max(MARGIN, window.innerHeight - shellBottomInset() - h - MARGIN);
-  return { end: Math.min(maxEnd, Math.max(MARGIN, p.end)), bottom: Math.min(maxBottom, Math.max(MARGIN, p.bottom)) };
-}
-
-/**
- * +1 when the inline-end edge is on the right (LTR), -1 when it is on the left (RTL). The frame
- * takes its direction from <html dir>, which the language setting sets (i18n `syncDocument`).
- */
-function endSide(): number {
-  return document.documentElement.dir === 'rtl' ? -1 : 1;
-}
 
 /**
  * Moves the player host node. A DOM move blurs whatever was focused inside it (the PiP or
@@ -117,22 +59,17 @@ export function moveKeepingFocus(host: HTMLElement, target: Element): void {
   if (had && document.activeElement !== had && had.isConnected) had.focus({ preventScroll: true });
 }
 
-interface ExpandProps {
-  label: string;
-  /** The phone bar's: a button over the whole bar (under its other buttons), so a tap anywhere expands. */
-  stretched?: boolean;
-}
-
-function ExpandButton(props: ExpandProps) {
+/** The whole strip as a button, under its other buttons: a press anywhere opens the item's page. */
+function ExpandButton({ label }: { label: string }) {
   const inRouter = useInRouterContext();
-  return inRouter ? <RouterExpand {...props} /> : <ExpandBase {...props} onExpand={() => usePlayerStore.getState().toggleFullscreen()} />;
+  return inRouter ? <RouterExpand label={label} /> : <ExpandBase label={label} onExpand={() => usePlayerStore.getState().toggleFullscreen()} />;
 }
 
-function RouterExpand(props: ExpandProps) {
+function RouterExpand({ label }: { label: string }) {
   const navigate = useNavigate();
   return (
     <ExpandBase
-      {...props}
+      label={label}
       onExpand={() => {
         const { source, zapContext } = usePlayerStore.getState();
         const path = expandPath(source, zapContext);
@@ -143,48 +80,12 @@ function RouterExpand(props: ExpandProps) {
   );
 }
 
-/** The mini header's round buttons: 28 px, 44 px under a coarse pointer (PL-TOUCH-ERGONOMICS). */
-const MINI_BUTTON =
-  'inline-flex size-7 shrink-0 items-center justify-center rounded-full text-fg-muted hover:bg-hover hover:text-fg active:bg-active pointer-coarse:size-[calc(44rem/15)]';
-
-function ExpandBase({ label, onExpand, stretched = false }: ExpandProps & { onExpand(): void }) {
-  if (stretched) {
-    return (
-      <Tooltip content={label} describe={false}>
-        {/* A press here may start a swipe down, so it reaches the bar (no stopPropagation). */}
-        <button type="button" aria-label={label} onClick={onExpand} className="absolute inset-0 cursor-pointer -outline-offset-2" />
-      </Tooltip>
-    );
-  }
+function ExpandBase({ label, onExpand }: { label: string; onExpand(): void }) {
   return (
     <Tooltip content={label} describe={false}>
-      <button type="button" aria-label={label} onClick={onExpand} onPointerDown={(e) => e.stopPropagation()} className={MINI_BUTTON}>
-        <Maximize2 className="size-4" aria-hidden />
-      </button>
+      {/* A press here may start a swipe down, so it reaches the strip (no stopPropagation). */}
+      <button type="button" aria-label={label} onClick={onExpand} className="absolute inset-0 cursor-pointer -outline-offset-2" />
     </Tooltip>
-  );
-}
-
-/**
- * The phone bar's play button: play or pause, Replay at the end of an item, Retry after a
- * failure (the thumbnail is too small for the error panel). Its own component, so status
- * changes do not re-render the dock.
- */
-function BarPlayButton() {
-  const { t } = useTranslation('player');
-  const status = usePlayerStore((s) => s.status);
-  const ended = usePlayerStore(selectEnded);
-  const className = 'relative';
-  if (ended) return <IconButton label={t('replay')} icon={<RotateCcw size={18} aria-hidden />} onClick={replay} className={className} />;
-  if (status === 'error') return <IconButton label={t('retry')} icon={<RotateCcw size={18} aria-hidden />} onClick={retryPlayback} className={className} />;
-  const playing = status === 'playing' || status === 'loading';
-  return (
-    <IconButton
-      label={playing ? t('pause') : t('play')}
-      icon={playing ? <Pause size={18} className="fill-current" aria-hidden /> : <Play size={18} className="fill-current" aria-hidden />}
-      onClick={() => usePlayerStore.getState().togglePlay()}
-      className={className}
-    />
   );
 }
 
@@ -194,91 +95,18 @@ function selectDockItem(s: PlayerState): { present: boolean; isLive: boolean; ha
   return { present: !!src, isLive: !!src?.isLive, hasRef: !!src?.ref };
 }
 
-const selectTitle = (s: PlayerState): string | undefined => s.source?.title;
-/** The title names a channel: live, or a catch-up programme. */
-const selectIsLive = (s: PlayerState): boolean => !!s.source?.isLive || !!s.source?.catchupProgramStart;
-
-/**
- * The mini frame's header: the title, or during a zap its number and what airs (ZapHeaderLine).
- * Under the title, quieter, what it plays (the programme on now, a game Sports started, the
- * episode), as the phone bar's second line says it.
- */
-function MiniTitle({ miniZap, onPointerEnter, onPointerLeave }: { miniZap: boolean; onPointerEnter(): void; onPointerLeave(): void }) {
-  const title = usePlayerStore(selectTitle);
-  const isLive = usePlayerStore(selectIsLive);
-  const subtitle = usePlayerStore((s) => s.source?.subtitle);
-  const second = !miniZap && subtitle ? subtitle : undefined;
-  return (
-    <span
-      className={cn('flex min-w-0 flex-1 text-body-sm font-medium text-fg', second && 'flex-col')}
-      title={second ? `${title ?? ''}\n${second}` : title}
-      onPointerEnter={onPointerEnter}
-      onPointerLeave={onPointerLeave}
-    >
-      {miniZap && title !== undefined ? (
-        <ZapHeaderLine title={title} />
-      ) : isLive && title !== undefined ? (
-        <PlayerChannelName title={title} className={cn('min-w-0', second && 'leading-tight')} />
-      ) : (
-        <span dir="auto" className={cn('min-w-0 truncate', second && 'leading-tight')}>
-          {title}
-        </span>
-      )}
-      {second && (
-        <span dir="auto" data-testid="mini-subtitle" className="min-w-0 truncate text-caption leading-tight font-normal text-fg-muted">
-          {second}
-        </span>
-      )}
-    </span>
-  );
-}
-
-/** The phone bar's first line, after the live dot. */
-function BarTitle({ miniZap }: { miniZap: boolean }) {
-  const title = usePlayerStore(selectTitle);
-  const isLive = usePlayerStore(selectIsLive);
-  return miniZap && title !== undefined ? (
-    <ZapHeaderLine title={title} />
-  ) : isLive && title !== undefined ? (
-    <PlayerChannelName title={title} className="min-w-0" />
-  ) : (
-    <span dir="auto" className="min-w-0 truncate">
-      {title}
-    </span>
-  );
-}
-
-/** The phone bar's second line: what airs or the episode, or what the player is doing when that matters more. */
-function BarStatusLine() {
-  const { t } = useTranslation('player');
-  const subtitle = usePlayerStore((s) => s.source?.subtitle);
-  const status = usePlayerStore((s) => s.status);
-  const ended = usePlayerStore(selectEnded);
-  const text = status === 'error' ? t('errorTitle') : status === 'loading' ? t('loading') : ended ? t('playbackFinished') : subtitle;
-  if (!text) return null;
-  // dir="auto" truncates a Latin programme at its own end; text-match-parent keeps it on the name's side in RTL.
-  return (
-    <p
-      dir="auto"
-      data-testid="mini-bar-status"
-      className={cn('truncate text-caption text-match-parent', status === 'error' ? 'text-danger' : 'text-fg-muted')}
-    >
-      {text}
-    </p>
-  );
-}
-
 /**
  * Rendered once by the shell. Owns one persistent host node for the player and moves it
- * (DOM move, no remount) into the mounted <PlayerStage /> or into the floating mini frame.
+ * (DOM move, no remount) into the mounted <PlayerStage />, or into the strip along the window's
+ * bottom edge while the page shows something else.
  * Also binds playback shortcuts, remote control, external-player events and unload flushes.
  * Memoized (performance audit SH-1): the shell's own re-renders pass it by.
  */
 export const PlayerDock = memo(function PlayerDock() {
   const { t } = useTranslation('player');
   // What the dock itself places and offers, not the item: a zap's placeholder (a new title over the
-  // same stream) re-rendered the dock and the whole surface under it. The mini frame's title and
-  // the phone bar's lines follow the item on their own (MiniTitle, BarStatusLine).
+  // same stream) re-rendered the dock and the whole surface under it. The strip's words follow the
+  // item on their own (StripParts).
   const source = usePlayerStore(useShallow(selectDockItem));
   const mode = usePlayerStore((s) => s.mode);
   const dock = usePlayerStore((s) => s.dock);
@@ -297,22 +125,16 @@ export const PlayerDock = memo(function PlayerDock() {
   const miniSlotRef = useRef<HTMLDivElement>(null);
   const pipSlotRef = useRef<HTMLDivElement>(null);
   const windowSlotRef = useRef<HTMLDivElement>(null);
-  const miniRef = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<MiniPos>(readPos);
+  const stripRef = useRef<HTMLDivElement>(null);
 
   const visible = source.present && mode !== 'external';
   const inStage = visible && dock === 'stage' && !!stageTarget;
   const inMini = visible && !inStage && !isWindowFilled && dock !== 'hidden';
-  // Below sm (the shell's tab bar shows) the mini player is a full-width bar docked above the tab
-  // bar, not a floating window over the page: a phone's floating frame covered the content column
-  // and cut the name to a few letters.
-  const bar = useMediaQuery(PHONE_QUERY);
-  const barShown = inMini && bar;
-  // Hovering the mini player's channel title brings up the zap banner over its video; leaving the
-  // mini player (no pointerleave comes then) lets go of that hold.
-  const titleHover = useZapHover(inMini);
-  // A zap in the mini player: its header gains the number and what airs now (no banner over the
-  // small picture, which would repeat the name the header already shows).
+  // Away from its page the player is a strip along the bottom edge with a place of its own, never a
+  // window over the page. On a phone it sits above the tab bar, with the two controls a thumb needs.
+  const phone = useMediaQuery(PHONE_QUERY);
+  // A zap from the strip: its first line gains the number and what airs now (no banner over the
+  // small picture, which would repeat the name).
   const zapShown = useZapBannerShown();
   const miniZap = inMini && zapShown && mode !== 'radio';
   const channelPanelAvailable = source.isLive && (settings?.fullscreenChannelPanel ?? true) && (!!zapContext || source.hasRef);
@@ -494,98 +316,31 @@ export const PlayerDock = memo(function PlayerDock() {
     return () => document.removeEventListener('fullscreenchange', on);
   }, [host]);
 
-  // Keep the mini frame on screen when the window shrinks.
-  useEffect(() => {
-    const onResize = (): void => {
-      const el = miniRef.current;
-      // The phone bar spans the window: the floating frame's offset is kept for wider windows.
-      if (!el || el.dataset['layout'] === 'bar') return;
-      setPos((p) => clampPos(p, el.offsetWidth, el.offsetHeight));
-    };
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, []);
-
-  const drag = useRef<{ x: number; y: number; start: MiniPos } | null>(null);
-  const onDragStart = useCallback(
-    (e: ReactPointerEvent<HTMLDivElement>) => {
-      if (e.button !== 0) return;
-      e.currentTarget.setPointerCapture(e.pointerId);
-      drag.current = { x: e.clientX, y: e.clientY, start: pos };
-    },
-    [pos],
-  );
-  const onDragMove = (e: ReactPointerEvent<HTMLDivElement>): void => {
-    const d = drag.current;
-    const el = miniRef.current;
-    if (!d || !el) return;
-    setPos(
-      clampPos(
-        { end: d.start.end - endSide() * (e.clientX - d.x), bottom: d.start.bottom - (e.clientY - d.y) },
-        el.offsetWidth,
-        el.offsetHeight,
-      ),
-    );
-  };
-  const onDragEnd = (): void => {
-    if (!drag.current) return;
-    drag.current = null;
-    try {
-      localStorage.setItem(POS_KEY, JSON.stringify(pos));
-    } catch {
-      // ignore
-    }
-  };
-  const nudge = (dx: number, dy: number): void => {
-    const el = miniRef.current;
-    if (!el) return;
-    const next = clampPos({ end: pos.end - endSide() * dx, bottom: pos.bottom - dy }, el.offsetWidth, el.offsetHeight);
-    setPos(next);
-    try {
-      localStorage.setItem(POS_KEY, JSON.stringify(next));
-    } catch {
-      // ignore
-    }
-  };
-
-  // The bar covers the bottom of the page: its height, for the shell to keep the page's end clear.
+  // The strip's height, for the shell to keep the page's end clear of it.
   useLayoutEffect(() => {
     const html = document.documentElement;
-    html.style.setProperty('--player-bar-inset', barShown ? PLAYER_BAR_HEIGHT : '0px');
+    html.style.setProperty('--player-bar-inset', inMini ? PLAYER_BAR_HEIGHT : '0px');
     return () => {
       html.style.removeProperty('--player-bar-inset');
     };
-  }, [barShown]);
-
-  // The floating mini player in a bottom corner covers the end of the page: the room it takes from
-  // the window's foot, for the shell to let a page scroll clear of it (v-shell-home-13). In the top
-  // half it covers nothing a page cannot scroll away from.
-  useLayoutEffect(() => {
-    const html = document.documentElement;
-    const height = inMini && !bar ? (miniRef.current?.offsetHeight ?? 0) : 0;
-    const low = height > 0 && pos.bottom + height / 2 < window.innerHeight / 2;
-    html.style.setProperty('--player-float-inset', low ? `${pos.bottom + height + MARGIN}px` : '0px');
-    return () => {
-      html.style.removeProperty('--player-float-inset');
-    };
-  }, [inMini, bar, pos]);
+  }, [inMini]);
 
   /**
-   * Swiping the phone bar down closes the player, as on a phone's own media bars. The bar follows
+   * Swiping the strip down on a phone closes the player, as on a phone's own media bars. The strip follows
    * the finger (written to its style, so the dock does not re-render per move) and springs back
    * when let go early. A press that turned into a swipe is no tap: the pointer is captured, so
-   * the click lands on the bar and not on Expand under the finger.
+   * the click lands on the strip and not on Expand under the finger.
    */
   const swipe = useRef<{ id: number; y: number; dy: number; moving: boolean } | null>(null);
   const setSwipeOffset = (dy: number): void => {
-    const el = miniRef.current;
+    const el = stripRef.current;
     if (!el) return;
     el.style.transform = dy ? `translateY(${dy}px)` : '';
     el.style.opacity = dy ? String(Math.max(0.3, 1 - dy / (2 * el.offsetHeight))) : '';
     el.style.transition = dy ? 'none' : '';
   };
   const onSwipeStart = (e: ReactPointerEvent<HTMLDivElement>): void => {
-    if (!bar || e.button !== 0) return;
+    if (!phone || e.button !== 0) return;
     swipe.current = { id: e.pointerId, y: e.clientY, dy: 0, moving: false };
   };
   const onSwipeMove = (e: ReactPointerEvent<HTMLDivElement>): void => {
@@ -608,13 +363,16 @@ export const PlayerDock = memo(function PlayerDock() {
   };
 
   const isRadio = mode === 'radio';
+  /** The picture alone, for as long as it sits in the strip: fullscreen from there has its full controls. */
+  const thumb = inMini && !isFullscreen && !inWindowFill && !inPip;
+  const upNext = useMediaStore((s) => !!s.upNext);
+  const recording = useMediaStore((s) => !!s.mpv?.recording);
 
   return (
     <>
-      {/* Fullscreen from the mini frame fills the screen: full controls, not the mini bar. */}
       {createPortal(
         <>
-          <MemoSurface compact={inMini && !isFullscreen && !inWindowFill && !inPip} thumb={barShown && !isFullscreen && !inWindowFill && !inPip} channelPanelAvailable={channelPanelAvailable} />
+          <MemoSurface compact={thumb} thumb={thumb} channelPanelAvailable={channelPanelAvailable} />
           {/* In the host, which moves with the player: outside it, Fill window's inert page would silence it. */}
           <ZapAnnouncer />
         </>,
@@ -623,122 +381,74 @@ export const PlayerDock = memo(function PlayerDock() {
       {/* Sleep timer (C5): the one-minute warning toast. */}
       <SleepTimerHost />
       <div
-        ref={miniRef}
+        ref={stripRef}
         role="region"
         aria-label={t('nowPlaying')}
-        // Toasts lift above the docked mini player instead of covering its controls (ui/Toast.tsx).
+        // Toasts lift above the strip instead of covering its controls (ui/Toast.tsx).
         data-toast-avoid=""
         // Focus in here gives Space, the arrows and Page Up/Down to the player (playerOwnsPageKeys).
         data-player-mini=""
-        data-layout={bar ? 'bar' : 'frame'}
+        data-layout={phone ? 'phone' : 'strip'}
         hidden={!inMini}
         className={cn(
           // z-[35]: over the page and its own raised bits (z-30 at most), under what a page opens
           // over itself, its scrims (z-40) and its menus, drawers and sheets (z-50), so a context
-          // menu or the guide's programme sheet is never hidden behind the mini player and a scrim
-          // dims it with the page. The kit's portaled menus, dialogs, tooltips and toasts are higher still.
-          'fixed z-[35] bg-surface',
-          bar
-            ? // touch-none: a finger on the bar swipes it, it does not pan the page.
-              'inset-x-0 flex touch-none items-center gap-3 border-t border-divider ps-2 pe-1 select-none motion-safe:transition-[transform,opacity] motion-safe:duration-(--duration-fast)'
-            : cn(
-                'flex flex-col overflow-hidden rounded-lg border border-edge shadow-2',
-                // Below sm the bar takes over; the frame's own phone width (under half the screen,
-                // 190 px at least) stays for a browser that cannot tell (no matchMedia).
-                isRadio ? 'w-[min(420px,calc(100vw-32px))]' : 'w-[max(190px,45vw)] sm:w-[clamp(280px,26vw,440px)]',
-              ),
-          inMini && (bar ? 'motion-safe:animate-sheet-in' : 'motion-safe:animate-pop-in'),
+          // menu or the guide's programme sheet is never hidden behind the strip and a scrim dims it
+          // with the page. The kit's portaled menus, dialogs, tooltips and toasts are higher still.
+          'fixed inset-x-0 z-[35] flex items-center border-t border-divider bg-deep room-wash select-none',
+          // touch-none: a finger on a phone's strip swipes it, it does not pan the page.
+          phone ? 'touch-none gap-3 ps-2 pe-1 motion-safe:transition-[transform,opacity,background-color] motion-safe:duration-(--duration-fast)' : 'gap-4 px-(--page-gutter)',
+          inMini && 'motion-safe:animate-sheet-in',
         )}
-        // The floating frame sits above the shell's bottom inset (a phone's tab bar) wherever it was
-        // dragged; the bar right on it.
-        style={
-          bar
-            ? { bottom: 'var(--shell-bottom-inset, 0px)', height: PLAYER_BAR_HEIGHT }
-            : { insetInlineEnd: pos.end, bottom: `calc(${pos.bottom}px + var(--shell-bottom-inset, 0px))` }
-        }
+        // Right on the shell's bottom inset (a phone's tab bar).
+        style={{ bottom: 'var(--shell-bottom-inset, 0px)', height: PLAYER_BAR_HEIGHT }}
         onPointerDown={onSwipeStart}
         onPointerMove={onSwipeMove}
         onPointerUp={onSwipeEnd}
         onPointerCancel={onSwipeEnd}
       >
-        {!bar && (
-          <div
-            // touch-none: a finger on the header drags the frame instead of scrolling the page.
-            className="flex h-10 shrink-0 cursor-grab touch-none items-center gap-1.5 border-b border-divider ps-1.5 pe-1 active:cursor-grabbing pointer-coarse:h-12 pointer-coarse:ps-3"
-            onPointerDown={onDragStart}
-            onPointerMove={onDragMove}
-            onPointerUp={onDragEnd}
-            onPointerCancel={onDragEnd}
-          >
-            <Tooltip content={t('dragToMove')} describe={false}>
-              <button
-                type="button"
-                aria-label={t('dragToMove')}
-                onKeyDown={(e) => {
-                  const step = e.shiftKey ? 64 : 16;
-                  const map: Record<string, [number, number]> = {
-                    ArrowLeft: [-step, 0],
-                    ArrowRight: [step, 0],
-                    ArrowUp: [0, -step],
-                    ArrowDown: [0, step],
-                  };
-                  const d = map[e.key];
-                  if (!d) return;
-                  e.preventDefault();
-                  e.stopPropagation();
-                  nudge(d[0], d[1]);
-                }}
-                // A finger drags the header itself; the grip is the keyboard's (arrow keys).
-                className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-fg-subtle hover:bg-hover hover:text-fg pointer-coarse:hidden"
-              >
-                <GripHorizontal className="size-4" aria-hidden />
-              </button>
-            </Tooltip>
-            {source.isLive && <span className="size-1.5 shrink-0 rounded-full bg-live" aria-hidden />}
-            <MiniTitle miniZap={miniZap} onPointerEnter={titleHover.onPointerEnter} onPointerLeave={titleHover.onPointerLeave} />
-            <ExpandButton label={t('expand')} />
-            <Tooltip content={t('close')} describe={false}>
-              <button
-                type="button"
-                aria-label={t('close')}
-                onClick={() => usePlayerStore.getState().stop()}
-                onPointerDown={(e) => e.stopPropagation()}
-                className={MINI_BUTTON}
-              >
-                <X className="size-4" aria-hidden />
-              </button>
-            </Tooltip>
-          </div>
-        )}
-        {/* The host's slot: the same element in both layouts, so a rotation never takes the player out of the page. */}
+        {/* The host's slot: the same element at every width, so a rotation never takes the player out of the page. */}
         <div
           ref={miniSlotRef}
-          className={cn(
-            'relative bg-black',
-            bar
-              ? // A 16:9 thumbnail (a station's square art). isolate: the host's z-index stays inside, under Expand.
-                cn('isolate h-[calc(54rem/15)] shrink-0 overflow-hidden rounded-sm', isRadio ? 'aspect-square' : 'aspect-video')
-              : isRadio
-                ? 'h-16'
-                : mode === 'embedded-mpv'
-                  ? 'aspect-[16/11]'
-                  : 'aspect-video',
-          )}
+          // A 16:9 picture (a station's square art). isolate: the host's z-index stays inside, under Expand.
+          className={cn('relative isolate h-[calc(100%-0.875rem)] shrink-0 overflow-hidden rounded-md bg-black', isRadio ? 'aspect-square' : 'aspect-video')}
         />
-        {bar && (
+        {inMini && (
           <>
-            <ExpandButton label={t('expand')} stretched />
-            <div className="min-w-0 flex-1">
-              <p className="flex min-w-0 items-center gap-1.5 text-body-sm font-medium text-fg">
-                {source.isLive && <span className="size-1.5 shrink-0 rounded-full bg-live" aria-hidden />}
-                <BarTitle miniZap={miniZap} />
-              </p>
-              <BarStatusLine />
-            </div>
-            <div className="flex shrink-0 items-center">
-              <BarPlayButton />
-              <IconButton label={t('close')} icon={<X size={18} aria-hidden />} onClick={() => usePlayerStore.getState().stop()} className="relative" />
-            </div>
+            <ExpandButton label={t('expand')} />
+            <StripProgress seek={!phone} />
+            {upNext ? (
+              <StripUpNext narrow={phone} />
+            ) : (
+              <>
+                <div className={cn('min-w-0', phone ? 'flex-1' : 'max-w-[34rem]')}>
+                  <p className="flex min-w-0 items-center text-body leading-snug font-semibold text-fg">
+                    <StripTitle miniZap={miniZap} />
+                  </p>
+                  <StripLine />
+                </div>
+                {!phone && <StripReadout />}
+                <div className={cn('relative flex shrink-0 items-center', !phone && 'ms-auto gap-1')}>
+                  <StripUnmute />
+                  {!phone && isRadio && source.hasRef && <StripStation dir="up" />}
+                  <StripPlay />
+                  {!phone && isRadio && source.hasRef && <StripStation dir="down" />}
+                  {!phone && (
+                    <>
+                      <StripVolume />
+                      {recording && <RecordControl />}
+                      <StripPip />
+                      {!isRadio && (
+                        <Button size="sm" icon={<Maximize2 size={16} aria-hidden />} onClick={() => usePlayerStore.getState().toggleWindowFill()} className="mx-1">
+                          {t('windowFill')}
+                        </Button>
+                      )}
+                    </>
+                  )}
+                  <IconButton label={t('close')} icon={<X size={20} aria-hidden />} onClick={() => usePlayerStore.getState().stop()} />
+                </div>
+              </>
+            )}
           </>
         )}
       </div>

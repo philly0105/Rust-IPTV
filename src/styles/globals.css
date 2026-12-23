@@ -4,8 +4,10 @@
 
 /* `dark:` follows the theme provider (html[data-theme]), not the OS. */
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
-/* `light:` the same way, for the few things the light theme draws differently (Home's hero). */
-@custom-variant light (&:where([data-theme='light'], [data-theme='light'] *));
+/*
+ * There is no `light:` variant: the light theme is the same room with the lamps up, white text on a
+ * brighter colour (tokens.css), so nothing is drawn differently in it.
+ */
 
 /*
  * Tailwind 4 theme mapping. Values here are the dark defaults so
@@ -17,103 +19,122 @@
  * goes where.
  */
 @theme {
-  --color-bg: #0c1320;
-  --color-surface: #121a29;
-  --color-surface-2: #182131;
-  --color-surface-3: #202a3c;
-  --color-pressed: #293447;
-  --color-raised: #263146;
-  --color-selected: #233047;
-  --color-border: #6c7a95;
-  --color-edge: #252f40;
-  --color-divider: #1d2637;
-  --color-fg: #e3e7ee;
-  --color-fg-muted: #a9b3c5;
-  --color-fg-subtle: #8f9ab0;
-  --color-accent: #f5b544;
-  --color-accent-hover: #ffc865;
-  --color-accent-pressed: #e09a26;
-  --color-accent-fg: #1b1204;
-  --color-accent-mark: #f5b544;
-  --color-accent-solid: #f5b544;
-  --color-accent-solid-hover: #ffc865;
-  --color-accent-solid-pressed: #e09a26;
-  --color-accent-solid-fg: #1b1204;
-  --color-danger: #ff7a7a;
-  --color-danger-solid: #d6333d;
-  --color-danger-solid-hover: #c02a34;
-  --color-danger-solid-pressed: #ab232c;
-  --color-success: #4fd49b;
-  --color-warning: #eccb5c;
-  --color-live: #ff6a70;
-  --color-live-solid: #d92d3a;
-  --color-hover: rgb(238 241 246 / 0.06);
-  --color-active: rgb(238 241 246 / 0.1);
-  --color-scrim: rgb(4 8 16 / 0.72);
-  --color-focus: #ffc865;
-  --color-glow: rgb(245 181 68 / 0.22);
+  --color-bg: #1b2a21;
+  --color-surface: #101c15;
+  --color-surface-2: #303d35;
+  --color-surface-3: #3f4c45;
+  --color-pressed: #4d5952;
+  --color-raised: #2e3d34;
+  --color-selected: #49554d;
+  --color-border: #9da3a0;
+  --color-edge: rgb(255 255 255 / 0.14);
+  --color-divider: rgb(255 255 255 / 0.1);
+  --color-fg: #ffffff;
+  --color-fg-muted: #d6d9d7;
+  --color-fg-subtle: #bbbfbc;
+  --color-deep: #09130d;
+  --color-lift: #2e3d34;
+  --color-pale: #d6e8dd;
+  --color-ink: #111b15;
+  --color-light: #6d907b;
+  --color-accent: #d6e8dd;
+  --color-accent-hover: #ffffff;
+  --color-accent-pressed: #bccdc3;
+  --color-accent-fg: #111b15;
+  --color-accent-mark: #ffffff;
+  --color-accent-solid: #ffffff;
+  --color-accent-solid-hover: #ffffff;
+  --color-accent-solid-pressed: #dfe2dc;
+  --color-accent-solid-fg: #0c0d0b;
+  --color-danger: #ffc0b8;
+  --color-danger-solid: #c8281c;
+  --color-danger-solid-hover: #b02217;
+  --color-danger-solid-pressed: #981c12;
+  --color-success: #a5ebbe;
+  --color-warning: #ffd88a;
+  --color-live: #ffc0b8;
+  --color-live-solid: #c8281c;
+  --color-live-dot: #ff4b3e;
+  --color-hover: rgb(255 255 255 / 0.09);
+  --color-active: rgb(255 255 255 / 0.16);
+  --color-field: rgb(0 0 0 / 0.28);
+  --color-track: rgb(255 255 255 / 0.3);
+  --color-scrim: rgb(0 0 0 / 0.6);
+  --color-focus: #ffffff;
+  --color-glow: rgb(0 0 0 / 0.45);
 
   /*
    * Glass (C8): bg-glass, bg-glass-strong, border-glass-border, text-on-glass.
    * Blur behind glass only through the glass-blur utility below (C5); --blur-glass
    * stays at or under 10px (src/perf-budget.test.ts).
    */
-  --color-glass: rgb(12 19 32 / 0.72);
-  --color-glass-strong: rgb(12 19 32 / 0.88);
+  --color-glass: rgb(9 19 13 / 0.74);
+  --color-glass-strong: rgb(9 19 13 / 0.9);
   --color-glass-border: rgb(255 255 255 / 0.14);
-  --color-on-glass: #f4f6fa;
-  --color-on-glass-muted: #c8cfdc;
-  --color-glass-accent: #f5b544;
-  --color-glass-accent-fg: #1b1204;
+  --color-on-glass: #ffffff;
+  --color-on-glass-muted: #d3d5d3;
+  --color-glass-accent: #ffffff;
+  --color-glass-accent-fg: #0c0d0b;
   --blur-glass: 10px;
 
   /*
-   * Type scale (DS-TYPE-SCALE), rem against the 15px root so it follows the UI scale; the
-   * comments give the size and line height at 100 %. Page titles use text-title, rail and
-   * section headings text-title-sm, card titles text-body-sm with font-medium, metadata
-   * text-caption. Headings from title-sm up are 600 and tracked in; Tailwind's stock sizes
-   * (text-base ... text-2xl) still work.
+   * Type scale (DS-TYPE-SCALE), in rem: one rem is 16 px at 100 % and grows with the window and the
+   * UI scale (theme.tsx), so a big screen gets bigger things and more of them. Page titles use
+   * text-page, shelf and section headings text-title, a group inside a sheet text-title-sm, what a
+   * button, chip, tab or menu item says text-ui, card titles text-ui with font-semibold, the line
+   * under them text-body-sm, metadata text-caption. A title over artwork is a Billing
+   * (src/ui/Billing.tsx), sized to its length.
    *
-   * text-xs and text-sm are the scale's caption and body-sm under their stock names. Stock,
-   * they were 11.25 and 13.1 px, a fraction off the 12 and 13.5 px beside them, so a field's
-   * text sat a hair smaller than the rows under it and a ribbon's time line under a caption
-   * read as a third size. New code uses the token names.
+   * text-xs and text-sm are the scale's caption and body-sm under their stock names; new code uses
+   * the token names.
    */
-  --text-2xs: calc(10rem / 15); /* 10/14 */
+  --text-2xs: 0.6875rem; /* 11 */
   --text-2xs--line-height: 1.4;
-  --text-caption: calc(12rem / 15); /* 12/16 */
-  --text-caption--line-height: calc(16rem / 15);
-  --text-xs: calc(12rem / 15); /* text-caption */
-  --text-xs--line-height: calc(16rem / 15);
-  --text-body-sm: calc(13.5rem / 15); /* 13.5/20 */
-  --text-body-sm--line-height: calc(20rem / 15);
-  --text-sm: calc(13.5rem / 15); /* text-body-sm */
-  --text-sm--line-height: calc(20rem / 15);
-  --text-body: 1rem; /* 15/22 */
-  --text-body--line-height: calc(22rem / 15);
-  --text-title-sm: calc(18rem / 15); /* 18/24 */
-  --text-title-sm--line-height: calc(24rem / 15);
-  --text-title-sm--letter-spacing: -0.01em;
+  --text-caption: 0.8125rem; /* 13/18 */
+  --text-caption--line-height: 1.125rem;
+  --text-xs: 0.8125rem; /* text-caption */
+  --text-xs--line-height: 1.125rem;
+  --text-body-sm: 0.875rem; /* 14/20 */
+  --text-body-sm--line-height: 1.25rem;
+  --text-sm: 0.875rem; /* text-body-sm */
+  --text-sm--line-height: 1.25rem;
+  --text-ui: 0.9375rem; /* 15/20 */
+  --text-ui--line-height: 1.25rem;
+  --text-body: 1rem; /* 16/24 */
+  --text-body--line-height: 1.5rem;
+  --text-title-sm: 1.0625rem; /* 17/22 */
+  --text-title-sm--line-height: 1.375rem;
+  --text-title-sm--letter-spacing: -0.02em;
   --text-title-sm--font-weight: 600;
-  --text-title: calc(22rem / 15); /* 22/28 */
-  --text-title--line-height: calc(28rem / 15);
-  --text-title--letter-spacing: -0.015em;
+  --text-title: 1.375rem; /* 22/27 */
+  --text-title--line-height: 1.2;
+  --text-title--letter-spacing: -0.02em;
   --text-title--font-weight: 600;
-  --text-headline: calc(28rem / 15); /* 28/34 */
-  --text-headline--line-height: calc(34rem / 15);
-  --text-headline--letter-spacing: -0.02em;
+  --text-headline: 1.75rem; /* 28/32 */
+  --text-headline--line-height: 1.15;
+  --text-headline--letter-spacing: -0.03em;
   --text-headline--font-weight: 600;
-  --text-display: clamp(2.4rem, 1.6rem + 2vw, 3.6rem); /* 36 to 54 */
-  --text-display--line-height: 1.1;
-  --text-display--letter-spacing: -0.02em;
-  --text-display--font-weight: 600;
+  --text-page: clamp(2rem, 1.25rem + 2vw, 2.5rem); /* 32 to 40 */
+  --text-page--line-height: 1.1;
+  --text-page--letter-spacing: -0.035em;
+  --text-page--font-weight: 600;
+  --text-display: clamp(2.25rem, 1.5rem + 2vw, 3.25rem); /* 36 to 52 */
+  --text-display--line-height: 1.02;
+  --text-display--letter-spacing: -0.04em;
+  --text-display--font-weight: 700;
 
-  /* Radii: xs 4, sm 6, md 8 (buttons, inputs), lg 12 (cards, posters, menus, toasts), xl 16 (dialogs, hero, sheets). */
-  --radius-xs: 4px;
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-xl: 16px;
+  /*
+   * Radii, in rem like everything else: xs key caps, sm small things inside a card, md boxes with
+   * text in them, lg pictures and cards, xl menus. A control is a pill (rounded-control), a dialog
+   * or a sheet has the widest corners (rounded-sheet); a streaming service's look swaps both.
+   */
+  --radius-xs: 0.375rem;
+  --radius-sm: 0.625rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 0.875rem;
+  --radius-xl: 1.25rem;
+  --radius-control: 999px;
+  --radius-sheet: 1.75rem;
 
   /*
    * Elevation: each utility points at the theme's --elevation-N (tokens.css). A literal value
@@ -124,19 +145,19 @@
   --shadow-2: var(--elevation-2);
   --shadow-3: var(--elevation-3);
 
-  --font-sans: 'Inter Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
-  --font-display: 'Inter Variable', 'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
-  --font-numeric: 'Barlow Semi Condensed', Bahnschrift, 'DIN Alternate', 'Inter Variable', 'Segoe UI', system-ui, sans-serif;
+  --font-sans: 'Geist Variable', 'Inter Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  --font-display: 'Geist Variable', 'Inter Variable', 'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  --font-numeric: 'Geist Variable', 'Inter Variable', 'Segoe UI', system-ui, sans-serif;
   --font-mono: 'Cascadia Mono', 'Cascadia Code', Consolas, ui-monospace, 'SF Mono', monospace;
 
   /*
    * Motion (DS-MOTION-EXIT). Curves as ease-enter / ease-exit utilities; the durations
-   * (--duration-fast 120ms, --duration-base 180ms, --duration-slow 280ms) live in tokens.css,
+   * (--duration-fast 160ms, --duration-base 200ms, --duration-slow 280ms) live in tokens.css,
    * read as duration-(--duration-fast). Every overlay has an exit beside its entrance: the exit
    * runs at the next shorter duration with the accelerating curve and holds its last frame
    * (forwards), so the element can unmount on animationend.
    */
-  --ease-enter: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-enter: cubic-bezier(0.22, 0.8, 0.26, 1);
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
 
   --animate-toast-in: toast-in var(--duration-base) var(--ease-enter);
@@ -156,24 +177,15 @@
    */
   --animate-live-pulse: live-pulse 2s ease-in-out 3;
   --animate-indeterminate: indeterminate 1.2s ease-in-out infinite;
-  --animate-hero-in: hero-in 700ms cubic-bezier(0.2, 0.7, 0.2, 1);
-  --animate-hero-copy: hero-copy 420ms var(--ease-enter);
+  /* A page arriving, the picture at its top dissolving into the next one, and the words over it. */
+  --animate-page-in: fade-in var(--duration-slow) var(--ease-enter);
+  --animate-dissolve: fade-in var(--duration-wash) ease both;
+  --animate-rise: rise 340ms var(--ease-enter) both;
 
-  /* Hero backdrop: fades up while settling from a slight zoom. */
-  @keyframes hero-in {
+  @keyframes rise {
     from {
       opacity: 0;
-      transform: scale(1.04);
-    }
-    to {
-      opacity: 1;
-      transform: none;
-    }
-  }
-  @keyframes hero-copy {
-    from {
-      opacity: 0;
-      transform: translateY(6px);
+      transform: translateY(0.875rem);
     }
     to {
       opacity: 1;
@@ -198,7 +210,7 @@
   @keyframes toast-in {
     from {
       opacity: 0;
-      transform: translateY(8px) scale(0.98);
+      transform: translateY(1.25rem);
     }
     to {
       opacity: 1;
@@ -228,7 +240,7 @@
   @keyframes pop-in {
     from {
       opacity: 0;
-      transform: translateY(var(--pop-from, 6px)) scale(0.98);
+      transform: translateY(var(--pop-from, 6px)) scale(0.96);
     }
     to {
       opacity: 1;
@@ -285,18 +297,25 @@
     background: var(--color-bg);
     color: var(--color-fg);
     font-family: var(--font-sans);
-    /* UI scale (C1): rem-based sizes and the Tailwind spacing scale follow --ui-scale. */
+    /*
+     * UI scale (C1): rem-based sizes and the Tailwind spacing scale follow --ui-scale, which is the
+     * Settings choice times the window's share (theme.tsx): one rem is 16 px up to a 1440 px window
+     * and grows to 21 px on a 2560 px one.
+     */
     font-size: calc(15px * var(--ui-scale, 1));
     line-height: 1.5;
+    letter-spacing: -0.006em;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
     overflow-x: hidden;
+    transition: background-color var(--duration-wash) cubic-bezier(0.4, 0, 0.3, 1);
   }
 
   body {
     margin: 0;
     min-height: 100vh;
-    background: var(--color-bg);
+    /* The room is painted once, by <html>, so its colour can wash over behind everything. */
+    background: none;
     color: var(--color-fg);
     overflow-x: hidden;
   }
@@ -312,8 +331,8 @@
     font-family: var(--font-display);
     font-weight: 600;
     line-height: 1.2;
-    /* Inter is drawn for text sizes; headings pull it in a little (the text-title* sizes set their own). */
-    letter-spacing: -0.01em;
+    /* Headings pull the letters in a little (the text-title* sizes set their own). */
+    letter-spacing: -0.02em;
     text-wrap: balance;
   }
 
@@ -323,23 +342,24 @@
   }
 
   ::selection {
-    background: var(--color-accent);
-    color: var(--color-accent-fg);
+    background: #fff;
+    color: #111;
   }
 
   /*
-   * One focus language everywhere: an amber outline readable from the couch, with a soft glow
-   * filling the gap (DS-FOCUS). Text fields take theirs on the field itself: the border turns the
-   * focus colour with a 3px glow, no offset outline, so clicking into a field does not draw a
-   * halo that reads as an alert. Their outline stays, transparent, for forced colours.
+   * One focus language everywhere: a white outline readable from the couch, standing off the control
+   * with the gap in shadow, so it shows on a white pill and over a snowfield alike (DS-FOCUS). Text
+   * fields take theirs on the field itself: the border turns the focus colour, no offset outline, so
+   * clicking into a field does not draw a halo that reads as an alert. Their outline stays,
+   * transparent, for forced colours.
    */
   :focus {
     outline: none;
   }
   :focus-visible {
-    outline: 2px solid var(--color-focus);
-    outline-offset: 2px;
-    box-shadow: 0 0 0 4px var(--color-glow);
+    outline: 0.1875rem solid var(--color-focus);
+    outline-offset: 0.1875rem;
+    box-shadow: 0 0 0 0.1875rem var(--color-glow);
   }
   :where(
       input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='button'], [type='submit'], [type='reset']),
@@ -349,7 +369,7 @@
     outline: 2px solid transparent;
     outline-offset: 0;
     border-color: var(--color-focus);
-    box-shadow: 0 0 0 3px var(--color-glow);
+    box-shadow: inset 0 0 0 1px var(--color-focus);
   }
 
   button:not(:disabled),
@@ -361,11 +381,11 @@
   /*
    * Icons follow the interface size (DS-ICON-SCALE). Lucide writes `size={16}` as px width and
    * height attributes, which the UI scale never touches, so at 125 % a 16 px icon sat small in a
-   * button that had grown by a quarter. These rules restate each size in use in rem against the
-   * 15 px root: 16 px at 100 %, 20 px at 125 %. The scale for new icons: 12 (inline meta), 14
-   * (dense rows), 16 (buttons, menus; the default), 18 (rail, header, dialog close), 24 (hero and
-   * empty-state art). A size utility on the icon (h-5 w-5) is in a later layer and wins; size-3 to
-   * size-6 land on the same scale (the unlayered rules after this layer).
+   * button that had grown by a quarter. These rules restate each size in use in rem against a
+   * 15 px root. The scale for new icons: 12 (inline meta), 14 (dense rows), 16 (chips, menus; the
+   * default), 18 (buttons, round buttons, the top bar), 24 (hero and empty-state art). A size
+   * utility on the icon (h-5 w-5) is in a later layer and wins; size-3 to size-6 land on the same
+   * scale (the unlayered rules after this layer).
    */
   svg.lucide[width='10'] {
     width: calc(10rem / 15);
@@ -429,31 +449,29 @@
   }
 
   /*
-   * Lighter strokes on larger icons (DS-ICON-STROKE). Lucide draws every icon with a 2-unit
-   * stroke in a 24-unit box, so the line grows with the icon: 1.33 px at 16 px, but 1.5 px at
-   * the rail's and header's 18 px, a step bolder than the 13.5 px labels beside them, and 2 px
-   * at 24. From 18 px the stroke is 1.75 units (1.3 px at 18, as at 16), from 28 px 1.5. Only
-   * the default stroke is matched, so an icon that sets its own (the checkbox tick, a bold
-   * check) keeps it. An icon sized by a class (`size-4`) still carries Lucide's 24 px width
-   * attribute, so the size classes say the size there. The player's glyphs keep the full
-   * stroke: they are drawn over moving pictures, where a thin line gets lost.
+   * Bold icons (DS-ICON-STROKE). An icon sits in a pill beside a word set in 600, or alone in a
+   * round button, so its line is as heavy as the letters: Lucide's 2-unit stroke in its 24-unit
+   * box becomes 2.4 up to 16 px and 2.25 up to 24. The line grows with the icon, so big art from
+   * 28 px goes the other way, to 1.75. Only the default stroke is matched: an icon that sets its
+   * own keeps it. An icon sized by a class (`size-4`) still carries Lucide's 24 px width attribute,
+   * so the size classes say the size there.
    */
-  svg.lucide[stroke-width='2']:is([width='18'], [width='20'], [width='22'], [width='24']):not([class*=' size-'], [data-player-host] *),
-  svg.lucide[stroke-width='2']:is(.size-5, .size-6):not([data-player-host] *) {
+  svg.lucide[stroke-width='2'] {
+    stroke-width: 2.4;
+  }
+  svg.lucide[stroke-width='2']:is([width='18'], [width='20'], [width='22'], [width='24']):not([class*=' size-']),
+  svg.lucide[stroke-width='2']:is(.size-5, .size-6) {
+    stroke-width: 2.25;
+  }
+  svg.lucide[stroke-width='2']:is([width='28'], [width='30'], [width='32'], [width='36'], [width='40'], [width='44'], [width='48']):not([class*=' size-']),
+  svg.lucide[stroke-width='2']:is(.size-7, .size-8, .size-10, .size-12) {
     stroke-width: 1.75;
   }
-  svg.lucide[stroke-width='2']:is([width='28'], [width='30'], [width='32'], [width='36'], [width='40'], [width='44'], [width='48']):not(
-      [class*=' size-'],
-      [data-player-host] *
-    ),
-  svg.lucide[stroke-width='2']:is(.size-7, .size-8, .size-10, .size-12):not([data-player-host] *) {
-    stroke-width: 1.5;
-  }
 
-  /* Scrollbars: thin, low-contrast; thumb brightens on hover. */
+  /* Scrollbars: thin, see-through white; the thumb brightens on hover. */
   * {
     scrollbar-width: thin;
-    scrollbar-color: var(--color-surface-3) transparent;
+    scrollbar-color: rgb(255 255 255 / 0.3) transparent;
   }
   ::-webkit-scrollbar {
     width: 10px;
@@ -463,13 +481,13 @@
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background-color: var(--color-surface-3);
+    background-color: rgb(255 255 255 / 0.3);
     border: 2px solid transparent;
     border-radius: 999px;
     background-clip: padding-box;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background-color: var(--color-border);
+    background-color: rgb(255 255 255 / 0.5);
   }
   ::-webkit-scrollbar-corner {
     background: transparent;
@@ -487,13 +505,15 @@
     outline-offset: 2px;
   }
   /*
-   * The selected fills are backgrounds, which forced colours repaint as Canvas, so the current
-   * page, the playing channel and the settings section kept no mark but the tuning tick (drawn in
-   * Highlight in its utility). The current item takes a hairline in the text colour, and the
-   * palette's highlighted command, whose focus stays in the input, a Highlight outline.
+   * The chosen fills are backgrounds, which forced colours repaint as Canvas, so the current page,
+   * the playing channel, a chosen chip and the settings section would keep no mark. Each takes a
+   * line in the text colour, and the palette's highlighted command, whose focus stays in the
+   * input, a Highlight outline.
    */
   [aria-current='page'],
-  [aria-current='true'] {
+  [aria-current='true'],
+  [aria-selected='true'],
+  [role='radio'][aria-checked='true'] {
     outline: 1px solid CanvasText;
     outline-offset: -1px;
   }
@@ -578,13 +598,14 @@ html[data-reduced-motion='true'] *::after {
   scroll-behavior: auto !important;
 }
 
-/* Pressed controls nudge down a pixel under motion-safe; the in-app reduced-motion switch stops that too. */
+/* A pressed control gives a little under motion-safe; the in-app reduced-motion switch stops that too. */
 html[data-reduced-motion='true'] *:active {
   translate: none !important;
   scale: none !important;
 }
 
 /* Set for two frames while the theme flips (theme.tsx), so colours swap at once. */
+html[data-theme-switching='true'],
 html[data-theme-switching='true'] *,
 html[data-theme-switching='true'] *::before,
 html[data-theme-switching='true'] *::after {
@@ -697,69 +718,210 @@ html[data-page-hidden] [class*='animate-shimmer']::after {
 }
 
 /*
- * The dashboard hero's frost: a glass tint (and, under it, a cheaply blurred
- * copy of the artwork) that is solid behind the text column and clears toward
- * the inline end, so the artwork shows beside the copy. On
- * narrow screens the copy runs edge to edge, so the whole frame is frosted.
- * --hero-solid covers padding, poster (lg+) and the 28rem text column.
+ * Fills that turn the text on them round. Everything inside such a fill, whatever quiet or status
+ * tone it asked for, has to read on it, so the tokens themselves change for the element and its
+ * children: a row can go from the page to white under the pointer without its parts knowing.
+ *   on-pale   this is on: the chosen chip, tab, segment, row
+ *   on-white  the item under the pointer or the keyboard in a menu, a toast
+ * A streaming service keeps its own state fills (features/streaming/services), so there both are
+ * plain highlights.
  */
-@utility hero-frost {
-  --hero-solid: 32rem;
-  @media (width >= 40rem) {
-    mask-image: linear-gradient(to right, #000 0, #000 var(--hero-solid), transparent calc(var(--hero-solid) + 16rem));
-    &:where(:dir(rtl)) {
-      mask-image: linear-gradient(to left, #000 0, #000 var(--hero-solid), transparent calc(var(--hero-solid) + 16rem));
-    }
+@utility on-pale {
+  background-color: var(--color-pale);
+  color: var(--color-ink);
+  --color-fg: var(--color-ink);
+  --color-fg-muted: color-mix(in srgb, var(--color-ink) 86%, var(--color-pale));
+  --color-fg-subtle: color-mix(in srgb, var(--color-ink) 76%, var(--color-pale));
+  --color-accent: var(--color-ink);
+  --color-accent-mark: var(--color-ink);
+  --color-danger: #a3170c;
+  --color-live: #a3170c;
+  --color-live-dot: #c8281c;
+  --color-success: #0c5a2c;
+  --color-warning: #6b4400;
+  --color-edge: rgb(0 0 0 / 0.16);
+  --color-hover: rgb(0 0 0 / 0.08);
+  --color-active: rgb(0 0 0 / 0.14);
+  --color-track: rgb(0 0 0 / 0.22);
+  :where(:root[data-service]) & {
+    background-color: var(--color-selected);
+    color: var(--color-fg);
+    --color-fg: inherit;
+    --color-fg-muted: inherit;
+    --color-fg-subtle: inherit;
+    --color-accent: inherit;
+    --color-accent-mark: inherit;
+    --color-danger: inherit;
+    --color-live: inherit;
+    --color-live-dot: inherit;
+    --color-success: inherit;
+    --color-warning: inherit;
+    --color-edge: inherit;
+    --color-hover: inherit;
+    --color-active: inherit;
+    --color-track: inherit;
   }
-  @media (width >= 64rem) {
-    --hero-solid: 44rem;
+}
+@utility on-white {
+  background-color: #fff;
+  color: #0c0d0b;
+  --color-fg: #0c0d0b;
+  --color-fg-muted: #3c3f3a;
+  --color-fg-subtle: #50544d;
+  --color-accent: #0c0d0b;
+  --color-accent-mark: #0c0d0b;
+  --color-danger: #a3170c;
+  --color-live: #a3170c;
+  --color-live-dot: #c8281c;
+  --color-success: #0c5a2c;
+  --color-warning: #6b4400;
+  --color-edge: rgb(0 0 0 / 0.16);
+  --color-surface-2: #ececea;
+  --color-surface-3: #e0e1dd;
+  --color-hover: rgb(0 0 0 / 0.08);
+  --color-active: rgb(0 0 0 / 0.14);
+  --color-track: rgb(0 0 0 / 0.22);
+  :where(:root[data-service]) & {
+    background-color: var(--color-hover);
+    color: var(--color-fg);
+    --color-fg: inherit;
+    --color-fg-muted: inherit;
+    --color-fg-subtle: inherit;
+    --color-accent: inherit;
+    --color-accent-mark: inherit;
+    --color-danger: inherit;
+    --color-live: inherit;
+    --color-live-dot: inherit;
+    --color-success: inherit;
+    --color-warning: inherit;
+    --color-edge: inherit;
+    --color-surface-2: inherit;
+    --color-surface-3: inherit;
+    --color-hover: inherit;
+    --color-active: inherit;
+    --color-track: inherit;
   }
 }
 
 /*
- * The tuning tick: a short amber bar marking the active rail item or selected row, in the mark
- * tone (the light theme's text shade would draw it brown). Selection is this tick on the neutral
- * bg-selected fill, never an amber wash (tokens.css).
+ * What the app says over everything else: a tooltip's name tag, a toast. White paper with dark text,
+ * solid in every look, so it reads over a film and over a menu alike.
  */
-@utility tuning-tick {
-  position: relative;
-  &::before {
-    content: '';
-    position: absolute;
-    inset-inline-start: 0;
-    top: 22%;
-    bottom: 22%;
-    width: 3px;
-    border-start-end-radius: 3px;
-    border-end-end-radius: 3px;
-    background: var(--color-accent-mark);
-    box-shadow: 0 0 10px var(--color-glow);
-  }
-  /* Forced colours would repaint the bar as Canvas, leaving the current item unmarked. */
-  @media (forced-colors: active) {
-    &::before {
-      forced-color-adjust: none;
-      background: Highlight;
-    }
+@utility paper {
+  @apply on-white;
+  box-shadow: 0 0.25rem 1rem rgb(0 0 0 / 0.35);
+  :where(:root[data-service]) & {
+    background-color: var(--color-surface-3);
+    box-shadow: inset 0 0 0 1px var(--color-edge), var(--elevation-2);
   }
 }
 
 /*
- * The kit Slider (src/ui/Field.tsx) on a native range input. The part of the track up to the value
- * (--slider-fill, set by Slider) is the accent's mark tone; the rest is the recessed surface step
- * with the 3:1 control border, drawn as background layers so the border stops where the fill
- * starts. The thumb is the solid accent with an outline in the mark tone (3:1 on a white panel
- * in light, where the bright fill alone is 1.8:1) and a ring of the surface that lifts it off the
- * fill. The fill follows the input's direction: a range runs from the right in RTL. Focus is the
- * global :focus-visible outline around the whole control. Sizes in rem follow the UI scale; the
- * thumb is 1rem, which the Appearance UI scale ticks assume.
+ * The kinds of button (src/ui/Button.tsx).
+ *   halo         a ring of light around a white or pale pill under the pointer, which cannot get
+ *                any brighter itself
+ *   pill-dark    "you can": the deep tone with a hairline, lighter under the pointer
+ *                (pill-dark-hover). Reads on the page and on a picture
+ *   pill-danger  throws something away: pink words on a shadow, solid red under the pointer
+ * A streaming service draws its own buttons, so there each is the plain fill it always was.
+ */
+@utility halo {
+  box-shadow: 0 0 0 0.25rem rgb(255 255 255 / 0.28);
+  :where(:root[data-service]) & {
+    box-shadow: none;
+  }
+}
+@utility pill-dark {
+  background-color: color-mix(in srgb, var(--color-deep) 78%, transparent);
+  box-shadow: inset 0 0 0 1px var(--color-edge);
+  :where(:root[data-service]) & {
+    background-color: var(--color-surface-2);
+  }
+}
+@utility pill-dark-hover {
+  background-color: var(--color-lift);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.3);
+  :where(:root[data-service]) & {
+    background-color: var(--color-surface-3);
+    box-shadow: inset 0 0 0 1px var(--color-edge);
+  }
+}
+@utility pill-danger {
+  background-color: rgb(0 0 0 / 0.28);
+  color: var(--color-danger);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-danger) 45%, transparent);
+}
+
+/*
+ * The room's colour change, for the few big things that are painted in it (the strip, the bar's
+ * backing, a hero's scrim). Everything else sits on the page and changes with it.
+ */
+@utility room-wash {
+  transition: background-color var(--duration-wash) cubic-bezier(0.4, 0, 0.3, 1);
+}
+
+/*
+ * A picture at the top of a page melts into the room instead of ending at an edge. `melt-tv` is for
+ * live pictures: it also clears the first rows, under the top bar, where a broadcaster's score sits
+ * right below. Masks, not gradients over the picture: the room's colour can change behind them
+ * without repainting the art.
+ */
+@utility melt {
+  mask-image: linear-gradient(#000 38%, rgb(0 0 0 / 0.8) 52%, rgb(0 0 0 / 0.4) 66%, rgb(0 0 0 / 0.12) 80%, transparent 94%);
+}
+@utility melt-tv {
+  mask-image: linear-gradient(
+    transparent,
+    rgb(0 0 0 / 0.5) 2%,
+    #000 4.2%,
+    #000 36%,
+    rgb(0 0 0 / 0.8) 48%,
+    rgb(0 0 0 / 0.4) 62%,
+    rgb(0 0 0 / 0.12) 76%,
+    transparent 90%
+  );
+}
+/*
+ * The shade under a hero's words: the deep tone, solid at the start of the line and gone past the
+ * middle, faded out at the bottom with the picture. On a live picture (`melt-shade-tv`) its top is
+ * clear too, because that is where broadcasters put the score.
+ */
+@utility melt-shade {
+  --across: linear-gradient(90deg, rgb(0 0 0 / 0.9) 0, rgb(0 0 0 / 0.84) 24%, rgb(0 0 0 / 0.66) 38%, rgb(0 0 0 / 0.26) 52%, transparent 66%);
+  --down: linear-gradient(#000 48%, transparent 92%);
+  mask-image: var(--across), var(--down);
+  mask-composite: intersect;
+  &:where(:dir(rtl)) {
+    --across: linear-gradient(270deg, rgb(0 0 0 / 0.9) 0, rgb(0 0 0 / 0.84) 24%, rgb(0 0 0 / 0.66) 38%, rgb(0 0 0 / 0.26) 52%, transparent 66%);
+  }
+}
+@utility melt-shade-tv {
+  --down: linear-gradient(
+    transparent 11%,
+    rgb(0 0 0 / 0.12) 14%,
+    rgb(0 0 0 / 0.42) 18%,
+    rgb(0 0 0 / 0.78) 22.5%,
+    #000 29%,
+    #000 48%,
+    transparent 92%
+  );
+}
+
+/*
+ * The kit Slider (src/ui/Field.tsx) on a native range input: a thin white line up to the value
+ * (--slider-fill, set by Slider), the rest of the track see-through white that still keeps 3:1
+ * against the page, and a white thumb that grows a little under the pointer. The fill follows the
+ * input's direction: a range runs from the right in RTL. Focus is the global :focus-visible outline
+ * around the whole control. Sizes in rem follow the UI scale; the thumb is 1rem, which the
+ * Appearance UI scale ticks assume.
  */
 @utility slider {
-  --slider-track: calc(6rem / 15);
+  --slider-track: 0.3125rem;
   --slider-thumb: 1rem;
   --slider-to: right;
+  --slider-rest: rgb(255 255 255 / 0.44);
   appearance: none;
-  height: calc(20rem / 15);
+  height: 1.5rem;
   margin: 0;
   border-radius: 999px;
   background: transparent;
@@ -769,60 +931,47 @@ html[data-page-hidden] [class*='animate-shimmer']::after {
   }
   &:disabled {
     cursor: not-allowed;
-    opacity: 0.5;
+    opacity: 0.42;
   }
   &::-webkit-slider-runnable-track {
     box-sizing: border-box;
     height: var(--slider-track);
-    border: 1px solid transparent;
     border-radius: 999px;
-    background:
-      linear-gradient(to var(--slider-to), var(--color-accent-mark) var(--slider-fill, 0%), transparent var(--slider-fill, 0%)) border-box,
-      linear-gradient(var(--color-surface-3), var(--color-surface-3)) padding-box,
-      linear-gradient(var(--color-border), var(--color-border)) border-box;
+    background: linear-gradient(to var(--slider-to), var(--color-accent-mark) var(--slider-fill, 0%), var(--slider-rest) var(--slider-fill, 0%));
   }
   &::-moz-range-track {
     box-sizing: border-box;
     height: var(--slider-track);
-    border: 1px solid transparent;
     border-radius: 999px;
-    background:
-      linear-gradient(to var(--slider-to), var(--color-accent-mark) var(--slider-fill, 0%), transparent var(--slider-fill, 0%)) border-box,
-      linear-gradient(var(--color-surface-3), var(--color-surface-3)) padding-box,
-      linear-gradient(var(--color-border), var(--color-border)) border-box;
+    background: linear-gradient(to var(--slider-to), var(--color-accent-mark) var(--slider-fill, 0%), var(--slider-rest) var(--slider-fill, 0%));
   }
   &::-webkit-slider-thumb {
     appearance: none;
     box-sizing: border-box;
     width: var(--slider-thumb);
     height: var(--slider-thumb);
-    /* Centred on the track: the thumb is laid out inside the track's 1px border. */
-    margin-top: calc((var(--slider-track) - var(--slider-thumb)) / 2 - 1px);
-    border: 2px solid var(--color-accent-mark);
+    margin-top: calc((var(--slider-track) - var(--slider-thumb)) / 2);
+    border: 0;
     border-radius: 999px;
-    background: var(--color-accent-solid);
-    box-shadow: 0 0 0 2px var(--color-surface), var(--elevation-1);
+    background: var(--color-accent-mark);
+    box-shadow: 0 0.0625rem 0.25rem rgb(0 0 0 / 0.4);
+    transition: scale 160ms var(--ease-enter);
   }
   &::-moz-range-thumb {
     box-sizing: border-box;
     width: var(--slider-thumb);
     height: var(--slider-thumb);
-    border: 2px solid var(--color-accent-mark);
+    border: 0;
     border-radius: 999px;
-    background: var(--color-accent-solid);
-    box-shadow: 0 0 0 2px var(--color-surface), var(--elevation-1);
+    background: var(--color-accent-mark);
+    box-shadow: 0 0.0625rem 0.25rem rgb(0 0 0 / 0.4);
+    transition: scale 160ms var(--ease-enter);
   }
   &:hover:not(:disabled)::-webkit-slider-thumb {
-    background: var(--color-accent-solid-hover);
+    scale: 1.2;
   }
   &:hover:not(:disabled)::-moz-range-thumb {
-    background: var(--color-accent-solid-hover);
-  }
-  &:active:not(:disabled)::-webkit-slider-thumb {
-    background: var(--color-accent-solid-pressed);
-  }
-  &:active:not(:disabled)::-moz-range-thumb {
-    background: var(--color-accent-solid-pressed);
+    scale: 1.2;
   }
   /* Forced colours drop the gradients: hand the control back to the system. */
   @media (forced-colors: active) {
@@ -833,22 +982,16 @@ html[data-page-hidden] [class*='animate-shimmer']::after {
   }
 }
 
-/* cmdk renders its own elements with data attributes. */
+/* cmdk renders its own elements with data attributes: the highlighted command is white, like a menu's. */
 [cmdk-item][data-selected='true'] {
-  background: var(--color-selected);
-  color: var(--color-fg);
-}
-/* Pressed: the hovered item is also the selected one, so this must outrank the rule above. */
-[cmdk-item][data-selected='true']:active {
-  background: var(--color-pressed);
+  @apply on-white;
 }
 [cmdk-item][data-disabled='true'] {
   opacity: 0.5;
 }
 [cmdk-group-heading] {
-  /* 10px 14px 4px and 12px at 100 % UI scale; rem so the palette follows the scale. */
-  padding: calc(10rem / 15) calc(14rem / 15) calc(4rem / 15);
-  font-size: 0.8rem;
-  font-weight: 600;
+  padding: 0.75rem 0.875rem 0.375rem;
+  font-size: var(--text-caption);
+  font-weight: 500;
   color: var(--color-fg-subtle);
 }

@@ -4,7 +4,6 @@
   "stop": "Detener",
   "close": "Cerrar reproductor",
   "expand": "Expandir reproductor",
-  "dragToMove": "Arrastra para mover el reproductor",
   "seek": "Buscar posición",
   "seekBack": "Retroceder {{count}} segundos",
   "seekForward": "Avanzar {{count}} segundos",

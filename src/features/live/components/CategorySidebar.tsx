@@ -76,7 +76,7 @@ export interface CategorySidebarProps {
 
 export function linkClass(active: boolean): string {
   return `flex h-full items-center gap-2 rounded-md px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-focus ${
-    active ? 'tuning-tick bg-selected font-medium text-fg' : 'text-fg-muted hover:bg-hover hover:text-fg'
+    active ? 'on-pale font-semibold' : 'text-fg-muted hover:bg-hover hover:text-fg'
   }`;
 }
 

@@ -15,7 +15,7 @@
  */
 
 import { ArrowDown, ArrowUp, CircleCheck, Info, Play, SearchX, SquareCheckBig, Trash2, Tv } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
@@ -206,7 +206,7 @@ export function MyListPage() {
   // The search only once there is something to search (as on Favorites): over an empty list the
   // header keeps its usual Search everything. While the list loads it stays.
   const searchable = !all || view.base.length > 0 || search !== '';
-  useEffect(() => {
+  useLayoutEffect(() => {
     setHeader({
       title,
       subtitle,

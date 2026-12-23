@@ -345,7 +345,7 @@ export const GuideRow = memo(function GuideRow({
           // A heading's caption may run on past the column over its empty track.
           !heading && 'border-e border-divider',
           // Playing: the "you are here" of every list (LG-01, LG-15); a search hit's row flashes.
-          playing ? 'tuning-tick bg-selected' : highlighted ? 'bg-surface-3' : 'bg-surface',
+          playing ? 'on-pale' : highlighted ? 'bg-surface-3' : 'bg-surface',
         )}
         style={{ width: channelCol }}
         {...longPress}
@@ -615,7 +615,7 @@ const GuideProgrammeChunk = memo(function GuideProgrammeChunk({
                   // colour (opaque, so the now line stays off it). Plain text with no edge turned a
                   // guide without genre tags into loose words with no cells.
                   // In light its edge is half strength: matching cells are white there.
-                  'bg-bg text-fg-subtle inset-ring inset-ring-edge/50 hover:bg-surface-2 dark:inset-ring-edge'
+                  'bg-bg text-fg-subtle inset-ring inset-ring-edge hover:bg-surface-2'
                 : // On now: the raised cell (white with a shadow in light, the next surface step
                   // in dark), never a grey or amber wash. Light rows sit on the grey page:
                   // there a cell is the white panel; dark keeps the lifted surface step. Later
@@ -624,10 +624,10 @@ const GuideProgrammeChunk = memo(function GuideProgrammeChunk({
                   // With a genre chosen, a matching cell in light is the white panel too: on
                   // surface-2 it was 1.04:1 from the page-coloured cells the filter dims.
                   b.when === 'now'
-                  ? 'bg-surface text-fg shadow-2 hover:bg-surface-3 dark:bg-raised dark:shadow-1 dark:hover:bg-pressed'
+                  ? 'bg-raised text-fg shadow-1 hover:bg-pressed'
                   : b.when === 'past'
-                    ? cn(genreFilter ? 'bg-surface' : 'bg-surface-2', 'text-fg-subtle inset-ring inset-ring-edge hover:bg-surface-3 dark:bg-surface-2 dark:inset-ring-0 dark:hover:bg-surface-3')
-                    : cn(genreFilter ? 'bg-surface' : 'bg-surface-2', 'text-fg inset-ring inset-ring-edge hover:bg-surface-3 dark:bg-surface-2 dark:inset-ring-0 dark:hover:bg-surface-3'),
+                    ? 'bg-surface-2 text-fg-subtle hover:bg-surface-3'
+                    : 'bg-surface-2 text-fg hover:bg-surface-3',
             )}
             style={{ ...inlineStart(b.left - chunk.left + 1, rtl), width: Math.max(2, b.width - 2) }}
           >

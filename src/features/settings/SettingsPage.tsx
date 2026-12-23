@@ -17,7 +17,7 @@ import {
   TvMinimalPlay,
   type LucideIcon,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, type ComponentType, type PointerEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type PointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, NavLink, useLocation, useNavigate, useParams } from 'react-router';
 
@@ -166,7 +166,7 @@ export function SettingsNav({ current, variant = 'sidebar' }: { current?: Sectio
                     aria-current={active ? 'page' : undefined}
                     className={clsx(
                       'flex min-h-9 items-center gap-2.5 rounded-md px-3 py-1.5 text-body-sm font-medium motion-safe:transition-colors',
-                      active ? 'tuning-tick bg-selected text-fg' : 'text-fg-muted hover:bg-hover hover:text-fg active:bg-active',
+                      active ? 'on-pale font-semibold' : 'text-fg-muted hover:bg-active hover:text-fg active:bg-pressed',
                     )}
                   >
                     <Icon aria-hidden size={16} className={clsx('shrink-0', active && 'text-accent')} />
@@ -328,7 +328,7 @@ export function SettingsPage() {
   const fromList = (location.state as { fromSettingsList?: boolean } | null)?.fromSettingsList === true;
   useSettingAnchor(valid && !!query.data);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (phoneSection) {
       // The header's Back to the list. From the list, back in history: a pushed /settings would leave
       // list and sections taking turns in history, so the system back from the list went to the

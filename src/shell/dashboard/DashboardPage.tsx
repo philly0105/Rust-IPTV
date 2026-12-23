@@ -1,7 +1,7 @@
 // Icons Home already shares with the shell: a lucide glyph that the player also uses (Trash2) was
 // grouped into a chunk with player code, which put the player store in Home's first render.
 import { CalendarRange, CircleCheck, Clapperboard, CloudOff, Info, Layers, Search, Tv, X, type LucideIcon } from 'lucide-react';
-import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Link, type NavigateFunction } from 'react-router';
@@ -270,7 +270,7 @@ function DashboardBody() {
   const { toast } = useToast();
   const offline = useOffline();
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     shell.setHeader({ title: t('navDashboard') });
   }, [shell, t]);
 

@@ -78,7 +78,6 @@ export function CardArtwork({ view, art, width, eager }: { view: TitleView; art:
         width={width > 0 ? width : undefined}
         eager={eager}
         rounded="md"
-        tint="dark"
         className="svc-poster"
       />
     </div>
@@ -139,7 +138,7 @@ export function WidePosterArt({ view, width, eager }: { view: TitleView; width: 
     return (
       <div data-svc="card-art" data-art="landscape" data-art-src="poster" data-failed="">
         <CardArtName title={view.title} />
-        <Poster src={null} alt="" label={view.title} aspect="wide" rounded="md" tint="dark" className="svc-poster" />
+        <Poster src={null} alt="" label={view.title} aspect="wide" rounded="md" className="svc-poster" />
       </div>
     );
   }

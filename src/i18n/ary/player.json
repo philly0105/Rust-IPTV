@@ -4,7 +4,6 @@
   "stop": "وقّف",
   "close": "سد المشغل",
   "expand": "كبّر المشغل",
-  "dragToMove": "جرّ باش تحرك المشغل",
   "seek": "تقديم",
   "seekBack": "رجع {{count}} ث",
   "seekForward": "زيد {{count}} ث",

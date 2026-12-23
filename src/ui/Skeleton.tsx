@@ -26,7 +26,7 @@ export function SkeletonList({ rows = 8, className, withMedia = true }: Skeleton
     <div role="status" aria-busy="true" className={cn('flex flex-col gap-1', className)}>
       <span className="sr-only">{t('loading')}</span>
       {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="flex h-14 items-center gap-3 rounded-md px-3">
+        <div key={i} className="flex h-14 items-center gap-3 rounded-lg px-3">
           {withMedia && <Skeleton className="h-9 w-9 shrink-0 rounded-sm" />}
           <div className="flex min-w-0 flex-1 flex-col gap-2">
             <Skeleton className="h-3.5" />

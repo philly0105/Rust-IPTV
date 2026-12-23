@@ -4,7 +4,6 @@
   "stop": "Zatrzymaj",
   "close": "Zamknij odtwarzacz",
   "expand": "Rozwiń odtwarzacz",
-  "dragToMove": "Przeciągnij, aby przenieść odtwarzacz",
   "seek": "Przewijanie",
   "seekBack": "{{count}} s wstecz",
   "seekForward": "{{count}} s do przodu",

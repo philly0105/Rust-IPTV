@@ -4,7 +4,6 @@
   "stop": "停止",
   "close": "關閉播放器",
   "expand": "展開播放器",
-  "dragToMove": "拖曳以移動播放器",
   "seek": "播放進度",
   "seekBack": "倒轉 {{count}} 秒",
   "seekForward": "快轉 {{count}} 秒",

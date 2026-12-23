@@ -4,7 +4,6 @@
   "stop": "Durdur",
   "close": "Oynatıcıyı kapat",
   "expand": "Oynatıcıyı genişlet",
-  "dragToMove": "Oynatıcıyı taşımak için sürükleyin",
   "seek": "Konum",
   "seekBack": "{{count}} saniye geri",
   "seekForward": "{{count}} saniye ileri",

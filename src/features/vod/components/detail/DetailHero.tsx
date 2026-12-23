@@ -1,5 +1,5 @@
 import { CircleAlert, CircleCheck, Star } from 'lucide-react';
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 // The store module, not the barrel: pages that mock '@/shell' in their tests still render the hero.
@@ -263,13 +263,13 @@ export const HERO_MENU_TRIGGER =
 
 /**
  * The title's tint as two soft washes from the top edge, for a hero with no artwork at all: one
- * in the tint's top stop towards the far side, one in its second stop at the leading corner.
- * Pale in the light theme, deep in the dark one. It is the poster tile's tint (src/ui/tint.ts, from
- * the same title), so the page reads as the title the poster tile stands for.
+ * in the tint's top stop towards the far side, one in its second stop at the leading corner. It is
+ * the poster tile's tint (src/ui/tint.ts, from the same title), so the page reads as the title the
+ * poster tile stands for.
  */
-export function heroWash(title: string, dark: boolean): string {
+export function heroWash(title: string): string {
   const tint = tintOf(title);
-  const [far, lead] = dark ? [withAlpha(tint.dark[0], 0.75), withAlpha(tint.dark[1], 0.6)] : [withAlpha(tint.light[1], 0.9), withAlpha(tint.light[0], 0.8)];
+  const [far, lead] = [withAlpha(tint.dark[0], 0.75), withAlpha(tint.dark[1], 0.6)];
   return `radial-gradient(60% 100% at 78% 0%, ${far}, transparent 72%), radial-gradient(50% 80% at 8% 0%, ${lead}, transparent 70%)`;
 }
 
@@ -288,8 +288,8 @@ function Backdrop({ backdropUrl, posterUrl, sourceId, title }: { backdropUrl?: s
       {image.failed && (
         <div
           data-testid="vod-detail-wash"
-          className="pointer-events-none absolute inset-0 [background-image:var(--wash-light)] dark:[background-image:var(--wash-dark)]"
-          style={{ '--wash-light': heroWash(title, false), '--wash-dark': heroWash(title, true) } as CSSProperties}
+          className="pointer-events-none absolute inset-0"
+          style={{ backgroundImage: heroWash(title) }}
         />
       )}
       {image.url && (

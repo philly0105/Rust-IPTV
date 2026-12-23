@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useState, type ReactNode, type SyntheticEvent } from 'react';
 
-import { TINT_THEME, cn, gateImage, tintVars, useImageChain } from '@/ui';
+import { TINT, cn, gateImage, tintVars, useImageChain } from '@/ui';
 
 import { channelNameParts, plainChannelName } from '../lib/channelName';
 import { monogramHue, monogramText, slotNumber } from '../lib/monogram';
@@ -186,7 +186,7 @@ export const ChannelLogo = memo(function ChannelLogo({
       );
     }
     return (
-      <span aria-hidden data-monogram="" style={{ ...style, ...monogramStyle(name, size) }} className={cn(MONOGRAM, TINT_THEME, radius, className)}>
+      <span aria-hidden data-monogram="" style={{ ...style, ...monogramStyle(name, size) }} className={cn(MONOGRAM, TINT, radius, className)}>
         {monogramText(name)}
       </span>
     );
@@ -206,7 +206,7 @@ export const ChannelLogo = memo(function ChannelLogo({
     >
       {/* With a `fallback` (a name instead of letters), the tint alone. */}
       {waiting ? (
-        <span data-monogram={fallback === undefined ? '' : undefined} style={monogramStyle(name, size)} className={cn('absolute inset-0', MONOGRAM, TINT_THEME)}>
+        <span data-monogram={fallback === undefined ? '' : undefined} style={monogramStyle(name, size)} className={cn('absolute inset-0', MONOGRAM, TINT)}>
           {fallback === undefined ? monogramText(name) : null}
         </span>
       ) : null}

@@ -4,7 +4,6 @@
   "stop": "Parar",
   "close": "Fechar reprodutor",
   "expand": "Expandir player",
-  "dragToMove": "Arraste para mover o reprodutor",
   "seek": "Posição de reprodução",
   "seekBack": "Voltar {{count}} segundos",
   "seekForward": "Avançar {{count}} segundos",

@@ -228,11 +228,11 @@ function AppearanceSample() {
       <span className="text-caption font-medium text-fg-subtle">{t('previewLabel')}</span>
       <div inert aria-hidden className="flex flex-wrap items-stretch gap-4 rounded-md border border-divider bg-bg p-3">
         <div className="flex w-40 shrink-0 flex-col gap-1 rounded-md bg-surface p-2">
-          <span className="tuning-tick flex h-(--rail-item-height) items-center gap-2 rounded-md bg-selected ps-3 text-sm font-medium text-fg">
+          <span className="flex h-10 items-center gap-2 rounded-control px-4 text-ui font-semibold on-pale">
             <House size={16} className="text-accent" />
             <span className="truncate">{t('shell:navDashboard')}</span>
           </span>
-          <span className="flex h-(--rail-item-height) items-center gap-2 rounded-md ps-3 text-sm text-fg-muted">
+          <span className="flex h-10 items-center gap-2 rounded-control px-4 text-ui text-fg-muted">
             <Radio size={16} />
             <span className="truncate">{t('shell:railLive')}</span>
           </span>

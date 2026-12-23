@@ -15,7 +15,7 @@ import { useTranslation } from 'react-i18next';
 import { rpc } from '@/api/transport';
 import type { ConnectionStat, Download, Source, SourceStat, TransferStats } from '@/api/types';
 import { cn } from '@/ui/cn';
-import { TINT_THEME, tintVars } from '@/ui/tint';
+import { TINT, tintVars } from '@/ui/tint';
 
 import { Dialog } from '../deps';
 import { formatBytes, formatDuration, formatSpeed } from '../lib/format';
@@ -186,7 +186,7 @@ function ShareBar({ sources, nameOf }: { sources: readonly SourceStat[]; nameOf:
         .map((s) => (
           <div
             key={s.sourceId}
-            className={cn('h-full min-w-1', TINT_THEME)}
+            className={cn('h-full min-w-1', TINT)}
             style={{ ...tintVars(nameOf(s.sourceId)), flexGrow: s.bytesPerSecond, flexBasis: 0 } as CSSProperties}
           />
         ))}

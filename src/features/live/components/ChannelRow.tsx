@@ -272,7 +272,7 @@ export const ListChannelRow = memo(function ListChannelRow(props: ChannelRowProp
         // keep them apart. A divider under each row on top of its progress track drew two lines
         // per channel, and a screen of channels read as ruled paper, more so in light.
         'group/row relative flex h-full touch-manipulation items-stretch select-none [-webkit-touch-callout:none]',
-        playing ? 'tuning-tick bg-selected' : cn('hover:bg-hover', active && 'group-focus-within/list:bg-hover'),
+        playing ? 'on-pale' : cn('hover:bg-hover', active && 'group-focus-within/list:bg-hover'),
       )}
       onContextMenu={(e) => props.onContextMenu(e, channel, index)}
       {...longPress}

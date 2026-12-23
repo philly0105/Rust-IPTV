@@ -4,7 +4,6 @@
   "stop": "Leállítás",
   "close": "Lejátszó bezárása",
   "expand": "Lejátszó kibontása",
-  "dragToMove": "Húzza a lejátszó áthelyezéséhez",
   "seek": "Tekerés",
   "seekBack": "Vissza {{count}} másodpercet",
   "seekForward": "Előre {{count}} másodpercet",

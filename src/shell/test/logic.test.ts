@@ -4,7 +4,7 @@ import { DEFAULT_SETTINGS, type RecentEntry, type SeriesItem, type Source, type 
 
 import { mergeRecentlyAdded, minutesLeft, rankSources, watchedFraction } from '../dashboard/DashboardPage';
 import { deepLinkToPath, importToastPolicy, isRestorableRoute, isSourcesRoute } from '../effects';
-import { railFadeMask } from '../Rail';
+import { fadeMask } from '../fadeMask';
 import { railLinks } from '../railLinks';
 import { groupShortcuts } from '../ShortcutOverlay';
 import { matches, normalizeCombo, parseCombo } from '../shortcuts';
@@ -117,10 +117,10 @@ describe('titleEndsWithYear', () => {
 
 describe('rail fade cues', () => {
   it('fades only the edges that have more links', () => {
-    expect(railFadeMask(false, false)).toBeUndefined();
-    expect(railFadeMask(false, true)?.maskImage).toBe('linear-gradient(to bottom, #000, #000 calc(100% - 24px), transparent)');
-    expect(railFadeMask(true, false)?.maskImage).toBe('linear-gradient(to bottom, transparent, #000 24px, #000)');
-    expect(railFadeMask(true, true)?.WebkitMaskImage).toContain('transparent, #000 24px, #000 calc(100% - 24px), transparent');
+    expect(fadeMask(false, false)).toBeUndefined();
+    expect(fadeMask(false, true)?.maskImage).toBe('linear-gradient(to bottom, #000, #000 calc(100% - 24px), transparent)');
+    expect(fadeMask(true, false)?.maskImage).toBe('linear-gradient(to bottom, transparent, #000 24px, #000)');
+    expect(fadeMask(true, true)?.WebkitMaskImage).toContain('transparent, #000 24px, #000 calc(100% - 24px), transparent');
   });
 });
 

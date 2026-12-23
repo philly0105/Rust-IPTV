@@ -263,5 +263,14 @@
   "groupSuggested": "Sugestões",
   "paletteHintClose": "para fechar",
   "getStartedGuideHint": "O que passa agora e a seguir",
-  "getStartedSearchHint": "Canais, filmes e séries"
+  "getStartedSearchHint": "Canais, filmes e séries",
+  "navStreaming": "Streaming",
+  "groupStreaming": "Streaming",
+  "areaStreaming": "Streaming",
+  "scStreaming": "Abrir o Streaming",
+  "scStreamingTab": "Streaming: abrir a aba com esse número (0 é a décima)",
+  "scStreamingExit": "Streaming: sair da página ou voltar da pesquisa e de Ver todos",
+  "scStreamingTabs": "Abas do Streaming: ir para o serviço anterior ou seguinte",
+  "scStreamingPreview": "Streaming: abrir ou fechar a prévia do título em foco, nas abas cujos cartões abrem uma",
+  "settingsStreamingKeywords": "streaming, serviços, abas, ordem das abas, netflix, disney, apple tv, prime video, hbo, hulu, paramount, peacock, showtime, discovery, crunchyroll, viaplay, trailers, banners com trailer, banner, animação de abertura, abertura, intro, movimento, animação, ocultar aba, reordenar, grupos deixados de fora, grupos excluídos"
 }

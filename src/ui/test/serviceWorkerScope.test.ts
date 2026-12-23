@@ -69,6 +69,9 @@ function workerUse(path: string, text: string): { registers: number[]; unguarded
   return out;
 }
 
+/** Parsing every source file under src takes several seconds on a busy machine, past the 5 s default. */
+const SCAN_TIMEOUT_MS = 60_000;
+
 describe('service worker registration', () => {
   it('happens once, in src/main.tsx behind both guards, and nothing else in src/ or the boot pages reaches the worker', () => {
     const found = sources(join(ROOT, 'src')).map((full) => {
@@ -80,7 +83,7 @@ describe('service worker registration', () => {
     // index.html and its boot scripts run in the Tauri app too, before main.tsx and its guards.
     const boot = ['index.html', ...readdirSync(join(ROOT, 'public')).filter((n) => n.endsWith('.js') && n !== 'sw.js').map((n) => `public/${n}`)];
     expect(boot.filter((p) => SW_TEXT.test(readFileSync(join(ROOT, p), 'utf8')))).toEqual([]);
-  });
+  }, SCAN_TIMEOUT_MS);
 
   it('the scan catches a missing or weakened guard, an alias, workbox-window and a bare worker URL', () => {
     const scan = (code: string) => workerUse('src/x.ts', code).unguarded;

@@ -57,6 +57,14 @@ describe('shortcut overlay accuracy', () => {
     expect(DOCUMENTED_SHORTCUTS.some((d) => d.combo === 's' && d.area === 'Playback' && d.descKey === 'player:screenshot')).toBe(true);
   });
 
+  it('documents the Streaming keys the frame and a focused card handle themselves', () => {
+    const has = (combo: string, descKey: string) => DOCUMENTED_SHORTCUTS.some((d) => d.combo === combo && d.area === 'Streaming' && d.descKey === descKey);
+    expect(has('digit', 'scStreamingTab')).toBe(true);
+    expect(has('escape', 'scStreamingExit')).toBe(true);
+    // Space opens an expanding card's preview (the kit's preview host), and nothing on the card says so.
+    expect(has('space', 'scStreamingPreview')).toBe(true);
+  });
+
   it("documents the guide grid's own keys and Home's rail jumps under their areas (a11y-keyboard-10)", () => {
     const has = (combo: string, area: string) => DOCUMENTED_SHORTCUTS.some((d) => d.combo === combo && d.area === area);
     for (const c of ['arrowup', 'arrowleft', 'pageup', 'home', 'mod+home', 'end', 'enter', 'shift+f10', 'contextmenu']) expect(has(c, 'Guide'), c).toBe(true);

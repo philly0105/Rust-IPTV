@@ -54,7 +54,8 @@ import { formatClock, isResumable, isWatched, offlineResumeSeconds } from '../li
 import { itemLanguage, languageName } from '../lib/language';
 import { mergeMovieDetail, youtubeKey } from '../lib/merge';
 import { ALL_CATEGORIES, effectiveMinRating } from '../lib/paging';
-import { detailHref, isCachedStalkerSeries } from '../lib/search';
+import { isCachedStalkerSeries } from '../lib/search';
+import { useTitleLinks } from '../lib/titleLinks';
 import { Button, ErrorState, IconButton, Menu, Page, SectionHeader, Skeleton, errorDescription, useToast, type MenuItem } from '@/ui';
 
 export function MovieDetailPage() {
@@ -63,6 +64,7 @@ export function MovieDetailPage() {
   const formatRuntime = useFormatRuntime();
   const navigate = useNavigate();
   const { sourceId = '', itemId = '' } = useParams();
+  const links = useTitleLinks();
   const detailScrollRef = useRef<HTMLDivElement>(null);
   const ref = useMemo<ItemRef>(() => ({ sourceId, contentType: 'movie', itemId }), [sourceId, itemId]);
   const settings = useSettings();
@@ -137,7 +139,7 @@ export function MovieDetailPage() {
   const pinnedWatch = useWatchState(pinnedOther?.ref ?? ref);
   const watching = ownWatch.active || (!!pinnedOther && pinnedWatch.active);
   useEscapeToClose(watching, playback.stop);
-  const moviesHref = `/s/${encodeURIComponent(sourceId)}/movies`;
+  const moviesHref = links.sectionHref('movie', sourceId);
   useDetailEscapeBack(!watching, moviesHref);
   // The header's Back does what Escape does: back where you came from, or to the movies landing.
   const goBack = useGoBack(moviesHref);
@@ -184,15 +186,15 @@ export function MovieDetailPage() {
     const tgt = targetFor(copy);
     if (!tgt) return;
     void playback.play({ target: tgt });
-    const href = detailHref(copy.ref);
+    const href = links.detailHref(copy.ref);
     if (href && (copy.ref.sourceId !== sourceId || copy.ref.itemId !== itemId)) navigate(href);
   };
 
   if (seriesTwin) {
-    return <Navigate replace to={detailHref({ sourceId, contentType: 'series', itemId }) ?? '/'} />;
+    return <Navigate replace to={links.detailHref({ sourceId, contentType: 'series', itemId }) ?? '/'} />;
   }
   if (twin.data) {
-    return <Navigate replace to={detailHref(twin.data) ?? '/'} />;
+    return <Navigate replace to={links.detailHref(twin.data) ?? '/'} />;
   }
   if (gate.state !== 'open') {
     return (
@@ -207,7 +209,7 @@ export function MovieDetailPage() {
             title={model?.titleBase ?? model?.title}
             failed={gate.state === 'failed'}
             onRetry={gate.retry}
-            fallbackHref={`/s/${encodeURIComponent(sourceId)}/movies`}
+            fallbackHref={moviesHref}
           />
         )}
       </div>
@@ -376,7 +378,7 @@ export function MovieDetailPage() {
       tabIndex={rail.tabIndex}
       title={rel.titleBase || rel.title}
       fullTitle={rel.title}
-      href={detailHref(rel.ref) ?? '#'}
+      href={links.detailHref(rel.ref) ?? '#'}
       posterUrl={rel.posterUrl}
       year={rel.year}
       rating={rel.rating}

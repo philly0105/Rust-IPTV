@@ -26,16 +26,20 @@ export const HEADER_FIELD_WIDTH = 'sm:w-[clamp(15rem,24vw,22rem)]';
  * `phone`: below sm, where the tab bar
  * carries navigation and Search, so the header keeps only the page's title and actions.
  * `railHidden`: the user hid the rail on a narrow window; the header leads with the button
- * that shows it. Memoized (performance audit SH-1): the shell's own re-renders pass it by.
+ * that shows it. `aside`: a streaming service has the window and draws its own top bar; only the
+ * safe-area spacer stays, and the window title still follows the page. Memoized (performance
+ * audit SH-1): the shell's own re-renders pass it by.
  */
 export const Header = memo(function Header({
   panelInline,
   railHidden = false,
   phone = false,
+  aside = false,
 }: {
   panelInline: boolean;
   railHidden?: boolean;
   phone?: boolean;
+  aside?: boolean;
 }) {
   const { t } = useTranslation('shell');
   const toggleRailHidden = useShellStore((s) => s.toggleRailHidden);
@@ -69,7 +73,7 @@ export const Header = memo(function Header({
 
   // The page asked for the room (header.stepAside); the window title above still follows it. A
   // phone app installed to the home screen still keeps the page off the status bar.
-  if (header?.stepAside && !railHidden) return <div aria-hidden className="h-[env(safe-area-inset-top,0px)] shrink-0" data-testid="shell-header-aside" />;
+  if (aside || (header?.stepAside && !railHidden)) return <div aria-hidden className="h-[env(safe-area-inset-top,0px)] shrink-0" data-testid="shell-header-aside" />;
 
   return (
     <header

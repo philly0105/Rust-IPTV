@@ -258,5 +258,14 @@
   "groupSuggested": "Προτάσεις",
   "paletteHintClose": "για κλείσιμο",
   "getStartedGuideHint": "Τι παίζει τώρα και μετά",
-  "getStartedSearchHint": "Κανάλια, ταινίες και σειρές"
+  "getStartedSearchHint": "Κανάλια, ταινίες και σειρές",
+  "navStreaming": "Streaming",
+  "groupStreaming": "Streaming",
+  "areaStreaming": "Streaming",
+  "scStreaming": "Άνοιγμα του Streaming",
+  "scStreamingTab": "Streaming: άνοιγμα της καρτέλας με αυτόν τον αριθμό (το 0 είναι η δέκατη)",
+  "scStreamingExit": "Streaming: έξοδος από τη σελίδα ή επιστροφή από την αναζήτηση και το «Δείτε όλα»",
+  "scStreamingTabs": "Καρτέλες Streaming: μετάβαση στην προηγούμενη ή την επόμενη υπηρεσία",
+  "scStreamingPreview": "Streaming: άνοιγμα ή κλείσιμο της προεπισκόπησης του εστιασμένου τίτλου, στις καρτέλες όπου οι κάρτες ανοίγουν προεπισκόπηση",
+  "settingsStreamingKeywords": "streaming, υπηρεσίες, καρτέλες, σειρά καρτελών, netflix, disney, apple tv, prime video, hbo, hulu, paramount, peacock, showtime, discovery, crunchyroll, viaplay, τρέιλερ, μπάνερ, κινούμενη εισαγωγή, εισαγωγή, κίνηση, απόκρυψη καρτέλας, αναδιάταξη, εξαιρεμένες ομάδες"
 }

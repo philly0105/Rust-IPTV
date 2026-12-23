@@ -85,6 +85,7 @@ Then open http://127.0.0.1:7180 on the same machine. To use it from phones, tabl
 - Filter by decade or year, tick off what you watched, and hide it.
 - Episodes in M3U playlists are grouped into series and seasons, like Xtream and Stalker series.
 - With your own TMDB API key, detail pages show plots, cast, trailers, ratings and similar titles.
+- Browse by streaming service on the Streaming page: a tab for each of twelve services your playlists' groups are named after (Netflix, Disney+, Prime Video, HBO Max and eight more), each drawn in that service's style, with all your sources merged and a title in several playlists shown once.
 
 ![A movie's detail page with artwork, Resume and My List](docs/screenshots/movie-detail.png)
 
@@ -112,7 +113,7 @@ Record a programme or a whole series from the guide, or the next 30 minutes to 3
 ### Use a remote or a phone
 
 - A web remote in another browser tab, or on your phone after scanning a QR code in the desktop app: change channels, type a number, play, pause, seek and set the volume.
-- On phones, a tab bar at the bottom (Home, Live TV, TV guide, Search and More), a compact mini player that stays above it, and tap-to-show controls. Narrow windows can hide the sidebar.
+- On phones, a tab bar at the bottom (Home, Live TV, TV guide, Search and More; a Streaming tab brings its own), a compact mini player that stays above it, and tap-to-show controls. Narrow windows can hide the sidebar.
 
 ![The phone layout](docs/screenshots/phone.png)
 
@@ -128,8 +129,8 @@ The interface is in 19 languages, has light, dark and OLED themes with seven acc
 Tsrust IPTV has no telemetry, analytics, crash reporting, ads or account, and it does not check for updates. It connects to:
 
 - Your providers: the playlist, guide and portal addresses you enter, and the streams, logos and posters they list. Xtream accounts send VLC's User-Agent unless you set your own request headers.
-- TMDB, only after you turn it on in Settings > Posters and details with your own API key. TMDB then receives your key, your interface language, and the titles and years of the movies and series you open or point at, plus requests for its trending list. Posters and backdrops come from TMDB's image server.
-- YouTube's privacy-enhanced player (youtube-nocookie.com), only when you play a trailer.
+- TMDB, only after you turn it on in Settings > Posters and details with your own API key. TMDB then receives your key, your interface language, and the titles and years of the movies and series you open or point at and of those featured in a Streaming tab's banner, plus requests for its trending list. Posters and backdrops come from TMDB's image server.
+- YouTube's privacy-enhanced player (youtube-nocookie.com), only when you play a trailer, or in a Streaming tab's banner when you turn on Trailers in banners in Settings > Streaming (off by default; it needs TMDB).
 - ESPN, only while the Sports page is open. The page asks ESPN's public scoreboard (site.api.espn.com) for the leagues and days on screen and loads team logos from ESPN's image server. In the browser these requests come from the browser, not the server.
 - The Fire TV app (`fire/`) connects only to the sources you add on the TV; its built-in demo source, only when you add it, plays public test streams from Apple, Mux and Unified Streaming; with relay settings, only in a private install, it also connects to that relay, which you run yourself; while its Add from phone screen is open it serves a form on your local network (port 8888, behind a random code) ([fire/README.md](fire/README.md#privacy)).
 

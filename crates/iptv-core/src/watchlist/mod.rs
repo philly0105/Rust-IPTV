@@ -459,14 +459,30 @@ pub fn import_entries(
     entries: &[WatchlistBackupEntry],
     replace: bool,
 ) -> CoreResult<usize> {
-    conn.execute_batch("SAVEPOINT watchlist_import")?;
+    // Called on its own, it reads before it writes, so it takes the write
+    // lock up front: a deferred start would fail at once, without waiting,
+    // whenever another writer (an import, the service index) holds it.
+    let own = conn.is_autocommit();
+    conn.execute_batch(if own {
+        "BEGIN IMMEDIATE"
+    } else {
+        "SAVEPOINT watchlist_import"
+    })?;
     match import_inner(conn, entries, replace) {
         Ok(n) => {
-            conn.execute_batch("RELEASE watchlist_import")?;
+            conn.execute_batch(if own {
+                "COMMIT"
+            } else {
+                "RELEASE watchlist_import"
+            })?;
             Ok(n)
         }
         Err(e) => {
-            let _ = conn.execute_batch("ROLLBACK TO watchlist_import; RELEASE watchlist_import");
+            let _ = conn.execute_batch(if own {
+                "ROLLBACK"
+            } else {
+                "ROLLBACK TO watchlist_import; RELEASE watchlist_import"
+            });
             Err(e)
         }
     }

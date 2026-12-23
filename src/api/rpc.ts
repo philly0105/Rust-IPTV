@@ -84,6 +84,16 @@ import type {
 // Run 3: image cache, screenshot.
 import type { ImageCacheStats, ScreenshotResult } from './types';
 import type { SourcePin } from './types';
+// streaming: service tabs.
+import type {
+  ServiceGroup,
+  ServiceId,
+  ServiceKind,
+  ServiceRow,
+  ServiceSummary,
+  ServiceTitle,
+  ServiceTitlesArgs,
+} from './types';
 
 /** One command: payload and resolved value. */
 interface Cmd<A, R> {
@@ -813,6 +823,20 @@ export interface RpcMap {
   'screenshot.open': Cmd<{ path: string }, void>;
   /** Opens the folder, selecting the file when given. */
   'screenshot.reveal': Cmd<{ path?: string }, void>;
+
+  // services: the Streaming page's tabs (crates/iptv-core/src/services). Read-only; each first rebuilds a stale index.
+  /** Services with titles under the default scope, most titles first, ties in `SERVICE_IDS` order. */
+  'services.list': Cmd<void, ServiceSummary[]>;
+  /** Every group matched to the service, any content type, hidden and left-out ones flagged. */
+  'services.groups': Cmd<{ service: ServiceId }, ServiceGroup[]>;
+  /** The rows a tab can show under the scope, in display order. */
+  'services.rows': Cmd<{ service: ServiceId; kind?: ServiceKind; lang?: string }, ServiceRow[]>;
+  /** A page of de-duplicated titles; `total` counts distinct titles under the same filters. */
+  'services.titles': Cmd<ServiceTitlesArgs, Page<ServiceTitle>>;
+  /** `positions.continueWatching` entries whose item is in the service, each snapshot titled with the name `services.titles` shows; limit default 20, 1..=200. */
+  'services.continueWatching': Cmd<{ service: ServiceId; limit?: number }, PlaybackPosition[]>;
+  /** `watchlist.list {}` entries whose item is in the service, same order, each snapshot titled with the name `services.titles` shows. */
+  'services.myList': Cmd<{ service: ServiceId }, WatchlistEntry[]>;
 }
 
 /** Every command name, for runtime checks and tests. Kept in sync with `RpcMap` by the type below. */
@@ -1031,6 +1055,12 @@ export const RPC_COMMANDS = [
   'screenshot.mpv',
   'screenshot.open',
   'screenshot.reveal',
+  'services.list',
+  'services.groups',
+  'services.rows',
+  'services.titles',
+  'services.continueWatching',
+  'services.myList',
 ] as const satisfies readonly (keyof RpcMap)[];
 
 // Compile-time check that RPC_COMMANDS lists every RpcMap key.

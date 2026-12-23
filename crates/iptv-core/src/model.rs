@@ -1359,6 +1359,43 @@ impl Default for DashboardRails {
     }
 }
 
+/// Settings of the Streaming page. Missing fields take their default, so a
+/// document written before the page existed reads as the page switched on
+/// with every tab shown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct StreamingSettings {
+    /// Show the Streaming page and its sidebar row.
+    pub enabled: bool,
+    /// Service ids taken off the tab strip.
+    pub hidden: Vec<String>,
+    /// Service ids in the user's order; the rest follow by title count.
+    pub order: Vec<String>,
+    /// Entrance animation when a tab opens.
+    pub ident: bool,
+    /// Banner rotation and drift.
+    pub hero_motion: bool,
+    /// Trailers in banners (YouTube's privacy-enhanced player; needs TMDB).
+    /// Off by default because it is an outside connection.
+    pub trailer_banners: bool,
+    /// Groups left out of their tab, each `"<sourceId>|<contentType>|<categoryId>"`.
+    pub excluded_groups: Vec<String>,
+}
+
+impl Default for StreamingSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            hidden: Vec::new(),
+            order: Vec::new(),
+            ident: true,
+            hero_motion: true,
+            trailer_banners: false,
+            excluded_groups: Vec::new(),
+        }
+    }
+}
+
 /// TMDB enrichment settings. `api_key` is a secret: `Debug` redacts it; never log it.
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -1562,6 +1599,8 @@ pub struct Settings {
     /// How the desktop window opens; applied when it is first shown
     /// (`reveal_main` in iptv-tauri). The browser and server mode ignore it.
     pub window_start: WindowStart,
+    /// The Streaming page: tabs, motion and groups left out of a tab.
+    pub streaming: StreamingSettings,
 }
 
 impl Default for Settings {
@@ -1646,6 +1685,7 @@ impl Default for Settings {
             last_seen_version: String::new(),
             // desktop:
             window_start: WindowStart::Normal,
+            streaming: StreamingSettings::default(),
         }
     }
 }

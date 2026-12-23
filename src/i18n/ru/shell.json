@@ -268,5 +268,14 @@
   "groupSuggested": "Предложения",
   "paletteHintClose": "закрыть",
   "getStartedGuideHint": "Что идёт сейчас и что дальше",
-  "getStartedSearchHint": "Каналы, фильмы и сериалы"
+  "getStartedSearchHint": "Каналы, фильмы и сериалы",
+  "navStreaming": "Стриминг",
+  "groupStreaming": "Стриминг",
+  "areaStreaming": "Стриминг",
+  "scStreaming": "Открыть «Стриминг»",
+  "scStreamingTab": "Стриминг: открыть вкладку с этим номером (0 — десятая)",
+  "scStreamingExit": "Стриминг: выйти со страницы или вернуться из поиска и «Смотреть все»",
+  "scStreamingTabs": "Вкладки стриминга: перейти к предыдущему или следующему сервису",
+  "scStreamingPreview": "Стриминг: открыть или закрыть превью названия в фокусе (во вкладках, где карточки открывают превью)",
+  "settingsStreamingKeywords": "стриминг, стриминговые сервисы, онлайн-кинотеатры, сервисы, вкладки, порядок вкладок, netflix, нетфликс, disney, дисней, apple tv, prime video, hbo, hulu, paramount, peacock, showtime, discovery, crunchyroll, viaplay, трейлеры, трейлеры в баннерах, баннер, заставка, интро, анимация, движение, скрыть вкладку, изменить порядок, исключённые группы, исключенные группы, streaming"
 }

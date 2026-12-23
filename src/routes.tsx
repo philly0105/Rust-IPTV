@@ -6,7 +6,7 @@ import { createBrowserRouter, isRouteErrorResponse, Link, matchRoutes, Navigate,
 import { prefetchScreenData } from '@/api/bootPrefetch';
 import { getConnectionState, onConnectionState } from '@/api/events';
 import { useRpcQuery } from '@/api/query';
-import type { Source } from '@/api/types';
+import { isServiceId, type Source } from '@/api/types';
 import { isDesktop, RpcError } from '@/api/transport';
 import { libraryRoutes } from '@/features/library/routes';
 import { listsRoutes } from '@/features/lists/routes';
@@ -17,6 +17,7 @@ import { settingsRoutes } from '@/features/settings/routes';
 import { sourcesRoutes } from '@/features/sources/routes';
 import { sportsRoutes } from '@/features/sports/routes';
 import { statsRoutes } from '@/features/stats/routes';
+import { streamingDevRoutes, streamingRoutes } from '@/features/streaming/routes';
 import { vodRoutes } from '@/features/vod/routes';
 import { ShellLayout, sourceHomePath, useShellHeader, useShellStore } from '@/shell';
 import { useOffline } from '@/shell/connection';
@@ -254,6 +255,8 @@ const featureRoutes: RouteObject[] = [
   ...listsRoutes,
   ...statsRoutes,
   ...sportsRoutes,
+  // Outside SourceGuard (no `:sourceId` at the root): a Streaming tab draws on every source.
+  ...streamingRoutes,
 ];
 
 /** C7 route tree: the shell layout at `/` with every feature's relative routes. */
@@ -278,16 +281,23 @@ export const routes: RouteObject[] = [
       },
     ],
   },
+  // Development only: the Streaming kit's gallery, a page of its own outside the shell.
+  ...streamingDevRoutes,
 ];
 
 /**
  * True when a route other than the not-found page renders `pathname`. Startup uses it to drop a
  * saved screen whose path no longer exists.
+ *
+ * A Streaming path matches its route whatever the service id says, but the frame draws the
+ * not-found page for an id that is not one of the twelve, so such a path counts as unknown too.
  */
 export function isKnownPath(pathname: string): boolean {
   const matched = matchRoutes(routes, pathname);
-  const leaf = matched?.[matched.length - 1]?.route;
-  return !!leaf && leaf.path !== '*';
+  const last = matched?.[matched.length - 1];
+  if (!last || last.route.path === '*') return false;
+  const serviceId = last.params['serviceId'];
+  return serviceId === undefined || isServiceId(serviceId);
 }
 
 /**

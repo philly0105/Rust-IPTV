@@ -1,0 +1,1772 @@
+/*
+ * Structure of the content parts: banner, rows, cards, preview panel, brand tiles, grid and their
+ * skeletons. Every selector sits in :where(), so it weighs nothing: a look's rule under
+ * :root[data-service='<id>'] always wins, and with only a look's tokens the parts already look
+ * finished.
+ *
+ * Knobs a look may set on :root[data-service='<id>'] (all optional):
+ *   --svc-gutter          the page's side padding the rows and the banner copy align to
+ *   --svc-card-radius     corner of card art, tiles and the preview panel's art
+ *   --svc-card-lift       how far a lifting card rises (a negative length)
+ *   --svc-card-scale      how far a scaling card grows
+ *   --svc-hover-ms        the card hover's duration
+ *   --svc-ease            the easing of hovers, panels and pages
+ *   --svc-hero-change-ms  the banner's crossfade or slide
+ *   --svc-hero-height     the billboard and spotlight height
+ *   --svc-hero-card       the carousel card's width
+ *   --svc-drift-ms        one sweep of the banner's slow drift
+ *   --svc-track-pad       room above and below a row for lifted or scaled cards
+ *   --svc-row-space       room after each row, before the next row's heading
+ *   --svc-grid-poster, --svc-grid-landscape
+ *                         a grid column's least width (read by TitleGrid, in px or rem)
+ *   --svc-fallback-*      the wide card drawn from a poster (listed at its rules)
+ *
+ * Motion lives only in the blocks at the end, under prefers-reduced-motion: no-preference and the
+ * app's own reduced-motion flag; everything above them is still.
+ */
+
+:where(:root) {
+  --svc-gutter: var(--page-gutter, 1rem);
+  --svc-card-radius: var(--radius-md, 0.5rem);
+  --svc-card-lift: -0.375rem;
+  --svc-card-scale: 1.07;
+  --svc-hover-ms: 260ms;
+  --svc-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --svc-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --svc-hero-change-ms: 900ms;
+  --svc-hero-height: clamp(24rem, 52vw, min(44rem, 82vh));
+  --svc-hero-card: min(84cqw, 76rem);
+  --svc-hero-gap: 1rem;
+  --svc-drift-ms: 28s;
+  --svc-track-pad: 1.25rem;
+  --svc-row-space: clamp(1.75rem, 1.25rem + 1vw, 2.5rem);
+  --svc-dir: 1;
+}
+:where([dir='rtl']) {
+  --svc-dir: -1;
+}
+
+:where([data-svc='sr-only']) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ banner */
+
+:where([data-svc='hero']) {
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  container-type: inline-size;
+  color: var(--color-fg);
+  background: var(--color-bg);
+  /* Over artwork the focus ring is the text colour: an accent ring can vanish on a picture. */
+  --color-focus: var(--color-fg);
+}
+:where([data-svc='hero-frame']) {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  /* The carousel's neighbours and anything a look moves past the side stay out of the section's
+     scroll size, so no script can scroll the banner sideways. */
+  overflow-x: clip;
+}
+/* Never taller than the room under the bars (--svc-hero-room, measured by the banner), whatever
+   floor a look's height clamp has. */
+:where([data-svc='hero']:is([data-variant='billboard'], [data-variant='spotlight'])) :where([data-svc='hero-frame']) {
+  min-height: min(var(--svc-hero-height), var(--svc-hero-room, 100vh));
+}
+:where([data-svc='hero-stage']) {
+  position: absolute;
+  inset: 0;
+  cursor: pointer;
+}
+:where([data-svc='hero-layer']) {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+}
+:where([data-svc='hero-layer'][data-state='active']) {
+  z-index: 1;
+  visibility: visible;
+}
+:where([data-svc='hero-art']) {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  container-type: size;
+  background: var(--color-surface);
+}
+:where([data-svc='hero-image']) {
+  opacity: 0;
+}
+:where([data-svc='hero-image'][data-kind='backdrop']) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+}
+:where([data-svc='hero-art'][data-loaded]) :where([data-svc='hero-image']) {
+  opacity: 1;
+}
+:where([data-svc='hero-art'][data-loaded]) :where([data-svc='hero-image'][data-kind='poster-field']) {
+  opacity: 0.6;
+  filter: saturate(1.5) blur(12px);
+}
+:where([data-svc='hero-poster']) {
+  position: absolute;
+  inset-inline-end: var(--svc-gutter);
+  /* Below an overlay top bar (the offset is 0 under a solid one), so the bar never covers it. */
+  top: calc(var(--svc-top-bar-offset, 0px) + 10%);
+  height: min(60%, 90% - var(--svc-top-bar-offset, 0px));
+  aspect-ratio: 2 / 3;
+  width: auto;
+  object-fit: cover;
+  border-radius: var(--radius-lg, 0.75rem);
+  box-shadow: var(--elevation-3);
+  outline: 1px solid var(--color-glass-border);
+}
+:where([data-svc='hero-trailer']) {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100cqw, 177.78cqh);
+  height: max(100cqh, 56.25cqw);
+  translate: -50% -50%;
+  border: 0;
+  pointer-events: none;
+  opacity: 0;
+}
+:where([data-svc='hero-trailer'][data-shown]) {
+  opacity: 1;
+}
+
+/* The scrim: the page colour rising from the foot, so the banner melts into the rows. The light on
+   the copy comes from the shade below (hero-shade), so the scrim adds no start-edge darkening of
+   its own and the picture stays clear. */
+:where([data-svc='hero-scrim']) {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: linear-gradient(to top, var(--color-bg) 0%, color-mix(in srgb, var(--color-bg) 60%, transparent) 14%, transparent 40%);
+}
+:where([data-svc='hero'][data-variant='spotlight']) :where([data-svc='hero-scrim']) {
+  background:
+    linear-gradient(to top, var(--color-bg) 0%, color-mix(in srgb, var(--color-bg) 60%, transparent) 14%, transparent 40%),
+    radial-gradient(130% 100% at 50% 35%, transparent 55%, color-mix(in srgb, var(--color-bg) 35%, transparent) 100%);
+}
+
+:where([data-svc='hero-slides']) {
+  position: relative;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  pointer-events: none;
+}
+:where([data-svc='hero-slides']) > :where([data-svc='hero-slide']) {
+  grid-area: 1 / 1;
+  display: flex;
+  align-items: flex-end;
+  min-width: 0;
+  padding: 6rem var(--svc-gutter) 4.75rem;
+}
+:where([data-svc='hero-slide'][data-state='idle'], [data-svc='hero-slide'][data-state='leaving']) {
+  visibility: hidden;
+}
+:where([data-svc='hero-copy']) {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  max-width: 38rem;
+  min-width: 0;
+  pointer-events: auto;
+}
+/*
+ * The copy shade: light falling off the picture from the banner's own edges, so the copy holds
+ * 4.5:1 over a white picture while the rest stays clear. It is the page colour over the whole
+ * banner (or carousel card), seen through one plain gradient that the banner sizes from where the
+ * copy actually is (Hero.tsx, shadeShape):
+ *   - pool: ellipses around the start corner of the foot (or the foot under centred copy). Full
+ *     strength over the copy, deepening towards the corner, then a smootherstep fade, so a short
+ *     title shades less than a long one and no edge, corner or straight run shows.
+ *   - band: when the copy spans the banner (phones), the same light rising flat from the foot to
+ *     the copy's top, then a long fade, so the picture above stays untouched.
+ * The element is the banner's own size and every gradient reaches nothing inside it, so nothing
+ * overflows and no edge lands on a pixel. Knobs:
+ *   --svc-copy-shade               its strength over the copy, 0 to 1 (0 switches it off)
+ *   --svc-copy-shade-reach         how far past the copy it fades out, sideways and upwards
+ *   --svc-copy-shade-reach-inline  the sideways fade alone (wins over the reach)
+ *   --svc-copy-shade-reach-block   the upward fade alone (wins over the reach)
+ *   --svc-copy-shade-color         its colour; the look's page colour by default
+ */
+:where([data-svc='hero-shade']) {
+  --svc-shade-fx: var(--svc-copy-shade-reach-inline, var(--svc-copy-shade-reach, clamp(12rem, 28cqw, 40rem)));
+  --svc-shade-fy: var(--svc-copy-shade-reach-block, var(--svc-copy-shade-reach, clamp(8rem, 15cqw, 17rem)));
+  --svc-shade-r: var(--svc-shade-rise, 65%);
+  /* Full strength over the copy, deepening to the page colour at the foot, so there is no flat
+     plateau whose rim the eye can find. 0 still switches the whole shade off. */
+  --svc-shade-k: var(--svc-copy-shade, 0.78);
+  --svc-shade-foot: min(1, calc(var(--svc-shade-k) * 1.28));
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: var(--svc-copy-shade-color, var(--color-bg));
+  /* Smootherstep, sampled every tenth of the fade. */
+  mask-image:
+    linear-gradient(
+      to top,
+      rgb(0 0 0 / var(--svc-shade-foot)) 0,
+      rgb(0 0 0 / var(--svc-shade-k)) var(--svc-shade-r),
+      rgb(0 0 0 / calc(var(--svc-shade-k) * 0.991)) calc(var(--svc-shade-r) + var(--svc-shade-fy) * 0.1),
+      rgb(0 0 0 / calc(var(--svc-shade-k) * 0.942)) calc(var(--svc-shade-r) + var(--svc-shade-fy) * 0.2),
+      rgb(0 0 0 / calc(var(--svc-shade-k) * 0.837)) calc(var(--svc-shade-r) + var(--svc-shade-fy) * 0.3),
+      rgb(0 0 0 / calc(var(--svc-shade-k) * 0.683)) calc(var(--svc-shade-r) + var(--svc-shade-fy) * 0.4),
+      rgb(0 0 0 / calc(var(--svc-shade-k) * 0.5)) calc(var(--svc-shade-r) + var(--svc-shade-fy) * 0.5),
+      rgb(0 0 0 / calc(var(--svc-shade-k) * 0.317)) calc(var(--svc-shade-r) + var(--svc-shade-fy) * 0.6),
+      rgb(0 0 0 / calc(var(--svc-shade-k) * 0.163)) calc(var(--svc-shade-r) + var(--svc-shade-fy) * 0.7),
+      rgb(0 0 0 / calc(var(--svc-shade-k) * 0.058)) calc(var(--svc-shade-r) + var(--svc-shade-fy) * 0.8),
+      rgb(0 0 0 / calc(var(--svc-shade-k) * 0.009)) calc(var(--svc-shade-r) + var(--svc-shade-fy) * 0.9),
+      transparent calc(var(--svc-shade-r) + var(--svc-shade-fy))
+    );
+}
+:where([data-svc='hero-shade'][data-shape='pool']) {
+  /* --svc-shade-x is measured from the inline start. */
+  --svc-shade-at: var(--svc-shade-x, 0px) 100%;
+  mask-image:
+    radial-gradient(
+      var(--svc-shade-rx) var(--svc-shade-ry) at var(--svc-shade-at),
+      rgb(0 0 0 / var(--svc-shade-foot)) 0,
+      rgb(0 0 0 / var(--svc-shade-k)) var(--svc-shade-core),
+      rgb(0 0 0 / calc(var(--svc-shade-k) * 0.991)) calc(var(--svc-shade-core) + (100% - var(--svc-shade-core)) * 0.1),
+      rgb(0 0 0 / calc(var(--svc-shade-k) * 0.942)) calc(var(--svc-shade-core) + (100% - var(--svc-shade-core)) * 0.2),
+      rgb(0 0 0 / calc(var(--svc-shade-k) * 0.837)) calc(var(--svc-shade-core) + (100% - var(--svc-shade-core)) * 0.3),
+      rgb(0 0 0 / calc(var(--svc-shade-k) * 0.683)) calc(var(--svc-shade-core) + (100% - var(--svc-shade-core)) * 0.4),
+      rgb(0 0 0 / calc(var(--svc-shade-k) * 0.5)) calc(var(--svc-shade-core) + (100% - var(--svc-shade-core)) * 0.5),
+      rgb(0 0 0 / calc(var(--svc-shade-k) * 0.317)) calc(var(--svc-shade-core) + (100% - var(--svc-shade-core)) * 0.6),
+      rgb(0 0 0 / calc(var(--svc-shade-k) * 0.163)) calc(var(--svc-shade-core) + (100% - var(--svc-shade-core)) * 0.7),
+      rgb(0 0 0 / calc(var(--svc-shade-k) * 0.058)) calc(var(--svc-shade-core) + (100% - var(--svc-shade-core)) * 0.8),
+      rgb(0 0 0 / calc(var(--svc-shade-k) * 0.009)) calc(var(--svc-shade-core) + (100% - var(--svc-shade-core)) * 0.9),
+      transparent 100%
+    );
+}
+:where([dir='rtl'] [data-svc='hero-shade'][data-shape='pool']) {
+  --svc-shade-at: right var(--svc-shade-x, 0px) bottom 0;
+}
+:where([data-svc='hero-kicker']) {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--color-accent);
+}
+/* The clamp clips at the padding edge, and at the tight leading the looks use the last line's
+   descenders (g, p, y) reach below its line box: the padding keeps them inside the clip, and the
+   negative margin gives the room back so nothing below moves. */
+:where([data-svc='hero-title']) {
+  margin: 0 0 -0.2em;
+  padding-block-end: 0.2em;
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 4.4cqw, 3.75rem);
+  font-weight: 700;
+  line-height: 1.02;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  color: var(--color-fg);
+}
+:where([data-svc='hero-meta']) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.875rem;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-fg-muted);
+}
+:where([data-svc='hero-plot']) {
+  margin: 0;
+  max-width: 60ch;
+  font-size: 1rem;
+  line-height: 1.5;
+  color: var(--color-fg-muted);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+:where([data-svc='hero-actions']) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+}
+
+/* Spotlight: the copy centred under large type. */
+:where([data-svc='hero'][data-variant='spotlight']) :where([data-svc='hero-slides']) > :where([data-svc='hero-slide']) {
+  justify-content: center;
+  text-align: center;
+}
+:where([data-svc='hero'][data-variant='spotlight']) :where([data-svc='hero-copy']) {
+  align-items: center;
+  max-width: 46rem;
+}
+:where([data-svc='hero'][data-variant='spotlight']) :where([data-svc='hero-title']) {
+  font-size: clamp(2.5rem, 6.4cqw, 5.75rem);
+  line-height: 0.98;
+}
+:where([data-svc='hero'][data-variant='spotlight']) :where([data-svc='hero-meta'], [data-svc='hero-actions']) {
+  justify-content: center;
+}
+:where([data-svc='hero'][data-variant='spotlight']) :where([data-svc='hero-poster']) {
+  display: none;
+}
+
+/* Carousel: large cards along a track, the neighbours peeking in at both sides. */
+:where([data-svc='hero'][data-variant='carousel']) {
+  padding-block: 1rem 0.5rem;
+}
+:where([data-svc='hero-track']) {
+  display: flex;
+  gap: var(--svc-hero-gap);
+  transform: translateX(calc(((100cqw - var(--svc-hero-card)) / 2 - var(--svc-hero-index, 0) * (var(--svc-hero-card) + var(--svc-hero-gap))) * var(--svc-dir)));
+}
+:where([data-svc='hero-track']) > :where([data-svc='hero-slide']) {
+  flex: 0 0 var(--svc-hero-card);
+  min-width: 0;
+  cursor: pointer;
+}
+/* The copies before the first card follow the real slides in the document and are placed first
+   here; --svc-hero-index counts them (Hero.tsx, useLoopTrack). */
+:where([data-svc='hero-track']) > :where([data-svc='hero-slide'][data-clone='start']) {
+  order: -1;
+}
+:where([data-svc='hero-track']) > :where([data-svc='hero-slide'][data-state='idle'], [data-svc='hero-slide'][data-state='leaving']) {
+  visibility: visible;
+  opacity: 0.42;
+  transform: scale(0.94);
+}
+:where([data-svc='hero-card']) {
+  position: relative;
+  height: clamp(16rem, 40cqw, 34rem);
+  overflow: hidden;
+  border-radius: var(--radius-xl, 1rem);
+  background: var(--color-surface);
+  box-shadow: var(--elevation-2);
+  display: flex;
+  align-items: flex-end;
+}
+:where([data-svc='hero-card']) > :where([data-svc='hero-copy']) {
+  position: relative;
+  z-index: 3;
+  padding: 1.5rem clamp(1rem, 3cqw, 2.5rem);
+  max-width: 34rem;
+}
+:where([data-svc='hero-card']) :where([data-svc='hero-title']) {
+  font-size: clamp(1.5rem, 3.2cqw, 2.75rem);
+}
+:where([data-svc='hero-card']) :where([data-svc='hero-poster']) {
+  display: none;
+}
+
+/* Controls: a small pill at the end of the billboard, centred under the spotlight and the carousel. */
+:where([data-svc='hero-controls']) {
+  position: absolute;
+  z-index: 4;
+  inset-inline-end: var(--svc-gutter);
+  bottom: 1.25rem;
+  display: flex;
+  align-items: center;
+  gap: 0.125rem;
+  padding: 0.125rem;
+  border-radius: 999px;
+  background: var(--color-glass);
+  border: 1px solid var(--color-glass-border);
+  color: var(--color-on-glass);
+}
+:where([data-svc='hero'][data-variant='spotlight']) :where([data-svc='hero-controls']) {
+  inset-inline: 0;
+  margin-inline: auto;
+  width: max-content;
+}
+:where([data-svc='hero'][data-variant='carousel']) :where([data-svc='hero-controls']) {
+  position: relative;
+  bottom: auto;
+  inset-inline: auto;
+  justify-self: center;
+  margin-top: 0.75rem;
+  background: transparent;
+  border-color: transparent;
+  color: var(--color-fg-muted);
+}
+:where([data-svc='hero-control']) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+:where([data-svc='hero-control']):hover {
+  background: color-mix(in srgb, currentColor 16%, transparent);
+}
+:where([dir='rtl'] [data-svc='hero-control'][data-control='previous'], [dir='rtl'] [data-svc='hero-control'][data-control='next']) svg {
+  transform: scaleX(-1);
+}
+:where([data-svc='hero-ticks']) {
+  display: flex;
+  align-items: center;
+}
+:where([data-svc='hero-tick']) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 2rem;
+  padding-inline: 0.3125rem;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+:where([data-svc='hero-tick-bar']) {
+  position: relative;
+  display: block;
+  width: 0.375rem;
+  height: 0.375rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 40%, transparent);
+}
+:where([data-svc='hero-tick'][data-current]) :where([data-svc='hero-tick-bar']) {
+  width: 1.75rem;
+  background: color-mix(in srgb, currentColor 22%, transparent);
+}
+:where([data-svc='hero-tick-fill']) {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--color-accent-solid);
+  transform-origin: left center;
+}
+:where([dir='rtl'] [data-svc='hero-tick-fill']) {
+  transform-origin: right center;
+}
+:where([data-svc='hero-control'], [data-svc='hero-tick']):focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+/*
+ * On touch, the banner's controls and a row's See all take presses over at least the top bar's
+ * floor, calc(44rem / 15), through a clear layer centred on each, so nothing is drawn differently.
+ * The slide ticks grow only in height: wider, they would cover one another. The banner counts these
+ * areas when it keeps its controls clear of the actions.
+ */
+@media (pointer: coarse) {
+  :where([data-svc='hero-control'], [data-svc='hero-tick'], [data-svc='row-see-all']) {
+    position: relative;
+  }
+  :where([data-svc='hero-control'], [data-svc='hero-tick'], [data-svc='row-see-all'])::before {
+    content: '';
+    position: absolute;
+    inset-block: min(0px, calc((100% - 44rem / 15) / 2));
+    inset-inline: 0;
+  }
+  :where([data-svc='hero-control'])::before {
+    inset-inline: min(0px, calc((100% - 44rem / 15) / 2));
+  }
+}
+
+/*
+ * Phones: the picture stays a picture. The copy sits at the foot under a tall clear room
+ * (--svc-hero-art-room), tightened so it never climbs into that room: the meta keeps one line, the
+ * plot two. The shade then rises from the foot to the copy's top and fades out over a long ramp,
+ * and the room above stays untouched. A look that changes the room should keep at least a third
+ * of the banner clear above the fade.
+ */
+@media (max-width: 639px) {
+  :where([data-svc='hero']) {
+    --svc-hero-art-room: max(calc(var(--svc-top-bar-offset, 0px) + 16rem), 100cqw);
+    --svc-hero-card-art-room: 74cqw;
+    --svc-hero-card: 88cqw;
+    --svc-hero-gap: 0.625rem;
+  }
+  :where([data-svc='hero-slides']) > :where([data-svc='hero-slide']) {
+    padding: var(--svc-hero-art-room) var(--svc-gutter) 3.75rem;
+  }
+  :where([data-svc='hero-shade']) {
+    --svc-shade-fy: var(--svc-copy-shade-reach-block, var(--svc-copy-shade-reach, 10rem));
+  }
+  :where([data-svc='hero-meta']) {
+    flex-wrap: nowrap;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  :where([data-svc='hero-plot']) {
+    -webkit-line-clamp: 2;
+    font-size: 0.9375rem;
+  }
+  :where([data-svc='hero-actions']) {
+    gap: 0.625rem;
+  }
+  /* Only the foot blends into the page: the copy spans the phone, so a start-edge scrim would
+     darken the clear room for nothing. */
+  :where([data-svc='hero-scrim']),
+  :where([dir='rtl'] [data-svc='hero-scrim']) {
+    background: linear-gradient(to top, var(--color-bg) 0%, color-mix(in srgb, var(--color-bg) 55%, transparent) 14%, transparent 34%);
+  }
+  :where([data-svc='hero-poster']) {
+    top: calc(var(--svc-top-bar-offset, 0px) + 1.25rem);
+    height: calc(var(--svc-hero-art-room) - var(--svc-top-bar-offset, 0px) - 2.5rem);
+  }
+  :where([data-svc='hero-control'][data-control='previous'], [data-svc='hero-control'][data-control='next']) {
+    display: none;
+  }
+  :where([data-svc='hero-controls']) {
+    inset-inline: 0;
+    bottom: 0.75rem;
+    margin-inline: auto;
+    width: max-content;
+  }
+  /* A carousel card grows to its copy under its own clear room, instead of a fixed height the copy
+     fills. */
+  :where([data-svc='hero-card']) {
+    height: auto;
+    min-height: 0;
+    padding-top: var(--svc-hero-card-art-room);
+  }
+}
+
+/*
+ * A short window (a phone held sideways, a high zoom): the banner's copy would not fit the room
+ * under the bars, so the banner marks itself `data-room="short"`, or `"tight"` under about 20rem
+ * (Hero.tsx, useHeroRoom), and draws a compact copy that fits: the plot goes, the spacing tightens,
+ * and in a tight room the kicker and meta go and the title keeps one line. A carousel card takes
+ * the room left beside its controls. These rules are not in :where(): a fit to the window comes
+ * before a look's spacing for tall banners. A look restyles the compact banner with rules that name
+ * `[data-room]` and outweigh these.
+ */
+[data-svc='hero'][data-room] [data-svc='hero-frame'] [data-svc='hero-slides'] [data-svc='hero-slide'] {
+  padding-block: calc(var(--svc-top-bar-offset, 0px) + 0.75rem) 3.25rem;
+}
+[data-svc='hero'][data-room] [data-svc='hero-frame'] [data-svc='hero-copy'] {
+  gap: 0.5rem;
+}
+[data-svc='hero'][data-room] [data-svc='hero-frame'] [data-svc='hero-plot'] {
+  display: none;
+}
+[data-svc='hero'][data-room] [data-svc='hero-frame'] [data-svc='hero-actions'] {
+  margin-top: 0;
+}
+[data-svc='hero'][data-room='tight'] [data-svc='hero-frame'] :is([data-svc='hero-kicker'], [data-svc='hero-meta']) {
+  display: none;
+}
+[data-svc='hero'][data-room='tight'] [data-svc='hero-frame'] [data-svc='hero-title'] {
+  -webkit-line-clamp: 1;
+}
+/* One row of actions: the primary one. The title page, a press on the art away, has the rest. */
+[data-svc='hero'][data-room='tight'] [data-svc='hero-frame'] [data-svc='hero-actions'] {
+  flex-wrap: nowrap;
+}
+[data-svc='hero'][data-room='tight'] [data-svc='hero-frame'] [data-svc='hero-actions'] > [data-svc='action'][data-variant='secondary'] {
+  display: none;
+}
+[data-svc='hero'][data-room][data-variant='carousel'] [data-svc='hero-frame'] [data-svc='hero-track'] [data-svc='hero-card'] {
+  height: max(9rem, calc(var(--svc-hero-room) - 5.75rem));
+  min-height: 0;
+  padding-top: 0;
+}
+[data-svc='hero'][data-room] [data-svc='hero-frame'] [data-svc='hero-track'] [data-svc='hero-card'] > [data-svc='hero-copy'] {
+  padding: 0.75rem clamp(0.875rem, 2.5cqw, 1.5rem);
+}
+
+/*
+ * Slide controls under the copy: the banner reads where its controls really are, touch hit areas
+ * included, and lifts the copy by `--svc-hero-controls-clear` so the actions end at least 8px above
+ * any control in their column (Hero.tsx, placeControlsClear). It follows each look's own control
+ * size and place, so no look needs a fixed allowance for them, full or compact. Not in :where(): a
+ * measured fit comes before a look's spacing.
+ */
+[data-svc='hero'] [data-svc='hero-frame'] :is([data-svc='hero-slide'], [data-svc='hero-card']) > [data-svc='hero-copy'] {
+  margin-block-end: var(--svc-hero-controls-clear, 0px);
+}
+
+/* -------------------------------------------------------------------- rows */
+
+:where([data-svc='row']) {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  min-width: 0;
+  /* The track's padding for lifted cards is taken back by its negative margin, so without this the
+     next heading would sit right under the caption lines. A skeleton row has the same room, so
+     nothing moves when the titles arrive. */
+  margin-block-end: var(--svc-row-space);
+}
+:where([data-svc='row-header']) {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  min-width: 0;
+  padding-inline: var(--svc-gutter);
+}
+:where([data-svc='row-title']) {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-display);
+  font-size: clamp(1.0625rem, 1.5vw, 1.375rem);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--color-fg);
+}
+:where([data-svc='row-count']) {
+  flex: none;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-fg-subtle);
+}
+:where([data-svc='row-see-all']) {
+  flex: none;
+  margin-inline-start: auto;
+  padding: 0.25rem 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--color-fg-muted);
+  text-decoration: none;
+  cursor: pointer;
+}
+:where([data-svc='row-see-all']):hover {
+  color: var(--color-fg);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+:where([data-svc='row-see-all']):focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+  border-radius: 0.25rem;
+}
+:where([data-svc='row-body']) {
+  position: relative;
+  --svc-fade-start: 0px;
+  --svc-fade-end: 0px;
+}
+:where([data-svc='row-body']:not([data-at-start])) {
+  --svc-fade-start: max(var(--svc-gutter), 1.5rem);
+}
+:where([data-svc='row-body']:not([data-at-end])) {
+  --svc-fade-end: max(var(--svc-gutter), 1.5rem);
+}
+:where([data-svc='row-track']) {
+  display: flex;
+  gap: var(--svc-card-gap, 0.75rem);
+  margin: calc(-1 * var(--svc-track-pad)) 0;
+  padding: var(--svc-track-pad) var(--svc-gutter);
+  list-style: none;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: var(--svc-gutter);
+  scrollbar-width: none;
+  mask-image: linear-gradient(to right, transparent 0, #000 var(--svc-fade-start), #000 calc(100% - var(--svc-fade-end)), transparent 100%);
+}
+:where([dir='rtl'] [data-svc='row-track']) {
+  mask-image: linear-gradient(to left, transparent 0, #000 var(--svc-fade-start), #000 calc(100% - var(--svc-fade-end)), transparent 100%);
+}
+:where([data-svc='row-track'])::-webkit-scrollbar {
+  display: none;
+}
+:where([data-svc='row-item']) {
+  position: relative;
+  flex: 0 0 auto;
+  width: var(--svc-card-width, 10.5rem);
+  scroll-snap-align: start;
+}
+:where([data-svc='row-item']):hover,
+:where([data-svc='row-item']):focus-within {
+  z-index: 1;
+}
+:where([data-svc='row'][data-variant='numbered']) :where([data-svc='row-item']) {
+  width: calc(var(--svc-card-width) + var(--svc-numeral-width));
+}
+:where([data-svc='card-placeholder']) {
+  display: block;
+  aspect-ratio: 2 / 3;
+  border-radius: var(--svc-card-radius);
+  background: var(--color-skeleton);
+}
+:where([data-svc='row'][data-variant='numbered']) :where([data-svc='card-placeholder']) {
+  width: var(--svc-card-width);
+  margin-inline-start: auto;
+}
+:where([data-svc='row'][data-art='landscape']) :where([data-svc='card-placeholder']) {
+  aspect-ratio: 16 / 9;
+}
+/* A row's stand-in for keyboard focus until its cards are drawn: the first placeholder card. */
+:where([data-svc='row-pending']) {
+  display: block;
+  border-radius: var(--svc-card-radius);
+  outline: none;
+}
+:where([data-svc='row-pending']):focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 3px;
+}
+:where([data-svc='row-empty']) {
+  padding: 1rem var(--svc-gutter);
+  color: var(--color-fg-muted);
+}
+:where([data-svc='row-page'][data-dir]) {
+  display: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  :where([data-svc='row-page'][data-dir]:not([hidden])) {
+    position: absolute;
+    z-index: 3;
+    top: 0;
+    bottom: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: max(var(--svc-gutter), 2.75rem);
+    padding: 0;
+    border: 0;
+    color: var(--color-fg);
+    background: transparent;
+    cursor: pointer;
+    opacity: 0;
+  }
+  :where([data-svc='row-page'][data-dir='previous']) {
+    inset-inline-start: 0;
+    background: linear-gradient(to right, color-mix(in srgb, var(--color-bg) 85%, transparent), transparent);
+  }
+  :where([data-svc='row-page'][data-dir='next']) {
+    inset-inline-end: 0;
+    background: linear-gradient(to left, color-mix(in srgb, var(--color-bg) 85%, transparent), transparent);
+  }
+  :where([dir='rtl'] [data-svc='row-page'][data-dir='previous']) {
+    background: linear-gradient(to left, color-mix(in srgb, var(--color-bg) 85%, transparent), transparent);
+  }
+  :where([dir='rtl'] [data-svc='row-page'][data-dir='next']) {
+    background: linear-gradient(to right, color-mix(in srgb, var(--color-bg) 85%, transparent), transparent);
+  }
+  :where([data-svc='row-body']):hover > :where([data-svc='row-page'][data-dir]) {
+    opacity: 1;
+  }
+  :where([data-svc='row-page'][data-dir]):hover svg {
+    transform: scale(1.2);
+  }
+}
+:where([dir='rtl'] [data-svc='row-page'][data-dir]) svg {
+  rotate: 180deg;
+}
+
+/*
+ * Page marks: one bar per page of the track, the page in view lit. Hidden here, so no look changes
+ * until it opts in with `display: flex` on row-pages; the rest of the layout is ready for it. They
+ * sit at the inline end of the heading line, and the heading keeps room for them while they show.
+ */
+:where([data-svc='row-pages']) {
+  display: none;
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  inset-inline-end: var(--svc-gutter);
+  height: 1.75rem;
+  max-width: var(--svc-pages-width);
+  align-items: center;
+  gap: 0.1875rem;
+  pointer-events: none;
+}
+:where([data-svc='row-pages']) > :where([data-svc='row-page']) {
+  flex: 0 1 0.875rem;
+  min-width: 0.25rem;
+  height: 0.1875rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-fg) 26%, transparent);
+}
+:where([data-svc='row-pages']) > :where([data-svc='row-page'][data-current]) {
+  background: var(--color-fg);
+}
+/* The reference look shows them (as a stand-in, or named in the gallery as _default); a look that
+   does the same gets the heading's room with it. */
+:where([data-svc='row'][data-look='reference'], :root[data-service='_default'] [data-svc='row']) > :where([data-svc='row-pages']) {
+  display: flex;
+}
+:where([data-svc='row']:has(> [data-svc='row-pages'])) > :where([data-svc='row-header']) {
+  padding-inline-end: calc(var(--svc-gutter) + var(--svc-pages-room, 0px));
+}
+:where([data-svc='row']) {
+  --svc-pages-width: min(40%, 12rem);
+}
+:where([data-svc='row'][data-look='reference'], :root[data-service='_default'] [data-svc='row']) {
+  --svc-pages-room: calc(var(--svc-pages-width) + 0.75rem);
+}
+@media (max-width: 639px) {
+  :where([data-svc='row']) {
+    --svc-pages-width: min(26%, 5.5rem);
+  }
+}
+
+/* The numbered row: a large outlined numeral with its poster overlapping it. */
+:where([data-svc='rank']) {
+  display: flex;
+  align-items: flex-end;
+}
+:where([data-svc='rank-numeral']) {
+  flex: 0 0 var(--svc-numeral-width);
+  margin-inline-end: calc(var(--svc-numeral-width) * -0.22);
+  font-family: var(--font-numeric, var(--font-display));
+  font-size: calc(var(--svc-card-width) * 1.62);
+  font-weight: 800;
+  line-height: 0.74;
+  letter-spacing: -0.06em;
+  text-align: end;
+  white-space: nowrap;
+  color: var(--color-bg);
+  -webkit-text-stroke: max(2px, 0.018em) var(--color-fg-subtle);
+  paint-order: stroke fill;
+  user-select: none;
+}
+:where([data-svc='rank-numeral'][data-digits='2']) {
+  font-size: calc(var(--svc-card-width) * 1.12);
+  letter-spacing: -0.12em;
+}
+:where([data-svc='rank-numeral'][data-skeleton]) {
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  align-self: stretch;
+  padding-inline-end: calc(var(--svc-numeral-width) * 0.3);
+  -webkit-text-stroke: 0;
+}
+:where([data-svc='skeleton-block'][data-shape='numeral']) {
+  width: 52%;
+  height: 76%;
+  border-radius: calc(var(--svc-card-width) * 0.14);
+}
+:where([data-svc='rank']) > :where([data-svc='card-skeleton']) {
+  position: relative;
+  flex: 0 0 var(--svc-card-width);
+  min-width: 0;
+}
+:where([data-svc='rank']) > :where([data-svc='card']) {
+  position: relative;
+  flex: 0 0 var(--svc-card-width);
+  min-width: 0;
+}
+
+/* ------------------------------------------------------------------- cards */
+
+:where([data-svc='card']) {
+  position: relative;
+  min-width: 0;
+}
+:where([data-svc='card-link']) {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+  outline: none;
+}
+:where([data-svc='card-frame']) {
+  position: relative;
+  display: block;
+  border-radius: var(--svc-card-radius);
+  transform-origin: center;
+}
+:where([data-svc='card-art']) {
+  position: relative;
+  display: block;
+  border-radius: inherit;
+}
+/*
+ * A card whose picture is missing or failed shows the kit's tile (`[data-poster-fallback]`). Where
+ * the caption is not always on screen, the tile carries the title in place of its two initials, so
+ * a row of failed art still reads; a wide backdrop card shows its foot's title (card-art-title) for
+ * the same reason, whether or not the look shows that title over pictures. Knobs:
+ *   --svc-art-name-font, --svc-art-name-size, --svc-art-name-weight, --svc-art-name-lines
+ */
+:where([data-svc='card-art-name']) {
+  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  align-items: flex-end;
+  padding: 0.625rem 0.75rem;
+  border-radius: inherit;
+  pointer-events: none;
+  font-family: var(--svc-art-name-font, var(--svc-art-title-font, var(--font-display)));
+  font-size: var(--svc-art-name-size, 0.9375rem);
+  font-weight: var(--svc-art-name-weight, var(--svc-art-title-weight, 700));
+  line-height: 1.15;
+  color: var(--color-on-glass);
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.5);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+/* The words come from the element's data-title, so the card's text holds the title once. */
+:where([data-svc='card-art-name'])::before {
+  content: attr(data-title);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--svc-art-name-lines, 4);
+  overflow: hidden;
+}
+:where([data-svc='card']:not([data-caption='always'])) :where([data-svc='card-art']:has([data-poster-fallback])) > :where([data-svc='card-art-name']) {
+  display: flex;
+}
+:where([data-svc='card']:not([data-caption='always'])) :where([data-svc='card-frame']:has(> [data-svc='card-art'] [data-poster-fallback])) > :where([data-svc='card-art-foot']) :where([data-svc='card-art-title']) {
+  display: block;
+}
+/* The title stands in for the initials. */
+:where([data-svc='card']:not([data-caption='always'])) :where([data-svc='card-art']) :where([data-poster-fallback]) > * {
+  visibility: hidden;
+}
+:where([data-svc='card-art'] .svc-poster, [data-svc='preview-art'] .svc-poster, [data-svc='brand-art'] .svc-poster) {
+  border-radius: var(--svc-card-radius);
+}
+/*
+ * A wide card with only a poster: the whole poster standing at the inline end, the same picture
+ * blurred into a field behind it, and the title in the room beside it. Knobs (on the look's root or
+ * any ancestor):
+ *   --svc-fallback-field-opacity  how strongly the blurred picture shows (0 leaves the title's tint)
+ *   --svc-fallback-scrim          the shade over the field that keeps the title readable
+ *   --svc-fallback-inset          room around the standing poster (0: flush with the card's edges)
+ *   --svc-fallback-poster-radius  the standing poster's corners
+ *   --svc-fallback-poster-shadow  the shadow that lifts the poster off the field
+ *   --svc-fallback-title-font, --svc-fallback-title-size, --svc-fallback-title-weight,
+ *   --svc-fallback-title-color, --svc-fallback-title-lines   the title's type
+ */
+:where([data-svc='card-fallback']) {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  isolation: isolate;
+  container-type: inline-size;
+  border-radius: var(--svc-card-radius);
+  background-color: var(--color-surface-2);
+  background-image: var(--tint-dark);
+  --svc-fallback-inset-used: var(--svc-fallback-inset, 0px);
+}
+:where([data-svc='card-fallback-field']) {
+  z-index: 0;
+  background-position: center;
+  background-size: cover;
+  opacity: 0;
+}
+:where([data-svc='card-fallback-field'][data-state='loaded']) {
+  opacity: var(--svc-fallback-field-opacity, 0.9);
+}
+:where([data-svc='card-fallback'])::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: var(
+    --svc-fallback-scrim,
+    linear-gradient(to right, rgb(0 0 0 / 0.72) 0%, rgb(0 0 0 / 0.5) 45%, rgb(0 0 0 / 0.2) 70%, rgb(0 0 0 / 0.1) 100%),
+    linear-gradient(to top, rgb(0 0 0 / 0.35), transparent 55%)
+  );
+}
+:where([dir='rtl'] [data-svc='card-fallback'])::after {
+  background: var(
+    --svc-fallback-scrim,
+    linear-gradient(to left, rgb(0 0 0 / 0.72) 0%, rgb(0 0 0 / 0.5) 45%, rgb(0 0 0 / 0.2) 70%, rgb(0 0 0 / 0.1) 100%),
+    linear-gradient(to top, rgb(0 0 0 / 0.35), transparent 55%)
+  );
+}
+:where([data-svc='card-fallback-poster']) {
+  position: absolute;
+  z-index: 2;
+  top: var(--svc-fallback-inset-used);
+  bottom: var(--svc-fallback-inset-used);
+  inset-inline-end: var(--svc-fallback-inset-used);
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: var(--svc-fallback-poster-radius, 0);
+  background: rgb(255 255 255 / 0.06);
+  box-shadow: var(--svc-fallback-poster-shadow, 0 0 1.25rem 0.25rem rgb(0 0 0 / 0.45));
+}
+:where([data-svc='card-fallback-poster']) > :where(img) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+}
+:where([data-svc='card-fallback-poster']) > :where(img[data-state='loaded']) {
+  opacity: 1;
+}
+:where([data-svc='card-fallback-title']) {
+  position: absolute;
+  z-index: 3;
+  inset-inline-start: 6.5cqw;
+  bottom: 11cqw;
+  /* The room the poster leaves: its width is two thirds of the card's height, 37.5 % of its width. */
+  width: calc(100cqw - 37.5cqw - 13cqw - var(--svc-fallback-inset-used));
+  font-family: var(--svc-fallback-title-font, var(--font-display));
+  font-size: var(--svc-fallback-title-size, clamp(0.8125rem, 7.2cqw, 1.5rem));
+  font-weight: var(--svc-fallback-title-weight, 700);
+  line-height: 1.08;
+  letter-spacing: -0.01em;
+  color: var(--svc-fallback-title-color, var(--color-on-glass));
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.5);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--svc-fallback-title-lines, 3);
+  overflow: hidden;
+}
+
+/*
+ * A look that always shows the caption already names the title under the card, so the art does
+ * not set it again: the poster stands centred on its field, and the field takes an even, quiet
+ * dim instead of the shade that was there for the words.
+ */
+:where([data-svc='card'][data-caption='always']) :where([data-svc='card-fallback-title']) {
+  display: none;
+}
+:where([data-svc='card'][data-caption='always']) :where([data-svc='card-fallback-poster']) {
+  inset-inline: 0;
+  width: calc(37.5% - var(--svc-fallback-inset-used) * 4 / 3);
+  margin-inline: auto;
+}
+:where([data-svc='card'][data-caption='always']) :where([data-svc='card-fallback'])::after {
+  background: rgb(0 0 0 / 0.28);
+}
+
+/*
+ * Words over the foot of the art, for looks without captions: a wide card's title over its
+ * backdrop (card-art-title) and a continue card's time left (card-time-left). Both are hidden
+ * here, so no look changes until it shows one with `display: block`. The foot's shade rises from
+ * the art's lower edge and sizes to what shows: with both hidden the foot has no height and draws
+ * nothing. The words sit above the progress bar and stay clear of the badges at the top. Knobs:
+ *   --svc-art-foot-shade        the shade's strength, 0 to 1
+ *   --svc-art-foot-shade-color  its colour; the look's page colour by default
+ *   --svc-art-title-font, --svc-art-title-size, --svc-art-title-weight, --svc-art-title-lines
+ */
+:where([data-svc='card-art-foot']) {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  isolation: isolate;
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+  max-height: calc(100% - 2rem);
+  overflow: hidden;
+  border-end-start-radius: inherit;
+  border-end-end-radius: inherit;
+  pointer-events: none;
+  --svc-art-foot-fade: 2.5rem;
+  --svc-art-foot-pad: 0.625rem;
+}
+:where([data-svc='card-frame']:has(> [data-svc='card-progress'])) > :where([data-svc='card-art-foot']) {
+  --svc-art-foot-pad: 1.125rem;
+}
+:where([data-svc='card-art-foot'])::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(
+    to top,
+    var(--svc-art-foot-shade-color, var(--color-bg)) 0,
+    var(--svc-art-foot-shade-color, var(--color-bg)) calc(100% - var(--svc-art-foot-fade)),
+    color-mix(in srgb, var(--svc-art-foot-shade-color, var(--color-bg)) 72%, transparent) calc(100% - var(--svc-art-foot-fade) * 0.7),
+    color-mix(in srgb, var(--svc-art-foot-shade-color, var(--color-bg)) 34%, transparent) calc(100% - var(--svc-art-foot-fade) * 0.38),
+    color-mix(in srgb, var(--svc-art-foot-shade-color, var(--color-bg)) 8%, transparent) calc(100% - var(--svc-art-foot-fade) * 0.12),
+    transparent 100%
+  );
+  opacity: var(--svc-art-foot-shade, 0.8);
+}
+:where([data-svc='card-art-title'], [data-svc='card-time-left']) {
+  display: none;
+  min-width: 0;
+  padding: var(--svc-art-foot-fade) 0.625rem var(--svc-art-foot-pad);
+}
+:where([data-svc='card-art-title']) {
+  flex: 1 1 auto;
+  font-family: var(--svc-art-title-font, var(--font-display));
+  font-size: var(--svc-art-title-size, 0.9375rem);
+  font-weight: var(--svc-art-title-weight, 700);
+  line-height: 1.15;
+  letter-spacing: -0.005em;
+  color: var(--color-on-glass);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+/* The text inside clamps its own lines, so the look's one `display: block` is all it takes. */
+:where([data-svc='card-art-title-text']) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--svc-art-title-lines, 2);
+  overflow: hidden;
+}
+:where([data-svc='card-time-left']) {
+  flex: none;
+  margin-inline-start: auto;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--color-on-glass-muted);
+}
+/*
+ * On a wide card drawn from a poster, the title stands beside the poster, so the foot (shade and
+ * time left) keeps to the poster's own column and never dims the title.
+ */
+:where([data-svc='card-frame']:has(> [data-svc='card-art'][data-art='landscape'][data-art-src='poster']:not([data-failed]))) > :where([data-svc='card-art-foot']) {
+  inset-inline: auto var(--svc-fallback-inset, 0px);
+  bottom: var(--svc-fallback-inset, 0px);
+  width: calc(37.5% - var(--svc-fallback-inset, 0px) * 4 / 3);
+  border-end-start-radius: var(--svc-fallback-poster-radius, 0);
+  border-end-end-radius: var(--svc-fallback-poster-radius, 0);
+}
+:where([data-svc='card-frame']:has(> [data-svc='card-art'][data-art='landscape'][data-art-src='poster']:not([data-failed]))) :where([data-svc='card-time-left']) {
+  padding-inline: 0.375rem;
+  white-space: normal;
+  text-align: end;
+}
+@media (max-width: 639px) {
+  :where([data-svc='card-art-foot']) {
+    --svc-art-foot-fade: 1.875rem;
+  }
+  :where([data-svc='card-art-title']) {
+    font-size: var(--svc-art-title-size, 0.8125rem);
+  }
+}
+
+:where([data-svc='card-sheen']) {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+}
+:where([data-svc='card-link']):focus-visible :where([data-svc='card-frame']),
+:where([data-svc='grid'] [role='listbox']):focus-visible :where([data-svc='card'][data-current]) :where([data-svc='card-frame']) {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 3px;
+}
+:where([data-svc='card-badges']) {
+  position: absolute;
+  top: 0.375rem;
+  inset-inline-start: 0.375rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  max-width: calc(100% - 0.75rem);
+}
+:where([data-svc='card-badge'], [data-svc='card-mark'], [data-svc='card-lock']) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.125rem 0.375rem;
+  border-radius: 0.25rem;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+  background: var(--color-glass-strong);
+  color: var(--color-on-glass);
+}
+:where([data-svc='card-lock']) {
+  padding-inline: 0.25rem;
+}
+:where([data-svc='card-marks']) {
+  position: absolute;
+  top: 0.375rem;
+  inset-inline-end: 0.375rem;
+  display: flex;
+  gap: 0.25rem;
+}
+:where([data-svc='card-mark'][data-mark='my-list']) {
+  background: var(--color-glass-accent);
+  color: var(--color-glass-accent-fg);
+}
+:where([data-svc='card-progress']) {
+  position: absolute;
+  inset-inline: 0.5rem;
+  bottom: 0.5rem;
+  height: 0.25rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-on-glass) 30%, transparent);
+}
+:where([data-svc='card-progress-fill']) {
+  display: block;
+  height: 100%;
+  background: var(--color-accent-solid);
+  transform-origin: left center;
+}
+:where([dir='rtl'] [data-svc='card-progress-fill']) {
+  transform-origin: right center;
+}
+/* Continue cards: the progress runs along the art's foot edge. */
+:where([data-svc='row'][data-variant='continue']) :where([data-svc='card-progress']) {
+  inset-inline: 0;
+  bottom: 0;
+  height: 0.25rem;
+  border-radius: 0 0 var(--svc-card-radius) var(--svc-card-radius);
+}
+:where([data-svc='card-caption']) {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  padding-top: 0.5rem;
+  min-width: 0;
+}
+:where([data-svc='card-title']) {
+  display: block;
+  height: 1.25rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+  color: var(--color-fg);
+}
+:where([data-svc='card-meta']) {
+  display: flex;
+  gap: 0.5rem;
+  height: 1rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-fg-subtle);
+}
+:where([data-svc='card'][data-caption='hover']) :where([data-svc='card-caption']) {
+  opacity: 0;
+}
+:where([data-svc='card'][data-caption='hover']):hover :where([data-svc='card-caption']),
+:where([data-svc='card'][data-caption='hover']):focus-within :where([data-svc='card-caption']),
+:where([data-svc='grid'] [role='listbox']):focus-visible :where([data-svc='card'][data-current]) :where([data-svc='card-caption']) {
+  opacity: 1;
+}
+:where([data-svc='card-action']) {
+  position: absolute;
+  z-index: 2;
+  top: 0.375rem;
+  inset-inline-end: 0.375rem;
+}
+@media (hover: hover) {
+  :where([data-svc='card-action']) {
+    opacity: 0;
+  }
+  :where([data-svc='card']):hover :where([data-svc='card-action']),
+  :where([data-svc='card']):focus-within :where([data-svc='card-action']) {
+    opacity: 1;
+  }
+  :where([data-svc='card']:has([data-svc='card-action'])):hover :where([data-svc='card-marks']) {
+    opacity: 0;
+  }
+}
+
+/* Hover states without motion: shadow and ring, which reduced motion keeps. */
+@media (hover: hover) {
+  :where([data-svc='card'][data-hover='lift'], [data-svc='card'][data-hover='scale']):hover :where([data-svc='card-frame']) {
+    box-shadow: var(--elevation-3);
+  }
+  :where([data-svc='card'][data-hover='glow']):hover :where([data-svc='card-frame']) {
+    box-shadow:
+      0 0 0 2px var(--color-accent-mark),
+      0 0 1.5rem var(--color-glow);
+  }
+}
+:where([data-svc='card'][data-hover='glow']):has(:focus-visible) :where([data-svc='card-frame']) {
+  box-shadow:
+    0 0 0 2px var(--color-accent-mark),
+    0 0 1.5rem var(--color-glow);
+}
+:where([data-svc='card'][data-open]) :where([data-svc='card-frame']) {
+  opacity: 0.35;
+}
+
+/* ----------------------------------------------------------- preview panel */
+
+:where([data-svc='preview']) {
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--radius-lg, 0.75rem);
+  border: 1px solid var(--color-edge);
+  background: var(--color-surface-2);
+  color: var(--color-fg);
+  box-shadow: var(--elevation-3);
+  outline: none;
+}
+:where([data-svc='preview'][data-pinned]) {
+  position: relative;
+  width: min(100%, 26rem);
+}
+:where([data-svc='preview-art']) {
+  position: relative;
+  display: block;
+}
+:where([data-svc='preview-art']) :where(.svc-poster) {
+  border-radius: 0;
+}
+:where([data-svc='preview-art']) :where(a) {
+  display: block;
+}
+:where([data-svc='preview-body']) {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.875rem 1rem 1rem;
+  min-width: 0;
+}
+:where([data-svc='preview-actions']) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.25rem;
+}
+:where([data-svc='preview-title']) {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1.2;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+:where([data-svc='preview-meta']) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.75rem;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-fg-muted);
+}
+:where([data-svc='preview-plot']) {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--color-fg-muted);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+:where([data-svc='preview']):focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/* ------------------------------------------------------------- brand tiles */
+
+:where([data-svc='brand']) {
+  position: relative;
+  min-width: 0;
+}
+:where([data-svc='brand-tile']) {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+  outline: none;
+}
+:where([data-svc='brand-art']) {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: var(--svc-card-radius);
+  border: 1px solid var(--color-edge);
+  background: radial-gradient(130% 120% at 50% 0%, var(--color-surface-3), var(--color-surface) 70%);
+  box-shadow: var(--elevation-1);
+}
+:where([data-svc='brand-art']) > :where(.svc-poster) {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  opacity: 0.45;
+}
+:where([data-svc='brand-name']) {
+  position: relative;
+  padding: 0.5rem;
+  font-family: var(--font-display);
+  font-size: calc(var(--svc-card-width, 15rem) * 0.105);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  text-align: center;
+  color: var(--color-fg);
+}
+:where([data-svc='brand-count']) {
+  display: block;
+  padding-top: 0.5rem;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-fg-muted);
+}
+@media (hover: hover) {
+  :where([data-svc='brand']):hover :where([data-svc='brand-art']) {
+    border-color: var(--color-accent-mark);
+    box-shadow:
+      0 0 0 1px var(--color-accent-mark),
+      0 0 1.75rem var(--color-glow);
+  }
+}
+:where([data-svc='brand-tile']):focus-visible :where([data-svc='brand-art']) {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 3px;
+}
+
+/* -------------------------------------------------------------------- grid */
+
+/* The grid adds no side padding: the page around it pads by the gutter, so the first column starts
+   under the heading's first letter. Its scroller keeps the scrollbar's room even when the titles fit,
+   so the columns end on the same line whether it scrolls or not. */
+:where([data-svc='grid']) {
+  height: 100%;
+  min-height: 0;
+}
+:where([data-svc='grid']) > :where([role='listbox']) {
+  scrollbar-gutter: stable;
+}
+:where([data-svc='grid-error']) {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 2 / 3;
+  padding: 0.75rem;
+  border: 1px dashed var(--color-edge);
+  border-radius: var(--svc-card-radius);
+  font-size: 0.8125rem;
+  text-align: center;
+  color: var(--color-fg-subtle);
+}
+:where([data-svc='grid'][data-art='landscape']) :where([data-svc='grid-error']) {
+  aspect-ratio: 16 / 9;
+}
+/* The grid while its first page loads, in the grid's own columns: TitleGridSkeleton sets the
+   column width, gap and top room the grid will use, so no card moves when the titles arrive. The
+   end keeps the scrollbar's room the grid's scroller will take. */
+:where([data-svc='grid-skeleton']) {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--svc-grid-cell, 10.5rem)), 1fr));
+  gap: var(--svc-grid-gap, 1rem);
+  padding-block-start: var(--svc-grid-top, 0.75rem);
+  padding-inline-end: var(--svc-scrollbar, 0px);
+  overflow: hidden;
+}
+:where([data-svc='grid-skeleton-cell']) {
+  min-width: 0;
+  container-type: inline-size;
+}
+/* As tall as the grid's row: the art at this cell's width, then the caption room. */
+:where([data-svc='grid-skeleton-slot']) {
+  height: calc(100cqw / var(--svc-grid-aspect, 0.6667) + var(--svc-grid-caption, 0px));
+  overflow: hidden;
+}
+
+/* --------------------------------------------------------------- skeletons */
+
+:where([data-svc='skeleton-block'], [data-svc='skeleton-line']) {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border-radius: 0.25rem;
+  background-color: var(--color-skeleton);
+}
+:where([data-svc='skeleton-block'][data-shape='art']) {
+  aspect-ratio: 2 / 3;
+  border-radius: var(--svc-card-radius);
+}
+:where([data-art='landscape']) > :where([data-svc='skeleton-block'][data-shape='art']) {
+  aspect-ratio: 16 / 9;
+}
+:where([data-svc='skeleton-block'][data-shape='wide'], [data-svc='skeleton-block'][data-shape='brand']) {
+  aspect-ratio: 16 / 9;
+  border-radius: var(--svc-card-radius);
+}
+:where([data-svc='skeleton-block'][data-shape='fill']) {
+  position: absolute;
+  inset: 0;
+  border-radius: 0;
+}
+:where([data-svc='skeleton-block'][data-shape='button']) {
+  width: 8rem;
+  height: 2.75rem;
+  border-radius: var(--radius-md, 0.5rem);
+}
+:where([data-svc='skeleton-line']) {
+  height: 0.875rem;
+}
+:where([data-svc='skeleton-line'][data-width='title']) {
+  width: 80%;
+  height: 1.25rem;
+}
+:where([data-svc='skeleton-line'][data-width='meta']) {
+  width: 45%;
+  height: 0.75rem;
+}
+:where([data-svc='card-caption']) > :where([data-svc='skeleton-line'][data-width='title']) {
+  height: 1rem;
+  margin-block: 0.125rem;
+}
+:where([data-svc='card-caption']) > :where([data-svc='skeleton-line'][data-width='meta']) {
+  height: 0.75rem;
+  margin-block: 0.125rem;
+}
+:where([data-svc='skeleton-line'][data-width='heading']) {
+  width: 11rem;
+  height: 1.375rem;
+}
+:where([data-svc='skeleton-line'][data-width='kicker']) {
+  width: 7rem;
+  height: 0.8125rem;
+}
+:where([data-svc='skeleton-line'][data-width='hero-title']) {
+  width: min(28rem, 75%);
+  height: clamp(2rem, 4.4cqw, 3.75rem);
+}
+:where([data-svc='skeleton-line'][data-width='plot']) {
+  width: 90%;
+}
+:where([data-svc='skeleton-line'][data-width='plot-short']) {
+  width: 55%;
+}
+:where([data-svc='hero'][data-skeleton]) :where([data-svc='hero-copy']) {
+  width: min(38rem, 100%);
+}
+:where([data-svc='hero'][data-skeleton]) :where([data-svc='skeleton-block'][data-shape='fill']) {
+  background-color: var(--color-surface);
+}
+:where([data-svc='brand'][data-skeleton]) {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+/* ------------------------------------------------------------------ motion */
+
+@media (prefers-reduced-motion: no-preference) {
+  :where(html:not([data-reduced-motion='true'])) {
+    /* Banner: a crossfade, or the next slide sliding in from the inline end. */
+    & :where([data-svc='hero-image'], [data-svc='hero-trailer']) {
+      transition: opacity 700ms var(--svc-ease);
+    }
+    & :where([data-svc='hero'][data-change='fade']) :where([data-svc='hero-layer'][data-state='active']) {
+      animation: svc-hero-fade-in var(--svc-hero-change-ms) var(--svc-ease-in-out) both;
+    }
+    & :where([data-svc='hero'][data-change='fade'], [data-svc='hero'][data-change='slide']) :where([data-svc='hero-layer'][data-state='leaving']) {
+      visibility: visible;
+      animation: svc-hero-hold var(--svc-hero-change-ms) step-end forwards;
+    }
+    & :where([data-svc='hero'][data-change='slide']) :where([data-svc='hero-layer'][data-state='active']) {
+      animation: svc-hero-slide-in var(--svc-hero-change-ms) var(--svc-ease-in-out) both;
+    }
+    & :where([data-svc='hero'][data-change='slide']) :where([data-svc='hero-layer'][data-state='leaving']) {
+      animation:
+        svc-hero-slide-out var(--svc-hero-change-ms) var(--svc-ease-in-out) both,
+        svc-hero-hold var(--svc-hero-change-ms) step-end forwards;
+    }
+    & :where([data-svc='hero'][data-direction='previous']) {
+      --svc-hero-from: -1;
+    }
+    & :where([data-svc='hero-slides']) > :where([data-svc='hero-slide'][data-state='active']) :where([data-svc='hero-copy']) {
+      animation: svc-hero-copy-in 720ms var(--svc-ease) 180ms both;
+    }
+    & :where([data-svc='hero-track']) {
+      transition: transform 760ms var(--svc-ease-in-out);
+    }
+    & :where([data-svc='hero-track']) > :where([data-svc='hero-slide']) {
+      transition:
+        opacity 600ms var(--svc-ease),
+        transform 760ms var(--svc-ease-in-out);
+    }
+    & :where([data-svc='hero-track']) > :where([data-svc='hero-slide'][data-state='active']) :where([data-svc='hero-copy']) {
+      animation: svc-hero-copy-in 640ms var(--svc-ease) 320ms both;
+    }
+    /* The slow drift: a gentle push-in that turns back, on the slide on show only. */
+    & :where([data-svc='hero'][data-drift]) :where([data-svc='hero-layer'][data-state='active'], [data-svc='hero-slide'][data-state='active']) :where([data-svc='hero-image']) {
+      animation: svc-hero-drift var(--svc-drift-ms) ease-in-out infinite alternate;
+    }
+    & :where([data-svc='hero-tick-bar']) {
+      transition:
+        width var(--duration-slow, 280ms) var(--svc-ease),
+        background-color var(--duration-slow, 280ms) var(--svc-ease);
+    }
+    & :where([data-svc='hero'][data-running]) :where([data-svc='hero-tick-bar']) {
+      transition: none;
+    }
+    & :where([data-svc='hero-control']) {
+      transition: background-color var(--duration-fast, 120ms);
+    }
+
+    /* Cards: transforms only, so nothing around a card moves. */
+    & :where([data-svc='card-frame']) {
+      transition:
+        transform var(--svc-hover-ms) var(--svc-ease),
+        box-shadow var(--svc-hover-ms) var(--svc-ease),
+        opacity var(--svc-hover-ms) var(--svc-ease);
+    }
+    & :where([data-svc='card-caption'], [data-svc='card-action'], [data-svc='card-marks']) {
+      transition: opacity var(--svc-hover-ms) var(--svc-ease);
+    }
+    & :where([data-svc='card'][data-hover='lift']):has(> [data-svc='card-link']:focus-visible) :where([data-svc='card-frame']),
+    & :where([data-svc='grid'] [role='listbox']):focus-visible :where([data-svc='card'][data-hover='lift'][data-current]) :where([data-svc='card-frame']) {
+      transform: translateY(var(--svc-card-lift));
+    }
+    & :where([data-svc='card'][data-hover='scale'], [data-svc='card'][data-hover='expand']):has(> [data-svc='card-link']:focus-visible) :where([data-svc='card-frame']),
+    & :where([data-svc='grid'] [role='listbox']):focus-visible :where([data-svc='card'][data-hover='scale'][data-current], [data-svc='card'][data-hover='expand'][data-current]) :where([data-svc='card-frame']) {
+      transform: scale(var(--svc-card-scale));
+    }
+    & :where([data-svc='card'][data-hover='glow']):has(> [data-svc='card-link']:focus-visible) :where([data-svc='card-frame']) {
+      transform: scale(1.02);
+    }
+    & :where([data-svc='preview']:not([data-pinned])) {
+      transform-origin: var(--svc-preview-origin-x, 50%) var(--svc-preview-origin-y, top);
+      animation: svc-preview-in 300ms var(--svc-ease) both;
+    }
+    & :where([data-svc='row-page'][data-dir]) {
+      transition: opacity var(--duration-base, 180ms) var(--svc-ease);
+    }
+    & :where([data-svc='row-page'][data-dir]) svg {
+      transition: transform var(--duration-base, 180ms) var(--svc-ease);
+    }
+    & :where([data-svc='row-pages']) > :where([data-svc='row-page']) {
+      transition: background-color var(--duration-slow, 280ms) var(--svc-ease);
+    }
+    & :where([data-svc='card-fallback-poster'] img, [data-svc='card-fallback-field']) {
+      transition: opacity var(--duration-base, 180ms) ease-out;
+    }
+    & :where([data-svc='brand-art']) {
+      transition:
+        transform var(--svc-hover-ms) var(--svc-ease),
+        box-shadow var(--svc-hover-ms) var(--svc-ease),
+        border-color var(--svc-hover-ms) var(--svc-ease);
+    }
+    & :where([data-svc='brand-tile']):focus-visible :where([data-svc='brand-art']) {
+      transform: scale(1.04);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+  :where(html:not([data-reduced-motion='true'])) {
+    & :where([data-svc='card'][data-hover='lift']):hover :where([data-svc='card-frame']) {
+      transform: translateY(var(--svc-card-lift));
+    }
+    & :where([data-svc='card'][data-hover='scale'], [data-svc='card'][data-hover='expand']):hover :where([data-svc='card-frame']) {
+      transform: scale(var(--svc-card-scale));
+    }
+    & :where([data-svc='card'][data-hover='glow']):hover :where([data-svc='card-frame']) {
+      transform: scale(1.02);
+    }
+    & :where([data-svc='brand']):hover :where([data-svc='brand-art']) {
+      transform: scale(1.04);
+    }
+  }
+}
+
+@keyframes svc-hero-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes svc-hero-hold {
+  from {
+    visibility: visible;
+  }
+  to {
+    visibility: hidden;
+  }
+}
+@keyframes svc-hero-slide-in {
+  from {
+    transform: translateX(calc(100% * var(--svc-dir) * var(--svc-hero-from, 1)));
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+@keyframes svc-hero-slide-out {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(calc(-35% * var(--svc-dir) * var(--svc-hero-from, 1)));
+  }
+}
+@keyframes svc-hero-copy-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes svc-hero-drift {
+  from {
+    transform: scale(1.02) translate3d(0, 0, 0);
+  }
+  to {
+    transform: scale(1.12) translate3d(-2%, -1.5%, 0);
+  }
+}
+@keyframes svc-preview-in {
+  from {
+    opacity: 0;
+    transform: scale(var(--svc-preview-from, 0.7));
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}

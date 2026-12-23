@@ -51,8 +51,8 @@ describe('Section nav (SS-7)', () => {
     const view = renderAt(settingsRoutes, '/settings/general');
     await screen.findByTestId('settings-general');
     const nav = screen.getByTestId('settings-nav');
-    // Browser: no External players section (the desktop app lists all 12).
-    expect(within(nav).getAllByRole('link')).toHaveLength(11);
+    // Browser: no External players section (the desktop app lists all 13).
+    expect(within(nav).getAllByRole('link')).toHaveLength(12);
     expect(within(nav).queryByRole('link', { name: 'External players' })).toBeNull();
     expect(within(nav).getAllByRole('list').map((l) => l.getAttribute('aria-labelledby') && document.getElementById(l.getAttribute('aria-labelledby')!)?.textContent)).toEqual([
       'App',
@@ -75,7 +75,7 @@ describe('Section nav (SS-7)', () => {
     flags.desktop = true;
     renderAt(settingsRoutes, '/settings/players');
     await screen.findByTestId('settings-players');
-    expect(within(screen.getByTestId('settings-nav')).getAllByRole('link')).toHaveLength(12);
+    expect(within(screen.getByTestId('settings-nav')).getAllByRole('link')).toHaveLength(13);
   });
 
   it('puts every section in exactly one nav group', async () => {

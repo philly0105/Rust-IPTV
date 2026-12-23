@@ -19,6 +19,7 @@ import {
   Layers,
   LayoutGrid,
   ListVideo,
+  MonitorPlay,
   Radio,
   Search,
   Trophy,
@@ -60,6 +61,11 @@ export interface NavLinkDef {
   more?: boolean;
   /** What runs away from the page that the row marks while it runs (activityMarks.tsx). */
   activity?: 'downloads' | 'recording';
+  /**
+   * The Streaming row: shown only while the page is on and has a tab to open (useStreamingNav),
+   * so `watchLinks` leaves it out unless told it shows.
+   */
+  streaming?: boolean;
 }
 
 /**
@@ -92,6 +98,8 @@ export const WATCH_LINKS: readonly NavLinkDef[] = [
   // The tour's movies step points here, or at My List when no source has movies.
   { to: noSourcesTarget('movies'), labelKey: 'railMovies', icon: Clapperboard, section: 'movies', tour: 'vod' },
   { to: noSourcesTarget('series'), labelKey: 'railSeries', icon: Layers, section: 'series' },
+  // A tab per streaming service found in the playlists' group names, beside the catalog it draws on.
+  { to: '/streaming', labelKey: 'navStreaming', icon: MonitorPlay, streaming: true },
   // Games from ESPN with the channels that carry them; the label is the page's title.
   // ESPN's games show with no sources too, only without channels to watch them on.
   { to: '/sports', labelKey: 'sports:title', icon: Trophy, noSourceNeeded: true },
@@ -116,7 +124,7 @@ export const LIBRARY_LINKS: readonly NavLinkDef[] = [
   { to: '/stats', labelKey: 'stats:title', icon: ChartColumn, more: true },
 ];
 
-/** The Watch links the rail and its boot skeleton show. */
+/** The Watch links the rail and its boot skeleton show (Streaming among them only while it shows). */
 export const RAIL_WATCH_LINKS = WATCH_LINKS.filter((l) => !l.notInRail);
 
 /** The phone tab bar's width limit (Tailwind `sm`): below it the rail goes and the bar shows. */
@@ -231,12 +239,14 @@ export function sectionCurrent(section: SourceSection, pathname: string, search 
 
 /**
  * The Watch links as the rail and the palette offer them: Live TV, Movies and Series pointed at a
- * source by sectionTarget, Movies or Series left out while no source has them, and every link
- * whose page needs a source stepped back (`dim`) while there are none.
+ * source by sectionTarget, Movies or Series left out while no source has them, Streaming left
+ * out unless `streaming` says it shows (useStreamingNav), and every link whose page needs a source
+ * stepped back (`dim`) while there are none.
  */
-export function watchLinks(sources: readonly Source[] | undefined, preferredId: string | null): NavLinkDef[] {
+export function watchLinks(sources: readonly Source[] | undefined, preferredId: string | null, streaming = false): NavLinkDef[] {
   const none = sources?.length === 0;
   return WATCH_LINKS.flatMap((l) => {
+    if (l.streaming && !streaming) return [];
     const dim = none && !l.noSourceNeeded;
     if (!l.section) return [dim ? { ...l, dim } : l];
     const to = sectionTarget(l.section, sources, preferredId);

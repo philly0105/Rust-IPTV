@@ -278,5 +278,14 @@
   "groupSuggested": "مقترحات",
   "paletteHintClose": "باش تسدّ",
   "getStartedGuideHint": "شنو كاين دابا ومن بعد",
-  "getStartedSearchHint": "القنوات والأفلام والمسلسلات"
+  "getStartedSearchHint": "القنوات والأفلام والمسلسلات",
+  "navStreaming": "الستريمينغ",
+  "groupStreaming": "الستريمينغ",
+  "areaStreaming": "الستريمينغ",
+  "scStreaming": "حل الستريمينغ",
+  "scStreamingTab": "الستريمينغ: حل التبويب اللي عندو داك الرقم (0 هو العاشر)",
+  "scStreamingExit": "الستريمينغ: خرج من الصفحة، ولا رجع من البحث ومن «شوف الكل»",
+  "scStreamingTabs": "تبويبات الستريمينغ: دوز للمنصة اللي قبل ولا اللي من بعد",
+  "scStreamingPreview": "الستريمينغ: حل ولا سد المعاينة ديال العنوان المختار، فالتبويبات اللي البطاقات ديالها كتحلها",
+  "settingsStreamingKeywords": "الستريمينغ, ستريمينغ, البث, المنصات, منصات, التبويبات, تبويب, ترتيب التبويبات, netflix, نتفليكس, disney, ديزني, apple tv, prime video, hbo, hulu, paramount, peacock, showtime, discovery, crunchyroll, viaplay, الإعلانات, إعلان, البانر, بانر, أنيميشن الدخول, أنيميشن, المقدمة, الحركة, خبّي التبويب, بدّل الترتيب, المجموعات المبعّدة"
 }

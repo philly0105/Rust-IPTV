@@ -258,5 +258,14 @@
   "groupSuggested": "おすすめ",
   "paletteHintClose": "で閉じる",
   "getStartedGuideHint": "今と次の番組",
-  "getStartedSearchHint": "チャンネル、映画、シリーズ"
+  "getStartedSearchHint": "チャンネル、映画、シリーズ",
+  "navStreaming": "ストリーミング",
+  "groupStreaming": "ストリーミング",
+  "areaStreaming": "ストリーミング",
+  "scStreaming": "ストリーミングを開く",
+  "scStreamingTab": "ストリーミング: その番号のタブを開く（0は10番目）",
+  "scStreamingExit": "ストリーミング: ページを終了、または検索や「すべて表示」から戻る",
+  "scStreamingTabs": "ストリーミングのタブ: 前または次のサービスへ移動",
+  "scStreamingPreview": "ストリーミング: フォーカス中の作品のプレビューを開く／閉じる（カードでプレビューが開くタブのみ）",
+  "settingsStreamingKeywords": "ストリーミング, streaming, 配信, 動画配信, サービス, タブ, タブの順番, 並び替え, netflix, ネットフリックス, disney, ディズニー, apple tv, prime video, プライムビデオ, hbo, hulu, paramount, peacock, showtime, discovery, crunchyroll, viaplay, 予告編, トレーラー, バナー, オープニング, アニメーション, イントロ, 動き, モーション, タブを隠す, 非表示, 除外したグループ, グループ"
 }

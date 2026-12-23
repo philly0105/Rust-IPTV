@@ -743,7 +743,7 @@ pub async fn import_with(
             let _guard = lock.lock().await;
             state
                 .db_call(move |c| {
-                    let tx = c.transaction()?;
+                    let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
                     tx.execute("DELETE FROM vod_source_pins", [])?;
                     for (k, s, i, at) in &old_pins {
                         tx.execute(
@@ -793,6 +793,22 @@ pub async fn import_with(
 
     restore_recording_rules(state, &lock, rule_sets, &mut report.warnings).await?;
     restore_watchlist(state, &lock, watch, mode, &mut report.warnings).await?;
+    // streaming: the groups left out of service tabs name their sources, so
+    // they are restored like list items, once every source has its id.
+    if let Err(err) = crate::services::restore_excluded_groups(
+        state,
+        manifest.app_settings.get("streaming"),
+        &source_map,
+        mode == ImportMode::Replace,
+        &mut report.warnings,
+    )
+    .await
+    {
+        report.warnings.push(format!(
+            "Groups left out of Streaming tabs could not be restored: {}",
+            crate::sources::error_text(&err)
+        ));
+    }
     restore_custom_lists(
         state,
         &lock,
@@ -806,6 +822,8 @@ pub async fn import_with(
         crate::parental::announce(state).await?;
     }
     crate::sources::emit_changed(state, None, crate::sources::ChangeReason::Catalog);
+    // streaming: service tabs follow the restored catalogs.
+    crate::services::spawn_reindex(state);
     tracing::info!(
         imported = report.imported,
         skipped = report.skipped,
@@ -882,6 +900,15 @@ async fn restore_settings(
         let current = state.settings_snapshot();
         let mut patch = Map::new();
         for (key, value) in &manifest.app_settings {
+            let mut value = value.clone();
+            if key == "streaming" {
+                // Its left-out groups name sources by id: they are restored
+                // once the sources have theirs (`restore_excluded_groups`).
+                // Without the field the merge patch keeps the current list.
+                if let Some(streaming) = value.as_object_mut() {
+                    streaming.remove("excludedGroups");
+                }
+            }
             let mut one = Map::new();
             one.insert(key.clone(), value.clone());
             match crate::settings::apply_patch(&current, &Value::Object(one)) {
@@ -1301,7 +1328,12 @@ async fn import_entry(
                     )),
                     _ => None,
                 };
-                let tx = c.transaction()?;
+                // IMMEDIATE, like every transaction here that reads before it
+                // writes: a DEFERRED one that already holds a read snapshot
+                // fails at once with "database is locked" when another
+                // writer (the service index refresh after an import) holds
+                // the lock, because SQLite skips the busy handler then.
+                let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
                 let now = crate::db::now_rfc3339();
                 let name = match saved {
                     Some((saved_name, _)) => {
@@ -1446,7 +1478,7 @@ async fn import_entry(
     let id_s = id.to_string();
     let mut w = state
         .db_call(move |c| {
-            let tx = c.transaction()?;
+            let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
             let mut w = Vec::new();
             if !synced && kind != SourceKind::Stalker {
                 park(&tx, &id_s, kind, &user_state)?;
@@ -1502,6 +1534,7 @@ async fn load_deferred(
             crate::sources::progress(&state, &d.id, "done", total, Some(total), None);
         }
         crate::sources::emit_changed(&state, Some(&d.id), crate::sources::ChangeReason::Catalog);
+        crate::services::spawn_reindex(&state);
     }
     tracing::info!(failed, "backup import: background catalog loads finished");
 }
@@ -1670,7 +1703,7 @@ async fn restore_parked(
                 .get("userState")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            let tx = c.transaction()?;
+            let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
             let mut w = Vec::new();
             let label = format!("\"{}\"", source.name);
             apply_user_state(&tx, &id, source.kind, &user_state, &label, &mut w)?;

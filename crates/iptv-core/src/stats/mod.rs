@@ -481,14 +481,30 @@ pub fn import_log(
     source_id: &str,
     rows: &[WatchLogBackup],
 ) -> CoreResult<LogImport> {
-    conn.execute_batch("SAVEPOINT stats_import")?;
+    // Called on its own, it reads before it writes, so it takes the write
+    // lock up front: a deferred start would fail at once, without waiting,
+    // whenever another writer (an import, the service index) holds it.
+    let own = conn.is_autocommit();
+    conn.execute_batch(if own {
+        "BEGIN IMMEDIATE"
+    } else {
+        "SAVEPOINT stats_import"
+    })?;
     match import_inner(conn, source_id, rows) {
         Ok(n) => {
-            conn.execute_batch("RELEASE stats_import")?;
+            conn.execute_batch(if own {
+                "COMMIT"
+            } else {
+                "RELEASE stats_import"
+            })?;
             Ok(n)
         }
         Err(e) => {
-            let _ = conn.execute_batch("ROLLBACK TO stats_import; RELEASE stats_import");
+            let _ = conn.execute_batch(if own {
+                "ROLLBACK"
+            } else {
+                "ROLLBACK TO stats_import; RELEASE stats_import"
+            });
             Err(e)
         }
     }

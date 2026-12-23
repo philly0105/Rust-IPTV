@@ -9,6 +9,7 @@ import {
   LoaderCircle,
   Lock,
   Monitor,
+  MonitorPlay,
   Moon,
   Plus,
   Radio,
@@ -28,7 +29,7 @@ import { useLocation, useNavigate } from 'react-router';
 import { homeContinueArgs } from '@/api/bootPrefetch';
 import { useRpcQuery } from '@/api/query';
 import { isDesktop } from '@/api/transport';
-import { itemKey, type Channel, type ContentType, type ItemRef, type ItemSnapshot, type SourceKind } from '@/api/types';
+import { SERVICE_NAMES, itemKey, type Channel, type ContentType, type ItemRef, type ItemSnapshot, type SourceKind } from '@/api/types';
 // Light modules only (no guide page): programme hits and the guide link they open.
 import { guideHitLink, useProgrammeSearch } from '@/features/live/guide/programmeSearch';
 // Live TV's own module for a channel's logo and name, in Live's chunk.
@@ -39,6 +40,7 @@ import { formatClock, formatDay, ms } from '@/features/live/lib/epgTime';
 // Pure helpers (no React): the Search page's first-page arguments and detail paths.
 import { detailHref, normalizeQuery, rankChannels, SEARCH_LIMIT, searchRequestLimit } from '@/features/vod/lib/search';
 // The openers only: the store has no UI imports, so the tour and What's new stay in their own chunks.
+import { servicePath } from '@/features/streaming/nav';
 import { openTour, openWhatsNew } from '@/features/onboarding/store';
 import { lockNow, useParentalStatus } from '@/features/parental/status';
 // The Scheduled list's day words (pure helpers, no hooks), as the Search page's day headings use them.
@@ -57,6 +59,7 @@ import { takePaletteKeys } from './paletteKeys';
 import { railFadeMask } from './Rail';
 import { railLinks, routeSourceId } from './railLinks';
 import { useShellStore } from './store';
+import { useStreamingNav } from './streamingNav';
 import { useVisibleSources } from './useVisibleSources';
 import { persistTheme, useTheme } from './theme';
 
@@ -492,6 +495,7 @@ export function usePaletteItems(): PaletteItem[] {
   const canLockParental = !!parental.data?.enabled && !!parental.data.unlocked;
   // Live TV, Movies and Series go where the rail's do: the source on show, else the one last opened.
   const preferredSource = routeSourceId(pathname) ?? readLastSource();
+  const streaming = useStreamingNav();
 
   return useMemo(() => {
     const go = (to: string) => () => navigate(to);
@@ -507,6 +511,7 @@ export function usePaletteItems(): PaletteItem[] {
       series: { keywords: ['shows', 'tv shows', 'episodes'] },
       '/sports': { keywords: ['nfl', 'nba', 'mlb', 'college football', 'cfb', 'scores', 'games'] },
       '/multiview': { keywords: ['multiview', 'wall', 'split screen', 'mosaic'] },
+      '/streaming': { keywords: ['streaming', 'services', ...streaming.services.map((s) => SERVICE_NAMES[s.id])] },
       '/my-list': { keywords: ['watchlist', 'watch later'] },
       '/lists': { keywords: ['custom lists', 'channel lists', 'playlists'] },
       // Ctrl+R is the app window's; a browser keeps it for reload (SH-ctrl-r-browser).
@@ -521,6 +526,7 @@ export function usePaletteItems(): PaletteItem[] {
       '/epg': 'guide',
       '/sports': 'sports',
       '/multiview': 'multiview',
+      '/streaming': 'streaming',
       '/favorites': 'favorites',
       '/my-list': 'myList',
       '/lists': 'lists',
@@ -531,7 +537,7 @@ export function usePaletteItems(): PaletteItem[] {
       '/stats': 'stats',
     };
     const items: PaletteItem[] = [
-      ...[...watchLinks(sources.data, preferredSource), ...LIBRARY_LINKS].map((l): PaletteItem => ({
+      ...[...watchLinks(sources.data, preferredSource, streaming.visible), ...LIBRARY_LINKS].map((l): PaletteItem => ({
         id: `nav.${l.section ?? NAV_IDS[l.to] ?? l.to}`,
         title: t(l.labelKey),
         group: nav,
@@ -543,6 +549,15 @@ export function usePaletteItems(): PaletteItem[] {
       { id: 'nav.addSource', title: t('addSource'), group: nav, icon: Plus, run: go('/sources?add=1'), keywords: ['playlist', 'm3u', 'xtream', 'stalker', 'portal'] },
       { id: 'nav.settings', title: t('navSettings'), group: nav, icon: SettingsIcon, run: go('/settings'), keywords: ['preferences'] },
     ];
+
+    // A tab per streaming service, by its brand name (never translated), while the row shows.
+    if (streaming.visible) {
+      const group = t('groupStreaming');
+      for (const s of streaming.services) {
+        const name = SERVICE_NAMES[s.id];
+        items.push({ id: `streaming.${s.id}`, title: name, group, icon: MonitorPlay, run: go(servicePath(s.id)), keywords: ['streaming', t('navStreaming')] });
+      }
+    }
 
     const srcGroup = t('groupSources');
     for (const s of sources.data ?? []) {
@@ -622,7 +637,7 @@ export function usePaletteItems(): PaletteItem[] {
       items.push({ id: `cmd.${c.id}`, title: c.title, group: c.group, icon: Terminal, shortcut: c.shortcut, keywords: c.keywords, run: () => c.run() });
     }
     return items;
-  }, [t, navigate, sources.data, preferredSource, setHelpOpen, registered, canLockParental]);
+  }, [t, navigate, sources.data, preferredSource, setHelpOpen, registered, canLockParental, streaming.visible, streaming.services]);
 }
 
 /** The empty palette's actions, ahead of the destinations: the theme flip, a new source, the keys. */

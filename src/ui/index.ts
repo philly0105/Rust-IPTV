@@ -52,6 +52,7 @@ export type { SourceMonogramProps } from './SourceMonogram';
 export { QUARTER_BLUR, useImageChain, whenIdle } from './image';
 export type { ImageChain } from './image';
 export { gateImage, pageIsScrolling } from './imageGate';
+export { pauseWhenOffscreen } from './offscreen';
 export { MENU_SHEET_QUERY, Menu } from './Menu';
 export type { MenuAction, MenuItem, MenuProps, MenuSeparator, MenuSheetHeader } from './Menu';
 export { Tooltip, mergeRefs, useMergedRef, useTooltip } from './Tooltip';

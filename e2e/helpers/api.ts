@@ -1,7 +1,7 @@
 import type { APIRequestContext } from '@playwright/test';
 
 import type { AppInfo, FavoriteEntry, Settings, Source } from '../../src/api/types';
-import { M3U_URL, MOCK, SERVER, STALKER, XTREAM } from './env';
+import { M3U_URL, MOCK, SERVER, STALKER, XTREAM, XTREAM_STREAMER, XTREAM_STREAMER2 } from './env';
 
 /** Thrown when `POST /api/rpc/{cmd}` answers with a non-2xx status (body is the RpcError JSON). */
 export class RpcCallError extends Error {
@@ -105,6 +105,38 @@ function existingSourceId(err: unknown): string | undefined {
     return typeof id === 'string' ? id : undefined;
   } catch {
     return undefined;
+  }
+}
+
+/** The names `ensureServiceSources` gives the mock's two streaming accounts. */
+export const STREAMER_NAMES = { streamer: 'Streaming Xtream', streamer2: 'Streaming Xtream 2' } as const;
+
+/**
+ * Adds the mock's two streaming accounts (`streamer`, then `streamer2`) as Xtream sources, reusing
+ * either when it is already there, the way `ensureSource` does. `sources.add` returns after the
+ * import, so the service index is built from both by the time a spec asks for it.
+ */
+export async function ensureServiceSources(request: APIRequestContext): Promise<{ streamer: Source; streamer2: Source }> {
+  const streamer = await ensureXtream(request, STREAMER_NAMES.streamer, XTREAM_STREAMER);
+  const streamer2 = await ensureXtream(request, STREAMER_NAMES.streamer2, XTREAM_STREAMER2);
+  return { streamer, streamer2 };
+}
+
+async function ensureXtream(request: APIRequestContext, name: string, xtream: { serverUrl: string; username: string; password: string }): Promise<Source> {
+  const existing = (await listSources(request)).find((s) => s.name === name && s.kind === 'xtream' && !s.lastError);
+  if (existing) return existing;
+  const args = { kind: 'xtream', name, xtream: { ...xtream } };
+  try {
+    return await rpc<Source>(request, 'sources.add', args);
+  } catch (err) {
+    const id = existingSourceId(err);
+    const same = id ? (await listSources(request)).find((s) => s.id === id) : undefined;
+    if (!same) throw err;
+    if (same.lastError) {
+      await rpc(request, 'sources.remove', { id: same.id });
+      return rpc<Source>(request, 'sources.add', args);
+    }
+    return same.name === name ? same : rpc<Source>(request, 'sources.update', { id: same.id, patch: { name } });
   }
 }
 

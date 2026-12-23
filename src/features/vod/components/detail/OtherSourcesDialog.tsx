@@ -6,7 +6,7 @@ import type { ItemRef, Source, VodItem } from '@/api/types';
 
 import { formatRating } from '../../lib/format';
 import { isPinned, type SourcePin } from '../../lib/pins';
-import { detailHref } from '../../lib/search';
+import { useTitleLinks } from '../../lib/titleLinks';
 import { Button, Dialog, IconButton, Poster, PosterCellWidthContext, buttonClass, cn, usePosterWidthBox, useScaledPx } from '@/ui';
 
 export interface OtherSourcesDialogProps {
@@ -56,6 +56,7 @@ const THUMB_PX = 37.5;
  * Pin, Open details and Play. The dialog and the detail page's "Other sources" section share it.
  */
 export function OtherSourcesList({ current, currentSourceName, others, sources, pin, onPin, onPlay, onOpen }: OtherSourcesListProps) {
+  const links = useTitleLinks();
   const { t, i18n } = useTranslation('vod');
   // P2-POSTERS-2: the thumbnails' width is known (`w-10`), so they do not read their frames as they mount.
   const thumbWidth = usePosterWidthBox(useScaledPx(THUMB_PX, true));
@@ -94,7 +95,7 @@ export function OtherSourcesList({ current, currentSourceName, others, sources, 
               onClick={() => onPin(pinned ? null : item.ref)}
             />
             {!isCurrent && (
-              <Link to={detailHref(item.ref) ?? '#'} className={buttonClass('ghost', 'sm')} onClick={onOpen}>
+              <Link to={links.detailHref(item.ref) ?? '#'} className={buttonClass('ghost', 'sm')} onClick={onOpen}>
                 {t('openDetails')}
               </Link>
             )}

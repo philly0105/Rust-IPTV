@@ -8,7 +8,7 @@ import { itemKey, type SeriesItem, type SourceKind, type TmdbBrief, type VodItem
 import { useCatalogMatches } from '../hooks/useCatalogMatches';
 import { useNearViewport } from '../hooks/useNearViewport';
 import { useWatchedKeys } from '../hooks/useWatched';
-import { detailHref } from '../lib/search';
+import { useTitleLinks } from '../lib/titleLinks';
 import { EmptyState, buttonClass, whenIdle } from '@/ui';
 import { myListTarget, PosterCard } from './PosterCard';
 import { PosterRail } from './PosterRail';
@@ -52,6 +52,7 @@ export function SimilarSection({
   rootRef?: RefObject<Element | null>;
 }) {
   const { t } = useTranslation('vod');
+  const links = useTitleLinks();
   // The section sits below the fold: its lookups (one per TMDB title) wait until it nears the
   // screen and the page is idle, as Home's trending rail does, and a Stalker portal, whose VOD is
   // not in the local catalog, asks for none (nothing could match).
@@ -100,7 +101,7 @@ export function SimilarSection({
             tabIndex={rail.tabIndex}
             title={item.titleBase || item.title}
             fullTitle={item.title}
-            href={detailHref(item.ref) ?? '#'}
+            href={links.detailHref(item.ref) ?? '#'}
             posterUrl={item.posterUrl}
             year={item.year}
             rating={item.rating}

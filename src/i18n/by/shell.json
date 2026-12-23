@@ -268,5 +268,14 @@
   "groupSuggested": "Прапановы",
   "paletteHintClose": "закрыць",
   "getStartedGuideHint": "Што ідзе зараз і што далей",
-  "getStartedSearchHint": "Каналы, фільмы і серыялы"
+  "getStartedSearchHint": "Каналы, фільмы і серыялы",
+  "navStreaming": "Стрымінг",
+  "groupStreaming": "Стрымінг",
+  "areaStreaming": "Стрымінг",
+  "scStreaming": "Адкрыць «Стрымінг»",
+  "scStreamingTab": "Стрымінг: адкрыць укладку з гэтым нумарам (0 — дзясятая)",
+  "scStreamingExit": "Стрымінг: пакінуць старонку або вярнуцца з пошуку і «Паказаць усё»",
+  "scStreamingTabs": "Укладкі стрымінгу: папярэдні або наступны сэрвіс",
+  "scStreamingPreview": "Стрымінг: адкрыць або закрыць папярэдні прагляд назвы ў фокусе (ва ўкладках, дзе карткі яго адкрываюць)",
+  "settingsStreamingKeywords": "стрымінг, streaming, сэрвісы, укладкі, парадак укладак, netflix, disney, apple tv, prime video, hbo, hulu, paramount, peacock, showtime, discovery, crunchyroll, viaplay, трэйлеры, трэйлеры ў банерах, банер, уступная анімацыя, застаўка, анімацыя, рух, схаваць укладку, змяніць парадак, выключаныя групы"
 }

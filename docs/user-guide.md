@@ -10,6 +10,7 @@ This guide covers the desktop app for Windows and macOS and the same interface i
 - [TV guide](#tv-guide)
 - [Catch-up](#catch-up)
 - [Sports](#sports)
+- [Streaming](#streaming)
 - [Movies and series](#movies-and-series)
 - [The player](#the-player)
 - [Picture-in-picture](#picture-in-picture)
@@ -124,6 +125,43 @@ Things to know:
 - Past games play only where your provider keeps a catch-up archive for the channel, and only as far back as that archive goes.
 - The page lists the same channels Live TV does: the quality filter, parental controls, English only and hidden channels and groups apply here too.
 - The page asks ESPN for the day you pick in every league (so the league tabs can count the games), plus today and yesterday for "Live now". It refreshes every 30 seconds while a game is live, less often otherwise, and not at all while the app's window is hidden. In the browser the requests go from your browser to ESPN, not through the server.
+
+## Streaming
+
+Streaming (in the side rail under Watch, after Series; on phones under More) sorts the movies and series of all your sources by streaming service, with a tab for each service, drawn in that service's style. There are twelve possible tabs: Netflix, Disney+, Apple TV+, Prime Video, HBO Max, Hulu, Paramount+, Peacock, Showtime, Discovery+, Crunchyroll and Viaplay.
+
+- A tab appears when a movie or series group in one of your playlists carries the service's name, such as "NETFLIX MOVIES", "DISNEY+ SERIES" or "AMAZON SERIES" (Amazon counts as Prime Video, Apple as Apple TV+, HBO as HBO Max). A live group with the service's name adds a Live row to the tab but does not make one on its own, and a service with no titles has no tab. Names that only look alike stay out: "PARAMOUNT PICTURES" is not Paramount+, "TURKISH ATV SERIES" is not Apple TV+, SkyShowtime is not Showtime, and plain "DISCOVERY" is the TV channel, not Discovery+. Tabs come in order of how many titles they hold, most first, unless you set an order in Settings > Streaming. Until there is a tab, the Streaming row stays out of the side rail, the More menu and the command palette.
+- Opening a tab hands the window to that service: the side rail (on a phone, the tab bar) steps aside, and the service's top bar, colours, type and cards take over, always in a dark theme. The strip of tabs stays at the top; switching tabs keeps you on Series, Movies or My List when you were there. The first time you open a tab in a session, a short entrance animation plays, and any key or click skips it. Exit at the end of the top bar, or Esc, leaves the tab for the page you came from (Home when you opened it straight away, for example after a restart). Every page of a tab has its own address, so a reload opens the same tab and page (and so does the next start, while Settings > General > On startup returns to the last screen), and Streaming itself opens the tab you used last. Back from a title returns to the same place in the rows.
+- Each tab has Home, Series, Movies and My List in its top bar, and a search field that searches only that service (type at least two letters; words can come in any order). Home has a banner of the newest titles over rows:
+  - Continue watching (what you started from this service) and My List (what you saved from it).
+  - "New on" the service, all its titles newest first, and "Top rated" once at least 10 of its titles have a rating. Some tabs show the first ten of Top rated beside large numbers.
+  - "New series" and "New movies" when the tab has both.
+  - A row for each kind of title its group names point to, once it has at least 6: Kids and family, Documentaries, Reality, Anime, Stand-up comedy, 4K and Dolby Vision, and others.
+  - Up to three rows for recent years ("From 2025").
+  - "Live on" the service, the channels of its live groups. A channel plays at once, and Open in Live TV opens the first of those groups.
+- Series and Movies are the same page for one kind, with a smaller banner and no Live row. See all on a row opens its titles in a grid that sorts by Recently added, Top rated, Year or Name.
+- On Disney+, the Marvel, Pixar, Star Wars and National Geographic rows become tiles under Brands; a tile opens all its titles. A group named only after one of those brands, such as "MARVEL MOVIES", counts as Disney+, unless it also names DC.
+- The banner moves on to the next featured title every few seconds. With [TMDB](#movie-and-series-details-from-tmdb) on, the banner shows TMDB's backdrop and plot for the title on show; without it, the provider's backdrop or the poster. Play (Resume when you started it) plays a movie; a series has Episodes, which opens its page.
+- A title you open from a tab opens its usual page (resume, episodes, downloads, My List, trailers) in the tab's look, and its links (similar titles, the same title on your other sources) stay in the tab. Esc stops playback, then goes back to where you were in the tab. The mini player's Expand player button opens the title's page in the tab you started it from, even after you switch tabs; a title you started outside the tabs opens its usual page.
+- The language button in the top bar picks what the tab shows: English, All languages, or one of the languages its groups carry. It starts by following Settings > General > English only (English while that is on, All languages while it is off), where English means groups in English, multi-subtitle groups and groups with no language. A different choice is remembered for that tab on this device, a dot on the button marks it, and "Follows the English only setting" in the menu goes back. When a language leaves a tab empty, the tab says so and offers Show all languages.
+- "Groups in this tab", beside the language button, lists every playlist group that feeds the tab, under Series, Movies and Live, with its source, title count and language. Turn a group's switch off to leave it out of this tab; Movies, Series and Live TV keep it. Groups you hid in Movies, Series or Live TV never feed a tab; the sheet lists them as hidden with a link to the page where you unhide them.
+- Settings > Streaming:
+  - Show the Streaming page: off removes the row from the side rail, the More menu and the command palette, and keeps your other choices for when you turn it back on.
+  - Tabs: a Show switch for each tab, Move up and Move down to set the order, and Default order to go back to most titles first. The number beside each of the first ten tabs is the key that opens it (0 for the tenth); later tabs have no key.
+  - Motion: Entrance animation, and Banner motion (off, the banner stays on one title and its picture keeps still). When your system asks for reduced motion, both stay off and cards do not grow under the pointer.
+  - Trailers in banners, off by default: the banner plays the featured title's trailer. It needs TMDB, which finds the trailers, and plays them from YouTube's privacy-enhanced player, so YouTube sees your IP address and which trailer plays.
+  - Groups: how many groups you left out of a tab, and Bring all back to return every one of them.
+- The keyboard reaches everything: the arrow keys move along a row and between rows, Enter opens a title, and the number keys switch tabs. See [Streaming page](#streaming-page) for the full list.
+- On a phone, the tab has its own bar at the bottom (Home, Series, Movies, My List and Search) in place of the app's tab bar, with the mini player above it. Exit is at the top.
+
+Things to know:
+
+- A title that is in several of your playlists or groups shows once. The copy it plays comes, in this order, from a group in English or with no language, then a multi-subtitle group, then any other language; a plain copy before a 4K or Dolby Vision one; then the source higher on the Sources page. The 4K copies are in the "4K and Dolby Vision" row, which plays them.
+- Titles are matched by name and year, after the provider's prefixes and tags ("NF - ", "[4K]") are taken off. A provider that spells a title its own way can make it show twice, and two different titles with the same name and year show as one.
+- Movies and series from Stalker portals are not in the tabs: the app does not keep a copy of a portal's movie and series lists.
+- A tab follows your playlists. When a refresh renames or removes the groups behind a tab, the tab goes, and a tab that is open says it has no titles any more and offers the way out.
+- Parental controls and hidden groups apply here as they do in Movies and Series.
+- The looks use open-licensed typefaces that come with the app, and each service's name is set in one of them. They are not the services' own logos or fonts, nothing is loaded from the services, and Tsrust IPTV is not connected with any of them.
 
 ## Movies and series
 
@@ -241,7 +279,7 @@ To use a phone, turn on "Allow phones on this network" under Settings > Remote (
 
 ## Phones and touch screens
 
-Below 640 px a tab bar at the bottom replaces the side rail: Home, Live TV (the source you last opened), the TV guide, Search, and More, which lists Movies, Series, Sports and Multi-view first, then the Library pages, your sources and Settings. The theme switch is then in Settings > Appearance. The Search tab also finds settings by name ("subtitles", "font size", "pin") below its results. On a narrow window (640 to 1024 px), "Hide sidebar" at the bottom of the side rail hides it, and the button at the start of the header brings it back. Below 640 px the mini player sits above the tab bar, is narrower (45 % of the width, at least 190 px) and shows play, mute, the time and fullscreen. A tap on the video shows or hides the controls instead of pausing; use the play button to pause. Mouse clicks still pause, and a double tap or double click goes fullscreen.
+Below 640 px a tab bar at the bottom replaces the side rail: Home, Live TV (the source you last opened), the TV guide, Search, and More, which lists Movies, Series, Streaming, Sports and Multi-view first, then the Library pages, your sources and Settings. The theme switch is then in Settings > Appearance. The Search tab also finds settings by name ("subtitles", "font size", "pin") below its results. On a narrow window (640 to 1024 px), "Hide sidebar" at the bottom of the side rail hides it, and the button at the start of the header brings it back. Below 640 px the mini player sits above the tab bar, is narrower (45 % of the width, at least 190 px) and shows play, mute, the time and fullscreen. A tap on the video shows or hides the controls instead of pausing; use the play button to pause. Mouse clicks still pause, and a double tap or double click goes fullscreen.
 
 ## Appearance, language and startup
 
@@ -264,6 +302,7 @@ Press `?` in the app for the full list. The main ones:
 | Ctrl+R | Recently watched (desktop app; in a browser it reloads the page) |
 | Ctrl+Shift+L | Switch light / dark theme |
 | Ctrl+Alt+L | Lock parental controls now (while an unlock is running) |
+| Alt+Shift+S | Open Streaming (while it is in the side rail; see [Streaming page](#streaming-page) for its own keys) |
 | F8 | Move focus to notifications |
 | F11 | Fullscreen: the player while something plays, otherwise the whole app |
 | ? | Shortcut help |
@@ -323,6 +362,20 @@ Space, the arrows and Page Up / Page Down control the player while it is expande
 | R | Replace the focused tile's channel |
 | S | Move the focused tile: press S, then S or Enter on another tile to swap the two (S again on the same tile, or Esc, cancels) |
 | Delete or Backspace | Close the focused tile (Undo in the toast) |
+
+### Streaming page
+
+| Keys | Action |
+| --- | --- |
+| 1-9, 0 | Open the tab with that number (0 is the tenth; not while typing) |
+| Left / Right | On the tab strip: open the previous or next tab (in Arabic the other way round). In a row: move along it |
+| Home / End | The first or last tab (tab strip), or the first or last title (a row) |
+| Up / Down | Move between rows, landing on the title nearest the same place; Up from the first row reaches the banner |
+| Enter | Open the focused title |
+| Space | Open the preview of the focused title, in tabs whose cards open one (Esc closes it) |
+| Ctrl+F or / | The tab's search field |
+| S | Add or remove the focused title in My List (See all, Search and My List grids) |
+| Esc | On Home, Series, Movies and My List: leave the tab for the page you came from. On Search and See all: go back inside the tab. On a title page: stop playback, then go back. In the search field, the first Esc leaves the field |
 
 ## Movie and series details from TMDB
 

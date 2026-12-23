@@ -9,7 +9,7 @@
  * html[data-reduced-motion].
  */
 
-import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useSyncExternalStore } from 'react';
 import { create } from 'zustand';
 
 import { onConnectionState, type ConnectionState } from '@/api/events';
@@ -17,8 +17,10 @@ import { queryClient, rpcKey } from '@/api/query';
 import { onServerAnswered } from '@/api/reachability';
 import { isDesktop, RpcError, rpc } from '@/api/transport';
 import { ACCENTS, DENSITIES, UI_SCALE_MAX, UI_SCALE_MIN } from '@/api/types';
-import type { Accent, Density, Settings, Theme } from '@/api/types';
+import type { Accent, Density, ServiceId, Settings, Theme } from '@/api/types';
 import { setUiScaleState } from '@/ui/scale';
+
+import { useShellStore } from './store';
 
 const STORAGE_KEY = 'tsrust.theme';
 /** localStorage key for the appearance mirror (JSON of {@link Appearance}). */
@@ -377,6 +379,21 @@ export function syncWindowTheme(theme: ResolvedTheme | null): void {
     });
 }
 
+/**
+ * Marks the document with the service whose look has the window (html[data-service]), or clears
+ * it. A change swaps colours in one frame, like a theme switch, so the outgoing look's colours
+ * never fade across the incoming one's content.
+ */
+export function applyServiceToDocument(service: ServiceId | null): void {
+  if (typeof document === 'undefined') return;
+  const html = document.documentElement;
+  const previous = html.dataset['service'] ?? null;
+  if (previous === service) return;
+  suspendTransitions(html);
+  if (service) html.dataset['service'] = service;
+  else delete html.dataset['service'];
+}
+
 /** Test hook. */
 export function resetWindowThemeForTests(): void {
   windowTheme = undefined;
@@ -416,11 +433,17 @@ export function ThemeSync({ settingsTheme, appearance }: ThemeSyncProps) {
   const [effAccent, effOled, effDensity, effScale] = [eff.accent, eff.oledBlack, eff.density, eff.uiScale];
   // Re-applies when the window crosses the big-screen size (applyAppearanceToDocument reads it).
   const viewportFactor = useSyncExternalStore(subscribeResize, viewportScaleFactor, () => 1);
-  useEffect(() => {
-    const resolved = resolveTheme(theme, prefersDark);
+  // A streaming service on show owns the window's colours: every look is dark, drawn on its own
+  // blacks (so no OLED override), under a dark title bar. Clearing it puts the user's theme back.
+  const takeover = useShellStore((s) => s.takeover);
+  // Before paint, so a takeover's first frame (or the first frame after one) never shows the
+  // other colours.
+  useLayoutEffect(() => {
+    const resolved = takeover ? 'dark' : resolveTheme(theme, prefersDark);
+    applyServiceToDocument(takeover);
     applyThemeToDocument(resolved, reducedMotion);
-    applyAppearanceToDocument({ accent: effAccent, oledBlack: effOled, density: effDensity, uiScale: effScale }, resolved);
-    syncWindowTheme(theme === 'system' ? null : resolved);
-  }, [theme, prefersDark, reducedMotion, effAccent, effOled, effDensity, effScale, viewportFactor]);
+    applyAppearanceToDocument({ accent: effAccent, oledBlack: takeover ? false : effOled, density: effDensity, uiScale: effScale }, resolved);
+    syncWindowTheme(takeover ? 'dark' : theme === 'system' ? null : resolved);
+  }, [takeover, theme, prefersDark, reducedMotion, effAccent, effOled, effDensity, effScale, viewportFactor]);
   return null;
 }

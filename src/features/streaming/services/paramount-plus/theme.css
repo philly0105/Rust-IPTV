@@ -1,0 +1,805 @@
+/*
+ * The Paramount+ look: a navy night sky, the brand blue (#0064ff) in every fill and mark, white
+ * type in Plus Jakarta Sans, and a light blue focus ring in a brand-blue halo, the service's blue
+ * lifted until it reads on every navy surface. The banner slides sideways like the service's marquee, posters grow
+ * and pick up a blue ring under the pointer, and calls to action are set in tracked capitals.
+ */
+
+:root[data-service='paramount-plus'][data-theme='dark'] {
+  color-scheme: dark;
+
+  /* Navy surfaces that climb towards the brand blue rather than towards grey. */
+  --color-bg: #080b17;
+  --color-surface: #10152a;
+  --color-surface-2: #161d38;
+  --color-surface-3: #1e2747;
+  --color-pressed: #28325a;
+  --color-raised: #1b2342;
+  --color-selected: #243064;
+  --color-border: #7d88aa;
+  --color-edge: #2a3456;
+  --color-divider: #1a2140;
+
+  --color-fg: #f5f7fc;
+  --color-fg-muted: #b9c1d9;
+  --color-fg-subtle: #97a1bf;
+
+  /* The brand blue fills buttons; a lighter tone of it carries small accent text. */
+  --color-accent: #6fa2ff;
+  --color-accent-hover: #93baff;
+  --color-accent-pressed: #5a8ef5;
+  --color-accent-fg: #050a1a;
+  --color-accent-mark: #3a82ff;
+  --color-accent-solid: #0064ff;
+  --color-accent-solid-hover: #0058e6;
+  --color-accent-solid-pressed: #004bc4;
+  --color-accent-solid-fg: #ffffff;
+
+  --color-danger: #ff8f8f;
+  --color-danger-solid: #d6303a;
+  --color-danger-solid-hover: #bd2830;
+  --color-danger-solid-pressed: #a1212a;
+  --color-success: #5fd99a;
+  --color-warning: #f2c85b;
+  --color-live: #ff7f7f;
+  --color-live-solid: #d12c35;
+
+  /*
+   * The brand blue itself drops under 3:1 on the raised navy, so the ring takes the lighter tone
+   * of it (7.7:1 on the page, 5.8:1 on the highest surface). Over banner art the kit turns the ring
+   * white. The halo stays the brand blue.
+   */
+  --color-focus: #6fa2ff;
+  --color-skeleton: #121831;
+  --color-skeleton-shine: #1d2648;
+  --color-logo-plate: #eef1f8;
+  --color-logo-plate-dark: #121831;
+  --color-on-glass: #ffffff;
+  --color-on-glass-muted: #d3d9ea;
+  --color-glass-accent: #6fa2ff;
+  --color-glass-accent-fg: #050a1a;
+
+  --color-hover: rgb(150 180 255 / 0.08);
+  --color-active: rgb(150 180 255 / 0.15);
+  --color-scrim: rgb(3 5 12 / 0.78);
+  --color-glow: rgb(0 100 255 / 0.5);
+  --color-glass: rgb(8 11 23 / 0.72);
+  --color-glass-strong: rgb(8 11 23 / 0.9);
+  --color-glass-border: rgb(255 255 255 / 0.16);
+
+  --elevation-1: 0 1px 0 rgb(58 130 255 / 0.14), 0 4px 18px rgb(0 0 0 / 0.45);
+  --elevation-2: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 2px 6px rgb(0 0 0 / 0.4), 0 14px 36px rgb(0 0 0 / 0.55);
+  --elevation-3: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 6px 14px rgb(0 0 0 / 0.45), 0 26px 60px rgb(0 0 0 / 0.65);
+
+  --font-sans: 'Plus Jakarta Sans Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  --font-display: 'Plus Jakarta Sans Variable', 'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+
+  --radius-xs: 3px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --duration-fast: 140ms;
+  --duration-base: 220ms;
+  --duration-slow: 320ms;
+}
+
+@font-face {
+  font-family: 'Plus Jakarta Sans Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url('@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Plus Jakarta Sans Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url('@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-ext-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* ---------------------------------------------------------------- knobs */
+
+:root[data-service='paramount-plus'] {
+  --svc-card-radius: 6px;
+  --svc-card-scale: 1.05;
+  --svc-hover-ms: 220ms;
+  --svc-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --svc-ease-in-out: cubic-bezier(0.7, 0, 0.2, 1);
+  --svc-hero-change-ms: 720ms;
+  --svc-hero-height: clamp(26rem, 54vw, min(46rem, 84vh));
+  --svc-drift-ms: 40s;
+  --svc-track-pad: 1.5rem;
+  --pp-blue: #0064ff;
+  --pp-ring: 0 0 0 2px var(--pp-blue), 0 0 0 4px rgb(0 100 255 / 0.28), 0 18px 40px rgb(0 0 0 / 0.6);
+}
+
+/* A faint blue sky over the top of every page, under the banner and behind the states. */
+:root[data-service='paramount-plus'] [data-svc='chrome'] {
+  background:
+    radial-gradient(90rem 32rem at 50% -8rem, rgb(0 100 255 / 0.16), transparent 70%),
+    var(--color-bg);
+  font-feature-settings: 'ss01' 0;
+}
+
+/* --------------------------------------------------------------- top bar */
+
+:root[data-service='paramount-plus'] [data-svc='top-bar'] {
+  height: calc(68rem / 15);
+  background-color: var(--color-bg);
+  box-shadow: inset 0 -1px 0 var(--color-divider);
+}
+:root[data-service='paramount-plus'] [data-svc='top-bar'][data-phone] {
+  height: calc(56rem / 15);
+}
+:root[data-service='paramount-plus'] [data-svc='top-bar'][data-variant='overlay'] {
+  background-color: rgb(8 11 23 / 0);
+  box-shadow: none;
+}
+:root[data-service='paramount-plus'] [data-svc='top-bar'][data-variant='overlay']::before {
+  inset: 0 0 -3rem;
+  background: linear-gradient(to bottom, rgb(4 6 14 / 0.85), rgb(4 6 14 / 0.4) 55%, rgb(4 6 14 / 0));
+}
+/* Scrolled: the bar turns to solid navy with a thin blue light along its foot. */
+:root[data-service='paramount-plus'] [data-svc='top-bar'][data-variant='overlay'][data-scrolled] {
+  background-color: var(--color-bg);
+  box-shadow:
+    inset 0 -1px 0 rgb(58 130 255 / 0.22),
+    0 10px 28px rgb(0 0 0 / 0.5);
+}
+
+:root[data-service='paramount-plus'] [data-svc='brand-link'] {
+  font-size: calc(22rem / 15);
+  color: #ffffff;
+  padding: 0.25rem;
+  margin-inline-start: -0.25rem;
+}
+:root[data-service='paramount-plus'] [data-svc='top-bar'][data-phone] [data-svc='brand-link'] {
+  font-size: calc(18rem / 15);
+}
+
+:root[data-service='paramount-plus'] [data-svc='nav-list'] {
+  gap: clamp(0.125rem, 0.8vw, 0.5rem);
+}
+:root[data-service='paramount-plus'] [data-svc='nav-link'] {
+  height: calc(40rem / 15);
+  padding-inline: 0.75rem;
+  border-radius: var(--radius-sm);
+  color: #c9d0e4;
+  font-size: calc(15rem / 15);
+  font-weight: 600;
+  letter-spacing: 0.005em;
+}
+:root[data-service='paramount-plus'] [data-svc='nav-link']:hover {
+  color: #ffffff;
+}
+:root[data-service='paramount-plus'] [data-svc='nav-link'][data-current] {
+  color: #ffffff;
+  font-weight: 700;
+}
+/* The current link: a short blue bar under the word, growing from its centre. */
+:root[data-service='paramount-plus'] [data-svc='nav-link']::after {
+  inset-inline: 0.75rem;
+  bottom: 0;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--pp-blue);
+  box-shadow: 0 0 10px rgb(0 100 255 / 0.7);
+  transform: scaleX(0);
+}
+:root[data-service='paramount-plus'] [data-svc='nav-link']:hover::after {
+  opacity: 0.55;
+  transform: scaleX(0.5);
+}
+:root[data-service='paramount-plus'] [data-svc='nav-link'][data-current]::after {
+  opacity: 1;
+  transform: scaleX(1);
+}
+/*
+ * A navy band under the current link's bar. While the bar is clear over the banner, the brand
+ * blue sat on whatever the art held there and fell to 2.5:1 on a green-lit picture. On the band
+ * it keeps 3.9:1 whatever the art is, the same as on the solid bar, where the band disappears
+ * into the navy. The soft edge lets the band read as a shadow rather than a chip.
+ */
+:root[data-service='paramount-plus'] [data-svc='nav-link']::before {
+  content: '';
+  position: absolute;
+  inset-inline: calc(0.75rem - 3px);
+  bottom: -1px;
+  height: 7px;
+  border-radius: 4px;
+  background: var(--color-bg);
+  box-shadow: 0 0 5px 1px rgb(8 11 23 / 0.75);
+  pointer-events: none;
+  opacity: 0;
+  transform: scaleX(0);
+}
+:root[data-service='paramount-plus'] [data-svc='nav-link'][data-current]::before {
+  opacity: 1;
+  transform: scaleX(1);
+}
+/* The band ends 1px under the bar, inside the focus ring's 2px offset; the soft edge would cloud the ring. */
+:root[data-service='paramount-plus'] [data-svc='nav-link']:focus-visible::before {
+  box-shadow: none;
+}
+
+:root[data-service='paramount-plus'] [data-svc='search-input'] {
+  height: calc(38rem / 15);
+  border-radius: 999px;
+  border-color: rgb(185 193 217 / 0.45);
+  background: rgb(16 21 42 / 0.85);
+}
+:root[data-service='paramount-plus'] [data-svc='top-bar'][data-variant='overlay']:not([data-scrolled]) [data-svc='search-input'] {
+  background: rgb(8 11 23 / 0.55);
+  border-color: rgb(255 255 255 / 0.3);
+}
+/*
+ * Focus on the field: a white edge inside and the focus ring outside, so one of the two lines
+ * reads whether the bar is solid navy or still over the banner's art. The halo is only an extra.
+ * The second selector outranks the clear bar's edge colour above.
+ */
+:root[data-service='paramount-plus'] [data-svc='search-input']:focus-visible,
+:root[data-service='paramount-plus'] [data-svc='top-bar'][data-variant='overlay']:not([data-scrolled]) [data-svc='search-input']:focus-visible {
+  border-color: #ffffff;
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px var(--color-glow);
+}
+
+:root[data-service='paramount-plus'] [data-svc='exit'] {
+  border: 1px solid rgb(255 255 255 / 0.22);
+}
+:root[data-service='paramount-plus'] [data-svc='exit']:hover {
+  border-color: #ffffff;
+  background: rgb(255 255 255 / 0.1);
+}
+
+:root[data-service='paramount-plus'] [data-svc='page-title'] {
+  font-weight: 700;
+}
+
+/* Phone bottom bar: navy, with the current item lit blue. */
+:root[data-service='paramount-plus'] [data-svc='bottom-bar'] {
+  background: rgb(8 11 23 / 0.98);
+  box-shadow: inset 0 1px 0 rgb(58 130 255 / 0.2);
+}
+:root[data-service='paramount-plus'] [data-svc='bottom-bar-item'] {
+  font-weight: 600;
+}
+:root[data-service='paramount-plus'] [data-svc='bottom-bar-item'][data-current] {
+  color: #ffffff;
+  font-weight: 700;
+}
+:root[data-service='paramount-plus'] [data-svc='bottom-bar-item'][data-current] [data-svc='bottom-bar-icon'] {
+  color: var(--color-accent);
+  filter: drop-shadow(0 0 6px rgb(0 100 255 / 0.8));
+}
+
+/* ---------------------------------------------------------------- banner */
+
+/*
+ * The kit's copy shade keeps the words readable over any picture (7:1 over plain white on its
+ * own), so this scrim only melts the art into the page below; the shade itself is the soft
+ * start-corner vignette. The rest of the picture stays clear.
+ */
+:root[data-service='paramount-plus'] [data-svc='hero-scrim'] {
+  --pp-scrim-foot: var(--color-bg) 0%, rgb(8 11 23 / 0.6) 14%, rgb(8 11 23 / 0) 38%;
+  background: linear-gradient(to top, var(--pp-scrim-foot));
+}
+:root[data-service='paramount-plus'][dir='rtl'] [data-svc='hero-scrim'],
+:root[data-service='paramount-plus'] [dir='rtl'] [data-svc='hero-scrim'] {
+  background: linear-gradient(to top, var(--pp-scrim-foot));
+}
+:root[data-service='paramount-plus'] [data-svc='hero-slides'] > [data-svc='hero-slide'] {
+  padding-bottom: 5.5rem;
+}
+:root[data-service='paramount-plus'] [data-svc='hero-copy'] {
+  max-width: 34rem;
+  gap: 0.875rem;
+}
+:root[data-service='paramount-plus'] [data-svc='hero-kicker'] {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #ffffff;
+}
+/* A blue bar ahead of the kicker, the service's way of flagging a new arrival. */
+:root[data-service='paramount-plus'] [data-svc='hero-kicker']::before {
+  content: '';
+  width: 0.25rem;
+  height: 1em;
+  border-radius: 2px;
+  background: var(--pp-blue);
+  box-shadow: 0 0 10px rgb(0 100 255 / 0.8);
+}
+:root[data-service='paramount-plus'] [data-svc='hero-title'] {
+  font-size: clamp(2.125rem, 4.6cqw, 4rem);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1;
+}
+:root[data-service='paramount-plus'] [data-svc='hero-meta'] {
+  color: #d3d9ea;
+  font-weight: 600;
+}
+:root[data-service='paramount-plus'] [data-svc='hero-plot'] {
+  color: #d3d9ea;
+  font-size: 0.9375rem;
+}
+:root[data-service='paramount-plus'] [data-svc='hero-actions'] {
+  gap: 0.625rem;
+  margin-top: 0.75rem;
+}
+/*
+ * Calls to action in tracked capitals on a squared plate: the brand blue for the first, a
+ * translucent white plate with a white edge for the rest, both the same height whether the page
+ * built them as buttons or links. A movie or series page draws its Play, My List and round
+ * buttons the same way as the marquee, and the empty and error panels use the same type.
+ */
+:root[data-service='paramount-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action']:not([data-icon-only]) {
+  border-radius: var(--radius-sm);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+:root[data-service='paramount-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'] {
+  box-sizing: border-box;
+  height: 3rem;
+}
+:root[data-service='paramount-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action']:not([data-icon-only]) {
+  min-width: 9.5rem;
+  padding-inline: 1.375rem;
+  justify-content: center;
+  font-size: 0.875rem;
+}
+:root[data-service='paramount-plus'] [data-svc='preview-actions'] [data-svc='action']:not([data-icon-only]) {
+  font-size: 0.75rem;
+}
+/*
+ * A narrow banner: the two plates share the line and the round My List keeps its place at the
+ * end, as on the service's phone marquee, instead of wrapping onto a line of its own.
+ */
+@container (max-width: 40rem) {
+  :root[data-service='paramount-plus'] [data-svc='hero-actions'] {
+    flex-wrap: nowrap;
+  }
+  :root[data-service='paramount-plus'] [data-svc='hero-actions'] [data-svc='action']:not([data-icon-only]) {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-inline: 0.75rem;
+  }
+  :root[data-service='paramount-plus'] [data-svc='hero-actions'] [data-svc='action'][data-icon-only] {
+    flex: none;
+  }
+}
+:root[data-service='paramount-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='secondary'] {
+  border: 1px solid rgb(255 255 255 / 0.4);
+  background: rgb(255 255 255 / 0.12);
+  color: #ffffff;
+}
+:root[data-service='paramount-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='secondary']:hover {
+  border-color: #ffffff;
+  background: rgb(255 255 255 / 0.22);
+}
+/* My List in the marquee, and the round buttons on a title page: icon buttons beside the plates, as on the service. */
+:root[data-service='paramount-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-icon-only] {
+  width: 3rem;
+  min-width: 0;
+  padding: 0;
+  border-radius: 999px;
+  justify-content: center;
+}
+:root[data-service='paramount-plus'] [data-svc='preview-actions'] [data-svc='action'][data-icon-only][data-variant='secondary'] {
+  border-color: rgb(255 255 255 / 0.32);
+}
+:root[data-service='paramount-plus'] [data-svc='preview-actions'] [data-svc='action'][data-icon-only][data-variant='secondary']:hover {
+  border-color: #ffffff;
+}
+
+/* The marquee's dots: centred under the art, the current one a lit blue pill. */
+:root[data-service='paramount-plus'] [data-svc='hero-controls'] {
+  inset-inline: 0;
+  bottom: 1.5rem;
+  margin-inline: auto;
+  width: max-content;
+  background: transparent;
+  border-color: transparent;
+}
+:root[data-service='paramount-plus'] [data-svc='hero-tick-bar'] {
+  width: 0.5rem;
+  height: 0.5rem;
+  background: rgb(255 255 255 / 0.42);
+}
+:root[data-service='paramount-plus'] [data-svc='hero-tick'][data-current] [data-svc='hero-tick-bar'] {
+  width: 2rem;
+  background: rgb(255 255 255 / 0.25);
+}
+:root[data-service='paramount-plus'] [data-svc='hero-tick-fill'] {
+  background: var(--pp-blue);
+  box-shadow: 0 0 8px rgb(0 100 255 / 0.9);
+}
+:root[data-service='paramount-plus'] [data-svc='hero-control'] {
+  width: 2.25rem;
+  height: 2.25rem;
+  background: rgb(8 11 23 / 0.5);
+  border: 1px solid rgb(255 255 255 / 0.22);
+}
+:root[data-service='paramount-plus'] [data-svc='hero-control']:hover {
+  background: var(--pp-blue);
+  border-color: var(--pp-blue);
+}
+:root[data-service='paramount-plus'] [data-svc='hero-poster'] {
+  border-radius: var(--radius-lg);
+  outline: 1px solid rgb(255 255 255 / 0.18);
+}
+
+/* ------------------------------------------------------------------ rows */
+
+/* Clear room under the heading, so a grown poster and its ring or focus halo never reach it. */
+:root[data-service='paramount-plus'] [data-svc='row'] {
+  gap: 1rem;
+}
+:root[data-service='paramount-plus'] [data-svc='row-header'] {
+  align-items: center;
+}
+:root[data-service='paramount-plus'] [data-svc='row-title'] {
+  font-size: clamp(1.125rem, 1.45vw, 1.375rem);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+:root[data-service='paramount-plus'] [data-svc='row-count'] {
+  font-weight: 600;
+}
+/* "See all" follows the heading in the accent tone, with a drawn chevron. */
+:root[data-service='paramount-plus'] [data-svc='row-see-all'] {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin-inline-start: 0;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--color-accent);
+}
+:root[data-service='paramount-plus'] [data-svc='row-see-all']::after {
+  content: '';
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border-block-start: 2px solid currentColor;
+  border-inline-end: 2px solid currentColor;
+  transform: rotate(45deg);
+}
+:root[data-service='paramount-plus'] [dir='rtl'] [data-svc='row-see-all']::after,
+:root[data-service='paramount-plus'][dir='rtl'] [data-svc='row-see-all']::after {
+  transform: rotate(-45deg);
+}
+:root[data-service='paramount-plus'] [data-svc='row-see-all']:hover {
+  color: var(--color-accent-hover);
+  text-decoration: none;
+}
+
+/*
+ * Paging arrows: a navy shade with a round blue-edged button in it. Rows show no page marks on
+ * the service, so the marks stay hidden; the arrow rules name `data-dir` so they never reach a mark.
+ */
+@media (hover: hover) and (pointer: fine) {
+  :root[data-service='paramount-plus'] [data-svc='row-page'][data-dir]:not([hidden]) {
+    width: max(var(--svc-gutter), 3.25rem);
+    color: #ffffff;
+  }
+  :root[data-service='paramount-plus'] [data-svc='row-page'][data-dir] svg {
+    box-sizing: content-box;
+    padding: 0.375rem;
+    border-radius: 999px;
+    background: rgb(8 11 23 / 0.75);
+    box-shadow: 0 0 0 1px rgb(255 255 255 / 0.25);
+  }
+  :root[data-service='paramount-plus'] [data-svc='row-page'][data-dir]:hover svg {
+    background: var(--pp-blue);
+    box-shadow: 0 0 0 1px var(--pp-blue), 0 0 16px rgb(0 100 255 / 0.7);
+  }
+}
+
+/* The numbered row's numerals: navy fill with a pale blue outline. */
+:root[data-service='paramount-plus'] [data-svc='rank-numeral'] {
+  font-weight: 800;
+  color: var(--color-bg);
+  -webkit-text-stroke-color: #6f86c4;
+}
+
+/* ----------------------------------------------------------------- cards */
+
+:root[data-service='paramount-plus'] [data-svc='card-frame'] {
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.06);
+}
+:root[data-service='paramount-plus'] [data-svc='card-sheen'] {
+  background: linear-gradient(to top, rgb(0 100 255 / 0.35), rgb(0 100 255 / 0) 45%);
+}
+@media (hover: hover) {
+  :root[data-service='paramount-plus'] [data-svc='card']:hover [data-svc='card-frame'] {
+    box-shadow: var(--pp-ring);
+  }
+  :root[data-service='paramount-plus'] [data-svc='card']:hover [data-svc='card-sheen'] {
+    opacity: 1;
+  }
+}
+/*
+ * Keyboard focus: the focus ring a step out from the poster, in a wider brand-blue halo, so it
+ * reads apart from the pointer's tighter blue edge.
+ */
+:root[data-service='paramount-plus'] [data-svc='card']:has([data-svc='card-link']:focus-visible) [data-svc='card-frame'],
+:root[data-service='paramount-plus'] [data-svc='grid'] [role='listbox']:focus-visible [data-svc='card'][data-current] [data-svc='card-frame'] {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px rgb(0 100 255 / 0.55), 0 18px 40px rgb(0 0 0 / 0.6);
+}
+:root[data-service='paramount-plus'] [data-svc='card-badge'],
+:root[data-service='paramount-plus'] [data-svc='card-mark'],
+:root[data-service='paramount-plus'] [data-svc='card-lock'] {
+  border-radius: 3px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+:root[data-service='paramount-plus'] [data-svc='card-progress'] {
+  background: rgb(255 255 255 / 0.25);
+}
+:root[data-service='paramount-plus'] [data-svc='card-progress-fill'] {
+  background: var(--pp-blue);
+}
+:root[data-service='paramount-plus'] [data-svc='card-title'] {
+  font-weight: 700;
+}
+/*
+ * Rows carry no captions, so a wide Continue watching frame names its title over the art and
+ * says how long is left, as the service's resume tiles do.
+ */
+:root[data-service='paramount-plus'] [data-svc='card-art-title'],
+:root[data-service='paramount-plus'] [data-svc='card-time-left'] {
+  display: block;
+}
+:root[data-service='paramount-plus'] [data-svc='card-art-title-text'] {
+  font-weight: 800;
+  letter-spacing: -0.015em;
+}
+:root[data-service='paramount-plus'] [data-svc='card-time-left'] {
+  font-weight: 600;
+}
+
+/*
+ * A wide card for a title with only a poster (most of Continue watching): the poster stands on
+ * the night sky with a thin light edge, and the name sits on a navy shade in the marquee's heavy
+ * weight.
+ */
+:root[data-service='paramount-plus'] {
+  --svc-fallback-inset: 0.4375rem;
+  --svc-fallback-poster-radius: 4px;
+  --svc-fallback-poster-shadow: 0 0 0 1px rgb(255 255 255 / 0.16), 0 10px 26px rgb(0 0 0 / 0.6);
+  --svc-fallback-title-weight: 800;
+  --svc-fallback-field-opacity: 0.7;
+}
+:root[data-service='paramount-plus'] [data-svc='card-fallback']::after {
+  background:
+    linear-gradient(to right, rgb(8 11 23 / 0.9) 0%, rgb(8 11 23 / 0.66) 48%, rgb(8 11 23 / 0.25) 100%),
+    linear-gradient(to top, rgb(0 60 170 / 0.3), rgb(0 60 170 / 0) 60%);
+}
+:root[data-service='paramount-plus'] [dir='rtl'] [data-svc='card-fallback']::after,
+:root[data-service='paramount-plus'][dir='rtl'] [data-svc='card-fallback']::after {
+  background:
+    linear-gradient(to left, rgb(8 11 23 / 0.9) 0%, rgb(8 11 23 / 0.66) 48%, rgb(8 11 23 / 0.25) 100%),
+    linear-gradient(to top, rgb(0 60 170 / 0.3), rgb(0 60 170 / 0) 60%);
+}
+:root[data-service='paramount-plus'] [data-svc='card-fallback-title'] {
+  letter-spacing: -0.02em;
+}
+
+/* --------------------------------------------------- preview and tiles */
+
+:root[data-service='paramount-plus'] [data-svc='preview'] {
+  border-radius: 8px;
+  border-color: rgb(58 130 255 / 0.45);
+  background: var(--color-surface-2);
+  box-shadow: 0 0 0 1px rgb(0 100 255 / 0.25), 0 24px 60px rgb(0 0 0 / 0.7);
+}
+:root[data-service='paramount-plus'] [data-svc='preview-title'] {
+  font-weight: 800;
+}
+:root[data-service='paramount-plus'] [data-svc='brand-art'] {
+  border-color: rgb(58 130 255 / 0.25);
+  background: radial-gradient(130% 120% at 50% 0%, #1c3a8a, var(--color-surface) 70%);
+}
+:root[data-service='paramount-plus'] [data-svc='brand-name'] {
+  font-weight: 800;
+}
+
+/* ---------------------------------------------------------------- states */
+
+:root[data-service='paramount-plus'] [data-svc='skeleton-hero'] {
+  background:
+    radial-gradient(60rem 22rem at 30% 0%, rgb(0 100 255 / 0.14), transparent 70%),
+    linear-gradient(to top, var(--color-bg), var(--color-surface) 75%);
+}
+:root[data-service='paramount-plus'] [data-svc='skeleton-block'],
+:root[data-service='paramount-plus'] [data-svc='skeleton-line'] {
+  border-radius: 4px;
+}
+:root[data-service='paramount-plus'] [data-svc='skeleton-block'][data-shape='art'],
+:root[data-service='paramount-plus'] [data-svc='skeleton-block'][data-shape='card'] {
+  border-radius: 6px;
+}
+:root[data-service='paramount-plus'] [data-svc='panel-icon'] {
+  color: #ffffff;
+  background: radial-gradient(circle at 50% 35%, #1f5fe0, #0b2a7a 75%);
+  box-shadow: 0 0 0 1px rgb(58 130 255 / 0.5), 0 0 32px rgb(0 100 255 / 0.45);
+}
+:root[data-service='paramount-plus'] [data-svc='error-panel'] [data-svc='panel-icon'] {
+  background: radial-gradient(circle at 50% 35%, #3a2a52, #1a1430 75%);
+  color: var(--color-danger);
+  box-shadow: 0 0 0 1px rgb(255 143 143 / 0.45);
+}
+:root[data-service='paramount-plus'] [data-svc='panel-title'] {
+  font-weight: 800;
+  letter-spacing: -0.015em;
+}
+
+/* ---------------------------------------------------------------- ident */
+
+:root[data-service='paramount-plus'] .pp-ident {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  --pp-ident-size: clamp(2.5rem, 7vw, 4.5rem);
+  background: #04060e;
+  color: #ffffff;
+}
+:root[data-service='paramount-plus'] .pp-ident-bloom {
+  position: absolute;
+  width: 120vmax;
+  height: 120vmax;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(0 100 255 / 0.85) 0%, rgb(0 70 200 / 0.45) 22%, rgb(0 40 140 / 0.15) 45%, rgb(4 6 14 / 0) 65%);
+  opacity: 0;
+}
+:root[data-service='paramount-plus'] .pp-ident-beam {
+  position: absolute;
+  top: 50%;
+  inset-inline: 0;
+  height: 2px;
+  margin-top: calc(var(--pp-ident-size) * 0.7);
+  background: linear-gradient(to right, rgb(0 100 255 / 0), #8fb6ff 30%, #ffffff 50%, #8fb6ff 70%, rgb(0 100 255 / 0));
+  box-shadow: 0 0 18px 2px rgb(0 100 255 / 0.85);
+  opacity: 0;
+}
+:root[data-service='paramount-plus'] .pp-ident-mark {
+  position: relative;
+  font-size: var(--pp-ident-size);
+  opacity: 0;
+}
+:root[data-service='paramount-plus'] .pp-ident-mark .svc-wordmark {
+  display: block;
+  height: 1em;
+  width: auto;
+  filter: drop-shadow(0 0 18px rgb(0 100 255 / 0.65));
+}
+
+/* ---------------------------------------------------------------- motion */
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduced-motion='true'])[data-service='paramount-plus'] [data-svc='nav-link']::after,
+  html:not([data-reduced-motion='true'])[data-service='paramount-plus'] [data-svc='nav-link']::before {
+    transition:
+      opacity var(--duration-base) var(--svc-ease),
+      transform 320ms cubic-bezier(0.3, 1.4, 0.5, 1);
+  }
+  html:not([data-reduced-motion='true'])[data-service='paramount-plus'] [data-svc='row-see-all']::after {
+    transition: translate var(--duration-base) var(--svc-ease);
+  }
+  html:not([data-reduced-motion='true'])[data-service='paramount-plus'] [data-svc='row-see-all']:hover::after {
+    translate: calc(0.1875rem * var(--svc-dir)) 0;
+  }
+  html:not([data-reduced-motion='true'])[data-service='paramount-plus'] [data-svc='row-page'][data-dir] svg {
+    transition:
+      background-color var(--duration-base) var(--svc-ease),
+      box-shadow var(--duration-base) var(--svc-ease),
+      transform var(--duration-base) var(--svc-ease);
+  }
+  html:not([data-reduced-motion='true'])[data-service='paramount-plus'] [data-svc='card-sheen'] {
+    transition: opacity var(--svc-hover-ms) var(--svc-ease);
+  }
+  html:not([data-reduced-motion='true'])[data-service='paramount-plus'] [data-svc='hero-control'],
+  html:not([data-reduced-motion='true'])[data-service='paramount-plus'] [data-svc='exit'] {
+    transition:
+      background-color var(--duration-fast) ease,
+      border-color var(--duration-fast) ease;
+  }
+  html:not([data-reduced-motion='true'])[data-service='paramount-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'] {
+    transition:
+      background-color var(--duration-fast) ease,
+      border-color var(--duration-fast) ease,
+      transform var(--duration-fast) ease;
+  }
+  html:not([data-reduced-motion='true'])[data-service='paramount-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action']:active {
+    transform: scale(0.97);
+  }
+  /* The marquee: the copy slides in a beat after the art, from the same side. */
+  html:not([data-reduced-motion='true'])[data-service='paramount-plus'] [data-svc='hero-slides'] > [data-svc='hero-slide'][data-state='active'] [data-svc='hero-copy'] {
+    animation: pp-copy-in 620ms var(--svc-ease) 220ms both;
+  }
+
+  /* Ident: a blue bloom opens, a beam of light runs out from the centre, the name settles. */
+  html:not([data-reduced-motion='true'])[data-service='paramount-plus'] .pp-ident {
+    animation: pp-ident-out 960ms linear both;
+  }
+  html:not([data-reduced-motion='true'])[data-service='paramount-plus'] .pp-ident-bloom {
+    animation: pp-bloom 840ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+  html:not([data-reduced-motion='true'])[data-service='paramount-plus'] .pp-ident-beam {
+    animation: pp-beam 720ms cubic-bezier(0.2, 0.8, 0.2, 1) 90ms both;
+  }
+  html:not([data-reduced-motion='true'])[data-service='paramount-plus'] .pp-ident-mark {
+    animation: pp-mark 620ms cubic-bezier(0.2, 0.8, 0.2, 1) 130ms both;
+  }
+}
+
+@keyframes pp-copy-in {
+  from {
+    opacity: 0;
+    transform: translateX(calc(2.5rem * var(--svc-dir) * var(--svc-hero-from, 1)));
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+@keyframes pp-ident-out {
+  0%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes pp-bloom {
+  0% {
+    opacity: 0;
+    transform: scale(0.08);
+  }
+  35% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+}
+@keyframes pp-beam {
+  0% {
+    opacity: 0;
+    transform: scaleX(0);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.7;
+    transform: scaleX(1);
+  }
+}
+@keyframes pp-mark {
+  0% {
+    opacity: 0;
+    transform: translateY(0.35em) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}

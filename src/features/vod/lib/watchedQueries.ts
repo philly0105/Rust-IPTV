@@ -27,13 +27,15 @@ export function finishesTitle(positionSeconds: number, durationSeconds: number |
 
 /**
  * A query a watched change makes stale: positions (ticks, resume, Continue
- * Watching), user state, My List (its entries carry `watched`), and the grid
- * pages and year facets "Hide watched" filters in the core.
+ * Watching), user state, My List (its entries carry `watched`), a Streaming
+ * tab's Continue watching and My List, and the grid pages and year facets
+ * "Hide watched" filters in the core.
  */
 export function isWatchedQueryKey(key: readonly unknown[]): boolean {
   const head = key[0];
   if (typeof head !== 'string') return false;
   if (head.startsWith('positions.') || head.startsWith('userstate.') || head.startsWith('watchlist.')) return true;
+  if (head === 'services.continueWatching' || head === 'services.myList') return true;
   const args = key[1] as { hideWatched?: boolean } | null | undefined;
   return (head === 'catalog.movies' || head === 'catalog.series' || head === 'catalog.yearFacets') && args?.hideWatched === true;
 }

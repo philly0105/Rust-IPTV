@@ -1,0 +1,845 @@
+/*
+ * Discovery+: a graphite page (the service's own #1a1c21), white type, and one blue doing all the
+ * work: the button blue #1968c7 in fills, a brighter link blue for small accent text. Wide 16:9
+ * tiles with 6 px corners and the title under them; the tile under the pointer gets the service's
+ * white ring, and keyboard focus is a link-blue ring in a blue halo. Controls answer in 150 ms with
+ * ease-in-out, the service's own timing. Type is Manrope, a rounded geometric sans close to the
+ * friendly feel of the service's interface face.
+ */
+
+:root[data-service='discovery-plus'][data-theme='dark'] {
+  color-scheme: dark;
+
+  /* Graphite with a cool cast, climbing in small steps; cards sit on a bluer slate. */
+  --color-bg: #1a1c21;
+  --color-surface: #1f2229;
+  --color-surface-2: #262a33;
+  --color-surface-3: #2e333e;
+  --color-pressed: #383e4a;
+  --color-raised: #2a2f39;
+  --color-selected: #2c3a52;
+  --color-border: #7d8697;
+  --color-edge: #343a46;
+  --color-divider: #272a32;
+
+  /* White, and white at the service's 80 % and 65 % strengths, made opaque. */
+  --color-fg: #ffffff;
+  --color-fg-muted: #d1d2d4;
+  --color-fg-subtle: #acaeb3;
+
+  /* Link blue for text, button blue for fills. */
+  --color-accent: #6eb0ff;
+  --color-accent-hover: #a6ceff;
+  --color-accent-pressed: #5d98df;
+  --color-accent-fg: #0a1830;
+  --color-accent-mark: #2789ff;
+  --color-accent-solid: #1968c7;
+  --color-accent-solid-hover: #2175d9;
+  --color-accent-solid-pressed: #1559ab;
+  --color-accent-solid-fg: #ffffff;
+
+  --color-danger: #ff738c;
+  --color-danger-solid: #bd250a;
+  --color-danger-solid-hover: #a62008;
+  --color-danger-solid-pressed: #8e1b07;
+  --color-success: #4cc77a;
+  --color-warning: #e0bb12;
+  --color-live: #ff8080;
+  --color-live-solid: #db0000;
+
+  /*
+   * Keyboard focus in the link blue with the brand blue's halo: 4.5:1 or better on every surface,
+   * and about 3.5:1 over the halo where it meets a blue button. Over banner art the kit swaps in the
+   * text colour, since a blue ring can vanish into a picture.
+   */
+  --color-focus: #6eb0ff;
+  --color-skeleton: #23262e;
+  --color-skeleton-shine: #30343f;
+  --color-logo-plate: #eceef2;
+  --color-logo-plate-dark: #1e2128;
+  --color-on-glass: #ffffff;
+  --color-on-glass-muted: #d8dade;
+  --color-glass-accent: #6eb0ff;
+  --color-glass-accent-fg: #0a1830;
+
+  --color-hover: rgb(255 255 255 / 0.08);
+  --color-active: rgb(255 255 255 / 0.13);
+  --color-scrim: rgb(8 9 12 / 0.78);
+  --color-glow: rgb(39 137 255 / 0.5);
+  --color-glass: rgb(20 22 27 / 0.7);
+  --color-glass-strong: rgb(20 22 27 / 0.88);
+  --color-glass-border: rgb(255 255 255 / 0.16);
+
+  --elevation-1: 0 1px 0 rgb(255 255 255 / 0.03), 0 2px 10px rgb(0 0 0 / 0.35);
+  --elevation-2: 0 4px 10px rgb(0 0 0 / 0.35), 0 14px 34px rgb(0 0 0 / 0.5);
+  --elevation-3: 0 8px 18px rgb(0 0 0 / 0.4), 0 26px 60px rgb(0 0 0 / 0.6);
+
+  --font-sans: 'Manrope Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  --font-display: 'Manrope Variable', 'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+
+  --radius-xs: 3px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+  --duration-fast: 150ms;
+  --duration-base: 200ms;
+  --duration-slow: 300ms;
+}
+
+/* Manrope from @fontsource-variable/manrope: one variable file per script range. */
+@font-face {
+  font-family: 'Manrope Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url('@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2') format('woff2-variations');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F,
+    U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Manrope Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url('@fontsource-variable/manrope/files/manrope-latin-ext-wght-normal.woff2') format('woff2-variations');
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F,
+    U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Manrope Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url('@fontsource-variable/manrope/files/manrope-cyrillic-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: 'Manrope Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url('@fontsource-variable/manrope/files/manrope-cyrillic-ext-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0460-052F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+}
+@font-face {
+  font-family: 'Manrope Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url('@fontsource-variable/manrope/files/manrope-greek-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+/* ------------------------------------------------------------------ knobs */
+
+:root[data-service='discovery-plus'] {
+  --svc-card-radius: 6px;
+  --svc-card-scale: 1.05;
+  --svc-hover-ms: 300ms;
+  --svc-ease: cubic-bezier(0.25, 0.8, 0.25, 1);
+  --svc-ease-in-out: cubic-bezier(0.45, 0, 0.2, 1);
+  --svc-hero-change-ms: 800ms;
+  --svc-hero-height: clamp(26rem, 54vw, min(46rem, 84vh));
+  --svc-drift-ms: 40s;
+  --svc-track-pad: 1.5rem;
+  --dp-ring: 0 0 0 2px #ffffff;
+  --dp-halo: 0 0 0 6px rgb(39 137 255 / 0.45), 0 12px 30px rgb(0 0 0 / 0.55);
+}
+
+/* ---------------------------------------------------------------- top bar */
+
+:root[data-service='discovery-plus'] [data-svc='top-bar'] {
+  font-family: var(--font-sans);
+}
+/* Over the banner: a deep graphite shade that melts into the art, not a black band. */
+:root[data-service='discovery-plus'] [data-svc='top-bar'][data-variant='overlay']::before {
+  inset: 0 0 -2.5rem;
+  background: linear-gradient(to bottom, rgb(26 28 33 / 0.9), rgb(26 28 33 / 0.45) 60%, rgb(26 28 33 / 0));
+}
+:root[data-service='discovery-plus'] [data-svc='top-bar'][data-scrolled] {
+  background-color: #1a1c21;
+  box-shadow: 0 1px 0 rgb(255 255 255 / 0.06), 0 6px 18px rgb(0 0 0 / 0.35);
+}
+:root[data-service='discovery-plus'] [data-svc='brand-link'] {
+  font-size: calc(25rem / 15);
+  color: #ffffff;
+  margin-inline-end: 0.75rem;
+}
+:root[data-service='discovery-plus'] [data-svc='top-bar'][data-phone] [data-svc='brand-link'] {
+  font-size: calc(21rem / 15);
+}
+:root[data-service='discovery-plus'] [data-svc='brand-link']:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 4px;
+}
+:root[data-service='discovery-plus'] [data-svc='nav-list'] {
+  gap: clamp(0.25rem, 1.4vw, 1.25rem);
+}
+:root[data-service='discovery-plus'] [data-svc='nav-link'] {
+  padding-inline: 0.5rem;
+  color: #d1d2d4;
+  font-size: calc(15rem / 15);
+  font-weight: 600;
+  letter-spacing: 0.005em;
+}
+:root[data-service='discovery-plus'] [data-svc='nav-link']:hover,
+:root[data-service='discovery-plus'] [data-svc='nav-link'][data-current] {
+  color: #ffffff;
+}
+:root[data-service='discovery-plus'] [data-svc='nav-link'][data-current] {
+  font-weight: 800;
+}
+/* The current section: a short rounded bar in the brand blue under the word. */
+:root[data-service='discovery-plus'] [data-svc='nav-link']::after {
+  inset-inline: 0.5rem;
+  bottom: -0.0625rem;
+  height: 3px;
+  border-radius: 3px;
+  background: #2789ff;
+}
+/*
+ * The ring stands 3px off the link, past the current-section bar that hangs a pixel below it, and
+ * touches only the floor colour: a band of it fills the gap and runs 2px beyond the ring, and the
+ * blue halo starts outside that. On the link's own edge the ring's foot lay on the bar at 1.5:1.
+ */
+:root[data-service='discovery-plus'] [data-svc='nav-link']:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 7px var(--color-bg), 0 0 0 10px var(--color-glow);
+}
+/* The nav scrolls sideways and clips what reaches past its box; the ring and its band reach 10px. */
+:root[data-service='discovery-plus'] [data-svc='nav'] {
+  padding: calc(11rem / 15);
+  margin: calc(-11rem / 15);
+}
+
+/* Search: a soft pill that turns blue-edged when it takes the cursor. */
+:root[data-service='discovery-plus'] [data-svc='search-input'] {
+  height: calc(38rem / 15);
+  border-radius: 999px;
+  border-color: rgb(255 255 255 / 0.18);
+  background: rgb(255 255 255 / 0.08);
+  font-weight: 500;
+}
+:root[data-service='discovery-plus'] [data-svc='search-input']:hover {
+  border-color: rgb(255 255 255 / 0.4);
+}
+:root[data-service='discovery-plus'] [data-svc='search-input']:focus-visible {
+  border-color: #2789ff;
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+:root[data-service='discovery-plus'] [data-svc='exit'] {
+  background: rgb(255 255 255 / 0.08);
+}
+:root[data-service='discovery-plus'] [data-svc='exit']:hover {
+  background: rgb(255 255 255 / 0.16);
+}
+:root[data-service='discovery-plus'] [data-svc='exit']:focus-visible,
+:root[data-service='discovery-plus'] [data-svc='back']:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+:root[data-service='discovery-plus'] [data-svc='page-title'] {
+  font-weight: 800;
+}
+
+/* Phone bottom bar: graphite, with the current item in blue under a small bar. */
+:root[data-service='discovery-plus'] [data-svc='bottom-bar'] {
+  background: #1a1c21;
+  box-shadow: 0 -1px 0 rgb(255 255 255 / 0.06), 0 -8px 20px rgb(0 0 0 / 0.3);
+}
+:root[data-service='discovery-plus'] [data-svc='bottom-bar-item'] {
+  position: relative;
+  font-weight: 600;
+}
+:root[data-service='discovery-plus'] [data-svc='bottom-bar-item'][data-current] {
+  color: #ffffff;
+  font-weight: 800;
+}
+:root[data-service='discovery-plus'] [data-svc='bottom-bar-item'][data-current]::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  inset-inline: 30%;
+  height: 3px;
+  border-radius: 0 0 3px 3px;
+  background: #2789ff;
+}
+
+/* ----------------------------------------------------------------- banner */
+
+/*
+ * The scrim only blends the art into the page: a foot fade into the graphite and the blue glow in
+ * the corner. The kit's copy shade lights the art from the start corner as far as the copy reaches,
+ * so the art stays visible beside and above it.
+ */
+:root[data-service='discovery-plus'] [data-svc='hero-scrim'] {
+  background:
+    linear-gradient(to top, #1a1c21 0%, rgb(26 28 33 / 0.55) 14%, rgb(26 28 33 / 0) 40%),
+    radial-gradient(70% 60% at 0% 100%, rgb(25 104 199 / 0.28), rgb(25 104 199 / 0) 70%);
+}
+:root[dir='rtl'][data-service='discovery-plus'] [data-svc='hero-scrim'] {
+  background:
+    linear-gradient(to top, #1a1c21 0%, rgb(26 28 33 / 0.55) 14%, rgb(26 28 33 / 0) 40%),
+    radial-gradient(70% 60% at 100% 100%, rgb(25 104 199 / 0.28), rgb(25 104 199 / 0) 70%);
+}
+/* On a phone the copy spans the banner, so only the foot fade and the glow remain. */
+@media (max-width: 639px) {
+  :root[data-service='discovery-plus'] [data-svc='hero-scrim'],
+  :root[dir='rtl'][data-service='discovery-plus'] [data-svc='hero-scrim'] {
+    background:
+      linear-gradient(to top, #1a1c21 0, rgb(26 28 33 / 0.55) 5rem, rgb(26 28 33 / 0) 12rem),
+      radial-gradient(90% 50% at 50% 100%, rgb(25 104 199 / 0.26), rgb(25 104 199 / 0) 70%);
+  }
+}
+/* A row's gap between the banner's control pill and the first row's heading. */
+:root[data-service='discovery-plus'] [data-svc='hero'] {
+  margin-block-end: 1rem;
+}
+:root[data-service='discovery-plus'] [data-svc='hero-copy'] {
+  gap: 0.875rem;
+  max-width: 36rem;
+}
+/* The kicker as a small solid blue tag, the way the service flags its originals and new episodes. */
+:root[data-service='discovery-plus'] [data-svc='hero-kicker'] {
+  align-self: flex-start;
+  padding: 0.25rem 0.5rem;
+  border-radius: 3px;
+  background: #1968c7;
+  color: #ffffff;
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
+:root[data-service='discovery-plus'] [data-svc='hero-title'] {
+  font-size: clamp(2.125rem, 4.6cqw, 3.75rem);
+  font-weight: 800;
+  line-height: 1.04;
+  letter-spacing: -0.025em;
+}
+:root[data-service='discovery-plus'] [data-svc='hero-meta'] {
+  font-weight: 600;
+  color: #e3e4e6;
+}
+:root[data-service='discovery-plus'] [data-svc='hero-plot'] {
+  font-size: 1.0625rem;
+  line-height: 1.56;
+  color: #d8d9db;
+}
+:root[data-service='discovery-plus'] [data-svc='hero-actions'] {
+  gap: 0.75rem;
+  margin-top: 0.625rem;
+}
+/*
+ * The banner's buttons as one matched set, the way the service draws them: one height, one corner,
+ * a filled blue primary and quiet translucent slate secondaries with no edge. The pages build them
+ * from three different components, so the look evens them out here. A title page's actions get the
+ * same set, so Play or Resume there matches the banner's Play.
+ */
+:root[data-service='discovery-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'] {
+  height: 3rem;
+  min-height: 3rem;
+  padding-inline: 1.375rem;
+  border: 0;
+  border-radius: 6px;
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+:root[data-service='discovery-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='primary'] {
+  box-shadow: 0 6px 16px rgb(0 0 0 / 0.3);
+}
+:root[data-service='discovery-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='secondary'] {
+  background: rgb(56 62 71 / 0.8);
+  color: #ffffff;
+}
+:root[data-service='discovery-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='secondary']:hover {
+  background: rgb(76 84 96 / 0.9);
+}
+/* A saved title: the selected slate, so My List reads as on without turning into a second primary. */
+:root[data-service='discovery-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='secondary'][aria-pressed='true'] {
+  background: #2c3a52;
+  box-shadow: inset 0 0 0 1px rgb(110 176 255 / 0.45);
+}
+:root[data-service='discovery-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-icon-only] {
+  width: 3rem;
+  min-width: 3rem;
+  padding: 0;
+}
+:root[data-service='discovery-plus'] [data-svc='hero-poster'] {
+  border-radius: 6px;
+}
+/* Controls: round dark buttons and dot ticks, the active one a white pill that fills. */
+:root[data-service='discovery-plus'] [data-svc='hero-controls'] {
+  gap: 0.25rem;
+  padding: 0.25rem;
+  background: rgb(0 0 0 / 0.55);
+  border-color: rgb(255 255 255 / 0.12);
+}
+:root[data-service='discovery-plus'] [data-svc='hero-control'] {
+  width: 2.25rem;
+  height: 2.25rem;
+}
+:root[data-service='discovery-plus'] [data-svc='hero-control']:hover {
+  background: rgb(255 255 255 / 0.16);
+}
+:root[data-service='discovery-plus'] [data-svc='hero-tick-bar'] {
+  width: 0.5rem;
+  height: 0.5rem;
+  background: rgb(255 255 255 / 0.4);
+}
+:root[data-service='discovery-plus'] [data-svc='hero-tick'][data-current] [data-svc='hero-tick-bar'] {
+  width: 2rem;
+  background: rgb(255 255 255 / 0.25);
+}
+:root[data-service='discovery-plus'] [data-svc='hero-tick-fill'] {
+  background: #ffffff;
+}
+
+/* ------------------------------------------------------------------- rows */
+
+:root[data-service='discovery-plus'] [data-svc='row'] {
+  gap: 0.5rem;
+}
+:root[data-service='discovery-plus'] [data-svc='row-title'] {
+  font-size: clamp(1.125rem, 1.45vw, 1.4375rem);
+  font-weight: 800;
+  letter-spacing: -0.012em;
+}
+:root[data-service='discovery-plus'] [data-svc='row-count'] {
+  font-weight: 600;
+}
+:root[data-service='discovery-plus'] [data-svc='row-see-all'] {
+  color: var(--color-accent);
+  font-weight: 700;
+}
+:root[data-service='discovery-plus'] [data-svc='row-see-all']:hover {
+  color: var(--color-accent-hover);
+  text-decoration: none;
+}
+:root[data-service='discovery-plus'] [data-svc='row-track'] {
+  mask-image: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  /*
+   * Paging: round dark discs at the row's edges, over the tiles' centre line. Only the arrows
+   * (`data-dir`): the page marks share the hook name and keep their own thin bars.
+   */
+  :root[data-service='discovery-plus'] [data-svc='row-page'][data-dir]:not([hidden]) {
+    top: var(--svc-track-pad);
+    bottom: auto;
+    width: calc(44rem / 15);
+    height: calc(44rem / 15);
+    margin-top: calc(var(--svc-card-width, 18rem) * 9 / 32 - 22rem / 15);
+    margin-inline: 0.5rem;
+    border-radius: 999px;
+    border: 1px solid rgb(255 255 255 / 0.14);
+    background: rgb(0 0 0 / 0.7);
+    color: #ffffff;
+    box-shadow: 0 6px 16px rgb(0 0 0 / 0.45);
+  }
+  :root[data-service='discovery-plus'] [data-svc='row-page'][data-dir]:not([hidden]):hover {
+    background: #1968c7;
+    border-color: #1968c7;
+  }
+  :root[data-service='discovery-plus'] [data-svc='row-page'][data-dir]:focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+    opacity: 1;
+  }
+  :root[data-service='discovery-plus'] [data-svc='row'][data-art='poster'] [data-svc='row-page'][data-dir]:not([hidden]) {
+    margin-top: calc(var(--svc-card-width, 10.5rem) * 3 / 4 - 22rem / 15);
+  }
+}
+
+/* ------------------------------------------------------------------ cards */
+
+:root[data-service='discovery-plus'] [data-svc='card-frame'] {
+  border-radius: 6px;
+}
+/* The service's white ring around the tile under the pointer. */
+@media (hover: hover) {
+  :root[data-service='discovery-plus'] [data-svc='card']:hover [data-svc='card-frame'] {
+    box-shadow: var(--dp-ring), 0 14px 30px rgb(0 0 0 / 0.55);
+  }
+}
+/*
+ * The keyboard's tile: a focus ring hugging the tile's edge inside a blue halo. The ring is a real
+ * outline, not part of the shadow, so a forced-colours theme, which drops shadows, still draws it.
+ */
+:root[data-service='discovery-plus'] [data-svc='card-link']:focus-visible [data-svc='card-frame'],
+:root[data-service='discovery-plus'] [data-svc='grid'] [role='listbox']:focus-visible [data-svc='card'][data-current] [data-svc='card-frame'] {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 0;
+  box-shadow: var(--dp-halo);
+}
+/*
+ * The grid pads nothing, so its first column meets the scroller's edge and a ring outside the tile
+ * would lose its start side. There the tile keeps its size and the ring is a border on a layer
+ * over the art, inside the tile; forced colours keep borders, so it stays drawn there too.
+ */
+:root[data-service='discovery-plus'] [data-svc='grid'] [role='listbox']:focus-visible [data-svc='card'][data-current] [data-svc='card-frame'] {
+  outline: none;
+  transform: none;
+}
+:root[data-service='discovery-plus'] [data-svc='grid'] [role='listbox']:focus-visible [data-svc='card'][data-current] [data-svc='card-frame']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  border: 2px solid var(--color-focus);
+  border-radius: inherit;
+  pointer-events: none;
+}
+@media (forced-colors: active) {
+  :root[data-service='discovery-plus'] [data-svc='card-link']:focus-visible [data-svc='card-frame'],
+  :root[data-service='discovery-plus'] [data-svc='grid'] [role='listbox']:focus-visible [data-svc='card'][data-current] [data-svc='card-frame'] {
+    outline-color: Highlight;
+  }
+  :root[data-service='discovery-plus'] [data-svc='grid'] [role='listbox']:focus-visible [data-svc='card'][data-current] [data-svc='card-frame']::after {
+    border-color: Highlight;
+  }
+}
+/* The frame carries the ring and halo; the app's own glow on the whole link would box the caption too. */
+:root[data-service='discovery-plus'] [data-svc='card-link']:focus-visible {
+  box-shadow: none;
+}
+:root[data-service='discovery-plus'] [data-svc='card-sheen'] {
+  background: linear-gradient(to top, rgb(25 104 199 / 0.32), rgb(25 104 199 / 0) 55%);
+}
+:root[data-service='discovery-plus'] [data-svc='card']:hover [data-svc='card-sheen'],
+:root[data-service='discovery-plus'] [data-svc='card']:focus-within [data-svc='card-sheen'] {
+  opacity: 1;
+}
+/*
+ * When a wide card's backdrop fails to load, the Poster falls back to the title's poster cropped
+ * into the 16:9 box; keep faces and title art, which sit high on a poster, in the crop. Titles with
+ * no backdrop at all take the kit's whole-poster card below and never reach this.
+ */
+:root[data-service='discovery-plus'] [data-svc='card-art'][data-art='landscape'][data-art-src='backdrop'] img {
+  object-position: center 22%;
+}
+/*
+ * The wide card for a poster-only title, in the look's graphite: the field shaded from the start
+ * edge in the page colour with a breath of the button blue at the foot, the whole poster flush at
+ * the end like a tile, and the title in the banner's 800 weight.
+ */
+:root[data-service='discovery-plus'] [data-svc='card-fallback'] {
+  --svc-fallback-field-opacity: 0.8;
+  --svc-fallback-title-weight: 800;
+  --svc-fallback-title-color: #ffffff;
+  --svc-fallback-poster-shadow: -0.5rem 0 1.5rem rgb(10 12 16 / 0.55);
+}
+:root[data-service='discovery-plus'] [data-svc='card-fallback']::after {
+  background:
+    linear-gradient(to right, rgb(26 28 33 / 0.9) 0%, rgb(26 28 33 / 0.66) 48%, rgb(26 28 33 / 0.22) 72%, rgb(26 28 33 / 0.08) 100%),
+    linear-gradient(to top, rgb(25 104 199 / 0.26), rgb(25 104 199 / 0) 60%);
+}
+:root[dir='rtl'][data-service='discovery-plus'] [data-svc='card-fallback']::after {
+  background:
+    linear-gradient(to left, rgb(26 28 33 / 0.9) 0%, rgb(26 28 33 / 0.66) 48%, rgb(26 28 33 / 0.22) 72%, rgb(26 28 33 / 0.08) 100%),
+    linear-gradient(to top, rgb(25 104 199 / 0.26), rgb(25 104 199 / 0) 60%);
+}
+:root[dir='rtl'][data-service='discovery-plus'] [data-svc='card-fallback'] {
+  --svc-fallback-poster-shadow: 0.5rem 0 1.5rem rgb(10 12 16 / 0.55);
+}
+:root[data-service='discovery-plus'] [data-svc='card-fallback-title'] {
+  letter-spacing: -0.02em;
+}
+:root[data-service='discovery-plus'] [data-svc='card-badge'],
+:root[data-service='discovery-plus'] [data-svc='card-mark'],
+:root[data-service='discovery-plus'] [data-svc='card-lock'] {
+  border-radius: 3px;
+  background: rgb(0 0 0 / 0.72);
+  font-weight: 800;
+}
+:root[data-service='discovery-plus'] [data-svc='card-mark'][data-mark='my-list'] {
+  background: #1968c7;
+  color: #ffffff;
+}
+/* Progress as the service draws it: a near-white fill on a slate track. */
+:root[data-service='discovery-plus'] [data-svc='card-progress'] {
+  background: rgb(58 61 74 / 0.85);
+}
+:root[data-service='discovery-plus'] [data-svc='card-progress-fill'] {
+  background: #f3f2f2;
+}
+/* Above the frame, which a hover or focus transform lifts into its own layer with its shadow. */
+:root[data-service='discovery-plus'] [data-svc='card-caption'] {
+  position: relative;
+  z-index: 1;
+  padding-top: 0.625rem;
+}
+:root[data-service='discovery-plus'] [data-svc='card-title'] {
+  font-size: calc(14.5rem / 15);
+  font-weight: 700;
+}
+:root[data-service='discovery-plus'] [data-svc='card-meta'] {
+  font-weight: 600;
+}
+:root[data-service='discovery-plus'] [data-svc='card']:hover [data-svc='card-title'] {
+  color: #ffffff;
+}
+
+/* The numbered row, if a page draws one: numerals in white outline on graphite. */
+:root[data-service='discovery-plus'] [data-svc='rank-numeral'] {
+  font-weight: 800;
+  -webkit-text-stroke-color: #acaeb3;
+}
+
+/* ---------------------------------------------------------- preview panel */
+
+:root[data-service='discovery-plus'] [data-svc='preview'] {
+  border-radius: 8px;
+  border-color: #343a46;
+  background: #1f232c;
+  box-shadow: var(--dp-ring), 0 24px 60px rgb(0 0 0 / 0.65);
+}
+/*
+ * The preview's actions as the banner's matched set at Play's smaller height: one corner, no edge,
+ * and the two icon-only ones (My List and More info) as equal slate squares with equal icons. The
+ * page builds those two from different components, a rounded button and a round link.
+ */
+:root[data-service='discovery-plus'] [data-svc='preview-actions'] [data-svc='action'] {
+  height: 2.5rem;
+  min-height: 2.5rem;
+  border: 0;
+  border-radius: 6px;
+  font-weight: 700;
+}
+:root[data-service='discovery-plus'] [data-svc='preview-actions'] [data-svc='action'][data-variant='secondary'] {
+  background: rgb(56 62 71 / 0.8);
+  color: #ffffff;
+}
+:root[data-service='discovery-plus'] [data-svc='preview-actions'] [data-svc='action'][data-variant='secondary']:hover {
+  background: rgb(76 84 96 / 0.9);
+}
+:root[data-service='discovery-plus'] [data-svc='preview-actions'] [data-svc='action'][data-variant='secondary'][aria-pressed='true'] {
+  background: #2c3a52;
+  box-shadow: inset 0 0 0 1px rgb(110 176 255 / 0.45);
+}
+:root[data-service='discovery-plus'] [data-svc='preview-actions'] [data-svc='action'][data-icon-only] {
+  width: 2.5rem;
+  min-width: 2.5rem;
+  padding: 0;
+}
+:root[data-service='discovery-plus'] [data-svc='preview-actions'] [data-svc='action'][data-icon-only] svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+:root[data-service='discovery-plus'] [data-svc='preview-title'] {
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+:root[data-service='discovery-plus'] [data-svc='preview-meta'] {
+  font-weight: 600;
+}
+
+/* ------------------------------------------------------------ brand tiles */
+
+:root[data-service='discovery-plus'] [data-svc='brand-art'] {
+  border-radius: 6px;
+  background: radial-gradient(120% 120% at 50% 0%, #2c3a52, #1f2229 70%);
+}
+:root[data-service='discovery-plus'] [data-svc='brand-name'] {
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+/* ---------------------------------------------------------------- states */
+
+:root[data-service='discovery-plus'] [data-svc='panel-icon'] {
+  width: 4rem;
+  height: 4rem;
+  background: radial-gradient(circle at 50% 35%, rgb(39 137 255 / 0.4), rgb(25 104 199 / 0.12) 60%, rgb(25 104 199 / 0) 72%), #262a33;
+  color: #6eb0ff;
+  box-shadow: inset 0 0 0 1px rgb(110 176 255 / 0.25);
+}
+:root[data-service='discovery-plus'] [data-svc='error-panel'] [data-svc='panel-icon'] {
+  background: radial-gradient(circle at 50% 35%, rgb(255 115 140 / 0.28), rgb(255 115 140 / 0) 70%), #262a33;
+  color: #ff738c;
+  box-shadow: inset 0 0 0 1px rgb(255 115 140 / 0.25);
+}
+:root[data-service='discovery-plus'] [data-svc='panel-title'] {
+  font-weight: 800;
+  letter-spacing: -0.015em;
+}
+:root[data-service='discovery-plus'] [data-svc='empty-panel'][data-size='inline'],
+:root[data-service='discovery-plus'] [data-svc='error-panel'][data-size='inline'] {
+  border-radius: 8px;
+}
+
+/* -------------------------------------------------------------- entrance */
+
+:root[data-service='discovery-plus'] [data-dp-ident] {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: #1a1c21;
+  color: #ffffff;
+  opacity: 0;
+}
+:root[data-service='discovery-plus'] [data-dp-ident-glow] {
+  position: absolute;
+  width: min(120vw, 70rem);
+  aspect-ratio: 1.6;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    rgb(39 137 255 / 0.85),
+    rgb(25 104 199 / 0.55) 38%,
+    rgb(91 61 240 / 0.3) 62%,
+    rgb(91 61 240 / 0) 100%
+  );
+  opacity: 0;
+}
+:root[data-service='discovery-plus'] [data-dp-ident-mark] {
+  position: relative;
+  font-size: clamp(2.75rem, 9vw, 5.5rem);
+  line-height: 1;
+  opacity: 0;
+}
+:root[data-service='discovery-plus'] [data-dp-ident] [data-dp-plus] {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+/* ----------------------------------------------------------------- motion */
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Control feedback at the service's 150 ms ease-in-out. */
+  html:not([data-reduced-motion='true'])[data-service='discovery-plus'] [data-svc='nav-link'],
+  html:not([data-reduced-motion='true'])[data-service='discovery-plus'] [data-svc='bottom-bar-item'],
+  html:not([data-reduced-motion='true'])[data-service='discovery-plus'] [data-svc='exit'],
+  html:not([data-reduced-motion='true'])[data-service='discovery-plus'] [data-svc='back'],
+  html:not([data-reduced-motion='true'])[data-service='discovery-plus'] [data-svc='row-see-all'] {
+    transition:
+      color 150ms ease-in-out,
+      background-color 150ms ease-in-out;
+  }
+  /* The current-section bar grows out from its centre. */
+  html:not([data-reduced-motion='true'])[data-service='discovery-plus'] [data-svc='nav-link']::after {
+    transition:
+      opacity 200ms ease-in-out,
+      transform 300ms cubic-bezier(0.25, 0.8, 0.25, 1);
+  }
+  html:not([data-reduced-motion='true'])[data-service='discovery-plus'] [data-svc='top-bar'] {
+    transition:
+      background-color 300ms ease-in-out,
+      box-shadow 300ms ease-in-out;
+  }
+  html:not([data-reduced-motion='true'])[data-service='discovery-plus'] [data-svc='search-input'] {
+    transition:
+      border-color 150ms ease-in-out,
+      background-color 150ms ease-in-out;
+  }
+  html:not([data-reduced-motion='true'])[data-service='discovery-plus'] [data-svc='card-sheen'] {
+    transition: opacity 300ms ease-in-out;
+  }
+  html:not([data-reduced-motion='true'])[data-service='discovery-plus'] [data-svc='card-title'] {
+    transition: color 150ms ease-in-out;
+  }
+  html:not([data-reduced-motion='true'])[data-service='discovery-plus'] [data-svc='row-page'][data-dir] {
+    transition:
+      opacity 200ms ease-in-out,
+      background-color 150ms ease-in-out,
+      border-color 150ms ease-in-out;
+  }
+  /*
+   * Arrow paging is the kit's scripted slide (pageMs and pageEase in index.tsx), which sets its own
+   * scroll behaviour while it runs. This smooths the rest: the arrow keys along a row and the jump
+   * that brings a focused card into view.
+   */
+  html:not([data-reduced-motion='true'])[data-service='discovery-plus'] [data-svc='row-track'] {
+    scroll-behavior: smooth;
+  }
+  /* The banner copy rises in a beat after the art has slid into place. */
+  html:not([data-reduced-motion='true'])[data-service='discovery-plus'] [data-svc='hero-slides'] > [data-svc='hero-slide'][data-state='active'] [data-svc='hero-copy'] {
+    animation: dp-copy-in 640ms cubic-bezier(0.25, 0.8, 0.25, 1) 260ms both;
+  }
+  html:not([data-reduced-motion='true'])[data-service='discovery-plus'] [data-svc='hero-kicker'] {
+    animation: dp-kicker-in 420ms cubic-bezier(0.25, 0.8, 0.25, 1) 360ms both;
+  }
+
+  /* Entrance: the glow swells, the wordmark rises into it, the plus turns into place, then all fades. */
+  html:not([data-reduced-motion='true'])[data-service='discovery-plus'] [data-dp-ident] {
+    animation: dp-ident-layer 950ms linear both;
+  }
+  html:not([data-reduced-motion='true'])[data-service='discovery-plus'] [data-dp-ident-glow] {
+    animation: dp-ident-glow 860ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+  html:not([data-reduced-motion='true'])[data-service='discovery-plus'] [data-dp-ident-mark] {
+    animation: dp-ident-mark 540ms cubic-bezier(0.2, 0.8, 0.2, 1) 100ms both;
+  }
+  html:not([data-reduced-motion='true'])[data-service='discovery-plus'] [data-dp-ident] [data-dp-plus] {
+    animation: dp-ident-plus 450ms cubic-bezier(0.34, 1.56, 0.64, 1) 260ms both;
+  }
+}
+
+@keyframes dp-copy-in {
+  from {
+    opacity: 0;
+    transform: translateY(1rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes dp-kicker-in {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes dp-ident-layer {
+  0% {
+    opacity: 1;
+  }
+  76% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes dp-ident-glow {
+  0% {
+    opacity: 0;
+    transform: scale(0.25);
+  }
+  45% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.75;
+    transform: scale(1.15);
+  }
+}
+@keyframes dp-ident-mark {
+  from {
+    opacity: 0;
+    transform: translateY(0.35em) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes dp-ident-plus {
+  from {
+    transform: rotate(-90deg) scale(0.3);
+  }
+  to {
+    transform: rotate(0deg) scale(1);
+  }
+}

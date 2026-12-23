@@ -63,6 +63,14 @@ const QUERY_TIMINGS: readonly (readonly [prefix: string, staleTime: number, gcTi
   ['epg.grid', 5 * MINUTE, 5 * MINUTE],
   ['epg.programs', 5 * MINUTE, 5 * MINUTE],
   ['tmdb.', Infinity, 30 * MINUTE],
+  // Streaming: the tab list and a tab's groups change only with an import or a settings write,
+  // which invalidate them; rows and title pages behave like the catalog's grid pages.
+  ['services.list', 5 * MINUTE, DEFAULT_QUERY_TIMING.gcTime],
+  ['services.groups', 5 * MINUTE, DEFAULT_QUERY_TIMING.gcTime],
+  ['services.rows', 2 * MINUTE, 10 * MINUTE],
+  ['services.titles', 2 * MINUTE, 10 * MINUTE],
+  ['services.continueWatching', 15 * SECOND, DEFAULT_QUERY_TIMING.gcTime],
+  ['services.myList', 15 * SECOND, DEFAULT_QUERY_TIMING.gcTime],
   ['positions.', 15 * SECOND, DEFAULT_QUERY_TIMING.gcTime],
   ['stats.', 15 * SECOND, DEFAULT_QUERY_TIMING.gcTime],
 ];
@@ -291,16 +299,17 @@ export function invalidate(prefix: string): Promise<void> {
  * (the server dropped events for a slow socket) invalidates everything.
  */
 export const DEFAULT_EVENT_INVALIDATION: Readonly<Record<string, readonly string[]>> = {
-  // lists.: a re-import or source change can make list items (un)available.
-  'sources.changed': ['catalog.', 'sources.', 'lists.'],
-  'import.progress': ['catalog.', 'sources.', 'lists.'],
+  // lists.: a re-import or source change can make list items (un)available. services.: the
+  // Streaming tabs are built from the catalog's groups.
+  'sources.changed': ['catalog.', 'sources.', 'lists.', 'services.'],
+  'import.progress': ['catalog.', 'sources.', 'lists.', 'services.'],
   'epg.changed': ['epg.'],
   // The list only: a progress tick cannot change downloads.dir, and the prefix refetched it on every burst.
   'downloads.update': ['downloads.list', 'myvideos.'],
   // Only without a payload: the event normally carries the full settings, written into the cache.
   'settings.changed': ['settings.'],
   // C7: My List writes (this window or another).
-  'watchlist.changed': ['watchlist.'],
+  'watchlist.changed': ['watchlist.', 'services.myList'],
   // Run 2 C10: custom list writes, and channel renames/hides (which every channel reader shows).
   'lists.changed': ['lists.'],
   'channels.changed': ['catalog.', 'channels.', 'lists.', 'favorites.', 'recent.', 'epg.search'],

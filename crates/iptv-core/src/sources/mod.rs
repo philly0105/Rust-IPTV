@@ -1494,6 +1494,8 @@ async fn run_import_inner(
             // first search on the new catalog does not.
             if !summary.unchanged || restored {
                 crate::epg::search::spawn_warm_catalog(&state, id);
+                // streaming: service tabs follow the new catalog.
+                crate::services::spawn_reindex(&state);
             }
             spawn_guide_refresh(&state, &source);
             // account:
@@ -1974,6 +1976,8 @@ pub async fn remove(state: &AppState, id: &str) -> CoreResult<()> {
     crate::recording::forget_source(state, id).await;
     // lists: the cascade dropped the source's list items; announce `lists.changed`.
     crate::lists::forget_source(state, id).await;
+    // streaming: its groups left out of service tabs go with it.
+    crate::services::forget_source(state, id).await;
     if let Some(locks) = state.ext::<LockMap>(LOCKS_KEY) {
         locks.remove(id);
     }

@@ -98,6 +98,15 @@ fn non_defaults() -> Value {
         "subtitleColor": "yellow",
         "subtitleBackground": "solid",
         "subtitlePosition": 10,
+        "streaming": {
+            "enabled": false,
+            "hidden": ["netflix"],
+            "order": ["hulu"],
+            "ident": false,
+            "heroMotion": false,
+            "trailerBanners": true,
+            "excludedGroups": ["s|movie|c"],
+        },
     });
     for k in APP_SETTING_KEYS {
         let value = match (&defaults[k], explicit.get(k)) {

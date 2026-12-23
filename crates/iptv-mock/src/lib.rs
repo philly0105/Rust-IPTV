@@ -2,7 +2,9 @@
 //!
 //! One axum router serves every provider the app talks to:
 //! - `/xtream/...`  Xtream Codes (`player_api.php`, `xmltv.php`, HLS, VOD,
-//!   timeshift). Credentials `demo` / `secret`. See [`xtream`].
+//!   timeshift). Credentials `demo` / `secret`. See [`xtream`]. The accounts
+//!   `streamer` and `streamer2` (same password) serve groups named after
+//!   streaming services instead. See [`services`].
 //! - `/stalker/...` Stalker / Ministra portal. MAC `00:1A:79:00:00:01`,
 //!   token `mock-token-1`. See [`stalker`].
 //! - `/m3u/...` and `/xmltv/...` playlists and guides, including streamed
@@ -35,6 +37,7 @@ pub mod images;
 pub mod live;
 pub mod media;
 pub mod playlists;
+pub mod services;
 pub mod stalker;
 pub mod xtream;
 

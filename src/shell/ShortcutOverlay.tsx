@@ -24,6 +24,8 @@ export const DOCUMENTED_SHORTCUTS: readonly { combo: string; descKey: string; ar
   { combo: 'mod+shift+l', descKey: 'scTheme', area: 'Global' },
   { combo: 'f8', descKey: 'scNotifications', area: 'Global' },
   { combo: 'f11', descKey: 'scFullscreen', area: 'Global' },
+  // Only while the sidebar shows the Streaming row (GlobalShortcuts).
+  { combo: 'alt+shift+s', descKey: 'scStreaming', area: 'Global' },
   // Bound by useParentalEvents only while a session unlock is active.
   { combo: 'mod+alt+l', descKey: 'parental:shortcutLockNow', area: 'Parental controls' },
   { combo: 'mod+b', descKey: 'scSidebar', area: 'Live' },
@@ -179,6 +181,13 @@ export const DOCUMENTED_SHORTCUTS: readonly { combo: string; descKey: string; ar
   // Favorites and Recent rows and a My Videos title's episode rows (onRowKeyDown); Downloads registers
   // its own. The My Videos grid has no Delete: a title is removed from its page.
   { combo: 'delete', descKey: 'scListRemove', area: 'Dialogs and lists' },
+  // The Streaming page's frame (features/streaming/frame): its tab strip and its way out.
+  { combo: 'digit', descKey: 'scStreamingTab', area: 'Streaming' },
+  { combo: 'escape', descKey: 'scStreamingExit', area: 'Streaming' },
+  { combo: 'arrowleft', descKey: 'scStreamingTabs', area: 'Streaming' },
+  { combo: 'arrowright', descKey: 'scStreamingTabs', area: 'Streaming' },
+  // A focused card of a look whose cards expand (kit/content's preview host): nothing on the card says so.
+  { combo: 'space', descKey: 'scStreamingPreview', area: 'Streaming' },
   // Run 3 first-run tour (onboarding/tour/Tour.tsx): its own capture-phase key handler while it is
   // open. The arrows follow the reading direction (mirrored in RTL), so one text covers both.
   { combo: 'escape', descKey: 'scTourSkip', area: 'Tour' },
@@ -202,6 +211,7 @@ const AREA_ORDER = [
   'Home',
   'Multi-view',
   'Vod',
+  'Streaming',
   'Search',
   'Navigation',
   'Lists',
@@ -232,6 +242,7 @@ export const SHORTCUT_AREA_KEYS: Readonly<Record<string, string>> = {
   Lists: 'lists:title',
   'Multi-view': 'multiview:shortcutArea',
   Vod: 'shell:areaVod',
+  Streaming: 'shell:areaStreaming',
   Search: 'shell:navSearch',
   'My List': 'mylist:title',
   Sources: 'sources:title',

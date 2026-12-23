@@ -82,7 +82,7 @@ pub const EXT_PARENTAL_SETTINGS: &str = "tsrustParental";
 /// `epgUrls` (a Tsrust extension; IPTVnator ignores unknown keys). Every
 /// other settings field is in [`APP_SETTING_EXCLUDED`] with its reason; a
 /// test fails for a field in neither list.
-pub const APP_SETTING_KEYS: [&str; 43] = [
+pub const APP_SETTING_KEYS: [&str; 44] = [
     // general:
     "language",
     "theme",
@@ -135,6 +135,8 @@ pub const APP_SETTING_KEYS: [&str; 43] = [
     // downloads:
     "downloadUseMirrors",
     "downloadAllowEquivalent",
+    // streaming:
+    "streaming",
 ];
 
 /// Settings fields a backup never carries, each with the reason. `epgUrls`

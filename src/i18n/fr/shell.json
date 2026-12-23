@@ -263,5 +263,14 @@
   "groupSuggested": "Suggestions",
   "paletteHintClose": "pour fermer",
   "getStartedGuideHint": "Ce qui passe maintenant et ensuite",
-  "getStartedSearchHint": "Chaînes, films et séries"
+  "getStartedSearchHint": "Chaînes, films et séries",
+  "navStreaming": "Streaming",
+  "groupStreaming": "Streaming",
+  "areaStreaming": "Streaming",
+  "scStreaming": "Ouvrir Streaming",
+  "scStreamingTab": "Streaming : ouvrir l'onglet de ce numéro (0 pour le dixième)",
+  "scStreamingExit": "Streaming : quitter la page, ou revenir de la recherche ou de Voir tout",
+  "scStreamingTabs": "Onglets Streaming : passer au service précédent ou suivant",
+  "scStreamingPreview": "Streaming : ouvrir ou fermer l'aperçu du titre sélectionné, dans les onglets dont les cartes en ont un",
+  "settingsStreamingKeywords": "streaming, services, onglets, ordre des onglets, netflix, disney, apple tv, prime video, hbo, hulu, paramount, peacock, showtime, discovery, crunchyroll, viaplay, bandes-annonces, bande-annonce, bannière, bannières, animation d'ouverture, intro, animations, mouvement, masquer un onglet, réorganiser, groupes exclus"
 }

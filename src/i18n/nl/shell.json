@@ -258,5 +258,14 @@
   "groupSuggested": "Voorgesteld",
   "paletteHintClose": "om te sluiten",
   "getStartedGuideHint": "Wat er nu en straks op is",
-  "getStartedSearchHint": "Zenders, films en series"
+  "getStartedSearchHint": "Zenders, films en series",
+  "navStreaming": "Streaming",
+  "groupStreaming": "Streaming",
+  "areaStreaming": "Streaming",
+  "scStreaming": "Streaming openen",
+  "scStreamingTab": "Streaming: het tabblad met dat nummer openen (0 is het tiende)",
+  "scStreamingExit": "Streaming: de pagina verlaten, of terug vanuit zoeken en Alles bekijken",
+  "scStreamingTabs": "Streamingtabbladen: naar de vorige of volgende dienst",
+  "scStreamingPreview": "Streaming: het voorbeeld van de titel met focus openen of sluiten, in tabbladen waar kaarten er een openen",
+  "settingsStreamingKeywords": "streaming, streamingdiensten, diensten, tabbladen, tabs, volgorde, netflix, disney, apple tv, prime video, hbo, hulu, paramount, peacock, showtime, discovery, crunchyroll, viaplay, trailers, trailerbanners, banner, openingsanimatie, intro, animatie, beweging, tabblad verbergen, herschikken, uitgesloten groepen"
 }

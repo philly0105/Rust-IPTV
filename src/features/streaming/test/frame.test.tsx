@@ -15,6 +15,7 @@ import { queryClient } from '@/api/query';
 import type { ServiceId, Settings } from '@/api/types';
 import { DEFAULT_SETTINGS, SERVICE_IDS } from '@/api/types';
 
+import { TabStrip } from '../frame/TabStrip';
 import { makeStreamingSettings, makeSummary } from './fixtures';
 
 // Each case mounts the frame and loads a look's module: on a busy machine a tab switch can take
@@ -353,6 +354,29 @@ describe('the frame', () => {
     fireEvent.scroll(list);
     expect(list.dataset['overflowStart']).toBe('true');
     expect(list.dataset['overflowEnd']).toBeUndefined();
+  });
+
+  it('brings the open tab into view when the rest of the tabs arrive after it, and only then', () => {
+    // Tabs 100 px wide in a strip 300 px wide.
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const tab = this.matches('[data-service-tab]');
+      const x = tab ? [...this.parentElement!.children].indexOf(this) * 100 : 0;
+      return new DOMRect(x, 0, tab ? 100 : 300, 34);
+    });
+    const scrollBy = vi.spyOn(Element.prototype, 'scrollBy').mockImplementation(() => {});
+    const strip = (services: ServiceId[]) => <TabStrip services={services} active="peacock" onSelect={() => {}} label="Services" />;
+    try {
+      const { rerender } = render(strip(['peacock']));
+      scrollBy.mockClear();
+      rerender(strip(['netflix', 'hulu', 'viaplay', 'showtime', 'peacock']));
+      expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ left: 248 });
+      // The same tabs in a new array (a refetch) leave the strip where the user scrolled it.
+      rerender(strip(['netflix', 'hulu', 'viaplay', 'showtime', 'peacock']));
+      expect(scrollBy).toHaveBeenCalledOnce();
+    } finally {
+      rect.mockRestore();
+      scrollBy.mockRestore();
+    }
   });
 
   it('digits open the tab with that number, 0 the tenth; not while typing', async () => {

@@ -113,7 +113,9 @@ export function TabStrip({ services, active, onSelect, label, phone = false, pan
   }, []);
 
   // The open tab comes into view: on entering, after a digit or the palette picked one off screen,
-  // and as the arrows walk along. Only the strip scrolls, never the page around it.
+  // as the arrows walk along, and when the tabs themselves change (on a cold start the open one is
+  // alone until the list arrives and pushes it along). Only the strip scrolls, never the page around it.
+  const order = services.join();
   useEffect(() => {
     const el = scroller.current;
     const tab = el?.querySelector<HTMLElement>(`[data-service-tab="${active}"]`);
@@ -129,7 +131,7 @@ export function TabStrip({ services, active, onSelect, label, phone = false, pan
       else el.scrollLeft += delta;
     }
     measure();
-  }, [active, measure]);
+  }, [active, order, measure]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.altKey || e.ctrlKey || e.metaKey) return;

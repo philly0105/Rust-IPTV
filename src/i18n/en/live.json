@@ -284,5 +284,10 @@
   "filterSources": "Filter sources",
   "recentStations": "Played lately",
   "playNamed": "Play {{name}}",
-  "highlightedChannel": "Selected"
+  "highlightedChannel": "Selected",
+  "tvNoSources": "No live TV sources yet. Add one in the app on your computer or phone.",
+  "tvNoChannels": "No channels in this group",
+  "tvLocked": "This channel is locked. Unlock it in the app on your computer or phone.",
+  "tvPlayFailed": "Couldn't start this channel",
+  "tvHint": "OK to play · Back to go back"
 }

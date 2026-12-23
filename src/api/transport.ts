@@ -303,6 +303,16 @@ function proxyParams(source: PlayerSource, url: string): URLSearchParams {
 }
 
 /**
+ * Absolute `/api/proxy` URL of a stream, whatever its headers or scheme (server mode). The TV app's
+ * native player loads streams this way: the proxy applies the source's request headers, rewrites
+ * HLS playlists so segments come back through it, and the player only ever talks to the app's own
+ * server, under the same login as the page.
+ */
+export function absoluteProxyUrl(source: PlayerSource, base: string = window.location.href): string {
+  return new URL(`${API_BASE}/proxy?${proxyParams(source, source.url).toString()}`, base).toString();
+}
+
+/**
  * URL a player element should load.
  * Desktop: recordings and downloads come as the loopback proxy's own file
  * URLs (`recordings.playSource`, `myvideos.playSource`) and load directly; a

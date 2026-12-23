@@ -17,6 +17,7 @@ import { settingsRoutes } from '@/features/settings/routes';
 import { sourcesRoutes } from '@/features/sources/routes';
 import { sportsRoutes } from '@/features/sports/routes';
 import { statsRoutes } from '@/features/stats/routes';
+import { tvRoutes } from '@/features/tv/routes';
 import { vodRoutes } from '@/features/vod/routes';
 import { ShellLayout, sourceHomePath, useShellHeader, useShellStore } from '@/shell';
 import { useOffline } from '@/shell/connection';
@@ -278,6 +279,8 @@ export const routes: RouteObject[] = [
       },
     ],
   },
+  // TV mode: full screen for a remote, outside the shell (no rail, header or player dock).
+  ...tvRoutes,
 ];
 
 /**

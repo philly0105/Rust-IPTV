@@ -12,6 +12,7 @@
   "loading": "Загрузка",
   "retry": "Повторить",
   "live": "ТВ",
+  "timeLeft": "ещё {{time}}",
   "moreActions": "Другие действия",
   "noActions": "Нет доступных действий",
   "dismiss": "Скрыть",

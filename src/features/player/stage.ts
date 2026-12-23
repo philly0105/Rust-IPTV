@@ -1,4 +1,4 @@
-/** Where the dock should portal the player: the most recently mounted <PlayerStage />. */
+/** Where the dock should put the player: the most recently mounted <PlayerStage />, or the hero that shows the item. */
 
 import { useSyncExternalStore } from 'react';
 
@@ -42,6 +42,29 @@ export function pushStageTarget(el: HTMLElement): () => void {
 
 function current(): HTMLElement | null {
   return targets[targets.length - 1] ?? null;
+}
+
+/**
+ * Slots in the heroes of pages about the item that plays (HeroStage). Not a stage: the picture has no
+ * controls there, so the strip stays and keeps them, and a stage on the page still comes first.
+ */
+const heroTargets: HTMLElement[] = [];
+
+export function pushHeroTarget(el: HTMLElement): () => void {
+  heroTargets.push(el);
+  emit();
+  return () => {
+    const i = heroTargets.lastIndexOf(el);
+    if (i >= 0) heroTargets.splice(i, 1);
+    rehome?.(el, null);
+    emit();
+  };
+}
+
+const currentHero = (): HTMLElement | null => heroTargets[heroTargets.length - 1] ?? null;
+
+export function useHeroTarget(): HTMLElement | null {
+  return useSyncExternalStore(subscribe, currentHero, () => null);
 }
 
 function subscribe(l: () => void): () => void {

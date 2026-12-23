@@ -12,6 +12,7 @@
   "loading": "載入中",
   "retry": "重試",
   "live": "直播",
+  "timeLeft": "剩餘 {{time}}",
   "moreActions": "更多操作",
   "noActions": "沒有可用的操作",
   "dismiss": "關閉",

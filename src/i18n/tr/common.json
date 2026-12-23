@@ -12,6 +12,7 @@
   "loading": "Yükleniyor",
   "retry": "Yeniden dene",
   "live": "Canlı",
+  "timeLeft": "{{time}} kaldı",
   "moreActions": "Diğer işlemler",
   "noActions": "Kullanılabilir işlem yok",
   "dismiss": "Kapat",

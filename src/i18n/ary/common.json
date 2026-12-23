@@ -12,6 +12,7 @@
   "loading": "جاري التشريج",
   "retry": "عاود جرّب",
   "live": "مباشر",
+  "timeLeft": "باقي {{time}}",
   "moreActions": "خيارات أخرى",
   "noActions": "ما كاين حتى إجراء متوفر",
   "dismiss": "تجاهل",

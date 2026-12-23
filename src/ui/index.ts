@@ -27,6 +27,8 @@ export { BackButton, Page, PageHeader, SEE_ALL_LINK, SectionHeader } from './Pag
 export { BrandMark } from './BrandMark';
 export type { BrandMarkProps } from './BrandMark';
 export type { BackButtonProps, PageHeaderProps, PageProps, PageWidth, SectionHeaderProps } from './Page';
+export { Billing, Facts, LiveFact, billScale } from './Billing';
+export type { BillingProps, FactsProps } from './Billing';
 export { Dialog } from './Dialog';
 export type { DialogProps, DialogSize } from './Dialog';
 export { Tabs, tabPanelProps } from './Tabs';
@@ -52,6 +54,8 @@ export { identTones, type RoomSeed } from './room';
 export { nameSeed, useArtSeed } from './artSeed';
 export { motionOff } from './motion';
 export type { PosterAspect, PosterProps } from './Poster';
+export { WideArt } from './WideArt';
+export type { WideArtProps } from './WideArt';
 export { SourceMonogram } from './SourceMonogram';
 export type { SourceMonogramProps } from './SourceMonogram';
 export { QUARTER_BLUR, useImageChain, whenIdle } from './image';

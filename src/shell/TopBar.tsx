@@ -133,10 +133,10 @@ function SetupLink({ sources, current, fit }: { sources: readonly Source[] | und
         aria-current={current ? 'page' : undefined}
         data-nav="setup"
         className={cn(
-          'inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-control text-ui font-semibold whitespace-nowrap text-fg pill-dark hover:pill-dark-hover',
+          'inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-control text-ui font-semibold whitespace-nowrap text-fg',
           'motion-safe:transition-[background-color,box-shadow,scale] motion-safe:duration-(--duration-fast) motion-safe:active:scale-[0.955]',
           small ? 'size-11' : 'ps-4 pe-4.5',
-          current && 'pill-dark-hover',
+          current ? 'pill-dark-hover' : 'pill-dark hover:pill-dark-hover',
         )}
       >
         <span className="relative inline-flex">

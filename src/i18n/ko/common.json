@@ -12,6 +12,7 @@
   "loading": "불러오는 중",
   "retry": "다시 시도",
   "live": "라이브",
+  "timeLeft": "{{time}} 남음",
   "moreActions": "추가 작업",
   "noActions": "사용 가능한 작업이 없습니다",
   "dismiss": "닫기",

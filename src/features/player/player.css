@@ -325,3 +325,18 @@ html[data-reduced-motion='true'] .player-osd {
     animation: player-sleep-breathe 2.4s ease-in-out infinite;
   }
 }
+
+/*
+ * In a page's hero (HeroStage) the picture fills the space whatever its shape, a little above its
+ * middle, where faces are, and its subtitles stay out of the page's words.
+ */
+[data-hero-stage] [data-player-host] {
+  background: transparent;
+}
+[data-hero-stage] [data-player-host] :is(video, canvas) {
+  object-fit: cover !important;
+  object-position: 50% 32%;
+}
+[data-hero-stage] [data-player-host] .player-subs {
+  display: none;
+}

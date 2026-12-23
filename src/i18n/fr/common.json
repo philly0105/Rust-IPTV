@@ -12,6 +12,7 @@
   "loading": "Chargement",
   "retry": "Réessayer",
   "live": "Direct",
+  "timeLeft": "encore {{time}}",
   "moreActions": "Plus d'actions",
   "noActions": "Aucune action disponible",
   "dismiss": "Ignorer",

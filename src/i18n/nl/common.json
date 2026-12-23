@@ -12,6 +12,7 @@
   "loading": "Laden",
   "retry": "Opnieuw proberen",
   "live": "Live",
+  "timeLeft": "nog {{time}}",
   "moreActions": "Meer acties",
   "noActions": "Geen acties beschikbaar",
   "dismiss": "Sluiten",

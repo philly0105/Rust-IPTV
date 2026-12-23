@@ -193,9 +193,9 @@
     }
   }
   /*
-   * No dial-fill keyframes: the hero dial's fill is a transform HeroCarousel sets a few times a
-   * second. A running animation, however small, made the page draw a frame per display refresh
-   * (an idle dashboard at 38 % of a core on 240 Hz, L3-perf-desktop-1).
+   * Nothing here runs for as long as a page is open: a running animation, however small, makes the
+   * page draw a frame per display refresh (an idle Home at 38 % of a core on 240 Hz,
+   * L3-perf-desktop-1).
    */
 
   @keyframes indeterminate {
@@ -905,6 +905,46 @@ html[data-page-hidden] [class*='animate-shimmer']::after {
     #000 48%,
     transparent 92%
   );
+}
+
+/*
+ * The title over a picture, billed like a film (src/ui/Billing.tsx): as large as the window allows,
+ * and smaller the longer it is (`--bill`). Scripts with marks above and below their letters
+ * (data-tall) need the lines further apart, and joined ones no tightening.
+ */
+@utility bill {
+  --bill-size: min(4.75rem, 5.6vw, 10.5vh);
+  font-family: var(--font-display);
+  font-size: calc(var(--bill-size) * var(--bill, 1));
+  font-weight: 700;
+  line-height: 0.99;
+  letter-spacing: -0.042em;
+  text-wrap: balance;
+  overflow-wrap: break-word;
+  &:where([data-tall]) {
+    line-height: 1.2;
+    letter-spacing: 0;
+  }
+  @media (max-width: 45rem) {
+    --bill-size: 2.375rem;
+  }
+}
+/* The words over a picture arrive one after the other, from just below. */
+@utility words-in {
+  @media (prefers-reduced-motion: no-preference) {
+    & > * {
+      animation: var(--animate-rise);
+    }
+    & > :nth-child(2) {
+      animation-delay: 30ms;
+    }
+    & > :nth-child(3) {
+      animation-delay: 60ms;
+    }
+    & > :nth-child(n + 4) {
+      animation-delay: 90ms;
+    }
+  }
 }
 
 /*

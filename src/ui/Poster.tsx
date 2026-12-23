@@ -49,6 +49,8 @@ export interface PosterProps {
    * directly (the TMDB poster behind a broken provider poster).
    */
   fallbackSrc?: string | null;
+  /** Drawn instead of the initials tile when there is no picture to show (a channel's own card). */
+  fallback?: ReactNode;
   rounded?: 'sm' | 'md' | 'lg';
 }
 
@@ -206,6 +208,7 @@ export function Poster({
   priority,
   sourceId,
   fallbackSrc,
+  fallback,
   rounded = 'lg',
   width,
 }: PosterProps) {
@@ -261,6 +264,8 @@ export function Poster({
           className="skeleton-surface absolute inset-0 motion-safe:animate-shimmer"
           ref={pauseWhenOffscreen}
         />
+      ) : fallback !== undefined ? (
+        fallback
       ) : (
         // A size container: the letters scale with the tile's shorter side, from a 36 px row
         // thumbnail (which still fits "WM") to a 135 px On now card, where fixed 22 px letters

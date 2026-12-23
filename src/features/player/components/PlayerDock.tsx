@@ -8,6 +8,7 @@ import { useShallow } from 'zustand/react/shallow';
 import '../player.css';
 
 import { PHONE_QUERY } from '@/shell/navigation';
+import { usePlaying } from '@/shell/playing';
 import { useMediaQuery } from '@/shell/useMediaQuery';
 import { Button, IconButton } from '@/ui/Button';
 import { focusableIn } from '@/ui/focus';
@@ -23,14 +24,15 @@ import { bindRemote } from '../remote';
 import { bindParentalGuard } from '../parentalGuard';
 import { lockLandscapeForVideo, unlockOrientation } from '../fullscreen';
 import { exitPip, usePipStore } from '../pip';
-import { expandPath, noteStageShown, setRehome, useStageTarget } from '../stage';
+import { bindPlaying, pictureMoves } from '../playing';
+import { expandPath, noteStageShown, setRehome, useHeroTarget, useStageTarget } from '../stage';
 import { flushProgress, reportFullscreen, usePlayerStore, type PlayerState } from '../store';
 import { usePlaybackShortcuts } from '../usePlaybackShortcuts';
 import { bindSettingsEvents, usePlayerSettings } from '../useSettings';
 import { RecordControl } from './Controls';
 import { PlayerSurface } from './PlayerSurface';
 import { SleepTimerHost, ZapAnnouncer } from './lazyParts';
-import { StripLine, StripPip, StripPlay, StripProgress, StripReadout, StripStation, StripTitle, StripUnmute, StripUpNext, StripVolume } from './StripParts';
+import { StripArt, StripLine, StripPip, StripPlay, StripProgress, StripReadout, StripStation, StripTitle, StripUnmute, StripUpNext, StripVolume } from './StripParts';
 import { useZapBannerShown } from './zapHooks';
 
 /** The surface follows the stores itself: a dock render (a move, the strip coming and going) passes it by. */
@@ -89,6 +91,9 @@ function ExpandBase({ label, onExpand }: { label: string; onExpand(): void }) {
   );
 }
 
+/** The picture has a frame to show: before the first one, a hero keeps its still. */
+const selectHasFrame = (s: PlayerState): boolean => s.status === 'playing' || s.status === 'paused';
+
 /** The item as the dock places it (see `PlayerDock`): primitives, compared one by one. */
 function selectDockItem(s: PlayerState): { present: boolean; isLive: boolean; hasRef: boolean } {
   const src = s.source;
@@ -97,8 +102,9 @@ function selectDockItem(s: PlayerState): { present: boolean; isLive: boolean; ha
 
 /**
  * Rendered once by the shell. Owns one persistent host node for the player and moves it
- * (DOM move, no remount) into the mounted <PlayerStage />, or into the strip along the window's
- * bottom edge while the page shows something else.
+ * (DOM move, no remount) into the mounted <PlayerStage />, into the hero of a page about the item
+ * that plays (<HeroStage />, the picture alone), or into the strip along the window's bottom edge.
+ * The strip is there whenever the picture is not in a stage: it holds the controls.
  * Also binds playback shortcuts, remote control, external-player events and unload flushes.
  * Memoized (performance audit SH-1): the shell's own re-renders pass it by.
  */
@@ -116,6 +122,9 @@ export const PlayerDock = memo(function PlayerDock() {
   const pip = usePipStore((s) => s.active);
   const settings = usePlayerSettings();
   const stageTarget = useStageTarget();
+  const heroTarget = useHeroTarget();
+  const movable = usePlayerStore(pictureMoves);
+  const hasFrame = usePlayerStore(selectHasFrame);
   const [host] = useState(() => {
     const el = document.createElement('div');
     el.dataset['playerHost'] = '';
@@ -178,7 +187,10 @@ export const PlayerDock = memo(function PlayerDock() {
     return () => document.removeEventListener('visibilitychange', onHide);
   }, []);
 
-  // Synchronous move out of a stage that is about to unmount.
+  // The pages follow what plays without loading the player (usePlaying).
+  useEffect(() => bindPlaying(), []);
+
+  // Synchronous move out of a stage or a hero that is about to unmount.
   useEffect(() => {
     setRehome((removed, next) => {
       if (host.parentNode !== removed) return;
@@ -188,13 +200,21 @@ export const PlayerDock = memo(function PlayerDock() {
     return () => setRehome(null);
   }, [host]);
 
-  // Place the host node: the picture-in-picture layer wins over the stage and the mini frame.
+  // Place the host node: the picture-in-picture layer wins over the stage, a hero and the strip.
   const inPip = pip && visible;
   const inWindowFill = isWindowFilled && visible && !inPip;
+  // In fullscreen the browser shows the host wherever it is: it stays put until fullscreen ends.
+  const inHero = inMini && !inPip && movable && !!heroTarget;
   useLayoutEffect(() => {
-    const target = inPip ? pipSlotRef.current : inWindowFill ? windowSlotRef.current : inStage ? stageTarget : miniSlotRef.current;
+    const target = inPip ? pipSlotRef.current : inWindowFill ? windowSlotRef.current : inStage ? stageTarget : inHero ? heroTarget : miniSlotRef.current;
     if (target && host.parentNode !== target) moveKeepingFocus(host, target);
-  }, [inPip, inWindowFill, inStage, stageTarget, host]);
+  }, [inPip, inWindowFill, inStage, inHero, stageTarget, heroTarget, host]);
+  // The hero's still goes once the picture has a frame, and stays away while it buffers.
+  const hadFrame = useRef(false);
+  useLayoutEffect(() => {
+    hadFrame.current = inHero && (hadFrame.current || hasFrame);
+    if (usePlaying.getState().inHero !== hadFrame.current) usePlaying.setState({ inHero: hadFrame.current });
+  }, [inHero, hasFrame]);
   // Fill window covers the page, but the page stayed in the Tab order and kept the keys: focus left
   // on a channel row moved an unseen cursor with the arrows, and Enter tuned what it reached. While
   // the player fills the window the page under it is inert and the player holds focus; when it
@@ -412,7 +432,10 @@ export const PlayerDock = memo(function PlayerDock() {
           ref={miniSlotRef}
           // A 16:9 picture (a station's square art). isolate: the host's z-index stays inside, under Expand.
           className={cn('relative isolate h-[calc(100%-0.875rem)] shrink-0 overflow-hidden rounded-md bg-black', isRadio ? 'aspect-square' : 'aspect-video')}
-        />
+        >
+          {/* The picture is in the page's hero: the slot shows what the item is instead of a black box. */}
+          {inHero && <StripArt />}
+        </div>
         {inMini && (
           <>
             <ExpandButton label={t('expand')} />

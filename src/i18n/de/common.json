@@ -12,6 +12,7 @@
   "loading": "Wird geladen",
   "retry": "Erneut versuchen",
   "live": "Live",
+  "timeLeft": "noch {{time}}",
   "moreActions": "Weitere Aktionen",
   "noActions": "Keine Aktionen verfügbar",
   "dismiss": "Ausblenden",

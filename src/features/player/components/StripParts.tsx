@@ -2,7 +2,9 @@ import { Pause, PictureInPicture2, Play, RotateCcw, SkipBack, SkipForward, Volum
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { timeLeftText } from '@/lib/timeLeft';
 import { Button, IconButton } from '@/ui/Button';
+import { Poster } from '@/ui/Poster';
 
 import { cn } from '../cn';
 import { LIVE_EDGE_SLACK, LIVE_EDGE_SLACK_MPV } from '../format';
@@ -19,6 +21,15 @@ import { useUnmutePromptShown, useUpNextCountdown } from './stripState';
  * things worth doing to it while the page is somewhere else. Each piece follows the player on its
  * own, so a status step, a zap or the position never draws the dock again.
  */
+
+/** The item's own picture (a poster, a channel's logo), while the moving one is in the page's hero. */
+export function StripArt() {
+  const title = usePlayerStore(selectTitle) ?? '';
+  const src = usePlayerStore((s) => s.source?.posterUrl);
+  const sourceId = usePlayerStore((s) => s.source?.ref?.sourceId);
+  const isChannel = usePlayerStore(selectNamesChannel);
+  return <Poster src={src} sourceId={sourceId} alt="" label={title} aspect="wide" fit={isChannel ? 'contain' : 'cover'} rounded="md" className="h-full" eager />;
+}
 
 const selectTitle = (s: PlayerState): string | undefined => s.source?.title;
 /** The title names a channel: live, or a catch-up programme. */
@@ -42,49 +53,61 @@ export function StripTitle({ miniZap }: { miniZap: boolean }) {
 /** How often the minutes left are worked out again (ms). */
 const LEFT_TICK_MS = 20_000;
 
+/** What a live channel airs: the programme's title and the whole minutes it still runs. */
+interface OnAir {
+  title: string;
+  left: number;
+}
+
 /**
- * Whole minutes left of what plays: the programme on now, from the guide answer already in hand
- * (never a new request), or the movie or episode. Nothing while that is unknown or almost over.
+ * The programme on now, from the guide answer already in hand (never a new request). Looked up again
+ * as it runs, and when a new programme patches the item's subtitle.
  */
-function useMinutesLeft(): number | undefined {
-  const vod = usePlayerStore((s) =>
-    s.source && !s.source.isLive && !s.source.isRadio && s.durationSeconds ? Math.round((s.durationSeconds - s.positionSeconds) / 60) : undefined,
-  );
+function useOnAir(): OnAir | undefined {
   const ref = usePlayerStore((s) => (s.source?.isLive ? s.source.ref : undefined));
-  // A new programme patches the subtitle, which is when its end changes too.
   const subtitle = usePlayerStore((s) => s.source?.subtitle);
-  const [live, setLive] = useState<number | undefined>(undefined);
+  const [onAir, setOnAir] = useState<OnAir | undefined>(undefined);
   useEffect(() => {
     if (!ref) {
-      setLive(undefined);
+      setOnAir(undefined);
       return;
     }
     const work = (): void => {
       const now = Date.now();
-      const end = airingPair(peekNowNext(ref, now), now).current?.end;
-      setLive(end === undefined ? undefined : Math.round((Date.parse(String(end)) - now) / 60_000));
+      const airing = airingPair(peekNowNext(ref, now), now).current;
+      const left = airing ? Math.round((Date.parse(String(airing.end)) - now) / 60_000) : Number.NaN;
+      setOnAir((prev) => {
+        if (!airing || !Number.isFinite(left)) return undefined;
+        return prev?.title === airing.title && prev.left === left ? prev : { title: airing.title, left };
+      });
     };
     work();
     const id = setInterval(work, LEFT_TICK_MS);
     return () => clearInterval(id);
   }, [ref, subtitle]);
-  const left = ref ? live : vod;
-  return left !== undefined && Number.isFinite(left) && left >= 1 ? left : undefined;
+  return onAir;
 }
+
+/** Whole minutes left of the movie or episode; nothing while its length is unknown. */
+const selectVodLeft = (s: PlayerState): number | undefined =>
+  s.source && !s.source.isLive && !s.source.isRadio && s.durationSeconds ? Math.round((s.durationSeconds - s.positionSeconds) / 60) : undefined;
 
 /** The strip's second line: what airs or the episode, or what the player is doing when that matters more. */
 export function StripLine() {
-  const { t } = useTranslation('player');
+  const { t, i18n } = useTranslation('player');
   const subtitle = usePlayerStore((s) => s.source?.subtitle);
   const isLive = usePlayerStore((s) => !!s.source?.isLive);
   const isRadio = usePlayerStore((s) => !!s.source?.isRadio);
   const status = usePlayerStore((s) => s.status);
   const ended = usePlayerStore(selectEnded);
   const reconnecting = useReconnectLabel();
-  const left = useMinutesLeft();
+  const onAir = useOnAir();
+  const vodLeft = usePlayerStore(selectVodLeft);
+  const left = isLive ? onAir?.left : vodLeft;
   const trouble = status === 'error';
   const doing = reconnecting ?? (trouble ? t('errorTitle') : status === 'loading' ? t('loading') : ended ? t('playbackFinished') : undefined);
-  const text = doing ?? subtitle ?? (isRadio ? t('radio') : isLive ? t('live') : undefined);
+  // The programme by name: an item played from a list or resumed brings its source's name as its subtitle.
+  const text = doing ?? onAir?.title ?? subtitle ?? (isRadio ? t('radio') : isLive ? t('live') : undefined);
   if (!text) return null;
   return (
     <p className={cn('flex min-w-0 items-center gap-1.5 text-sm', trouble && !reconnecting ? 'text-danger' : 'text-fg-muted')}>
@@ -93,9 +116,9 @@ export function StripLine() {
       <span dir="auto" data-testid="mini-bar-status" className="min-w-0 truncate text-match-parent">
         {text}
       </span>
-      {!doing && left !== undefined && (
+      {!doing && left !== undefined && left >= 1 && (
         <span data-testid="mini-bar-left" className="shrink-0 whitespace-nowrap tabular-nums max-sm:hidden">
-          · {t('zapMinutesLeft', { minutes: left })}
+          · {timeLeftText(left, t, i18n.language)}
         </span>
       )}
     </p>

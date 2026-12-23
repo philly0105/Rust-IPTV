@@ -22,3 +22,10 @@ export async function playFromShell(args: PlayItemArgs): Promise<void> {
     ...(args.posterUrl ? { posterUrl: args.posterUrl } : {}),
   });
 }
+
+/** What plays takes the whole window: the press on a hero's moving picture. */
+export async function openPlayer(): Promise<void> {
+  const { usePlayerStore } = await import('@/features/player');
+  const { isWindowFilled, toggleWindowFill } = usePlayerStore.getState();
+  if (!isWindowFilled) toggleWindowFill();
+}

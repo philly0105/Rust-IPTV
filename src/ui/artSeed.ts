@@ -97,7 +97,8 @@ function read(url: string): Promise<RoomSeed | null> {
       .finally(() => {
         active--;
         running.delete(url);
-        waiting.shift()?.();
+        // The last one asked for is what is on screen now: a list scrolled past does not hold it up.
+        waiting.pop()?.();
       });
     running.set(url, job);
   }

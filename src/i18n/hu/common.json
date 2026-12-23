@@ -12,6 +12,7 @@
   "loading": "Betöltés",
   "retry": "Újrapróbálkozás",
   "live": "Élő tévéadás",
+  "timeLeft": "még {{time}}",
   "moreActions": "További műveletek",
   "noActions": "Nincs elérhető művelet",
   "dismiss": "Elvetés",

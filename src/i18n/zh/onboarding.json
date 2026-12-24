@@ -1,10 +1,11 @@
 {
-  "tourLiveTitle": "直播电视",
-  "tourLiveText": "直播频道从这里开始。节目指南显示正在播出和即将播出的节目。",
-  "tourVodTitle": "电影、剧集和我的片单",
-  "tourVodText": "浏览每个来源的电影和剧集海报，按年代筛选，并把作品加入我的片单，集中在一处。",
+  "tourPlacesTitle": "各处都在这里",
+  "tourPlacesText": "直播、指南、电影、剧集和媒体库，一点即达。浏览其他内容时，正在播放的不会停。",
+  "tourPlacesTextPhone": "直播、指南和搜索，一点即达。电影、剧集和媒体库在“更多”里。",
+  "tourPlayTitle": "按白色按钮就对了",
+  "tourPlayText": "它会播放上方显示的内容，并铺满窗口。返回后，会在底部的播放栏中继续播放。",
   "tourSearchTitle": "搜索全部内容",
-  "tourSearchText": "在所有播放源中查找频道、电影和剧集。",
+  "tourSearchText": "输入频道名称或频道号、电影、剧集、节目或设置，即可在所有播放源中查找。",
   "tourStep": "第 {{current}} 步，共 {{total}} 步",
   "tourNext": "下一步",
   "tourBack": "返回",
@@ -81,8 +82,6 @@
   "noteGuideSmoothTitle": "更流畅的节目指南",
   "noteGuideSmoothText": "频道很多时节目指南也能流畅滚动，并用你 Xtream 账户自带的节目指南补全 XMLTV 节目单中的空缺。",
   "tourCoachTitle": "播放源已就绪",
-  "tourCoachText": "“搜索全部内容”可在所有播放源中查找频道、电影和剧集，还能打开任何页面或设置。",
-  "tourCoachTextTouch": "搜索可在所有播放源中查找频道、电影和剧集。",
   "tourShowAround": "带我看看",
   "tourGotIt": "知道了"
 }

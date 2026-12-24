@@ -51,7 +51,7 @@ export function closeOverlay(): void {
   useOnboardingStore.setState({ overlay: pending, pending: null, seq: pending ? seq + 1 : seq });
 }
 
-/** Starts the 3-step tour (command palette entry). Waits if What's new is open. */
+/** Starts the 3-step tour (command palette, About). Waits if What's new is open. */
 export function openTour(): void {
   showOverlay({ kind: 'tour', auto: false });
 }

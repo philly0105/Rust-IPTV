@@ -1,10 +1,11 @@
 {
-  "tourLiveTitle": "TV in diretta",
-  "tourLiveText": "Qui iniziano i tuoi canali in diretta. La guida TV mostra cosa va in onda ora e dopo.",
-  "tourVodTitle": "Film, serie e La mia lista",
-  "tourVodText": "Sfoglia le locandine di film e serie di ogni sorgente, filtra per decennio e salva i titoli nella mia lista per averli in un unico posto.",
+  "tourPlacesTitle": "Per orientarti",
+  "tourPlacesText": "La TV in diretta, la guida, i film, le serie e la tua libreria sono a un clic. Quello che guardi continua mentre esplori.",
+  "tourPlacesTextPhone": "La TV in diretta, la guida e la ricerca sono a un tocco. I film, le serie e la tua libreria sono sotto Altro.",
+  "tourPlayTitle": "Il pulsante bianco è quello principale",
+  "tourPlayText": "Riproduce ciò che vedi sopra e riempie la finestra. Torna indietro e continua in una barra in basso.",
   "tourSearchTitle": "Cerca ovunque",
-  "tourSearchText": "Trova canali, film e serie in tutte le tue sorgenti.",
+  "tourSearchText": "Scrivi un canale o il suo numero, un film, una serie, un programma o un'impostazione. Cerca in tutte le tue sorgenti.",
   "tourStep": "Passo {{current}} di {{total}}",
   "tourNext": "Avanti",
   "tourBack": "Indietro",
@@ -81,8 +82,6 @@
   "noteGuideSmoothTitle": "Una guida TV più fluida",
   "noteGuideSmoothText": "La guida TV scorre fluida anche con molti canali e colma i vuoti dei dati XMLTV con la guida del tuo account Xtream.",
   "tourCoachTitle": "La tua sorgente è pronta",
-  "tourCoachText": "«Cerca ovunque» trova canali, film e serie in tutte le tue sorgenti e apre qualsiasi pagina o impostazione.",
-  "tourCoachTextTouch": "La ricerca trova canali, film e serie in tutte le tue sorgenti.",
   "tourShowAround": "Fammi fare un giro",
   "tourGotIt": "Ho capito"
 }

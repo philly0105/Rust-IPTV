@@ -57,7 +57,7 @@ function BarItem({ link, current, fit }: { link: BarLink; current: boolean; fit:
         to={link.to}
         aria-current={current ? 'page' : undefined}
         data-nav={link.id}
-        data-tour={link.tour}
+        data-tour={search ? 'search' : undefined}
         className={cn(itemClass(current, link.dim), search && 'ms-1')}
       >
         {(icons || search) && <Icon aria-hidden size={18} strokeWidth={2.25} className="shrink-0" />}
@@ -267,7 +267,7 @@ export const TopBar = memo(function TopBar({ intoPage }: { intoPage: IntoPage })
       <div data-bar="" className="justify-self-start">
         <BarStart fit={fit} />
       </div>
-      <nav data-bar="" aria-label={t('mainNavigation')} data-testid="top-nav" className="flex rounded-control p-1.25 pill-dark group-data-solid/bar:bg-deep">
+      <nav data-bar="" aria-label={t('mainNavigation')} data-testid="top-nav" data-tour="places" className="flex rounded-control p-1.25 pill-dark group-data-solid/bar:bg-deep">
         {links.map((link) => (
           <BarItem key={link.id} link={link} current={current === link.id} fit={fit} />
         ))}

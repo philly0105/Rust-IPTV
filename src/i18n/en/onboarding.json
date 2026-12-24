@@ -1,10 +1,11 @@
 {
-  "tourLiveTitle": "Live TV",
-  "tourLiveText": "Your live channels start here. The TV guide shows what's on now and next.",
-  "tourVodTitle": "Movies, series and My List",
-  "tourVodText": "Browse each source's movie and series posters, filter by decade, and save titles to My List to keep them in one place.",
+  "tourPlacesTitle": "Your way around",
+  "tourPlacesText": "Live TV, the guide, movies, shows and your library are one press away. What you play carries on while you look around.",
+  "tourPlacesTextPhone": "Live TV, the guide and search are one press away. Movies, shows and your library are under More.",
+  "tourPlayTitle": "White is the one to press",
+  "tourPlayText": "It plays what you see above it and fills the window. Go back, and it carries on in a strip along the bottom.",
   "tourSearchTitle": "Search everything",
-  "tourSearchText": "Find channels, movies and series across all your sources.",
+  "tourSearchText": "Type a channel or its number, a movie, a show, a programme or a setting. It looks in all your sources.",
   "tourStep": "Step {{current}} of {{total}}",
   "tourNext": "Next",
   "tourBack": "Back",
@@ -81,8 +82,6 @@
   "noteGuideSmoothTitle": "A smoother guide",
   "noteGuideSmoothText": "The guide scrolls smoothly on large lineups and fills gaps in XMLTV listings with your Xtream account's own guide.",
   "tourCoachTitle": "Your source is ready",
-  "tourCoachText": "Search everything finds channels, movies and series in all your sources, and opens any page or setting.",
-  "tourCoachTextTouch": "Search finds channels, movies and series in all your sources.",
   "tourShowAround": "Show me around",
   "tourGotIt": "Got it"
 }

@@ -1,10 +1,11 @@
 {
-  "tourLiveTitle": "TV ao vivo",
-  "tourLiveText": "Seus canais ao vivo começam aqui. O guia de TV mostra o que está passando agora e a seguir.",
-  "tourVodTitle": "Filmes, séries e Minha lista",
-  "tourVodText": "Navegue pelos pôsteres de filmes e séries de cada fonte, filtre por década e salve títulos na Minha lista para tê-los em um só lugar.",
+  "tourPlacesTitle": "Para se orientar",
+  "tourPlacesText": "A TV ao vivo, o guia, os filmes, as séries e a sua biblioteca estão a um clique. O que você colocar para tocar continua enquanto você navega.",
+  "tourPlacesTextPhone": "A TV ao vivo, o guia e a pesquisa estão a um toque. Os filmes, as séries e a sua biblioteca ficam em Mais.",
+  "tourPlayTitle": "O botão branco é o principal",
+  "tourPlayText": "Ele reproduz o que você vê acima e preenche a janela. Volte, e a reprodução continua em uma barra na parte de baixo.",
   "tourSearchTitle": "Pesquisar em tudo",
-  "tourSearchText": "Encontre canais, filmes e séries em todas as suas fontes.",
+  "tourSearchText": "Digite um canal ou o número dele, um filme, uma série, um programa ou uma configuração. A busca inclui todas as suas fontes.",
   "tourStep": "Passo {{current}} de {{total}}",
   "tourNext": "Avançar",
   "tourBack": "Voltar",
@@ -81,8 +82,6 @@
   "noteGuideSmoothTitle": "Um guia mais fluido",
   "noteGuideSmoothText": "O guia de TV rola suavemente com muitos canais e preenche lacunas nas listagens XMLTV com o guia da sua própria conta Xtream.",
   "tourCoachTitle": "Sua fonte está pronta",
-  "tourCoachText": "“Pesquisar em tudo” encontra canais, filmes e séries em todas as suas fontes e abre qualquer página ou configuração.",
-  "tourCoachTextTouch": "A busca encontra canais, filmes e séries em todas as suas fontes.",
   "tourShowAround": "Fazer o tour",
   "tourGotIt": "Entendi"
 }

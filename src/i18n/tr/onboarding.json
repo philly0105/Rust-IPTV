@@ -1,10 +1,11 @@
 {
-  "tourLiveTitle": "Canlı TV",
-  "tourLiveText": "Canlı kanallarınız burada başlar. TV rehberi şu an ve sırada ne yayında olduğunu gösterir.",
-  "tourVodTitle": "Filmler, diziler ve Listem",
-  "tourVodText": "Her kaynağın film ve dizi afişlerine göz atın, on yıllara göre filtreleyin ve içerikleri tek bir yerde toplamak için Listeme kaydedin.",
+  "tourPlacesTitle": "Yolunuzu bulun",
+  "tourPlacesText": "Canlı TV, rehber, filmler, diziler ve kitaplığınız tek tık uzağınızda. Siz gezinirken izlediğiniz şey oynamaya devam eder.",
+  "tourPlacesTextPhone": "Canlı TV, rehber ve arama tek dokunuş uzağınızda. Filmler, diziler ve kitaplığınız Daha fazla altında.",
+  "tourPlayTitle": "Basılacak düğme beyaz olan",
+  "tourPlayText": "Üstünde gördüğünüz şeyi oynatır ve pencereyi doldurur. Geri döndüğünüzde alttaki çubukta oynamaya devam eder.",
   "tourSearchTitle": "Her şeyi arayın",
-  "tourSearchText": "Tüm kaynaklarınızdaki kanalları, filmleri ve dizileri bulun.",
+  "tourSearchText": "Bir kanalı ya da numarasını, bir film, dizi, program ya da ayar adını yazın. Tüm kaynaklarınızda aranır.",
   "tourStep": "Adım {{current}}/{{total}}",
   "tourNext": "İleri",
   "tourBack": "Geri",
@@ -81,8 +82,6 @@
   "noteGuideSmoothTitle": "Daha akıcı bir rehber",
   "noteGuideSmoothText": "Rehber, çok sayıda kanalda akıcı şekilde kayar ve XMLTV listelerindeki boşlukları Xtream hesabınızın kendi rehberiyle doldurur.",
   "tourCoachTitle": "Kaynağınız hazır",
-  "tourCoachText": "Her yerde ara, tüm kaynaklarınızdaki kanalları, filmleri ve dizileri bulur; her sayfayı ve ayarı açar.",
-  "tourCoachTextTouch": "Arama tüm kaynaklarınızdaki kanalları, filmleri ve dizileri bulur.",
   "tourShowAround": "Tura başla",
   "tourGotIt": "Anladım"
 }

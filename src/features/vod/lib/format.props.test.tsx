@@ -109,7 +109,7 @@ describe('offline play from a detail page', () => {
         rpcMock.handlers['downloads.list'] = () => [download({ positionSeconds: own })];
         renderAt('/s/src1/movie/m7', [{ path: '/s/:sourceId/movie/:itemId', element: <MovieDetailPage /> }]);
         await screen.findByText('Plays the downloaded copy');
-        fireEvent.click(await screen.findByRole('button', { name: /^Resume from / }));
+        fireEvent.click(await screen.findByRole('button', { name: /^Resume/ }));
         await waitFor(() => expect(played.sources).toHaveLength(1));
         expect(played.sources[0]).toMatchObject({ url: 'http://local/files/42', resumeSeconds: saved });
       }),
@@ -131,7 +131,7 @@ describe('offline play from a detail page', () => {
         rpcMock.handlers['downloads.list'] = () => [download({ id: 9, ref: sref, episodeId: `e${n}`, positionSeconds: own })];
         renderAt('/s/src1/series/s1', [{ path: '/s/:sourceId/series/:itemId', element: <SeriesDetailPage /> }]);
         await screen.findByTestId('episode-offline');
-        fireEvent.click(await screen.findByRole('button', { name: `Resume episode ${n}` }));
+        fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^Resume S01E0${n} Episode ${n}`) }));
         await waitFor(() => expect(played.sources).toHaveLength(1));
         expect(rpcMock.calls.filter((c) => c.cmd === 'myvideos.playSource').map((c) => c.args)).toEqual([{ id: 9 }]);
         expect(played.sources[0]).toMatchObject({ resumeSeconds: saved });

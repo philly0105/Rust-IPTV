@@ -32,7 +32,7 @@ const { default: HeroStage } = await import('./HeroStage');
 
 const channel = (itemId: string): PlayerSource => ({
   url: `http://h/live/${itemId}.ts`,
-  kind: 'ts',
+  kind: 'mpegts',
   title: `Channel ${itemId}`,
   isLive: true,
   isRadio: false,

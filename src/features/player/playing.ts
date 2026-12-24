@@ -17,12 +17,13 @@ function itemOf(s: PlayerState): PlayingItem | null {
     ...(src.episodeId ? { episodeId: src.episodeId } : {}),
     ...(s.mode === 'external' ? { elsewhere: true } : {}),
     ...(s.status === 'error' ? { failed: true } : {}),
+    ...(src.isRadio ? { station: s.status === 'paused' ? 'paused' : 'on' } : {}),
   };
 }
 
 function same(a: PlayingItem | null, b: PlayingItem | null): boolean {
   if (!a || !b) return a === b;
-  return sameRef(a.ref, b.ref) && a.episodeId === b.episodeId && a.isLive === b.isLive && a.title === b.title && a.elsewhere === b.elsewhere && a.failed === b.failed;
+  return sameRef(a.ref, b.ref) && a.episodeId === b.episodeId && a.isLive === b.isLive && a.title === b.title && a.elsewhere === b.elsewhere && a.failed === b.failed && a.station === b.station;
 }
 
 /** The picture is a video element the page can hold (see `PlayingState.movable`). */

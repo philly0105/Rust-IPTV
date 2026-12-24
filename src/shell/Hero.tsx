@@ -1,4 +1,4 @@
-import { Maximize2, Play } from 'lucide-react';
+import { Maximize2, Pause, Play } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentPropsWithRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -6,7 +6,7 @@ import { Button, cn, motionOff, QUARTER_BLUR, useImageChain, type ButtonProps, t
 
 import { useRoom } from './ambient';
 import { Ident } from './Ident';
-import { openPlayer } from './playFromShell';
+import { openPlayer, togglePlayer } from './playFromShell';
 import { usePlaying } from './playing';
 
 /** The picture that plays, once a page is about it. Player code: only asked for while something plays. */
@@ -313,6 +313,8 @@ export function HeroActions({ className, ...rest }: ComponentPropsWithRef<'div'>
   return <div data-hero-actions="" className={cn('mt-2 flex flex-wrap items-center gap-2.5 max-sm:mt-1.5 max-sm:gap-2', className)} {...rest} />;
 }
 
+const PLAY = <Play aria-hidden size={18} className="fill-current" />;
+
 export interface HeroPlayProps extends Omit<ButtonProps, 'variant' | 'size' | 'onClick'> {
   /** What the page is about plays in the app already (useIsPlaying). */
   playing: boolean;
@@ -321,20 +323,22 @@ export interface HeroPlayProps extends Omit<ButtonProps, 'variant' | 'size' | 'o
 
 /**
  * The white button of a hero: it starts what the page is about. While that plays already, it gives it
- * the whole window instead, which asks the provider for nothing.
+ * the whole window instead, which asks the provider for nothing. A radio station has no picture for
+ * the window: that one it pauses, and goes on with.
  */
 export function HeroPlay({ playing, onPlay, icon, disabled, children, ...rest }: HeroPlayProps) {
   const { t } = useTranslation('player');
+  const station = usePlaying((s) => s.item?.station);
+  const now = !playing
+    ? { icon: icon ?? PLAY, words: children, press: onPlay }
+    : station === 'paused'
+      ? { icon: PLAY, words: t('play'), press: togglePlayer }
+      : station
+        ? { icon: <Pause aria-hidden size={18} className="fill-current" />, words: t('pause'), press: togglePlayer }
+        : { icon: <Maximize2 aria-hidden size={18} />, words: t('windowFill'), press: openPlayer };
   return (
-    <Button
-      variant="primary"
-      size="lg"
-      icon={playing ? <Maximize2 aria-hidden size={18} /> : (icon ?? <Play aria-hidden size={18} className="fill-current" />)}
-      disabled={disabled && !playing}
-      onClick={() => (playing ? void openPlayer() : onPlay())}
-      {...rest}
-    >
-      {playing ? t('windowFill') : children}
+    <Button variant="primary" size="lg" icon={now.icon} disabled={disabled && !playing} onClick={() => void now.press()} {...rest}>
+      {now.words}
     </Button>
   );
 }

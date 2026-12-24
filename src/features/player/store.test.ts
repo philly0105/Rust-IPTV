@@ -683,6 +683,24 @@ describe('a start that takes the window (fill)', () => {
     };
   });
 
+  it('is not for a station: it plays in the strip, whatever had the window and whoever asks for it', async () => {
+    const station: ItemRef = { sourceId: 's1', contentType: 'radio', itemId: 'r1' };
+    const jazz = { title: 'Jazz FM', isLive: true, isRadio: true, ref: station, sourceKind: 'xtream', fill: true } as const;
+    await playItem(news);
+    expect(filled()).toBe(true);
+    // B, or Last channel, from a channel in the full window.
+    await playItem({ ...jazz, fill: false });
+    expect(usePlayerStore.getState()).toMatchObject({ mode: 'radio', isWindowFilled: false, dock: 'mini' });
+    await playItem(jazz);
+    expect(filled()).toBe(false);
+    usePlayerStore.getState().toggleWindowFill();
+    expect(filled()).toBe(false);
+    // Down from full screen is the strip as well.
+    usePlayerStore.getState().toggleFullscreen();
+    usePlayerStore.getState().toggleWindowFill();
+    expect(usePlayerStore.getState()).toMatchObject({ isFullscreen: false, isWindowFilled: false });
+  });
+
   describe('the rest of the press on the card', () => {
     let pressed: string[];
     let button: HTMLButtonElement;

@@ -79,7 +79,7 @@ describe('settings page states have one h1', () => {
 
   it('after the /settings redirect', async () => {
     renderAt(settingsRoutes, '/settings');
-    await screen.findByTestId('settings-general');
+    await screen.findByTestId('settings-everyday');
     await expectSingleH1();
   });
 });

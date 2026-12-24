@@ -391,9 +391,9 @@ function useStartItems(query: string, open: boolean): PaletteItem[] {
 /** Most guide programmes the palette lists for one query: distinct shows, after folding. */
 const PROGRAMME_LIMIT = 5;
 /**
- * Hits asked of each source: the Search page's own Programmes limit (`PROGRAMME_LIMIT` in
- * SearchPage.tsx), so "See all results" opens on answers already in the cache, and enough that five
- * distinct shows remain after a show on many channels at once folds into one row.
+ * Hits asked of each source: the Search page's own limit (`PROGRAMME_LIMIT` in useSearchResults.ts),
+ * so "See all results" opens on answers already in the cache, and enough that five distinct shows
+ * remain after a show on many channels at once folds into one row.
  */
 const PROGRAMME_REQUEST_LIMIT = 200;
 

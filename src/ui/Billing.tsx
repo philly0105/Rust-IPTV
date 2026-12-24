@@ -28,14 +28,15 @@ export interface BillingProps extends Omit<ComponentPropsWithRef<'h1'>, 'childre
 
 /**
  * A title over a picture. Whatever is on, live or not, is billed like a film. It keeps to three
- * lines; `pb` leaves room for the tails of the last one, which the clamp would cut.
+ * lines; `pb` leaves room for the tails of the last one, which the clamp would cut, and no more: the
+ * letters of a fourth line start right under them.
  */
 export function Billing({ text, scale = 1, as: Tag = 'h1', className, style, ...rest }: BillingProps) {
   return (
     <Tag
       dir="auto"
       data-tall={TALL.test(text) ? '' : undefined}
-      className={cn('bill -mb-[0.14em] line-clamp-3 pb-[0.14em] text-match-parent text-fg', className)}
+      className={cn('bill -mb-[0.1em] line-clamp-3 pb-[0.1em] text-match-parent text-fg', className)}
       style={{ '--bill': (scale * billScale(text)).toFixed(3), ...style } as CSSProperties}
       {...rest}
     >

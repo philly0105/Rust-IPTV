@@ -25,7 +25,7 @@ vi.mock('@/features/player', () => import('@/features/player/store'));
 
 const store = await import('@/features/player/store');
 const media = await import('@/features/player/media');
-const { startEpisodeQueue, stopEpisodeQueue } = await import('../lib/episodeQueue');
+const { queuedSeries, startEpisodeQueue, stopEpisodeQueue } = await import('../lib/episodeQueue');
 const { usePlayerStore, playItem } = store;
 
 const sref: ItemRef = { sourceId: 's1', contentType: 'series', itemId: '9' };
@@ -88,5 +88,18 @@ describe('B4-vod-D12: Prev from the series queue (real player store)', () => {
     expect(queueIds()).toEqual(['e13', 'e21']);
     usePlayerStore.getState().prev();
     await vi.waitFor(() => expect(usePlayerStore.getState().source?.episodeId).toBe('e13'));
+  });
+});
+
+describe('the series of the queue that plays', () => {
+  it('is there with every episode for its own series only, and gone once the queue is no longer followed', async () => {
+    expect(queuedSeries(sref)).toBeUndefined();
+    await playFromSeriesPage('e12');
+    // The queue itself holds the neighbours of the one that plays; the series has all of them.
+    expect(queuedSeries({ ...sref })?.order).toEqual(order);
+    expect(queuedSeries({ ...sref, itemId: '10' })).toBeUndefined();
+    expect(queuedSeries(undefined)).toBeUndefined();
+    stopEpisodeQueue();
+    expect(queuedSeries(sref)).toBeUndefined();
   });
 });

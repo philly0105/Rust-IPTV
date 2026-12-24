@@ -41,7 +41,7 @@ describe('RadioPlayer', () => {
         status: 'playing',
       });
     });
-    render(<RadioPlayer variant="bar" />);
+    render(<RadioPlayer />);
     expect(screen.getByText('Jazz FM')).toBeTruthy();
     // No ref: no station zapping.
     expect(screen.queryByRole('button', { name: /next station/i })).toBeNull();
@@ -70,13 +70,14 @@ describe('RadioPlayer', () => {
     expect(useMediaStore.getState().osd).toBeUndefined();
   });
 
-  it('leaves the camera off the compact strip, like the mini player bar', async () => {
+  it("is the station's art alone in the bottom strip, which holds the controls itself", async () => {
     act(() => usePlayerStore.setState({ source: radio, mode: 'radio', status: 'playing' }));
-    render(<RadioPlayer variant="bar" />);
-    // Let the lazy part settle before asserting it is absent.
+    render(<RadioPlayer variant="thumb" />);
+    // Let the lazy camera settle before asserting it is absent.
     await act(async () => {
       await import('./ScreenshotButton');
     });
-    expect(screen.queryByRole('button', { name: 'Take screenshot' })).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByRole('slider')).toBeNull();
   });
 });

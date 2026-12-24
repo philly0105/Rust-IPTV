@@ -51,8 +51,8 @@ describe('Settings save feedback', () => {
           resolve(current);
         };
       });
-    renderAt(settingsRoutes, '/settings/playback');
-    await screen.findByTestId('settings-playback');
+    renderAt(settingsRoutes, '/settings/subtitles');
+    await screen.findByTestId('settings-subtitles');
     const status = screen.getByTestId('settings-save-status');
     expect(status.getAttribute('role')).toBe('status');
     expect(status.dataset['state']).toBe('idle');
@@ -77,8 +77,8 @@ describe('Settings save feedback', () => {
     rpcMock.handlers['settings.update'] = () => {
       throw new RpcError('io', 'read-only');
     };
-    renderAt(settingsRoutes, '/settings/playback');
-    await screen.findByTestId('settings-playback');
+    renderAt(settingsRoutes, '/settings/subtitles');
+    await screen.findByTestId('settings-subtitles');
     fireEvent.click(screen.getByTestId('toggle-showCaptions'));
     await waitFor(() => expect(useToastStore.getState().toasts.some((t) => t.variant === 'error')).toBe(true));
     expect(screen.getByTestId('settings-save-status').dataset['state']).toBe('idle');
@@ -118,6 +118,8 @@ describe('Shortcuts section matches the ? overlay', () => {
     expect(within(section).getByText('Exit picture in picture')).toBeTruthy();
     expect(within(section).getByText('Go back (movie and series grids and detail pages)')).toBeTruthy();
     expect(within(section).getByText('In the search box: clear it, then return to the list')).toBeTruthy();
+    // Every row says what its keys do; none shows the name of its text.
+    for (const row of section.querySelectorAll('dt')) expect(row.textContent).toMatch(/\s|^[A-Z][a-z]+$/);
   });
 });
 

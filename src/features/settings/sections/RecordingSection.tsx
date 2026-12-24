@@ -9,17 +9,13 @@ import { Select, type SelectOption } from '@/ui';
 import { intlLocale } from '@/lib/intl';
 
 import { Segmented, SettingsGroup, SettingsNote, SettingsRow, SettingsSection, SwitchRow } from '../components';
+import { choicesWith } from '../lib/patch';
 import { RecordingsFolderRow } from './RecordingsFolderRow';
 import { parity, type SectionProps } from './types';
 
 export const PADDING_BEFORE_CHOICES = [0, 1, 2, 3, 5, 10, 15] as const;
 export const PADDING_AFTER_CHOICES = [0, 1, 2, 5, 10, 15, 20, 30] as const;
 export const LEAD_CHOICES = [0, 1, 2, 5, 10, 15, 30] as const;
-
-/** The choices, plus the saved value when it is not one of them (set by a backup or an older build). */
-export function minuteChoices(choices: readonly number[], current: number): number[] {
-  return choices.includes(current) ? [...choices] : [...choices, current].sort((a, b) => a - b);
-}
 
 export function RecordingSection({ settings, update }: SectionProps) {
   const { t, i18n } = useTranslation(['settings', 'library']);
@@ -28,7 +24,7 @@ export function RecordingSection({ settings, update }: SectionProps) {
   const canRecord = caps.data?.supported !== false;
   const minutes = (n: number) => new Intl.NumberFormat(intlLocale(i18n.language), { style: 'unit', unit: 'minute', unitDisplay: 'long' }).format(n);
   const options = (choices: readonly number[], current: number): SelectOption[] =>
-    minuteChoices(choices, current).map((n) => ({ value: String(n), label: minutes(n) }));
+    choicesWith(choices, current).map((n) => ({ value: String(n), label: minutes(n) }));
   const before = settings.recordingPaddingBeforeMinutes;
   const after = settings.recordingPaddingAfterMinutes;
   const lead = settings.reminderLeadMinutes;
@@ -45,9 +41,9 @@ export function RecordingSection({ settings, update }: SectionProps) {
         <RecordingsFolderRow value={parity(settings).recordingsDir} update={update} />
         <SettingsRow label={t('recordingPaddingGroup')} description={t('recordingPaddingHint')} dimmed={!canRecord}>
           {({ id, describedBy }) => (
-            // Each select is named by the row and its own short label: "Recording padding, Before".
-            // Phone width: a two-column grid, so both selects line up under their labels.
-            <div className="grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 @md:flex @md:w-auto @md:flex-wrap @md:gap-x-4">
+            // Each select is named by the row and its own short label: "Extra minutes, Before".
+            // Phone width: a two-column grid, so both selects line up beside their labels.
+            <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 @md:flex @md:flex-wrap @md:gap-x-5">
               <span id={`${id}-label`} className="sr-only">
                 {t('recordingPaddingGroup')}
               </span>
@@ -60,6 +56,7 @@ export function RecordingSection({ settings, update }: SectionProps) {
                   aria-labelledby={`${id}-label ${id}-before`}
                   aria-describedby={describedBy}
                   disabled={!canRecord}
+                  className="w-auto"
                   value={String(before)}
                   options={options(PADDING_BEFORE_CHOICES, before)}
                   onValueChange={(v) => void update({ recordingPaddingBeforeMinutes: Number(v) })}
@@ -75,6 +72,7 @@ export function RecordingSection({ settings, update }: SectionProps) {
                   aria-labelledby={`${id}-label ${id}-after`}
                   aria-describedby={describedBy}
                   disabled={!canRecord}
+                  className="w-auto"
                   value={String(after)}
                   options={options(PADDING_AFTER_CHOICES, after)}
                   onValueChange={(v) => void update({ recordingPaddingAfterMinutes: Number(v) })}
@@ -102,6 +100,7 @@ export function RecordingSection({ settings, update }: SectionProps) {
               id={id}
               aria-describedby={describedBy}
               disabled={!enabled}
+              className="w-auto"
               value={String(lead)}
               options={options(LEAD_CHOICES, lead)}
               onValueChange={(v) => void update({ reminderLeadMinutes: Number(v) })}

@@ -1,37 +1,42 @@
-import { CircleCheck, Download, ListVideo, Play, MonitorPlay, RotateCcw, SkipBack } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Maximize2, Play, RotateCcw, SkipBack } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Navigate, useLocation, useNavigationType, useParams } from 'react-router';
-
-import { useQueryClient } from '@tanstack/react-query';
+import { Link, Navigate, useLocation, useNavigationType, useParams } from 'react-router';
 
 import { categoriesArgs } from '@/api/bootPrefetch';
 import { useRpcQuery } from '@/api/query';
-import { sameRef, type Episode, type ItemRef, type SeriesItem, type VodItem } from '@/api/types';
-import { plainChannelName } from '@/lib/channelName';
-import { intlLocale } from '@/lib/intl';
+import { sameRef, type Episode, type ItemRef } from '@/api/types';
+import { resumePoint } from '@/features/library/lib/myvideos';
+import { playDownload } from '@/features/library/lib/playDownload';
+import { captureWatched } from '@/features/library/lib/watchedUndo';
 import { MyListButton } from '@/features/mylist/components/MyListButton';
 import { useLockMenuItems } from '@/features/parental/lockMenu';
 import { usePlayerStore } from '@/features/player';
+import { intlLocale, listSeparator } from '@/lib/intl';
+import { timeLeftText } from '@/lib/timeLeft';
+import { openPlayer } from '@/shell/playFromShell';
+import { Button, Page, TEXT_LINK, errorDescription, useToast, type MenuItem } from '@/ui';
 
-import { CatalogRail } from '../components/CatalogRail';
 import { AboutSection } from '../components/detail/AboutSection';
-import { FavoriteButton, WatchedButton, useWatchedToggle } from '../components/detail/actions';
-import { useMediaQuery } from '@/features/live/hooks/useMediaQuery';
+import { MoreMenu, TrailerButton, TrailerSlot, useFavoriteItem, useWatchedItem } from '../components/detail/actions';
+import { CastRow } from '../components/detail/CastRow';
+import { ClosedTitle, isClosed } from '../components/detail/ClosedTitle';
+import { offlineDownload } from '../components/detail/episodeFacts';
+import { Episodes } from '../components/detail/Episodes';
+import { MoreInCategory } from '../components/detail/MoreInCategory';
+import { useOpenGate } from '../components/detail/ParentalLocked';
+import { TitleHero, WatchedFact } from '../components/detail/TitleHero';
 import { TmdbPromo } from '../components/detail/TmdbPromo';
-import { DetailHero, DetailHeroSkeleton, HERO_MENU_TRIGGER, HeroActionGroup, HeroIcon, HeroIconGroup, WatchedFact } from '../components/detail/DetailHero';
-import { EpisodeList, SeasonTabs, offlineDownload } from '../components/detail/EpisodeList';
-import { ParentalLocked, useOpenGate } from '../components/detail/ParentalLocked';
 import { TrailerDialog } from '../components/detail/TrailerDialog';
+import { NextEpisodeCard, UpNextCard } from '../components/detail/UpNext';
 import { useFocusOnOpen } from '../components/detail/useFocusOnOpen';
-import { NextEpisodeCard, UpNextRail, upcoming } from '../components/detail/UpNext';
-import { SourceMissing, TitleGone, isSourceMissing } from '../components/SourceMissing';
-import { WatchStage } from '../components/detail/WatchStage';
-import { myListTarget, PosterCard } from '../components/PosterCard';
-import type { RailCardProps } from '../components/PosterRail';
 import { SimilarSection } from '../components/SimilarSection';
+import { TmdbAttribution } from '../components/TmdbAttribution';
+import { useDetailEscapeBack, useGoBack } from '../hooks/useBackKey';
+import { usePageHeader } from '../hooks/usePageHeader';
+import { usePageScroller, usePageScrollMemory } from '../hooks/usePageScroller';
+import { useItemDownloads, usePlayback, type PlayTarget } from '../hooks/usePlayback';
 import {
-  cachedCatalogRow,
   useIsFavorite,
   useSeriesDetail,
   useSetWatched,
@@ -42,42 +47,28 @@ import {
   useTmdbTv,
   useTwinProbe,
 } from '../hooks/queries';
-import { usePageHeader } from '../hooks/usePageHeader';
-import { useShowSourceName } from '../hooks/useShowSourceName';
-import { recallSeason, rememberSeason, useScrollMemory } from '../hooks/useScrollMemory';
-import { useItemDownloads, usePlayback, type PlayTarget } from '../hooks/usePlayback';
-import { useDetailEscapeBack, useGoBack } from '../hooks/useBackKey';
-import { useEscapeToClose, useWatchState } from '../hooks/useWatchState';
+import { recallSeason, rememberSeason } from '../hooks/useScrollMemory';
+import { useWatchState } from '../hooks/useWatchState';
 import { sectionlessCategoryName } from '../lib/categoryName';
+import { startEpisodeQueue } from '../lib/episodeQueue';
 import { cleanEpisodeTitle, episodeCode, episodeSubtitle, isWatched, offlineResumeSeconds } from '../lib/format';
 import { itemLanguage, languageName } from '../lib/language';
-import { effectiveMinRating } from '../lib/paging';
 import { episodeOrder, mergeSeasonEpisodes, mergeSeriesDetail, nextEpisode, previousEpisode, resumeTarget, sortSeasons, youtubeKey } from '../lib/merge';
-import { Button, EmptyState, ErrorState, IconButton, Menu, Page, Skeleton, useToast, errorDescription, type MenuItem } from '@/ui';
-import { useTitleLinks } from '../lib/titleLinks';
-import { startEpisodeQueue } from '../lib/episodeQueue';
-import { captureWatched } from '@/features/library/lib/watchedUndo';
-import { resumePoint } from '@/features/library/lib/myvideos';
-import { playDownload } from '@/features/library/lib/playDownload';
 import { seriesWatchedTargets, seriesWatchedWrite, watchedToastId, watchedUndoAll } from '../lib/seriesWatched';
+import { serviceOfCategory } from '../lib/service';
+import { useTitleLinks } from '../lib/titleLinks';
 
+/** One series: its picture and the episode that is next, all of its episodes, more like it, who is in it and what else is known. */
 export function SeriesDetailPage() {
   const { t, i18n } = useTranslation('vod');
   const { sourceId = '', itemId = '' } = useParams();
   const links = useTitleLinks();
   const ref = useMemo<ItemRef>(() => ({ sourceId, contentType: 'series', itemId }), [sourceId, itemId]);
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const { page, scroller } = usePageScroller();
   const settings = useSettings();
   const tmdbOn = settings.tmdb.enabled;
-  // On a phone the season's actions are icon buttons beside the Episodes heading, so the heading row
-  // stays one line instead of stacking two text buttons under it.
-  const phone = useMediaQuery('(width < 40rem)', false);
   const source = useSource(sourceId);
-  const qc = useQueryClient();
   const detail = useSeriesDetail(source.data, ref);
-  // The skeleton keeps the artwork's room only when a backdrop is likely: an M3U title has none
-  // unless its catalog row says so, so its page does not drop 140 px when it loads (vod-detail-08).
-  const skeletonArt = () => source.data?.kind !== 'm3u' || !!cachedCatalogRow(qc, ref)?.backdropUrl;
   // A failed lookup may be a movie id on the series route (cold link): look it up as a movie.
   const probeTwin = detail.isError && detail.error.code !== 'auth' && !!source.data;
   const twin = useTwinProbe(source.data, ref, probeTwin);
@@ -89,8 +80,9 @@ export function SeriesDetailPage() {
   // C2: in Ask mode a locked series shows nothing until the PIN is entered. Stalker titles are not
   // in the local catalog, so the core learns their group only from the details: wait for them.
   const stalkerSource = source.data?.kind === 'stalker';
+  const lockCategoryId = stalkerSource ? item?.categoryId : undefined;
   const gate = useOpenGate(ref, {
-    categoryId: stalkerSource ? item?.categoryId : undefined,
+    categoryId: lockCategoryId,
     waitForCategory: source.isPending || (stalkerSource && detail.isPending),
   });
   // After the provider's answer, which may bring the tmdbId: a lookup from the row would be a second one.
@@ -122,6 +114,9 @@ export function SeriesDetailPage() {
   const setWatched = useSetWatched();
   const { toast } = useToast();
   const allEpisodeIds = useMemo(() => order.map((e) => e.id), [order]);
+  // Watched as a whole: the item-level row (no episode id), as `positions.watchedContains` reads it.
+  // The marks below keep it and the episode rows in step (lib/seriesWatched, L1-vod-1).
+  const seriesWatched = positionList.some((p) => !p.episodeId && p.watched === true);
   const toggleEpisodeWatched = async (ep: Episode) => {
     const next = !isWatched(positions.get(ep.id));
     // L1-vod-1: the last unwatched episode also marks the series; unmarking one clears it.
@@ -188,59 +183,46 @@ export function SeriesDetailPage() {
     [seasonObj, tmdbSeason.data, tmdbOn],
   );
 
-  const isFavorite = useIsFavorite(ref);
   const [trailerOpen, setTrailerOpen] = useState(false);
+  const name = model?.titleBase ?? model?.title;
   const target = useMemo<PlayTarget | undefined>(
     () =>
-      item && source.data
-        ? { ref, sourceKind: source.data.kind, title: model?.titleBase ?? model?.title ?? item.title, posterUrl: model?.posterUrl, categoryId: item.categoryId }
-        : undefined,
-    [item, source.data, ref, model?.titleBase, model?.title, model?.posterUrl],
+      item && source.data ? { ref, sourceKind: source.data.kind, title: name ?? item.title, posterUrl: model?.posterUrl, categoryId: item.categoryId } : undefined,
+    [item, source.data, ref, name, model?.posterUrl],
   );
   const playback = usePlayback(target);
   const downloads = useItemDownloads(ref, playback.canDownload);
-  useEscapeToClose(watch.active, playback.stop);
+  // Back, the header's or Escape: where you came from, or the series landing. What plays goes on.
   const seriesHref = links.sectionHref('series', sourceId);
-  useDetailEscapeBack(!watch.active, seriesHref);
-  // The header's Back does what Escape does: back where you came from, or to the series landing.
+  useDetailEscapeBack(true, seriesHref);
   const goBack = useGoBack(seriesHref);
-  // Back from an actor or a similar title: the page opens where you left it.
   const { pathname } = useLocation();
-  useScrollMemory({ key: pathname, getScroller: () => scrollRef.current, ready: !!model && !!item && !placeholder });
+  usePageScrollMemory(scroller, pathname, !!model && !!item && !placeholder);
   // L2-vod-9: opened from a grid or a rail, focus lands on Play (or Resume), or on the title when
   // nothing plays; so it waits for the seasons, which decide which.
   const playRef = useRef<HTMLButtonElement>(null);
   useFocusOnOpen(
-    gate.state === 'open' && !!model && !!item && !placeholder && !watch.active,
-    () => playRef.current ?? scrollRef.current?.querySelector<HTMLElement>('#vod-detail-title'),
+    gate.state === 'open' && !!model && !!item && !placeholder,
+    () => playRef.current ?? page.current?.querySelector<HTMLElement>('#vod-detail-title'),
   );
 
-  // Until the title is known (or while it is locked), the page (sr-only h1) and the shell header both read the section name.
-  const pageTitle = (gate.state === 'open' ? (model?.titleBase ?? model?.title) : undefined) ?? t('series');
-  const lockItems = useLockMenuItems(model ? { sourceId, contentType: 'series', kind: 'item', targetId: itemId, name: model.titleBase ?? model.title } : null, {
-    categoryId: item?.categoryId,
-  });
-  // The header title is also the window and tab title, so it stays the series' name; on screen the
-  // header names the section until the hero's h1 scrolls away. Watching, the stage's bar names it,
-  // the header names the section and the window keeps the name (see MovieDetailPage).
-  // The source is named only when there are others (useShowSourceName); the About facts always name it.
-  const headerSource = useShowSourceName() ? source.data?.name : undefined;
-  const header = watch.active
-    ? { title: t('series'), documentTitle: pageTitle, back: { onClick: goBack } }
-    : { title: pageTitle, subtitle: headerSource, section: t('series'), back: { onClick: goBack } };
-  usePageHeader(header, [watch.active, pageTitle, headerSource, t]);
+  // Until the title is known (or while it is locked), the page (sr-only h1) and the window read the section name.
+  const pageTitle = (gate.state === 'open' ? name : undefined) ?? t('series');
+  usePageHeader({ title: pageTitle, bare: true, back: { onClick: goBack } }, [pageTitle, t]);
   const categories = useRpcQuery('catalog.categories', categoriesArgs(sourceId, 'series'), { enabled: !!sourceId && !!item, staleTime: 5 * 60_000 });
   // L1-visual-6: favorites, My List and the player keep the base title; the year is the subtitle only
   // (My List saves what a poster card saves, myListTarget).
   const snapshot = {
-    title: model?.titleBase ?? model?.title ?? '',
+    title: name ?? '',
     posterUrl: model?.posterUrl,
     contentType: 'series' as const,
     ...(model?.year ? { subtitle: String(model.year) } : {}),
   };
 
   // Playing an episode hands the player the rest of the season (and the next one), so it auto-advances anywhere.
-  const playEpisode = (ep: Episode, fromStart = false) => {
+  const playEpisode = (ep: Episode, { fromStart = false }: { fromStart?: boolean } = {}) => {
+    // Playing already, it needs no new connection: the picture takes the window.
+    if (watch.active && watch.episodeId === ep.id && !fromStart) return void openPlayer();
     const opts = { episodeId: ep.id, subtitle: episodeSubtitle(ep.season, ep.episode, ep.title, snapshot.title), fromStart };
     // VL-offline-play, per episode: a finished download whose file is on disk plays from the file
     // (offline, and past a provider's connection limit); the episodes after it still queue as streams.
@@ -273,78 +255,31 @@ export function SeriesDetailPage() {
   // When the player's queue already holds the next episode, the player shows its own Up next card.
   const queuedNext = usePlayerStore((s) => !!next && (s.queue ?? []).some((q) => q.episodeId === next.id && sameRef(q.ref, ref)));
   const showNextCard = watch.ended && !!next && !queuedNext && dismissedFor !== watch.episodeId;
-  const playing = order.find((e) => e.id === watch.episodeId);
 
-  if (twin.data) {
-    return <Navigate replace to={links.detailHref(twin.data) ?? '/'} />;
-  }
-  if (gate.state !== 'open') {
-    return (
-      <div className="h-full overflow-y-auto" data-testid="vod-series-detail">
-        <h1 className="sr-only">{pageTitle}</h1>
-        {gate.state === 'checking' ? (
-          <DetailHeroSkeleton art={skeletonArt()} />
-        ) : (
-          <ParentalLocked
-            itemRef={ref}
-            categoryId={stalkerSource ? item?.categoryId : undefined}
-            title={model?.titleBase ?? model?.title}
-            failed={gate.state === 'failed'}
-            onRetry={gate.retry}
-            fallbackHref={seriesHref}
-          />
-        )}
-      </div>
-    );
-  }
-  if (source.isError && isSourceMissing(source.error)) {
-    return (
-      <div className="h-full overflow-y-auto">
-        <h1 className="sr-only">{pageTitle}</h1>
-        <SourceMissing />
-      </div>
-    );
-  }
-  if (detail.isError && detail.error.code === 'not_found' && !(probeTwin && twin.isPending)) {
-    return (
-      <div className="h-full overflow-y-auto">
-        <h1 className="sr-only">{pageTitle}</h1>
-        <TitleGone itemRef={ref} />
-      </div>
-    );
-  }
-  if (source.isError || (detail.isError && !(probeTwin && twin.isPending))) {
-    return (
-      <div className="h-full overflow-y-auto">
-        <h1 className="sr-only">{pageTitle}</h1>
-        <ErrorState
-          error={source.error ?? detail.error}
-          title={t('titleLoadFailed')}
-          onRetry={() => {
-            void source.refetch();
-            void detail.refetch();
-          }}
-        />
-      </div>
-    );
-  }
-  if (!model || !item) {
-    return (
-      <div className="h-full overflow-y-auto" data-testid="vod-series-detail">
-        <h1 className="sr-only">{pageTitle}</h1>
-        <DetailHeroSkeleton art={skeletonArt()} />
-      </div>
-    );
+  const favoriteItem = useFavoriteItem(ref, snapshot, useIsFavorite(ref));
+  const seriesWrite = seriesWatchedWrite(allEpisodeIds, positionList, { watched: !seriesWatched });
+  // C4: the series as a whole, which ticks its poster; marking it marks every episode too, so it
+  // waits for the seasons (from the list row alone it would write the series row only).
+  const watchedItem = useWatchedItem({
+    itemRef: ref,
+    episodeIds: seriesWrite.episodeIds,
+    series: seriesWrite.series,
+    name: name ?? '',
+    watched: seriesWatched,
+    disabled: placeholder,
+    labels: { mark: t('markSeriesWatched'), unmark: t('markSeriesUnwatched') },
+  });
+  const lockItems = useLockMenuItems(model ? { sourceId, contentType: 'series', kind: 'item', targetId: itemId, name: name ?? '' } : null, { categoryId: item?.categoryId });
+
+  if (twin.data) return <Navigate replace to={links.detailHref(twin.data) ?? '/'} />;
+  const closed = { gate, source, detail, probing: probeTwin && twin.isPending };
+  if (isClosed(closed, !!item) || !model || !item) {
+    return <ClosedTitle {...closed} itemRef={ref} title={name} categoryId={lockCategoryId} heading={pageTitle} backHref={seriesHref} testId="vod-series-detail" />;
   }
 
   const trailer = youtubeKey(model.trailerKey ?? model.trailerUrl);
-  const seasonEpisodeIds = episodes.map((e) => e.id);
   const seasonWatched = episodes.length > 0 && episodes.every((e) => isWatched(positions.get(e.id)));
-  // Watched as a whole: the item-level row (no episode id), as `positions.watchedContains` reads it.
-  // The marks below keep it and the episode rows in step (lib/seriesWatched, L1-vod-1).
-  const seriesWatched = positionList.some((p) => !p.episodeId && p.watched === true);
-  const seriesWrite = seriesWatchedWrite(allEpisodeIds, positionList, { watched: !seriesWatched });
-  const seasonWrite = seriesWatchedWrite(allEpisodeIds, positionList, { episodeIds: seasonEpisodeIds, watched: !seasonWatched });
+  const seasonWrite = seriesWatchedWrite(allEpisodeIds, positionList, { episodeIds: episodes.map((e) => e.id), watched: !seasonWatched });
   const seasonName = selectedSeason !== undefined && selectedSeason <= 0 ? t('specials') : t('seasonNumber', { number: selectedSeason });
   // Queues the season's episodes that have no download yet (or only a failed, cancelled or missing one).
   const downloadSeason = () => {
@@ -357,296 +292,116 @@ export function SeriesDetailPage() {
       seasonName,
     );
   };
-  const listSnapshot = snapshot;
 
-  const startCode = start ? episodeCode(start.episode.season, start.episode.episode) : '';
+  const playing = watch.active ? order.find((e) => e.id === watch.episodeId) : undefined;
+  const on = playing ?? start?.episode;
   const startPos = start ? positions.get(start.episode.id) : undefined;
   const startDuration = startPos?.durationSeconds ?? start?.episode.durationSeconds;
-  const progress =
-    start?.resume && startPos && startDuration
-      ? {
-          fraction: Math.min(1, startPos.positionSeconds / startDuration),
-          label: `${startCode} · ${t('minutesLeft', { count: Math.max(1, Math.round((startDuration - startPos.positionSeconds) / 60)) })}`,
-        }
-      : undefined;
-  // Play and Resume name the episode in words, not as "S01E02" (w-walkthrough-09); with one
-  // season, or for a special, the episode's number alone.
-  const episodeAction = (action: 'play' | 'resume', ep: Episode) =>
-    seasons.length <= 1 || ep.season <= 0
-      ? t(action === 'play' ? 'playEpisodeNumber' : 'resumeEpisodeNumber', { episode: ep.episode })
-      : t(action === 'play' ? 'playEpisode' : 'resumeEpisode', { season: ep.season, episode: ep.episode });
-  const firstEpisode = order[0];
-  // VL-hero-actions: Play from the first episode and the lock wait in More.
-  const moreItems: MenuItem[] = [
-    ...(firstEpisode && start && firstEpisode.id !== start.episode.id
-      ? [{ id: 'play-first', label: episodeAction('play', firstEpisode), icon: <Play aria-hidden size={16} />, onSelect: () => playEpisode(firstEpisode) }]
+  const resumes = !!start?.resume && !!startPos;
+  const resumeLabel = resumes && startDuration ? [t('resume'), timeLeftText((startDuration - startPos.positionSeconds) / 60, t, i18n.language)].join(' · ') : t('resume');
+  const first = order[0];
+  // In words, not as "S01E02" (w-walkthrough-09); with one season, or for a special, the episode's number alone.
+  const playFirst = first && (seasons.length <= 1 || first.season <= 0 ? t('playEpisodeNumber', { episode: first.episode }) : t('playEpisode', { season: first.season, episode: first.episode }));
+  const more: MenuItem[] = [
+    favoriteItem,
+    watchedItem,
+    ...(first && start && first.id !== start.episode.id ? [{ id: 'play-first', label: playFirst, icon: <Play aria-hidden size={16} />, onSelect: () => playEpisode(first) }] : []),
+    ...(watch.active && previous
+      ? [{ id: 'previous', label: t('previousEpisode'), icon: <SkipBack aria-hidden size={16} className="rtl:rotate-180" />, onSelect: () => playEpisode(previous) }]
       : []),
     ...(lockItems.length > 0 ? [{ id: 'sep-lock', type: 'separator' as const }, ...lockItems] : []),
   ];
-  // The series' round icon buttons: in the hero beside Resume, and under the player in watch state.
-  const iconActions = (more: MenuItem[]) => (
-    <>
-      {/* With a saved spot, Start over is one press away beside Resume, not alone in More (vod-detail-07). */}
-      {start?.resume && !watch.active && (
-        <HeroIcon caption={t('captionStartOver')}>
-          <IconButton
-            size="lg"
-            variant="secondary"
-            label={t('startOverEpisode', { code: startCode })}
-            icon={<RotateCcw aria-hidden size={18} />}
-            onClick={() => playEpisode(start.episode, true)}
-            data-testid="vod-start-over"
-          />
-        </HeroIcon>
-      )}
-      <HeroIcon caption={t('captionMyList')} labelled={!watch.active}>
-        <MyListButton itemRef={ref} snapshot={listSnapshot} variant={watch.active ? 'round' : 'hero'} size="lg" />
-      </HeroIcon>
-      <HeroIcon caption={t('captionFavorite')}>
-        <FavoriteButton itemRef={ref} snapshot={snapshot} isFavorite={isFavorite} round />
-      </HeroIcon>
-      <HeroIcon caption={t('captionWatched')}>
-        {/* C4: the series as a whole, which ticks its poster; marking it marks every episode too,
-            so it waits for the seasons (from the list row alone it would write the series row only). */}
-        <WatchedButton
-          itemRef={ref}
-          episodeIds={seriesWrite.episodeIds}
-          series={seriesWrite.series}
-          name={model.titleBase ?? model.title}
-          watched={seriesWatched}
-          round
-          disabled={placeholder}
-          labels={{ mark: t('markSeriesWatched'), unmark: t('markSeriesUnwatched') }}
-        />
-      </HeroIcon>
-      {more.length > 0 && (
-        <HeroIcon caption={t('captionMore')}>
-          <Menu items={more} triggerClassName={HERO_MENU_TRIGGER} />
-        </HeroIcon>
-      )}
-    </>
-  );
-  const heroActions = (
-    <HeroActionGroup className="max-sm:w-full">
-      {placeholder ? (
-        // Which episode Play starts depends on the seasons: the button holds its place until they come.
-        <Button size="lg" variant="primary" icon={<Play aria-hidden size={18} className="fill-current" />} disabled className="max-sm:flex-1">
-          {t('play')}
-        </Button>
-      ) : start ? (
-        <Button
-          ref={playRef}
-          size="lg"
-          variant="primary"
-          icon={<Play aria-hidden size={18} className="fill-current" />}
-          aria-describedby="vod-detail-title"
-          onClick={() => playEpisode(start.episode)}
-          className="max-sm:flex-1"
-        >
-          {episodeAction(start.resume ? 'resume' : 'play', start.episode)}
-        </Button>
-      ) : null}
-      {trailer ? (
-        <Button size="lg" variant="secondary" icon={<MonitorPlay aria-hidden size={18} />} onClick={() => setTrailerOpen(true)}>
-          {t('trailer')}
-        </Button>
-      ) : placeholder || (tmdbOn && tmdb.isLoading) ? (
-        // VD-8: the provider's or TMDB's answer may bring a trailer; its place is held so the buttons after it do not jump.
-        <span data-testid="vod-trailer-slot" className="inline-flex">
-          <Skeleton className="h-12 w-32 rounded-md" />
-        </span>
-      ) : null}
-    </HeroActionGroup>
-  );
 
   const categoryName = item.categoryName || categories.data?.find((c) => c.id === item.categoryId)?.name;
+  const categoryHref = item.categoryId ? `/s/${encodeURIComponent(sourceId)}/series/c/${encodeURIComponent(item.categoryId)}` : undefined;
   const language = itemLanguage(item.title, item.categoryName);
   const added = item.added ? new Date(item.added) : undefined;
-  const sourceName = source.data?.name ?? sourceId;
-  const moreCard = (rel: VodItem | SeriesItem, i: number, rail: RailCardProps, isWatched: boolean): ReactNode => (
-    <PosterCard
-      index={i}
-      tabIndex={rail.tabIndex}
-      title={rel.titleBase || rel.title}
-      fullTitle={rel.title}
-      href={links.detailHref(rel.ref) ?? '#'}
-      posterUrl={rel.posterUrl}
-      year={rel.year}
-      rating={rel.rating}
-      watched={isWatched}
-      myList={myListTarget(rel)}
-      prefetch={source.data ? { ref: rel.ref, sourceKind: source.data.kind, posterUrl: rel.posterUrl, backdropUrl: rel.backdropUrl } : undefined}
-    />
-  );
+  const regular = seasons.filter((s) => s.number > 0).length;
 
   return (
-    <div ref={scrollRef} className="isolate h-full overflow-x-hidden overflow-y-auto pb-12" data-testid="vod-series-detail">
-      {watch.active ? (
-        <WatchStage
-          title={model.titleBase ?? model.title}
-          subtitle={playing ? episodeSubtitle(playing.season, playing.episode, playing.title, snapshot.title) : headerSource}
-          onClose={playback.stop}
-          aside={
-            settings.playerUpNextRail ? (
-              <UpNextRail episodes={upcoming(order, watch.episodeId)} positions={positions} onPlay={playEpisode} />
-            ) : undefined
-          }
-        />
-      ) : (
-        <DetailHero
-          model={model}
-          sourceId={sourceId}
-          castLinks={tmdbOn}
-          chips={[model.status && <span key="status">{model.status}</span>, seriesWatched && <WatchedFact key="watched" />]}
-          notice={detail.data?.providerDetailsUnavailable ? t('providerDetailsUnavailable') : undefined}
-          pending={placeholder}
-          progress={progress}
-          actions={heroActions}
-          icons={iconActions(moreItems)}
-        />
-      )}
-
-      <Page width="wide" className="flex flex-col gap-10 pt-2">
-        {watch.active && showNextCard && next && (
-          <NextEpisodeCard
-            key={watch.episodeId}
-            next={next}
-            autoplay={settings.playerAutoplayNextEpisode}
-            onPlay={() => playEpisode(next)}
-            onDismiss={() => setDismissedFor(watch.episodeId)}
-          />
-        )}
-        {watch.active && (
-          // Under the player, the hero's icon set: the previous episode first, then the series' own
-          // toggles; only the lock waits in More (episode choices are in the list below).
-          <HeroIconGroup>
-            {previous && (
-              <HeroIcon caption={t('captionPrevious')}>
-                <IconButton
-                  size="lg"
-                  variant="secondary"
-                  label={t('previousEpisode')}
-                  tooltip={t('previousEpisodeCode', { code: episodeCode(previous.season, previous.episode) })}
-                  shortcut="shift+p"
-                  icon={<SkipBack aria-hidden size={18} />}
-                  aria-keyshortcuts="Shift+P"
-                  onClick={() => playEpisode(previous)}
-                />
-              </HeroIcon>
-            )}
-            {iconActions(lockItems)}
-          </HeroIconGroup>
-        )}
-
-        <section aria-labelledby="vod-episodes-heading" className="relative flex flex-col gap-4">
-          {/* The heading row of SectionHeader, except that on a phone the season's actions wrap under the title. */}
-          <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-4 gap-y-1">
-            <h2 id="vod-episodes-heading" className="text-title-sm text-fg">
-              {t('episodes')}
-            </h2>
-            {episodes.length > 0 &&
-              (watch.active || phone ? (
-                // Touch shows no tooltips, and a bare season tick beside the rows' own ticks read as
-                // one of them: on a phone (and under the player) the season's actions are a menu that
-                // says what each does (vod-detail-11).
-                <SeasonMenu
-                  seasonName={seasonName}
-                  onDownload={playback.canDownload ? downloadSeason : undefined}
-                  downloadPending={playback.pendingSeason}
-                  watched={{
-                    itemRef: ref,
-                    episodeIds: seasonWrite.episodeIds,
-                    series: seasonWrite.series,
-                    name: seasonName,
-                    watched: seasonWatched,
-                    labels: { mark: t('markSeasonWatched'), unmark: t('markSeasonUnwatched') },
-                  }}
-                />
-              ) : (
-                // The season's own actions sit with its list, small, so they never outweigh the heading.
-                <div className="flex flex-wrap items-center gap-1">
-                  {playback.canDownload && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      icon={<Download aria-hidden size={16} />}
-                      loading={playback.pendingSeason}
-                      onClick={downloadSeason}
-                      data-testid="vod-download-season"
-                    >
-                      {t('downloadSeason')}
-                    </Button>
-                  )}
-                  <WatchedButton
-                    key={selectedSeason}
-                    itemRef={ref}
-                    episodeIds={seasonWrite.episodeIds}
-                    series={seasonWrite.series}
-                    name={seasonName}
-                    watched={seasonWatched}
-                    size="sm"
-                    labels={{ mark: t('markSeasonWatched'), unmark: t('markSeasonUnwatched') }}
-                  />
-                </div>
-              ))}
-          </div>
-          {placeholder ? (
-            // Rows of the episode list's height (112 px each with the gap, 84 on a phone) until the seasons come.
-            <div role="status" aria-busy="true" className="flex flex-col gap-2">
-              <span className="sr-only">{t('loading')}</span>
-              {Array.from({ length: 4 }, (_, i) => (
-                <Skeleton key={i} className="h-26 rounded-lg max-sm:h-20" />
-              ))}
-            </div>
-          ) : seasons.length === 0 ? (
-            <EmptyState
-              size="inline"
-              icon={<ListVideo size={20} />}
-              title={t('noEpisodesTitle')}
-              description={t('noEpisodesHintProvider')}
+    <div ref={page} className="relative isolate flex min-w-0 flex-1 flex-col" data-testid="vod-series-detail">
+      <TitleHero
+        model={model}
+        itemRef={ref}
+        playing={watch.active}
+        length={regular > 0 ? t('seasonCount', { count: regular }) : undefined}
+        service={serviceOfCategory(categoryName, 'series')}
+        facts={[model.status && <span key="status">{model.status}</span>, seriesWatched && <WatchedFact key="watched" />]}
+        line={on && `${episodeCode(on.season, on.episode)} · ${on.title}`}
+        pending={placeholder}
+        aside={
+          showNextCard && next ? (
+            <NextEpisodeCard
+              key={watch.episodeId}
+              next={next}
+              autoplay={settings.playerAutoplayNextEpisode}
+              onPlay={() => playEpisode(next)}
+              onDismiss={() => setDismissedFor(watch.episodeId)}
             />
-          ) : (
-            <>
-              {seasons.length > 1 && selectedSeason !== undefined && <SeasonTabs seasons={seasons} value={selectedSeason} onChange={setSeason} />}
-              <EpisodeList
-                episodes={episodes}
-                positions={positions}
-                downloads={downloads}
-                playingEpisodeId={watch.current ? watch.episodeId : undefined}
-                nextEpisodeId={start?.episode.id}
-                onPlay={playEpisode}
-                canDownload={playback.canDownload}
-                pendingDownload={playback.pendingDownload}
-                onDownload={downloadEpisode}
-                onToggleWatched={(ep) => void toggleEpisodeWatched(ep)}
-                scrollRef={scrollRef}
-                layoutKey={`${selectedSeason}|${watch.active}|${showNextCard}`}
-              />
-            </>
-          )}
-        </section>
-
-        {item.categoryId && source.data && (
-          <CatalogRail
-            title={categoryName ? t('moreInCategory', { category: plainChannelName(sectionlessCategoryName(categoryName, 'series'), false) }) : t('moreFromSource', { source: sourceName })}
-            seeAll={{ to: `/s/${encodeURIComponent(sourceId)}/series/c/${encodeURIComponent(item.categoryId)}` }}
-            input={{
-              sourceKind: source.data.kind,
-              kind: 'series',
-              sourceId,
-              categoryId: item.categoryId,
-              sort: 'added',
-              dir: 'desc',
-              search: '',
-              minRating: effectiveMinRating(settings.vodMinRating, new URLSearchParams()),
-              ...(settings.vodHideWatched ? { hideWatched: true } : {}),
-            }}
-            rootRef={scrollRef}
-            exclude={ref}
-            card={moreCard}
-          />
+          ) : watch.active && next && settings.playerUpNextRail ? (
+            <UpNextCard next={next} onPlay={() => playEpisode(next)} />
+          ) : undefined
+        }
+      >
+        {(placeholder || start || watch.active) && (
+          <Button
+            ref={playRef}
+            size="lg"
+            variant="primary"
+            icon={watch.active ? <Maximize2 aria-hidden size={18} /> : <Play aria-hidden size={18} className="fill-current" />}
+            aria-describedby={on ? 'vod-detail-title vod-detail-line' : 'vod-detail-title'}
+            // Which episode Play starts depends on the seasons: it holds its place until they come.
+            disabled={!start && !watch.active}
+            onClick={() => (watch.active ? void openPlayer() : start && playEpisode(start.episode))}
+            data-testid="vod-play"
+          >
+            {watch.active ? t('player:windowFill') : resumes ? resumeLabel : t('play')}
+          </Button>
         )}
+        {resumes && !watch.active && (
+          <Button
+            size="lg"
+            icon={<RotateCcw aria-hidden size={18} />}
+            aria-label={t('startOverEpisode', { code: episodeCode(start.episode.season, start.episode.episode) })}
+            onClick={() => playEpisode(start.episode, { fromStart: true })}
+            data-testid="vod-start-over"
+          >
+            {t('startOver')}
+          </Button>
+        )}
+        {trailer ? <TrailerButton onClick={() => setTrailerOpen(true)} /> : placeholder || (tmdbOn && tmdb.isLoading) ? <TrailerSlot /> : null}
+        <MyListButton itemRef={ref} snapshot={snapshot} variant="button" size="lg" />
+        <MoreMenu title={name ?? ''} items={more} />
+      </TitleHero>
 
+      <Page width="wide" className="flex flex-col gap-10 pt-10 max-sm:gap-7 max-sm:pt-4">
+        <Episodes
+          seasons={seasons}
+          season={selectedSeason}
+          onSeason={setSeason}
+          episodes={episodes}
+          loading={placeholder}
+          retry={detail.data?.providerDetailsUnavailable ? { busy: detail.isFetching, run: () => void detail.refetch() } : undefined}
+          positions={positions}
+          downloads={downloads}
+          playingEpisodeId={watch.current ? watch.episodeId : undefined}
+          nextEpisodeId={start?.episode.id}
+          onPlay={playEpisode}
+          canDownload={playback.canDownload}
+          pendingDownload={playback.pendingDownload}
+          onDownload={downloadEpisode}
+          onDownloadSeason={downloadSeason}
+          pendingSeason={playback.pendingSeason}
+          onToggleWatched={(ep) => void toggleEpisodeWatched(ep)}
+          seasonWatched={{
+            itemRef: ref,
+            episodeIds: seasonWrite.episodeIds,
+            series: seasonWrite.series,
+            name: seasonName,
+            watched: seasonWatched,
+            labels: { mark: t('markSeasonWatched'), unmark: t('markSeasonUnwatched') },
+          }}
+        />
         {tmdbOn && (
           <SimilarSection
             items={similar}
@@ -660,59 +415,40 @@ export function SeriesDetailPage() {
               void similarFallback.refetch();
             }}
             keyMissing={keyMissing}
-            enriched={model.enriched}
-            rootRef={scrollRef}
+            rootRef={scroller}
           />
         )}
-        {!watch.active && (
+        {source.data && <MoreInCategory item={item} kind="series" source={source.data} categoryName={categoryName} rootRef={scroller} />}
+        <div className="grid gap-x-12 gap-y-10 min-[73.75rem]:grid-cols-[1.5fr_1fr] min-[73.75rem]:has-[>:only-child]:grid-cols-1">
+          {model.cast.length > 0 && <CastRow cast={model.cast} sourceId={sourceId} links={tmdbOn} />}
           <AboutSection
             facts={[
-              { label: t('detailSource'), value: sourceName },
-              { label: t('detailCategory'), value: categoryName },
+              { label: t('createdBy'), value: model.director },
+              { label: t('detailGenres'), value: model.genres.join(listSeparator(i18n.language)) },
+              { label: t('seasons'), value: seasons.length > 0 ? String(seasons.length) : undefined },
+              { label: t('detailLanguage'), value: language ? languageName(language, i18n.language, (g) => t(`languageGroup_${g}`)) : undefined },
+              {
+                label: t('detailCategory'),
+                value: categoryName && categoryHref && (
+                  <Link to={categoryHref} className={TEXT_LINK}>
+                    {sectionlessCategoryName(categoryName, 'series')}
+                  </Link>
+                ),
+              },
+              { label: t('detailSource'), value: source.data?.name ?? sourceId },
               {
                 label: t('detailAdded'),
-                value:
-                  added && !Number.isNaN(added.getTime())
-                    ? new Intl.DateTimeFormat(intlLocale(i18n.language), { dateStyle: 'medium' }).format(added)
-                    : undefined,
+                value: added && !Number.isNaN(added.getTime()) ? new Intl.DateTimeFormat(intlLocale(i18n.language), { dateStyle: 'medium' }).format(added) : undefined,
               },
-              { label: t('seasons'), value: seasons.length > 0 ? String(seasons.length) : undefined },
-              {
-                label: t('detailLanguage'),
-                value: language ? languageName(language, i18n.language, (g) => t(`languageGroup_${g}`)) : undefined,
-              },
-              { label: t('detailGenres'), value: model.genres.length > 0 ? model.genres.join(', ') : undefined },
             ]}
           />
-        )}
+        </div>
         {/* Last, after the episodes and what the provider has: an offer, not something in the way. */}
-        {!tmdbOn && !watch.active && <TmdbPromo />}
+        {!tmdbOn && <TmdbPromo />}
+        {tmdbOn && !keyMissing && (model.enriched || similar.length > 0) && <TmdbAttribution />}
       </Page>
 
-      {trailer && <TrailerDialog open={trailerOpen} onClose={() => setTrailerOpen(false)} youtubeKey={trailer} title={model.titleBase ?? model.title} />}
+      {trailer && <TrailerDialog open={trailerOpen} onClose={() => setTrailerOpen(false)} youtubeKey={trailer} title={name ?? ''} />}
     </div>
   );
-}
-
-/** The season's actions as one menu, named for the season, which opens as a sheet on a phone. */
-function SeasonMenu({
-  seasonName,
-  onDownload,
-  downloadPending,
-  watched,
-}: {
-  seasonName: string;
-  onDownload: (() => void) | undefined;
-  downloadPending: boolean;
-  watched: Parameters<typeof useWatchedToggle>[0];
-}) {
-  const { t } = useTranslation('vod');
-  const mark = useWatchedToggle(watched);
-  const items: MenuItem[] = [
-    ...(onDownload
-      ? [{ id: 'download-season', label: t('downloadSeason'), icon: <Download aria-hidden size={16} />, disabled: downloadPending, onSelect: onDownload }]
-      : []),
-    { id: 'season-watched', label: mark.label, icon: <CircleCheck aria-hidden size={16} />, disabled: mark.pending, onSelect: mark.toggle },
-  ];
-  return <Menu label={t('seasonActions')} items={items} sheetHeader={{ title: seasonName }} />;
 }

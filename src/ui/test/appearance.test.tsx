@@ -1,14 +1,14 @@
 /**
  * Appearance (contract C1): the html attributes and --ui-scale that theme.tsx
  * applies, the localStorage mirror, the scale state components read, the
- * Appearance settings section, and the settings palettes staying in step with
- * tokens.css.
+ * Look settings section, and its previews taking their colours from the rooms.
  */
 
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import '@/i18n';
@@ -33,7 +33,8 @@ vi.mock('@/api/events', () => ({
 const theme = await import('@/shell/theme');
 const { useScaleStore, scalePx } = await import('@/ui/scale');
 const { queryClient } = await import('@/api/query');
-const { AppearanceSection, ACCENT_PALETTE, PREVIEW_PALETTE } = await import('@/features/settings/sections/AppearanceSection');
+const { ACCENT_ROOM_SEEDS } = await import('@/ui/room');
+const { AppearanceSection } = await import('@/features/settings/sections/AppearanceSection');
 
 const {
   APPEARANCE_STORAGE_KEY,
@@ -237,57 +238,47 @@ describe('tokens.css carries every C1 state', () => {
   });
 });
 
-describe('settings palettes follow the tokens', () => {
-  const block = (selector: RegExp) => selector.exec(tokensCss)?.[1] ?? '';
-  const token = (body: string, name: string) => new RegExp(String.raw`--color-${name}:\s*(#[0-9a-f]{6})`, 'i').exec(body)?.[1]?.toLowerCase();
-  const DARK = block(/:root,\s*:root\[data-theme='dark'\]\s*\{([^}]*)\}/);
-  const LIGHT = block(/:root\[data-theme='light'\]\s*\{([^}]*)\}/);
+describe('settings previews are the rooms the app draws', () => {
+  const source = (name: string) => readFileSync(join(__dirname, '..', '..', 'features', 'settings', 'sections', name), 'utf8');
 
-  it('ACCENT_PALETTE matches each accent block, dark and light', () => {
-    for (const accent of ACCENTS) {
-      const dark = accent === 'amber' ? DARK : block(new RegExp(String.raw`:root\[data-accent='${accent}'\]\s*\{([^}]*)\}`));
-      const light = accent === 'amber' ? LIGHT : block(new RegExp(String.raw`:root\[data-theme='light'\]\[data-accent='${accent}'\]\s*\{([^}]*)\}`));
-      const tones = (body: string) => ({
-        accent: token(body, 'accent'),
-        fg: token(body, 'accent-fg'),
-        solid: token(body, 'accent-solid'),
-        solidFg: token(body, 'accent-solid-fg'),
-        mark: token(body, 'accent-mark'),
-      });
-      expect(ACCENT_PALETTE[accent], accent).toEqual({ dark: tones(dark), light: tones(light) });
+  it('take every colour from ui/room and the tokens, none of their own', () => {
+    for (const name of ['AppearanceSection.tsx', 'RoomPreview.tsx']) {
+      const code = source(name).replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+      // `#000` is a mask's opaque end, not a colour anyone sees.
+      expect(code.match(/#[0-9a-f]{3,8}\b|\brgba?\(|\boklch\(/gi)?.filter((c) => c !== '#000') ?? [], name).toEqual([]);
     }
+    expect(source('AppearanceSection.tsx')).toContain("from '@/ui/room'");
   });
 
-  it('the OLED preview matches the OLED block over the dark one', () => {
-    const oled = block(/:root\[data-oled\]:not\(\[data-theme='light'\]\)\s*\{([^}]*)\}/);
-    expect(PREVIEW_PALETTE.oled).toEqual({
-      bg: token(oled, 'bg'),
-      surface: token(oled, 'surface'),
-      line: token(oled, 'divider'),
-      fg: token(DARK, 'fg'),
-      accent: token(DARK, 'accent'),
-    });
+  it('offer a room for every accent, the picture’s own for "amber"', () => {
+    for (const accent of ACCENTS) if (accent !== 'amber') expect(ACCENT_ROOM_SEEDS[accent], accent).toBeTruthy();
+    expect('amber' in ACCENT_ROOM_SEEDS).toBe(false);
   });
 });
 
-describe('Appearance settings section', () => {
+describe('Look settings section', () => {
   function renderSection(over: Partial<Settings> = {}) {
     const update = vi.fn(async () => true);
     queryClient.clear();
     render(
-      <QueryClientProvider client={queryClient}>
-        <AppearanceSection settings={{ ...DEFAULT_SETTINGS, ...over }} update={update} />
-      </QueryClientProvider>,
+      <MemoryRouter>
+        <QueryClientProvider client={queryClient}>
+          <AppearanceSection settings={{ ...DEFAULT_SETTINGS, ...over }} update={update} />
+        </QueryClientProvider>
+      </MemoryRouter>,
     );
     return update;
   }
 
-  it('offers seven named accents as a radio group; the arrows choose the next one', () => {
+  it('offers seven named colors as a radio group; the arrows choose the next one', () => {
     const update = renderSection({ accent: 'amber' });
-    const group = screen.getByRole('radiogroup', { name: 'Accent color' });
+    const group = screen.getByRole('radiogroup', { name: 'Color' });
     const radios = within(group).getAllByRole('radio');
-    expect(radios.map((r) => r.textContent)).toEqual(['Amber', 'Teal', 'Violet', 'Rose', 'Lime', 'Sky', 'Coral']);
-    expect(within(group).getByRole('radio', { checked: true }).textContent).toBe('Amber');
+    expect(radios.map((r) => r.textContent)).toEqual(['From the picture', 'Teal', 'Violet', 'Rose', 'Lime', 'Sky', 'Coral']);
+    expect(within(group).getByRole('radio', { checked: true }).textContent).toBe('From the picture');
+    // Down goes on to the next row, and changes nothing on the way.
+    expect(fireEvent.keyDown(radios[0]!, { key: 'ArrowDown' })).toBe(true);
+    expect(update).not.toHaveBeenCalled();
     fireEvent.keyDown(radios[0]!, { key: 'ArrowRight' });
     expect(update).toHaveBeenLastCalledWith({ accent: 'teal' });
     expect(document.activeElement).toBe(radios[1]);
@@ -297,9 +288,9 @@ describe('Appearance settings section', () => {
     expect(update).toHaveBeenLastCalledWith({ accent: 'rose' });
   });
 
-  it('the OLED switch saves, and its hint says when it applies', () => {
+  it('the True black switch saves, and its hint says when it applies', () => {
     const update = renderSection();
-    const oled = screen.getByRole('switch', { name: 'OLED black' });
+    const oled = screen.getByRole('switch', { name: 'True black' });
     expect(screen.getByText(/Pure black backgrounds in the dark theme/)).toBeTruthy();
     fireEvent.click(oled);
     expect(update).toHaveBeenLastCalledWith({ oledBlack: true });
@@ -309,14 +300,14 @@ describe('Appearance settings section', () => {
     expect(screen.getByText('Applies when the dark theme is on.')).toBeTruthy();
   });
 
-  it('density is a two-way choice', () => {
+  it('spacing is a two-way choice', () => {
     const update = renderSection();
-    const group = screen.getByRole('radiogroup', { name: 'Density' });
+    const group = screen.getByRole('radiogroup', { name: 'Spacing' });
     fireEvent.click(within(group).getByRole('radio', { name: 'Compact' }));
     expect(update).toHaveBeenLastCalledWith({ density: 'compact' });
   });
 
-  it('dragging the interface size previews it live and saves on release', async () => {
+  it('dragging the text and button size previews it live and saves on release', async () => {
     const update = renderSection({ uiScale: 1 });
     const slider = screen.getByTestId('ui-scale') as HTMLInputElement;
     expect(slider.min).toBe('90');
@@ -334,14 +325,6 @@ describe('Appearance settings section', () => {
     const update = renderSection({ uiScale: 1.2 });
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
     expect(update).toHaveBeenLastCalledWith({ uiScale: 1 });
-  });
-
-  it('the sample draws real chrome labels', () => {
-    renderSection();
-    const sample = screen.getByTestId('appearance-sample');
-    expect(within(sample).getByText('Home')).toBeTruthy();
-    expect(within(sample).getByText('Live TV')).toBeTruthy();
-    expect(within(sample).getByText('Night Harbor', { selector: 'span' })).toBeTruthy();
   });
 });
 

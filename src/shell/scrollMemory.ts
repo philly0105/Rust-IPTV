@@ -6,13 +6,17 @@
  * focus. Back/Forward (POP) puts both back once the page has grown tall enough (queries answer
  * from the cache, but sections can mount over a few frames), and gives up after
  * SCROLL_RESTORE_MAX_MS or as soon as the user scrolls or presses a key. A new page (PUSH, or a
- * REPLACE to another path) starts at the top. A page that restores its own scroller (the VOD
+ * REPLACE to another path) starts at the top, unless its link says that it is the same page with
+ * other things in it (KEEP_SCROLL). A page that restores its own scroller (the VOD
  * pages' useScrollMemory) can mark any element inside #main with `data-own-scroll-memory` to keep
  * the shell out of its way.
  */
 
 import { useLayoutEffect, useRef } from 'react';
 import { useLocation, useNavigationType } from 'react-router';
+
+/** The state of a link between two views of one page (Live's groups): the page stays where it is scrolled to. */
+export const KEEP_SCROLL = { keepScroll: true } as const;
 
 /** Longest Back waits for the page to be tall enough to take its old offset. */
 export const SCROLL_RESTORE_MAX_MS = 2000;
@@ -158,6 +162,10 @@ export function useOutletScrollMemory(getMain: () => HTMLElement | null = () => 
       return;
     }
     // A filter or query change on the same page keeps its place; a new page starts at the top.
-    if (before.pathname !== location.pathname) toTop(main);
+    const keeps = before.pathname === location.pathname || (location.state as Partial<typeof KEEP_SCROLL> | null)?.keepScroll === true;
+    if (!keeps) toTop(main);
+    // Kept, it fires no scroll event, and Back to this entry needs to know where it was.
+    else if (seenTop.current > 0) remember(location.key, { top: seenTop.current });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the state belongs to the entry
   }, [location.key, location.pathname, navType]);
 }

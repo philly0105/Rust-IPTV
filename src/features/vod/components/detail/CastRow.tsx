@@ -1,104 +1,77 @@
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
 import type { Person } from '@/api/types';
+import { SectionHeader, TINT, cn, initialsOf, tintVars, useImageChain } from '@/ui';
 
-import { useEdgeFades } from '../../hooks/useEdgeFades';
-import { handleGridKeyDown } from '../../lib/gridNav';
-import { cn, useImageChain } from '@/ui';
-import { formatList } from '@/lib/intl';
-
-const MAX_CAST = 16;
+/** How many are shown at first, and the most there are: a film's list runs to dozens, and past these are extras. */
+const FIRST = 8;
+const MAX_CAST = 24;
 
 /**
- * Cast chips; people with a TMDB id link to their actor page. With `links` off (TMDB off: the
- * actor page would only say so) every chip is plain text, so a name is never a dead end. With no
- * picture and no link anywhere (a provider's cast list, TMDB off) the names are one line of text,
- * like the director's: a row of initials circles read as missing photos (critique: movie detail).
+ * The people in it, two or three beside each other: portrait, name and part. With `links` (TMDB on) the
+ * ones it knows open their own page; with TMDB off that page would only say so, and a name is no dead
+ * end. A provider's own list has names alone, and no row of empty circles for them.
  */
 export function CastRow({ cast, sourceId, links = true }: { cast: Person[]; sourceId: string; links?: boolean }) {
-  const { t, i18n } = useTranslation('vod');
-  const people = cast.slice(0, MAX_CAST);
-  const headingId = useId();
-  const linked = (p: Person) => links && p.id !== undefined;
-  if (!people.some((p) => p.profileUrl || linked(p))) {
-    return (
-      <p className="text-sm text-fg-muted" data-testid="vod-cast-line">
-        <span className="text-fg-subtle">{t('cast')} </span>
-        <span dir="auto">{formatList(people.map((p) => p.name), i18n.language)}</span>
-      </p>
-    );
-  }
-  return <CastChips people={people} sourceId={sourceId} linked={linked} headingId={headingId} />;
-}
-
-function CastChips({ people, sourceId, linked, headingId }: { people: Person[]; sourceId: string; linked: (p: Person) => boolean; headingId: string }) {
   const { t } = useTranslation('vod');
-  // With no linked chip the scrolling row has nothing to focus, so the row
-  // itself takes focus (named by the heading) and scrolls with the arrow keys.
-  const focusableRow = !people.some(linked);
-  // The row runs on through the page gutter to the window's edge, as the poster rails do, and the
-  // hidden end fades out there instead of clipping a name mid-word at the column's edge.
-  const fades = useEdgeFades(String(people.length));
+  const [all, setAll] = useState(false);
+  const headingId = useId();
+  const people = cast.slice(0, all ? MAX_CAST : FIRST);
+  const pictures = cast.some((p) => p.profileUrl);
   return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <h2 id={headingId} className="text-sm font-medium text-fg-subtle">{t('cast')}</h2>
-      <ul
-        ref={fades.ref}
-        style={fades.style}
-        aria-labelledby={headingId}
-        tabIndex={focusableRow ? 0 : undefined}
-        data-testid="vod-cast-row"
-        className="-ms-1 -me-(--page-gutter) flex gap-2 overflow-x-auto rounded-md ps-1 pe-(--page-gutter) pb-2 scrollbar-none outline-none focus-visible:ring-2 focus-visible:ring-focus"
-        onKeyDown={(e) => handleGridKeyDown(e, { orientation: 'horizontal', count: people.length })}
-      >
+    <section aria-labelledby={headingId} className="min-w-0" data-testid="vod-cast">
+      <SectionHeader id={headingId} title={t('cast')} className="mb-1.5" />
+      <ul className="-mx-3 grid grid-cols-[repeat(auto-fill,minmax(min(15rem,100%),1fr))]">
         {people.map((p, i) => {
           const body = (
             <>
-              <Avatar person={p} />
-              <span className="flex min-w-0 flex-col leading-tight">
-                <span dir="auto" className="truncate text-body-sm font-medium text-fg text-match-parent">{p.name}</span>
-                {p.role && <span className="truncate text-xs text-fg-subtle">{p.role}</span>}
+              {pictures && <Portrait person={p} />}
+              <span className="grid min-w-0">
+                <span dir="auto" className="truncate text-match-parent text-ui font-semibold text-fg">
+                  {p.name}
+                </span>
+                {p.role && (
+                  <span dir="auto" className="truncate text-match-parent text-body-sm text-fg-muted">
+                    {p.role}
+                  </span>
+                )}
               </span>
             </>
           );
-          const cls = 'flex max-w-56 shrink-0 items-center gap-2 rounded-full border border-edge bg-surface/70 py-1 pe-4 ps-1';
+          const row = 'flex min-h-11 min-w-0 items-center gap-3 rounded-[0.875rem] px-3 py-2';
           return (
-            <li key={`${p.id ?? 'n'}-${p.name}-${i}`}>
-              {linked(p) ? (
-                <Link
-                  to={`/s/${encodeURIComponent(sourceId)}/actor/${p.id}`}
-                  data-grid-index={i}
-                  className={cn(cls, 'hover:border-fg-subtle hover:bg-surface-2')}
-                >
+            <li key={`${p.id ?? 'n'}-${p.name}-${i}`} className="min-w-0">
+              {links && p.id !== undefined ? (
+                <Link to={`/s/${encodeURIComponent(sourceId)}/actor/${p.id}`} className={cn(row, 'hover:bg-hover active:bg-pressed motion-safe:transition-colors')}>
                   {body}
                 </Link>
               ) : (
-                <span className={cls}>
-                  {body}
-                </span>
+                <span className={row}>{body}</span>
               )}
             </li>
           );
         })}
       </ul>
-    </div>
+      {cast.length > FIRST && (
+        <button
+          type="button"
+          aria-expanded={all}
+          onClick={() => setAll(!all)}
+          className="mt-1 rounded-sm text-ui font-semibold text-fg-muted underline-offset-4 hover:text-fg hover:underline pointer-coarse:py-2.5"
+          data-testid="vod-cast-more"
+        >
+          {all ? t('showLess') : t('showMore')}
+        </button>
+      )}
+    </section>
   );
 }
 
-/**
- * A cast member's TMDB profile picture through the image cache (then directly
- * once), with their initials when there is none or it fails to load.
- */
-function Avatar({ person }: { person: Person }) {
+/** A person's picture, round, through the image cache; their initials when there is none or it does not load. */
+function Portrait({ person }: { person: Person }) {
   const image = useImageChain([person.profileUrl]);
-  const initials = person.name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0]?.toUpperCase() ?? '')
-    .join('');
   return image.url ? (
     <img
       key={image.url}
@@ -109,11 +82,11 @@ function Avatar({ person }: { person: Person }) {
       draggable={false}
       referrerPolicy="no-referrer"
       onError={image.onError}
-      className="h-8 w-8 shrink-0 rounded-full bg-surface-3 object-cover"
+      className="size-11 shrink-0 rounded-full bg-surface-2 object-cover object-top"
     />
   ) : (
-    <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-3 text-caption font-semibold text-fg-muted">
-      {initials}
+    <span aria-hidden className={cn(TINT, 'grid size-11 shrink-0 place-items-center rounded-full text-body-sm font-semibold')} style={tintVars(person.name)}>
+      {initialsOf(person.name)}
     </span>
   );
 }

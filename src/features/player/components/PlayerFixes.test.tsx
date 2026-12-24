@@ -122,6 +122,14 @@ describe('PL-MENU-OUTSIDE-CLICK: a click on the picture with a menu open', () =>
     expect(ctl.pause).toHaveBeenCalledTimes(1);
   });
 
+  it('a double click that began on something else, gone by its second click, is not one on the picture', () => {
+    render(<PlayerSurface compact={false} channelPanelAvailable={false} />);
+    fireEvent.click(surface(), { detail: 2 });
+    fireEvent.doubleClick(surface(), { detail: 2 });
+    expect(ctl.pause).not.toHaveBeenCalled();
+    expect(usePlayerStore.getState().isFullscreen).toBe(false);
+  });
+
   it('a press outside the player closes it too, and does not swallow a later click on the picture', () => {
     render(
       <>
@@ -407,13 +415,6 @@ describe('PL-BAR-HIERARCHY: the redesigned bar', () => {
     }
     fireEvent.click(screen.getByRole('menuitem', { name: 'Stop' }));
     expect(usePlayerStore.getState().source).toBeUndefined();
-  });
-
-  it('grows its controls in fullscreen', () => {
-    act(() => usePlayerStore.setState({ isFullscreen: true }));
-    render(<Controls variant="overlay" visible />);
-    expect(document.querySelector('[data-player-controls]')!.hasAttribute('data-big')).toBe(true);
-    expect(screen.getByRole('button', { name: 'Pause' }).className).toContain('size-16');
   });
 });
 

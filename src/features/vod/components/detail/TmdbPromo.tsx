@@ -1,5 +1,5 @@
 /**
- * A one-line card under a detail page's hero while TMDB is off, the default
+ * A quiet line at the end of a title's page while TMDB is off, the default
  * (VL-detail-empty-no-tmdb): what TMDB would add and the way to turn it on. It
  * shows until dismissed; the dismissal is a UI preference of this browser
  * (localStorage), so it never comes back on any detail page.
@@ -37,7 +37,7 @@ export function TmdbPromo({ className }: { className?: string }) {
   return (
     <aside
       aria-label={t('tmdbPromoLabel')}
-      className={cn('flex max-w-3xl items-center gap-3 rounded-lg border border-edge bg-surface py-2 ps-4 pe-2 text-body-sm text-fg-muted', className)}
+      className={cn('flex max-w-3xl items-center gap-3 text-body-sm text-fg-muted', className)}
       data-testid="vod-tmdb-promo"
     >
       <Sparkles aria-hidden size={16} className="shrink-0 text-fg-subtle" />

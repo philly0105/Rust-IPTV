@@ -33,8 +33,8 @@ function sources(dir: string): Source[] {
 const fake = (path: string, code: string): Source => ({ path, code: stripComments(code) });
 
 // ---------------------------------------------------------------------------
-// Who asks for a stream link. The scan holds who asks, not in which order: startItem, playCatchup
-// and failover look the link up alongside or before passGate, which still runs before it plays.
+// Who asks for a stream link. The scan holds who asks, not in which order: startItem and failover
+// look the link up alongside or before passGate, which still runs before it plays.
 // ---------------------------------------------------------------------------
 
 /** A link command (also built as `${kind}.streamUrl`) or the external-player command, as a string literal. */
@@ -55,7 +55,7 @@ const REVIEWED: Readonly<Record<string, { why: string; exports?: readonly string
   },
   'src/features/live/lib/playback.ts': {
     exports: ['catchupDownloadArgs', 'openCatchupSource', 'openChannelSource', 'playCatchup'],
-    why: "the open* functions and catchupDownloadArgs call ensureUnlocked first; playCatchup plays through playSource's passGate",
+    why: "the open* functions and catchupDownloadArgs call ensureUnlocked first; playCatchup's link is asked for by playOnceResolved, behind its passGate",
   },
   'src/features/live/hooks/useProgrammeActions.ts': {
     exports: ['useProgrammeActions'],

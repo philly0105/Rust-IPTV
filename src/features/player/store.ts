@@ -469,7 +469,8 @@ export function readResume(): ResumeRecord | null {
 function writeResume(): void {
   const state = usePlayerStore.getState();
   const { source, positionSeconds, mode } = state;
-  if (!isPendingZap(source)) syncCatchupResume(source, positionSeconds, mode === 'external' || isEndedState(state));
+  // Nothing has played yet without a url: the position is still the last item's, and so is the record.
+  if (source?.url && !isPendingZap(source)) syncCatchupResume(source, positionSeconds, mode === 'external' || isEndedState(state));
   try {
     // A zap's placeholder names a channel it has not tuned yet: the record keeps what played.
     if (isPendingZap(source)) return;
@@ -1334,17 +1335,37 @@ function fillWindow(): void {
   usePlayerStore.setState({ isWindowFilled: true });
 }
 
+/** The same moment, however each of the two is written. */
+const sameTime = (a: string | undefined, b: string | undefined): boolean => a === b || (!!a && !!b && Date.parse(a) === Date.parse(b));
+
 /**
- * `args` names what plays now, live or not, with nothing newer on its way. A start of it that asks
- * for the window gets the window alone: starting it again would open one more stream at the provider
- * and cost a black second. Ended, failed, or asked for from the beginning, it starts as usual.
+ * `item` is what plays now, live, an archive or neither, with nothing newer on its way. A start of it
+ * that asks for the window gets the window alone: starting it again would open one more stream at the
+ * provider and cost a black second. Ended, failed, or asked for from the beginning, it starts as usual.
  */
-function playsNow(args: PlayItemArgs): boolean {
+function playsNow(item: Pick<PlayerSource, 'ref' | 'episodeId' | 'isLive' | 'catchupProgramStart'> & Pick<PlayItemArgs, 'fromStart'>): boolean {
   const s = usePlayerStore.getState();
   const { source, status, mode } = s;
-  if (!source?.ref || !source.url || mode === 'external' || args.fromStart || isPendingZap(source) || isEndedState(s)) return false;
+  if (!item.ref || !source?.ref || !source.url || mode === 'external' || item.fromStart || isPendingZap(source) || isEndedState(s)) return false;
   if (status !== 'playing' && status !== 'paused' && !(status === 'loading' && shownRequest === requestSeq)) return false;
-  return source.isLive === args.isLive && playKey(source.ref, source.episodeId) === playKey(args.ref, args.episodeId);
+  return (
+    source.isLive === item.isLive &&
+    sameTime(source.catchupProgramStart, item.catchupProgramStart) &&
+    playKey(source.ref, source.episodeId) === playKey(item.ref, item.episodeId)
+  );
+}
+
+/** The answer to a start of what plays already: on from a pause, and into the window. */
+function goOnPlaying(seq: number, fills: boolean): void {
+  shownRequest = seq;
+  if (usePlayerStore.getState().status === 'paused') setPaused(false);
+  if (fills) fillWindow();
+}
+
+/** Where the player shows what begins. */
+function dockForStart(): PlayerState['dock'] {
+  const { dock } = usePlayerStore.getState();
+  return stageCount > 0 ? 'stage' : dock === 'hidden' ? 'mini' : dock;
 }
 
 /** True when `ref` is the item playing now or the one the parental gate last let through. */
@@ -1615,11 +1636,9 @@ export async function startItem(
   const seq = ++requestSeq;
   opts?.onRequest?.(seq);
   if (again) {
-    shownRequest = seq;
     if (opts?.queue) usePlayerStore.setState({ queue: opts.queue });
     if (!opts?.keepList) leaveListZap(args.ref);
-    if (usePlayerStore.getState().status === 'paused') setPaused(false);
-    if (fillsWindow(args.fill, { isLive: args.isLive, isRadio: !!args.isRadio })) fillWindow();
+    goOnPlaying(seq, fillsWindow(args.fill, { isLive: args.isLive, isRadio: !!args.isRadio }));
     return 'started';
   }
   // The engine downloads while the gate and the stream lookup run.
@@ -1648,7 +1667,7 @@ export async function startItem(
     status: 'loading',
     error: undefined,
     source: args.isLive ? (before.source ?? placeholder) : placeholder,
-    dock: stageCount > 0 ? 'stage' : before.dock === 'hidden' ? 'mini' : before.dock,
+    dock: dockForStart(),
   };
   // A zap's tune finds its placeholder loading already: no update for every subscriber to compare.
   if (before.status !== loading.status || before.error !== undefined || before.source !== loading.source || before.dock !== loading.dock) {
@@ -1665,7 +1684,8 @@ export async function startItem(
   } catch (err) {
     // A newer request won the race: do not clobber it.
     if (seq !== requestSeq) return 'superseded';
-    failResolve(err, placeholder, () => playItem(args, queueOpts));
+    // Retry keeps the size the player has by then.
+    failResolve(err, placeholder, () => playItem({ ...args, fill: false }, queueOpts));
     throw err;
   }
   if (opts?.subtitle && !source.subtitle) {
@@ -1699,6 +1719,65 @@ export async function playSource(source: PlayerSource, opts?: { fill?: boolean }
   await previousUnloaded;
   if (seq !== requestSeq) return;
   await usePlayerStore.getState().play(withPos);
+}
+
+/** What a start is called and shown as while its address is still being asked for. */
+export type UnresolvedSource = Omit<PlayerSource, 'url' | 'kind'>;
+
+/** The start under way whose address is being asked for (`playOnceResolved`); of use while `seq` is the newest request. */
+let resolving: { key: string; seq: number; started: Promise<void> } | null = null;
+
+/**
+ * Plays `item` once `resolve` has its address: an archived programme, whose link can take a portal
+ * seconds. From the press on it is the newest request, as with {@link playItem}: the player says what
+ * is opening, a Stop or whatever is started meanwhile wins over an answer that comes later, and the
+ * same press again waits for the first one's link instead of asking for another.
+ *
+ * `goOn`: when it plays already it goes on where it is, and only gets the window.
+ */
+export function playOnceResolved(item: UnresolvedSource, resolve: () => Promise<PlayerSource>, opts: { fill?: boolean; goOn?: boolean } = {}): Promise<void> {
+  const fills = fillsWindow(opts.fill, item);
+  const key = [item.ref ? playKey(item.ref, item.episodeId) : item.title, item.catchupProgramStart, item.resumeSeconds].join('|');
+  if (resolving?.key === key && resolving.seq === requestSeq) {
+    // It is on screen since the gate let it through, and may have been sent to the strip meanwhile.
+    if (fills && usePlayerStore.getState().source === switchPlaceholder) fillWindow();
+    // The first press says so if it fails.
+    return resolving.started.catch(() => undefined);
+  }
+  const again = !!opts.goOn && playsNow(item);
+  const seq = ++requestSeq;
+  if (again) {
+    goOnPlaying(seq, fills);
+    return Promise.resolve();
+  }
+  const start = async (): Promise<void> => {
+    cancelUpNext();
+    if (item.ref && !(await passGate({ ref: item.ref, title: item.title }))) return;
+    if (seq !== requestSeq) return;
+    const previousUnloaded = unloadPreviousForVod(item.isLive);
+    const placeholder = vodSwitchPlaceholder({ ...item, url: '', kind: 'direct' });
+    usePlayerStore.setState({ status: 'loading', error: undefined, source: placeholder, dock: dockForStart() });
+    if (fills) fillWindow();
+    let source: PlayerSource;
+    try {
+      source = await resolve();
+    } catch (err) {
+      if (seq !== requestSeq) return;
+      failResolve(err, placeholder, () => playOnceResolved(item, resolve, { ...opts, fill: false }));
+      throw err;
+    }
+    if (seq !== requestSeq) return;
+    preloadEngineFor(source.url);
+    const withPos = await withResume(source);
+    await previousUnloaded;
+    if (seq !== requestSeq) return;
+    await usePlayerStore.getState().play(withPos);
+  };
+  const started = start().finally(() => {
+    if (resolving?.seq === seq) resolving = null;
+  });
+  resolving = { key, seq, started };
+  return started;
 }
 
 /** Boot hook: replay `sessionStorage['player.resume']` (SC12). */
@@ -2617,6 +2696,7 @@ export function __resetPlayerForTests(): void {
   replayCheckedFor = undefined;
   failedResolve = null;
   allowedRefKey = null;
+  resolving = null;
   startOverKey = null;
   sourceKindCache.clear();
   stopSaver();

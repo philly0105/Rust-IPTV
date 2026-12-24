@@ -1,12 +1,12 @@
 /**
  * Test doubles for the live feature's imports from @/ui, @/shell, @/features/player and @/features/player/remote.
- * Signatures follow C8, C11 and C16; `playItem` and `playSource` are spies-friendly no-ops.
+ * Signatures follow C8, C11 and C16; `playItem`, `playSource` and `playOnceResolved` are spies-friendly no-ops.
  */
 import { useEffect, useLayoutEffect, useRef, type ButtonHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref } from 'react';
 import { create } from 'zustand';
 
 import { rpc } from '@/api/transport';
-import type { Channel, ItemRef, PlayerSource, SourceKind } from '@/api/types';
+import { sameRef, type Channel, type ItemRef, type PlayerSource, type SourceKind } from '@/api/types';
 
 // ---------------------------------------------------------------------------
 // @/ui
@@ -357,12 +357,24 @@ export const usePlayerStore = create<PlayerState>((set) => ({
 export const recorded = {
   playItem: [] as PlayItemArgs[],
   playSource: [] as PlayerSource[],
+  /** What was playing already and only went on (`playOnceResolved` with `goOn`). */
+  wentOn: [] as Omit<PlayerSource, 'url' | 'kind'>[],
   play: [] as { source: PlayerSource; opts?: PlayOpts }[],
 };
 
 export async function playSource(source: PlayerSource): Promise<void> {
   recorded.playSource.push(source);
   usePlayerStore.setState({ source, status: 'loading' });
+}
+
+/** As the store's: asks for the address unless `goOn` and it plays already. What it then plays is in `recorded.playSource`. */
+export async function playOnceResolved(item: Omit<PlayerSource, 'url' | 'kind'>, resolve: () => Promise<PlayerSource>, opts: { goOn?: boolean } = {}): Promise<void> {
+  const { source } = usePlayerStore.getState();
+  if (opts.goOn && source?.ref && item.ref && sameRef(source.ref, item.ref) && source.catchupProgramStart === item.catchupProgramStart) {
+    recorded.wentOn.push(item);
+    return;
+  }
+  await playSource(await resolve());
 }
 
 type PlayItemArgs = {

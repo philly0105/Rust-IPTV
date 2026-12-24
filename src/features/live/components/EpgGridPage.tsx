@@ -12,7 +12,6 @@ import { itemKey, type Channel, type EpgProgram, type GuideSearchHit, type ItemK
 import { Button, cn, EmptyState, ErrorState, Skeleton, useListVirtualizer, useRowHeight, useScaledPx, useToast, useUiScale, errorDescription } from '@/ui';
 import { useShortcut } from '@/shell';
 import { leaveUp } from '@/shell/arrowFlow';
-import { openPlayer } from '@/shell/playFromShell';
 import { usePlayerStore } from '@/features/player';
 import { toggleFavoriteWithUndo } from '@/features/library/lib/favoriteToggle';
 import { useDigitEntry } from '../hooks/useDigitEntry';
@@ -2041,13 +2040,15 @@ export function EpgGridPage() {
       isRadio: hit.ref.contentType === 'radio',
     }),
   );
-  const catchup = useStable((channel: Channel, program: EpgProgram) => {
+  const playArchive = (channel: Channel, program: EpgProgram, from?: number) => {
     const kind = ownKind(channel);
     if (!kind) return;
-    playCatchup(channel, kind, program, undefined, displayChannelName(channel.name, prefs.stripCountryPrefix)).catch((err: unknown) =>
+    playCatchup(channel, kind, program, undefined, displayChannelName(channel.name, prefs.stripCountryPrefix), from).catch((err: unknown) =>
       toast({ title: t('catchupFailed'), description: errorDescription(err), variant: 'error' }),
     );
-  });
+  };
+  /** The archive's button: Start over for what is on now, Watch for what has ended. */
+  const catchup = useStable((channel: Channel, program: EpgProgram) => playArchive(channel, program, programWhen(program, now) === 'now' ? 0 : undefined));
   /** What plays is this programme (or its channel, live): its picture is the moving one. */
   const playingAs = ({ channel, program }: GuideSubject, at = now): 'live' | 'archive' | null => {
     if (!playingSource || !playsHere || playingKey !== itemKey(channel.ref)) return null;
@@ -2056,12 +2057,12 @@ export function EpgGridPage() {
   };
   /** The chosen programme pressed again: watch it, live or from the archive; one that can only be waited for shows its details. */
   const activate = useStable((channel: Channel, program?: EpgProgram) => {
-    // What plays from the archive already is only given the window: its link again would open a second
-    // stream. For a live channel the player sees to that itself.
-    if (playingAs({ channel, program }) === 'archive') return void openPlayer();
+    // What plays already only goes on and gets the window (the player sees to that), also when it is
+    // the archive of what is on now.
+    if (program && playingAs({ channel, program }) === 'archive') return playArchive(channel, program);
     const when = program ? programWhen(program, now) : 'now';
     if (when === 'now') playLive(channel);
-    else if (program && when === 'past' && canCatchUp(program, channel, ownKind(channel), now)) catchup(channel, program);
+    else if (program && when === 'past' && canCatchUp(program, channel, ownKind(channel), now)) playArchive(channel, program);
     else if (program) openDetails(channel, program);
   });
 

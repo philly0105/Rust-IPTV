@@ -25,7 +25,7 @@ vi.mock('@/api/transport', () => ({
     throw new Error(`unmocked rpc ${cmd}`);
   },
 }));
-vi.mock('@/features/player', () => ({ playItem: vi.fn(), playSource: vi.fn() }));
+vi.mock('@/features/player', () => ({ playItem: vi.fn(), playOnceResolved: vi.fn() }));
 
 const { openCatchupSource, openChannelSource } = await import('../lib/playback');
 

@@ -31,8 +31,8 @@ const { PlayerDock } = await import('./PlayerDock');
 const { default: HeroStage } = await import('./HeroStage');
 
 const channel = (itemId: string): PlayerSource => ({
-  url: `http://h/live/${itemId}.ts`,
-  kind: 'mpegts',
+  url: `http://h/live/${itemId}.m3u8`,
+  kind: 'hls',
   title: `Channel ${itemId}`,
   isLive: true,
   isRadio: false,

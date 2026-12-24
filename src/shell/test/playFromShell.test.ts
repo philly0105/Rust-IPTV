@@ -8,7 +8,7 @@ vi.mock('@/features/vod/lib/episodeQueue', () => ({ queueSeriesFrom }));
 
 const { playFromShell } = await import('../playFromShell');
 
-const film = { ref: { sourceId: 's1', contentType: 'movie', itemId: 'm1' }, title: 'Heat', isLive: false } as const;
+const film = { ref: { sourceId: 's1', contentType: 'movie', itemId: 'm1' }, title: 'Heat', isLive: false, sourceKind: 'xtream' } as const;
 
 let reached: string[] = [];
 let under: HTMLElement;

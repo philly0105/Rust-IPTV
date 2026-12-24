@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router';
 
 import { onAppEvent } from '@/api/events';
-import { bindEventInvalidation, invalidate, queryClient, rpcKey } from '@/api/query';
+import { bindEventInvalidation, invalidate, queryClient, rpcKey, withSettingsEdits } from '@/api/query';
 import { isDesktop, rpc } from '@/api/transport';
 import type { ImportProgressEvent, Settings, Source, SourceKind, WindowState } from '@/api/types';
 import { progressStore } from '@/features/library/lib/progress';
@@ -606,7 +606,7 @@ export function useLastRoutePersistence(enabled: boolean, initial: string | unde
       saved.current = path;
       rememberLastRoute(path);
       rpc('settings.update', { patch: { lastRoute: path } })
-        .then((s) => queryClient.setQueryData(rpcKey('settings.get'), s))
+        .then((s) => queryClient.setQueryData(rpcKey('settings.get'), withSettingsEdits(s)))
         .catch(() => {
           saved.current = undefined; // retry on the next navigation
         });

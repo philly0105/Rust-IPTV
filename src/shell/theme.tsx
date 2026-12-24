@@ -14,7 +14,7 @@ import { useCallback, useEffect, useLayoutEffect, useSyncExternalStore } from 'r
 import { create } from 'zustand';
 
 import { onConnectionState, type ConnectionState } from '@/api/events';
-import { queryClient, rpcKey } from '@/api/query';
+import { holdSettingsEdit, queryClient, rpcKey, withSettingsEdits } from '@/api/query';
 import { onServerAnswered } from '@/api/reachability';
 import { isDesktop, RpcError, rpc } from '@/api/transport';
 import { ACCENTS, DENSITIES, UI_SCALE_MAX, UI_SCALE_MIN } from '@/api/types';
@@ -336,13 +336,16 @@ export async function persistTheme(theme: Theme): Promise<void> {
   const key = rpcKey('settings.get');
   const prev = queryClient.getQueryData<Settings>(key);
   if (prev) queryClient.setQueryData<Settings>(key, { ...prev, theme });
+  const answered = holdSettingsEdit({ theme }, (s) => ({ ...s, theme }));
   try {
     const next = await rpc('settings.update', { patch: { theme } });
+    answered(next);
     if (mine !== persistSeq) return;
     pendingTheme = null;
     stopWatching();
-    queryClient.setQueryData(key, next);
+    queryClient.setQueryData(key, withSettingsEdits(next));
   } catch (err) {
+    answered(null);
     if (mine !== persistSeq) return;
     const { code } = RpcError.from(err);
     if (code === 'network' || code === 'timeout') {

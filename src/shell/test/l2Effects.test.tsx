@@ -2,8 +2,8 @@ import { act, cleanup } from '@testing-library/react';
 import { Outlet } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { queryClient, rpcKey } from '@/api/query';
-import type { AppEvent, ImportProgressEvent } from '@/api/types';
+import { holdSettingsEdit, queryClient, rpcKey } from '@/api/query';
+import type { AppEvent, ImportProgressEvent, Settings } from '@/api/types';
 import { useToastStore } from '@/ui';
 
 import { makeSource, renderRoutes, rpcMock, settings } from './harness';
@@ -37,6 +37,7 @@ vi.mock('@/api/events', () => ({
 }));
 
 const { IMPORT_TOAST_HOLD_GRACE_MS, holdImportToasts, importProgressText, useLastRoutePersistence, useShellEvents } = await import('../effects');
+const { persistTheme } = await import('../theme');
 
 function progress(p: ImportProgressEvent): void {
   act(() => {
@@ -197,5 +198,30 @@ describe('lastRoute persistence', () => {
     await act(() => router.navigate('/search?q=dune'));
     act(() => vi.advanceTimersByTime(1200));
     expect(routeWrites()).toEqual(['/live', '/search?q=dune']);
+  });
+
+  it('its answer, with all settings as they were, does not undo one changed on the page meanwhile', async () => {
+    let answer = (_: Settings) => {};
+    rpcMock.handlers['settings.update'] = () => new Promise<Settings>((resolve) => (answer = resolve));
+    renderRoutes([{ path: '/', element: <RouteLayout />, children: [{ path: 'live', element: <div>live</div> }] }], '/live');
+    act(() => vi.advanceTimersByTime(1200));
+    expect(routeWrites()).toEqual(['/live']);
+    queryClient.setQueryData(rpcKey('settings.get'), settings({ englishOnly: true }));
+    const answered = holdSettingsEdit({ englishOnly: true }, (s) => ({ ...s, englishOnly: true }));
+    await act(async () => answer(settings({ lastRoute: '/live', englishOnly: false })));
+    expect(queryClient.getQueryData(rpcKey('settings.get'))).toMatchObject({ lastRoute: '/live', englishOnly: true });
+    answered(null);
+  });
+});
+
+describe('the theme', () => {
+  it('stays the newer choice when the news of the older one comes in after both were saved', async () => {
+    mountEvents();
+    rpcMock.handlers['settings.update'] = (a) => settings((a as { patch: Partial<Settings> }).patch);
+    queryClient.setQueryData(rpcKey('settings.get'), settings({ theme: 'system' }));
+    await act(() => Promise.all([persistTheme('light'), persistTheme('dark')]));
+    act(() => bus.any.forEach((h) => h({ type: 'settings.changed', payload: settings({ theme: 'light' }) } as AppEvent)));
+    expect(queryClient.getQueryData(rpcKey('settings.get'))).toMatchObject({ theme: 'dark' });
+    act(() => vi.advanceTimersByTime(1000));
   });
 });

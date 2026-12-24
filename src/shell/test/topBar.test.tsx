@@ -206,16 +206,14 @@ describe('the places', () => {
     expect(href(places, 'Shows')).toBe('/s/s2/series');
   });
 
-  it('Live leaves out a first source that failed or has no channels; the tour starts there (L3-app-6)', async () => {
+  it('Live leaves out a first source that failed or has no channels (L3-app-6)', async () => {
     handlers([
       imported('bad', { name: 'Header M3U', position: 1, channelCount: 0, lastError: 'HTTP 404' }),
       imported('empty', { name: 'Films', position: 2, channelCount: 0, movieCount: 9 }),
       imported('good', { name: 'Night Portal', position: 3, channelCount: 120 }),
     ]);
     renderRoutes(routes(), '/dashboard');
-    const places = await loaded('/s/good/live');
-    const anchors = document.querySelectorAll('[data-tour="live"]');
-    expect([...anchors]).toEqual([within(places).getByRole('link', { name: 'Live' })]);
+    await loaded('/s/good/live');
   });
 
   it('leaves out Movies and Shows when no source has them', async () => {
@@ -250,15 +248,12 @@ describe('the places', () => {
     expect(current(await bar())).toEqual(['Sources and settings']);
   });
 
-  it('carry one tour anchor per step', async () => {
+  it("carry the tour's anchors, once each: the places themselves, and Search", async () => {
     renderRoutes(routes(), '/dashboard');
     const places = await loaded();
     const anchors = (step: string) => [...document.querySelectorAll(`[data-tour="${step}"]`)];
-    const link = (name: string) => within(places).getByRole('link', { name });
-    expect(anchors('live')).toEqual([link('Live')]);
-    // Movies comes first, so the tour points there; Library stands in when no source has movies.
-    expect(anchors('vod')).toEqual([link('Movies'), link('Library')]);
-    expect(anchors('search')).toEqual([link('Search')]);
+    expect(anchors('places')).toEqual([places]);
+    expect(anchors('search')).toEqual([within(places).getByRole('link', { name: 'Search' })]);
   });
 
   it('a rest on one starts its page', async () => {

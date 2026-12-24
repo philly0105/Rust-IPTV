@@ -99,25 +99,24 @@ describe('OnboardingHost', () => {
     seed({ lastSeenVersion: h.VERSION, tourCompleted: false, sources: 1 });
     mount();
     await waitFor(() => expect(tour()).toBeTruthy(), SHOW);
-    // The automatic tour is one coach mark (SS-6): Got it finishes it.
+    // The automatic tour is one card (SS-6): Got it finishes it.
     expect(screen.getByTestId('tour-next').textContent).toBe('Got it');
     fireEvent.click(screen.getByTestId('tour-next'));
     expect(tour()).toBeNull();
     await waitFor(() => expect(core.state.settings.tourCompleted).toBe(true));
   });
 
-  it('SS-6: the automatic tour is a single coach mark on search, which grows into the full tour on request', async () => {
+  it('SS-6: the automatic tour is a single card on search, which grows into the full tour on request', async () => {
     seed({ lastSeenVersion: h.VERSION, tourCompleted: false, sources: 1 });
     mount();
     await waitFor(() => expect(tour()).toBeTruthy(), SHOW);
     expect(screen.getByTestId('tour').getAttribute('data-tour-step')).toBe('search');
     expect(screen.getByRole('dialog', { name: 'Your source is ready' })).toBeTruthy();
-    // One card: no step count, no dots, no Skip.
+    // One card: no step count, no Skip.
     expect(screen.queryByTestId('tour-progress')).toBeNull();
-    expect(screen.queryByTestId('tour-dots')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Skip tour' })).toBeNull();
     fireEvent.click(screen.getByTestId('tour-show-around'));
-    expect(screen.getByRole('dialog', { name: 'Live TV' })).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Your way around' })).toBeTruthy();
     expect(screen.getByTestId('tour-progress').textContent).toBe('Step 1 of 3');
     expect(document.activeElement).toBe(screen.getByTestId('tour-next'));
     for (let i = 0; i < 3; i++) fireEvent.click(screen.getByTestId('tour-next'));

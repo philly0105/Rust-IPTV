@@ -6,18 +6,13 @@
 
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import i18next from 'i18next';
-import { I18nextProvider, initReactI18next } from 'react-i18next';
+import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ItemRef, ParentalStatus, VodDetail, VodItem } from '@/api/types';
-import common from '@/i18n/en/common.json';
-import mylist from '@/i18n/en/mylist.json';
-import parental from '@/i18n/en/parental.json';
-import vod from '@/i18n/en/vod.json';
 
-import { installDomStubs, makeSource, openHeroMenu, settings } from './harness';
+import { i18n, installDomStubs, makeSource, openHeroMenu, settings } from './harness';
 
 const rpcMock = vi.hoisted(() => {
   const handlers: Record<string, (args: unknown) => unknown> = {};
@@ -45,16 +40,6 @@ vi.mock('@/features/player', async () => (await import('./harness')).playerModul
 const { queryClient } = await import('@/api/query');
 const { registerGateHost, settleGate, useGateStore } = await import('@/features/parental/gate');
 const { MovieDetailPage } = await import('../pages/MovieDetailPage');
-
-const i18n = i18next.createInstance();
-void i18n.use(initReactI18next).init({
-  lng: 'en',
-  fallbackLng: 'en',
-  ns: ['vod', 'common', 'parental', 'mylist'],
-  defaultNS: 'vod',
-  resources: { en: { vod, common, parental, mylist } },
-  interpolation: { escapeValue: false },
-});
 
 const ref: ItemRef = { sourceId: 'src1', contentType: 'movie', itemId: 'm7' };
 const item: VodItem = { ref, title: 'Late Night Feature', year: 2024, categoryId: 'c1' };
@@ -199,7 +184,7 @@ describe('movie page parental gate (Ask mode)', () => {
     ];
     renderMovie();
     await screen.findByText('A film for grown-ups.');
-    // The lock entries sit in the hero's More menu (VL-hero-actions).
+    // The lock entries sit in the hero's "…" menu (VL-hero-actions).
     const menu = await openHeroMenu();
     const entry = await within(menu).findByRole('menuitem', { name: 'Locked with its group' });
     expect(entry.getAttribute('aria-disabled')).toBe('true');

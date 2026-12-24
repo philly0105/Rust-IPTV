@@ -1,14 +1,15 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
-import { useRef, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import '@/i18n';
 import type { Episode, ItemRef, VodItem } from '@/api/types';
 import { EpisodeList } from '@/features/vod/components/detail/EpisodeList';
+import { EpisodeShelf } from '@/features/vod/components/detail/EpisodeShelf';
 import { OtherSourcesDialog } from '@/features/vod/components/detail/OtherSourcesDialog';
-import { UpNextRail } from '@/features/vod/components/detail/UpNext';
+import { UpNextCard } from '@/features/vod/components/detail/UpNext';
 
 import {
   forgetImageFailures,
@@ -268,12 +269,12 @@ describe('detail artwork names its source (the cache guard needs sourceId)', () 
   );
 
   it('Up next', () => {
-    const { container } = render(wrap(<UpNextRail episodes={[ep(1), ep(2)]} positions={new Map()} onPlay={() => {}} />));
-    expect(sourceIds(container)).toEqual(['src-7', 'src-7']);
+    const { container } = render(wrap(<UpNextCard next={ep(1)} onPlay={() => {}} />));
+    expect(sourceIds(container)).toEqual(['src-7']);
   });
 
-  it('the episode list', async () => {
-    // jsdom has no layout: give the virtualizer a box so it renders rows.
+  it.each(['cards', 'a list'])("a season's episodes, as %s", async (kind) => {
+    // jsdom has no layout: give the virtualizer a box so it draws them.
     if (typeof ResizeObserver === 'undefined') {
       vi.stubGlobal(
         'ResizeObserver',
@@ -289,27 +290,19 @@ describe('detail artwork names its source (the cache guard needs sourceId)', () 
     Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: () => 800 });
     Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => 1200 });
     try {
-      function List({ layoutKey }: { layoutKey: number }) {
-        const scrollRef = useRef<HTMLDivElement>(null);
-        return (
-          <div ref={scrollRef} style={{ overflow: 'auto', height: 800 }}>
-            <EpisodeList
-              episodes={[ep(1), ep(2)]}
-              positions={new Map()}
-              downloads={new Map()}
-              onPlay={() => {}}
-              canDownload={false}
-              pendingDownload={null}
-              onDownload={() => {}}
-              scrollRef={scrollRef}
-              layoutKey={layoutKey}
-            />
-          </div>
-        );
-      }
-      const { container, rerender } = render(wrap(<List layoutKey={0} />));
-      // The scroller's ref lands after the list's first layout effects (as on the page, where it re-renders on data).
-      rerender(wrap(<List layoutKey={1} />));
+      const season = { episodes: [ep(1), ep(2)], positions: new Map(), downloads: new Map(), onPlay: () => {}, onMenu: () => {} };
+      const page = () => (
+        <main id="main">
+          {kind === 'cards' ? (
+            <EpisodeShelf {...season} trackRef={() => {}} />
+          ) : (
+            <EpisodeList {...season} canDownload={false} pendingDownload={null} onDownload={() => {}} onToggleWatched={() => {}} />
+          )}
+        </main>
+      );
+      const { container, rerender } = render(wrap(page()));
+      // The scroller is found after the first layout effects; the page renders again on data.
+      rerender(wrap(page()));
       await waitFor(() => expect(sourceIds(container)).toEqual(['src-7', 'src-7']));
     } finally {
       if (height) Object.defineProperty(HTMLElement.prototype, 'offsetHeight', height);

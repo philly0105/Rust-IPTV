@@ -12,20 +12,10 @@ import { fadeMask, hiddenEdges, wheelShift } from '../hooks/useEdgeFades';
 import { forgetSpots } from '../hooks/useScrollMemory';
 import { buildPageRequest, readGridParams, type GridQueryInput } from '../lib/paging';
 import { COMPLETE_RATIO, finishesTitle, invalidateWatched } from '../lib/watchedQueries';
-import {
-  STALKER_DECADES,
-  decadeChips,
-  decadeRange,
-  decadesFromFacets,
-  filterByYear,
-  rangeDecade,
-  readYearRange,
-  writeYearRange,
-  yearOptions,
-} from '../lib/years';
+import { STALKER_DECADES, decadeChips, decadeRange, decadesFromFacets, filterByYear, readYearRange, writeYearRange, yearChoices, yearOptions } from '../lib/years';
 import { CategoryGridPage } from '../pages/CategoryGridPage';
 import { SeriesDetailPage } from '../pages/SeriesDetailPage';
-import { currentLocation, i18n, installDomStubs, makeSource, renderAt, settings } from './harness';
+import { currentLocation, i18n, installDomStubs, makeSource, openHeroMenu, openToolsMenu, pickHeroAction, pickTool, renderAt, settings } from './harness';
 
 const rpcMock = vi.hoisted(() => {
   const handlers: Record<string, (args: unknown) => unknown> = {};
@@ -63,6 +53,17 @@ const film = (i: number): VodItem => ({
 });
 const ALL = Array.from({ length: TOTAL }, (_, i) => film(i));
 let watchedIds = new Set<string>();
+
+/** The pick of the years in the tools, what it offers and what it is on. */
+const yearPick = () => screen.findByRole<HTMLSelectElement>('combobox', { name: 'Year' });
+const offered = (pick: HTMLSelectElement) => [...pick.options].map((o) => o.text);
+const chosen = (pick: HTMLSelectElement) => pick.selectedOptions[0]!.text;
+const choose = (pick: HTMLSelectElement, text: string) => fireEvent.change(pick, { target: { value: [...pick.options].find((o) => o.text === text)!.value } });
+/** Waits until the pick offers `text`. */
+const offers = (pick: HTMLSelectElement, text: string) => waitFor(() => expect(offered(pick)).toContain(text));
+/** How many titles there are, in the page's head; under the tools once something narrows them. */
+const headCount = (text: string) => waitFor(() => expect(screen.getByTestId('page-subtitle').textContent).toBe(text));
+const leftCount = (text: string) => waitFor(() => expect(within(screen.getByTestId('vod-grid-result')).getByRole('status').textContent).toBe(text));
 
 function handlers(kind: 'xtream' | 'stalker' = 'xtream', patch: Parameters<typeof settings>[0] = {}) {
   const h = rpcMock.handlers;
@@ -145,7 +146,7 @@ describe('year range in the URL (yf / yt)', () => {
   });
 });
 
-describe('decade chips', () => {
+describe('years and decades to choose from', () => {
   it('decadesFromFacets sums years per decade, newest first, and skips junk years', () => {
     const chips = decadesFromFacets([
       { year: 2024, count: 3 },
@@ -161,56 +162,90 @@ describe('decade chips', () => {
     ]);
   });
 
-  it('Stalker gets the fixed 2020s..1950s chips; other sources only the decades they have', () => {
+  it('Stalker gets the fixed 2020s..1950s; other sources only the decades they have', () => {
     expect(decadeChips(true, undefined).map((c) => c.decade)).toEqual([2020, 2010, 2000, 1990, 1980, 1970, 1960, 1950]);
     expect(decadeChips(true, [{ year: 1931, count: 1 }]).map((c) => c.decade)).toEqual([...STALKER_DECADES]);
     expect(decadeChips(false, [{ year: 1931, count: 2 }])).toEqual([{ decade: 1930, count: 2 }]);
     expect(decadeChips(false, [])).toEqual([]);
-    expect(rangeDecade({ from: 1990, to: 1999 })).toBe(1990);
-    expect(rangeDecade({ from: 1991, to: 1999 })).toBeUndefined();
     expect(yearOptions(true, undefined, new Date('2026-10-14T00:00:00Z'))[0]).toBe(2026);
     expect(yearOptions(true, undefined, new Date('2026-10-14T00:00:00Z')).at(-1)).toBe(1950);
   });
 
-  it('shows facet decades with counts; a chip filters in the core and writes yf/yt', async () => {
+  it('offers the newest years by themselves, then the decades; one decade that holds every title is no choice', () => {
+    const facets = (years: number[]) => years.map((year) => ({ year, count: 2 }));
+    expect(yearChoices(false, facets([2024, 2023, 2021, 2020, 2019, 2018, 1999]))).toEqual([
+      ...[2024, 2023, 2021, 2020, 2019].map((year) => ({ year, count: 2 })),
+      { decade: 2020, count: 8 },
+      { decade: 2010, count: 4 },
+      { decade: 1990, count: 2 },
+    ]);
+    expect(yearChoices(false, facets([2024, 2023]))).toEqual([2024, 2023].map((year) => ({ year, count: 2 })));
+    expect(yearChoices(false, [])).toEqual([]);
+    const portal = yearChoices(true, undefined, new Date('2026-10-14T00:00:00Z'));
+    expect(portal.slice(0, 5)).toEqual([2026, 2025, 2024, 2023, 2022].map((year) => ({ year })));
+    expect(portal.slice(5)).toEqual(STALKER_DECADES.map((decade) => ({ decade })));
+  });
+
+  it('has the counts of the catalog; a pick filters in the core and writes yf/yt', async () => {
     renderAt('/s/src1/movies/c/all', gridRoute);
     await screen.findByText('Film 0');
-    const group = await screen.findByRole('group', { name: 'Year' });
+    const pick = await yearPick();
     // 1985..2024 minus the yearless fifth: 1980s (1985-1988 kept: 4), 1990s 8, 2000s 8, 2010s 8, 2020s 4.
-    await waitFor(() => expect(within(group).getByRole('button', { name: '1990s, 8 titles' })).toBeTruthy());
-    // Each chip shows its count beside the decade (VL-grid-toolbars: a number, not a share bar).
-    expect(within(group).getAllByRole('button').map((b) => b.firstChild?.textContent)).toEqual(['All years', '2020s', '2010s', '2000s', '1990s', '1980s']);
-    expect(within(group).getAllByTestId('decade-count').map((c) => c.textContent)).toEqual(['4', '8', '8', '8', '4']);
+    await offers(pick, '1990s (8)');
+    expect(offered(pick)).toEqual([
+      'All years',
+      ...[2023, 2022, 2021, 2020, 2018].map((y) => `${y} (1)`),
+      '2020s (4)',
+      '2010s (8)',
+      '2000s (8)',
+      '1990s (8)',
+      '1980s (4)',
+      'Choose years…',
+    ]);
     expect(callsOf('catalog.yearFacets')[0]!.args).toEqual({ sourceId: 'src1', contentType: 'movie' });
-    expect(within(group).getByRole('button', { name: 'All years' }).getAttribute('aria-pressed')).toBe('true');
+    expect(chosen(pick)).toBe('All years');
+    expect(pick.dataset['on']).toBeUndefined();
 
-    fireEvent.click(within(group).getByRole('button', { name: '1990s, 8 titles' }));
+    choose(pick, '1990s (8)');
     await waitFor(() => expect(currentLocation).toBe('/s/src1/movies/c/all?yf=1990&yt=1999'));
     await screen.findByText('Film 5');
     expect(screen.queryByText('Film 0')).toBeNull();
     expect(callsOf('catalog.movies').at(-1)!.args).toMatchObject({ yearFrom: 1990, yearTo: 1999 });
-    expect(within(screen.getByTestId('vod-grid-movie')).getByText('8 titles')).toBeTruthy();
-    expect(within(group).getByRole('button', { name: '1990s, 8 titles' }).getAttribute('aria-pressed')).toBe('true');
-    expect((within(screen.getByRole('group', { name: 'Year range' })).getByRole('combobox', { name: 'From' }) as HTMLSelectElement).value).toBe('1990');
+    await leftCount('8 titles');
+    expect(chosen(pick)).toBe('1990s (8)');
+    expect(pick.dataset['on']).toBe('true');
 
-    // The active chip toggles the filter off.
-    fireEvent.click(within(group).getByRole('button', { name: '1990s, 8 titles' }));
+    choose(pick, 'All years');
     await waitFor(() => expect(currentLocation).toBe('/s/src1/movies/c/all'));
   });
 
-  it('the From/To selects set an exact range and a reversed pick is swapped', async () => {
+  it('any two years are in a small dialog, and a reversed pair is swapped', async () => {
     renderAt('/s/src1/movies/c/all?yf=2000', gridRoute);
-    const group = await screen.findByRole('group', { name: 'Year range' });
-    await waitFor(() => expect((within(group).getByRole('combobox', { name: 'From' }) as HTMLSelectElement).value).toBe('2000'));
-    fireEvent.change(within(group).getByRole('combobox', { name: 'To' }), { target: { value: '1995' } });
+    const pick = await yearPick();
+    await offers(pick, '1990s (8)');
+    // Years from a link that no entry has get one of their own.
+    expect(chosen(pick)).toBe('2000 –');
+    choose(pick, 'Choose years…');
+    const dialog = await screen.findByRole('dialog', { name: 'Year range' });
+    const bound = (name: string) => within(dialog).getByRole<HTMLSelectElement>('combobox', { name });
+    expect(bound('From').value).toBe('2000');
+    fireEvent.change(bound('To'), { target: { value: '1995' } });
+    // Nothing moves until it is done.
+    expect(currentLocation).toBe('/s/src1/movies/c/all?yf=2000');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(currentLocation).toBe('/s/src1/movies/c/all?yf=1995&yt=2000'));
-    expect(callsOf('catalog.movies').at(-1)!.args).toMatchObject({ yearFrom: 1995, yearTo: 2000 });
+    expect(chosen(pick)).toBe('1995 – 2000');
+    await waitFor(() => expect(callsOf('catalog.movies').at(-1)!.args).toMatchObject({ yearFrom: 1995, yearTo: 2000 }));
+
+    choose(pick, 'Choose years…');
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Year range' })).getByRole('button', { name: 'Cancel' }));
+    expect(currentLocation).toBe('/s/src1/movies/c/all?yf=1995&yt=2000');
   });
 
   it('shows the year empty state and clears the range from it', async () => {
     renderAt('/s/src1/movies/c/all?yf=1900&yt=1909', gridRoute);
     await screen.findByText('No titles from these years');
-    fireEvent.click(within(screen.getByTestId('vod-grid-movie')).getAllByRole('button', { name: 'All years' }).at(-1)!);
+    fireEvent.click(screen.getByRole('button', { name: 'All years' }));
     await screen.findByText('Film 0');
     expect(currentLocation).toBe('/s/src1/movies/c/all');
   });
@@ -220,8 +255,9 @@ describe('decade chips', () => {
       throw new Error('boom');
     };
     renderAt('/s/src1/movies/c/all', gridRoute);
-    const group = await screen.findByRole('group', { name: 'Year' });
-    await waitFor(() => expect(within(group).getByRole('button', { name: '1950s' })).toBeTruthy());
+    const pick = await yearPick();
+    await offers(pick, '1950s');
+    expect(offered(pick).some((o) => o.includes('('))).toBe(false);
   });
 });
 
@@ -232,15 +268,16 @@ describe('Stalker client filter', () => {
     expect(filterByYear(ALL, {})).toHaveLength(TOTAL);
   });
 
-  it('filters loaded portal pages by year with fixed chips, never sending year bounds', async () => {
+  it('filters loaded portal pages by year with fixed decades, never sending year bounds', async () => {
     handlers('stalker');
     renderAt('/s/src1/movies/c/all?yf=1990&yt=1999', gridRoute);
     await screen.findByText('Film 5');
     expect(screen.queryByText('Film 0')).toBeNull();
     expect(screen.queryByText('Film 9')).toBeNull(); // no year
-    await waitFor(() => expect(within(screen.getByTestId('vod-grid-movie')).getByText('8 titles')).toBeTruthy());
-    const group = screen.getByRole('group', { name: 'Year' });
-    expect(within(group).getAllByRole('button').map((b) => b.textContent)).toEqual(['All years', ...STALKER_DECADES.map((d) => `${d}s`)]);
+    await leftCount('8 titles');
+    const pick = await yearPick();
+    expect(offered(pick).filter((o) => /^\d+s/.test(o))).toEqual(STALKER_DECADES.map((d) => `${d}s`));
+    expect(chosen(pick)).toBe('1990s');
     expect(callsOf('catalog.yearFacets')).toHaveLength(0);
     expect(callsOf('stalker.movies').every((c) => !('yearFrom' in (c.args as object)) && !('yearTo' in (c.args as object)))).toBe(true);
   });
@@ -252,7 +289,7 @@ describe('Stalker client filter', () => {
     await screen.findByText('Film 0');
     expect(screen.queryByText('Film 1')).toBeNull();
     expect(screen.queryByText('Film 2')).toBeNull();
-    await waitFor(() => expect(within(screen.getByTestId('vod-grid-movie')).getByText(`${TOTAL - 2} titles`)).toBeTruthy());
+    await headCount(`${TOTAL - 2} titles`);
     expect(callsOf('stalker.movies').every((c) => !('hideWatched' in (c.args as object)))).toBe(true);
   });
 });
@@ -286,18 +323,19 @@ describe('watched tick and Hide watched', () => {
     expect((lookups[0]!.args as { refs: ItemRef[] }).refs.map((r) => r.itemId)).toEqual(ALL.map((f) => f.ref.itemId));
   });
 
-  it('the Hide watched switch writes the setting and the core filters', async () => {
+  it('Hide watched, in the menu of the tools, writes the setting and the core filters', async () => {
     watchedIds = new Set(['f0']);
     renderAt('/s/src1/movies/c/all', gridRoute);
     await screen.findByText('Film 0');
-    const toggle = screen.getByRole('switch', { name: 'Hide watched' });
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
-    fireEvent.click(toggle);
+    await pickTool('Hide watched');
     await waitFor(() => expect(callsOf('settings.update')).toHaveLength(1));
     expect(callsOf('settings.update')[0]!.args).toEqual({ patch: { vodHideWatched: true } });
     await waitFor(() => expect(callsOf('catalog.movies').at(-1)!.args).toMatchObject({ hideWatched: true }));
     await waitFor(() => expect(screen.queryByText('Film 0')).toBeNull());
     expect(screen.getByText('Film 1')).toBeTruthy();
+    // While it is on, the button of the menu says so, and the menu has the way back.
+    expect(screen.getByRole('button', { name: 'More actions, Hide watched' })).toBeTruthy();
+    expect(within(await openToolsMenu()).getByRole('menuitem', { name: /^Show watched/ })).toBeTruthy();
   });
 
   it('says so when everything is watched and offers to show them', async () => {
@@ -361,88 +399,85 @@ describe('Mark series watched', () => {
       return null;
     };
     renderAt('/s/src1/series/s1', [{ path: '/s/:sourceId/series/:itemId', element: <SeriesDetailPage /> }]);
-    fireEvent.click(await screen.findByRole('button', { name: 'Mark series watched' }));
+    await pickHeroAction('Mark series watched');
     // The episodes first, then the item-level row that ticks the poster.
     await waitFor(() => expect(callsOf('userstate.setWatched')).toHaveLength(2));
     expect(callsOf('userstate.setWatched').map((c) => c.args)).toEqual([
       { ref: sref, episodeId: 'e11', watched: true },
       { ref: sref, watched: true },
     ]);
-    await screen.findByRole('button', { name: 'Mark series unwatched' });
+    expect((await screen.findByTestId('vod-watched-fact')).textContent).toBe('Watched');
+    expect(within(await openHeroMenu()).getByRole('menuitem', { name: 'Mark series unwatched' })).toBeTruthy();
   });
 });
 
 describe('review fixes (Run 2 R1)', () => {
-  it('the 2100s chip stops at 2100, so it reads back as pressed and a second click clears it', async () => {
+  it('the 2100s stop at 2100, so the pick reads back as the one that is on and can be cleared', async () => {
     expect(decadeRange(2100)).toEqual({ from: 2100, to: 2100 });
     expect(decadeRange(1990)).toEqual({ from: 1990, to: 1999 });
-    expect(rangeDecade({ from: 2100, to: 2100 })).toBe(2100);
-    expect(rangeDecade({ from: 2090, to: 2099 })).toBe(2090);
-    expect(rangeDecade({ from: 2100 })).toBeUndefined();
-    // The URL round trip a chip click makes.
-    expect(rangeDecade(readYearRange(writeYearRange(new URLSearchParams(), decadeRange(2100))))).toBe(2100);
+    // The round trip through the address that a pick makes.
+    expect(readYearRange(writeYearRange(new URLSearchParams(), decadeRange(2100)))).toEqual({ from: 2100, to: 2100 });
 
     rpcMock.handlers['catalog.yearFacets'] = () => [
       { year: 2100, count: 1 },
       { year: 1999, count: 2 },
+      { year: 1989, count: 2 },
     ];
     renderAt('/s/src1/movies/c/all', gridRoute);
-    const group = await screen.findByRole('group', { name: 'Year' });
-    fireEvent.click(await within(group).findByRole('button', { name: '2100s, 1 title' }));
+    const pick = await yearPick();
+    await offers(pick, '1990s (2)');
+    // One year long, that decade is the year itself, which is there already.
+    expect(offered(pick).filter((o) => o.startsWith('2100'))).toEqual(['2100 (1)']);
+    choose(pick, '2100 (1)');
     await waitFor(() => expect(currentLocation).toBe('/s/src1/movies/c/all?yf=2100&yt=2100'));
-    await waitFor(() => expect(within(group).getByRole('button', { name: '2100s, 1 title' }).getAttribute('aria-pressed')).toBe('true'));
-    fireEvent.click(within(group).getByRole('button', { name: '2100s, 1 title' }));
+    expect(chosen(pick)).toBe('2100 (1)');
+    expect(pick.dataset['on']).toBe('true');
+    choose(pick, 'All years');
     await waitFor(() => expect(currentLocation).toBe('/s/src1/movies/c/all'));
   });
 
-  it('with Hide watched on, the facets are asked with hideWatched and the counts match the grid', async () => {
+  it('with Hide watched on, the years are asked with hideWatched and the counts match the grid', async () => {
     // f5 and f6 are 1990 and 1991: the 1990s hold 8 titles, 6 of them unwatched.
     watchedIds = new Set(['f5', 'f6']);
     handlers('xtream', { vodHideWatched: true });
     renderAt('/s/src1/movies/c/all', gridRoute);
-    const group = await screen.findByRole('group', { name: 'Year' });
-    await waitFor(() => expect(within(group).getByRole('button', { name: '1990s, 6 titles' })).toBeTruthy());
+    const pick = await yearPick();
+    await offers(pick, '1990s (6)');
     expect(callsOf('catalog.yearFacets').at(-1)!.args).toEqual({ sourceId: 'src1', contentType: 'movie', hideWatched: true });
-    expect(within(group).getByRole('button', { name: '2000s, 8 titles' })).toBeTruthy();
-    expect(within(group).getAllByTestId('decade-count').map((c) => c.textContent)).toEqual(['4', '8', '8', '6', '4']);
+    expect(offered(pick).filter((o) => /^\d+s/.test(o))).toEqual(['2020s (4)', '2010s (8)', '2000s (8)', '1990s (6)', '1980s (4)']);
   });
 
-  it('flipping Hide watched asks the facets again and the counts follow', async () => {
+  it('flipping Hide watched asks for the years again and the counts follow', async () => {
     watchedIds = new Set(['f5', 'f6']);
     renderAt('/s/src1/movies/c/all', gridRoute);
-    const group = await screen.findByRole('group', { name: 'Year' });
-    await waitFor(() => expect(within(group).getByRole('button', { name: '1990s, 8 titles' })).toBeTruthy());
+    const pick = await yearPick();
+    await offers(pick, '1990s (8)');
     expect(callsOf('catalog.yearFacets').every((c) => !('hideWatched' in (c.args as object)))).toBe(true);
 
-    fireEvent.click(screen.getByRole('switch', { name: 'Hide watched' }));
-    await waitFor(() => expect(within(group).getByRole('button', { name: '1990s, 6 titles' })).toBeTruthy());
+    await pickTool('Hide watched');
+    await offers(pick, '1990s (6)');
     expect(callsOf('catalog.yearFacets').at(-1)!.args).toEqual({ sourceId: 'src1', contentType: 'movie', hideWatched: true });
-    expect(within(group).getAllByTestId('decade-count')).toHaveLength(5);
   });
 
-  it('only the chips scroll: From/To and Hide watched sit outside the chip row', async () => {
+  it('only the categories scroll sideways: every pick and the menu stay in view beside them', async () => {
+    rpcMock.handlers['catalog.categories'] = () => [{ id: 'c1', sourceId: 'src1', contentType: 'movie', name: 'Action', hidden: false, itemCount: TOTAL, position: 0 }];
     renderAt('/s/src1/movies/c/all', gridRoute);
-    const chipRow = await screen.findByRole('group', { name: 'Year' });
-    await waitFor(() => expect(within(chipRow).getByRole('button', { name: '1990s, 8 titles' })).toBeTruthy());
-    expect(chipRow.className).toContain('overflow-x-auto');
-    expect(within(chipRow).queryByRole('combobox')).toBeNull();
-    const range = screen.getByRole('group', { name: 'Year range' });
-    expect(chipRow.contains(range)).toBe(false);
-    expect(within(range).getAllByRole('combobox').map((c) => c.getAttribute('aria-label'))).toEqual(['From', 'To']);
-    expect(chipRow.contains(screen.getByRole('switch', { name: 'Hide watched' }))).toBe(false);
+    const chips = await screen.findByRole('group', { name: 'Categories' });
+    expect(chips.className).toContain('overflow-x-auto');
+    expect(within(chips).queryByRole('combobox')).toBeNull();
+    expect(within(chips).queryByRole('button')).toBeNull();
+    await yearPick();
+    expect(screen.getAllByRole('combobox').map((c) => c.getAttribute('aria-label'))).toEqual(['Year', 'Rating', 'Sort by']);
   });
 
-  it('the sort and From/To selects grow to their longest option instead of clipping it (L1-visual-20)', async () => {
+  it('a pick is as wide as what is chosen, never a fixed width that clips it (L1-visual-20)', async () => {
     renderAt('/s/src1/movies/c/all', gridRoute);
-    const range = await screen.findByRole('group', { name: 'Year range' });
-    const classes = (el: HTMLElement) => el.className.split(/\s+/);
-    for (const select of within(range).getAllByRole('combobox')) {
-      expect(classes(select)).toEqual(expect.arrayContaining(['w-auto', 'min-w-24']));
-      expect(classes(select)).not.toContain('w-24');
+    await yearPick();
+    for (const pick of screen.getAllByRole('combobox')) {
+      const classes = pick.className.split(/\s+/);
+      expect(classes, pick.getAttribute('aria-label')!).toEqual(expect.arrayContaining(['w-fit', 'field-sizing-content']));
+      expect(classes.filter((c) => /^w-\d/.test(c))).toEqual([]);
     }
-    const sort = screen.getByRole('combobox', { name: 'Sort by' });
-    expect(classes(sort)).toEqual(expect.arrayContaining(['w-auto', 'min-w-36']));
-    expect(classes(sort)).not.toContain('w-36');
   });
 
   describe('chip row edge fades', () => {

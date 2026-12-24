@@ -33,4 +33,32 @@ describe('context menu placement', () => {
     document.documentElement.dir = 'rtl';
     expect(openAt(50).style.left).toBe('8px');
   });
+
+  describe('opened from a menu button', () => {
+    const box = (left: number, top: number, width: number, height: number) => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) });
+
+    function openFrom(button: { left: number; top: number }, menuHeight: number, at = { x: button.left, y: button.top + 44 }) {
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        return this.getAttribute('role') === 'menu' ? box(0, 0, 200, menuHeight) : box(button.left, button.top, 40, 40);
+      });
+      const view = render(<button type="button" aria-haspopup="menu" />);
+      view.container.querySelector('button')!.focus();
+      render(<ContextMenu pos={at} label="Channel 1" items={items} onClose={() => undefined} />);
+      const { left, top } = screen.getByRole('menu', { name: 'Channel 1' }).style;
+      return { left, top };
+    }
+
+    // jsdom's window is 1024 by 768.
+    it('drops under it, opens over it near the bottom, and stands beside it when it fits neither way', () => {
+      expect(openFrom({ left: 300, top: 100 }, 200)).toEqual({ left: '300px', top: '146px' });
+      cleanup();
+      expect(openFrom({ left: 300, top: 600 }, 200)).toEqual({ left: '300px', top: '394px' });
+      cleanup();
+      expect(openFrom({ left: 300, top: 350 }, 500)).toEqual({ left: '346px', top: '260px' });
+    });
+
+    it('a right click elsewhere keeps the pointer as its place, whichever button has the focus', () => {
+      expect(openFrom({ left: 300, top: 350 }, 100, { x: 600, y: 80 })).toEqual({ left: '600px', top: '80px' });
+    });
+  });
 });

@@ -21,7 +21,7 @@ export const YEAR_TO_PARAM = 'yt';
 export const MIN_YEAR = 1900;
 export const MAX_YEAR = 2100;
 
-/** Fixed chips for Stalker portals, newest first: the 2020s back to the 1950s. */
+/** The fixed decades for Stalker portals, newest first: the 2020s back to the 1950s. */
 export const STALKER_DECADES: readonly number[] = [2020, 2010, 2000, 1990, 1980, 1970, 1960, 1950];
 
 export interface YearRange {
@@ -75,16 +75,15 @@ export function decadeOf(year: number): number {
 }
 
 /**
- * A decade chip's range. The last decade the core accepts is cut at
- * {@link MAX_YEAR} (the 2100s are `2100..2100`): a bound past it would be
- * dropped when the URL is read back, and the chip could never show as
- * pressed or be cleared by a second click.
+ * A decade's range. The last decade the core accepts is cut at {@link MAX_YEAR}
+ * (the 2100s are `2100..2100`): a bound past it would be dropped when the URL is
+ * read back, and the pick could never show it as the one that is on.
  */
 export function decadeRange(decade: number): Required<YearRange> {
   return { from: decade, to: Math.min(decade + 9, MAX_YEAR) };
 }
 
-/** Decade chips from `catalog.yearFacets` (newest year first), newest decade first. */
+/** Decades from `catalog.yearFacets` (newest year first), newest decade first. */
 export function decadesFromFacets(facets: readonly YearFacet[]): DecadeChip[] {
   const counts = new Map<number, number>();
   for (const f of facets) {
@@ -114,7 +113,7 @@ const SINGLE_YEARS_ALONE = 10;
 
 /**
  * What a year pick offers: the newest years, then the decades, which hold those years too. One decade
- * that holds every title is no choice, so then there are only its years.
+ * that holds every title is no choice, so then there are only its years; nor is the 2100s, one year long.
  */
 export function yearChoices(stalker: boolean, facets: readonly YearFacet[] | undefined, now = new Date()): YearChoiceDef[] {
   const decades = decadeChips(stalker, facets);
@@ -122,7 +121,7 @@ export function yearChoices(stalker: boolean, facets: readonly YearFacet[] | und
   const single = (stalker || decades.length > 0 ? yearOptions(stalker, facets, now) : [])
     .slice(0, decades.length > 1 ? SINGLE_YEARS : SINGLE_YEARS_ALONE)
     .map((year) => ({ year, ...(counts.has(year) ? { count: counts.get(year)! } : {}) }));
-  return [...single, ...(decades.length > 1 ? decades : [])];
+  return [...single, ...(decades.length > 1 ? decades.filter((d) => d.decade < MAX_YEAR) : [])];
 }
 
 /**

@@ -1,15 +1,15 @@
 /**
  * VOD-LANDING-RENDERS: what an update on the Movies landing re-renders.
  *
- * - A keystroke in the category index's filter re-renders the index only, not the rails' cards.
+ * - A keystroke in the list of categories re-renders that list only, not the rows' posters.
  * - A query answer (a rail's page, the watched lookup, the resume positions) re-renders the cards
- *   it changed, not every mounted rail's.
+ *   it changed, not every mounted row's.
  *
  * Counts the poster cards' renders through a memoized wrapper of the real card, so a card counts
  * when its props changed, which is what the real (memoized) card renders for.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,8 +18,8 @@ import { rpcKey } from '@/api/query';
 import type { Category, Page, PlaybackPosition, VodItem } from '@/api/types';
 
 import { forgetSpots } from '../hooks/useScrollMemory';
-import { CATEGORY_INDEX_KEY, VodLandingPage } from '../pages/VodLandingPage';
-import { i18n, installDomStubs, makeSource, settings } from './harness';
+import { VodLandingPage } from '../pages/VodLandingPage';
+import { i18n, installDomStubs, makeSource, openCategoryList, settings } from './harness';
 
 const rpcMock = vi.hoisted(() => {
   const handlers: Record<string, (args: unknown) => unknown> = {};
@@ -97,7 +97,6 @@ beforeEach(() => {
   vi.stubGlobal('IntersectionObserver', EagerObserver);
   forgetSpots();
   localStorage.clear();
-  localStorage.setItem(CATEGORY_INDEX_KEY, '1');
   counts.cards.clear();
   const h = rpcMock.handlers;
   for (const k of Object.keys(h)) delete h[k];
@@ -138,7 +137,7 @@ async function openLanding() {
       </I18nextProvider>
     </QueryClientProvider>,
   );
-  // Continue 5, Recently added 24, Top rated 20 and 12 category rails of 20.
+  // Recently added 24, Top rated 20 and 12 categories' rows of 20.
   expect(await screen.findByText('c11 movie 19', {}, { timeout: 5000 })).toBeTruthy();
   await settle();
 }
@@ -146,38 +145,39 @@ async function openLanding() {
 describe('VOD-LANDING-RENDERS', () => {
   it('a cold landing draws each card about once, not once per query answer', async () => {
     await openLanding();
-    const cards = 5 + 24 + 20 + 12 * 20;
+    const cards = 24 + 20 + 12 * 20;
     console.info(`[VOD-LANDING-RENDERS] cold landing: ${total()} card renders for ${cards} cards`);
     expect(total()).toBeLessThanOrEqual(cards * 1.25);
   });
 
-  it('a new resume answer re-renders the card it moves and the Continue watching rail only', async () => {
+  it('a new resume answer re-renders the poster it moves, and Continue watching has the film', async () => {
     await openLanding();
     const before = new Map(counts.cards);
+    const row = () => screen.getByRole('heading', { name: 'Continue watching' }).closest('section')!;
+    expect(within(row()).queryByText('Resumed film')).toBeNull();
     await act(async () => {
       client.setQueryData(rpcKey('positions.continueWatching', { limit: 500 }), [started('c3-5', 'Resumed film'), ...continuing]);
     });
     await settle();
     const delta = total() - [...before.values()].reduce((a, b) => a + b, 0);
     console.info(`[VOD-LANDING-RENDERS] one resume answer: ${delta} card renders`);
-    // The rail card gets its progress bar, and its neighbours stay as they were. Continue watching
-    // gains a card and draws its six (twice: the rail measures its new length).
+    // Its poster gets the progress bar, and every other one stays as it was.
     expect(counts.cards.get('c3 movie 5')).toBe(before.get('c3 movie 5')! + 1);
-    expect(counts.cards.get('c3 movie 4')).toBe(before.get('c3 movie 4'));
-    expect(counts.cards.get('Resumed film')).toBeGreaterThan(0);
-    expect(delta).toBeLessThanOrEqual(1 + 6 * 2);
+    expect(delta).toBe(1);
+    expect(within(row()).getAllByText('Resumed film').length).toBeGreaterThan(0);
   });
 
   it('typing in the category filter re-renders no poster card', async () => {
     await openLanding();
     const before = total();
-    const field = screen.getByPlaceholderText(i18n.t('vod:filterCategories'));
+    const list = await openCategoryList();
+    const field = within(list).getByPlaceholderText(i18n.t('vod:filterCategories'));
     const word = 'netflix';
     for (let i = 1; i <= word.length; i++) {
       fireEvent.change(field, { target: { value: word.slice(0, i) } });
       await settle();
     }
-    expect(screen.getAllByRole('link', { name: /NETFLIX/ }).length).toBeGreaterThan(0);
+    expect(within(list).getAllByRole('link').map((a) => a.textContent)).toEqual(['NETFLIX 7500', 'NETFLIX 107500', 'NETFLIX 207500', 'NETFLIX 307500', 'NETFLIX 407500']);
     const typed = total() - before;
     console.info(`[VOD-LANDING-RENDERS] typing "${word}": ${typed} card renders`);
     expect(typed).toBe(0);

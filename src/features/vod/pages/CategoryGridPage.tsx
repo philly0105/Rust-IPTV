@@ -381,6 +381,7 @@ export function CategoryGridPage({ kind }: { kind: VodKind }) {
             <NothingLeft
               search={search}
               minRating={minRating}
+              ratingFromSettings={minRating === minRatingSetting}
               yearFiltered={yearFiltered}
               hideWatched={hideWatched}
               sectionHref={sectionHref}
@@ -444,6 +445,8 @@ export function CategoryGridPage({ kind }: { kind: VodKind }) {
 interface NothingLeftProps {
   search: string;
   minRating: number;
+  /** Nobody picked it here, so the page says where it comes from. */
+  ratingFromSettings: boolean;
   yearFiltered: boolean;
   hideWatched: boolean;
   sectionHref: string;
@@ -455,7 +458,19 @@ interface NothingLeftProps {
 }
 
 /** A grid without titles says why, and offers the one press that brings them back. */
-function NothingLeft({ search, minRating, yearFiltered, hideWatched, sectionHref, onClear, onClearSearch, onAllRatings, onAllYears, onShowWatched }: NothingLeftProps) {
+function NothingLeft({
+  search,
+  minRating,
+  ratingFromSettings,
+  yearFiltered,
+  hideWatched,
+  sectionHref,
+  onClear,
+  onClearSearch,
+  onAllRatings,
+  onAllYears,
+  onShowWatched,
+}: NothingLeftProps) {
   const { t, i18n } = useTranslation('vod');
   if ([!!search, minRating > 0, yearFiltered].filter(Boolean).length > 1) {
     return (
@@ -493,7 +508,7 @@ function NothingLeft({ search, minRating, yearFiltered, hideWatched, sectionHref
       <EmptyState
         icon={<Star size={32} />}
         title={t('ratingFilterEmptyTitle', { rating: formatRating(minRating, i18n.language) })}
-        description={t('ratingFilterEmptyHint')}
+        description={ratingFromSettings ? t('ratingFilterEmptyHint') : undefined}
         action={<Button onClick={onAllRatings}>{t('ratingFilterClear')}</Button>}
       />
     );

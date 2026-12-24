@@ -19,6 +19,7 @@ export {
   Button,
   CARD_ART,
   CARD_ROOT,
+  Checkbox,
   ChipRow,
   Dialog,
   EmptyState,

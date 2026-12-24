@@ -72,9 +72,12 @@ test.describe.serial('image cache', () => {
       const again = await other.newPage();
       const second = watchImages(again);
       await openGridPosters(again, source.id);
-      const secondLoads = second.filter((r) => r.status() === 200);
-      expect(secondLoads.length).toBeGreaterThan(0);
-      expect(secondLoads.every((r) => r.headers()['x-image-cache'] === 'hit')).toBe(true);
+      // Of what the first browser got: it leaves Movies for the grid at once, so a picture there may have
+      // had no time to come, and is new to the server here.
+      const got = new Set(firstLoads.map((r) => new URL(r.url()).search));
+      const secondLoads = second.filter((r) => r.status() === 200 && got.has(new URL(r.url()).search));
+      expect(secondLoads.length).toBeGreaterThanOrEqual(4);
+      expect(secondLoads.filter((r) => r.headers()['x-image-cache'] !== 'hit').map((r) => r.url())).toEqual([]);
     } finally {
       await other.close();
     }

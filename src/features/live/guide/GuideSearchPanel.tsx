@@ -643,7 +643,7 @@ const HitRow = memo(function HitRow({
             onClick={() => onToggle(key)}
             data-testid="guide-search-also-toggle"
             className={cn(
-              '-ms-1 inline-flex items-center rounded-xs px-1 text-caption font-medium text-fg-muted hover:bg-hover hover:text-fg',
+              '-ms-1 inline-flex min-h-[1.5rem] items-center rounded-xs px-1 text-caption font-medium text-fg-muted hover:bg-hover hover:text-fg',
               TOUCH_TARGET,
             )}
           >

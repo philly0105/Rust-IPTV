@@ -81,7 +81,7 @@ function mount(region: string | null, onRender: (ms: number) => void) {
               region={region}
               onRegion={nothing}
               onSearchChannels={nothing}
-              onMakeRoom={nothing}
+              onMakeRoom={() => false}
             />
           </Profiler>
         </MemoryRouter>

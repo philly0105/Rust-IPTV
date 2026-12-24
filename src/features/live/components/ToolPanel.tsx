@@ -12,6 +12,8 @@ const GAP = 8;
 const MARGIN = 8;
 /** With less room than this under the button, and more above it, the panel opens upward. */
 const ENOUGH = 300;
+/** Longer than the page takes to scroll the button up. */
+const RISE_MS = 1000;
 /** Outside the panel and yet a part of it: a dialog or a menu opened from it, and a notification, whose Undo takes back what was done here. */
 const PART = '[data-dialog-layer], [role="menu"], [data-toast-viewport]';
 
@@ -24,9 +26,12 @@ export interface ToolPanelProps {
   title: string;
   /** Its width at 100 % UI scale, in px. */
   width: number;
-  /** The room it wants under the button, in px on screen, and how the page makes it: by scrolling the button up. */
+  /**
+   * The room it wants under the button, in px on screen, and how the page makes it: by scrolling the
+   * button up. True when that takes a moment, so the button is still on its way.
+   */
   room?: number;
-  makeRoom?(): void;
+  makeRoom?(): boolean;
   id?: string;
   testId?: string;
   /** What takes the focus as it opens; the first control when it finds none. */
@@ -77,6 +82,10 @@ function Floating({ open, onClose, anchor, title, width: baseWidth, room = 0, ma
 
   useLayoutEffect(() => {
     if (!open) return;
+    // The page is bringing the button up: until it is there, the panel hangs under it, however little room
+    // there is yet. Judged by where the button is on its way, it would open over the page's title first and
+    // jump down a moment later.
+    let rising = false;
     const measure = () => {
       const el = anchor.current;
       if (!el) return;
@@ -86,28 +95,42 @@ function Floating({ open, onClose, anchor, title, width: baseWidth, room = 0, ma
       const left = Math.max(MARGIN, Math.min(rtl ? r.left : r.right - wide, window.innerWidth - wide - MARGIN));
       const below = window.innerHeight - r.bottom - GAP - MARGIN;
       const above = r.top - GAP - MARGIN;
-      const up = below < ENOUGH && above > below;
+      const up = !rising && below < ENOUGH && above > below;
       const maxHeight = Math.max(160, up ? above : below);
       setPlace({ ...(up ? { bottom: window.innerHeight - r.top + GAP } : { top: r.bottom + GAP }), left, width: wide, maxHeight });
     };
     const button = anchor.current;
-    if (button && window.innerHeight - button.getBoundingClientRect().bottom - GAP - MARGIN < ask.current.room) ask.current.makeRoom?.();
+    if (button && window.innerHeight - button.getBoundingClientRect().bottom - GAP - MARGIN < ask.current.room) rising = ask.current.makeRoom?.() ?? false;
     measure();
+    const arrived = () => {
+      if (!rising) return;
+      rising = false;
+      measure();
+    };
+    // Not every engine says when a scroll has ended.
+    const latest = rising ? setTimeout(arrived, RISE_MS) : undefined;
     const onDown = (e: MouseEvent) => {
       if (!(e.target instanceof Node) || panel.current?.contains(e.target) || anchor.current?.contains(e.target)) return;
       if (e.target instanceof Element && e.target.closest(PART)) return;
       close.current();
     };
+    const outside = (e: Event) => !(e.target instanceof Node && panel.current?.contains(e.target));
     const onMove = (e: Event) => {
-      if (!(e.target instanceof Node && panel.current?.contains(e.target))) measure();
+      if (outside(e)) measure();
+    };
+    const onEnd = (e: Event) => {
+      if (outside(e)) arrived();
     };
     document.addEventListener('mousedown', onDown);
     window.addEventListener('resize', onMove);
     window.addEventListener('scroll', onMove, true);
+    window.addEventListener('scrollend', onEnd, true);
     return () => {
+      clearTimeout(latest);
       document.removeEventListener('mousedown', onDown);
       window.removeEventListener('resize', onMove);
       window.removeEventListener('scroll', onMove, true);
+      window.removeEventListener('scrollend', onEnd, true);
     };
   }, [open, anchor, width]);
 

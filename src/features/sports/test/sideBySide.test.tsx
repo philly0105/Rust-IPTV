@@ -33,8 +33,8 @@ async function openPicker() {
   fireEvent.click(await screen.findByTestId('sports-share'));
   return screen.findByTestId('sports-side-by-side');
 }
-const picks = () => screen.getAllByTestId('sports-pick-game');
-const checked = () => picks().filter((p) => p.getAttribute('aria-checked') === 'true').map((p) => p.getAttribute('data-game'));
+const picks = () => screen.getAllByRole<HTMLInputElement>('checkbox');
+const checked = () => picks().filter((p) => p.checked).map((p) => p.getAttribute('data-game'));
 const tiles = () => useMultiviewStore.getState().tiles.map((x) => x.title);
 
 usePageSetup();
@@ -47,10 +47,12 @@ describe('watching games side by side', () => {
     await openPicker();
     // The first four are picked; a fifth waits until one of them goes.
     expect(checked()).toEqual(['nba:1', 'nba:2', 'nba:3', 'nba:4']);
-    expect(picks()[4]!.getAttribute('aria-disabled')).toBe('true');
+    expect(picks()[4]!.disabled).toBe(true);
     fireEvent.click(picks()[4]!);
     expect(checked()).toHaveLength(4);
-    fireEvent.click(picks()[0]!);
+    // The whole row is what is pressed, and says the game and its channel.
+    expect(picks()[0]!.getAttribute('aria-label')).toBe('Boston Celtics 1, New York Knicks 2, Q3 5:42, Arena src1-1');
+    fireEvent.click(screen.getByText('Celtics at Knicks', { selector: 'label *' }));
     fireEvent.click(picks()[4]!);
     expect(checked()).toEqual(['nba:2', 'nba:3', 'nba:4', 'nba:5']);
     expect(tiles()).toEqual([]);
@@ -69,7 +71,7 @@ describe('watching games side by side', () => {
     const dialog = await openPicker();
     expect(within(dialog).getByTestId('sports-limit').textContent).toBe('Home portal allows 2 streams at a time.');
     expect(checked()).toEqual(['nba:1', 'nba:2']);
-    expect(picks().slice(2).map((p) => p.getAttribute('aria-disabled'))).toEqual(['true', 'true']);
+    expect(picks().slice(2).map((p) => p.disabled)).toEqual([true, true]);
     fireEvent.click(picks()[2]!);
     expect(checked()).toEqual(['nba:1', 'nba:2']);
     fireEvent.click(screen.getByTestId('sports-side-by-side-open'));

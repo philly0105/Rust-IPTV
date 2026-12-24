@@ -1,4 +1,4 @@
-import type { Channel, EpgNowNext, EpgProgram, SourceKind } from '@/api/types';
+import type { EpgNowNext, EpgProgram, SourceKind } from '@/api/types';
 import { intlLocale } from '@/lib/intl';
 
 import { type CatchupChannel, isM3uCatchupSupported } from './catchup';
@@ -156,7 +156,7 @@ export function parseWindowAt(raw: string | null | undefined): number | null {
   return floorLocal(t, 30);
 }
 
-/** Local whole-hour instants in (from, to): the ribbon's ticks. Skips the hour a DST jump removes. */
+/** Local whole-hour instants in (from, to): a day's ticks. Skips the hour a DST jump removes. */
 export function localHourTicks(from: number, to: number): number[] {
   const out: number[] = [];
   // Each tick re-snaps to the local hour, so a half-hour DST change (Lord Howe) stays on :00.
@@ -196,23 +196,6 @@ export function durationMinutes(p: EpgProgram): number {
 
 export function floorTo(t: number, stepMs: number): number {
   return Math.floor(t / stepMs) * stepMs;
-}
-
-/**
- * Where a time track (the guide grid, the ribbon's timeline) scrolls to when it rests on now, in
- * px from its start `from`: the start of the local half hour now is in, so the track begins on a
- * slot line, its first time label is whole and cells start whole instead of as slivers. Should
- * that leave less than `lead` px before now, where the now mark's head would sit on the edge
- * (cut by it, or under the first label), the half hour before. Should now then sit past three
- * quarters of a narrow track (`view` px wide; 0 or less: not measured yet), a quarter of the
- * track before now instead.
- */
-export function nowRestLeft(now: number, from: number, pxPerMin: number, view: number, lead: number): number {
-  const nowX = ((now - from) / MINUTE) * pxPerMin;
-  let slotX = ((floorLocal(now, 30) - from) / MINUTE) * pxPerMin;
-  if (nowX - slotX < lead) slotX -= 30 * pxPerMin;
-  if (view > 0 && nowX - slotX > view * 0.75) return Math.max(0, Math.round(nowX - view / 4));
-  return Math.max(0, slotX);
 }
 
 /**
@@ -351,17 +334,8 @@ export function canCatchUp(p: EpgProgram, channel: CatchupChannel, kind: SourceK
   return true;
 }
 
-/** Longest archive window the ribbon looks back over. */
+/** Longest archive window the guide looks back over. */
 export const MAX_LOOKBACK_HOURS = 7 * 24;
-
-/** How far back the ribbon looks for a channel: its archive window (max 7 days, 24 h when unknown) or 3 h. */
-export function lookbackMs(channel: Pick<Channel, 'archive'> | undefined): number {
-  if (channel?.archive?.enabled) {
-    const h = channel.archive.durationHours && channel.archive.durationHours > 0 ? channel.archive.durationHours : 24;
-    return Math.min(h, MAX_LOOKBACK_HOURS) * HOUR;
-  }
-  return 3 * HOUR;
-}
 
 export interface Block {
   program: EpgProgram;
@@ -404,26 +378,6 @@ export function layoutBlocks(programs: EpgProgram[], from: number, to: number, p
 
 /** Room a clipped cell keeps for its text before the cell's end pushes the text out. */
 export const CELL_TEXT_MIN_PX = 48;
-
-/**
- * How far, in px, the text of a cell `left` px into a time track and `width` px wide is pushed
- * past its own start with the track scrolled `scroll` px from its inline start: a show that began
- * before the visible edge has its text moved just past the edge, until only
- * {@link CELL_TEXT_MIN_PX} of it is left. A cell sits at left + 1 with a 1 px border and 8 px
- * padding, so its text starts at left + 10 and should start 8 px past the edge. The ribbon's
- * sticky blocks give up this room so their text box and ellipsis end inside the block. The guide
- * uses native sticky positioning with clipping at the programme boundary instead.
- */
-export function cellTextPadPx(scroll: number, left: number, width: number): number {
-  const max = Math.max(0, width - 20 - CELL_TEXT_MIN_PX);
-  return Math.min(max, Math.max(0, scroll - (left + 2)));
-}
-
-/** Widest a cell's sticky text may be (see {@link cellTextPadPx}); undefined when the cell is not clipped. */
-export function cellTextMaxPx(scroll: number, left: number, width: number): number | undefined {
-  const pad = cellTextPadPx(scroll, left, width);
-  return pad > 0 ? width - 20 - pad : undefined;
-}
 
 /** Index of the programme covering `t`, else the first starting after it, else the last. */
 export function programIndexAt(programs: EpgProgram[], t: number): number {

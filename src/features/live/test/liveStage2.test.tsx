@@ -1,8 +1,7 @@
 /**
  * The Live redesign (stage 2): one channel menu with a header and sections for every channel
  * (LG-13, LG-16), the group menu with "Add all to list…" (LG-13), Favorites and Recently watched
- * beside the groups (LG-12), the scope picker (LG-11), station rows and recent stations on Radio,
- * and the menu's tidy rules and type-ahead.
+ * beside the groups (LG-12), the scope picker (LG-11), and the menu's tidy rules and type-ahead.
  */
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
@@ -11,15 +10,13 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { Channel, Page, PageQuery } from '@/api/types';
 import { useListsDialogs } from '@/features/lists/store';
 
-import { ChannelRow } from '../components/ChannelRow';
 import { ContextMenu, tidyEntries, type MenuEntry } from '../components/ContextMenu';
 import { LivePage } from '../components/LivePage';
 import { preloadScopePickerList, ScopePicker } from '../components/ScopePicker';
-import { StageIdle } from '../components/StageIdle';
 import { channelMenuHeader } from '../hooks/useChannelMenuItems';
 import { LONG_PRESS_MS } from '../hooks/useLongPress';
 import { liveViewOf } from '../hooks/useLiveViewChannels';
-import { HOUR, MINUTE } from '../lib/epgTime';
+import { MINUTE } from '../lib/epgTime';
 import { resetChannelGridMemory } from '../page/ChannelGrid';
 import { i18n, installDomStubs, makeChannel, program, renderAt, settings } from './harness';
 
@@ -220,7 +217,7 @@ describe('Favorites and Recently watched (LG-12)', () => {
     rpcMock.handlers['favorites.list'] = () => [fav(9, 1), fav(4, 0), { ...fav(3, 2), ref: { sourceId: 'src1', contentType: 'radio', itemId: 'r3' } }];
     renderAt('/s/src1/live/@favorites', LIVE);
     const chips = await screen.findByRole('group', { name: 'Groups' });
-    await waitFor(() => expect(within(chips).getAllByRole('link').map((a) => a.textContent)).toEqual(['All channels', 'Favorites', 'News', 'Recently watched']));
+    await waitFor(() => expect(within(chips).getAllByRole('link').map((a) => a.textContent)).toEqual(['All channels', 'Favorites', 'Recently watched']));
     expect(within(chips).getByRole('link', { name: 'Favorites' }).getAttribute('aria-current')).toBe('page');
 
     const list = await screen.findByTestId('channel-list');
@@ -345,45 +342,6 @@ describe('the scope picker (LG-11)', () => {
     fireEvent.keyDown(filter, { key: 'Escape' });
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
     expect(document.activeElement).toBe(trigger);
-  });
-});
-
-describe('Radio', () => {
-  it('station rows keep the show on one line with a larger logo and no progress bar', () => {
-    const now = Date.now();
-    render(
-      <I18nextProvider i18n={i18n}>
-        <ChannelRow
-          index={0}
-          channel={{ ...makeChannel(0), isRadio: true }}
-          nowNext={{ now: program('Morning Mix', now - 10 * MINUTE, now + HOUR) }}
-          favorite={false}
-          playing={false}
-          active={false}
-          station
-          now={now}
-          onActivate={() => undefined}
-          onToggleFavorite={() => undefined}
-          onContextMenu={() => undefined}
-        />
-      </I18nextProvider>,
-    );
-    expect(screen.getByText('Morning Mix')).toBeTruthy();
-    expect(screen.queryByTestId('channel-progress')).toBeNull();
-  });
-
-  it("the idle stage offers the other stations played lately, one press each", () => {
-    const onPlayRef = vi.fn();
-    const entry = (i: number) => ({ ref: { sourceId: 'src1', contentType: 'radio' as const, itemId: `r${i}` }, viewedAt: '', snapshot: { title: `Station ${i}`, contentType: 'radio' as const } });
-    render(
-      <I18nextProvider i18n={i18n}>
-        <StageIdle kind="radio" now={Date.now()} last={{ channel: { ...makeChannel(1), isRadio: true } }} onResume={() => undefined} recent={[entry(2), entry(3)]} onPlayRef={onPlayRef} />
-      </I18nextProvider>,
-    );
-    const shelf = screen.getByTestId('stage-recent');
-    expect(within(shelf).getByRole('heading', { name: 'Played lately' })).toBeTruthy();
-    fireEvent.click(within(shelf).getByRole('button', { name: 'Play Station 3' }));
-    expect(onPlayRef).toHaveBeenCalledWith(entry(3).ref);
   });
 });
 

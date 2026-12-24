@@ -4,14 +4,14 @@
  * the dialog says whose limit it is. Nothing opens before the press at its foot.
  */
 
-import { Check, LayoutGrid } from 'lucide-react';
+import { LayoutGrid } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
 import { listSeparator } from '@/lib/intl';
 
-import { Button, Dialog, MULTIVIEW_PATH, cn, loadWall, toast, useAccountRoom, type AccountRoom } from '../deps';
+import { Button, Checkbox, Dialog, MULTIVIEW_PATH, cn, loadWall, toast, useAccountRoom, type AccountRoom } from '../deps';
 import type { StreamContext } from '../hooks/useStreamContext';
 import { orderStreams, streamAction } from '../lib/actions';
 import type { StreamMatch } from '../lib/match';
@@ -61,16 +61,11 @@ function Row({ entry, on, off, channel, ctx, onToggle }: { entry: GameOnNow; on:
   const shown = channel ?? entry.streams[0]!;
   const line = [clockLabel(game, lang, t, true), ctx.nameOf(shown), ctx.multiSource ? shown.sourceName : null].filter(Boolean).join(' · ');
   return (
-    <button
-      type="button"
-      role="checkbox"
-      aria-checked={on}
-      aria-disabled={off || undefined}
-      aria-label={[spokenGame(game, lang, t), clock, ctx.nameOf(shown)].filter(Boolean).join(listSeparator(lang))}
-      onClick={off ? undefined : onToggle}
-      data-testid="sports-pick-game"
-      data-game={game.key}
-      className={cn('-mx-2.5 flex min-w-0 items-center gap-3.5 rounded-lg px-2.5 py-2 text-start', off ? 'cursor-not-allowed opacity-45' : 'hover:bg-hover active:bg-pressed')}
+    <label
+      className={cn(
+        '-mx-2.5 flex min-w-0 items-center gap-3.5 rounded-lg px-2.5 py-2 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus',
+        off ? 'cursor-not-allowed opacity-45' : 'cursor-pointer hover:bg-hover active:bg-pressed',
+      )}
     >
       <MatchTile game={game} />
       <span className="grid min-w-0 flex-1 gap-px">
@@ -81,10 +76,17 @@ function Row({ entry, on, off, channel, ctx, onToggle }: { entry: GameOnNow; on:
           {line}
         </span>
       </span>
-      <span aria-hidden className={cn('grid size-6.5 shrink-0 place-items-center rounded-full border', on ? 'border-transparent on-pale' : 'border-border')}>
-        {on ? <Check size={14} strokeWidth={3} /> : null}
-      </span>
-    </button>
+      <Checkbox
+        checked={on}
+        disabled={off}
+        onChange={onToggle}
+        aria-label={[spokenGame(game, lang, t), clock, ctx.nameOf(shown)].filter(Boolean).join(listSeparator(lang))}
+        // The row draws the focus, and is dimmed as a whole when it cannot be picked.
+        className="focus-visible:shadow-none focus-visible:outline-none disabled:opacity-100"
+        data-testid="sports-pick-game"
+        data-game={game.key}
+      />
+    </label>
   );
 }
 
@@ -116,6 +118,7 @@ function Picker({ open, games, ctx, onClose }: SideBySideProps) {
   });
   const toggle = (g: GameOnNow) => {
     const keys = picked.map((p) => p.key);
+    if (!keys.includes(g.key) && !fits(g)) return;
     setChosen(keys.includes(g.key) ? keys.filter((k) => k !== g.key) : [...keys, g.key]);
   };
   const start = async () => {

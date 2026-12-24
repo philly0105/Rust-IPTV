@@ -36,7 +36,7 @@ const on = (n: number): OnNowItem => {
 const items = (count: number) => Array.from({ length: count }, (_, i) => on(i + 1));
 
 /** On now with a menu for its channels, as Home has it. */
-const page = (props: { items: readonly OnNowItem[] | undefined; loaded?: boolean }) => (
+const page = (props: { items: readonly OnNowItem[] | undefined; loaded?: boolean; limit?: number }) => (
   <QueryClientProvider client={queryClient}>
     <MemoryRouter>
       <ChannelMenuContext.Provider value={() => undefined}>
@@ -120,6 +120,27 @@ describe('its place on the page', () => {
     rerender(page({ items: items(2) }));
     expect(cardNames(section()!)).toHaveLength(2);
     expect(section()!.querySelector('[aria-busy]')).toBeNull();
+  });
+
+  it('is as tall as last time when fewer than fit were on, and full again once they are many', () => {
+    const held = (limit = 6) => {
+      const { unmount } = render(page({ items: undefined, limit }));
+      const tiles = section()!.querySelector('[aria-busy="true"]')!.children.length;
+      unmount();
+      return tiles;
+    };
+    const shown = (count: number, loaded = true) => render(page({ items: items(count), loaded })).unmount();
+    shown(3);
+    expect(held()).toBe(3);
+    // A narrower window has room for fewer.
+    expect(held(2)).toBe(2);
+    // A list failed: how many there are is not known, and what was known stays.
+    shown(1, false);
+    expect(held()).toBe(3);
+    // As many as fit there: a larger window may have more.
+    shown(6);
+    expect(held()).toBe(6);
+    expect(held(12)).toBe(12);
   });
 
   it('is not held when nothing was on last time, until something is', () => {

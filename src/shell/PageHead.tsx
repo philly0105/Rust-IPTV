@@ -1,9 +1,9 @@
 import { ListTree } from 'lucide-react';
-import { memo, useEffect, type ReactNode } from 'react';
+import { memo, useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router';
 
-import { ChipRow, cn, IconButton, PAGE_COLUMN, SearchInput } from '@/ui';
+import { ChipRow, cn, IconButton, PAGE_COLUMN, SearchInput, useChipInView } from '@/ui';
 
 import { ActivityMark, ActivityText } from './activityMarks';
 import { LIBRARY_LINKS, libraryLink, SETUP_LINKS, sourcesFor, type NavLinkDef } from './navigation';
@@ -146,9 +146,11 @@ function HeadTab({ link, current }: { link: NavLinkDef; current: boolean }) {
 
 /** The pages that share a head: Library's, and Sources with Settings. Links, so each keeps its address. */
 function HeadTabs({ label, links, current }: { label: string; links: readonly NavLinkDef[]; current: string | undefined }) {
+  const [row, setRow] = useState<HTMLDivElement | null>(null);
+  useChipInView(row, current, (list) => list.querySelector<HTMLElement>('[aria-current="page"]'));
   return (
     <nav aria-label={label} data-testid="head-tabs" className="min-w-0 max-w-full">
-      <ChipRow wrapperClassName="rounded-control p-1 pill-dark" className="rounded-control" gap="gap-0.5">
+      <ChipRow ref={setRow} wrapperClassName="rounded-control p-1 pill-dark" className="rounded-control" gap="gap-0.5">
         {links.map((link) => (
           <HeadTab key={link.to} link={link} current={link.to === current} />
         ))}
@@ -164,8 +166,9 @@ function useHeadTabs(phone: boolean): { title: string | null; tabs: ReactNode } 
   const library = libraryLink(pathname);
   if (library) {
     const label = t('navGroupLibrary');
-    // A page inside one of them (a list, a video of yours) has a name of its own and a way back.
-    const own = pathname === library.to || pathname.startsWith('/s/');
+    // One of your videos has a name of its own and a way back; one source's favorites and one of your
+    // lists are chosen on the page itself.
+    const own = pathname === library.to || pathname.startsWith('/s/') || pathname.startsWith('/lists/');
     return own ? { title: label, tabs: <HeadTabs label={label} links={LIBRARY_LINKS} current={library.to} /> } : null;
   }
   const setup = SETUP_LINKS.find((l) => pathname === l.to || pathname.startsWith(`${l.to}/`));

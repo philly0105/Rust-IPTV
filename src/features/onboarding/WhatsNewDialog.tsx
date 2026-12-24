@@ -15,7 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefCallback } f
 
 import { useRpcQuery } from '@/api/query';
 import { isDesktop } from '@/api/transport';
-import { Badge, Button, cn, Dialog, Skeleton } from '@/ui';
+import { Button, cn, Dialog, Skeleton } from '@/ui';
 
 import { releasesToShow } from './decide';
 import { RELEASE_NOTES, notesFor, type ReleaseNoteItem, type ReleaseNotes } from './notes';
@@ -83,7 +83,7 @@ function EdgeFade({ edge, shown }: { edge: 'top' | 'bottom'; shown: boolean }) {
       data-testid={`whats-new-fade-${edge}`}
       data-shown={shown || undefined}
       className={cn(
-        'pointer-events-none absolute inset-x-[2px] from-surface to-transparent motion-safe:transition-opacity motion-safe:duration-150',
+        'pointer-events-none absolute inset-x-[2px] from-deep to-transparent motion-safe:transition-opacity motion-safe:duration-150',
         edge === 'top' ? 'top-[2px] h-6 bg-gradient-to-b' : 'bottom-[2px] h-12 bg-gradient-to-t',
         shown ? 'opacity-100' : 'opacity-0',
       )}
@@ -95,10 +95,10 @@ function NotesSkeleton({ label }: { label: string }) {
   return (
     <div role="status" aria-busy="true" className="flex flex-col gap-5" data-testid="whats-new-loading">
       <span className="sr-only">{label}</span>
-      <Skeleton className="h-60 rounded-lg" />
+      <Skeleton className="h-60 rounded-xl" />
       <div className="flex flex-col gap-4">
         {Array.from({ length: 4 }, (_, i) => (
-          <div key={i} className="flex items-start gap-3">
+          <div key={i} className="flex items-start gap-4 px-5">
             <Skeleton className="size-4 shrink-0 rounded-xs" />
             <div className="flex min-w-0 flex-1 flex-col gap-2">
               <Skeleton className="h-3.5 w-2/5" />
@@ -115,21 +115,18 @@ function NotesSkeleton({ label }: { label: string }) {
 const HIGHLIGHTS = 3;
 
 /**
- * One of the newest release's leading changes: a row of the highlights panel, its icon in a tile
- * beside the title and text. Rows at every width: three columns in the dialog were about 185 px
- * each, and their texts ran to five lines.
+ * One of the newest release's leading changes: a row of the highlights panel. Rows at every width:
+ * three columns in the dialog were about 185 px each, and their texts ran to five lines.
  */
 function Highlight({ item }: { item: ReleaseNoteItem }) {
   const { t } = useOnboardingStrings();
   const Icon = item.icon;
   return (
-    <li className="flex items-start gap-3 p-4" data-testid="whats-new-item" data-highlight="">
-      <span aria-hidden className="inline-flex size-9 shrink-0 items-center justify-center rounded-md border border-edge bg-surface text-fg">
-        <Icon size={18} />
-      </span>
-      <div className="flex min-w-0 flex-col gap-0.5">
-        <p className="text-body font-semibold leading-snug text-fg">{t(`${item.key}Title`)}</p>
-        <p className="text-body-sm text-pretty text-fg-muted">{t(`${item.key}Text`)}</p>
+    <li className="flex items-start gap-4 px-5 py-4" data-testid="whats-new-item" data-highlight="">
+      <Icon aria-hidden size={22} className="mt-0.5 shrink-0" />
+      <div className="min-w-0">
+        <p className="text-title-sm">{t(`${item.key}Title`)}</p>
+        <p className="mt-0.5 text-ui text-pretty text-fg-muted">{t(`${item.key}Text`)}</p>
       </div>
     </li>
   );
@@ -140,11 +137,11 @@ function Row({ item }: { item: ReleaseNoteItem }) {
   const { t } = useOnboardingStrings();
   const Icon = item.icon;
   return (
-    <li className="flex items-start gap-3 py-3" data-testid="whats-new-item">
-      <Icon aria-hidden size={16} className="mt-0.5 shrink-0 text-fg-subtle" />
+    <li className="flex items-start gap-4 py-3.5" data-testid="whats-new-item">
+      <Icon aria-hidden size={22} className="mt-0.5 shrink-0 text-fg-subtle" />
       <div className="min-w-0">
-        <p className="text-body-sm font-medium text-fg">{t(`${item.key}Title`)}</p>
-        <p className="text-body-sm text-fg-muted">{t(`${item.key}Text`)}</p>
+        <p className="text-ui font-semibold">{t(`${item.key}Title`)}</p>
+        <p className="mt-0.5 text-body-sm text-pretty text-fg-muted">{t(`${item.key}Text`)}</p>
       </div>
     </li>
   );
@@ -152,9 +149,8 @@ function Row({ item }: { item: ReleaseNoteItem }) {
 
 /**
  * One release. The newest leads with its first three changes as highlight rows, then the rest as
- * a single-column list; older releases (opened by hand from About) are lists under a version
- * badge. The release the dialog's description names (the running version) has no heading of its
- * own, so its badge never stands alone on a row above the highlights.
+ * a single-column list; older releases (opened by hand from About) are lists under their version.
+ * The release the dialog's description names (the running version) has no heading of its own.
  */
 function Release({ release, showVersion, lead }: { release: ReleaseNotes; showVersion: boolean; lead: boolean }) {
   const { t } = useOnboardingStrings();
@@ -162,20 +158,17 @@ function Release({ release, showVersion, lead }: { release: ReleaseNotes; showVe
   const rest = lead ? release.items.slice(HIGHLIGHTS) : release.items;
   return (
     <section aria-label={showVersion ? t('whatsNewVersion', { version: release.version }) : undefined} className="flex flex-col gap-3">
-      {showVersion && (
-        <h3 className="flex items-center gap-2">
-          <Badge className="tabular-nums">{t('whatsNewVersion', { version: release.version })}</Badge>
-        </h3>
-      )}
+      {showVersion && <h3 className="px-5 text-title-sm tabular-nums">{t('whatsNewVersion', { version: release.version })}</h3>}
       {highlights.length > 0 && (
-        <ul className="flex flex-col divide-y divide-divider rounded-lg border border-edge bg-surface-2" data-testid="whats-new-highlights">
+        <ul className="flex flex-col divide-y divide-divider rounded-xl bg-field" data-testid="whats-new-highlights">
           {highlights.map((item) => (
             <Highlight key={item.key} item={item} />
           ))}
         </ul>
       )}
       {rest.length > 0 && (
-        <ul className="flex flex-col divide-y divide-divider">
+        // The icons stand under those of the panel.
+        <ul className="flex flex-col divide-y divide-divider px-5">
           {rest.map((item) => (
             <Row key={item.key} item={item} />
           ))}
@@ -229,7 +222,7 @@ export function WhatsNewDialog({ since, auto, onClose }: WhatsNewDialogProps) {
       open
       onClose={() => close()}
       title={t('whatsNewTitle')}
-      // The running version, in the header; older releases listed under it carry their own badge.
+      // The running version, in the header; older releases listed under it carry their own.
       description={version ? t('whatsNewVersion', { version }) : undefined}
       size="lg"
       testId="whats-new"
@@ -265,7 +258,7 @@ export function WhatsNewDialog({ since, auto, onClose }: WhatsNewDialogProps) {
           {loading ? (
             <NotesSkeleton label={t('loading', { ns: 'common' })} />
           ) : releases.length === 0 ? (
-            <p className="py-6 text-center text-sm text-fg-muted" data-testid="whats-new-empty">
+            <p className="py-6 text-center text-body-sm text-fg-muted" data-testid="whats-new-empty">
               {t('whatsNewEmpty')}
             </p>
           ) : (

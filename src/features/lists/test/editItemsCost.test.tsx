@@ -127,6 +127,8 @@ describe('Edit channels as a virtual list (LV-6b)', () => {
     };
   }
   const grip = (list: HTMLElement, i: number) => within(list).queryByRole('button', { name: `Move Ch ${i}` });
+  /** Where a row begins: the whole list is as high as its rows, which are all alike. */
+  const topOf = (list: HTMLElement, i: number) => (Number.parseFloat(list.style.height) / COUNT) * i;
 
   it('tells screen readers where each mounted row sits in the whole list', async () => {
     const { list } = await openEdit();
@@ -160,7 +162,7 @@ describe('Edit channels as a virtual list (LV-6b)', () => {
     const { list } = await openEdit();
     const scrollTo = scrollable(list);
     fireEvent.dragStart(grip(list, 0)!, { dataTransfer: { effectAllowed: '', setData: () => undefined } });
-    await scrollTo(46 * 500);
+    await scrollTo(topOf(list, 500));
     await waitFor(() => expect(grip(list, 500)).not.toBeNull());
     expect(grip(list, 0)).not.toBeNull();
     fireEvent.dragEnd(grip(list, 0)!);
@@ -174,7 +176,7 @@ describe('Edit channels as a virtual list (LV-6b)', () => {
     act(() => remove.focus());
     // End, or the wheel, past the overscan: unmounted, the row would drop focus to <body>, where
     // the dialog's own key handling no longer hears Escape or Tab.
-    await scrollTo(46 * 1990);
+    await scrollTo(topOf(list, 1990));
     await waitFor(() => expect(grip(list, 1999)).not.toBeNull());
     expect(grip(list, 1)).toBeNull();
     expect(document.activeElement).toBe(remove);
@@ -189,7 +191,7 @@ describe('Edit channels as a virtual list (LV-6b)', () => {
     const scrollTo = scrollable(list);
     act(() => within(list).getByRole('button', { name: 'Remove Ch 0' }).focus());
     act(() => within(dialog).getByRole('button', { name: 'Done' }).focus());
-    await scrollTo(46 * 1990);
+    await scrollTo(topOf(list, 1990));
     await waitFor(() => expect(grip(list, 1999)).not.toBeNull());
     expect(grip(list, 0)).toBeNull();
   });

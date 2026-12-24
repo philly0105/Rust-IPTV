@@ -7,6 +7,7 @@ import { useShallow } from 'zustand/react/shallow';
 
 import '../player.css';
 
+import { pageLead } from '@/shell/arrowFlow';
 import { PHONE_QUERY } from '@/shell/navigation';
 import { usePlaying } from '@/shell/playing';
 import { useMediaQuery } from '@/shell/useMediaQuery';
@@ -268,8 +269,11 @@ export const PlayerDock = memo(function PlayerDock() {
       host.removeEventListener('keydown', wrapTab);
       for (const el of made) el.inert = false;
       const now = document.activeElement;
-      const lost = !now || now === document.body || host.contains(now);
-      if (lost && before instanceof HTMLElement && before.isConnected && !host.contains(before)) before.focus({ preventScroll: true });
+      if (now && now !== document.body && !host.contains(now)) return;
+      // What opened it may be gone: a change of channel draws the top of Live anew. Then the page's
+      // main button takes the focus, or the strip, so a remote control has somewhere to go on from.
+      const from = before instanceof HTMLElement && before.isConnected && !host.contains(before) ? before : pageLead();
+      (from ?? document.querySelector<HTMLElement>('[data-player-mini] button'))?.focus({ preventScroll: true });
     };
   }, [inWindowFill, host]);
   // Fullscreen from the page (F on a channel row) dropped focus to the body: the player takes it.

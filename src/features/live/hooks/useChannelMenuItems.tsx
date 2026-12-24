@@ -120,7 +120,7 @@ export function useChannelMenuItems(channel: Channel | null, opts: ChannelMenuOp
         // on the stage with Retry.
         const store = usePlayerStore.getState();
         if (store.source && store.mode !== 'external') store.stop();
-        // The ref marks the row and the ribbon as playing, as an inline play does.
+        // The ref marks the channel as playing in every list, as an inline play does.
         await store.play({ ...s, ref: s.ref ?? ch.ref }, { mode: 'external', externalPlayer: player, queue: [] });
       } catch (err) {
         toast({ title: t('externalFailed', { player: player.toUpperCase() }), description: errorDescription(err), variant: 'error' });

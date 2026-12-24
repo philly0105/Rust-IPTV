@@ -608,6 +608,7 @@ describe('what stands where there is nothing to list', () => {
     fireEvent.click(await screen.findByTestId('sports-add-source'));
     // The add dialog is a lazy chunk: its first import alone can pass the 1 s default on a loaded machine.
     const dlg = await screen.findByRole('dialog', undefined, { timeout: 10000 });
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Enter the details myself' }));
     fireEvent.click(within(dlg).getByRole('tab', { name: 'M3U playlist' }));
     fireEvent.change(within(dlg).getByLabelText(/^Name/, { selector: 'input' }), { target: { value: 'Huge list' } });
     fireEvent.change(within(dlg).getByLabelText(/^Playlist URL/, { selector: 'input' }), { target: { value: 'http://lists.example.com/huge.m3u' } });

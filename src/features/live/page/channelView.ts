@@ -62,6 +62,8 @@ export interface LiveShared {
   kind(channel: Channel): SourceKind | undefined;
   /** The heart as it stands: a press that is on its way wins over what was read. */
   favorite(channel: Channel, stored: boolean): boolean;
+  /** The list is the favorites: a heart on every line would tell none from another. */
+  allFavorites?: boolean;
   play(channel: Channel, nowNext: EpgNowNext | undefined): void;
   toggleFavorite(channel: Channel, favorite: boolean): void;
   openMenu(pos: { x: number; y: number }, at: ChannelAt): void;
@@ -96,6 +98,7 @@ interface Words {
   noGuide: string;
   guideDown: string;
   archive: string;
+  more: string;
   counted: Map<string, string>;
 }
 
@@ -113,6 +116,7 @@ export function words(t: TFunction<'live'>): Words {
       noGuide: t('noGuideShort'),
       guideDown: t('guideNotAnswering'),
       archive: t('archive'),
+      more: t('common:moreActions'),
       counted: new Map(),
     };
     wordsOf.set(t, w);

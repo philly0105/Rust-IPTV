@@ -14,6 +14,10 @@ export interface PlayingItem {
   /** On air now, not an archive of it, a movie or an episode. */
   isLive: boolean;
   title: string;
+  /** In another app (VLC, MPV), whose window is its own. */
+  elsewhere?: true;
+  /** It could not be played, and says so. */
+  failed?: true;
 }
 
 export interface PlayingState {
@@ -36,10 +40,15 @@ export function usePlayingKey(): string | null {
   return usePlaying(selectKey);
 }
 
-/** True while `ref` plays, live or not. */
-export function useIsPlaying(ref: ItemRef | null | undefined): boolean {
+/** Its picture is in the app, so it can have the whole window. */
+export function playsHere(item: PlayingItem | null | undefined): boolean {
+  return !!item && !item.elsewhere && !item.failed;
+}
+
+/** True while `ref` plays in the app: live or not, or only while it is on air (`live`). */
+export function useIsPlaying(ref: ItemRef | null | undefined, live = false): boolean {
   const key = ref ? itemKey(ref) : null;
-  return usePlaying((s) => key !== null && selectKey(s) === key);
+  return usePlaying((s) => key !== null && selectKey(s) === key && playsHere(s.item) && (!live || !!s.item?.isLive));
 }
 
 /** The key of the channel on air in the player, or null: what a list of channels marks. */

@@ -1,7 +1,6 @@
 /**
- * LG-12: Live's two pinned groups, Favorites and Recently watched, as `PagedChannels`, so the
- * same `ChannelList` shows them with what is on, progress, the ribbon and the stage. They used to
- * be separate pages with an "Added 3 days ago" column and no programme at all.
+ * Live's two pinned groups, Favorites and Recently watched (LG-12), as `PagedChannels`, so the
+ * same lists show them, with what is on.
  *
  * The route names them like a group (`/s/:id/live/@favorites`, `?category=@recent` on Radio).
  * Both come from the core as refs (`favorites.list` in the user's order, `recent.list` newest
@@ -17,11 +16,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { LIVE_VIEW_ID, liveFavoritesArgs, liveRecentArgs } from '@/api/bootPrefetch';
 import { batchedItemQuery, rpcKey, useRpcQuery } from '@/api/query';
 import type { RpcResult } from '@/api/transport';
-import { itemKey, type Channel, type ContentType, type EpgNowNext, type FavoriteEntry, type ItemKey, type ItemRef, type RecentEntry } from '@/api/types';
+import { itemKey, type Channel, type ContentType, type EpgNowNext, type FavoriteEntry, type ItemRef, type RecentEntry } from '@/api/types';
 
 import { MINUTE, ms } from '../lib/epgTime';
 import { foldForFilter } from '../lib/groupFilter';
 import { refreshNowNext } from './refreshNowNext';
+import { useChannelExtras } from './useChannelExtras';
 import type { PagedChannels } from './usePagedChannels';
 
 export type LiveView = 'favorites' | 'recent';
@@ -147,28 +147,26 @@ export function useEntryChannels(entries: readonly ChannelEntry[], args: EntryCh
   const b = Math.max(a, Math.floor(range.end / CHUNK));
   const refsA = useMemo((): ItemRef[] => entries.slice(a * CHUNK, (a + 1) * CHUNK).map((e) => e.ref), [entries, a]);
   const refsB = useMemo((): ItemRef[] => (b !== a ? entries.slice(b * CHUNK, (b + 1) * CHUNK).map((e) => e.ref) : []), [entries, a, b]);
-  const nnArgs = (refs: ItemRef[]) => (offsetMinutes ? { refs, offsetMinutes, withDescription: false } : { refs, withDescription: false });
-  const nnA = useRpcQuery('epg.nowNext', nnArgs(refsA), { enabled: refsA.length > 0, staleTime: 60_000 });
-  const nnB = useRpcQuery('epg.nowNext', nnArgs(refsB), { enabled: refsB.length > 0, staleTime: 60_000 });
-  const favA = useRpcQuery('favorites.contains', { refs: refsA }, { enabled: !allFavorites && refsA.length > 0 });
-  const favB = useRpcQuery('favorites.contains', { refs: refsB }, { enabled: !allFavorites && refsB.length > 0 });
-  const favSet = useMemo(() => new Set<ItemKey>([...(favA.data ?? []), ...(favB.data ?? [])].map(itemKey)), [favA.data, favB.data]);
+  const exA = useChannelExtras(refsA, offsetMinutes, { favorites: !allFavorites });
+  const exB = useChannelExtras(refsB, offsetMinutes, { favorites: !allFavorites });
 
   const getNowNext = useCallback(
     (index: number): EpgNowNext | undefined => {
       const e = entries[index];
       if (!e) return undefined;
       const key = itemKey(e.ref);
-      return nnA.data?.[key] ?? nnB.data?.[key];
+      return exA.nowNext?.[key] ?? exB.nowNext?.[key];
     },
-    [entries, nnA.data, nnB.data],
+    [entries, exA.nowNext, exB.nowNext],
   );
   const isFavorite = useCallback(
     (index: number) => {
       const e = entries[index];
-      return !!e && (allFavorites || favSet.has(itemKey(e.ref)));
+      if (!e) return false;
+      const key = itemKey(e.ref);
+      return allFavorites || exA.favorites.has(key) || exB.favorites.has(key);
     },
-    [allFavorites, entries, favSet],
+    [allFavorites, entries, exA.favorites, exB.favorites],
   );
 
   // Refresh now/next once an airing programme has ended, at most once per clock tick.
@@ -178,18 +176,18 @@ export function useEntryChannels(entries: readonly ChannelEntry[], args: EntryCh
     const guideNow = now - offsetMinutes * MINUTE;
     const ended = (nn: EpgNowNext) =>
       nn.now ? ms(nn.now.end) > 0 && ms(nn.now.end) <= guideNow : !!nn.next && ms(nn.next.start) > 0 && ms(nn.next.start) <= guideNow;
-    if ([nnA.data, nnB.data].some((m) => m && Object.values(m).some(ended))) refreshNowNext(queryClient, now);
-  }, [queryClient, now, offsetMinutes, nnA.data, nnB.data]);
+    if ([exA.answer, exB.answer].some((m) => m && Object.values(m).some(ended))) refreshNowNext(queryClient, now);
+  }, [queryClient, now, offsetMinutes, exA.answer, exB.answer]);
 
-  const pendingA = refsA.length > 0 && nnA.isPending;
-  const pendingB = refsB.length > 0 && nnB.isPending;
-  const guidePending = pendingA || pendingB;
+  const guidePending = exA.pending || exB.pending;
   const guidePendingAt = useCallback(
     (index: number) => {
       const chunk = Math.floor(index / CHUNK);
-      return chunk === a ? pendingA : chunk === b ? pendingB : true;
+      const extras = chunk === a ? exA : chunk === b ? exB : null;
+      const e = entries[index];
+      return !extras || (!!e && extras.awaits(e.ref));
     },
-    [a, b, pendingA, pendingB],
+    [entries, a, b, exA, exB],
   );
   return useMemo(() => {
     const loaded: { index: number; channel: Channel }[] = [];

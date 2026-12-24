@@ -1,6 +1,7 @@
 import type { GuideSearchHit } from '../src/api/types';
 import { ensureSource, resetApp, rpc } from './helpers/api';
 import { expect, test } from './helpers/fixtures';
+import { guideHourPx } from './helpers/guide';
 
 async function openGuide(page: import('@playwright/test').Page, request: import('@playwright/test').APIRequestContext, name: string) {
   await resetApp(request);
@@ -99,7 +100,8 @@ test.describe('visible tile request', () => {
     const grid = await openGuide(page, request, 'Guide visible tiles first');
     quickCalls = 0;
     const before = Number(await grid.getAttribute('data-view-at'));
-    await grid.evaluate((el) => { el.scrollLeft -= 4500; });
+    const hour = await guideHourPx(grid);
+    await grid.evaluate((el, px) => { el.scrollLeft -= px; }, 15 * hour);
     await expect.poll(async () => Number(await grid.getAttribute('data-view-at'))).toBeLessThan(before - 14 * 60 * 60_000);
     await expect.poll(() => quickCalls, { timeout: 1400 }).toBeGreaterThan(0);
     await expect.poll(() => grid.evaluate((el) => {

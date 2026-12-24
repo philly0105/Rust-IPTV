@@ -4,11 +4,10 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { Channel, EpgProgram, ItemRef, Page, PageQuery, Settings } from '@/api/types';
 
 import { EpgGridPage } from '../components/EpgGridPage';
-import { EpgRibbon } from '../components/EpgRibbon';
 import { LivePage } from '../components/LivePage';
 import { HOUR, MINUTE, ms } from '../lib/epgTime';
 import { playChannel, resolveChannelSource } from '../lib/playback';
-import { StalkerPreviewQueue, isTransientEpgError } from '../lib/stalkerPreviewQueue';
+import { StalkerPreviewQueue, isTransientEpgError, resetStalkerPreviewSources } from '../lib/stalkerPreviewQueue';
 import { installDomStubs, makeChannel, program, renderAt, settings } from './harness';
 
 // Under CPU load (a cargo build alongside) the 1 s findBy/waitFor default and the 5 s test default
@@ -238,6 +237,34 @@ describe('StalkerPreviewQueue on a silent portal', () => {
     q.destroy();
   });
 
+  it('the lists of a page share the two requests a portal is asked at a time; another portal has its own', async () => {
+    resetStalkerPreviewSources();
+    const open: (() => void)[] = [];
+    const asked: string[] = [];
+    const fetch = (r: ItemRef) => {
+      asked.push(`${r.sourceId} ${r.itemId}`);
+      return new Promise<EpgProgram[]>((answer) => open.push(() => answer([])));
+    };
+    const queue = (sourceId: string) => new StalkerPreviewQueue(fetch, () => undefined, { sourceId, delayMs: 0 });
+    const lists = [queue('one'), queue('one'), queue('one')];
+    lists.forEach((q, i) => q.sync([0, 1, 2].map((n) => ({ ...ref(10 * i + n), sourceId: 'one' }))));
+    expect(asked).toEqual(['one c0', 'one c1']);
+    const other = queue('two');
+    other.sync([{ ...ref(0), sourceId: 'two' }]);
+    expect(asked).toEqual(['one c0', 'one c1', 'two c0']);
+    // Each answer lets one more go, until every list has its channels.
+    open[2]!();
+    for (const done of [0, 1, 3, 4, 5, 6, 7]) {
+      const before = asked.length;
+      open[done]!();
+      await vi.waitFor(() => expect(asked).toHaveLength(before + 1));
+    }
+    expect(asked).toHaveLength(10);
+    expect(new Set(asked).size).toBe(10);
+    [...lists, other].forEach((q) => q.destroy());
+    resetStalkerPreviewSources();
+  });
+
   it('a per-row error does not pause the source', async () => {
     const fetch = vi.fn(async (r: ItemRef) => {
       if (r.itemId === 'c0') throw new Error('no such channel');
@@ -315,14 +342,6 @@ describe('R6 round 2: layout fixes', () => {
     expect(stalkerGridLimit(wide)).toBe(16);
     const now = Date.now();
     expect(stalkerArchiveQuery(now - HOUR, now - HOUR + wide, now, 16)).toEqual({ from: now - HOUR, limit: 16 });
-  });
-
-  it('the ribbon live button keeps its name when the label is hidden on narrow panes', async () => {
-    renderAt('/', [{ path: '/', element: <EpgRibbon channel={makeChannel(4)} sourceKind="xtream" watchingLive={false} onPlayLive={() => undefined} onMapEpg={() => undefined} details /> }]);
-    const btn = await screen.findByTestId('ribbon-back-to-live');
-    // The name starts with the label's words (and names the channel it starts).
-    expect(btn.getAttribute('aria-label')).toMatch(/^Watch live, /);
-    expect(btn.querySelector('span.hidden')?.textContent).toBe('Watch live');
   });
 
   it('live components use logical, not physical, direction classes', async () => {

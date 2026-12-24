@@ -31,10 +31,9 @@ function card(page: Page, name: string) {
   return page.getByTestId('source-card').filter({ has: page.getByTestId('source-name').filter({ hasText: name }) });
 }
 
-/** Remove, from the card's More actions menu. */
+/** The card's own Remove button. */
 async function removeFromCard(page: Page, name: string): Promise<void> {
-  await card(page, name).getByRole('button', { name: `More actions for ${name}` }).click();
-  await page.getByRole('menu', { name: `More actions for ${name}` }).getByRole('menuitem', { name: 'Remove', exact: true }).click();
+  await card(page, name).getByRole('button', { name: `Remove ${name}`, exact: true }).click();
 }
 
 /** One visible toast (not the screen-reader live region that repeats its text). */
@@ -98,8 +97,21 @@ test.describe('sources: cancel and undo', () => {
   test('a refresh cancelled away from Sources shows the cancelled toast and keeps the catalog', async ({ page }) => {
     const name = 'Cancel Refresh';
     const source = await slowRefreshSource(page, name);
+    const socket = page.waitForEvent('websocket', (ws) => ws.url().endsWith('/api/events'));
     await page.goto('/dashboard');
     await expect(page.getByTestId('dashboard')).toBeVisible();
+    // Home can be up before the tab hears the server's events, and a run that ends in between shows
+    // no message: wait until an event (each change to a setting sends one) has come through.
+    let hears = false;
+    (await socket).on('framereceived', () => (hears = true));
+    let zapBanner = false;
+    await expect
+      .poll(async () => {
+        await rpc(page.request, 'settings.update', { patch: { zapBanner } });
+        zapBanner = !zapBanner;
+        return hears;
+      })
+      .toBe(true);
 
     // The refresh blocks until it ends. The server broadcasts its import.progress events to this tab.
     const refresh = page.request
@@ -118,6 +130,9 @@ test.describe('sources: cancel and undo', () => {
     consoleLog.allow(CANCELLED_LOAD);
     const name = 'Stop All';
     const source = await slowRefreshSource(page, name);
+    // Refresh all is there once there is more than one source. They go in order, one at a time, so
+    // the stop also keeps this second one from starting.
+    const next = await rpc<Source>(page.request, 'sources.add', m3uArgs('Not Reached', `${M3U_URL}?copy=next`));
     await page.goto('/sources');
     await expect(card(page, name)).toBeVisible();
 
@@ -127,12 +142,13 @@ test.describe('sources: cancel and undo', () => {
     await expect(card(page, name).getByTestId('import-progress')).toBeVisible({ timeout: 20_000 });
     await stop.click();
 
-    await expect(toastItem(page, 'Refresh stopped: 0 of 1 done')).toBeVisible({ timeout: 20_000 });
+    await expect(toastItem(page, 'Refresh stopped: 0 of 2 done')).toBeVisible({ timeout: 20_000 });
     await expect(stop).toBeHidden();
     await expect(page.getByTestId('sources-refresh-all')).toBeEnabled();
     // The card says the run was cancelled, not that it failed.
     await expect(card(page, name).getByTestId('source-error')).toHaveCount(0);
     await expectCatalogKept(page, source.id);
+    expect((await rpc<Source>(page.request, 'sources.get', { id: next.id })).lastRefreshAt).toBe(next.lastRefreshAt);
   });
 
   test('removing a source offers Undo; Undo restores it', async ({ page }) => {

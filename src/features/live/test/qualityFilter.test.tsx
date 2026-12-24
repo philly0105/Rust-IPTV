@@ -10,7 +10,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import type { Channel, Page, PageQuery, Settings } from '@/api/types';
 
-import { resetChannelListMemory } from '../components/ChannelList';
 import { EpgGridPage } from '../components/EpgGridPage';
 import { LivePage } from '../components/LivePage';
 import { installDomStubs, makeChannel, renderAt, settings } from './harness';
@@ -97,7 +96,6 @@ beforeEach(() => {
   h['recent.list'] = () => [];
   h['remote.status'] = () => ({ running: false, port: 7310 });
   h['catalog.item'] = (a) => makeChannel(Number((a as { ref: { itemId: string } }).ref.itemId.slice(1)));
-  resetChannelListMemory();
   fakes.usePlayerStore.setState({ source: undefined } as never);
 });
 afterEach(() => {
@@ -110,7 +108,7 @@ describe('Live TV quality picker', () => {
     await screen.findByText('Channel 0');
     const button = await screen.findByRole('button', { name: 'Channel quality, Any quality' });
     expect(button.getAttribute('aria-haspopup')).toBe('dialog');
-    const pale = () => trigger().className.split(' ').includes('on-pale');
+    const pale = () => trigger().hasAttribute('data-on');
     expect(pale()).toBe(false);
 
     fireEvent.click(button);

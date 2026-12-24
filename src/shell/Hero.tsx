@@ -1,8 +1,8 @@
-import { Maximize2 } from 'lucide-react';
+import { Maximize2, Play } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentPropsWithRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { cn, motionOff, QUARTER_BLUR, useImageChain, type RoomSeed } from '@/ui';
+import { Button, cn, motionOff, QUARTER_BLUR, useImageChain, type ButtonProps, type RoomSeed } from '@/ui';
 
 import { useRoom } from './ambient';
 import { Ident } from './Ident';
@@ -59,9 +59,18 @@ const DISSOLVE_MS = 720;
 const WIDE_ENOUGH = 1.25;
 const LARGE_ENOUGH = 560;
 
+/** The place of a picture shown whole: its height, and how far from the inline end it stands. The words read it too. */
+const FRAME =
+  '[--frame-h:min(44vh,27vw,var(--hero-h,100vh)-var(--top-bar)-2.5rem)] [--frame-end:9vw] max-[1000px]:[--frame-end:var(--page-gutter)]';
+
 /** Shown whole at the inline end, clear of the words and of what follows the hero: an upright poster, or a still too small to fill a window. */
 const FRAMED =
-  'absolute top-[calc(var(--top-bar)+1.25rem)] end-[9vw] h-[min(44vh,27vw,var(--hero-h,100vh)-var(--top-bar)-2.5rem)] max-w-[34vw] rounded-lg object-contain shadow-3 max-sm:start-1/2 max-sm:end-auto max-sm:top-[4.75rem] max-sm:h-[38vw] max-sm:max-w-[70vw] max-sm:-translate-x-1/2 max-sm:rtl:translate-x-1/2';
+  'absolute top-[calc(var(--top-bar)+1.25rem)] end-(--frame-end) h-(--frame-h) max-w-[34vw] rounded-lg object-contain shadow-3 max-sm:start-1/2 max-sm:end-auto max-sm:top-[4.75rem] max-sm:h-[38vw] max-sm:max-w-[70vw] max-sm:-translate-x-1/2 max-sm:rtl:translate-x-1/2';
+
+/** The words end before the picture the hero shows whole (the newest one: another may be dissolving under it). */
+const BESIDE_FRAMED =
+  'sm:group-has-[:last-child>[data-hero-framed=poster]]/hero:max-w-[min(var(--words-w),calc(100%+var(--page-gutter)-var(--frame-end)-var(--frame-h)*2/3-1rem))] ' +
+  'sm:group-has-[:last-child>[data-hero-framed=still]]/hero:max-w-[min(var(--words-w),calc(100%+var(--page-gutter)-var(--frame-end)-34vw-1rem))]';
 
 /** A field of the picture's own colours, melting into the room. */
 function Field({ url, onLoad, onError }: { url: string; onLoad?: () => void; onError?: () => void }) {
@@ -95,7 +104,7 @@ function HeroPicture({ art, onReady }: { art: HeroArt; onReady: () => void }) {
         framed ? (
           <>
             <Field url={wide.url} />
-            <img src={wide.url} alt="" draggable={false} referrerPolicy="no-referrer" className={FRAMED} />
+            <img src={wide.url} alt="" draggable={false} referrerPolicy="no-referrer" className={FRAMED} data-hero-framed="still" />
           </>
         ) : (
           <span className="absolute inset-0 block overflow-hidden melt">
@@ -120,7 +129,7 @@ function HeroPicture({ art, onReady }: { art: HeroArt; onReady: () => void }) {
       ) : poster.url ? (
         <>
           <Field url={poster.url} onLoad={show} onError={poster.onError} />
-          <img src={poster.url} alt="" draggable={false} referrerPolicy="no-referrer" className={FRAMED} />
+          <img src={poster.url} alt="" draggable={false} referrerPolicy="no-referrer" className={FRAMED} data-hero-framed="poster" />
         </>
       ) : (
         <span className="absolute inset-0 block melt">{art.backdrop ?? <Ident name={art.name} logo={art.logo} number={art.number} sourceId={art.sourceId} hero />}</span>
@@ -203,7 +212,7 @@ export function HeroBackdrop({ art, playing = false, className }: HeroBackdropPr
   const live = !!art?.live;
   const onAir = live && moving;
   return (
-    <div aria-hidden data-hero-art="" className={cn('pointer-events-none absolute inset-x-0 top-0 -z-1', className)}>
+    <div aria-hidden data-hero-art="" className={cn('pointer-events-none absolute inset-x-0 top-0 -z-1', FRAME, className)}>
       <div className={cn('absolute inset-0 motion-safe:transition-opacity motion-safe:duration-500', moving && 'opacity-0 motion-safe:delay-300')}>
         <HeroPictures art={art} />
       </div>
@@ -258,7 +267,7 @@ export function Hero({ size, art, playing = false, children, words, aside, below
   const movable = usePlaying((s) => s.movable) && playing;
   const live = !!art?.live;
   return (
-    <section data-hero={size} className={cn('relative -mt-(--top-bar) grid shrink-0 grid-cols-[minmax(0,1fr)]', HEIGHT[size], className)} {...rest}>
+    <section data-hero={size} className={cn('group/hero relative -mt-(--top-bar) grid shrink-0 grid-cols-[minmax(0,1fr)]', FRAME, HEIGHT[size], className)} {...rest}>
       {/* A channel's logo stands above what `aside` puts at the same end. */}
       <HeroBackdrop art={art} playing={playing} className={cn('h-[min(92vh,56.25vw)] max-sm:h-[74vw]', aside && 'sm:[--ident-at:30%]')} />
       {movable && <HeroOpen />}
@@ -275,7 +284,15 @@ export function Hero({ size, art, playing = false, children, words, aside, below
         )}
       >
         <div className="flex min-w-0 flex-wrap items-end justify-between gap-x-10 gap-y-4">
-          <div key={art?.id} {...words} className={cn('pointer-events-auto grid min-w-0 flex-[1_1_18rem] grid-cols-[minmax(0,1fr)] gap-3 words-in max-sm:gap-2.5', size === 'title' ? 'max-w-[58rem]' : 'max-w-[41rem]')}>
+          <div
+            key={art?.id}
+            {...words}
+            className={cn(
+              'pointer-events-auto grid max-w-(--words-w) min-w-0 flex-[1_1_18rem] grid-cols-[minmax(0,1fr)] gap-3 words-in max-sm:gap-2.5',
+              size === 'title' ? '[--words-w:58rem]' : '[--words-w:41rem]',
+              !movable && BESIDE_FRAMED,
+            )}
+          >
             {children}
           </div>
           {aside && <div className="pointer-events-auto flex max-w-full shrink-0 flex-wrap items-center gap-2.5">{aside}</div>}
@@ -294,4 +311,30 @@ export function HeroText({ className, ...rest }: ComponentPropsWithRef<'p'>) {
 /** The buttons of a hero: the white one first. */
 export function HeroActions({ className, ...rest }: ComponentPropsWithRef<'div'>) {
   return <div data-hero-actions="" className={cn('mt-2 flex flex-wrap items-center gap-2.5 max-sm:mt-1.5 max-sm:gap-2', className)} {...rest} />;
+}
+
+export interface HeroPlayProps extends Omit<ButtonProps, 'variant' | 'size' | 'onClick'> {
+  /** What the page is about plays in the app already (useIsPlaying). */
+  playing: boolean;
+  onPlay(): void;
+}
+
+/**
+ * The white button of a hero: it starts what the page is about. While that plays already, it gives it
+ * the whole window instead, which asks the provider for nothing.
+ */
+export function HeroPlay({ playing, onPlay, icon, disabled, children, ...rest }: HeroPlayProps) {
+  const { t } = useTranslation('player');
+  return (
+    <Button
+      variant="primary"
+      size="lg"
+      icon={playing ? <Maximize2 aria-hidden size={18} /> : (icon ?? <Play aria-hidden size={18} className="fill-current" />)}
+      disabled={disabled && !playing}
+      onClick={() => (playing ? void openPlayer() : onPlay())}
+      {...rest}
+    >
+      {playing ? t('windowFill') : children}
+    </Button>
+  );
 }

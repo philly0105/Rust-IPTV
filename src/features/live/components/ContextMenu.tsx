@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { createPortal } from 'react-dom';
 
 import { MENU_BOX, MENU_DANGER, MENU_ITEM, MENU_ITEM_PLAIN, MENU_SHEET_QUERY, TOUCH_TARGET, cn, usePresence } from '@/ui';
+import { laidOutSize, placeMenu } from '@/ui/Menu';
 import { portalContainer } from '@/ui/portal';
 
 import { documentIsRtl } from '../lib/rtl';
@@ -57,6 +58,16 @@ export function tidyEntries(entries: readonly MenuEntry[]): MenuEntry[] {
 }
 
 /**
+ * The menu button that opened a menu at `pos`: it has the focus, and the point is on it or just under
+ * it. A right click elsewhere has none, whatever has the focus.
+ */
+function openerAt(pos: { x: number; y: number }): DOMRect | null {
+  const button = document.activeElement?.closest('[aria-haspopup="menu"]');
+  const r = button?.getBoundingClientRect();
+  return r && pos.x >= r.left - 1 && pos.x <= r.right + 1 && pos.y >= r.top && pos.y <= r.bottom + 12 ? r : null;
+}
+
+/**
  * Cursor-positioned menu (right click, the context-menu key, a long press). It looks and behaves
  * like the kit `Menu` (same items, rules, touch targets, type-ahead and pop animation), which only
  * opens from a trigger button: arrow keys move, Home/End jump, a letter finds the next item that
@@ -105,13 +116,20 @@ export function ContextMenu({
       ref.current.focus({ preventScroll: true });
       return;
     }
-    const r = ref.current.getBoundingClientRect();
-    // In RTL the menu grows from the pointer toward the inline end (leftward), like native menus.
-    const want = documentIsRtl() ? pos.x - r.width : pos.x;
-    const left = Math.min(want, window.innerWidth - r.width - 8);
-    const above = pos.y + r.height > window.innerHeight - 8;
-    const top = above ? Math.max(8, pos.y - r.height) : pos.y;
-    setPlace({ left: Math.max(8, left), top, above });
+    const r = laidOutSize(ref.current);
+    const rtl = documentIsRtl();
+    const opener = openerAt(pos);
+    if (opener) {
+      // As the kit's Menu stands by its button: under it, over it, or beside it, never on it.
+      const p = placeMenu(opener, r, { width: window.innerWidth, height: window.innerHeight }, { align: 'start', rtl });
+      setPlace({ left: p.left, top: p.top, above: p.side === 'above' });
+    } else {
+      // In RTL the menu grows from the pointer toward the inline end (leftward), like native menus.
+      const left = Math.min(rtl ? pos.x - r.width : pos.x, window.innerWidth - r.width - 8);
+      const above = pos.y + r.height > window.innerHeight - 8;
+      const top = above ? Math.max(8, pos.y - r.height) : pos.y;
+      setPlace({ left: Math.max(8, left), top, above });
+    }
     ref.current.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus();
   }, [pos]);
 

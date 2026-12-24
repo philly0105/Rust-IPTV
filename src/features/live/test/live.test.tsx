@@ -4,9 +4,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { Channel, Page, PageQuery } from '@/api/types';
 
 import { EpgGridPage } from '../components/EpgGridPage';
-import { EpgRibbon } from '../components/EpgRibbon';
 import { LivePage } from '../components/LivePage';
-import { HOUR, MINUTE } from '../lib/epgTime';
+import { MINUTE } from '../lib/epgTime';
 import { findCell, installDomStubs, makeChannel, program, renderAt, settings } from './harness';
 
 const rpcMock = vi.hoisted(() => {
@@ -215,72 +214,6 @@ describe('LivePage', () => {
   });
 });
 
-describe('EpgRibbon', () => {
-  it('shows what is on now and what comes next', async () => {
-    const now = Date.now();
-    rpcMock.handlers['epg.programs'] = () => [
-      program('Morning News', now - 2 * HOUR, now - 30 * MINUTE),
-      program('Midday Report', now - 30 * MINUTE, now + 30 * MINUTE),
-      program('Evening Film', now + 30 * MINUTE, now + 2 * HOUR),
-    ];
-    const ch = makeChannel(0);
-    renderAt('/', [{ path: '/', element: <EpgRibbon channel={ch} sourceKind="xtream" watchingLive onPlayLive={() => undefined} onMapEpg={() => undefined} /> }]);
-
-    const ribbon = await screen.findByTestId('epg-ribbon');
-    await waitFor(() => expect(ribbon.textContent).toContain('Midday Report'));
-    // The kit LIVE pill (upper case through CSS).
-    expect(ribbon.querySelector('[data-live-pill]')).not.toBeNull();
-    expect(screen.getByRole('button', { name: /Evening Film/ })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Midday Report.*on now/ })).toBeTruthy();
-    // archive channel: the ended programme offers catch-up
-    expect(screen.getByRole('button', { name: /Morning News.*catch-up available/ })).toBeTruthy();
-  });
-
-  it('plays catch-up for an ended programme on an archive channel', async () => {
-    const now = Date.now();
-    rpcMock.handlers['epg.programs'] = () => [program('Morning News', now - 2 * HOUR, now - 30 * MINUTE), program('Now', now - 30 * MINUTE, now + HOUR)];
-    rpcMock.handlers['xtream.catchupUrl'] = () => ({ url: 'http://x/timeshift.ts', kind: 'direct', title: 'Channel 0', isLive: false, isRadio: false });
-    renderAt('/', [
-      { path: '/', element: <EpgRibbon channel={makeChannel(0)} sourceKind="xtream" watchingLive onPlayLive={() => undefined} onMapEpg={() => undefined} /> },
-    ]);
-    fireEvent.click(await screen.findByRole('button', { name: /Morning News/ }));
-    await waitFor(() => expect(fakes.recorded.playSource.length).toBe(1));
-    const args = rpcMock.calls.find((c) => c.cmd === 'xtream.catchupUrl')!.args as { durationMinutes: number };
-    expect(args.durationMinutes).toBe(90);
-    expect(fakes.recorded.playSource[0]).toMatchObject({ url: 'http://x/timeshift.ts', subtitle: 'Morning News', isLive: false });
-  });
-
-  it('plays M3U catch-up through the channel catchup attributes', async () => {
-    const now = Date.now();
-    const start = now - 2 * HOUR;
-    rpcMock.handlers['sources.get'] = () => ({ id: 'src1', kind: 'm3u', name: 'List', m3u: { origin: 'url', headers: { userAgent: 'UA/1' } } });
-    rpcMock.handlers['epg.programs'] = () => [program('Morning News', start, now - 30 * MINUTE), program('Now', now - 30 * MINUTE, now + HOUR)];
-    const ch = { ...makeChannel(0), url: 'http://mock/live/demo/secret/104.m3u8', catchup: { type: 'append', days: 3, source: '?utc={utc}&lutc={lutc}' } };
-    renderAt('/', [{ path: '/', element: <EpgRibbon channel={ch} sourceKind="m3u" watchingLive onPlayLive={() => undefined} onMapEpg={() => undefined} /> }]);
-    fireEvent.click(await screen.findByRole('button', { name: /Morning News.*catch-up available/ }));
-    await waitFor(() => expect(fakes.recorded.playSource.length).toBe(1));
-    const src = fakes.recorded.playSource[0]!;
-    expect(src.url.startsWith(`http://mock/live/demo/secret/104.m3u8?utc=${Math.floor(start / 1000)}&lutc=`)).toBe(true);
-    expect(src).toMatchObject({ kind: 'hls', isLive: false, subtitle: 'Morning News', headers: { userAgent: 'UA/1' } });
-  });
-
-  it('list mode follows settings.epgViewMode', async () => {
-    const now = Date.now();
-    rpcMock.handlers['settings.get'] = () => settings({ epgViewMode: 'list' });
-    rpcMock.handlers['epg.programs'] = () => [program('Midday Report', now - 30 * MINUTE, now + 30 * MINUTE), program('Evening Film', now + 30 * MINUTE, now + 2 * HOUR)];
-    renderAt('/', [{ path: '/', element: <EpgRibbon channel={makeChannel(5)} sourceKind="m3u" watchingLive onPlayLive={() => undefined} onMapEpg={() => undefined} /> }]);
-    expect(await screen.findByRole('list', { name: 'List' })).toBeTruthy();
-    expect((await screen.findAllByText('Evening Film')).length).toBeGreaterThan(0);
-  });
-
-  it('offers EPG mapping when a channel has no guide data', async () => {
-    const onMap = vi.fn();
-    renderAt('/', [{ path: '/', element: <EpgRibbon channel={makeChannel(7)} sourceKind="m3u" watchingLive onPlayLive={() => undefined} onMapEpg={onMap} /> }]);
-    fireEvent.click(await screen.findByRole('button', { name: 'Match guide channel' }));
-    expect(onMap).toHaveBeenCalled();
-  });
-});
-
 describe('EpgGridPage', () => {
   it('renders virtualized rows and requests the grid in row chunks', async () => {
     const now = Date.now();
@@ -296,7 +229,7 @@ describe('EpgGridPage', () => {
     for (const c of gridCalls) expect((c.args as { refs: unknown[] }).refs.length).toBeLessThanOrEqual(40);
 
     // A press on a programme brings it to the top of the page, with what can be done about it.
-    fireEvent.click(screen.getByRole('button', { name: /Show c1/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Show c1,/ }));
     await waitFor(() => expect(screen.getByTestId('guide-top-title').textContent).toBe('Show c1'));
     expect(within(screen.getByTestId('guide-top')).getByRole('button', { name: 'Watch live' })).toBeTruthy();
   });

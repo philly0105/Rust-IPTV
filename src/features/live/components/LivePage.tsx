@@ -282,7 +282,7 @@ export function LivePage({ mode = 'live' }: { mode?: 'live' | 'radio' }) {
     }),
     [t, language, now, offset, strip, playingKey, settings.data?.openStreamOnDoubleClick, locksPending, locks, sourceOf, hearts, play, openChannel],
   );
-  const liveFavorites = useMemo((): LiveShared => ({ ...live, play: playFavorite }), [live, playFavorite]);
+  const liveFavorites = useMemo((): LiveShared => ({ ...live, allFavorites: true, play: playFavorite }), [live, playFavorite]);
   const favorites = useMemo(() => ({ id: LIVE_VIEW_ID.favorites, title: t('favoritesGroup'), live: liveFavorites }), [t, liveFavorites]);
   const shortEpg = useShortEpgEnabled(kind);
   // Asks for nothing itself: it hears whether the portal answers the lists, and asks again for all of them.
@@ -546,8 +546,14 @@ export function LivePage({ mode = 'live' }: { mode?: 'live' | 'radio' }) {
           channel={top.channel}
           kind={topKind}
           on={locksPending ? { nowNext: undefined, pending: true } : topNow}
-          archive={topArchive}
-          resume={resume ? { title: resume.program.title, label: t('idleCatchupAt', { title: resume.program.title, count: Math.max(1, Math.round(resume.positionSeconds / 60)) }) } : undefined}
+          archive={topLocked ? topArchive && { title: plainChannelName(top.channel.name, strip), program: undefined } : topArchive}
+          resume={
+            resume
+              ? topLocked
+                ? { title: undefined, label: t('resumeChannel', { name: plainChannelName(top.channel.name, strip) }) }
+                : { title: resume.program.title, label: t('idleCatchupAt', { title: resume.program.title, count: Math.max(1, Math.round(resume.positionSeconds / 60)) }) }
+              : undefined
+          }
           favorite={topFavored}
           locked={topLocked && !locksPending}
           now={now}
@@ -569,7 +575,8 @@ export function LivePage({ mode = 'live' }: { mode?: 'live' | 'radio' }) {
         sourceId={sourceId}
         sources={sources ?? NO_LISTS}
         source={own}
-        groups={inRegion ?? NO_GROUPS}
+        // One group is all channels under another name: it has a chip only while it is the one open.
+        groups={(groups?.length === 1 && groups[0]!.id !== opened ? undefined : inRegion) ?? NO_GROUPS}
         lists={radio ? NO_LISTS : (lists.data ?? NO_LISTS)}
         activeId={opened}
         searching={!!found}
@@ -579,6 +586,7 @@ export function LivePage({ mode = 'live' }: { mode?: 'live' | 'radio' }) {
         quality={quality}
         layout={layout}
         onLayout={onLayout}
+        onListMenu={openList}
         panel={{
           open: panelOpen,
           onClose: closePanel,
@@ -630,9 +638,10 @@ export function LivePage({ mode = 'live' }: { mode?: 'live' | 'radio' }) {
 
       <DigitOsd state={number.readout} />
       <ProgramsSheet
-        channel={programsOf}
+        // Until the lock list is in it can neither name programmes nor say that the channel is locked.
+        channel={locksPending ? null : programsOf}
         kind={programsOf ? sourceOf(programsOf.ref.sourceId)?.kind : undefined}
-        locked={!!programsOf && (locksPending || locks.channelLocked(programsOf))}
+        locked={!!programsOf && locks.channelLocked(programsOf)}
         now={now}
         guideHref={programsOf ? guideHref(programsOf.categoryId || undefined, programsOf) : ''}
         from={location.pathname + location.search}

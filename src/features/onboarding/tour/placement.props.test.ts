@@ -4,9 +4,9 @@ import { describe, expect, it } from 'vitest';
 import { spotlightBox } from './placement';
 
 /** The spotlight's ring is drawn this far outside its box. */
-const RING = 2;
+const RING = 3;
 
-describe('spotlightBox props (4cb521a5: the ring round a rail item ran from the window edge)', () => {
+describe('spotlightBox props (4cb521a5: the ring round an anchor at the edge ran out of the window)', () => {
   it('keeps the ring off every window edge, wherever the anchor sits', () => {
     const check = (anchor: { left: number; top: number; width: number; height: number }, vw: number, vh: number) => {
       const b = spotlightBox(anchor, vw, vh);
@@ -15,8 +15,9 @@ describe('spotlightBox props (4cb521a5: the ring round a rail item ran from the 
       expect(b.left + b.width + RING).toBeLessThan(vw);
       expect(b.top + b.height + RING).toBeLessThan(vh);
     };
-    // The concrete case: a rail item 8 px from the window's left edge.
-    check({ top: 640, left: 8, width: 232, height: 40 }, 1440, 900);
+    // The concrete cases: the bar close to the top, and a phone's tabs, which run from edge to edge.
+    check({ top: 8, left: 320, width: 800, height: 52 }, 1440, 900);
+    check({ top: 784, left: 0, width: 390, height: 60 }, 390, 844);
     fc.assert(
       fc.property(
         fc.integer({ min: 320, max: 3840 }),

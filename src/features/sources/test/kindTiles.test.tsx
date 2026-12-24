@@ -17,7 +17,7 @@ describe('SourceKindRows', () => {
     expect(rows.map((b) => b.dataset.testid)).toEqual(['onboard-xtream', 'onboard-m3u', 'onboard-stalker']);
     const xtream = rows[0]!;
     expect(xtream.textContent).toContain('Xtream CodesMost common');
-    expect(xtream.textContent).toContain('Live TV, movies and series from an account login.');
+    expect(xtream.textContent).toContain('Live TV, movies and shows from an account login.');
     expect(xtream.textContent).toContain('Server, username and password');
     fireEvent.click(xtream);
     expect(onPick).toHaveBeenCalledWith('xtream');

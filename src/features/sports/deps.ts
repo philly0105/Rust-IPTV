@@ -19,6 +19,7 @@ export {
   Button,
   CARD_ART,
   CARD_ROOT,
+  Checkbox,
   ChipRow,
   Dialog,
   EmptyState,
@@ -46,7 +47,7 @@ export type { RoomSeed } from '@/ui';
 export { CardMenuButton, buttonMenuAnchor, menuHandlers } from '@/shell/cardMenu';
 export { Hero, HeroActions, HeroText, type HeroArt } from '@/shell/Hero';
 export { openPlayer } from '@/shell/playFromShell';
-export { usePlaying, type PlayingItem } from '@/shell/playing';
+export { playsHere, usePlaying, type PlayingItem } from '@/shell/playing';
 export { SearchEverythingLink } from '@/shell/SearchEverythingLink';
 export { useShell } from '@/shell/store';
 export { Tools } from '@/shell/Tools';

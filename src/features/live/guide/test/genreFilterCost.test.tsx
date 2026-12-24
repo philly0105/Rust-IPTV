@@ -3,12 +3,13 @@
  * 50,000-channel guide the click used to walk every row and probe the query cache for each one
  * outside the loaded pages.
  */
-import { cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, configure, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Channel, EpgProgram, Page, PageQuery } from '@/api/types';
 
 import { EpgGridPage } from '../../components/EpgGridPage';
+import { preloadScopePickerList } from '../../components/ScopePicker';
 import { defaultStart } from '../layout';
 import { HOUR } from '../../lib/epgTime';
 import { createRpcMock, installDomStubs, makeChannel, newClient, program, renderGuide, settings } from './harness';
@@ -32,9 +33,10 @@ const TOTAL = 50_000;
 const key = (r: Channel['ref']) => `${r.sourceId}|${r.contentType}|${r.itemId}`;
 
 vi.setConfig({ testTimeout: 20_000 });
-beforeAll(() => {
+beforeAll(async () => {
   installDomStubs();
   configure({ asyncUtilTimeout: 8000 });
+  await preloadScopePickerList();
 });
 beforeEach(() => {
   rpc.reset();
@@ -80,9 +82,11 @@ describe('the genre filter on a 50,000-channel guide (GD-GENRE)', () => {
     renderGuide({ path: `/epg?source=src1&at=${defaultStart(Date.now())}`, routes: [{ path: '/epg', element: <EpgGridPage /> }] }, client);
     await screen.findByRole('button', { name: /^c1 P0,/ });
     const probes = vi.spyOn(client, 'getQueryData');
-    const chips = screen.getByRole('group', { name: 'Filter by genre' });
+    fireEvent.click(screen.getByRole('combobox', { name: 'Filter by genre' }));
+    const sports = screen.getByRole('option', { name: /^Sports/ });
+    probes.mockClear();
     const t0 = performance.now();
-    fireEvent.click(within(chips).getByRole('button', { name: 'Sports' }));
+    fireEvent.click(sports);
     const clickMs = performance.now() - t0;
     const note = screen.getByTestId('guide-genre-note');
     await waitFor(() => expect(note.textContent).toMatch(/^Filtered to Sports\. Matching programmes: \d+$/));

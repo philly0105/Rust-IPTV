@@ -2,7 +2,7 @@
  * The guide's view picker marks Favorites with Live TV's heart (round 3 moved Live's favourites
  * from a star to a heart; the guide kept the star, so one view had two icons a button apart).
  */
-import { cleanup, configure, fireEvent, screen, within } from '@testing-library/react';
+import { cleanup, configure, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Category, Channel, Page, PageQuery } from '@/api/types';
@@ -76,9 +76,8 @@ describe("the guide's view picker", () => {
         },
       ],
     });
-    await screen.findByText('Channel 0');
-    const picker = screen.getByTestId('guide-group');
-    fireEvent.click(within(picker).queryByRole('button') ?? picker);
+    await screen.findByText('Channel 0', { selector: '[role="grid"] *' });
+    fireEvent.click(screen.getByTestId('guide-scope'));
     const option = (await screen.findAllByText('Favorites')).map((el) => el.closest('[role=option], button, li')).find(Boolean)!;
     expect(option.querySelector('svg.lucide-heart')).not.toBeNull();
     expect(option.querySelector('svg.lucide-star')).toBeNull();

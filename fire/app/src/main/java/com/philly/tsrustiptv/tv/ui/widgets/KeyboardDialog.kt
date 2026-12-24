@@ -297,7 +297,7 @@ fun PinDialog(
             Text(title, style = Tsr.type.title, fontWeight = FontWeight.SemiBold, color = colors.fg, textAlign = TextAlign.Center)
             if (message.isNotEmpty()) {
                 Spacer(Modifier.height(6.dp))
-                Text(message, style = Tsr.type.caption, color = colors.fgMuted, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(message, style = Tsr.type.caption, color = colors.fgMuted, textAlign = TextAlign.Center, maxLines = 4, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.height(18.dp))
             // How many digits are in is read inside the dots alone, so a digit composes the dots

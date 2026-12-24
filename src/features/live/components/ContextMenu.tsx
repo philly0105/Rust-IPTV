@@ -228,11 +228,11 @@ export function ContextMenu({
             <div className={cn('flex min-w-0 items-center gap-3 px-3.5', sheet ? 'pt-2.5 pb-2.5' : 'pt-2 pb-2')} data-testid="context-menu-header">
               {view.header.media ? <span className="shrink-0">{view.header.media}</span> : null}
               <span className="flex min-w-0 flex-col">
-                <span dir="auto" className={cn('truncate font-semibold text-fg', sheet ? 'text-body' : 'text-ui')}>
+                <span dir="auto" className={cn('truncate text-match-parent font-semibold text-fg', sheet ? 'text-body' : 'text-ui')}>
                   {view.header.title}
                 </span>
                 {view.header.subtitle ? (
-                  <span dir="auto" className="truncate text-caption text-fg-subtle">
+                  <span dir="auto" className="truncate text-match-parent text-caption text-fg-subtle">
                     {view.header.subtitle}
                   </span>
                 ) : null}

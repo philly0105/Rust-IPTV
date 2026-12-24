@@ -445,11 +445,11 @@ export function Menu({ items, label, trigger, triggerIcon, triggerClassName, too
                 <div className="flex min-w-0 items-center gap-3 px-3.5 pt-2.5 pb-2.5" data-testid="menu-sheet-header">
                   {sheetHeader.media ? <span className="shrink-0">{sheetHeader.media}</span> : null}
                   <span className="flex min-w-0 flex-col">
-                    <span dir="auto" className="truncate text-body font-semibold text-fg">
+                    <span dir="auto" className="truncate text-match-parent text-body font-semibold text-fg">
                       {sheetHeader.title}
                     </span>
                     {sheetHeader.subtitle ? (
-                      <span dir="auto" className="truncate text-caption text-fg-subtle">
+                      <span dir="auto" className="truncate text-match-parent text-caption text-fg-subtle">
                         {sheetHeader.subtitle}
                       </span>
                     ) : null}

@@ -748,30 +748,30 @@ export function CommandPalette() {
   // The library and the guide answer after a pause and can rank above the rows already shown.
   // cmdk keeps its selection on the row it had, so that row slid down and Enter no longer ran
   // the top match: until the user picks a row (the arrows, the pointer), each new answer puts
-  // the selection back on the first row, as a new query does.
+  // the selection back on the first row, as a new query does. A row picked with the arrows stays
+  // picked and is brought back into view, since those answers push it down the list.
   const listRef = useRef<HTMLDivElement>(null);
-  const steered = useRef(false);
+  const steered = useRef<'keys' | 'pointer' | null>(null);
   const lastQuery = useRef(query);
   useLayoutEffect(() => {
     const list = listRef.current;
     if (lastQuery.current !== query) {
       lastQuery.current = query;
-      steered.current = false;
+      steered.current = null;
     }
-    if (!list || steered.current) return;
-    list.scrollTop = 0;
+    if (!list || steered.current === 'pointer') return;
+    if (!steered.current) list.scrollTop = 0;
     const raf = requestAnimationFrame(() => {
-      if (steered.current) return;
-      list.scrollTop = 0;
-      const first = list.querySelector<HTMLElement>('[cmdk-item]')?.getAttribute('data-value');
-      if (first != null) setSelected(first);
+      if (steered.current === 'pointer') return;
+      if (!steered.current) {
+        list.scrollTop = 0;
+        const first = list.querySelector<HTMLElement>('[cmdk-item]')?.getAttribute('data-value');
+        if (first != null) setSelected(first);
+      }
       list.querySelector<HTMLElement>('[cmdk-item][data-selected="true"]')?.scrollIntoView?.({ block: 'nearest' });
     });
     return () => cancelAnimationFrame(raf);
   }, [query, ranked]);
-  const steer = () => {
-    steered.current = true;
-  };
 
   // The list fades out at its bottom edge while more of it is below, so the row the edge cuts
   // reads as continuing, not as a layout fault (the shortcut reference fades the same way).
@@ -801,9 +801,12 @@ export function CommandPalette() {
     setTimeout(fn, 0);
   };
 
-  const row = 'flex h-12 cursor-pointer items-center gap-3 rounded-lg px-3.5 text-ui text-fg';
+  const row = 'flex h-12 cursor-pointer items-center gap-3 rounded-lg px-3.5 text-ui text-fg max-sm:h-14';
   const iconTile = 'grid size-8 shrink-0 place-items-center overflow-hidden rounded-sm text-fg-muted';
-  const detailText = 'max-w-44 shrink-0 truncate text-body-sm text-fg-subtle';
+  const titleText = 'min-w-0 flex-1 truncate text-match-parent max-sm:flex-none';
+  // Beside the title; under it on a phone, where a line has room for one of the two.
+  const details = 'flex shrink-0 gap-3 max-sm:min-w-0 max-sm:shrink max-sm:gap-2';
+  const detailText = 'max-w-44 shrink-0 truncate text-body-sm text-fg-subtle max-sm:min-w-0 max-sm:shrink max-sm:text-caption';
 
   return (
     <Dialog
@@ -829,7 +832,7 @@ export function CommandPalette() {
         value={selected}
         onValueChange={setSelected}
         onKeyDown={(e) => {
-          if (['ArrowDown', 'ArrowUp', 'Home', 'End', 'PageDown', 'PageUp'].includes(e.key)) steer();
+          if (['ArrowDown', 'ArrowUp', 'Home', 'End', 'PageDown', 'PageUp'].includes(e.key)) steered.current = 'keys';
         }}
         className="flex flex-col"
       >
@@ -846,7 +849,9 @@ export function CommandPalette() {
         </div>
         <Cmdk.List
           ref={listRef}
-          onPointerMove={steer}
+          onPointerMove={() => {
+            steered.current = 'pointer';
+          }}
           data-fade-bottom={moreBelow || undefined}
           style={fadeMask(false, moreBelow)}
           // Tall enough on a 900 px window for the first suggested action to show whole.
@@ -888,28 +893,34 @@ export function CommandPalette() {
                         )}
                       </span>
                     )}
-                    {it.channel ? (
-                      <ChannelName name={it.title} strip={prefs.stripCountryPrefix} title={it.title} className="min-w-0 flex-1 truncate text-match-parent" />
-                    ) : (
-                      <span dir="auto" title={it.title} className="min-w-0 flex-1 truncate text-match-parent">
-                        {it.title}
-                      </span>
-                    )}
-                    {/* Capped, so a long channel group or source name never squeezes the title. */}
-                    {it.detailGroup && <ChannelName name={it.detailGroup} title={it.detailGroup} className={detailText} />}
-                    {it.detail?.map((d, i) => (
-                      <span key={i} dir="auto" title={d} className={detailText}>
-                        {d}
-                      </span>
-                    ))}
-                    {it.detailChannel && (
-                      <ChannelName name={it.detailChannel} strip={prefs.stripCountryPrefix} title={it.detailChannel} className={detailText} />
-                    )}
-                    {it.wideDetail && (
-                      <span dir="auto" title={it.wideDetail} className={cn(detailText, 'max-sm:hidden')}>
-                        {it.wideDetail}
-                      </span>
-                    )}
+                    <span className="flex min-w-0 flex-1 items-center gap-3 max-sm:flex-col max-sm:items-stretch max-sm:gap-0">
+                      {it.channel ? (
+                        <ChannelName name={it.title} strip={prefs.stripCountryPrefix} title={it.title} className={titleText} />
+                      ) : (
+                        <span dir="auto" title={it.title} className={titleText}>
+                          {it.title}
+                        </span>
+                      )}
+                      {/* Capped, so a long channel group or source name never squeezes the title. */}
+                      {(it.detailGroup || it.detail?.length || it.detailChannel || it.wideDetail) && (
+                        <span className={details}>
+                          {it.detailGroup && <ChannelName name={it.detailGroup} title={it.detailGroup} className={detailText} />}
+                          {it.detail?.map((d, i) => (
+                            <span key={i} dir="auto" title={d} className={detailText}>
+                              {d}
+                            </span>
+                          ))}
+                          {it.detailChannel && (
+                            <ChannelName name={it.detailChannel} strip={prefs.stripCountryPrefix} title={it.detailChannel} className={detailText} />
+                          )}
+                          {it.wideDetail && (
+                            <span dir="auto" title={it.wideDetail} className={cn(detailText, 'max-sm:hidden')}>
+                              {it.wideDetail}
+                            </span>
+                          )}
+                        </span>
+                      )}
+                    </span>
                     {it.shortcut && <Kbd combo={it.shortcut} className="pointer-coarse:hidden" />}
                   </Cmdk.Item>
                 );

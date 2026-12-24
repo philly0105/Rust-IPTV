@@ -442,7 +442,7 @@ describe('palette selection while answers arrive', () => {
     });
   });
 
-  it('a row the user moved to keeps the selection when an answer lands', async () => {
+  it('a row the user moved to keeps the selection, and stays in view, when an answer lands', async () => {
     const start = Date.now() + 3_600_000;
     let answer: (hits: unknown[]) => void = () => undefined;
     rpcMock.handlers['epg.search'] = (a) => ((a as { sourceId: string }).sourceId === 's1' ? new Promise((r) => (answer = r)) : []);
@@ -452,9 +452,18 @@ describe('palette selection while answers arrive', () => {
     fireEvent.keyDown(input, { key: 'ArrowDown' });
     const picked = palette.querySelector('[cmdk-item][data-selected="true"]')?.textContent;
     expect(picked).toBeTruthy();
-    await act(async () => answer([programme(start)]));
-    await within(palette).findByText('Inside the NBA');
-    await new Promise((r) => setTimeout(r, 50));
+    const shown: string[] = [];
+    const scrollIntoView = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      shown.push(this.textContent ?? '');
+    };
+    try {
+      await act(async () => answer([programme(start)]));
+      await within(palette).findByText('Inside the NBA');
+      await waitFor(() => expect(shown).toContain(picked));
+    } finally {
+      Element.prototype.scrollIntoView = scrollIntoView;
+    }
     expect(palette.querySelector('[cmdk-item][data-selected="true"]')?.textContent).toBe(picked);
   });
 });

@@ -18,9 +18,12 @@ export interface GameTeam {
   name: string;
   /** City or school ("Boston", "Alabama"). */
   location: string;
+  /** The one ESPN draws on dark grounds where it has one, since every ground here is. */
   logo: string | null;
   /** Hex without '#'. */
   color: string | null;
+  /** The team's second colour, hex without '#'. */
+  alternateColor: string | null;
   /** Null before the start and for postponed or canceled games. */
   score: number | null;
   winner: boolean | null;

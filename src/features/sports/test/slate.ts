@@ -86,6 +86,7 @@ function teams(list: string, league: League): GameTeam[] {
       location,
       logo: null,
       color: null,
+      alternateColor: null,
       score: null,
       winner: null,
       record: null,

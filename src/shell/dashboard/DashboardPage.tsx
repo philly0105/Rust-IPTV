@@ -41,7 +41,7 @@ import { StableNavigateProvider, useStableNavigate } from './stableNavigate';
 import { favoriteItems, halfItems, takingTurns } from './upNext';
 import { useHomePicks } from './useHomePicks';
 
-// First run only: the welcome brings the Sources onboarding tiles and the add flow with it, in
+// First run only: the welcome brings the Sources page's box and the add flow with it, in
 // a chunk of its own, so a returning user's Home never downloads them.
 const Welcome = lazy(() => import('./Welcome').then((m) => ({ default: m.Welcome })));
 
@@ -395,8 +395,8 @@ function DashboardBody() {
 
   const welcome = (sources.isSuccess && !hasSources) || welcomeAdding;
   useLayoutEffect(() => {
-    // The picture stands in for the page's head, under the bar.
-    shell.setHeader({ title: t('navDashboard'), bare: !welcome && heroShown });
+    // The picture stands in for the page's head, under the bar, and so does the first start's.
+    shell.setHeader({ title: t('navDashboard'), bare: welcome || heroShown });
   }, [shell, t, welcome, heroShown]);
 
   // First run: nothing to show yet.

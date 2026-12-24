@@ -474,6 +474,8 @@ function DashboardBody() {
     const at = sections.findIndex(([x]) => x === k);
     return sections[at]![1] && (firstPending < 0 || at <= firstPending);
   };
+  // Under the shared error no placeholder: what it waits for is about to fail too, and it would only go again.
+  const onNowShown = visible('onNow') && !(showSharedError && (onNowPending || upNextPending));
 
   // Until Home has painted once, the rows below the window's foot draw their skeletons
   // (firstScreen.ts). Their tops are worked out from the least height of each section above them
@@ -491,7 +493,7 @@ function DashboardBody() {
     const lines = Math.ceil((onNowPending ? onNowSize.limit : onNow.length) / onNowSize.columns);
     const folds: FoldSection[] = [
       { key: 'upNext', height: wide(visible('upNext') && (upNextPending ? skeleton('up-next') : upNext.length > 0)) },
-      { key: 'onNow', height: visible('onNow') && (onNowPending ? skeleton('on-now') : lines > 0) ? Math.floor(lines * 4 * rem) + 40 : 0 },
+      { key: 'onNow', height: onNowShown && (onNowPending ? skeleton('on-now') : lines > 0) ? Math.floor(lines * 4 * rem) + 40 : 0 },
       // Unknown here (their own queries): counted as drawing nothing, a lower bound.
       { key: 'customLists', height: 0 },
       { key: 'newMovies', height: poster(visible('recentlyAdded') && newMovies.length > 0) },
@@ -573,7 +575,7 @@ function DashboardBody() {
           />
         )}
 
-        {visible('onNow') && <OnNow items={onNowPending || upNextPending ? undefined : onNow} columns={onNowSize.columns} limit={onNowSize.limit} sourceName={sourceName} play={play} />}
+        {onNowShown && <OnNow items={onNowPending || upNextPending ? undefined : onNow} columns={onNowSize.columns} limit={onNowSize.limit} sourceName={sourceName} play={play} />}
         {visible('onNow') && showChannels && topLiveSource && <SourceChannelsRow source={topLiveSource} items={fillChannels} play={play} />}
 
         {/* Run 2 C3: one rail per custom list with "Show on Home" on, in list order. */}

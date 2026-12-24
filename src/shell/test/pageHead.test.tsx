@@ -193,7 +193,9 @@ describe('the line beside it', () => {
     const sub = await screen.findByTestId('page-subtitle');
     expect(sub.getAttribute('title')).toBe('A very long folder name · 30,132 videos');
     const [head, end] = [...sub.children] as HTMLElement[];
-    expect(head!.className).toContain('truncate');
+    expect(head!.className).toContain('text-ellipsis');
+    // `truncate` sets nowrap, which drops the space at the end: "folder name ·30,132 videos".
+    expect(head!.className).not.toContain('truncate');
     expect(head!.textContent).toBe('A very long folder name · ');
     expect(end!.className).toContain('shrink-0');
     expect(end!.textContent).toBe('30,132 videos');

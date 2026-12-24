@@ -17,7 +17,7 @@ import { MyVideosPage } from '../pages/MyVideosPage';
 import { RecentPage } from '../pages/RecentPage';
 import { stopTrackingDownloadPosition } from '../lib/positionSync';
 import { makeDownload, makeEpisode, makeFavorite, makePosition, makeRecent } from './fixtures';
-import { fakePlayer, i18n, installDomStubs, renderAt } from './harness';
+import { fakePlayer, favoritesAsLines, i18n, installDomStubs, renderAt } from './harness';
 
 const rpcMock = vi.hoisted(() => ({ current: null as null | ReturnType<typeof import('./harness')['createRpcMock']> }));
 const queueSpy = vi.hoisted(() => ({ calls: [] as unknown[] }));
@@ -38,15 +38,7 @@ vi.mock('@/api/transport', () => {
   };
 });
 vi.mock('@/api/events', () => ({ onAppEvent: () => () => undefined, onAnyAppEvent: () => () => undefined }));
-const headerSpy = vi.hoisted(() => ({
-  last: null as null | { actions?: React.ReactNode; search?: { value: string; onChange: (v: string) => void } },
-}));
-vi.mock('@/shell', () => {
-  const setHeader = (h: typeof headerSpy.last) => {
-    headerSpy.last = h;
-  };
-  return { useShell: () => ({ setHeader }), useShortcut: () => undefined };
-});
+vi.mock('@/shell', async () => (await import('./harness')).shellModule);
 vi.mock('@/features/player', async () => (await import('./harness')).playerModule);
 vi.mock('@/features/vod/lib/episodeQueue', () => ({
   queueSeriesFrom: async (args: unknown) => {
@@ -76,7 +68,7 @@ beforeEach(() => {
   fakePlayer.usePlayerStore.setState({ source: undefined, positionSeconds: 0 });
   fakePlayer.items.length = 0;
   queueSpy.calls.length = 0;
-  headerSpy.last = null;
+  favoritesAsLines();
 });
 afterEach(() => {
   stopTrackingDownloadPosition();
@@ -96,8 +88,6 @@ describe('clear history can be undone with the original dates (D2)', () => {
     renderAt('/recent', recentRoute);
 
     await screen.findByTestId('recent-list');
-    await waitFor(() => expect(headerSpy.last?.actions).toBeTruthy());
-    render(<>{headerSpy.last?.actions}</>);
     fireEvent.click(screen.getByRole('button', { name: 'Clear history' }));
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Clear history' }));
     await waitFor(() => expect(lastToast()?.title).toBe('History cleared'));
@@ -186,8 +176,7 @@ describe('favorite undo puts it back in place (D3)', () => {
     const remove = await screen.findByRole('button', { name: 'Remove BBC Two (UK) from favorites' });
     const row = remove.closest<HTMLElement>('[role="listitem"]')!;
     expect(within(row).getByRole('button', { name: 'Play BBC Two (UK)' })).toBeTruthy();
-    expect(within(row).getByRole('button', { name: 'Move BBC Two (UK) down' })).toBeTruthy();
-    expect(within(row).getAllByRole('button', { name: 'Actions for BBC Two (UK)' }).length).toBeGreaterThan(0);
+    expect(within(row).getByRole('button', { name: 'Actions for BBC Two (UK)' })).toBeTruthy();
     fireEvent.click(remove);
     await waitFor(() => expect(lastToast()?.title).toBe('Removed BBC Two (UK) from favorites'));
   });
@@ -259,19 +248,19 @@ describe("Shift+F10 opens a movie or series row's own menu (w-a11y-10)", () => {
     act(() => row.focus());
     fireEvent.keyDown(row, { key: 'F10', shiftKey: true });
     const menu = await screen.findByRole('menu', { name: 'Actions for movie m1' });
-    expect(within(menu).getByRole('menuitem', { name: 'Open' })).toBe(document.activeElement);
+    expect(within(menu).getByRole('menuitem', { name: 'Open details' })).toBe(document.activeElement);
     fireEvent.click(within(menu).getByRole('menuitem', { name: /Remove/ }));
     await waitFor(() => expect(rpc.callsOf('favorites.remove')).toHaveLength(1));
   });
 
-  it("Recently watched: the Menu key opens a resumable row's menu, and the strip's menu button is out of the Tab order", async () => {
+  it("Recently watched: the Menu key opens a resumable row's menu, and the row's menu button is out of the Tab order", async () => {
     const movie = makePosition('m1', 300, 1800);
     rpc.handlers['recent.list'] = () => [{ ref: movie.ref, viewedAt: new Date().toISOString(), snapshot: movie.snapshot! }];
     rpc.handlers['positions.continueWatching'] = () => [movie];
     renderAt('/recent', recentRoute);
-    const strip = (await screen.findAllByRole('button', { name: 'Actions for Continue m1' }))[0]!;
-    expect(strip.tabIndex).toBe(-1);
-    const row = strip.closest<HTMLElement>('[role="listitem"]')!;
+    const button = await screen.findByRole('button', { name: 'Actions for Continue m1' });
+    expect(button.tabIndex).toBe(-1);
+    const row = button.closest<HTMLElement>('[role="listitem"]')!;
     act(() => row.focus());
     fireEvent.keyDown(row, { key: 'ContextMenu' });
     const menu = await screen.findByRole('menu', { name: 'Actions for Continue m1' });
@@ -346,7 +335,7 @@ describe('search survives a reload (D17)', () => {
     rpc.handlers['positions.continueWatching'] = () => [];
     renderAt('/recent?q=alpha', recentRoute);
     await waitFor(() => expect(screen.getAllByTestId('entry-row')).toHaveLength(1));
-    expect(headerSpy.last?.search?.value).toBe('alpha');
+    expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('alpha');
     cleanup();
 
     rpc.handlers['favorites.list'] = () => [makeFavorite('movie', 'one', 0), makeFavorite('movie', 'two', 1)];
@@ -357,10 +346,10 @@ describe('search survives a reload (D17)', () => {
 
 describe('continue watching (D18, series queue)', () => {
   // Recently watched lists a title stopped part way once, on its history row, which carries the
-  // saved spot: the row's Resume, its strip's "Continue … at …" button and its menu.
+  // saved spot: a press on the row, and the entries of its menu.
   const watchedNow = (p: ReturnType<typeof makePosition>): RecentEntry => ({ ref: p.ref, viewedAt: new Date().toISOString(), snapshot: p.snapshot! });
   const forget = async (title: string) => {
-    fireEvent.click((await screen.findAllByRole('button', { name: `Actions for ${title}` }))[0]!);
+    fireEvent.click(await screen.findByRole('button', { name: `Actions for ${title}` }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Clear progress' }));
   };
   const series = {
@@ -535,8 +524,7 @@ describe('downloads', () => {
     await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(1));
     expect(await screen.findByTestId('downloads-dir-unavailable')).toBeTruthy();
     expect(screen.queryByTestId('downloads-dir-error')).toBeNull();
-    // Only the library namespace is loaded here, so the kit's retry shows its key.
-    const retries = screen.getAllByRole('button', { name: /^(Try again|retry)$/ });
+    const retries = screen.getAllByRole('button', { name: 'Try again' });
     expect(retries).toHaveLength(1);
     down = false;
     fireEvent.click(retries[0]!);

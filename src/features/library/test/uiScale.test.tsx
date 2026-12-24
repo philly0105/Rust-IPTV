@@ -21,8 +21,8 @@ import { FavoritesPage } from '../pages/FavoritesPage';
 import { MyVideoDetailPage } from '../pages/MyVideoDetailPage';
 import { MyVideosPage } from '../pages/MyVideosPage';
 import { RecentPage } from '../pages/RecentPage';
-import { makeDownload, makeEpisode, makeFavorite, makeRecent } from './fixtures';
-import { installDomStubs, renderAt } from './harness';
+import { makeDownload, makeEpisode, makeFavorite, makePosition, makeRecent } from './fixtures';
+import { favoritesAsLines, installDomStubs, renderAt } from './harness';
 
 const rpcMock = vi.hoisted(() => ({ current: null as null | ReturnType<typeof import('./harness')['createRpcMock']> }));
 
@@ -65,27 +65,34 @@ afterEach(() => {
   setUiScaleState(1, 'comfortable');
 });
 
-/** Each type utility's line height at 100 %, from globals.css: `--text-caption--line-height: calc(16rem / 15)` is 16. */
-const LINE_PX: ReadonlyMap<string, number> = new Map(
-  [...readFileSync(join(__dirname, '..', '..', '..', 'styles', 'globals.css'), 'utf8').matchAll(/--text-([\w-]+?)--line-height:\s*calc\(([\d.]+)rem\s*\/\s*15\)/g)].map(
-    ([, name, px]) => [`text-${name}`, Number(px)] as const,
-  ),
-);
+/** The root font size at 100 %. */
+const REM = 15;
+/** Each type utility's line height at 100 %, from globals.css: in rem (`1.125rem`), or as a multiple of the size (`1.2`). */
+const LINE_PX: ReadonlyMap<string, number> = (() => {
+  const css = readFileSync(join(__dirname, '..', '..', '..', 'styles', 'globals.css'), 'utf8');
+  const sizes = new Map([...css.matchAll(/--text-([\w-]+?):\s*([\d.]+)rem/g)].map(([, name, rem]) => [name!, Number(rem) * REM]));
+  return new Map(
+    [...css.matchAll(/--text-([\w-]+?)--line-height:\s*([\d.]+)(rem)?;/g)].map(([, name, value, rem]) => [`text-${name}`, rem ? Number(value) * REM : Number(value) * (sizes.get(name!) ?? 0)] as const),
+  );
+})();
 
 /**
  * The height of the text lines `el` holds at 100 %, as its classes lay them out. The children of a
- * flex column stack, so their lines add up; elsewhere they sit side by side, so the tallest counts.
+ * flex column or a plain grid stack, so their lines add up; elsewhere they sit side by side, so the
+ * tallest counts.
  * Text takes the line height of its own type class or the one it inherits, times its line-clamp
- * (a failed download's reason keeps two lines).
+ * (a failed download's reason keeps two lines). A line height of so many spacing steps (`leading-5.5`)
+ * follows the density like the rest of the spacing, so it counts with that.
  */
 function textLinesPx(el: Element, inherited = 0): number {
   const classes = (el.getAttribute('class') ?? '').split(/\s+/);
   if (classes.includes('sr-only')) return 0;
-  const line = classes.reduce((px, c) => LINE_PX.get(c) ?? px, inherited);
+  const line = classes.some((c) => /^leading-[\d.]+$/.test(c)) ? 0 : classes.reduce((px, c) => LINE_PX.get(c) ?? px, inherited);
   const clamp = Number(/^line-clamp-(\d+)$/.exec(classes.find((c) => c.startsWith('line-clamp-')) ?? '')?.[1] ?? 1);
   const text = [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim() !== '') ? line * clamp : 0;
   const children = [...el.children].map((c) => textLinesPx(c, line));
-  return classes.includes('flex-col') ? children.reduce((a, b) => a + b, text) : Math.max(text, ...children);
+  const stacks = classes.includes('flex-col') || (classes.includes('grid') && !classes.some((c) => c.startsWith('grid-cols-')));
+  return stacks ? children.reduce((a, b) => a + b, text) : Math.max(text, ...children);
 }
 
 interface Slot {
@@ -115,6 +122,8 @@ const SCALES: ReadonlyArray<readonly [number, Density]> = [
 /**
  * Takes every slot of the open list at 100 %, then sets each other scale and density and checks
  * the list reserved the row again: its text lines at the scale, the rest at the scale and density.
+ * Rows of one kind share a height, which the fullest of them needs, so that one's lines count. Type
+ * sizes are fractions of a pixel (18.75), slots whole ones: a pixel either way is right.
  */
 async function expectSlotsFollowScale(list: () => HTMLElement): Promise<Slot[]> {
   const base = slotsOf(list());
@@ -122,10 +131,16 @@ async function expectSlotsFollowScale(list: () => HTMLElement): Promise<Slot[]> 
     expect(s.text, `${s.name}: text lines read from its classes`).toBeGreaterThan(0);
     expect(s.px, `${s.name}: at 100 % the slot holds its text lines`).toBeGreaterThanOrEqual(s.text);
   }
+  const fullest = (of: Slot) => Math.max(...base.filter((s) => s.px === of.px && s.name === of.name).map((s) => s.text));
   for (const [uiScale, density] of SCALES) {
     act(() => setUiScaleState(uiScale, density));
-    const want = base.map((s) => `${s.name}: ${Math.round((s.text + (s.px - s.text) * DENSITY_FACTOR[density]) * uiScale)}px`);
-    await waitFor(() => expect(slotsOf(list()).map((s) => `${s.name}: ${s.px}px`), `at ${Math.round(uiScale * 100)} % ${density}`).toEqual(want));
+    const want = base.map((s) => (fullest(s) + (s.px - fullest(s)) * DENSITY_FACTOR[density]) * uiScale);
+    await waitFor(() => {
+      const got = slotsOf(list());
+      const off = got.map((s, i) => ({ name: s.name, got: s.px, want: want[i]! })).filter((s) => Math.abs(s.got - s.want) > 1);
+      expect(off, `at ${Math.round(uiScale * 100)} % ${density}`).toEqual([]);
+      expect(got).toHaveLength(base.length);
+    });
   }
   return base;
 }
@@ -150,21 +165,25 @@ function asPhone(): () => void {
 
 describe('library rows at the UI scale and density', () => {
   it('Favorites: headings and rows', async () => {
+    favoritesAsLines();
     rpc.handlers['favorites.list'] = () => [makeFavorite('live', 'ch1', 0), makeFavorite('movie', 'm1', 1), makeFavorite('movie', 'm2', 2)];
+    // The fullest line: what is on, and how long that still runs.
+    rpc.handlers['epg.nowNext'] = () => ({ 'src1|live|ch1': { now: { channelId: 'ch1', title: 'News', start: new Date(Date.now() - 600_000).toISOString(), end: new Date(Date.now() + 600_000).toISOString() } } });
     renderAt('/favorites', [{ path: '/favorites', element: <FavoritesPage /> }]);
     const list = () => screen.getByTestId('favorites-list');
-    await waitFor(() => expect(within(list()).getAllByTestId('entry-row')).toHaveLength(3));
+    await waitFor(() => expect(within(list()).getByText(/left$/)).toBeTruthy());
     const base = await expectSlotsFollowScale(list);
     // The first group's heading row and a later one, which differ in height.
     expect(base.map((s) => s.name === 'entry-row')).toEqual([false, true, false, true, true]);
   });
 
   it('Favorites: the loading rows are as tall as the rows that replace them', async () => {
+    favoritesAsLines();
     setUiScaleState(1.25, 'compact');
     let load!: (rows: unknown) => void;
     rpc.handlers['favorites.list'] = () => new Promise((resolve) => (load = resolve));
     renderAt('/favorites', [{ path: '/favorites', element: <FavoritesPage /> }]);
-    const skeleton = await screen.findByTestId('entry-rows-skeleton');
+    const skeleton = screen.getAllByRole('status').find((el) => el.getAttribute('aria-busy') === 'true')!;
     const loading = new Set([...skeleton.querySelectorAll<HTMLElement>(':scope > div[style]')].map((el) => el.style.height));
     act(() => load([makeFavorite('movie', 'm1', 0)]));
     const row = await screen.findByTestId('entry-row');
@@ -175,9 +194,12 @@ describe('library rows at the UI scale and density', () => {
     const now = new Date();
     const lastWeek = new Date(now.getTime() - 8 * 86_400_000);
     rpc.handlers['recent.list'] = () => [makeRecent('a', now.toISOString()), makeRecent('b', lastWeek.toISOString()), makeRecent('c', lastWeek.toISOString())];
+    // The fullest line: a title left half-watched.
+    rpc.handlers['positions.continueWatching'] = () => [makePosition('b', 600, 2400)];
     renderAt('/recent', [{ path: '/recent', element: <RecentPage /> }]);
     const list = () => screen.getByTestId('recent-list');
-    await waitFor(() => expect(within(list()).getAllByTestId('entry-row')).toHaveLength(3));
+    await waitFor(() => expect(within(list()).getByText(/left$/)).toBeTruthy());
+    expect(within(list()).getAllByTestId('entry-row')).toHaveLength(3);
     const base = await expectSlotsFollowScale(list);
     // The first day's heading row and a later one, which differ in height.
     expect(base.filter((s) => s.name !== 'entry-row')).toHaveLength(2);

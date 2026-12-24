@@ -9,7 +9,7 @@ import { MyVideosPage } from '../pages/MyVideosPage';
 import { RecentPage } from '../pages/RecentPage';
 import { ScheduledPage } from '../pages/ScheduledPage';
 import { makeDownload, makeRecent } from './fixtures';
-import { fakePlayer, installDomStubs, renderAt } from './harness';
+import { atWidth, fakePlayer, installDomStubs, renderAt } from './harness';
 
 const rpcMock = vi.hoisted(() => ({ current: null as null | ReturnType<typeof import('./harness')['createRpcMock']> }));
 
@@ -53,20 +53,6 @@ const rec = (over: Partial<Recording>): Recording => ({
   bytes: 0,
   ...over,
 });
-
-/** A viewport the given media query matches (or not), for the phone layouts. */
-function setPhone(phone: boolean) {
-  window.matchMedia = ((query: string) => ({
-    matches: phone && query.includes('width < 40rem'),
-    media: query,
-    onchange: null,
-    addEventListener: () => undefined,
-    removeEventListener: () => undefined,
-    addListener: () => undefined,
-    removeListener: () => undefined,
-    dispatchEvent: () => false,
-  })) as unknown as typeof window.matchMedia;
-}
 
 const originalMatchMedia = window.matchMedia;
 beforeAll(installDomStubs);
@@ -160,28 +146,35 @@ describe('phone headers (L3-visual-6)', () => {
     expect((await screen.findByTestId('downloads-dir')).className).toContain('max-sm:basis-full');
   });
 
-  it('Recent: on a phone Clear history moves out of the header into a bar above the list', async () => {
-    setPhone(true);
+  it('Recent: on a phone the chips say how much there is, and Clear history stands beside them, named', async () => {
+    atWidth(390);
     rpc.handlers['recent.list'] = () => [makeRecent('a', new Date().toISOString()), makeRecent('b', '2025-01-01T00:00:00Z')];
     rpc.handlers['positions.continueWatching'] = () => [];
     rpc.handlers['recent.clear'] = () => undefined;
     renderAt('/recent', [{ path: '/recent', element: <RecentPage /> }]);
-    const bar = await screen.findByTestId('recent-phone-bar');
-    expect(bar.textContent).toContain('2 items');
+    await screen.findAllByTestId('entry-row');
+    expect(screen.getByRole('tab', { name: /Movies/ }).textContent).toContain('2');
     expect(within(screen.getByTestId('fake-header')).queryByRole('button', { name: 'Clear history' })).toBeNull();
-    fireEvent.click(within(bar).getByRole('button', { name: 'Clear history' }));
+    // The bin alone, with its words for a screen reader and in the tooltip.
+    const clear = screen.getByRole('button', { name: 'Clear history' });
+    expect(clear.getAttribute('title')).toBe('Clear history');
+    expect(within(clear).getByText('Clear history').className).toContain('hidden');
+    fireEvent.click(clear);
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Clear history' }));
     await waitFor(() => expect(rpc.callsOf('recent.clear')).toEqual([{}]));
   });
 
-  it('Recent: wider screens keep Clear history in the header', async () => {
-    setPhone(false);
+  it("Recent: the page's search is in the bar on a phone, and in the page's row of tools on a wider screen", async () => {
     rpc.handlers['recent.list'] = () => [makeRecent('a', new Date().toISOString())];
     rpc.handlers['positions.continueWatching'] = () => [];
-    renderAt('/recent', [{ path: '/recent', element: <RecentPage /> }]);
-    await screen.findAllByTestId('entry-row');
-    expect(within(screen.getByTestId('fake-header')).getByRole('button', { name: 'Clear history' })).toBeTruthy();
-    expect(screen.queryByTestId('recent-phone-bar')).toBeNull();
+    for (const phone of [true, false]) {
+      atWidth(phone ? 390 : 1280);
+      renderAt('/recent', [{ path: '/recent', element: <RecentPage /> }]);
+      await screen.findAllByTestId('entry-row');
+      expect(screen.queryAllByTestId('page-search')).toHaveLength(phone ? 1 : 0);
+      expect(screen.queryAllByRole('searchbox', { name: 'Search history' })).toHaveLength(phone ? 0 : 1);
+      cleanup();
+    }
   });
 });

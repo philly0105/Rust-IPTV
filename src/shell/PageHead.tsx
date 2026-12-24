@@ -202,8 +202,9 @@ export const PageHead = memo(function PageHead({ phone }: { phone: boolean }) {
     >
       <div className="flex min-w-0 max-w-full items-center gap-x-5">
         {title && (
-          // Beside tabs it is one short word that stays whole: the tabs scroll instead.
-          <p dir="auto" title={title} className={cn('text-page', shared ? 'shrink-0 whitespace-nowrap' : 'min-w-0 truncate')} data-testid="page-title">
+          // Beside tabs it is one short word that stays whole: the tabs scroll instead. A script taller
+          // than the line (Arabic) keeps its marks: the room for them takes none on the page.
+          <p dir="auto" title={title} className={cn('text-page', shared ? 'shrink-0 whitespace-nowrap' : '-my-[0.2em] min-w-0 truncate py-[0.2em]')} data-testid="page-title">
             {title}
           </p>
         )}

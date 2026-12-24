@@ -156,7 +156,7 @@
   "ambientMode": "Halo autour de l'image",
   "ambientModeHint": "Teinte l'espace autour de la vidéo avec ses couleurs.",
   "fullscreenChannelPanel": "Liste des chaînes en plein écran",
-  "fullscreenChannelPanelHint": "Affiche la liste des chaînes sur le côté en plein écran lorsque vous amenez le pointeur au bord ou appuyez sur le bouton de la liste des chaînes.",
+  "fullscreenChannelPanelHint": "En plein écran et lorsque le lecteur remplit la fenêtre, ouvre les chaînes sous l'image lorsque vous amenez le pointeur au bord ou appuyez sur « Chaînes ».",
   "zapBanner": "Afficher les infos de la chaîne au changement de chaîne",
   "zapBannerHint": "Affiche le logo, le numéro et les programmes en cours et à suivre pendant quelques secondes après chaque changement de chaîne.",
   "showCaptions": "Activer les sous-titres quand il y en a",

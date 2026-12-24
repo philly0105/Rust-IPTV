@@ -8,7 +8,7 @@ import { act, cleanup, configure, fireEvent, render, screen } from '@testing-lib
 import { useState, type ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { arrowMove, arrowTarget, enterPage, focusBar, leaveUp, nextBox, type ArrowDir } from '../arrowFlow';
+import { arrowMove, arrowMoveIn, arrowTarget, enterPage, focusBar, leaveUp, nextBox, type ArrowDir } from '../arrowFlow';
 import { installDomStubs, Page, renderRoutes, rpcMock, settings } from './harness';
 
 configure({ asyncUtilTimeout: 4000 });
@@ -454,11 +454,62 @@ describe('the tools that hold under the bar', () => {
   });
 });
 
+describe('inside something that lies over the page', () => {
+  const key = (name: string, more = {}): KeyboardEvent => new KeyboardEvent('keydown', { key: name, ...more });
+  const sheet = (): HTMLElement => screen.getByTestId('sheet');
+  const press = (name: string): void => arrowMoveIn(sheet(), key(name))?.();
+
+  beforeEach(() => {
+    render(
+      <>
+        <main id="main">
+          <button data-at="0 0 100 40">Page</button>
+        </main>
+        <div data-testid="sheet">
+          <div role="tab" tabIndex={0} aria-selected data-at="0 200 100 40">
+            Tab
+          </div>
+          <button data-at="0 260 100 40">First</button>
+          <button data-at="120 260 100 40">Second</button>
+          <input aria-label="Find" data-at="400 200 100 40" />
+        </div>
+      </>,
+    );
+  });
+
+  it('goes from control to control, and stays in it at its edges', () => {
+    screen.getByText('Tab').focus();
+    press('ArrowDown');
+    expect(document.activeElement).toBe(screen.getByText('First'));
+    press('ArrowRight');
+    expect(document.activeElement).toBe(screen.getByText('Second'));
+    press('ArrowUp');
+    expect(document.activeElement).toBe(screen.getByText('Tab'));
+    // The page lies above it, and is not its business.
+    expect(arrowMoveIn(sheet(), key('ArrowUp'))).toBeNull();
+  });
+
+  it('leaves alone what uses the arrows itself, a key with another one held, and a focus elsewhere', () => {
+    screen.getByText('Tab').focus();
+    expect(arrowMoveIn(sheet(), key('ArrowRight'))).toBeNull();
+    expect(arrowMoveIn(sheet(), key('ArrowDown', { shiftKey: true }))).toBeNull();
+    expect(arrowMoveIn(sheet(), key('Enter'))).toBeNull();
+    screen.getByRole('textbox', { name: 'Find' }).focus();
+    expect(arrowMoveIn(sheet(), key('ArrowLeft'))).toBeNull();
+    press('ArrowDown');
+    expect(document.activeElement).toBe(screen.getByText('Second'));
+    screen.getByText('Page').focus();
+    expect(arrowMoveIn(sheet(), key('ArrowDown'))).toBeNull();
+  });
+});
+
 describe('leaving a list whose rows take no focus of their own', () => {
   it('goes to what is above it, else to the bar', () => {
     render(
       <Fixture>
-        <div role="listbox" aria-label="Channels" tabIndex={0} data-at="0 600 1000 200" onKeyDown={(e) => e.key === 'ArrowUp' && leaveUp(e)} />
+        <div role="listbox" aria-label="Channels" tabIndex={0} data-at="0 600 1000 200" onKeyDown={(e) => e.key === 'ArrowUp' && leaveUp(e)}>
+          <div role="option" id="first" aria-selected data-at="0 600 200 200" />
+        </div>
       </Fixture>,
     );
     const list = screen.getByRole('listbox');
@@ -466,6 +517,12 @@ describe('leaving a list whose rows take no focus of their own', () => {
     expect(fireEvent.keyDown(list, { key: 'ArrowUp' })).toBe(false);
     // Straight above its middle.
     expect(document.activeElement?.textContent).toBe('Card 3');
+    // With a cursor, straight above that.
+    list.setAttribute('aria-activedescendant', 'first');
+    list.focus();
+    fireEvent.keyDown(list, { key: 'ArrowUp' });
+    expect(document.activeElement?.textContent).toBe('Card 1');
+    list.removeAttribute('aria-activedescendant');
     document.querySelectorAll('main > :not([role="listbox"])').forEach((el) => el.remove());
     list.focus();
     fireEvent.keyDown(list, { key: 'ArrowUp' });

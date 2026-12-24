@@ -1,327 +1,123 @@
-import { CircleCheck, HardDriveDownload, Play } from 'lucide-react';
-import { useLayoutEffect, useRef, type RefObject } from 'react';
+import { CircleCheck, Ellipsis } from 'lucide-react';
+import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import type { Download, Episode, PlaybackPosition, Season } from '@/api/types';
-
-import { useScrollMargin } from '../../hooks/useContainerColumns';
-import { useFormatRuntime } from '../../hooks/useFormatRuntime';
-import { episodeCode, isResumable, isWatched, progressFraction } from '../../lib/format';
-import { handleGridKeyDown } from '../../lib/gridNav';
+import type { Episode } from '@/api/types';
+import { useLongPress } from '@/features/live/hooks/useLongPress';
+import { buttonMenuAnchor, menuHandlers } from '@/shell/dashboard/cards';
 import { useMediaQuery } from '@/shell/useMediaQuery';
-import { IconButton, MetaLine, Poster, PosterCellWidthContext, ProgressBar, Select, Tabs, WatchedChip, cn, useListVirtualizer, usePosterWidthBox, useRowHeight, useScaledPx } from '@/ui';
+import { CARD_ROOT, IconButton, cn, useListVirtualizer, usePageScroll, useRowHeight, useScaledPx } from '@/ui';
+
+import { targetIndex } from '../../lib/gridNav';
 import { DownloadButton } from './actions';
+import { useEpisodeFacts, type EpisodeFacts, type EpisodesProps } from './episodeFacts';
+import { EpisodeLine } from './EpisodeLine';
+import { EpisodePicture } from './EpisodePicture';
 
-/** A row from sm up at 100 % scale: the w-40 thumbnail beside the text, with the row's py-1 and divider. */
+/** A row at 100 % scale: the picture beside the name, the line under it and two lines of plot. */
 const ROW_H = 112;
-/**
- * The part of ROW_H that is Tailwind spacing, which compact density tightens with the thumbnail: all
- * of it but the text column's caption line and two lines of plot (56 px), so the text never clips.
- */
-const ROW_SPACING = 56;
-/**
- * A phone's row at 100 % scale: the thumbnail, the text and the two actions on one line. The
- * actions on a line of their own under the text made each row 112 px with the space under the
- * thumbnail empty, so about two and a half episodes fit on a screen.
- */
-const ROW_H_PHONE = 84;
-/** The thumbnail's box, `w-28 sm:w-40`: 28 or 40 spacing steps of 3.75 px at 100 % scale. */
-const THUMB_PX = 105;
-const THUMB_SM_PX = 150;
-/** Tailwind's `sm` breakpoint. */
-const SM_QUERY = '(min-width: 40rem)';
+/** The part of ROW_H that is Tailwind spacing, which compact density tightens: all but the words, so they never clip. */
+const ROW_SPACING = 20;
+/** A phone's row: the picture, a name of up to two lines and the line under it. */
+const ROW_H_PHONE = 88;
+const ROW_SPACING_PHONE = 16;
+/** The picture's width, `w-28 sm:w-40`: 28 or 40 spacing steps of 3.75 px at 100 % scale. */
+const PICTURE = 150;
+const PICTURE_PHONE = 105;
 
-/** Tab label for a season: provider name when meaningful, else "Season N" / "Specials". */
-export function useSeasonLabel(): (s: Pick<Season, 'number' | 'name'>) => string {
-  const { t } = useTranslation('vod');
-  return (s) => {
-    const name = s.name?.trim();
-    if (name && !/^season\s*\d+$/i.test(name)) return name;
-    return s.number <= 0 ? t('specials') : t('seasonNumber', { number: s.number });
-  };
-}
-
-/**
- * Past this many seasons the tabs no longer fit a row (about 9 at 1440 px, 3 on a phone), and a
- * mouse wheel cannot scroll the strip to the rest: the seasons become one dropdown (vod-detail-12).
- */
-const MAX_SEASON_TABS = 8;
-
-export function SeasonTabs({ seasons, value, onChange }: { seasons: Season[]; value: number; onChange: (n: number) => void }) {
-  const { t } = useTranslation('vod');
-  const label = useSeasonLabel();
-  if (seasons.length > MAX_SEASON_TABS) {
-    return (
-      <Select
-        aria-label={t('seasons')}
-        value={String(value)}
-        onValueChange={(id) => onChange(Number(id))}
-        options={seasons.map((s) => ({ value: String(s.number), label: t('seasonOption', { season: label(s), count: s.episodes.length }) }))}
-        className="w-auto min-w-56"
-        wrapperClassName="self-start"
-        data-testid="vod-season-select"
-      />
-    );
-  }
-  return (
-    <Tabs
-      label={t('seasons')}
-      value={String(value)}
-      onChange={(id) => onChange(Number(id))}
-      items={seasons.map((s) => ({
-        id: String(s.number),
-        label: label(s),
-        badge: <span className="tabular">{s.episodes.length}</span>,
-      }))}
-      className="overflow-x-auto scrollbar-none"
-    />
-  );
-}
-
-export interface EpisodeListProps {
-  episodes: Episode[];
-  positions: Map<string, PlaybackPosition>;
-  downloads: Map<string, Download>;
-  playingEpisodeId?: string;
-  /** The episode the hero's Play or Resume starts: marked "Up next" while nothing plays (vod-detail-06). */
-  nextEpisodeId?: string;
-  onPlay: (ep: Episode) => void;
+export interface EpisodeListProps extends EpisodesProps {
   canDownload: boolean;
+  /** The episode whose download is being started. */
   pendingDownload: string | null;
   onDownload: (ep: Episode) => void;
-  /** Row menu action: mark the episode watched or unwatched. */
-  onToggleWatched?: (ep: Episode) => void;
-  /** Page scroll container (rows are virtualized against it). */
-  scrollRef: RefObject<HTMLElement | null>;
-  /** Changes when the list above moves (season switch), so the scroll margin is remeasured. */
-  layoutKey?: unknown;
-}
-
-/** A finished download of the episode whose file is on disk: the row plays it instead of streaming (VL-offline-play). */
-export function offlineDownload(d: Download | undefined): Download | undefined {
-  return d?.status === 'completed' && d.fileAvailable !== false ? d : undefined;
+  onToggleWatched: (ep: Episode) => void;
 }
 
 /**
- * Episodes of one season, virtualized. Each row plays on Enter/click (from the downloaded file when
- * there is one); arrows move between rows. A row is one surface: it lights on hover, and its facts
- * (up next, code, runtime, progress, downloaded) read as one line above the title. On a phone that
- * line keeps to the code, the runtime, Now playing and the downloaded icon.
+ * A season as a list, one episode per line, for a season too long for a row of cards and for whoever
+ * likes to read the plots. It scrolls with the page, and only the rows near the view are there. The
+ * arrow keys walk the rows, Home and End jump to its ends, a page at a time with Page up and Page down.
  */
-export function EpisodeList({
-  episodes,
-  positions,
-  downloads,
-  playingEpisodeId,
-  nextEpisodeId,
-  onPlay,
-  canDownload,
-  pendingDownload,
-  onDownload,
-  onToggleWatched,
-  scrollRef,
-  layoutKey,
-}: EpisodeListProps) {
+export function EpisodeList({ canDownload, pendingDownload, onDownload, onToggleWatched, ...props }: EpisodeListProps) {
+  const { episodes, downloads, onPlay, onMenu } = props;
   const { t } = useTranslation('vod');
-  const formatRuntime = useFormatRuntime();
-  const listRef = useRef<HTMLDivElement>(null);
-  const margin = useScrollMargin(listRef, scrollRef, [layoutKey, episodes.length]);
-  // P2-POSTERS-2: the thumbnails' width is known, so they do not read their frames as they mount, a
-  // forced layout per row between the rows' DOM writes.
-  const sm = useMediaQuery(SM_QUERY);
-  const thumbWidth = usePosterWidthBox(useScaledPx(sm ? THUMB_SM_PX : THUMB_PX, true));
-  // The phone row holds two lines of title beside the thumbnail, so it grows with the UI scale.
-  const phoneRowH = useScaledPx(ROW_H_PHONE);
-  // From sm up the thumbnail sets the row's height, and it grows with the UI scale too.
-  const smRowH = useRowHeight(ROW_H, ROW_SPACING);
-  const rowH = sm ? smRowH : phoneRowH;
+  const facts = useEpisodeFacts(props);
+  const list = useRef<HTMLDivElement>(null);
+  const page = usePageScroll(list, true);
+  const wide = useMediaQuery('(width >= 40rem)');
+  const width = useScaledPx(wide ? PICTURE : PICTURE_PHONE, true);
+  const wideRow = useRowHeight(ROW_H, ROW_SPACING);
+  const phoneRow = useRowHeight(ROW_H_PHONE, ROW_SPACING_PHONE);
+  const row = wide ? wideRow : phoneRow;
+  const count = episodes.length;
   const v = useListVirtualizer({
-    count: episodes.length,
-    getScrollElement: () => scrollRef.current,
-    estimateSize: () => rowH,
+    count,
+    getScrollElement: page.scroller,
+    estimateSize: () => row,
     overscan: 6,
-    scrollMargin: margin,
+    scrollMargin: page.margin,
   });
-  // A window crossing sm (a tablet turned) or a new scale: drop the cached sizes so every row takes the new height.
-  const measuredH = useRef(rowH);
+  const drawnAt = useRef(row);
   useLayoutEffect(() => {
-    if (measuredH.current === rowH) return;
-    measuredH.current = rowH;
+    if (drawnAt.current === row) return;
+    drawnAt.current = row;
     v.measure();
-  }, [rowH, v]);
+  }, [row, v]);
+
+  const wanted = useRef<number | null>(null);
+  const playAt = (index: number) => list.current?.querySelector<HTMLElement>(`[data-grid-index="${index}"]`);
+  // A row that was not there yet takes the focus once the scroll has drawn it.
+  useLayoutEffect(() => {
+    const el = wanted.current === null ? null : playAt(wanted.current);
+    if (!el) return;
+    wanted.current = null;
+    el.focus({ preventScroll: true });
+  });
+  const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.key === 'ArrowLeft' || e.key === 'ArrowRight') return;
+    const at = Number((e.target as HTMLElement).closest<HTMLElement>('[data-grid-index]')?.dataset['gridIndex'] ?? NaN);
+    const to = Number.isInteger(at) ? targetIndex(e.key, at, 1, count, Math.max(1, Math.floor(page.page() / row) - 1)) : null;
+    if (to === null) return;
+    e.preventDefault();
+    page.reveal(to * row, (to + 1) * row);
+    const el = playAt(to);
+    if (el) el.focus({ preventScroll: true });
+    else wanted.current = to;
+  };
 
   return (
-    <div
-      ref={listRef}
-      role="list"
-      aria-label={t('episodes')}
-      onKeyDown={(e) => handleGridKeyDown(e, { count: episodes.length })}
-      style={{ height: v.getTotalSize(), position: 'relative' }}
-    >
-      {v.getVirtualItems().map((row) => {
-        const ep = episodes[row.index];
+    <div ref={list} role="list" aria-label={t('episodes')} onKeyDown={onKeyDown} className="relative -mx-2" style={{ height: v.getTotalSize() }} data-testid="vod-episode-list">
+      {v.getVirtualItems().map((item) => {
+        const ep = episodes[item.index];
         if (!ep) return null;
-        const pos = positions.get(ep.id);
-        const fraction = progressFraction(pos);
-        const resumable = isResumable(pos);
-        const watched = isWatched(pos);
-        const playing = ep.id === playingEpisodeId;
-        const upNext = !playingEpisodeId && ep.id === nextEpisodeId;
-        const runtime = formatRuntime(ep.durationSeconds ?? pos?.durationSeconds);
-        const code = episodeCode(ep.season, ep.episode);
-        const hasActions = !!onToggleWatched || canDownload;
-        const offline = offlineDownload(downloads.get(ep.id));
-        // How far in, for the row's facts and its play button's name (the only place a phone says it in words).
-        const progressLabel = !playing && resumable && pos ? t('percentWatched', { percent: Math.round(fraction * 100) }) : undefined;
+        const f = facts(ep);
         return (
-          <div
-            key={ep.id}
-            role="listitem"
-            // The divider sits on the square list item; the row inside rounds its hover fill, so the
-            // rule never curls into the corners.
-            className="absolute start-0 w-full border-b border-divider py-1"
-            style={{ top: row.start - margin, height: rowH }}
-          >
-            {/* One line at every width: thumbnail, text, actions. On a phone the narrower thumbnail and
-                a two-line title leave the title room to read (L3-visual-7) with the actions at the
-                line's end, so a row is 84 px instead of 112 with an empty strip under the thumbnail. */}
-            <div
-              className={cn(
-                '-mx-2 group flex h-full items-center gap-3 rounded-lg px-2 sm:gap-4',
-                'hover:bg-hover motion-safe:transition-colors',
-                playing && 'on-pale',
-              )}
-              data-testid="episode-row"
-            >
-              <button
-                type="button"
-                data-grid-index={row.index}
-                onClick={() => onPlay(ep)}
-                aria-label={`${resumable ? t('resume') : t('play')} ${code} ${ep.title}${upNext ? `, ${t('upNext')}` : ''}${watched ? `, ${t('watched')}` : ''}${progressLabel ? `, ${progressLabel}` : ''}${offline ? `, ${t('downloaded')}` : ''}`}
-                aria-current={playing ? 'true' : undefined}
-                className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-start outline-none focus-visible:ring-2 focus-visible:ring-focus sm:gap-4"
-              >
-                <div className="relative w-28 shrink-0 sm:w-40" data-testid="episode-thumb">
-                  {ep.posterUrl?.trim() ? (
-                    <PosterCellWidthContext.Provider value={thumbWidth}>
-                      <Poster src={ep.posterUrl} sourceId={ep.seriesRef.sourceId} alt="" label={ep.title.trim() || code} aspect="wide" rounded="sm">
-                        <PlayHover />
-                      </Poster>
-                    </PosterCellWidthContext.Provider>
-                  ) : (
-                    // No still (normal for M3U and many Xtream providers): a quiet tile with the
-                    // episode's number. Initials tinted from each title made a season a column of
-                    // colours ("PI", "E2", "P2") that told the episodes apart no better than the code.
-                    <div
-                      className="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-sm bg-surface-2 ring-1 ring-edge ring-inset"
-                      data-testid="episode-number-tile"
-                    >
-                      <span aria-hidden className="font-display text-title-sm tabular text-fg-muted sm:text-title">
-                        {ep.episode > 0 ? `E${ep.episode}` : code}
-                      </span>
-                      <PlayHover />
-                    </div>
-                  )}
-                  {/* On the thumbnail the bar is glass, and drawn only (the row says how far). A watched
-                      episode shows the watched tick instead, as a poster does. */}
-                  {watched ? (
-                    <WatchedChip className="pointer-events-none absolute end-1.5 top-1.5" testId="episode-watched-chip" />
-                  ) : fraction > 0 ? (
-                    <div className="pointer-events-none absolute inset-x-1.5 bottom-1.5">
-                      <ProgressBar value={fraction} max={1} size="xs" tone="glass" decorative />
-                    </div>
-                  ) : null}
-                </div>
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  {/* One line of facts, one separator between them; the runtime no longer floats to the
-                      far end, where it sat on another line from the actions beside it. On a phone the
-                      column is 110-140 px wide and a wrapped line pushed a two-line title out of the
-                      84 px row, so there it is one line high: Watched and the percent give way to the
-                      thumbnail's tick and bar (the play button's name still says both), Downloaded keeps
-                      its icon, and an item that does not fit (Now playing beside a long runtime; the
-                      row's tick and fill mark it too) wraps whole onto a second line that is cut off.
-                      A line cut at its end showed "· N". */}
-                  <MetaLine
-                    as="span"
-                    className="min-w-0 text-caption text-fg-subtle max-sm:h-[1lh] max-sm:overflow-hidden max-sm:whitespace-nowrap"
-                    items={[
-                      // First, where the eye lands coming down from the hero's Resume (vod-detail-06).
-                      upNext && (
-                        <span key="up-next" className="font-medium text-accent" data-testid="episode-up-next">
-                          {t('upNext')}
-                        </span>
-                      ),
-                      <span key="code" className="tabular text-fg-muted">
-                        {code}
-                      </span>,
-                      runtime && (
-                        <span key="runtime" className="tabular">
-                          {runtime}
-                        </span>
-                      ),
-                      // Watched is the thumbnail's tick and the toggle's green: a third "Watched" in
-                      // words made a finished season a column of green (vod-detail-15).
-                      playing && (
-                        <span key="playing" className="text-accent">
-                          {t('nowPlaying')}
-                        </span>
-                      ),
-                      progressLabel && sm && (
-                        <span key="progress" className="tabular">
-                          {progressLabel}
-                        </span>
-                      ),
-                      offline && (
-                        <span key="offline" className="inline-flex items-center gap-1" data-testid="episode-offline">
-                          <HardDriveDownload aria-hidden size={12} className="shrink-0" />
-                          {sm && t('downloaded')}
-                        </span>
-                      ),
-                    ]}
-                  />
-                  {/* Two lines on a phone, where the plot gives way; one beside the plot from sm up. The tooltip
-                      carries the whole title wherever it is clamped. */}
-                  <div
-                    dir="auto"
-                    title={ep.title}
-                    className="line-clamp-2 text-body leading-5 font-medium [overflow-wrap:anywhere] text-fg text-match-parent sm:line-clamp-1"
-                    data-testid="episode-title"
-                  >
-                    {ep.title}
-                  </div>
-                  {/* The whole plot as the tooltip where two lines cut it. */}
-                  {ep.plot && (
-                    <p dir="auto" title={ep.plot} className="line-clamp-2 text-body-sm text-fg-muted text-match-parent max-sm:hidden">
-                      {ep.plot}
-                    </p>
-                  )}
-                </div>
-              </button>
-              {hasActions && (
-                <div className="flex shrink-0 items-center gap-1 sm:gap-2" data-testid="episode-actions">
-                  {/* One press marks the episode, as the hero's round button does for the title: a menu
-                      with this one item cost a second press for the only thing in it. The tick is green
-                      while watched, and the name says what a press does. */}
-                  {onToggleWatched && (
+          <div key={ep.id} role="listitem" className="absolute inset-x-0 top-0 py-0.5" style={{ height: row, transform: `translateY(${item.start - v.options.scrollMargin}px)` }}>
+            <EpisodeRow
+              ep={ep}
+              index={item.index}
+              facts={f}
+              width={width}
+              onPlay={onPlay}
+              onMenu={onMenu}
+              actions={
+                // On a phone they are in the row's menu: the name keeps the room.
+                wide && (
+                  <>
                     <IconButton
                       size="sm"
-                      label={t(watched ? 'markEpisodeUnwatched' : 'markEpisodeWatched', { code })}
-                      icon={<CircleCheck aria-hidden size={16} className={cn(watched && 'text-success')} />}
+                      label={t(f.watched ? 'markEpisodeUnwatched' : 'markEpisodeWatched', { code: f.code })}
+                      icon={<CircleCheck aria-hidden size={18} className={cn(f.watched && 'text-pale')} />}
                       onClick={() => onToggleWatched(ep)}
                       data-testid="episode-watched-toggle"
                     />
-                  )}
-                  {canDownload && (
-                    <DownloadButton
-                      label={`${code} ${ep.title}`}
-                      download={downloads.get(ep.id)}
-                      pending={pendingDownload === ep.id}
-                      onStart={() => onDownload(ep)}
-                    />
-                  )}
-                </div>
-              )}
-            </div>
+                    {canDownload && (
+                      <DownloadButton label={`${f.code} ${ep.title}`} download={downloads.get(ep.id)} pending={pendingDownload === ep.id} onStart={() => onDownload(ep)} />
+                    )}
+                  </>
+                )
+              }
+            />
           </div>
         );
       })}
@@ -329,18 +125,61 @@ export function EpisodeList({
   );
 }
 
-/** The play glyph a row's thumbnail shows under the pointer. */
-function PlayHover() {
+function EpisodeRow({
+  ep,
+  index,
+  facts,
+  width,
+  actions,
+  onPlay,
+  onMenu,
+}: {
+  ep: Episode;
+  index: number;
+  facts: EpisodeFacts;
+  width: number;
+  actions: ReactNode;
+} & Pick<EpisodesProps, 'onPlay' | 'onMenu'>) {
+  const { t } = useTranslation('shell');
+  const openMenu = (pos: { x: number; y: number }) => onMenu(ep, pos);
+  const longPress = useLongPress((x, y) => openMenu({ x, y }));
   return (
-    <span
-      aria-hidden
-      className="pointer-events-none absolute inset-0 flex items-center justify-center bg-scrim/0 opacity-0 group-hover:bg-scrim/70 group-hover:opacity-100 motion-safe:transition-opacity"
-    >
-      {/* On a disc, as poster cards draw it: over a tile without artwork the bare glyph landed
-          between the initials and read "S▶H" (vod-detail-05). */}
-      <span className="rounded-full bg-glass-strong p-2 text-on-glass">
-        <Play size={18} className="fill-current" />
+    <div className={cn('flex h-full items-center gap-2 rounded-[1.125rem] px-2 hover:bg-hover motion-safe:transition-colors', facts.playing && 'bg-active')} data-testid="episode-row">
+      <button
+        type="button"
+        data-grid-index={index}
+        onClick={() => onPlay(ep)}
+        {...menuHandlers<HTMLButtonElement>(openMenu)}
+        {...longPress}
+        aria-label={facts.label}
+        aria-current={facts.playing ? 'true' : undefined}
+        className={cn(CARD_ROOT, 'flex h-full min-w-0 flex-1 items-center gap-3 rounded-lg text-start sm:gap-4 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]')}
+      >
+        <EpisodePicture ep={ep} facts={facts} width={width} small className="w-28 sm:w-40" />
+        <span className="grid min-w-0 flex-1">
+          <span dir="auto" title={facts.name} className="line-clamp-2 text-match-parent text-ui leading-5.5 font-semibold [overflow-wrap:anywhere] text-fg sm:line-clamp-1" data-testid="episode-title">
+            {facts.name}
+          </span>
+          <EpisodeLine facts={facts} />
+          {ep.plot && (
+            <span dir="auto" title={ep.plot} className="line-clamp-2 max-w-[58rem] text-match-parent text-body-sm leading-5 text-fg-subtle max-sm:hidden">
+              {ep.plot}
+            </span>
+          )}
+        </span>
+      </button>
+      <span className="flex shrink-0 items-center gap-0.5 sm:gap-1" data-testid="episode-actions">
+        {actions}
+        <IconButton
+          size="sm"
+          label={t('moreActionsFor', { title: `${facts.code} ${ep.title}` })}
+          tooltip={t('common:moreActions')}
+          icon={<Ellipsis aria-hidden size={18} />}
+          aria-haspopup="menu"
+          onClick={(e) => openMenu(buttonMenuAnchor(e.currentTarget))}
+          data-testid="episode-more"
+        />
       </span>
-    </span>
+    </div>
   );
 }

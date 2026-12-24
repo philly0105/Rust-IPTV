@@ -1,68 +1,77 @@
-import { CircleAlert, CircleCheck, CirclePause, Clock, Download as DownloadIcon, HardDriveDownload, Heart, LoaderCircle, Pause } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { CircleAlert, CircleCheck, CirclePause, Clock, Download as DownloadIcon, Ellipsis, Film, HardDriveDownload, Heart, LoaderCircle } from 'lucide-react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 
 import type { Download, ItemRef, ItemSnapshot } from '@/api/types';
 
 import { toggleFavoriteWithUndo } from '@/features/library/lib/favoriteToggle';
 import { useLiveProgress, type EffectiveProgress } from '@/features/library/lib/progress';
 import { captureWatched } from '@/features/library/lib/watchedUndo';
-import { intlLocale } from '@/lib/intl';
 
 import { useSetWatched } from '../../hooks/queries';
 import { seriesWatchedTargets, watchedToastId, watchedUndoAll } from '../../lib/seriesWatched';
-import { Button, IconButton, Tooltip, buttonClass, cn, useToast, errorDescription } from '@/ui';
+import { Button, IconButton, Menu, Skeleton, Tooltip, buttonClass, cn, useToast, errorDescription, type MenuAction, type MenuItem } from '@/ui';
 import { GHOST_ICON } from '@/ui/Button';
-import { HeroIcon } from './DetailHero';
+
+/** The button at the end of a hero's row: all that is done to a title now and then. */
+export function MoreMenu({ title, items }: { title: string; items: MenuItem[] }) {
+  const { t } = useTranslation('shell');
+  return (
+    <Menu
+      label={t('moreActionsFor', { title })}
+      tooltip={t('common:moreActions')}
+      items={items}
+      align="start"
+      trigger={<Ellipsis aria-hidden size={20} />}
+      triggerClassName={buttonClass('secondary', 'lg', 'w-13 px-0 pointer-coarse:min-w-11')}
+      sheetHeader={{ title }}
+    />
+  );
+}
+
+export function TrailerButton({ onClick }: { onClick: () => void }) {
+  const { t } = useTranslation('vod');
+  return (
+    <Button size="lg" icon={<Film aria-hidden size={18} />} onClick={onClick} data-testid="vod-trailer-button">
+      {t('trailer')}
+    </Button>
+  );
+}
+
+/** The trailer's place while the provider's or TMDB's answer may still bring one, so the buttons after it do not jump. */
+export function TrailerSlot() {
+  return (
+    <span data-testid="vod-trailer-slot" className="inline-flex">
+      <Skeleton className="h-13 w-31 rounded-control max-sm:h-11.5 max-sm:w-26" />
+    </span>
+  );
+}
 
 /**
  * Adds the title to favorites or takes it off: the shared toggle's toast names the title, and a
- * removal carries Undo. The state flips at once and the answer settles it, so the heart does not
- * look dead while the call and the refetch run.
+ * removal carries Undo. The state flips at once and the answer settles it.
  */
-function useFavoriteToggle(itemRef: ItemRef, snapshot: ItemSnapshot, isFavorite: boolean) {
+export function useFavoriteToggle(itemRef: ItemRef, snapshot: ItemSnapshot, isFavorite: boolean) {
   const [optimistic, setOptimistic] = useState<boolean | undefined>(undefined);
-  const onClick = () => {
+  const toggle = () => {
     if (optimistic !== undefined) return;
     setOptimistic(!isFavorite);
     void toggleFavoriteWithUndo(itemRef, snapshot, snapshot.title, isFavorite).finally(() => setOptimistic(undefined));
   };
-  return { onClick, pending: optimistic !== undefined, favorite: optimistic ?? isFavorite };
+  return { toggle, pending: optimistic !== undefined, favorite: optimistic ?? isFavorite };
 }
 
-/**
- * Favorites on or off. `round` is the detail hero's icon button (VL-hero-actions), between
- * My List and Watched, so the page says the title is a favourite: a toggle named "Favorite" whose
- * pressed state is the neutral selected fill with the heart filled in (a state, never amber), and
- * whose tooltip says what a press does.
- */
-export function FavoriteButton({ itemRef, snapshot, isFavorite: shown, round }: { itemRef: ItemRef; snapshot: ItemSnapshot; isFavorite: boolean; round?: boolean }) {
+/** Favorites on or off, in a title's menu. */
+export function useFavoriteItem(itemRef: ItemRef, snapshot: ItemSnapshot, isFavorite: boolean): MenuAction {
   const { t } = useTranslation('vod');
-  const { onClick, pending, favorite: isFavorite } = useFavoriteToggle(itemRef, snapshot, shown);
-  if (round) {
-    return (
-      <IconButton
-        size="lg"
-        variant="secondary"
-        label={t('captionFavorite')}
-        tooltip={isFavorite ? t('removeFromFavorites') : t('addToFavorites')}
-        pressed={isFavorite}
-        // The heart shows the new state at once, so no spinner; a press during the call is ignored,
-        // and focus stays on the button (native disabled would drop it to the page).
-        icon={<Heart aria-hidden size={18} className={cn(isFavorite && 'fill-current')} />}
-        aria-busy={pending || undefined}
-        onClick={onClick}
-        data-testid="vod-favorite-button"
-      />
-    );
-  }
-  const icon = <Heart aria-hidden size={18} className={cn(isFavorite && 'fill-current text-live')} />;
-  return (
-    <Button size="lg" variant="secondary" icon={icon} aria-pressed={isFavorite} loading={pending} onClick={onClick}>
-      {isFavorite ? t('inFavorites') : t('addToFavorites')}
-    </Button>
-  );
+  const { toggle, favorite } = useFavoriteToggle(itemRef, snapshot, isFavorite);
+  return {
+    id: 'favorite',
+    label: favorite ? t('removeFromFavorites') : t('addToFavorites'),
+    icon: <Heart aria-hidden size={16} className={cn(favorite && 'fill-current')} />,
+    onSelect: toggle,
+  };
 }
 
 interface WatchedTarget {
@@ -78,8 +87,9 @@ interface WatchedTarget {
 }
 
 /**
- * The watched toggle behind {@link WatchedButton}, for a control of another shape (the phone's
- * season menu): what a press does, in words, and the press itself with its toast and Undo.
+ * Marks a movie (no `episodeIds`) or a set of episodes watched, or takes the mark off, and with
+ * `series` the series' own row too (`lib/seriesWatched` works out which episodes; they may be none):
+ * what a press does, in words, and the press itself with its toast and Undo.
  */
 export function useWatchedToggle({ itemRef, episodeIds, series, watched, labels, name }: WatchedTarget) {
   const { t } = useTranslation('vod');
@@ -116,52 +126,59 @@ export function useWatchedToggle({ itemRef, episodeIds, series, watched, labels,
   return { label, toggle: () => void toggle(), pending: setWatched.isPending };
 }
 
-/**
- * Toggles watched for a movie (no `episodeIds`) or a set of episodes, and with `series` the
- * series-level row too (`lib/seriesWatched` works out which episodes; they may be none).
- */
-export function WatchedButton({
-  compact,
-  round,
-  size = 'lg',
-  disabled,
-  ...target
-}: WatchedTarget & {
-  /** Height of the labelled button: `lg` in a hero, `sm` beside a section heading. */
-  size?: 'sm' | 'lg';
-  compact?: boolean;
-  /** The detail hero's icon button, pressed while watched (VL-hero-actions). */
-  round?: boolean;
-  /** Not pressable yet: what a press marks is still loading (a series' episodes). */
-  disabled?: boolean;
-}) {
-  const { watched } = target;
+/** The watched mark in a menu. `disabled`: what it marks is still loading (a series' episodes). */
+export function useWatchedItem(target: WatchedTarget & { disabled?: boolean }): MenuAction {
   const { label, toggle, pending } = useWatchedToggle(target);
-  const icon = <CircleCheck aria-hidden size={18} className={cn(watched && 'text-success')} />;
-  if (round) {
-    return (
-      <IconButton
-        size="lg"
-        variant="secondary"
-        label={label}
-        icon={icon}
-        // Watched is a state, so it reads as pressed (neutral), with the green tick; the label says what a press does.
-        className={cn(watched && 'bg-selected text-fg')}
-        onClick={toggle}
-        disabled={disabled}
-        loading={pending}
-        data-testid="vod-watched-button"
-      />
-    );
+  return {
+    id: 'watched',
+    label,
+    icon: <CircleCheck aria-hidden size={16} />,
+    disabled: pending || !!target.disabled,
+    onSelect: toggle,
+  };
+}
+
+/** A download's state in words, with its percent as it comes in. */
+export function useDownloadText(download: Download): string {
+  const { t } = useTranslation('vod');
+  const percent = useDownloadPercent(download);
+  switch (download.status) {
+    case 'completed':
+      return t('downloaded');
+    case 'paused':
+      return t('downloadPaused');
+    case 'queued':
+      return t('downloadQueuedShort');
+    case 'failed':
+      return t('library:failedHint');
+    default:
+      return percent === undefined ? t('downloading') : t('downloadingPercent', { percent });
   }
-  if (compact) {
-    return <IconButton label={label} icon={icon} onClick={toggle} disabled={disabled} loading={pending} />;
-  }
-  return (
-    <Button size={size} variant="ghost" icon={icon} loading={pending} disabled={disabled} onClick={toggle}>
-      {label}
-    </Button>
-  );
+}
+
+function DownloadText({ download }: { download: Download }) {
+  return useDownloadText(download);
+}
+
+/**
+ * The download of a movie or an episode in its menu: start it, try it again, or see how it is doing
+ * where it is (`href` once it is done, else the Downloads page).
+ */
+export function useDownloadItem(): (args: { download: Download | undefined; pending: boolean; onStart: () => void; href: string }) => MenuAction {
+  const { t } = useTranslation('vod');
+  const navigate = useNavigate();
+  return ({ download, pending, onStart, href }) => {
+    if (!download || download.status === 'canceled' || download.status === 'failed') {
+      const failed = download?.status === 'failed';
+      return { id: 'download', label: failed ? t('downloadRetry') : t('download'), icon: <DownloadIcon aria-hidden size={16} />, disabled: pending, onSelect: onStart };
+    }
+    return {
+      id: 'download',
+      label: <DownloadText download={download} />,
+      icon: <HardDriveDownload aria-hidden size={16} />,
+      onSelect: () => void navigate(download.status === 'completed' ? href : '/downloads'),
+    };
+  };
 }
 
 export function downloadPercent(d: Pick<EffectiveProgress, 'bytesDownloaded' | 'totalBytes'>): number | undefined {
@@ -178,23 +195,17 @@ function useDownloadPercent(d: Download): number | undefined {
   return downloadPercent(useLiveProgress(d));
 }
 
-/**
- * Download control reflecting the queue row for this item or episode: an episode row's compact
- * icon control, or with `round` the detail hero's icon button.
- */
+/** The download of one episode in its row: a compact control that shows how it is doing. */
 export function DownloadButton({
   download,
   pending,
   onStart,
-  round,
   label,
   downloadedHref = '/my-videos',
 }: {
   download: Download | undefined;
   pending: boolean;
   onStart: () => void;
-  /** The detail hero's icon button: the state in the icon and the tooltip (VL-hero-actions). */
-  round?: boolean;
   /** Accessible context, e.g. the episode title. */
   label?: string;
   /** Where the finished download opens: its own My Videos page when the caller knows it (VL-offline-play). */
@@ -203,7 +214,6 @@ export function DownloadButton({
   const { t } = useTranslation('vod');
   const status = download?.status;
   const ctx = label ? ` ${label}` : '';
-  if (round) return <RoundDownloadButton download={download} pending={pending} onStart={onStart} downloadedHref={downloadedHref} />;
 
   if (status === 'completed') {
     // The file-on-disk glyph the row's facts use, in the quiet icon tone: a green tick here sat
@@ -264,119 +274,5 @@ function DownloadingLink({ download, ctx }: { download: Download; ctx: string })
         {!queued && pct !== undefined ? `${pct}%` : null}
       </Link>
     </Tooltip>
-  );
-}
-
-/**
- * The progress ring of the hero's download button: a track and an arc for the share downloaded,
- * drawn just inside the button's edge, a rounded square like the button, from the middle of its
- * top side clockwise. The arc takes the accent while bytes move (progress) and is neutral while
- * paused or waiting in the queue. `pathLength` makes the dash pattern a percentage.
- */
-const RING_PATH = 'M18 2.5H30a3.5 3.5 0 0 1 3.5 3.5V30a3.5 3.5 0 0 1-3.5 3.5H6A3.5 3.5 0 0 1 2.5 30V6A3.5 3.5 0 0 1 6 2.5Z';
-function DownloadRing({ percent, moving }: { percent: number; moving: boolean }) {
-  return (
-    <svg aria-hidden viewBox="0 0 36 36" className="pointer-events-none absolute inset-0 size-full" data-testid="vod-download-ring">
-      <path d={RING_PATH} fill="none" strokeWidth="2.5" className="stroke-surface-3" />
-      <path
-        d={RING_PATH}
-        fill="none"
-        strokeWidth="2.5"
-        strokeLinecap="round"
-        pathLength={100}
-        strokeDasharray={`${percent} 100`}
-        className={cn(moving ? 'stroke-accent-mark' : 'stroke-fg-muted', 'motion-safe:transition-[stroke-dasharray] motion-safe:duration-(--duration-base)')}
-        data-testid="vod-download-ring-fill"
-      />
-    </svg>
-  );
-}
-
-/**
- * Hero variant of {@link DownloadButton}: one 48 px icon button whose icon and tooltip carry the state.
- * While the file comes in, a ring around the download glyph shows how much has (VL-hero-actions),
- * so the state reads without the tooltip, which touch never shows; only a download of unknown
- * size falls back to the spinner. It comes in its `HeroIcon`, whose phone caption is the state in
- * a word (Download, 45 %, Paused, Saved).
- */
-function RoundDownloadButton({
-  download,
-  pending,
-  onStart,
-  downloadedHref,
-}: {
-  download: Download | undefined;
-  pending: boolean;
-  onStart: () => void;
-  downloadedHref: string;
-}) {
-  const { t } = useTranslation('vod');
-  const status = download?.status;
-  if (download && (status === 'completed' || status === 'downloading' || status === 'queued' || status === 'paused')) {
-    return <RoundDownloadState download={download} downloadedHref={downloadedHref} />;
-  }
-  const failed = status === 'failed';
-  return (
-    <HeroIcon caption={failed ? t('captionRetry') : t('captionDownload')}>
-      <IconButton
-        size="lg"
-        variant="secondary"
-        label={failed ? t('downloadRetry') : t('download')}
-        icon={failed ? <CircleAlert aria-hidden size={18} className="text-danger" /> : <DownloadIcon aria-hidden size={18} />}
-        loading={pending}
-        onClick={onStart}
-        data-testid="vod-download-button"
-      />
-    </HeroIcon>
-  );
-}
-
-/** {@link RoundDownloadButton} once its row is under way or done: the ring moves with the live sample. */
-function RoundDownloadState({ download, downloadedHref }: { download: Download; downloadedHref: string }) {
-  const { t, i18n } = useTranslation('vod');
-  const status = download.status;
-  const round = buttonClass('secondary', 'lg', 'relative w-12 px-0');
-  const pct = useDownloadPercent(download);
-  const text =
-    status === 'completed'
-      ? t('downloaded')
-      : status === 'paused'
-        ? t('downloadPaused')
-        : pct !== undefined
-          ? t('downloadingPercent', { percent: pct })
-          : status === 'queued'
-            ? t('downloadQueuedShort')
-            : t('downloading');
-  // "Saved", not "Downloaded": the longer word cut to "Download…" on a phone read as the action (v-phone-06).
-  const caption =
-    status === 'completed'
-      ? t('captionDownloaded')
-      : status === 'paused'
-        ? t('captionPaused')
-        : pct !== undefined
-          ? new Intl.NumberFormat(intlLocale(i18n.language), { style: 'percent' }).format(pct / 100)
-          : status === 'queued'
-            ? t('downloadQueuedShort')
-            : t('downloading');
-  let icon: ReactNode;
-  // The file on disk, as the episode rows draw it; the green tick is the watched mark's (vod-detail-02).
-  if (status === 'completed') icon = <HardDriveDownload aria-hidden size={18} />;
-  else if (pct !== undefined) {
-    icon = (
-      <>
-        <DownloadRing percent={pct} moving={status === 'downloading'} />
-        {status === 'paused' ? <Pause aria-hidden size={16} /> : <DownloadIcon aria-hidden size={16} />}
-      </>
-    );
-  } else if (status === 'paused') icon = <Pause aria-hidden size={18} />;
-  else icon = <LoaderCircle aria-hidden size={18} className="motion-safe:animate-spin" />;
-  return (
-    <HeroIcon caption={caption}>
-      <Tooltip content={text} describe={false}>
-        <Link to={status === 'completed' ? downloadedHref : '/downloads'} aria-label={text} className={round} data-testid="vod-download-button">
-          {icon}
-        </Link>
-      </Tooltip>
-    </HeroIcon>
   );
 }

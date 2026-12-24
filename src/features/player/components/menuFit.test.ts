@@ -18,14 +18,14 @@ afterEach(() => {
 
 describe('options menu height', () => {
   it('fits a menu that grows up from its bottom edge below the app header', () => {
-    el(0, 56, 'shell-header');
+    el(0, 56, 'top-bar');
     // Bottom edge at 179 px (the 390 px inline player): 179 - 56 - 8 px of space.
     expect(roomAbove(el(-159, 179))).toBe(115);
   });
 
   it('uses the top of the window without a header, and never goes below zero', () => {
     expect(roomAbove(el(100, 500))).toBe(492);
-    el(0, 56, 'shell-header');
+    el(0, 56, 'top-bar');
     expect(roomAbove(el(40, 60))).toBe(0);
   });
 
@@ -47,7 +47,7 @@ describe('options menu in a player', () => {
   }
 
   it('a floating menu stops at the top of the player that clips it', () => {
-    el(0, 56, 'shell-header');
+    el(0, 56, 'top-bar');
     // A docked stage from 300 to 520 px: the menu above the bar may reach 308, not the header.
     expect(roomAbove(menuIn(host(300, 520), 200, 480))).toBe(172);
   });
@@ -80,7 +80,7 @@ describe('a menu taller than the room above the bar (v-player-02, -03, -05)', ()
 
   it('on a docked stage hangs from the player when the page below holds it', () => {
     height(900);
-    el(0, 60, 'shell-header');
+    el(0, 60, 'top-bar');
     // The Live page's stage at 1440x900: 270 px above the bar, 445 px of rows.
     const place = placeMenu(frameIn(host(60, 389), 100, 330), 270, 445, 'end');
     expect(place).toMatchObject({ room: 499, at: { top: 393 } });
@@ -88,7 +88,7 @@ describe('a menu taller than the room above the bar (v-player-02, -03, -05)', ()
 
   it('slides up over the player as far as it must to show whole, under the header', () => {
     height(600);
-    el(0, 60, 'shell-header');
+    el(0, 60, 'top-bar');
     // 1280x600: 250 px below the player for 445 px of rows.
     expect(placeMenu(frameIn(host(60, 338), 100, 280), 205, 445, 'end')).toMatchObject({ room: 445, at: { top: 147 } });
     // Taller than the window allows: from under the header to the bottom, the room there is.
@@ -103,12 +103,12 @@ describe('a menu taller than the room above the bar (v-player-02, -03, -05)', ()
 
   it('once out of the bar, a shorter view stays out', () => {
     height(900);
-    el(0, 60, 'shell-header');
+    el(0, 60, 'top-bar');
     expect(placeMenu(frameIn(host(60, 389), 100, 330), 270, 150, 'end', true)).toMatchObject({ at: { top: 393 } });
   });
 
   it('Fill window covers the header: the room above the bar reaches the top of the window', () => {
-    el(0, 60, 'shell-header');
+    el(0, 60, 'top-bar');
     expect(roomAbove(frameIn(host(0, 390, 'data-player-window-layer'), 60, 300))).toBe(292);
   });
 });

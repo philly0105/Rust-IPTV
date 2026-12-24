@@ -11,6 +11,7 @@ import { archiveRequest } from '../archiveRequest';
 import { cn } from '../cn';
 import { trackLanguageName, type EngineTracks, type TrackOption } from '../engines';
 import { classifyStreamError, rpcErrorCode } from '../errors';
+import { followUpPending } from '../followUp';
 import { useAlternatesStore } from '../failover';
 import { setMediaCommands, useMediaStore } from '../media';
 import { bindMpvExtras, clearMpvUnavailable, markMpvUnavailable, mpvUnavailable, sendSubtitleStyle } from '../mpvExtras';
@@ -307,7 +308,7 @@ export function MpvSurface({ className }: { className?: string }) {
       replayTimer = null;
     };
     const onVideoClick = () => {
-      if (disposed || !ready) return;
+      if (disposed || !ready || followUpPending()) return;
       // A click on the video while its menu is open only closes the menu.
       if (menuOpen.current) {
         lastClick = null;
@@ -333,7 +334,7 @@ export function MpvSurface({ className }: { className?: string }) {
     };
     const unClick = onAppEvent('mpv.click', onVideoClick);
     const onVideoDoubleClick = () => {
-      if (disposed || !ready || Date.now() < swallowDoubleUntil) return;
+      if (disposed || !ready || followUpPending() || Date.now() < swallowDoubleUntil) return;
       cancelReplay();
       if (lastClick && Date.now() - lastClick.at < DOUBLE_CLICK_MS) {
         void rpc('mpv.setProperty', { name: 'pause', value: lastClick.wasPaused }).catch(() => undefined);

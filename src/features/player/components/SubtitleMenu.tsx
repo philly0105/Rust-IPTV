@@ -21,25 +21,17 @@ import { usePlayerSettings } from '../useSettings';
 import { MENU_ITEM, MenuChoice, MenuRow, MenuSeparator } from './Controls';
 import { BackgroundChoice, ColorChoice, PositionSlider, SizeChoice } from './SubtitleStyleFields';
 
-/** Off, every track, then loading a file and the style view. `onDone` closes the menu. */
-export function SubtitleTrackMenu({ onDone, onStyle }: { onDone(): void; onStyle(): void }) {
+/** Loads a subtitle file of the viewer's own as one more track; `onAdded` once it is there. */
+export function useSubtitleFile(onAdded?: () => void): { loading: boolean; load(): void } {
   const { t } = useTranslation('player');
-  const tracks = useMediaStore((s) => s.tracks.text);
-  const commands = useMediaStore((s) => s.commands);
   const [loading, setLoading] = useState(false);
   const alive = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    alive.current = true;
+    return () => {
       alive.current = false;
-    },
-    [],
-  );
-
-  const pick = (id: string | null): void => {
-    commands?.setText(id);
-    onDone();
-  };
-
+    };
+  }, []);
   const load = (): void => {
     if (loading) return;
     setLoading(true);
@@ -48,13 +40,27 @@ export function SubtitleTrackMenu({ onDone, onStyle }: { onDone(): void; onStyle
       .then((added) => {
         if (!alive.current) return;
         setLoading(false);
-        // The new track is on screen: the menu has done its job.
-        if (added) onDone();
+        if (added) onAdded?.();
       })
       .catch((err: unknown) => {
         if (alive.current) setLoading(false);
         toast({ title: t('subtitleLoadFailedGeneric'), description: errorDescription(err), variant: 'error' });
       });
+  };
+  return { loading, load };
+}
+
+/** Off, every track, then loading a file and the style view. `onDone` closes the menu. */
+export function SubtitleTrackMenu({ onDone, onStyle }: { onDone(): void; onStyle(): void }) {
+  const { t } = useTranslation('player');
+  const tracks = useMediaStore((s) => s.tracks.text);
+  const commands = useMediaStore((s) => s.commands);
+  // The new track is on screen: the menu has done its job.
+  const { loading, load } = useSubtitleFile(onDone);
+
+  const pick = (id: string | null): void => {
+    commands?.setText(id);
+    onDone();
   };
 
   return (
@@ -105,8 +111,8 @@ export function saveSubtitleSettings(patch: Partial<Settings>, failedTitle: stri
     });
 }
 
-/** The compact style controls inside the player menu; they change the same settings as the Playback page. */
-export function SubtitleStyleMenu() {
+/** The compact style controls inside the player's menu and its panel; they change the same settings as the Playback page. */
+export function SubtitleStyleMenu({ panel = false }: { panel?: boolean }) {
   const { t } = useTranslation('player');
   const settings = usePlayerSettings();
   if (!settings) {
@@ -119,9 +125,9 @@ export function SubtitleStyleMenu() {
   }
   const style = styleFromSettings(settings);
   const save = (patch: Partial<Settings>): void => saveSubtitleSettings(patch, t('subtitleStyle.saveFailed'));
-  const label = 'player-on-glass-muted px-1 text-caption';
+  const label = cn('text-caption', panel ? 'text-fg-muted' : 'player-on-glass-muted px-1');
   return (
-    <div className="flex flex-col gap-2.5 px-2 pt-1 pb-2" data-testid="subtitle-style-menu">
+    <div className={panel ? 'flex flex-wrap gap-x-8 gap-y-3' : 'flex flex-col gap-2.5 px-2 pt-1 pb-2'} data-testid="subtitle-style-menu">
       <div className="flex flex-col gap-1">
         <span className={label}>{t('subtitleStyle.size')}</span>
         <SizeChoice tone="glass" value={style.size} onChange={(subtitleSize) => save({ subtitleSize })} />

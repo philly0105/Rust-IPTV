@@ -2,112 +2,48 @@ import { Play, SkipForward, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import type { Episode, PlaybackPosition } from '@/api/types';
+import type { Episode } from '@/api/types';
+import { Button, CARD_ART, CARD_ROOT, IconButton, WideArt, cn, useScaledPx } from '@/ui';
 
-import { useEdgeFades } from '../../hooks/useEdgeFades';
-import { useFormatRuntime } from '../../hooks/useFormatRuntime';
-import { episodeCode, progressFraction } from '../../lib/format';
-import { Button, IconButton, Poster, PosterCellWidthContext, ProgressBar, cn, usePosterWidthBox, useScaledPx } from '@/ui';
+import { episodeCode } from '../../lib/format';
 
-/** The thumbnail's box, `w-28`: 28 spacing steps of 3.75 px at 100 % scale. */
-const THUMB_PX = 105;
-
-/** How many upcoming episodes the watch-state rail shows. */
-export const UP_NEXT_LIMIT = 12;
+/** The still's width at 100 % scale: 7.5rem. */
+const STILL = 112;
 
 /**
- * The episodes after `currentId` in play order (capped), for the watch-state
- * rail. Same rule as `nextEpisode` and the player queue: a regular season
- * never runs on into the specials (season 0, sorted last).
+ * While an episode plays: the one after it, at the foot of the moving picture. A press goes on to it at
+ * once. The rest of the season is right below, so it names no more than one.
  */
-export function upcoming(order: Episode[], currentId: string | undefined, limit = UP_NEXT_LIMIT): Episode[] {
-  const i = currentId ? order.findIndex((e) => e.id === currentId) : -1;
-  let rest = order.slice(i + 1);
-  const current = order[i];
-  if (current && current.season > 0) {
-    const special = rest.findIndex((e) => e.season <= 0);
-    if (special >= 0) rest = rest.slice(0, special);
-  }
-  return rest.slice(0, limit);
-}
-
-/**
- * Up-next rail docked beside the player (a column at xl, a strip under the
- * player below that). Short by design: the full list stays on the page.
- */
-export function UpNextRail({
-  episodes,
-  positions,
-  onPlay,
-}: {
-  episodes: Episode[];
-  positions: Map<string, PlaybackPosition>;
-  onPlay: (ep: Episode) => void;
-}) {
+export function UpNextCard({ next, onPlay }: { next: Episode; onPlay: () => void }) {
   const { t } = useTranslation('vod');
-  const formatRuntime = useFormatRuntime();
-  // VL-upnext-strip: below xl the strip scrolls sideways with no scrollbar, so the hidden end fades
-  // and a vertical wheel moves it; at xl it is a column and nothing is hidden sideways.
-  const fades = useEdgeFades(episodes.map((e) => e.id).join(','));
-  // P2-POSTERS-2: the thumbnails' width is known, so they do not read their frames as they mount.
-  const thumbWidth = usePosterWidthBox(useScaledPx(THUMB_PX, true));
-  if (episodes.length === 0) return null;
+  const width = useScaledPx(STILL);
+  const code = episodeCode(next.season, next.episode);
   return (
-    <aside aria-label={t('upNext')} className="flex min-w-0 flex-col gap-2 xl:absolute xl:inset-0">
-      <h2 className="text-title-sm text-fg">{t('upNext')}</h2>
-      <ol
-        ref={fades.ref}
-        style={fades.style}
-        className="flex gap-3 overflow-x-auto pb-2 scrollbar-none xl:min-h-0 xl:flex-1 xl:flex-col xl:overflow-x-hidden xl:overflow-y-auto"
-      >
-        {episodes.map((ep) => {
-          const fraction = progressFraction(positions.get(ep.id));
-          const runtime = formatRuntime(ep.durationSeconds);
-          return (
-            <li key={ep.id} className="w-56 shrink-0 xl:w-auto">
-              <button
-                type="button"
-                onClick={() => onPlay(ep)}
-                className="group flex w-full items-center gap-3 rounded-md p-1.5 text-start outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus"
-              >
-                <div className="relative w-28 shrink-0">
-                  <PosterCellWidthContext.Provider value={thumbWidth}>
-                    <Poster
-                      src={ep.posterUrl}
-                      sourceId={ep.seriesRef.sourceId}
-                      alt=""
-                      label={ep.title.trim() || episodeCode(ep.season, ep.episode)}
-                      aspect="wide"
-                      rounded="sm"
-                    />
-                  </PosterCellWidthContext.Provider>
-                  {fraction > 0 && (
-                    <div className="pointer-events-none absolute inset-x-1 bottom-1">
-                      <ProgressBar value={fraction} max={1} size="xs" tone="glass" decorative />
-                    </div>
-                  )}
-                </div>
-                <div className="min-w-0">
-                  <div className="font-display tabular text-xs text-fg-subtle">
-                    {episodeCode(ep.season, ep.episode)}
-                    {runtime && <span className="ms-2">{runtime}</span>}
-                  </div>
-                  <div dir="auto" className="line-clamp-2 text-sm text-fg text-match-parent">{ep.title}</div>
-                </div>
-              </button>
-            </li>
-          );
-        })}
-      </ol>
-    </aside>
+    <button
+      type="button"
+      onClick={onPlay}
+      aria-label={`${t('upNext')}: ${code} ${next.title}`}
+      className={cn(CARD_ROOT, 'flex max-w-[min(23rem,100%)] items-center gap-3.5 rounded-[1.125rem] bg-deep p-2 pe-5 text-start hover:bg-surface-2 motion-safe:transition-colors')}
+      data-testid="vod-up-next"
+    >
+      <span className={cn(CARD_ART, 'block aspect-video shrink-0 rounded-md bg-surface-2')} style={{ width }}>
+        <WideArt title={next.title || code} wide={next.posterUrl} sourceId={next.seriesRef.sourceId} width={width} />
+      </span>
+      <span className="grid min-w-0 flex-1">
+        <span className="text-body-sm text-fg-muted">{t('upNext')}</span>
+        <span dir="auto" className="line-clamp-2 text-match-parent text-ui leading-5 font-semibold text-fg">
+          {next.title}
+        </span>
+      </span>
+    </button>
   );
 }
 
 export const AUTOPLAY_SECONDS = 8;
 
 /**
- * Shown when an episode ends and a next one exists. Counts down and plays it,
- * unless autoplay is off (then it only offers the button) or the user cancels.
+ * When an episode has ended and the player has none of its own to go on to: counts down to the next one
+ * and plays it. With autoplay off it only offers it, and the cross stops it.
  */
 export function NextEpisodeCard({
   next,
@@ -137,23 +73,20 @@ export function NextEpisodeCard({
 
   const code = episodeCode(next.season, next.episode);
   return (
-    <div className={cn('flex flex-wrap items-center gap-3 rounded-lg border border-edge bg-surface-2 px-4 py-3 shadow-1')}>
+    <div className="flex w-96 max-w-full flex-wrap items-center gap-3 rounded-[1.125rem] bg-deep py-3 ps-5 pe-3">
       {/* VL-next-episode-live: the live region says it once (the countdown's start); the number that
           ticks every second is hidden from screen readers. */}
       <span role="status" aria-live="polite" className="sr-only">
         {`${autoplay ? t('nextEpisodeIn', { seconds: AUTOPLAY_SECONDS }) : t('nextEpisode')}: ${code} ${next.title}`}
       </span>
-      <SkipForward aria-hidden size={18} className="text-fg-muted" />
-      <div aria-hidden className="min-w-0 flex-1">
-        <div className="tabular text-sm text-fg-muted">
-          {autoplay ? t('nextEpisodeIn', { seconds: left }) : t('nextEpisode')}
-        </div>
-        <div className="truncate text-body text-fg">
-          <span className="tabular me-2 text-fg-subtle">{code}</span>
+      <SkipForward aria-hidden size={18} className="shrink-0 text-fg-muted" />
+      <div aria-hidden className="grid min-w-0 flex-1">
+        <span className="text-body-sm text-fg-muted tabular">{autoplay ? t('nextEpisodeIn', { seconds: left }) : t('nextEpisode')}</span>
+        <span dir="auto" className="truncate text-match-parent text-ui font-semibold text-fg">
           {next.title}
-        </div>
+        </span>
       </div>
-      <Button size="sm" variant="primary" icon={<Play aria-hidden size={14} />} onClick={onPlay}>
+      <Button size="sm" variant="primary" icon={<Play aria-hidden size={14} className="fill-current" />} onClick={onPlay}>
         {t('playNow')}
       </Button>
       <IconButton size="sm" label={t('cancelAutoplay')} icon={<X aria-hidden size={16} />} onClick={onDismiss} />

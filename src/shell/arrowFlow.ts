@@ -163,10 +163,9 @@ function placeOf(el: HTMLElement): Box {
 
 const COLUMN = '[data-arrow-column]';
 
-/** Where an arrow leads from `from`, or null: then the key is the browser's. */
-export function arrowTarget(from: HTMLElement, dir: ArrowDir): HTMLElement | null {
-  const main = document.getElementById('main');
-  if (!main?.contains(from)) return null;
+/** Where an arrow leads from `from` in `page`, or null: then the key is the browser's. */
+export function arrowTarget(from: HTMLElement, dir: ArrowDir, page: Element | null = document.getElementById('main')): HTMLElement | null {
+  if (!page?.contains(from)) return null;
   const at = from.getBoundingClientRect();
   const along = dir === 'left' || dir === 'right';
   const column = from.closest<HTMLElement>(COLUMN);
@@ -180,7 +179,7 @@ export function arrowTarget(from: HTMLElement, dir: ArrowDir): HTMLElement | nul
     // As wide as to where the focus is: straight above or below it, whichever end of its row it stands at.
     return { top: box.top, bottom: box.bottom, left: Math.min(box.left, at.left), right: Math.max(box.right, at.right) };
   };
-  for (const root of held && dir === 'up' ? [held] : column ? [column, main] : [main]) {
+  for (const root of held && dir === 'up' ? [held] : column ? [column, page] : [page]) {
     // Up and down out of a column lead to what stands over or under both, never into the other one.
     const all = others(root).filter((el) => along || !column || [null, column].includes(columnOf(el)));
     const to = all[nextBox(at, all.map(boxOf), dir, (i) => !!all[i]!.closest('[data-arrow-loose]'))];
@@ -190,7 +189,7 @@ export function arrowTarget(from: HTMLElement, dir: ArrowDir): HTMLElement | nul
   // The other column has nothing at this height: what is nearest to it there.
   let best: HTMLElement | null = null;
   let score = Infinity;
-  for (const el of others(main)) {
+  for (const el of others(page)) {
     const other = columnOf(el);
     const b = el.getBoundingClientRect();
     const off = apart(at.top, at.bottom, b.top, b.bottom);
@@ -243,12 +242,30 @@ export function arrowMove(e: KeyboardEvent): (() => void) | null {
   return dir === 'up' && document.getElementById('main')?.contains(from) ? () => void focusBar() : null;
 }
 
-/** For a list whose rows take no focus of their own (`onLeaveTop`): on up from its first row. */
+/**
+ * The same inside something that lies over the page (the player's panels): to the next control in
+ * `root` and never out of it. The arrows work there from any control that has the focus.
+ */
+export function arrowMoveIn(root: Element, e: Pick<KeyboardEvent, 'key' | 'defaultPrevented' | 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey'>): (() => void) | null {
+  const dir = DIRS[e.key];
+  const from = document.activeElement;
+  if (!dir || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return null;
+  if (!(from instanceof HTMLElement) || !root.contains(from) || keepsArrow(from, dir)) return null;
+  const to = arrowTarget(from, dir, root);
+  return to ? () => go(to) : null;
+}
+
+/** Up from an element at the top of a list or a row: to what stands above it in the page, else to the bar. */
+export function goUp(from: HTMLElement): void {
+  const to = arrowTarget(from, 'up');
+  if (to) go(to);
+  else focusBar();
+}
+
+/** For a list whose rows take no focus of their own (`onLeaveTop`): on up from its first row, from the row or card its cursor is on. */
 export function leaveUp(e: { preventDefault(): void; currentTarget: EventTarget | null }): void {
   const list = e.currentTarget;
   if (!(list instanceof HTMLElement)) return;
   e.preventDefault();
-  const to = arrowTarget(list, 'up');
-  if (to) go(to);
-  else focusBar();
+  goUp(document.getElementById(list.getAttribute('aria-activedescendant') ?? '') ?? list);
 }

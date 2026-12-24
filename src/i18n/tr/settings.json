@@ -153,7 +153,7 @@
   "ambientMode": "Görüntünün çevresinde ışıma",
   "ambientModeHint": "Videonun çevresindeki alanı videonun renkleriyle boyar.",
   "fullscreenChannelPanel": "Tam ekranda kanal listesi",
-  "fullscreenChannelPanelHint": "Tam ekranda imleci kenara götürdüğünüzde veya kanal listesi düğmesine bastığınızda kanal listesini yanda gösterir.",
+  "fullscreenChannelPanelHint": "Tam ekranda ve oynatıcı pencereyi doldururken, imleci kenara götürdüğünüzde veya Kanallar'a bastığınızda kanalları görüntünün altında açar.",
   "zapBanner": "Kanal değiştirirken kanal bilgisini göster",
   "zapBannerHint": "Her kanal değişiminden sonra birkaç saniye boyunca logoyu, numarayı, şimdiki ve sonraki programı gösterir.",
   "showCaptions": "Altyazı varsa aç",

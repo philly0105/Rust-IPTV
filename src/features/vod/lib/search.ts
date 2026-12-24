@@ -13,6 +13,8 @@ import { itemKey, type Channel, type ItemRef, type SeriesItem, type Source, type
 import { groupRegion, readRegion } from '@/features/live/lib/groupRegion';
 import { isSeparatorName, splitPlaceTag } from '@/lib/channelName';
 
+import { itemLanguage, type ItemLanguage } from './language';
+
 export const MIN_QUERY_LENGTH = 2;
 /**
  * Per-type result caps the "Show more" control steps through. `catalog.search`
@@ -186,7 +188,7 @@ export function searchTerms(text: string): string[] {
 }
 
 /**
- * True when every title matching `next` also matches `prev` (L3-vod-5): `next` only adds letters or
+ * True when every title matching `next` also matches `prev`: `next` only adds letters or
  * words to the end of `prev`, so the answer to `prev` can preview the answer to `next`.
  */
 export function narrowsQuery(next: string, prev: string): boolean {
@@ -206,7 +208,7 @@ export function previewMatches(title: string, terms: readonly string[]): boolean
 }
 
 /**
- * The results on screen narrowed to a longer query while its answer loads (L3-vod-5): typing
+ * The results on screen narrowed to a longer query while its answer loads: typing
  * 'the' after 'th' answers within a frame of the key from what 'th' found. Groups left empty
  * drop out; when nothing is left, the old results stay as they are rather than flash "No results".
  */
@@ -319,6 +321,43 @@ export function groupDuplicateHits(hits: readonly SearchHit[]): GroupedHit[] {
     const group: GroupedHit = { hit: h, others: [] };
     if (!lead) byKey.set(key, group);
     out.push(group);
+  }
+  return out;
+}
+
+/** What tells one copy of a title from another: the language it is in, its source, or both. */
+export interface Apart {
+  language?: ItemLanguage;
+  sourceName?: string;
+}
+
+/**
+ * For every title that is there more than once, what sets each copy apart, by the hit's key: posters
+ * of one film look the same. The language where each copy has another, else the source, else both.
+ * A title that is there once is not in it.
+ */
+export function tellApart(hits: readonly SearchHit[]): ReadonlyMap<string, Apart> {
+  const alike = new Map<string, SearchHit[]>();
+  for (const h of hits) {
+    if (h.group === 'live') continue;
+    const item = h.item as VodItem | SeriesItem;
+    const key = `${h.group}|${titleKey(item.titleBase || h.title)}|${item.year ?? ''}`;
+    const copies = alike.get(key);
+    if (copies) copies.push(h);
+    else alike.set(key, [h]);
+  }
+  const out = new Map<string, Apart>();
+  for (const copies of alike.values()) {
+    if (copies.length < 2) continue;
+    const spoken = copies.map((h) => itemLanguage(h.title, (h.item as VodItem | SeriesItem).categoryName));
+    const languages = new Set(spoken.map((l) => l?.code)).size;
+    const sources = new Set(copies.map((h) => h.sourceId)).size;
+    copies.forEach((h, i) => {
+      const language = spoken[i];
+      const byLanguage = languages > 1 && language;
+      const bySource = sources > 1 && !(languages === copies.length && language);
+      if (byLanguage || bySource) out.set(h.key, { ...(byLanguage ? { language } : {}), ...(bySource ? { sourceName: h.sourceName } : {}) });
+    });
   }
   return out;
 }

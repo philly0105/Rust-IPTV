@@ -10,6 +10,7 @@ import { CustomListRails } from '@/features/lists/rails';
 import { MyListRail } from '@/features/mylist/components/MyListRail';
 import { useMyList } from '@/features/mylist/hooks/useMyList';
 import { usePendingRemovals } from '@/features/sources/lib/pendingRemoval';
+import { GameDayRow } from '@/features/sports/home/GameDayRow';
 import { isDesktop, RpcError } from '@/api/transport';
 import { EmptyState, ErrorState, scalePx, useDensity, useToast, useUiScale, errorDescription } from '@/ui';
 
@@ -28,8 +29,9 @@ import { WIDE_CARD, WIDE_CARD_PHONE } from './cardWidths';
 import { ChannelMenuHost } from './ChannelCardMenu';
 import { RailDeferContext, railLeastHeight, sectionsBelowFold, useFirstScreenSettled, type FoldSection } from './firstScreen';
 import { GetStarted } from './GetStarted';
+import { continueMenu, halfTitle } from './HalfCard';
 import { HomeHero, HomeHeroSkeleton } from './HomeHero';
-import { FavoriteTitlesRow, NewMoviesRow, NewShowsRow, RecentLiveRow, SourceChannelsRow, SourcesRow, TrendingRow, UpNextRow, continueMenu, halfTitle } from './homeRows';
+import { FavoriteTitlesRow, NewMoviesRow, NewShowsRow, RecentLiveRow, SourceChannelsRow, SourcesRow, TrendingRow, UpNextRow } from './homeRows';
 import { airingNow, firstProgrammeEnd, liveCandidates, onNowItems } from './onAir';
 import { OnNow, useOnNowSize } from './OnNow';
 import type { TitlePick } from './picks';
@@ -459,6 +461,8 @@ function DashboardBody() {
     ['upNext', halfOn || liveOn, upNextPending],
     // On now waits for the lists it reads and the guide's answer; its own skeleton holds its place.
     ['onNow', liveOn, false],
+    // Off until it is switched on (Game Day), and it keeps its own place while it loads.
+    ['gameDay', hasSources, false],
     ['recentlyAdded', show('recentlyAdded'), addedMovies.isPending || addedSeries.isPending],
     // My List loads inside its own rail (skeleton first), so it never holds back the rest.
     ['myList', myListOn, false],
@@ -580,6 +584,7 @@ function DashboardBody() {
 
         {onNowShown && <OnNow items={onNowPending || upNextPending ? undefined : onNow} loaded={onNowLoaded} columns={onNowSize.columns} limit={onNowSize.limit} sourceName={sourceName} play={play} />}
         {visible('onNow') && showChannels && topLiveSource && <SourceChannelsRow source={topLiveSource} items={fillChannels} play={play} />}
+        {visible('gameDay') && <GameDayRow />}
 
         {/* Run 2 C3: one rail per custom list with "Show on Home" on, in list order. */}
         <RailDeferContext.Provider value={deferred('customLists')}>

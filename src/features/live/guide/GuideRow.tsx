@@ -759,10 +759,11 @@ const GuideProgrammeChunk = memo(function GuideProgrammeChunk({
               'absolute inset-y-0.75 flex items-center overflow-clip rounded-md text-start focus-visible:shadow-none focus-visible:-outline-offset-3',
               'motion-safe:transition-[background-color,scale] motion-safe:duration-(--duration-fast) motion-safe:active:scale-[0.985]',
               // What is on now is the lightest and what is over the faintest; the one the page's top
-              // is about is the pale one, where the ring is as dark as the words. `data-over`: the
-              // pointer is on its quick action.
+              // is about is the pale one. There the ring is as dark as the words, with a pale rim
+              // around it: at the very edge it would pass for the sheet. `data-over`: the pointer is
+              // on its quick action.
               chosen
-                ? 'on-pale [--color-focus:var(--color-fg)]'
+                ? 'on-pale [--color-focus:var(--color-fg)] focus-visible:-outline-offset-6'
                 : cn(
                     'hover:bg-fg/26 data-over:bg-fg/26',
                     muted ? 'bg-fg/4 text-fg-subtle' : airing ? 'bg-fg/17' : past ? 'bg-fg/5 text-fg-muted' : 'bg-fg/9',

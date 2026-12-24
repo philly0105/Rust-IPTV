@@ -69,7 +69,7 @@ export function BrowseHero({ item, sourceKind, service, onMenu }: BrowseHeroProp
               {genres.slice(0, 2).join(listSeparator(i18n.language))}
             </span>
           ),
-          service,
+          service && <bdi key="service">{service}</bdi>,
         ]}
       />
       <HeroActions>

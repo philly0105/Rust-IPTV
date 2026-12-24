@@ -90,7 +90,7 @@ export function TitleHero({ model, itemRef, playing, length, service, facts = []
               {model.genres.slice(0, 3).join(listSeparator(i18n.language))}
             </span>
           ),
-          service,
+          service && <bdi key="service">{service}</bdi>,
           model.language && (
             <span key="language" data-testid="vod-detail-language">
               {languageName(model.language, i18n.language, (g) => t(`languageGroup_${g}`))}

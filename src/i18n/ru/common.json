@@ -15,6 +15,7 @@
   "retry": "Повторить",
   "live": "ТВ",
   "timeLeft": "ещё {{time}}",
+  "dayAtTime": "{{day}} в {{time}}",
   "moreActions": "Другие действия",
   "noActions": "Нет доступных действий",
   "dismiss": "Скрыть",

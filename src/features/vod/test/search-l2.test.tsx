@@ -1,7 +1,7 @@
 /**
- * Loop 2 search fixes. L1-vod-3: the field takes focus on entry, ArrowDown reaches the results,
- * Back lands on the opened title. L2-perf-ui-5: a new query keeps the previous results on screen.
- * L2-perf-desktop-11: one catalog.search per query. L2-visual-8: chips and badges truncate.
+ * The Search page's field and results: the field takes focus on entry, ArrowDown reaches the results,
+ * Back lands on the opened title, a new query keeps the previous results on screen, one catalog.search
+ * per query, and long names give way.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -10,6 +10,8 @@ import { Link, MemoryRouter, Route, Routes, useLocation, useNavigate } from 'rea
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Channel, SeriesItem, Source, VodItem } from '@/api/types';
+import { arrowTarget } from '@/shell/arrowFlow';
+import { SEARCH_FIELD } from '@/shell/focusSearch';
 import { useShellStore } from '@/shell/store';
 
 import { SearchPage } from '../pages/SearchPage';
@@ -73,21 +75,6 @@ afterEach(() => cleanup());
 
 const callsOf = (cmd: string) => rpcMock.calls.filter((c) => c.cmd === cmd);
 
-/** The shell header's search field, fed by the page's usePageHeader (the real Header renders a SearchInput). */
-function FakeHeader() {
-  const search = useShellStore((s) => s.header?.search);
-  if (!search) return null;
-  return (
-    <input
-      data-shell-search=""
-      aria-label="Header search"
-      value={search.value}
-      onChange={(e) => search.onChange(e.target.value)}
-      onKeyDown={search.onKeyDown}
-    />
-  );
-}
-
 function BackStub() {
   const navigate = useNavigate();
   return (
@@ -103,24 +90,25 @@ function GuideStub() {
   return <p>{`guide ${location.search} ${title ?? ''}`}</p>;
 }
 
-/** The app frame: header field, a rail link that stays mounted, and the routes. */
+/** The app frame: a link that stays mounted, the shell's scroller and the routes. */
 function renderApp(path: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   const utils = render(
     <QueryClientProvider client={client}>
       <I18nextProvider i18n={i18n}>
         <MemoryRouter initialEntries={[path]}>
-          <FakeHeader />
           <nav>
             <Link to="/search?q=movie">Rail search</Link>
           </nav>
-          <Routes>
-            <Route path="/start" element={<p>start</p>} />
-            <Route path="/search" element={<SearchPage />} />
-            <Route path="/s/:sourceId/search" element={<SearchPage scoped />} />
-            <Route path="/s/:sourceId/movie/:itemId" element={<BackStub />} />
-            <Route path="/epg" element={<GuideStub />} />
-          </Routes>
+          <main id="main" data-shell-outlet="">
+            <Routes>
+              <Route path="/start" element={<p>start</p>} />
+              <Route path="/search" element={<SearchPage />} />
+              <Route path="/s/:sourceId/search" element={<SearchPage scoped />} />
+              <Route path="/s/:sourceId/movie/:itemId" element={<BackStub />} />
+              <Route path="/epg" element={<GuideStub />} />
+            </Routes>
+          </main>
         </MemoryRouter>
       </I18nextProvider>
     </QueryClientProvider>,
@@ -128,11 +116,32 @@ function renderApp(path: string) {
   return { ...utils, client };
 }
 
-const field = () => screen.getByLabelText('Header search');
-const focusedIndex = () => document.activeElement?.getAttribute('data-grid-index');
+const field = () => screen.getByRole('searchbox') as HTMLInputElement;
+/** The result that has focus: its place, in which part of the page. */
+const focused = () => [document.activeElement?.closest('[data-search-section]')?.getAttribute('data-search-section'), document.activeElement?.getAttribute('data-grid-index')];
+/** The poster under the cursor of the grid that has focus. */
+const underCursor = () => document.getElementById(document.activeElement?.getAttribute('aria-activedescendant') ?? '');
+/** The sources to pick from, as the menu lists them. */
+const sourceMenu = async () => (await screen.findByRole('combobox', { name: 'Filter by source' })) as HTMLSelectElement;
+
+/** Gives an element a place on the screen, which jsdom has none of and the arrow keys go by. */
+function place(el: HTMLElement, top: number, height: number): void {
+  const rect = { left: 60, right: 860, top, bottom: top + height, width: 800, height } as DOMRect;
+  el.getBoundingClientRect = () => rect;
+  el.getClientRects = () => [rect] as unknown as DOMRectList;
+}
 
 describe('L1-vod-3: search focus and keyboard', () => {
-  it('opened from a link, the header field takes focus even from the rail link that opened it', async () => {
+  it("the field is the page's top: one of its own, whole on a phone too, where the search keys find it", async () => {
+    renderApp('/search?q=movie');
+    await screen.findByTestId('vod-search-results');
+    // The head draws neither a title nor a second field over it (v-shell-home-10).
+    expect(useShellStore.getState().header).toEqual({ title: 'Search', subtitle: undefined, bare: true });
+    expect(field().matches(SEARCH_FIELD)).toBe(true);
+    expect(field().parentElement!.className).toContain('w-full');
+  });
+
+  it('opened from a link, the field takes focus even from the link that opened it', async () => {
     renderApp('/start');
     const rail = screen.getByRole('link', { name: 'Rail search' });
     rail.focus();
@@ -142,21 +151,45 @@ describe('L1-vod-3: search focus and keyboard', () => {
 
   it('a page opened without a link (start-up, reload) leaves focus alone', async () => {
     renderApp('/search?q=movie');
-    await screen.findByTestId('vod-search-movies');
+    await screen.findByTestId('search-best');
     await new Promise((r) => setTimeout(r, 120));
     expect(document.activeElement).toBe(document.body);
   });
 
-  it('ArrowDown in the field moves to the first result; ArrowUp on the first row returns', async () => {
+  it('ArrowDown in the field moves to the best answer; Up from it leads back to the field', async () => {
     renderApp('/start');
     fireEvent.click(screen.getByRole('link', { name: 'Rail search' }));
-    await screen.findByTestId('vod-search-movies');
+    await screen.findByTestId('search-best');
     await waitFor(() => expect(document.activeElement).toBe(field()));
 
     fireEvent.keyDown(field(), { key: 'ArrowDown' });
-    expect(focusedIndex()).toBe('0');
-    fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' });
+    expect(focused()).toEqual(['best', '0']);
+    // Nothing on the page keeps the key to itself, so the shell's arrows go to what is above.
+    const button = document.activeElement as HTMLElement;
+    expect(fireEvent.keyDown(button, { key: 'ArrowUp' })).toBe(true);
+    place(field(), 90, 64);
+    place(button, 520, 50);
+    expect(arrowTarget(button, 'up')).toBe(field());
+  });
+
+  it('Enter goes on to the best answer once what was typed has been answered', async () => {
+    let release: (() => void) | undefined;
+    rpcMock.handlers['catalog.search'] = (a) =>
+      (a as { query: string }).query === 'movie'
+        ? { live: [], movies: [movie(0), movie(1), movie(2)], series: [] }
+        : new Promise((r) => (release = () => r({ live: [], movies: [movie(1)], series: [] })));
+    renderApp('/start');
+    fireEvent.click(screen.getByRole('link', { name: 'Rail search' }));
+    await screen.findByTestId('search-best');
+    await waitFor(() => expect(document.activeElement).toBe(field()));
+
+    fireEvent.change(field(), { target: { value: 'alpha movie 1' } });
+    fireEvent.keyDown(field(), { key: 'Enter' });
+    await waitFor(() => expect(release).toBeDefined());
     expect(document.activeElement).toBe(field());
+    release!();
+    await waitFor(() => expect(focused()).toEqual(['best', '0']));
+    expect(within(screen.getByTestId('search-best')).getByRole('heading', { name: 'Alpha Movie 1' })).toBeTruthy();
   });
 
   it('ArrowDown does nothing while there are no results', async () => {
@@ -176,11 +209,21 @@ describe('L1-vod-3: search focus and keyboard', () => {
     renderApp('/start');
     fireEvent.click(screen.getByRole('link', { name: 'Rail search' }));
     const grid = await screen.findByTestId('vod-search-movies');
-    fireEvent.click(grid.querySelector('[data-grid-index="2"]')!);
+    fireEvent.click(within(grid).getByRole('option', { name: /Alpha Movie 2/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Back' }));
-    await screen.findByTestId('vod-search-movies');
-    await waitFor(() => expect(focusedIndex()).toBe('2'));
-    expect(document.activeElement?.getAttribute('href')).toBe('/s/src1/movie/m2');
+    const again = await screen.findByTestId('vod-search-movies');
+    await waitFor(() => expect(again.contains(document.activeElement)).toBe(true));
+    expect(within(underCursor()!).getByText('Alpha Movie 2')).toBeTruthy();
+  });
+
+  it('Back from the best answer puts focus on it', async () => {
+    renderApp('/start');
+    fireEvent.click(screen.getByRole('link', { name: 'Rail search' }));
+    fireEvent.click(within(await screen.findByTestId('search-best')).getByRole('link', { name: /Alpha Movie 0/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Back' }));
+    await screen.findByTestId('search-best');
+    await waitFor(() => expect(focused()).toEqual(['best', '1']));
+    expect(document.activeElement?.getAttribute('href')).toBe('/s/src1/movie/m0');
   });
 });
 
@@ -214,14 +257,13 @@ describe('L2-perf-ui-5: a new query never blanks the results', () => {
 });
 
 describe('VD-6: portal searches wait for a pause and three characters', () => {
-  const field = () => screen.getByLabelText('Header search') as HTMLInputElement;
   const portalQueries = () => [...new Set(callsOf('stalker.search').map((c) => (c.args as { query: string }).query))];
 
   it('sends one portal search for the word typed, not one per keystroke', async () => {
     sources = [makeSource('src2', 'stalker', 'Beta Portal')];
     rpcMock.handlers['catalog.search'] = () => ({ live: [], movies: [], series: [] });
     renderApp('/s/src2/search?q=d');
-    await screen.findByLabelText('Header search');
+    await screen.findByRole('searchbox');
     // Typed letter by letter, faster than the portal pause.
     for (const q of ['du', 'dun', 'dune', 'dune ', 'dune p', 'dune pa']) {
       fireEvent.change(field(), { target: { value: q } });
@@ -245,67 +287,50 @@ describe('VD-6: portal searches wait for a pause and three characters', () => {
 });
 
 describe('L2-perf-desktop-11: one catalog.search per query', () => {
-  it('a capped query sends exactly one catalog.search, and its chips read "N+"', async () => {
+  it('a capped query sends exactly one catalog.search, and its source menu reads "N+"', async () => {
     // 61 rows for a 60 cap, alternating sources: each holds 30 of the shown rows, a lower bound.
     rpcMock.handlers['catalog.search'] = () => ({ live: [], movies: Array.from({ length: 61 }, (_, i) => movie(i, i % 2 ? 'src2' : 'src1')), series: [] });
     renderApp('/search?q=movie');
-    const chips = await screen.findByRole('group', { name: 'Filter by source' });
-    expect(within(chips).getByRole('button', { name: /Alpha IPTV\s*30\+/ })).toBeTruthy();
-    expect(within(chips).getByRole('button', { name: /Zed M3U with a very long provider name\s*30\+/ })).toBeTruthy();
+    const menu = await sourceMenu();
+    expect([...menu.options].map((o) => o.text)).toEqual(['All sources', 'Alpha IPTV (30+)', 'Zed M3U with a very long provider name (30+)']);
     await new Promise((r) => setTimeout(r, 50));
     expect(callsOf('catalog.search').map((c) => c.args)).toEqual([{ query: 'movie', limit: 61 }]);
   });
 });
 
 describe('L2-visual-8: long source names truncate with an ellipsis and a tooltip', () => {
-  it('chips keep one line with the full name in the title', async () => {
+  it('the source menu keeps to a width of its own, with the full name in its title', async () => {
     rpcMock.handlers['catalog.search'] = () => ({ live: [], movies: [movie(1), movie(2, 'src2')], series: [] });
+    renderApp('/search?q=movie&source=src2');
+    const menu = await sourceMenu();
+    await waitFor(() => expect(menu.title).toBe('Zed M3U with a very long provider name (1)'));
+    expect(menu.className).toContain('max-w-72');
+    expect(menu.className).toContain('truncate');
+  });
+
+  it('a poster is named with its source; one that looks like another says so on itself too', async () => {
+    rpcMock.handlers['catalog.search'] = () => ({
+      live: [],
+      movies: [{ ...movie(9), title: 'Movie' }, movie(1, 'src2'), movie(1), movie(2, 'src2')],
+      series: [],
+    });
     renderApp('/search?q=movie');
-    const chips = await screen.findByRole('group', { name: 'Filter by source' });
-    const chip = within(chips).getByRole('button', { name: /Zed M3U/ });
-    expect(chip.getAttribute('title')).toBe('Zed M3U with a very long provider name');
-    expect(chip.className).toContain('max-w-[min(100%,16rem)]');
-    const label = within(chip).getByText('Zed M3U with a very long provider name');
-    expect(label.className).toContain('truncate');
-    expect(label.className).toContain('min-w-0');
-  });
-
-  it('poster badges truncate inside the badge and never outgrow the poster', async () => {
-    const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
-    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 140 });
-    try {
-      rpcMock.handlers['catalog.search'] = () => ({ live: [], movies: [movie(1, 'src2')], series: [] });
-      renderApp('/search?q=movie');
-      const grid = await screen.findByTestId('vod-search-movies');
-      // One 140px column: the badge keeps 12px clear of the poster's edges and to its own 120px cap.
-      await waitFor(() => expect((grid.querySelector('[title="Zed M3U with a very long provider name"]') as HTMLElement | null)?.style.maxWidth).toBe('120px'));
-      const badge = grid.querySelector<HTMLElement>('[title="Zed M3U with a very long provider name"]')!;
-      expect(badge.querySelector('span')?.className).toContain('truncate');
-    } finally {
-      if (original) Object.defineProperty(HTMLElement.prototype, 'clientWidth', original);
-    }
-  });
-
-  it('on a phone-narrow poster the source moves into the caption instead of a clipped badge', async () => {
-    const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
-    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 110 });
-    try {
-      rpcMock.handlers['catalog.search'] = () => ({ live: [], movies: [movie(1, 'src2')], series: [] });
-      renderApp('/search?q=movie');
-      const grid = await screen.findByTestId('vod-search-movies');
-      // 110px collapsed the name to "Z…" beside the rating (the harness's phone shot): no badge on the art there.
-      await waitFor(() => expect(within(grid).getByText(/Zed M3U with a very long provider name/)).toBeTruthy());
-      expect(grid.querySelector('[title="Zed M3U with a very long provider name"]')).toBeNull();
-    } finally {
-      if (original) Object.defineProperty(HTMLElement.prototype, 'clientWidth', original);
-    }
+    const grid = await screen.findByTestId('vod-search-movies');
+    const names = within(grid).getAllByRole('option').map((o) => within(o).getByRole('group').getAttribute('aria-label'));
+    expect(names).toEqual(['Alpha Movie 1, Zed M3U with a very long provider name', 'Alpha Movie 1, Alpha IPTV', 'Alpha Movie 2, Zed M3U with a very long provider name']);
+    // Two copies of one film: the badge keeps inside its poster and gives way there.
+    const badge = within(grid).getByText('Zed M3U with a very long provider name');
+    expect(badge.className).toContain('truncate');
+    expect(badge.parentElement!.className).toContain('min-w-0');
+    expect(badge.parentElement!.parentElement!.className).toContain('max-w-[calc(100%-1rem)]');
+    expect(within(grid).getByText('Alpha IPTV')).toBeTruthy();
   });
 
   it('channel source names truncate with the full name in the title', async () => {
-    rpcMock.handlers['catalog.search'] = () => ({ live: [channel(1, 'src2'), channel(2, 'src1')], movies: [], series: [] });
+    rpcMock.handlers['catalog.search'] = () => ({ live: [channel(1, 'src1'), channel(2, 'src2')], movies: [], series: [] });
     renderApp('/search?q=news');
     const grid = await screen.findByTestId('vod-search-channels');
-    // The source is quiet text in the channel's second line now (no outlined chip); it still gives way first.
+    // The source is quiet text in the channel's last line; it still gives way first.
     const name = grid.querySelector<HTMLElement>('[title="Zed M3U with a very long provider name"]')!;
     expect(name.className).toContain('truncate');
     expect(name.className).toContain('max-w-[60%]');
@@ -313,7 +338,7 @@ describe('L2-visual-8: long source names truncate with an ellipsis and a tooltip
 
   it('a long group name truncates on its own, between the number and the source (realdata-01)', async () => {
     const group = 'ALL CHANNELS | EVERYTHING ᴴᴰ/ᴿᴬᵂ (MIXED COUNTRIES, NO EPG ON MOST, UPDATED DAILY)';
-    rpcMock.handlers['catalog.search'] = () => ({ live: [{ ...channel(1, 'src2'), number: 930, categoryName: group }], movies: [], series: [] });
+    rpcMock.handlers['catalog.search'] = () => ({ live: [channel(9, 'src1'), { ...channel(1, 'src2'), number: 930, categoryName: group }], movies: [], series: [] });
     renderApp('/search?q=news');
     const grid = await screen.findByTestId('vod-search-channels');
     const meta = grid.querySelector<HTMLElement>('[data-testid="search-channel-meta"]')!;
@@ -327,7 +352,7 @@ describe('L2-visual-8: long source names truncate with an ellipsis and a tooltip
   });
 
   it("draws a group's place tag after its name, quiet, as Live TV's groups column does (shell4)", async () => {
-    rpcMock.handlers['catalog.search'] = () => ({ live: [{ ...channel(1, 'src2'), number: 1, categoryName: 'US| SPORTS' }], movies: [], series: [] });
+    rpcMock.handlers['catalog.search'] = () => ({ live: [{ ...channel(1, 'src2'), number: 1, categoryName: 'US| SPORTS' }, { ...channel(9, 'src1'), name: 'News' }], movies: [], series: [] });
     renderApp('/search?q=news');
     const grid = await screen.findByTestId('vod-search-channels');
     const meta = grid.querySelector<HTMLElement>('[data-testid="search-channel-meta"]')!;
@@ -340,19 +365,24 @@ describe('L2-visual-8: long source names truncate with an ellipsis and a tooltip
 });
 
 describe('VD-1: poster results scroll without re-rendering every card', () => {
-  it('the cards share one My List subscription, not two per card', async () => {
+  it('the cards share one My List subscription, however many there are', async () => {
     rpcMock.handlers['watchlist.list'] = () => [];
     rpcMock.handlers['positions.watchedContains'] = () => [];
-    rpcMock.handlers['catalog.search'] = () => ({ live: [], movies: Array.from({ length: 40 }, (_, i) => movie(i)), series: [] });
-    const { client } = renderApp('/search?q=movie');
-    const grid = await screen.findByTestId('vod-search-movies');
-    await waitFor(() => expect(within(grid).getAllByTestId('mylist-button').length).toBeGreaterThan(4));
-    await waitFor(() => expect(within(grid).getAllByTestId('mylist-button')[0]!.dataset['state']).toBe('ready'));
-    const observers = client
-      .getQueryCache()
-      .findAll({ predicate: (q) => q.queryKey[0] === 'watchlist.list' })
-      .reduce((n, q) => n + q.getObserversCount(), 0);
-    expect(observers).toBeLessThanOrEqual(2);
+    const subscriptions = async (movies: number) => {
+      rpcMock.handlers['catalog.search'] = () => ({ live: [], movies: Array.from({ length: movies }, (_, i) => movie(i)), series: [] });
+      const { client } = renderApp('/search?q=movie');
+      const grid = await screen.findByTestId('vod-search-movies');
+      await waitFor(() => expect(within(grid).getAllByRole('option').length).toBeGreaterThan(movies > 10 ? 10 : 1));
+      const count = client
+        .getQueryCache()
+        .findAll({ predicate: (q) => q.queryKey[0] === 'watchlist.list' })
+        .reduce((n, q) => n + q.getObserversCount(), 0);
+      cleanup();
+      return count;
+    };
+    const few = await subscriptions(3);
+    expect(few).toBeGreaterThan(0);
+    expect(await subscriptions(40)).toBe(few);
   });
 });
 
@@ -372,10 +402,10 @@ describe('L3-vod-5: the results narrow to the typed query within a frame of the 
     await screen.findByText('Black Coast');
     fireEvent.change(field(), { target: { value: 'black h' } });
     // Same frame as the key: no debounce, no answer yet.
-    const grid = screen.getByTestId('vod-search-movies');
-    expect(within(grid).getByText('Black Harbor')).toBeTruthy();
-    expect(within(grid).queryByText('Black Coast')).toBeNull();
-    expect(within(grid).queryByText('Blackout')).toBeNull();
+    const results = screen.getByTestId('vod-search-results');
+    expect(within(results).getByText('Black Harbor')).toBeTruthy();
+    expect(within(results).queryByText('Black Coast')).toBeNull();
+    expect(within(results).queryByText('Blackout')).toBeNull();
     await waitFor(() => expect(answerShort).toBe(false));
     release!();
     await screen.findByText('Black Hills');
@@ -414,7 +444,8 @@ describe('guide programmes in search (F-SEARCH-PROGRAMMES)', () => {
     expect(callsOf('epg.search').map((c) => (c.args as { sourceId: string }).sourceId).sort()).toEqual(['src1', 'src2']);
     fireEvent.click(tab);
     const list = await screen.findByTestId('search-programmes');
-    const rows = within(list).getAllByRole('button');
+    // A row's own press opens the guide; the buttons after it do what can be done with the programme.
+    const rows = within(list).getAllByTestId('search-programme').map((r) => within(r).getAllByRole('button')[0]!);
     expect(rows.map((r) => r.textContent)).toEqual([expect.stringContaining('Alpha Hour'), expect.stringContaining('Alpha Report')]);
     // Two sources: each row names its source.
     expect(rows[1]!.textContent).toContain('Alpha IPTV');
@@ -425,7 +456,8 @@ describe('guide programmes in search (F-SEARCH-PROGRAMMES)', () => {
   it('with nothing else matching, the programmes show at once', async () => {
     rpcMock.handlers['catalog.search'] = () => ({ live: [], movies: [], series: [] });
     renderApp('/search?q=alpha');
-    expect(await screen.findByTestId('search-programmes')).toBeTruthy();
+    expect(within(await screen.findByTestId('search-best')).getByRole('heading', { name: 'Alpha Hour' })).toBeTruthy();
+    expect(within(screen.getByTestId('search-programme')).getByText('Alpha Report')).toBeTruthy();
     expect(screen.queryByText(/No results/)).toBeNull();
   });
 });

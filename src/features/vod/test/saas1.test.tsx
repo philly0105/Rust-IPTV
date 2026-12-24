@@ -316,8 +316,9 @@ describe('Search zero state (critique: search; CB "Search zero state")', () => {
     rpcMock.handlers['epg.search'] = () => [];
     rememberSearch('harbor');
     renderAt('/search', [{ path: '/search', element: <SearchPage /> }]);
+    expect(screen.getByRole('searchbox', { name: 'Search everything' })).toBeTruthy();
     const start = await screen.findByTestId('vod-search-start');
-    expect(within(start).getByText('Search everything')).toBeTruthy();
+    expect(within(start).getByRole('heading', { name: 'Recent searches' })).toBeTruthy();
     fireEvent.click(within(start).getByRole('button', { name: 'harbor' }));
     await waitFor(() => expect(currentLocation).toBe('/search?q=harbor'));
   });
@@ -337,12 +338,24 @@ describe('VL-search-locks: search results carry the parental lock', () => {
   it('marks a title whose category is locked in Ask mode', async () => {
     rpcMock.handlers['parental.status'] = () => ({ enabled: true, mode: 'ask', autoAdult: false, unlockMinutes: 15, unlocked: false, failedAttempts: 0 });
     rpcMock.handlers['parental.locks'] = () => [{ sourceId: 'src1', contentType: 'movie', kind: 'category', targetId: 'late', name: 'Late', createdAt: '2026-10-01T00:00:00Z' }];
-    rpcMock.handlers['catalog.search'] = () => ({ live: [], movies: [movie(1), movie(2, 'late')], series: [] });
+    rpcMock.handlers['catalog.search'] = () => ({ live: [], movies: [movie(1), movie(2, 'late'), movie(3)], series: [] });
     rpcMock.handlers['epg.search'] = () => [];
     renderAt('/search?q=movie', [{ path: '/search', element: <SearchPage /> }]);
-    const locked = await screen.findByRole('link', { name: /^Movie 2/ });
+    const grid = await screen.findByTestId('vod-search-movies');
+    const locked = await within(grid).findByRole('group', { name: /^Movie 2/ });
     await waitFor(() => expect(locked.getAttribute('aria-label')).toContain('Locked'));
     expect(within(locked).getByTestId('poster-locked')).toBeTruthy();
-    expect(screen.getByRole('link', { name: /^Movie 1/ }).getAttribute('aria-label')).not.toContain('Locked');
+    expect(within(grid).getByRole('group', { name: /^Movie 3/ }).getAttribute('aria-label')).not.toContain('Locked');
+  });
+
+  it('a locked title is never the best answer, whose picture and name the PIN keeps', async () => {
+    rpcMock.handlers['parental.status'] = () => ({ enabled: true, mode: 'ask', autoAdult: false, unlockMinutes: 15, unlocked: false, failedAttempts: 0 });
+    rpcMock.handlers['parental.locks'] = () => [{ sourceId: 'src1', contentType: 'movie', kind: 'category', targetId: 'late', name: 'Late', createdAt: '2026-10-01T00:00:00Z' }];
+    // It fits what was typed best of all.
+    rpcMock.handlers['catalog.search'] = () => ({ live: [], movies: [{ ...movie(2, 'late'), title: 'Movie' }, movie(1)], series: [] });
+    rpcMock.handlers['epg.search'] = () => [];
+    renderAt('/search?q=movie', [{ path: '/search', element: <SearchPage /> }]);
+    const best = await screen.findByTestId('search-best');
+    await waitFor(() => expect(within(best.isConnected ? best : screen.getByTestId('search-best')).getByRole('heading').textContent).toBe('Movie 1'));
   });
 });

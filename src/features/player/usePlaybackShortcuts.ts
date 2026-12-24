@@ -6,6 +6,7 @@ import { useShortcut } from '@/shell/shortcuts';
 import { LIVE_EDGE_SLACK, LIVE_EDGE_SLACK_MPV, positionReadout, SEEK_STEP, SEEK_STEP_JL, SEEK_STEP_LARGE, targetOwnsKey, type KeyKind } from './format';
 import { playPreviousChannel, setHistoryOpen, useHistoryStore } from './history';
 import { showOsd, useMediaStore } from './media';
+import { closePanel, coversWindow, togglePanel } from './panel';
 import { exitPip, usePipStore } from './pip';
 import { announceSleep } from './sleepReadout';
 import { cycleSleepTimer } from './sleepTimer';
@@ -78,7 +79,7 @@ export function playerOwnsPageKeys(e: KeyboardEvent): boolean {
 export function usePlaybackShortcuts(opts: { channelPanelAvailable: boolean }): void {
   const { t, i18n } = useTranslation('player');
   const active = usePlayerStore((s) => !!s.source && s.mode !== 'external');
-  const isWindowFilled = usePlayerStore((s) => s.isWindowFilled);
+  const covers = usePlayerStore((s) => s.isWindowFilled || s.isFullscreen);
   const live = usePlayerStore((s) => !!s.source?.isLive);
   // Live TV, or catch-up of a channel: channel up/down leaves the archive for the neighbour live.
   const zappable = usePlayerStore(canZap);
@@ -159,9 +160,15 @@ export function usePlaybackShortcuts(opts: { channelPanelAvailable: boolean }): 
     description: t('shortcutWindowFill'),
     when: () => !usePipStore.getState().active,
   });
-  useShortcut('escape', () => s().toggleWindowFill(), {
+  // One step out at a time: an open panel, full screen (a browser leaves it by itself), the full window.
+  const stepOut = (): void => {
+    if (closePanel()) return;
+    if (s().isFullscreen) s().toggleFullscreen();
+    else s().toggleWindowFill();
+  };
+  useShortcut('escape', stepOut, {
     ...base,
-    enabled: active && isWindowFilled,
+    enabled: active && covers,
     description: t('exitWindowFill'),
     priority: 1,
     when: () => document.querySelector('[aria-modal="true"]') === null,
@@ -218,8 +225,8 @@ export function usePlaybackShortcuts(opts: { channelPanelAvailable: boolean }): 
     once(
       guard('letter', () => {
         const media = useMediaStore.getState();
-        if (opts.channelPanelAvailable && (s().isFullscreen || s().isWindowFilled)) {
-          useMediaStore.setState({ channelPanelOpen: !media.channelPanelOpen });
+        if (opts.channelPanelAvailable && coversWindow()) {
+          togglePanel('channels');
           return;
         }
         const on = media.tracks.text.some((x) => x.selected);
@@ -285,7 +292,14 @@ export function usePlaybackShortcuts(opts: { channelPanelAvailable: boolean }): 
   );
   useShortcut(
     'shift+b',
-    once(guard('letter', () => setHistoryOpen(!useHistoryStore.getState().open))),
+    once(
+      guard('letter', () => {
+        const open = useHistoryStore.getState().open;
+        // In the full window it is the channel panel's view of them: the panel goes with it.
+        if (open && closePanel()) return;
+        setHistoryOpen(!open);
+      }),
+    ),
     { ...base, enabled: active && live && video, description: t('shortcutChannelHistory') },
   );
   // A held key's repeats are one burst: they tell the zap, which then asks no stream ahead of them.

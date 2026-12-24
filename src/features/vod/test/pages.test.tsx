@@ -504,7 +504,10 @@ describe('ActorPage', () => {
 describe('SearchPage', () => {
   beforeEach(() => {
     rpcMock.handlers['catalog.search'] = () => ({
-      live: [{ ref: { sourceId: 'src1', contentType: 'live', itemId: 'c1' }, name: 'Dune TV', number: 5, categoryId: 'g', categoryName: 'Films', isRadio: false }],
+      live: [
+        { ref: { sourceId: 'src1', contentType: 'live', itemId: 'c1' }, name: 'Dune TV', number: 5, categoryId: 'g', categoryName: 'Films', isRadio: false },
+        { ref: { sourceId: 'src1', contentType: 'live', itemId: 'c2' }, name: 'Dune News', number: 6, categoryId: 'g', categoryName: 'Films', isRadio: false },
+      ],
       movies: [movie(1), movie(2, 'src2')],
       series: [],
     });
@@ -514,21 +517,23 @@ describe('SearchPage', () => {
         : { items: [], total: 0, offset: 0, limit: 14 };
   });
 
-  it('groups global results into type tabs with source badges and portal results', async () => {
+  it('groups global results into type tabs that name their sources, portal results among them', async () => {
     renderAt('/search?q=dune', [{ path: '/search', element: <SearchPage /> }]);
     // Results of several types open on Top results: a slice of each type, each with See all.
     const topTab = await screen.findByRole('tab', { name: 'Top results' });
     expect(topTab.getAttribute('aria-selected')).toBe('true');
     const top = await screen.findByTestId('search-top');
+    // What was typed is the beginning of a channel's name, and of no title's.
+    expect(within(within(top).getByTestId('search-best')).getByRole('heading', { name: 'Dune TV' })).toBeTruthy();
     expect(within(top).getByRole('heading', { name: /Movies/ })).toBeTruthy();
     expect(within(top).getByRole('heading', { name: /Channels/ })).toBeTruthy();
     // Movies, as a tab of their own, fill the page as a vertical grid; the other types wait behind their tabs.
     const moviesTab = screen.getByRole('tab', { name: /Movies\s*2/ });
     fireEvent.click(moviesTab);
     await waitFor(() => expect(screen.getByRole('tab', { name: /Movies\s*2/ }).getAttribute('aria-selected')).toBe('true'));
-    expect(screen.getByTestId('vod-search-movies')).toBeTruthy();
-    expect(await screen.findByText('Movie 1')).toBeTruthy();
-    expect(screen.getAllByText('Beta Portal').length).toBeGreaterThan(0);
+    const grid = screen.getByTestId('vod-search-movies');
+    expect(await within(grid).findByText('Movie 1')).toBeTruthy();
+    expect(within(grid).getByRole('group', { name: /^Movie 2.*Beta Portal/ })).toBeTruthy();
     expect(screen.queryByText('Dune TV')).toBeNull();
     expect(callsOf('catalog.search')[0]!.args).toEqual({ query: 'dune', limit: 61 });
 
@@ -536,34 +541,35 @@ describe('SearchPage', () => {
     expect(await screen.findByText('Portal Show')).toBeTruthy();
     expect(currentLocation).toBe('/search?q=dune&type=series');
 
-    fireEvent.click(screen.getByRole('tab', { name: /Channels\s*1/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /Channels\s*2/ }));
     fireEvent.click(await screen.findByRole('button', { name: /Dune TV/ }));
     await waitFor(() => expect(played).toHaveLength(1));
   });
 
   it('labels each search result with the language the provider gives it', async () => {
+    const copy = (i: number, title: string, categoryName?: string) => ({ ...movie(i), title, titleBase: 'Interstellar', year: 2014, ...(categoryName ? { categoryName } : {}) });
     rpcMock.handlers['catalog.search'] = () => ({
       live: [],
       movies: [
-        { ...movie(1), title: 'EN - Interstellar (2014)', titleBase: 'Interstellar' },
-        { ...movie(2), title: 'IT - Interstellar (2014)', titleBase: 'Interstellar', categoryName: 'VOD - FILM [IT]' },
-        { ...movie(3), title: 'NF - Interstellar (2014)', titleBase: 'Interstellar', categoryName: 'VOD - NETFLIX [MULTISUB]' },
-        { ...movie(4), title: 'Interstellar (2014)', titleBase: 'Interstellar', categoryName: 'VOD - GERMANY [DE]' },
+        copy(1, 'EN - Interstellar (2014)'),
+        copy(2, 'IT - Interstellar (2014)', 'VOD - FILM [IT]'),
+        copy(3, 'NF - Interstellar (2014)', 'VOD - NETFLIX [MULTISUB]'),
+        copy(4, 'Interstellar (2014)', 'VOD - GERMANY [DE]'),
       ],
       series: [],
     });
-    renderAt('/search?q=interstellar', [{ path: '/search', element: <SearchPage /> }]);
+    rpcMock.handlers['epg.search'] = () => [];
+    renderAt('/search?q=interstellar&type=movies', [{ path: '/search', element: <SearchPage /> }]);
     const grid = await screen.findByTestId('vod-search-movies');
-    await within(grid).findByRole('link', { name: /English/ });
-    const names = within(grid).getAllByRole('link').map((a) => a.getAttribute('aria-label'));
-    expect(names).toEqual([
-      expect.stringMatching(/English/),
-      expect.stringMatching(/Italian/),
-      expect.stringMatching(/Multi-sub/),
-      expect.stringMatching(/German/),
-    ]);
-    expect(within(grid).getByText('EN')).toBeTruthy();
-    expect(within(grid).getByText('IT')).toBeTruthy();
+    await within(grid).findByRole('group', { name: /English/ });
+    const names = within(grid).getAllByRole('option').map((o) => within(o).getByRole('group').getAttribute('aria-label'));
+    const languages = ['English', 'Italian', 'Multi-sub', 'German'];
+    expect(names).toEqual(languages.map((l) => expect.stringContaining(l)));
+    // Four copies of one film look the same, so the posters say it too.
+    for (const language of languages) expect(within(grid).getByText(language)).toBeTruthy();
+    // And the best answer among its facts.
+    fireEvent.click(screen.getByRole('tab', { name: 'Top results' }));
+    expect(within(await screen.findByTestId('search-best')).getByText('English')).toBeTruthy();
   });
 
   it('scopes to one source and asks a stalker portal directly', async () => {
@@ -873,28 +879,30 @@ describe('U4-fix4: backdrop stacking, capped search, localized runtimes', () => 
     it('fetches a channel hit logo through the image cache under its own source (data-perf r1 F7)', async () => {
       // Without the source id a guarded server refuses a LAN logo (403) and never caches it.
       rpcMock.handlers['catalog.search'] = () => ({
-        live: [{ ref: { sourceId: 'src1', contentType: 'live' as const, itemId: 'c1' }, name: 'News 1', categoryId: 'g', isRadio: false, logoUrl: 'http://192.168.1.5/logo.png' }],
+        live: ['News', 'News 1'].map((name, i) => ({ ref: { sourceId: 'src1', contentType: 'live' as const, itemId: `c${i}` }, name, categoryId: 'g', isRadio: false, logoUrl: `http://192.168.1.5/logo${i}.png` })),
         movies: [],
         series: [],
       });
       rpcMock.handlers['stalker.search'] = () => ({ items: [], total: 0, offset: 0, limit: 14 });
+      rpcMock.handlers['epg.search'] = () => [];
       renderAt('/search?q=news', [{ path: '/search', element: <SearchPage /> }]);
-      fireEvent.click(await screen.findByRole('tab', { name: /Channels/ }));
       await screen.findByText('News 1');
-      const img = within(screen.getByTestId('vod-search-channels')).getByRole('button', { name: /News 1/ }).querySelector('img')!;
-      // At the logo's 45 px width (P2-GRID-2), which the cache serves from its 64 px copy.
-      expect(img.getAttribute('src')).toBe(`/api/img?url=${encodeURIComponent('http://192.168.1.5/logo.png')}&sourceId=src1&w=64`);
+      const cached = (el: HTMLElement) => el.querySelector('img')!.getAttribute('src');
+      const at = (i: number) => `/api/img?url=${encodeURIComponent(`http://192.168.1.5/logo${i}.png`)}&sourceId=src1&w=`;
+      expect(cached(within(screen.getByTestId('vod-search-channels')).getByRole('button', { name: /News 1/ }))).toContain(at(1));
+      expect(cached(screen.getByTestId('search-best'))).toContain(at(0));
     });
 
     it('shows no cap notice when every type fits', async () => {
       rpcMock.handlers['catalog.search'] = () => ({ live: [], movies: many(60), series: [] });
       rpcMock.handlers['stalker.search'] = () => ({ items: [], total: 0, offset: 0, limit: 14 });
+      rpcMock.handlers['epg.search'] = () => [];
       renderAt('/search?q=dune', [{ path: '/search', element: <SearchPage /> }]);
-      await screen.findByRole('tab', { name: /Movies\s*60$/ });
+      await screen.findByRole('heading', { name: /^Movies\s*60$/ });
       expect(screen.queryByTestId('vod-search-capped')).toBeNull();
     });
 
-    it('a source facet searches that source and marks capped chip counts "N+" (R2-r2 F4)', async () => {
+    it('a picked source is searched alone, and the source menu marks capped counts "N+" (R2-r2 F4)', async () => {
       // Each source has 100 matching movies; the all-sources page interleaves them.
       rpcMock.handlers['catalog.search'] = (a) => {
         const { limit, sourceId } = a as { limit: number; sourceId?: string };
@@ -903,36 +911,41 @@ describe('U4-fix4: backdrop stacking, capped search, localized runtimes', () => 
       };
       rpcMock.handlers['stalker.search'] = () => ({ items: [], total: 0, offset: 0, limit: 14 });
       // The guide answers with nothing: a failed guide search keeps a Programmes tab (with its
-      // error), which would open the page on Top results instead of the movies' own grid.
+      // error), and the movies would be a row over it instead of all there on one page.
       rpcMock.handlers['epg.search'] = () => [];
       renderAt('/search?q=movie', [{ path: '/search', element: <SearchPage /> }]);
-      // Chips count from the one all-sources search (L2-perf-desktop-11): each source holds 30 of
+      // The menu counts from the one all-sources search (L2-perf-desktop-11): each source holds 30 of
       // its 60 capped rows, a lower bound, so "30+". No source is searched alone to count it.
-      const chips = await screen.findByRole('group', { name: 'Filter by source' });
-      expect(await within(chips).findByRole('button', { name: /Beta Portal\s*30\+/ })).toBeTruthy();
-      expect(within(chips).getByRole('button', { name: /Alpha IPTV\s*30\+/ })).toBeTruthy();
+      const menu = () => screen.getByRole<HTMLSelectElement>('combobox', { name: 'Filter by source' });
+      const choices = () => [...menu().options].map((o) => o.text);
+      await screen.findByRole('combobox', { name: 'Filter by source' });
+      expect(choices()).toEqual(['All sources', 'Alpha IPTV (30+)', 'Beta Portal (30+)']);
       expect(callsOf('catalog.search').map((c) => c.args)).toEqual([{ query: 'movie', limit: 61 }]);
 
-      fireEvent.click(within(chips).getByRole('button', { name: /Beta Portal/ }));
-      await screen.findByRole('tab', { name: /Movies\s*60\+/ });
-      expect(currentLocation).toBe('/search?q=movie&source=src2');
+      fireEvent.change(menu(), { target: { value: 'src2' } });
+      await waitFor(() => expect(currentLocation).toBe('/search?q=movie&source=src2'));
       expect(callsOf('catalog.search').at(-1)!.args).toEqual({ query: 'movie', sourceId: 'src2', limit: 61 });
-      // Every card belongs to the facet's source, and the chips still list both sources: the
-      // picked one counts from its own search on screen, the other keeps its global share.
-      expect(document.querySelectorAll('a[href^="/s/src1/movie/"]')).toHaveLength(0);
-      expect(document.querySelectorAll('a[href^="/s/src2/movie/"]').length).toBeGreaterThan(30);
-      const after = screen.getByRole('group', { name: 'Filter by source' });
-      expect(within(after).getByRole('button', { name: /Alpha IPTV\s*30\+/ }).getAttribute('aria-pressed')).toBe('false');
-      expect((await within(after).findByRole('button', { name: /Beta Portal\s*60\+/ })).getAttribute('aria-pressed')).toBe('true');
-      // The chips' all-sources counts come from the cache: the facet added one search, its own.
+      // Every poster is the picked source's, and the menu still lists both: the picked one counts
+      // from its own search on screen, the other keeps its global share.
+      await waitFor(() => expect(choices()).toEqual(['All sources', 'Beta Portal (60+)', 'Alpha IPTV (30+)']));
+      expect(menu().value).toBe('src2');
+      const names = within(screen.getByTestId('vod-search-movies')).getAllByRole('option').map((o) => within(o).getByRole('group').getAttribute('aria-label'));
+      expect(names.length).toBeGreaterThan(10);
+      expect(names.filter((n) => !n!.includes('Beta Portal'))).toEqual([]);
+      expect(screen.getByRole('heading', { name: /^Movies\s*60\+$/ })).toBeTruthy();
+      // The menu's all-sources counts come from the cache: picking a source added one search, its own.
       expect(callsOf('catalog.search')).toHaveLength(2);
 
-      // "Show more" steps the facet's own search, and its chip becomes exact.
+      // "Show more" steps the picked source's own search, and its count becomes exact.
       fireEvent.click(within(screen.getByTestId('vod-search-capped')).getByRole('button', { name: 'Show up to 200' }));
       // A 200-row answer folds and renders slowly on a loaded machine: past the 1 s default here.
-      await screen.findByRole('tab', { name: /Movies\s*100$/ }, { timeout: 15000 });
+      await screen.findByRole('heading', { name: /^Movies\s*100$/ }, { timeout: 15000 });
       expect(callsOf('catalog.search').at(-1)!.args).toEqual({ query: 'movie', sourceId: 'src2', limit: 201 });
-      expect(within(screen.getByRole('group', { name: 'Filter by source' })).getByRole('button', { name: /Beta Portal\s*100$/ })).toBeTruthy();
+      expect(choices()).toContain('Beta Portal (100)');
+
+      // And back to all of them.
+      fireEvent.change(menu(), { target: { value: '' } });
+      await waitFor(() => expect(currentLocation).toBe('/search?q=movie'));
     });
   });
 });

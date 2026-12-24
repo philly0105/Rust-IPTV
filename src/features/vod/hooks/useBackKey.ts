@@ -17,6 +17,8 @@ export function isBackEscape(e: KeyboardEvent): boolean {
   if (target?.closest('[data-mpv-reserved], [data-pip-layer], [role="menu"], [role="dialog"]')) return false;
   if (typeof document !== 'undefined') {
     if (document.fullscreenElement) return false;
+    // The player has the whole window: Escape shrinks it, and the page under it, inert, waits.
+    if (document.getElementById('main')?.closest('[inert]')) return false;
     // Escape closes the innermost thing first: a visible tooltip hides on this press, Back waits for the next.
     if (document.querySelector('[role="dialog"][aria-modal="true"], [data-pip-layer]:not([hidden]), [role="tooltip"]')) return false;
   }
@@ -50,7 +52,7 @@ export function useEscapeBack(enabled: boolean, onBack: () => void): void {
  * opened cold and then replaced its own entry (a redirect, a section of Settings) has a key and
  * nothing behind it. A browser's router numbers its entries from 0 in the history's state.
  */
-function hasEarlierPage(key: string): boolean {
+export function hasEarlierPage(key: string): boolean {
   const at = (window.history.state as { idx?: unknown } | null)?.idx;
   return key !== 'default' && at !== 0;
 }

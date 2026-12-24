@@ -15,6 +15,7 @@
   "retry": "Yeniden dene",
   "live": "Canlı",
   "timeLeft": "{{time}} kaldı",
+  "dayAtTime": "{{day}} {{time}}",
   "moreActions": "Diğer işlemler",
   "noActions": "Kullanılabilir işlem yok",
   "dismiss": "Kapat",

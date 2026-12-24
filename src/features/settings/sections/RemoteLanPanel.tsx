@@ -6,10 +6,10 @@ import { useTranslation } from 'react-i18next';
 import { invalidate, rpcKey } from '@/api/query';
 import type { RemoteDevice, RemoteLanAddress, RemotePairing, RemoteServerStatus } from '@/api/rpc';
 import { RpcError, isDesktop, rpc } from '@/api/transport';
-import { Button, Dialog, Select, Skeleton, useToast, errorDescription } from '@/ui';
+import { Button, Dialog, Select, Skeleton, cn, useToast, errorDescription } from '@/ui';
 
 import { relativeTime } from '../../sources/lib/format';
-import { SettingsGroup, SwitchRow } from '../components';
+import { SETTINGS_ROW, SettingsBlock, SettingsGroup, SwitchRow } from '../components';
 import { addressLabel, deviceLabel, lanView, nextReveal, pickAddress, qrViewBox, type Reveal } from '../lib/remoteLan';
 import type { SectionProps } from './types';
 
@@ -42,11 +42,11 @@ export function RemoteLanPanel({ settings, update, status }: Props) {
   // Server mode has nothing to set here: a short callout, not a group with one paragraph in it.
   if (view.kind === 'server') {
     return (
-      <div className="flex items-start gap-3 rounded-lg bg-surface-2/60 px-4 py-3" data-testid="remote-lan-server">
-        <Smartphone aria-hidden size={16} className="mt-0.5 shrink-0 text-fg-subtle" />
+      <div className="flex items-start gap-4 px-5 py-4 @md:px-7" data-testid="remote-lan-server">
+        <Smartphone aria-hidden size={22} className="mt-0.5 shrink-0 text-fg-muted" />
         <div className="flex min-w-0 flex-col gap-0.5">
-          <p className="text-body-sm font-medium text-fg">{t('remoteLanTitle')}</p>
-          <p className="text-body-sm text-fg-muted">{t('remoteLanServerMode')}</p>
+          <p className="text-body font-medium text-fg">{t('remoteLanTitle')}</p>
+          <p className="max-w-[38rem] text-body-sm text-pretty text-fg-muted">{t('remoteLanServerMode')}</p>
         </div>
       </div>
     );
@@ -90,11 +90,11 @@ export function RemoteLanPanel({ settings, update, status }: Props) {
           testId="toggle-remote-lan"
         />
         {view.kind === 'stopped' ? (
-          <p className="px-4 py-3 text-sm text-fg-muted" data-testid="remote-lan-stopped">
-            {t('remoteLanNeedsRemote')}
-          </p>
+          <SettingsBlock testId="remote-lan-stopped">
+            <p className="text-body-sm text-fg-muted">{t('remoteLanNeedsRemote')}</p>
+          </SettingsBlock>
         ) : view.kind === 'error' ? (
-          <div role="alert" className="flex flex-wrap items-start gap-3 px-4 py-3 text-body-sm" data-testid="remote-lan-error">
+          <div role="alert" className="flex flex-wrap items-center gap-3 px-5 py-4 text-body-sm @md:px-7" data-testid="remote-lan-error">
             <span className="min-w-0 flex-1">
               <span className="block text-warning">{t('remoteLanUnavailable')}</span>
               <RawMessage text={view.message} />
@@ -219,11 +219,11 @@ function PairingCard({ addresses, warning }: { addresses: RemoteLanAddress[]; wa
   };
 
   return (
-    <div className="flex flex-col gap-4 px-4 py-4 sm:flex-row sm:items-start" data-testid="remote-pairing">
+    <div className="flex flex-col gap-5 px-5 py-5 @md:flex-row @md:items-start @md:gap-7 @md:px-7" data-testid="remote-pairing">
       <div className="shrink-0">
         {reveal === null ? (
-          <div className="flex size-48 flex-col items-center justify-center gap-3 rounded-md border border-dashed border-edge p-3 text-center">
-            <QrCode aria-hidden className="size-10 text-fg-subtle" />
+          <div className="flex size-48 flex-col items-center justify-center gap-4 rounded-xl bg-field p-3 text-center">
+            <QrCode aria-hidden size={32} className="text-fg-subtle" />
             <Button size="sm" variant="primary" onClick={() => setReveal({ since: Date.now() })} data-testid="remote-show-code">
               {t('remoteLanShowCode')}
             </Button>
@@ -234,27 +234,27 @@ function PairingCard({ addresses, warning }: { addresses: RemoteLanAddress[]; wa
             role="img"
             aria-label={t('remoteLanQrAlt')}
             viewBox={qrViewBox(shown.qr.size)}
-            className="size-48 rounded-md bg-white text-black"
+            className="size-48 rounded-xl bg-white text-black"
             shapeRendering="crispEdges"
             data-testid="remote-qr"
           >
             <path d={shown.qr.path} fill="currentColor" />
           </svg>
         ) : error ? (
-          <div className="flex size-48 flex-col items-center justify-center gap-1 rounded-md border border-edge p-3 text-center text-body-sm" role="alert">
+          <div className="flex size-48 flex-col items-center justify-center gap-1 rounded-xl bg-field p-3 text-center text-body-sm" role="alert">
             <span className="text-danger">{t('remoteLanPairingFailed')}</span>
             <span className="text-fg-muted">{errorDescription(error)}</span>
           </div>
         ) : (
-          <Skeleton className="size-48 rounded-md" />
+          <Skeleton className="size-48 rounded-xl" />
         )}
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-3">
-        <p className="flex items-center gap-2 font-medium text-fg">
-          <Smartphone aria-hidden className="size-4 text-fg-muted" />
+        <p className="flex items-center gap-2.5 text-body font-medium text-fg">
+          <Smartphone aria-hidden size={18} className="text-fg-muted" />
           {t('remoteLanScan')}
         </p>
-        <p className="text-sm text-fg-muted">{t(reveal === null ? 'remoteLanShowCodeHint' : 'remoteLanScanHint')}</p>
+        <p className="max-w-[36rem] text-body-sm text-pretty text-fg-muted">{t(reveal === null ? 'remoteLanShowCodeHint' : 'remoteLanScanHint')}</p>
         {addresses.length > 1 ? (
           <Select
             label={t('remoteLanAddress')}
@@ -267,17 +267,17 @@ function PairingCard({ addresses, warning }: { addresses: RemoteLanAddress[]; wa
         ) : null}
         {shown ? (
           <div className="flex flex-wrap items-center gap-2">
-            <code className="min-w-0 max-w-full truncate rounded-sm bg-surface-2 px-2 py-1 font-mono text-sm text-fg" data-testid="remote-pair-url">
+            <code className="min-w-0 max-w-full truncate rounded-lg bg-field px-3 py-1.5 font-mono text-body-sm text-fg" dir="ltr" data-testid="remote-pair-url">
               {shown.url}
             </code>
-            <Button size="sm" variant="secondary" icon={<Copy aria-hidden className="size-4" />} onClick={() => void copy(shown.url)}>
+            <Button size="sm" variant="secondary" icon={<Copy aria-hidden size={16} />} onClick={() => void copy(shown.url)}>
               {t('remoteLanCopy')}
             </Button>
           </div>
         ) : null}
         {reveal !== null ? (
           <div>
-            <Button size="sm" variant="ghost" icon={<EyeOff aria-hidden className="size-4" />} onClick={() => setReveal(null)} data-testid="remote-hide-code">
+            <Button size="sm" variant="ghost" icon={<EyeOff aria-hidden size={16} />} onClick={() => setReveal(null)} data-testid="remote-hide-code">
               {t('remoteLanHideCode')}
             </Button>
           </div>
@@ -319,14 +319,14 @@ function DeviceList() {
 
   if (devices.isPending) {
     return (
-      <div className="px-4 py-4">
-        <Skeleton className="h-6 w-56" />
+      <div className="px-5 py-5 @md:px-7">
+        <Skeleton className="h-6 w-56 rounded-control" />
       </div>
     );
   }
   if (devices.isError) {
     return (
-      <div role="alert" className="flex flex-wrap items-start gap-3 px-4 py-3 text-body-sm" data-testid="remote-devices-error">
+      <div role="alert" className="flex flex-wrap items-center gap-3 px-5 py-4 text-body-sm @md:px-7" data-testid="remote-devices-error">
         <span className="min-w-0 flex-1">
           <span className="block text-danger">{t('remoteDevicesFailed')}</span>
           <span className="block text-fg-muted">{errorDescription(devices.error)}</span>
@@ -339,7 +339,7 @@ function DeviceList() {
   }
   if (devices.data.length === 0) {
     return (
-      <p className="px-4 py-4 text-sm text-fg-muted" data-testid="remote-devices-empty">
+      <p className="px-5 py-5 text-body-sm text-fg-muted @md:px-7" data-testid="remote-devices-empty">
         {t('remoteDevicesEmpty')}
       </p>
     );
@@ -349,11 +349,13 @@ function DeviceList() {
       {devices.data.map((d) => {
         const name = deviceLabel(d.name, t);
         return (
-          <li key={d.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-            <Smartphone aria-hidden className="size-4 shrink-0 text-fg-subtle" />
+          <li key={d.id} className={cn(SETTINGS_ROW, 'gap-4')}>
+            <Smartphone aria-hidden size={22} className="shrink-0 text-fg-muted" />
             <div className="flex min-w-0 flex-1 flex-col">
-              <span dir="auto" className="truncate text-match-parent text-sm font-medium text-fg">{name}</span>
-              <span className="text-xs text-fg-muted">
+              <span dir="auto" title={name} className="truncate text-match-parent text-body font-medium text-fg">
+                {name}
+              </span>
+              <span className="text-body-sm text-fg-muted">
                 <time dateTime={d.lastSeen}>{t('remoteDeviceSeen', { when: relativeTime(d.lastSeen, i18n.language) ?? d.lastSeen })}</time>
               </span>
             </div>

@@ -80,12 +80,11 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('phone layout (SS-7)', () => {
-  it('/settings lists the sections in groups, and a section opens with a way back', async () => {
+  it('/settings lists the sections, and a section opens with a way back', async () => {
     phoneWindow(true);
     const view = renderAt(settingsRoutes, '/settings');
     const list = await screen.findByTestId('settings-nav-list');
     expect(view.router.state.location.pathname).toBe('/settings');
-    expect(within(list).getByRole('list', { name: 'Watching' })).toBeTruthy();
     // Each row says what is in the section.
     const playback = within(list).getByRole('link', { name: /^Playback/ });
     expect(playback.textContent).toContain('Which player opens streams');
@@ -133,14 +132,16 @@ describe('phone layout (SS-7)', () => {
     phoneWindow(true);
     renderAt(settingsRoutes, '/settings');
     const list = await screen.findByTestId('settings-nav-list');
-    for (const ul of within(list).getAllByRole('list')) {
-      // A clipping group cut the 2 px focus outline down to a line under the row.
-      expect(ul.className).not.toContain('overflow-hidden');
-      const links = within(ul).getAllByRole('link');
-      for (const a of links) expect(a.className).toContain('focus-visible:outline-offset-[-2px]');
-      // The first and last rows round themselves instead, so the hover fill keeps to the corners.
-      expect(links[0]!.className).toContain('rounded-t-');
-      expect(links[links.length - 1]!.className).toContain('rounded-b-');
+    // A list that clips would cut the focus outline down to a line under the row.
+    expect(list.className).not.toContain('overflow-hidden');
+    expect(within(list).getByRole('list').className).not.toContain('overflow-hidden');
+    for (const a of within(list).getAllByRole('link')) {
+      // The ring is drawn inside the row,
+      expect(a.className).toMatch(/focus-visible:outline-offset-\[-\dpx\]/);
+      // and the first and last rows round themselves, so the hover fill keeps to the corners.
+      expect(a.className).toContain('group-first/row:rounded-t-');
+      expect(a.className).toContain('group-last/row:rounded-b-');
+      expect(a.parentElement!.className).toContain('group/row');
     }
     const lead = within(list).getByText('Which player opens streams', { exact: false });
     expect(lead.className).toContain('line-clamp-2');
@@ -160,9 +161,10 @@ describe('phone layout (SS-7)', () => {
     })) as unknown as typeof window.matchMedia;
     renderAt(settingsRoutes, '/settings');
     const list = await screen.findByTestId('settings-nav-list');
-    // A phone has no keyboard for the list of keys; the rest of App is still there.
+    // A phone has no keyboard for the list of keys; its neighbours are still there.
     expect(within(list).queryByRole('link', { name: /^Keyboard shortcuts/ })).toBeNull();
-    expect(within(list).getByRole('link', { name: /^Appearance/ })).toBeTruthy();
+    expect(within(list).getByRole('link', { name: /^Look/ })).toBeTruthy();
+    expect(within(list).getByRole('link', { name: /^About/ })).toBeTruthy();
     cleanup();
     // The section is still reachable (the command palette, a link, a phone with a keyboard).
     renderAt(settingsRoutes, '/settings/shortcuts');
@@ -176,14 +178,18 @@ describe('phone layout (SS-7)', () => {
     expect(within(list).getByRole('link', { name: /^Keyboard shortcuts/ })).toBeTruthy();
   });
 
-  it('a wider window goes from /settings to General with the side nav', async () => {
+  it('a wider window goes from /settings to Everyday with the side nav', async () => {
     const view = renderAt(settingsRoutes, '/settings');
-    await screen.findByTestId('settings-general');
-    expect(view.router.state.location.pathname).toBe('/settings/general');
+    await screen.findByTestId('settings-everyday');
+    expect(view.router.state.location.pathname).toBe('/settings/everyday');
     expect(screen.getByTestId('settings-sidebar')).toBeTruthy();
-    // The header names Settings and has no Back; the section's heading names the section.
-    expect(useShellStore.getState().header).toEqual({ title: 'Settings' });
-    expect(screen.getByRole('heading', { level: 2, name: 'General' }).className).toContain('max-md:sr-only');
+    // The header names Settings and holds the way out and the search; the list and the section's
+    // heading name the section.
+    const header = useShellStore.getState().header!;
+    expect(header.title).toBe('Settings');
+    expect(header.back?.label).toBeUndefined();
+    expect(header.search?.placeholder).toBe('Search settings');
+    expect(screen.getByRole('heading', { level: 2, name: 'Everyday' })).toBeTruthy();
   });
 
   it('a phone section names itself once, in the header, with the way back there too', async () => {
@@ -199,40 +205,41 @@ describe('phone layout (SS-7)', () => {
     // No Back of its own in the page, and the page's h1 says what the header says (C16).
     expect(screen.queryByRole('link', { name: 'Settings' })).toBeNull();
     expect(screen.getAllByRole('heading', { level: 1 }).map((h) => h.textContent)).toEqual(['General']);
-    // The section's h2 stays for screen readers, out of sight below md.
-    expect(screen.getByRole('heading', { level: 2, name: 'General' }).className).toContain('max-md:sr-only');
+    // The section's h2 is for screen readers, out of sight.
+    expect(screen.getByRole('heading', { level: 2, name: 'General' }).className).toBe('sr-only');
   });
 });
 
 describe('save confirmation (SS-17)', () => {
   it('says Saved beside the row that changed, and nowhere else', async () => {
-    renderAt(settingsRoutes, '/settings/playback');
-    await screen.findByTestId('settings-playback');
+    renderAt(settingsRoutes, '/settings/subtitles');
+    await screen.findByTestId('settings-subtitles');
     const sw = screen.getByTestId('toggle-showCaptions');
     fireEvent.pointerDown(sw);
     fireEvent.click(sw);
     const row = sw.closest('[data-settings-row]') as HTMLElement;
     await waitFor(() => expect(within(row).getByTestId('settings-saved-mark').dataset['state']).toBe('saved'));
-    expect(within(row).getByTestId('settings-saved-mark').textContent).toBe('Saved');
     // Every row has a mark (kept mounted so the row's layout never changes); only this one shows.
     const shown = screen.getAllByTestId('settings-saved-mark').filter((m) => m.dataset['state'] !== 'idle');
     expect(shown).toEqual([within(row).getByTestId('settings-saved-mark')]);
-    for (const m of screen.getAllByTestId('settings-saved-mark')) if (m.dataset['state'] === 'idle') expect(m.textContent).toBe('');
-    // Screen readers hear it once, from the page's status.
+    for (const m of screen.getAllByTestId('settings-saved-mark')) if (m.dataset['state'] === 'idle') expect(m.className).toContain('opacity-0');
+    // The mark is a tick, for the eye; screen readers hear it once, from the page's status.
+    expect(shown[0]!.getAttribute('aria-hidden')).toBe('true');
     expect(screen.getByTestId('settings-save-status').textContent).toBe('Saved');
   });
 
   it("keeps the row's layout: the mark is always there, out of flow, and only its state changes", async () => {
-    renderAt(settingsRoutes, '/settings/playback');
-    await screen.findByTestId('settings-playback');
+    renderAt(settingsRoutes, '/settings/subtitles');
+    await screen.findByTestId('settings-subtitles');
     const sw = screen.getByTestId('toggle-showCaptions');
     const row = sw.closest('[data-settings-row]') as HTMLElement;
     const children = Array.from(row.children);
     const mark = within(row).getByTestId('settings-saved-mark');
     expect(mark.dataset['state']).toBe('idle');
-    // Positioned in the row's corner, so showing it cannot add a line to the row (it wrapped onto
-    // one of its own at phone width, and the switch moved under the finger).
-    expect(row.className).toContain('relative');
+    // Placed beside the switch and out of flow, so showing it cannot add a line to the row (it
+    // wrapped onto one of its own at phone width, and the switch moved under the finger).
+    expect(mark.parentElement).toBe(sw.parentElement);
+    expect(mark.parentElement!.className).toContain('relative');
     expect(mark.className).toContain('absolute');
     expect(mark.className).toContain('pointer-events-none');
     fireEvent.pointerDown(sw);
@@ -245,47 +252,52 @@ describe('save confirmation (SS-17)', () => {
     expect(label.parentElement!.contains(mark)).toBe(false);
   });
 
-  it('a save from outside a row confirms beside the section title', async () => {
-    renderAt(settingsRoutes, '/settings/appearance');
-    await screen.findByTestId('settings-appearance');
-    fireEvent.click(screen.getByTestId('theme-light'));
-    const header = screen.getByRole('heading', { level: 2, name: 'Appearance' }).parentElement!;
-    await waitFor(() => expect(within(header).getByTestId('settings-saved-mark').dataset['state']).toBe('saved'));
-  });
-
-  it('on a phone that mark stays out of flow, so the theme cards do not move under the finger', async () => {
-    phoneWindow(true);
+  it('a save from outside a row confirms in the corner of the sheet, out of flow, so nothing under the finger moves', async () => {
     renderAt(settingsRoutes, '/settings/appearance');
     const section = await screen.findByTestId('settings-appearance');
     const children = Array.from(section.children);
-    fireEvent.click(screen.getByTestId('theme-light'));
-    const header = screen.getByRole('heading', { level: 2, name: 'Appearance' }).parentElement!;
-    const mark = await within(header).findByTestId('settings-saved-mark');
+    // Clicked with neither a press on its row nor focus in it: a save from a dialog, for one.
+    fireEvent.click(screen.getByTestId('toggle-rail-hero'));
+    const mark = children.find((el) => el.getAttribute('data-testid') === 'settings-saved-mark') as HTMLElement;
     await waitFor(() => expect(mark.dataset['state']).toBe('saved'));
-    // The header is `contents` below md, so its children lay out as the section's own flex
-    // children: the mark is positioned against the section instead, on the first group's title line.
-    expect(header.className).toContain('max-md:contents');
     expect(section.className).toContain('relative');
-    expect(mark.className).toContain('max-md:absolute');
-    expect(mark.className).toContain('max-md:top-0');
-    expect(mark.className).toContain('max-md:end-0');
+    expect(mark.className).toContain('absolute');
     expect(Array.from(section.children)).toEqual(children);
+  });
+
+  it('the theme cards confirm on their own row, out of flow too', async () => {
+    phoneWindow(true);
+    renderAt(settingsRoutes, '/settings/appearance');
+    await screen.findByTestId('settings-appearance');
+    const card = screen.getByTestId('theme-light');
+    const row = card.closest('[data-settings-row]') as HTMLElement;
+    const children = Array.from(row.children);
+    fireEvent.pointerDown(card);
+    fireEvent.click(card);
+    const mark = within(row).getByTestId('settings-saved-mark');
+    await waitFor(() => expect(mark.dataset['state']).toBe('saved'));
+    expect(mark.className).toContain('absolute');
+    expect(Array.from(row.children)).toEqual(children);
   });
 });
 
 describe('regrouped sections (SS-8)', () => {
-  it('General keeps app-wide choices; posters and the home screen are in Appearance', async () => {
+  it('General keeps app-wide choices; posters and the home screen are in Look, downloads in their own section', async () => {
     renderAt(settingsRoutes, '/settings/general');
     await screen.findByTestId('settings-general');
     expect(screen.queryByRole('radiogroup', { name: 'Poster size' })).toBeNull();
     expect(screen.queryByTestId('toggle-showDashboard')).toBeNull();
     expect(screen.queryByTestId('settings-reset')).toBeNull();
+    expect(screen.queryByTestId('downloads-dir-path')).toBeNull();
     expect(screen.getByRole('heading', { name: 'Channels and titles' })).toBeTruthy();
     cleanup();
     renderAt(settingsRoutes, '/settings/appearance');
     await screen.findByTestId('settings-appearance');
     expect(screen.getByRole('radiogroup', { name: 'Poster size' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Home screen' })).toBeTruthy();
+    cleanup();
+    renderAt(settingsRoutes, '/settings/downloads');
+    expect(await screen.findByTestId('downloads-dir-path')).toBeTruthy();
   });
 
   it('Backup and storage ends with a danger zone holding Reset settings', async () => {
@@ -294,7 +306,9 @@ describe('regrouped sections (SS-8)', () => {
     await screen.findByTestId('settings-backup');
     const danger = screen.getByRole('heading', { name: 'Danger zone' }).closest('[data-tone="danger"]') as HTMLElement;
     expect(within(danger).getByTestId('settings-reset')).toBeTruthy();
-    expect(danger.querySelector('.border-danger\\/40')).toBeTruthy();
+    // It is the last group, and its heading alone is red.
+    expect(danger.parentElement!.lastElementChild).toBe(danger);
+    expect(screen.getByRole('heading', { name: 'Danger zone' }).className).toContain('text-danger');
   });
 });
 

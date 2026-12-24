@@ -128,7 +128,7 @@ export function readGridParams(params: URLSearchParams): GridParams {
   return out;
 }
 
-/** Search param that switches the minimum-rating filter off for one grid. */
+/** Search param of the lowest rating a grid shows: `all`, or a number in place of the one from Settings. */
 export const ALL_RATINGS_PARAM = 'ratings';
 
 /**
@@ -140,8 +140,11 @@ export function filterByRating<T extends { rating?: number }>(items: readonly T[
   return items.filter((i) => typeof i.rating === 'number' && Number.isFinite(i.rating) && i.rating >= min);
 }
 
-/** The effective minimum rating for a grid: the setting, unless the URL asks for all ratings. */
+const asRating = (n: number | undefined): number => (n !== undefined && Number.isFinite(n) ? Math.min(10, Math.max(0, n)) : 0);
+
+/** The effective minimum rating for a grid: the setting, unless the URL asks for all ratings or for another one. */
 export function effectiveMinRating(setting: number | undefined, params: URLSearchParams): number {
-  const min = typeof setting === 'number' && Number.isFinite(setting) ? Math.min(10, Math.max(0, setting)) : 0;
-  return params.get(ALL_RATINGS_PARAM) === 'all' ? 0 : min;
+  const asked = params.get(ALL_RATINGS_PARAM)?.trim();
+  if (asked === 'all') return 0;
+  return asRating(asked && Number(asked) > 0 ? Number(asked) : setting);
 }

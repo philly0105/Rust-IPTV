@@ -96,7 +96,7 @@ export const DOCUMENTED_SHORTCUTS: readonly { combo: string; descKey: string; ar
   { combo: 'contextmenu', descKey: 'vod:shortcutPosterMenu', area: 'Vod' },
   { combo: 'w', descKey: 'vod:shortcutWatched', area: 'Vod' },
   { combo: 'shift+w', descKey: 'vod:shortcutHideWatched', area: 'Vod' },
-  // The search page (SearchPage.tsx): the header field's onKeyDown and the first result's ArrowUp.
+  // The search page (SearchPage.tsx): the field's onKeyDown, and the shell's arrows up from the first results.
   { combo: 'arrowdown', descKey: 'scSearchToResults', area: 'Search' },
   { combo: 'arrowup', descKey: 'scResultsToSearch', area: 'Search' },
   // My List page (MyListPage.tsx), acting on the focused row.
@@ -296,10 +296,8 @@ export function groupShortcuts(
 /**
  * The full shortcut reference, as both the ? overlay and Settings > Shortcuts
  * show it: the registered shortcuts merged with the documented ones, grouped
- * under translated area names. `t` must resolve namespaced keys
- * (`multiview:shortcutArea`), which any `useTranslation` t does. Sharing this
- * keeps the two lists from drifting apart (an area missing from a second
- * label map used to show its raw English id in Settings).
+ * under translated area names. `t` is the `shell` namespace's: a bare key in the
+ * list is one of its own. Sharing this keeps the two lists from drifting apart.
  */
 export function shortcutReference(registered: ShortcutInfo[], t: (key: string) => string, desktop = isDesktop): [string, ShortcutInfo[]][] {
   const documented = DOCUMENTED_SHORTCUTS.filter((d) => desktop || !d.desktopOnly).map((d) => ({ combo: d.combo, area: d.area, description: t(d.descKey) }));
@@ -313,7 +311,7 @@ export function shortcutReference(registered: ShortcutInfo[], t: (key: string) =
 /**
  * One row per action: keys that do the same thing in an area (Enter and Down both move from the
  * search box to the list) share a row, "Enter or Down", instead of the sentence twice. Order is
- * kept. Settings > Shortcuts merges its rows the same way.
+ * kept.
  */
 export function mergeShortcutRows(items: readonly ShortcutInfo[]): { description: string; combos: string[] }[] {
   const out: { description: string; combos: string[] }[] = [];
@@ -343,13 +341,65 @@ export function ShortcutOverlay() {
   return open ? <OpenShortcutOverlay /> : null;
 }
 
+/**
+ * The reference as people read it, in the ? overlay and in Settings: a plain sentence with its keys
+ * at the end of the line, in two columns where there is room for two. An area is never split over
+ * both.
+ */
+export function ShortcutColumns({ groups }: { groups: readonly (readonly [string, readonly ShortcutInfo[]])[] }) {
+  const { t } = useTranslation('shell');
+  const idBase = useId();
+  return (
+    <div className="@container">
+      <div
+        role="region"
+        aria-label={t('shortcutsListLabel')}
+        // Nothing in the list takes focus, so the list itself does: the arrow and Page keys then
+        // scroll it. Its ring is drawn inside, with a little room, as a scroller around it would cut
+        // an outline to two side lines; scroll-mt keeps its top below what sticks above it.
+        tabIndex={0}
+        className="-mx-2 scroll-mt-16 gap-x-12 rounded-lg px-2 pt-2 focus-visible:shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset @min-[44rem]:columns-2"
+        data-testid="shortcuts-list"
+      >
+        {groups.map(([area, list], gi) => (
+          // Area names have spaces; an IDREF must not, so the id comes from useId plus the index.
+          <section key={area} aria-labelledby={`${idBase}-area-${gi}`} className="min-w-0 break-inside-avoid pb-7" data-testid="shortcut-area">
+            <h3 id={`${idBase}-area-${gi}`} className="pb-1 text-body-sm font-semibold text-fg-subtle">
+              {area}
+            </h3>
+            <dl className="flex flex-col divide-y divide-divider" data-testid="shortcut-group">
+              {mergeShortcutRows(list).map((s) => (
+                <div
+                  key={`${s.combos.join(' ')}|${s.description}`}
+                  data-combo={s.combos[0]}
+                  data-combos={s.combos.join(' ')}
+                  className="flex min-h-11 items-center justify-between gap-5 py-1.5"
+                >
+                  <dt className="min-w-0 text-ui text-fg">{s.description}</dt>
+                  <dd className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                    {s.combos.map((combo, i) => (
+                      <Fragment key={combo}>
+                        {i > 0 ? <span className="text-caption text-fg-subtle">{t('settings:shortcutsOr')}</span> : null}
+                        <Kbd combo={combo} />
+                      </Fragment>
+                    ))}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** Mounted only while open, so the filter starts empty each time. */
 function OpenShortcutOverlay() {
   const { t } = useTranslation('shell');
   const setOpen = useShellStore((s) => s.setHelpOpen);
   const registered = useShortcutList();
   const [filter, setFilter] = useState('');
-  const idBase = useId();
 
   const groups = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -371,52 +421,9 @@ function OpenShortcutOverlay() {
       testId="shortcut-overlay"
     >
       <div className="sticky top-0 z-[1] -mx-1 bg-surface px-1 pt-1 pb-4">
-        <SearchInput value={filter} onChange={setFilter} placeholder={t('filterShortcuts')} size="sm" data-autofocus="" />
+        <SearchInput value={filter} onChange={setFilter} placeholder={t('filterShortcuts')} data-autofocus="" />
       </div>
-      {groups.length === 0 ? (
-        <p className="py-8 text-center text-sm text-fg-muted">{t('noShortcutsMatch')}</p>
-      ) : (
-        // Focusable so arrow and Page keys scroll a long list from the keyboard.
-        <div
-          role="region"
-          aria-label={t('shortcutsListLabel')}
-          tabIndex={0}
-          // Two balanced columns: each area flows into the next, with no gap where a short one sat beside a long one.
-          // Focused, it keeps its top below the sticky filter (scroll-mt), and its ring is drawn
-          // inside it with a little room, as the scroller would clip an outline to two side lines.
-          className="-mx-2 scroll-mt-16 gap-x-10 rounded-md px-2 pt-2 focus-visible:shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset md:columns-2"
-        >
-          {groups.map(([area, list], gi) => (
-            // Area names have spaces; an IDREF must not, so the id comes from useId plus the index.
-            <section key={area} aria-labelledby={`${idBase}-area-${gi}`} className="mb-7 min-w-0 break-inside-avoid">
-              {/* Quiet group labels in sentence case, as the rail, the palette and the More sheet label their groups. */}
-              <h3 id={`${idBase}-area-${gi}`} className="mb-1.5 text-caption font-medium text-fg-subtle">
-                {area}
-              </h3>
-              <dl className="flex flex-col">
-                {mergeShortcutRows(list).map((s) => (
-                  <div
-                    key={`${s.combos.join(' ')}|${s.description}`}
-                    data-combo={s.combos[0]}
-                    data-combos={s.combos.join(' ')}
-                    className="flex min-h-10 items-center justify-between gap-4 border-b border-divider py-1.5 last:border-b-0"
-                  >
-                    <dt className="text-body-sm text-fg">{s.description}</dt>
-                    <dd className="flex shrink-0 items-center gap-1.5">
-                      {s.combos.map((combo, i) => (
-                        <Fragment key={combo}>
-                          {i > 0 && <span className="text-caption text-fg-subtle">{t('settings:shortcutsOr')}</span>}
-                          <Kbd combo={combo} />
-                        </Fragment>
-                      ))}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </section>
-          ))}
-        </div>
-      )}
+      {groups.length === 0 ? <p className="py-10 text-center text-fg-muted">{t('noShortcutsMatch')}</p> : <ShortcutColumns groups={groups} />}
     </Dialog>
   );
 }

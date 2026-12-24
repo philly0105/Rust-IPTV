@@ -22,7 +22,8 @@ vi.mock('@/api/events', () => ({
 const sourcesRoutes = await eagerRoutes((await import('../routes')).sourcesRoutes);
 const { queryClient } = await import('@/api/query');
 const { AccountAlerts } = await import('@/shell/dashboard/AccountAlerts');
-const { SourceRefreshGroup, choicesWith, formatUnit } = await import('@/features/settings/sections/SourceRefreshGroup');
+const { SourceRefreshGroup, formatUnit } = await import('@/features/settings/sections/SourceRefreshGroup');
+const { choicesWith } = await import('@/features/settings/lib/patch');
 const { DISMISSED_STORAGE_KEY } = await import('../lib/account');
 
 const HOUR = 3600 * 1000;

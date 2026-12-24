@@ -1,7 +1,6 @@
 /**
- * The selected programme's description in the guide (L3-serve-ui-6): the grid asks epg.grid
- * without descriptions, so the detail asks epg.programs for the programme's own span when it
- * opens. A core that still sends descriptions with the grid needs no request.
+ * The chosen programme's description in the guide (L3-serve-ui-6): the grid asks epg.grid without
+ * descriptions, so the page's top and the details ask epg.programs for the programme's own span. A core that still sends descriptions with the grid needs no request.
  */
 
 import type { QueryClient } from '@tanstack/react-query';
@@ -21,16 +20,19 @@ export function programDetailArgs(ref: ItemRef, program: EpgProgram, offsetMs: n
   };
 }
 
-/** Whether the detail of `program` has to ask for its description. */
+/** Whether the description of `program` has to be asked for. */
 function needsFetch(program: EpgProgram): boolean {
   return program.description === undefined && !program.fromProvider;
 }
 
-/** Fetches the description ahead, from the press that is about to open the detail. */
-export function prefetchProgramDescription(client: QueryClient, ref: ItemRef, program: EpgProgram, offsetMs: number): void {
+/**
+ * Asks for the description ahead of showing it: from the press that is about to choose the programme,
+ * and before the page's top changes to it. Resolves once it is there, or once it is known not to come.
+ */
+export async function fetchProgramDescription(client: QueryClient, ref: ItemRef, program: EpgProgram, offsetMs: number): Promise<void> {
   if (!needsFetch(program)) return;
   const args = programDetailArgs(ref, program, offsetMs);
-  void client.prefetchQuery({ queryKey: rpcKey('epg.programs', args), queryFn: () => rpcRaw('epg.programs', args) });
+  await client.prefetchQuery({ queryKey: rpcKey('epg.programs', args), queryFn: () => rpcRaw('epg.programs', args) });
 }
 
 /** `program`'s description, from the grid's answer or the guide; `pending` while it is asked for. */

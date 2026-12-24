@@ -357,32 +357,46 @@ describe('SearchPage (B4-vod-D5, D6, D7, D9)', () => {
 
   it('D6 + D7: posters carry resume progress, and an unknown cover size falls back to medium', async () => {
     rpcMock.handlers['settings.get'] = () => settings({ coverSize: 'huge' as never });
-    rpcMock.handlers['catalog.search'] = () => ({ live: [], movies: [movie(1), movie(2)], series: [] });
-    rpcMock.handlers['positions.continueWatching'] = () => [
-      { ref: movie(1).ref, positionSeconds: 900, durationSeconds: 3600, updatedAt: '2026-10-10T00:00:00Z', watched: false },
-    ];
+    rpcMock.handlers['catalog.search'] = () => ({ live: [], movies: [movie(1), movie(2), movie(3)], series: [] });
+    rpcMock.handlers['epg.search'] = () => [];
+    rpcMock.handlers['positions.continueWatching'] = () =>
+      [1, 2].map((i) => ({ ref: movie(i).ref, positionSeconds: 900, durationSeconds: 3600, updatedAt: '2026-10-10T00:00:00Z', watched: false }));
     renderAt('/search?q=movie', [{ path: '/search', element: <SearchPage /> }]);
     const grid = await screen.findByTestId('vod-search-movies');
-    expect(await within(grid).findByRole('link', { name: 'Movie 1, 25% watched' })).toBeTruthy();
-    expect(within(grid).getByRole('link', { name: 'Movie 2' })).toBeTruthy();
+    // The first of those that were started is the best answer, over the grid.
+    expect(await within(grid).findByRole('group', { name: 'Movie 2, 25% watched' })).toBeTruthy();
+    expect(within(grid).getByRole('group', { name: 'Movie 3' })).toBeTruthy();
     expect(Number(grid.getAttribute('data-columns'))).toBeGreaterThan(0);
   });
 
-  it('L4-vod-3: posters show the rating chip, as the category grid does', async () => {
-    rpcMock.handlers['catalog.search'] = () => ({ live: [], movies: [{ ...movie(1), rating: 8.2 }, movie(2)], series: [] });
+  it('L4-vod-3: the best answer shows its rating, and a poster is named with it, as in the category grid', async () => {
+    rpcMock.handlers['epg.search'] = () => [];
+    rpcMock.handlers['catalog.search'] = () => ({ live: [], movies: [{ ...movie(1), rating: 7.5 }, { ...movie(2), rating: 8.2 }, movie(3)], series: [] });
     renderAt('/search?q=movie', [{ path: '/search', element: <SearchPage /> }]);
     const grid = await screen.findByTestId('vod-search-movies');
-    expect(await within(grid).findByRole('link', { name: 'Movie 1, rated 8.2 of 10' })).toBeTruthy();
-    expect(within(grid).getByRole('link', { name: 'Movie 2' })).toBeTruthy();
+    expect(within(screen.getByTestId('search-best')).getByText('7.5')).toBeTruthy();
+    expect(await within(grid).findByRole('group', { name: 'Movie 2, rated 8.2 of 10' })).toBeTruthy();
+    expect(within(grid).getByRole('group', { name: 'Movie 3' })).toBeTruthy();
   });
 
   it('D5: back from a title, the results scroll to where they were', async () => {
     rpcMock.handlers['catalog.search'] = () => ({ live: [], movies: [movie(1)], series: [] });
     rememberSpot('/search?q=movie', { scrollTop: 640 });
-    renderAt('/search?q=movie', [{ path: '/search', element: <SearchPage /> }]);
-    const root = await screen.findByTestId('vod-search');
-    await screen.findByTestId('vod-search-movies');
-    await waitFor(() => expect(root.scrollTop).toBe(640));
+    // The shell's main is what scrolls.
+    renderAt('/search?q=movie', [
+      {
+        path: '/search',
+        element: (
+          <main id="main" data-shell-outlet="">
+            <SearchPage />
+          </main>
+        ),
+      },
+    ]);
+    await screen.findByTestId('search-top');
+    await waitFor(() => expect(screen.getByRole('main').scrollTop).toBe(640));
+    // The shell leaves a return to the page, which knows the result that was opened.
+    expect(screen.getByTestId('vod-search').hasAttribute('data-own-scroll-memory')).toBe(true);
   });
 });
 

@@ -15,6 +15,7 @@
   "retry": "再試行",
   "live": "ライブ",
   "timeLeft": "残り{{time}}",
+  "dayAtTime": "{{day}} {{time}}",
   "moreActions": "その他の操作",
   "noActions": "利用できる操作はありません",
   "dismiss": "閉じる",

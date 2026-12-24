@@ -15,6 +15,7 @@
   "retry": "Opnieuw proberen",
   "live": "Live",
   "timeLeft": "nog {{time}}",
+  "dayAtTime": "{{day}} om {{time}}",
   "moreActions": "Meer acties",
   "noActions": "Geen acties beschikbaar",
   "dismiss": "Sluiten",

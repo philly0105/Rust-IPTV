@@ -204,9 +204,9 @@ export function SourceGuard() {
 
 function SourceGone({ sources }: { sources: readonly Source[] }) {
   const { t } = useTranslation(['shell', 'common']);
-  // The header and the route announcement say what the page says, not a vaguer 'Not found'.
+  // The window and the route announcement say what the page says, not a vaguer 'Not found'; the page says it once.
   const title = t('shell:sourceMissing');
-  useShellHeader({ title }, [title]);
+  useShellHeader({ title, bare: true }, [title]);
   const live = liveTabTarget(sources, readLastSource());
   return (
     <>

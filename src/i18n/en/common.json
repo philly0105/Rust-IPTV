@@ -15,6 +15,7 @@
   "retry": "Try again",
   "live": "Live",
   "timeLeft": "{{time}} left",
+  "dayAtTime": "{{day}} at {{time}}",
   "moreActions": "More actions",
   "noActions": "No actions available",
   "dismiss": "Dismiss",

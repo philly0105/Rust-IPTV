@@ -137,7 +137,9 @@ export interface VirtualGridProps<T> {
 /**
  * Virtualized responsive grid (rows virtualized). Focusable container with
  * aria-activedescendant; arrows move by cell / row, PageUp/Down by viewport,
- * Home/End, Enter selects.
+ * Home/End, Enter selects. With `getKey` the cursor stays with its title while
+ * the list changes around it; when the title goes, it is on the one that took
+ * its place.
  */
 export function VirtualGrid<T>({
   items,
@@ -233,44 +235,59 @@ export function VirtualGrid<T>({
     }
   }, [lastRow, rowCount, endThresholdRows, items.length, onEndReached]);
 
-  useEffect(() => {
-    if (active >= items.length) setActive(items.length - 1);
-  }, [items.length, active]);
-
-  // Before paint, so the ring never shows on the old index for a frame (L3-ui-data-x1).
-  const shownResetKey = useRef(resetKey);
-  useLayoutEffect(() => {
-    if (shownResetKey.current === resetKey) return;
-    shownResetKey.current = resetKey;
-    const el = parentRef.current;
-    const keyboard = !!el && document.activeElement === el && focusVisible(el);
-    setActive(keyboard && items.length > 0 ? 0 : -1);
-  }, [resetKey]);
+  useEffect(() => setActive((at) => Math.min(at, items.length - 1)), [items.length]);
 
   // The cursor opens cards only while the keyboard moves it: a press leaves it where it was made.
   const [byKeys, setByKeys] = useState(false);
+  const keyAt = (list: readonly T[], index: number) => (list[index] === undefined ? undefined : getKey ? getKey(list[index], index) : index);
   const opening = useOpenRow(rootRef, {
     enabled: paged && !!open,
-    resetKey: open ? `${columns} ${resetKey ?? ''} ${items.length}` : undefined,
+    resetKey: open ? `${columns} ${resetKey ?? ''}` : undefined,
+    itemAt: (index) => keyAt(items, index),
     cursor: byKeys && active >= 0 ? active : null,
     onOpen: (index) => open?.onOpen?.(index === null ? null : (items[index] ?? null)),
   });
 
-  const moveTo = (i: number) => {
-    if (items.length === 0) return;
-    const next = Math.max(0, Math.min(items.length - 1, i));
-    setActive(next);
-    setByKeys(true);
-    const row = Math.floor(next / columns);
+  const reveal = (index: number) => {
+    const row = Math.floor(index / columns);
     if (paged) {
       const from = paddingStart + row * (rowHeight + gap);
       // The first row brings what is above the grid with it.
       pageScroll.reveal(row === 0 ? Math.min(0, from) : from, from + rowHeight + gap / 2);
     } else virtualizer.scrollToIndex(row, { align: 'auto' });
   };
+  const moveTo = (i: number) => {
+    if (items.length === 0) return;
+    const next = Math.max(0, Math.min(items.length - 1, i));
+    setActive(next);
+    setByKeys(true);
+    reveal(next);
+  };
+
+  // Before paint, so the ring never shows on the old index for a frame (L3-ui-data-x1).
+  const shownResetKey = useRef(resetKey);
+  const shownItems = useRef(items);
+  useLayoutEffect(() => {
+    const was = shownItems.current;
+    shownItems.current = items;
+    if (shownResetKey.current !== resetKey) {
+      shownResetKey.current = resetKey;
+      const el = parentRef.current;
+      const keyboard = !!el && document.activeElement === el && focusVisible(el);
+      setActive(keyboard && items.length > 0 ? 0 : -1);
+      return;
+    }
+    const key = was === items || !getKey ? undefined : keyAt(was, active);
+    if (key === undefined || keyAt(items, active) === key) return;
+    const at = items.findIndex((item, i) => getKey!(item, i) === key);
+    if (at < 0) return;
+    setActive(at);
+    if (byKeys) reveal(at);
+  }, [items, resetKey]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.target !== e.currentTarget) return;
+    // A page's own shortcuts (Alt with an arrow moves a title of My List).
+    if (e.target !== e.currentTarget || e.altKey || e.ctrlKey || e.metaKey) return;
     const cur = active < 0 ? 0 : active;
     const shown = paged ? pageScroll.page() : (parentRef.current?.clientHeight ?? rowHeight * 3);
     const visibleRows = Math.max(1, Math.floor(shown / (rowHeight + gap)));

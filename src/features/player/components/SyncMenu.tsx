@@ -46,7 +46,7 @@ const STEP_BUTTON =
  * One delay: its name and value, then earlier / later by one step and reset. Unsupported
  * delays keep their row, disabled, with the reason under it and in the tooltip.
  */
-function DelayRow({ kind }: { kind: DelayKind }) {
+function DelayRow({ kind, role }: { kind: DelayKind; role: 'menuitem' | undefined }) {
   const { t, i18n } = useTranslation('player');
   const ms = useSyncStore((s) => (kind === 'audio' ? s.audioMs : s.subMs));
   const blocked = useDelayBlocker(kind);
@@ -61,7 +61,7 @@ function DelayRow({ kind }: { kind: DelayKind }) {
         <Tooltip content={t('syncEarlier', { ms: step })} tone="glass" describe={false}>
           <button
             type="button"
-            role="menuitem"
+            role={role}
             aria-label={t('syncEarlier', { ms: step })}
             disabled={disabled}
             onClick={() => adjustDelay(kind, -1)}
@@ -84,7 +84,7 @@ function DelayRow({ kind }: { kind: DelayKind }) {
           <button
             ref={laterRef}
             type="button"
-            role="menuitem"
+            role={role}
             aria-label={t('syncLater', { ms: step })}
             disabled={disabled}
             onClick={() => adjustDelay(kind, 1)}
@@ -96,7 +96,7 @@ function DelayRow({ kind }: { kind: DelayKind }) {
         <Tooltip content={t('syncReset')} tone="glass" describe={false}>
           <button
             type="button"
-            role="menuitem"
+            role={role}
             aria-label={`${label}: ${t('syncReset')}`}
             disabled={disabled || ms === 0}
             onClick={() => {
@@ -116,15 +116,17 @@ function DelayRow({ kind }: { kind: DelayKind }) {
 }
 
 /**
- * The Sync view of the settings and context menus. Stepping keeps the menu open. Audio delay
- * needs embedded mpv, which only the desktop app has: the browser leaves its row out instead of
- * pointing at a player it cannot run (PL-SYNC-DEAD-ROW).
+ * The Sync view of the settings and context menus, and of the full window's panel (`panel`: plain
+ * buttons, not a menu's). Stepping keeps the menu open. Audio delay needs embedded mpv, which only
+ * the desktop app has: the browser leaves its row out instead of pointing at a player it cannot
+ * run (PL-SYNC-DEAD-ROW).
  */
-export function SyncRows() {
+export function SyncRows({ panel = false }: { panel?: boolean }) {
+  const role = panel ? undefined : 'menuitem';
   return (
     <>
-      <DelayRow kind="sub" />
-      {isDesktop && <DelayRow kind="audio" />}
+      <DelayRow kind="sub" role={role} />
+      {isDesktop && <DelayRow kind="audio" role={role} />}
     </>
   );
 }

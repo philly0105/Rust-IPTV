@@ -154,7 +154,7 @@ export function Episodes({ seasons, season, onSeason, loading, retry, onPlay, on
               />
             )}
             {canDownload && !phone && (
-              <Button size="sm" variant="ghost" className="text-ui" loading={pendingSeason} onClick={onDownloadSeason} data-testid="vod-download-season">
+              <Button size="sm" variant="ghost" className="text-ui font-medium text-fg-muted hover:text-fg" loading={pendingSeason} onClick={onDownloadSeason} data-testid="vod-download-season">
                 {t('downloadSeason')}
               </Button>
             )}

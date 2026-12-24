@@ -96,10 +96,11 @@ export function EpisodeShelf({ trackRef, ...props }: EpisodesProps & { trackRef:
   };
   const cardAt = (index: number) => track.current?.querySelector<HTMLElement>(`[data-grid-index="${index}"]`);
 
-  // Opens at its episode, and goes along when the next one starts by itself.
+  // Opens with its episode first, and goes along when the next one starts by itself.
   const follow = useRef(-1);
   useLayoutEffect(() => {
-    if (start > 0) scrollToCard(start);
+    // `initialOffset` alone scrolls the wrong way where the page reads from right to left.
+    if (start > 0 && track.current) track.current.scrollLeft = scrollLeftFor(start * pitch, rtl);
     follow.current = playing;
     // Once, as it opens.
   }, []);
@@ -216,8 +217,11 @@ function EpisodeCard({
         className={cn(CARD_ROOT, 'block w-full rounded-lg text-start pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]')}
       >
         <EpisodePicture ep={ep} facts={facts} width={width} />
-        <span dir="auto" title={facts.name} className="mt-2.75 block truncate pe-9 text-match-parent text-ui leading-5.5 font-semibold text-fg" data-testid="episode-title">
-          {facts.name}
+        {/* The room for the menu button is round the name, not in it: the name has a direction of its own. */}
+        <span className="mt-2.75 block pe-9">
+          <span dir="auto" title={facts.name} className="block truncate text-match-parent text-ui leading-5.5 font-semibold text-fg" data-testid="episode-title">
+            {facts.name}
+          </span>
         </span>
         <EpisodeLine facts={facts} />
         {plots && (

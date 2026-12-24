@@ -551,7 +551,7 @@ export interface SearchInputProps extends Omit<ComponentPropsWithRef<'input'>, '
   onSubmit?: (value: string) => void;
   /** Accessible name when there is no visible label. Defaults to the placeholder. */
   label?: string;
-  /** `lg` is a page of its own: the Search page's field. */
+  /** `lg` is the main thing on its page (Search): it stands out before it is pressed, with a light ring of its own. */
   size?: 'sm' | 'md' | 'lg';
   /**
    * The key that focuses the field (`mod+f`), drawn as compact caps at its end while it rests
@@ -563,7 +563,9 @@ export interface SearchInputProps extends Omit<ComponentPropsWithRef<'input'>, '
 const SEARCH_SIZES = {
   sm: 'h-9 text-sm',
   md: 'h-11 text-ui',
-  lg: 'h-17 ps-16 pe-18 text-title font-semibold placeholder:font-semibold pointer-coarse:pe-18',
+  lg:
+    'h-17 ps-18 pe-17 text-[1.625rem] font-semibold tracking-[-0.025em] placeholder:font-medium pointer-coarse:pe-17 max-sm:h-14 max-sm:ps-15 max-sm:text-title-sm ' +
+    'shadow-[inset_0_0_0_0.125rem_color-mix(in_srgb,var(--color-fg)_85%,transparent)] hover:shadow-[inset_0_0_0_0.125rem_var(--color-fg)] focus-visible:shadow-[inset_0_0_0_0.125rem_var(--color-fg)]',
 } as const;
 
 export function SearchInput({
@@ -584,7 +586,11 @@ export function SearchInput({
   const mergedRef = useMergedRef(ref, input);
   return (
     <div className={cn('relative flex items-center', className)}>
-      <Search aria-hidden size={size === 'lg' ? 24 : 16} className={cn('pointer-events-none absolute z-1 text-fg-muted', size === 'lg' ? 'start-6' : 'start-4')} />
+      <Search
+        aria-hidden
+        size={size === 'lg' ? 28 : 16}
+        className={cn('pointer-events-none absolute z-1', size === 'lg' ? 'start-6.5 text-fg max-sm:start-5 max-sm:size-6' : 'start-4 text-fg-muted')}
+      />
       <input
         ref={mergedRef}
         type="search"
@@ -631,10 +637,10 @@ export function SearchInput({
           // the input's end padding grows with it (pointer-coarse:pe-12).
           className={cn(
             'absolute inline-flex size-[calc(28rem/15)] items-center justify-center rounded-control text-fg-muted hover:bg-active hover:text-fg active:bg-pressed motion-safe:transition-colors pointer-coarse:size-[calc(36rem/15)] pointer-coarse:after:absolute pointer-coarse:after:-inset-[calc(4rem/15)] pointer-coarse:after:content-[\'\']',
-            size === 'lg' ? 'end-4 size-11' : 'end-1.5',
+            size === 'lg' ? 'end-3 size-11 text-fg pointer-coarse:size-11 max-sm:end-1.5' : 'end-1.5',
           )}
         >
-          <X aria-hidden size={size === 'lg' ? 20 : 14} />
+          <X aria-hidden size={size === 'lg' ? 22 : 14} />
         </button>
       )}
     </div>

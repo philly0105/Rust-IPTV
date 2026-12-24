@@ -23,6 +23,7 @@ import { useStartTitle, useTitleAtHand } from '@/features/vod/hooks/useStartTitl
 import { episodeCode, formatRating } from '@/features/vod/lib/format';
 import { displayChannelName, plainChannelName } from '@/lib/channelName';
 import { channelQuality } from '@/lib/channelQuality';
+import { listSeparator } from '@/lib/intl';
 import { timeLeftText } from '@/lib/timeLeft';
 import { Billing, Button, Facts, IconButton, LiveFact, Skeleton, WideArt, buttonClass, cn, errorDescription, useScaledPx, useToast, useTooltip } from '@/ui';
 
@@ -240,7 +241,11 @@ function TitleWords({ pick, facts, source, play, menuFor }: { pick: TitlePick; f
               {rating}
             </span>
           ),
-          ...(facts.genres ?? []).slice(0, 2),
+          !!facts.genres?.length && (
+            <span key="genres" dir="auto">
+              {facts.genres.slice(0, 2).join(listSeparator(i18n.language))}
+            </span>
+          ),
         ]}
       />
       <HeroActions>

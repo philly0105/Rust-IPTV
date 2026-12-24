@@ -37,3 +37,24 @@ describe('a page that is a centred column', () => {
     expect(box(screen.getByTestId('page-head'))).toBe(false);
   });
 });
+
+describe('the tabs Sources and Settings share', () => {
+  const tabsAt = (path: string, phone: boolean) => {
+    useShellStore.setState({ header: { title: 'Settings' } });
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <PageHead phone={phone} />
+      </MemoryRouter>,
+    );
+    const shown = screen.queryByTestId('head-tabs') !== null;
+    cleanup();
+    return shown;
+  };
+
+  it('stay beside every section on a wide window, and with the list of sections on a phone', () => {
+    expect(tabsAt('/settings/general', false)).toBe(true);
+    expect(tabsAt('/sources', true)).toBe(true);
+    expect(tabsAt('/settings', true)).toBe(true);
+    expect(tabsAt('/settings/general', true)).toBe(false);
+  });
+});

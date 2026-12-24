@@ -5,6 +5,7 @@ import type { TFunction } from 'i18next';
 import { formatClock, formatDay } from '@/features/live/lib/epgTime';
 import { listSeparator } from '@/lib/intl';
 
+import { isTimed } from './actions';
 import type { Game, GameTeam } from './types';
 
 type T = TFunction<'sports'>;
@@ -67,14 +68,32 @@ export function clockLabel(game: Game, lang: string, t: T, short = false): strin
 
 /** "8:20 PM", "TBD" without a real time, and "Fri, 1:20 AM" for a late Eastern game that falls on the next day further east. */
 export function startLabel(game: Game, lang: string, t: T): string {
-  if (!game.timeValid || game.timeNote) return t('tbd');
+  if (!isTimed(game)) return t('tbd');
   const time = formatClock(game.startMs, lang);
   return localDate(game.startMs) === game.etDate ? time : t('dayTime', { day: formatDay(game.startMs, lang), time });
+}
+
+/** The same with the day in front, for a game that stands alone: "Today, 8:20 PM", "Fri, Dec 25, 8:20 PM", or the day alone once it is over. */
+export function dayLabel(game: Game, today: string, lang: string, t: T): string {
+  const over = game.phase === 'final';
+  if (over && game.etDate === today) return '';
+  const [y = NaN, m = NaN, d = NaN] = game.etDate.split('-').map(Number);
+  const day = game.etDate === today ? t('today') : formatDay(new Date(y, m - 1, d, 12).getTime(), lang);
+  if (over) return day;
+  if (!isTimed(game)) return t('dayTime', { day, time: t('tbd') });
+  // A late Eastern game falls on the next day further east.
+  const there = localDate(game.startMs) === game.etDate ? day : formatDay(game.startMs, lang);
+  return t('dayTime', { day: there, time: formatClock(game.startMs, lang) });
 }
 
 /** "Chicago Gales at Boston Harbors": the player's subtitle, a recording's title. */
 export function matchUp(game: Game, t: T): string {
   return t('matchup', { away: game.away.displayName, home: game.home.displayName });
+}
+
+/** "Gales at Harbors", where room is short. */
+export function shortMatchUp(game: Game, t: T): string {
+  return t('matchup', { away: game.away.shortDisplayName, home: game.home.shortDisplayName });
 }
 
 /** The two teams in the order this language names them, visitors first ("A at B") or hosts first ("B – A"). */
@@ -88,10 +107,13 @@ export function matchUpParts(t: T): readonly string[] {
   return t('matchup', { away: '\ue000', home: '\ue001' }).split(/[\ue000\ue001]/);
 }
 
+/** "Ranked 12 Riverton Academy": a poll rank is a small number on screen. */
+const spokenTeam = (team: GameTeam, t: T): string => (team.rank === null ? team.displayName : `${t('ranked', { rank: team.rank })} ${team.displayName}`);
+
 /** For a screen reader: "Chicago Gales 17, Boston Harbors 21", or the match-up while there is no score to tell. */
 export function spokenGame(game: Game, lang: string, t: T): string {
-  if (game.away.score === null || game.home.score === null) return matchUp(game, t);
+  if (game.away.score === null || game.home.score === null) return t('matchup', { away: spokenTeam(game.away, t), home: spokenTeam(game.home, t) });
   return inOrder(game, t)
-    .map((team) => `${team.displayName} ${team.score}`)
+    .map((team) => `${spokenTeam(team, t)} ${team.score}`)
     .join(listSeparator(lang));
 }

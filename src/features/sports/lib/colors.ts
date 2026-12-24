@@ -93,6 +93,11 @@ function pair(away: readonly Lch[], home: readonly Lch[]): [Lch, Lch] {
   return [[LIGHTEST, a[1], a[2]], [DARKEST, h[1], h[2]]];
 }
 
+/** One team's colour on its own, where white reads on it. */
+export function teamTone(team: TeamColors): string {
+  return paint(choices(team)[0]!);
+}
+
 const known = new Map<string, MatchTones>();
 
 /** The colours of `away` and `home` side by side. Worked out once per pair. */

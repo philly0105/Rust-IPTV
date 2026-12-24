@@ -1,24 +1,24 @@
 /**
- * /sports: NFL, college football, NBA and MLB games from ESPN's scoreboard (lib/espn.ts), with
- * the user's channels that carry each one (lib/match.ts).
+ * /sports, Game Day: the NFL, college football, NBA and MLB games of a day from ESPN's scoreboard (lib/espn.ts),
+ * each with the user's channels that carry it (lib/match.ts).
  *
- * The controls sit together at the top: the league tabs with each league's count for the day, the
- * "My teams" filter (once a team is followed from a card's menu), the "With streams" filter, the "1080p+"
- * filter (the page's own: it hides the streams whose name marks a lower quality), and the Eastern day ESPN files
- * games under (a week either way). The header's search field narrows every
- * section to the games whose teams or networks it names. The league (`?league=nba`) and the day
- * (`?day=YYYY-MM-DD`) live in the URL; the defaults leave their parameter out, a URL without a league
- * opens the one picked last, and a day picked in an earlier run of the app opens today (paths.ts). The
- * filters and the league are kept across visits; the search is not.
+ * On top the game of the moment (hooks/useHeroGame.ts) with its score, its channel and Watch, over a line of all
+ * the day's games to jump between them. Below it what the page lists: every sport, the followed teams or one
+ * league, the Eastern day ESPN files games under (a week either way), and the filters. The league
+ * (`?league=nba`), the day (`?day=YYYY-MM-DD`) and the game picked for the top (`?game=nfl:401…`) live in the URL;
+ * the defaults leave their parameter out, a URL without a league opens the one picked last, and a day picked in an
+ * earlier run of the app opens today (paths.ts). The filters, the followed teams and whether scores show are kept
+ * across visits; the search is not.
  *
- * Below them, three sections: Live now (whatever day is picked: games in progress from today and
- * yesterday, whose late games run past midnight), then the picked day's Upcoming and Final games, so
- * a game never shows twice. Every league's games for the day are fetched (four small answers), so the
- * tabs can count them and switching league shows them at once; streams are matched only for the games
- * the league and search leave on screen.
+ * Then the games: On now (whatever day is picked: games in progress from today and yesterday, whose late games run
+ * past midnight), Coming up and Finished, so a game never shows twice, with the followed teams' first. Every
+ * league's games for the day are fetched (four small answers) and matched, so the chips can count them and a press
+ * on one shows its games at once.
+ *
+ * With scores off, everything below the matching sees the games without them (lib/spoilers.ts).
  */
 
-import { CalendarX2, Hd, SearchX, Star, TriangleAlert, Tv } from 'lucide-react';
+import { CalendarX2, LayoutGrid, SearchX, Star, TriangleAlert, Tv } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
@@ -27,35 +27,47 @@ import type { ChannelQuality, Settings } from '@/api/types';
 import { NoSourcesState, useNoSourcesAdding } from '@/features/sources/components/NoSourcesState';
 import { channelQuality, qualityOrder } from '@/lib/channelQuality';
 
-import { DayStrip } from '../components/DayStrip';
+import { ChannelsDialog } from '../components/ChannelsDialog';
 import { GameCard } from '../components/GameCard';
-import { LEAGUE_KEYS, LeagueFilter } from '../components/LeagueFilter';
-import { GRID_COLUMNS, SportsSkeleton } from '../components/SportsSkeleton';
-import { QUALITY_LABEL, useStreamContext, type StreamContext } from '../components/StreamList';
+import { GameHero, GameHeroSkeleton, HeroMessage } from '../components/GameHero';
+import { GameMenu, type GameMenuRequest } from '../components/GameMenu';
+import { GameTools, ThumbFilters, type GameToolsProps } from '../components/GameTools';
+import { LEAGUE_KEYS, type View } from '../components/LeagueFilter';
+import { PageFoot } from '../components/PageFoot';
+import type { StripGame } from '../components/ScoreStrip';
+import { SideBySide, gamesToShare, useSideBySide } from '../components/SideBySide';
+import { CARD_GRID, SportsSkeleton } from '../components/SportsSkeleton';
+import { QUALITY_LABEL } from '../components/StreamList';
+import { MyTeams } from '../components/TeamMarks';
+import { TeamPicker } from '../components/TeamPicker';
 import { WeekSearch } from '../components/WeekSearch';
 import {
   Button,
   EmptyState,
   ErrorState,
-  FilterChip,
-  Page,
   SearchEverythingLink,
   SectionHeader,
   TEXT_LINK,
-  cn,
   intlLocale,
+  motionOff,
   useNow,
   useSettingsValue,
   useShell,
   useToast,
   useVisibleSources,
 } from '../deps';
-import { followsGame, useFollowedTeams } from '../hooks/useFollowedTeams';
+import { followsGame, noteTeams, useFollowedTeams } from '../hooks/useFollowedTeams';
 import { useGameStreams } from '../hooks/useGameStreams';
 import { useLiveGames, useSportsDay } from '../hooks/useGames';
+import { useHeroGame } from '../hooks/useHeroGame';
+import { setPref, usePref } from '../hooks/usePrefs';
+import { playingGame, useStreamContext, type StreamContext } from '../hooks/useStreamContext';
+import { gameOffer } from '../lib/actions';
 import { etDate, etDays } from '../lib/espn';
-import { filterGames, leagueCounts, sectionGames } from '../lib/filter';
+import { followedFirst } from '../lib/featured';
+import { filterGames, gameMatchesQuery, leagueCounts, sectionGames } from '../lib/filter';
 import type { StreamMatch } from '../lib/match';
+import { gamesToShow } from '../lib/spoilers';
 import { LEAGUES, type Game, type League } from '../lib/types';
 import {
   pickDay,
@@ -73,27 +85,7 @@ import {
 
 const DAY_PANEL = 'sports-day';
 
-/**
- * From a tablet up, on a window at least 40rem tall, the toolbar stays at the top of the page's
- * scroller while the cards scroll under it, so a 15-game day never needs a scroll back up to change
- * day or league. Not on a phone or a short window, where its three rows would hold a fifth of the
- * screen for good. Written out whole, so Tailwind finds the classes.
- */
-const PINNED = '[@media(min-width:48rem)_and_(min-height:40rem)]:sticky [@media(min-width:48rem)_and_(min-height:40rem)]:top-0';
-/** A control focused from the keyboard scrolls clear of the pinned toolbar, not under it. */
-const CLEAR_PINNED = '[@media(min-width:48rem)_and_(min-height:40rem)]:[&_button]:scroll-mt-32';
-
-/**
- * A filter chip on a phone, beside the day strip, while it is off: its icon and count, with the label
- * hidden but still the chip's name. The label's empty box would leave two gaps between the icon and the
- * count, so the gap goes and the icon keeps one of its own. Turned on, the chip says its name, so what
- * hides games is never only an icon.
- */
-const COMPACT_CHIP = 'max-sm:gap-0 max-sm:px-3 max-sm:[&>svg]:me-1.5';
-const compactChip = (pressed: boolean) => (pressed ? undefined : COMPACT_CHIP);
-const compactLabel = (pressed: boolean) => (pressed ? undefined : 'max-sm:sr-only');
-
-/** What the quality chip turns on: Full HD (1080p) and up. */
+/** What the quality filter turns on: Full HD (1080p) and up. */
 const QUALITY_FLOOR: ChannelQuality = 'fhd';
 
 const selectMinQuality = (s: Settings) => s.liveMinQuality ?? null;
@@ -116,43 +108,35 @@ function atFloor(streams: ReadonlyMap<string, StreamMatch[]>): ReadonlyMap<strin
   return out;
 }
 
-interface StreamsOf {
-  (game: Game): { streams: readonly StreamMatch[] | undefined; streamsLoading: boolean };
+interface Streams {
+  streams: readonly StreamMatch[] | undefined;
+  loading: boolean;
 }
 
-function GameGrid({
-  games,
-  streamsOf,
-  showStreams,
-  showLeague,
-  ctx,
-}: {
+interface GridProps {
   games: readonly Game[];
-  streamsOf: StreamsOf;
+  streamsOf(game: Game): Streams;
   showStreams: boolean;
   showLeague: boolean;
+  playing: string | null;
+  current: string | null;
   ctx: StreamContext;
-}) {
-  // Each card spans four rows of this grid as a subgrid (GameCard), so the cards in a row share one
-  // height and their status lines, teams, notes and streams line up across it. The grid has no row
-  // gap, since a subgrid's tracks keep its parent's gutters and a card without notes would show
-  // two of them around its empty track: the cards' bottom margin spaces the rows instead, and the
-  // list takes the last one back. The columns follow the page's width, not the window's: as many
-  // cards of at least 22rem as fit, so a card keeps room for a stream row beside the rail.
-  return (
-    <ul className={cn('-mb-3 grid gap-x-3', GRID_COLUMNS, CLEAR_PINNED)} data-testid="sports-grid">
-      {games.map((g) => (
-        <GameCard key={g.key} game={g} {...streamsOf(g)} showStreams={showStreams} showLeague={showLeague} ctx={ctx} />
-      ))}
-    </ul>
-  );
+  onShow(game: Game, keys: boolean): void;
+  onMenu(game: Game, pos: { x: number; y: number }): void;
 }
 
-function Section({ id, title, count, children }: { id: string; title: string; count: number; children: ReactNode }) {
+function Section({ id, title, action, ...grid }: GridProps & { id: string; title: string; action?: ReactNode }) {
+  const { games, streamsOf, playing, current, ...rest } = grid;
+  if (games.length === 0) return null;
   return (
     <section aria-labelledby={`sports-${id}-heading`} className="flex flex-col gap-3" data-testid={`sports-${id}`}>
-      <SectionHeader id={`sports-${id}-heading`} title={title} count={count} />
-      {children}
+      <SectionHeader id={`sports-${id}-heading`} title={title} count={games.length} action={action} />
+      <ul className={CARD_GRID} data-testid="sports-grid" data-skip-target="first">
+        {games.map((g) => {
+          const { streams, loading } = streamsOf(g);
+          return <GameCard key={g.key} game={g} streams={streams} streamsLoading={loading} playing={g.key === playing} current={g.key === current} {...rest} />;
+        })}
+      </ul>
     </section>
   );
 }
@@ -161,11 +145,9 @@ export function SportsPage() {
   const { t, i18n } = useTranslation('sports');
   const { setHeader } = useShell();
   const title = t('title');
-  const placeholder = t('searchTeams');
-  const [query, setQuery] = useState('');
   useLayoutEffect(() => {
-    setHeader({ title, search: { value: query, onChange: setQuery, placeholder } });
-  }, [setHeader, title, query, placeholder]);
+    setHeader({ title, bare: true });
+  }, [setHeader, title]);
 
   const now = useNow();
   const today = etDate(now);
@@ -174,53 +156,49 @@ export function SportsPage() {
   const days = useMemo(() => etDays(now, 7, 7), [today]);
 
   const [params, setParams] = useSearchParams();
-  // The URL's league, else the one picked last (a page opened from the rail names none).
-  const [remembered, setRemembered] = useState(readRememberedLeague);
-  const league = params.has('league') ? readLeague(params.get('league')) : remembered;
-  const day = readDay(params.get('day'), days, today);
-  const setParam = useCallback(
-    (key: 'day' | 'league', value: string | null) =>
+  const setUrl = useCallback(
+    (change: Partial<Record<'day' | 'league' | 'game', string | null>>) =>
       setParams(
         (prev) => {
           const p = new URLSearchParams(prev);
-          if (value) p.set(key, value);
-          else p.delete(key);
+          for (const [key, value] of Object.entries(change)) {
+            if (value) p.set(key, value);
+            else p.delete(key);
+          }
           return p;
         },
         { replace: true },
       ),
     [setParams],
   );
-  const [streamsOnly, setStreamsOnly] = useState(readStreamsOnly);
-  const toggleStreamsOnly = (on: boolean) => {
-    writeStreamsOnly(on);
-    setStreamsOnly(on);
-  };
-  // "1080p+" is the page's own filter, kept on this device: it never changes Live TV's quality filter,
-  // which hides channels everywhere. That one, set on Live TV, the core applies to every channel list the
-  // page reads; while it hides everything below 1080p (Full HD or 4K only) the chip shows as on, and says
-  // where to change it.
-  const { toast } = useToast();
-  const liveMin = useSettingsValue(selectMinQuality).data ?? null;
-  const liveFloor = liveMin === 'fhd' || liveMin === 'uhd';
-  const [hdOnly, setHdOnly] = useState(readHdOnly);
-  const qualityOn = hdOnly || liveFloor;
-  const qualityLabel = QUALITY_LABEL[QUALITY_FLOOR];
+  const day = readDay(params.get('day'), days, today);
+  // The URL's league, else the one picked last (a page opened from the bar names none).
+  const [remembered, setRemembered] = useState(readRememberedLeague);
+  const league = params.has('league') ? readLeague(params.get('league')) : remembered;
   const followed = useFollowedTeams();
   const [myTeamsOnly, setMyTeamsOnly] = useState(readMyTeamsOnly);
-  const toggleMyTeamsOnly = (on: boolean) => {
-    writeMyTeamsOnly(on);
-    setMyTeamsOnly(on);
-  };
-  // With no team followed the chip is gone, so its filter must not hide anything either, and it is off
-  // again when the last team goes: following a team later must not hide every other game at once.
-  const filterMyTeams = myTeamsOnly && followed.size > 0;
+  // With no team followed there is nothing to show of them, and it is off again when the last one goes: following
+  // a team later must not hide every other game at once.
   useEffect(() => {
     if (followed.size === 0 && myTeamsOnly) {
       writeMyTeamsOnly(false);
       setMyTeamsOnly(false);
     }
   }, [followed.size, myTeamsOnly]);
+  const view: View = myTeamsOnly && followed.size > 0 && !params.has('league') ? 'mine' : league;
+
+  const [query, setQuery] = useState('');
+  const search = query.trim();
+  const [streamsOnly, setStreamsOnly] = useState(readStreamsOnly);
+  const scores = !usePref('hideScores');
+  // "1080p+" is the page's own filter, kept on this device: it never changes Live TV's quality filter, which hides
+  // channels everywhere. That one, set on Live TV, the core applies to every channel list the page reads; while it
+  // hides everything below 1080p (Full HD or 4K only) the chip shows as on, and says where to change it.
+  const { toast } = useToast();
+  const liveMin = useSettingsValue(selectMinQuality).data ?? null;
+  const liveFloor = liveMin === 'fhd' || liveMin === 'uhd';
+  const [hdOnly, setHdOnly] = useState(readHdOnly);
+  const qualityLabel = QUALITY_LABEL[QUALITY_FLOOR];
 
   const sources = useVisibleSources();
   const sourceCount = sources.data?.length ?? 0;
@@ -232,24 +210,14 @@ export function SportsPage() {
 
   const allLive = useLiveGames(LEAGUES);
   const allDay = useSportsDay(day, LEAGUES);
-  // Streams are matched for the league's games; the search only hides cards, so typing never moves the
-  // guide window the matching reads.
-  const leagueLive = useMemo(() => filterGames(allLive.games, league, ''), [allLive.games, league]);
-  const leagueDay = useMemo(() => filterGames(allDay.games, league, ''), [allDay.games, league]);
-  const dayKeys = useMemo(() => new Set(leagueDay.map((g) => g.key)), [leagueDay]);
+  useEffect(() => noteTeams([...allLive.games, ...allDay.games]), [allLive.games, allDay.games]);
+  const dayKeys = useMemo(() => new Set(allDay.games.map((g) => g.key)), [allDay.games]);
   // Live games the day list also holds share its matches; the others (yesterday's late games, or
-  // every live game while another day is picked) get a pass of their own, over their own window.
-  const liveOnly = useMemo(() => leagueLive.filter((g) => !dayKeys.has(g.key)), [leagueLive, dayKeys]);
-  const dayStreams = useGameStreams(leagueDay, hasSources);
+  // every live game while another day is picked) get a pass of their own, over their own window. The
+  // search and the chips only choose among them, so neither ever moves the guide window the matching reads.
+  const liveOnly = useMemo(() => allLive.games.filter((g) => !dayKeys.has(g.key)), [allLive.games, dayKeys]);
+  const dayStreams = useGameStreams(allDay.games, hasSources);
   const liveStreams = useGameStreams(liveOnly, hasSources);
-  const liveGames = useMemo(
-    () => filterGames(leagueLive, null, query).filter((g) => !filterMyTeams || followsGame(followed, g)),
-    [leagueLive, query, filterMyTeams, followed],
-  );
-  const dayGames = useMemo(
-    () => filterGames(leagueDay, null, query).filter((g) => !filterMyTeams || followsGame(followed, g)),
-    [leagueDay, query, filterMyTeams, followed],
-  );
   // Part of the channel index failed: a game with no stream may have one the page couldn't look through.
   const streamsError = hasSources ? (dayStreams.error ?? liveStreams.error ?? null) : null;
   // Part of the guide failed: games still match by channel name, and the page says so once, quietly.
@@ -263,32 +231,45 @@ export function SportsPage() {
   const floorStreams = hdOnly && !liveFloor;
   const dayMatches = useMemo(() => (floorStreams ? atFloor(dayStreams.streams) : dayStreams.streams), [floorStreams, dayStreams.streams]);
   const liveMatches = useMemo(() => (floorStreams ? atFloor(liveStreams.streams) : liveStreams.streams), [floorStreams, liveStreams.streams]);
-
-  const streamsOf: StreamsOf = (g) => {
-    const live = !dayKeys.has(g.key);
-    const from = live ? liveStreams : dayStreams;
-    return { streams: (live ? liveMatches : dayMatches).get(g.key), streamsLoading: sources.isPending || from.loading };
-  };
   const matching = sources.isPending || dayStreams.loading || liveStreams.loading;
-  const hasStream = (g: Game) => (streamsOf(g).streams?.length ?? 0) > 0;
+  const streamsOf = useCallback(
+    (g: Game): Streams => {
+      const inDay = dayKeys.has(g.key);
+      return { streams: (inDay ? dayMatches : liveMatches).get(g.key), loading: sources.isPending || (inDay ? dayStreams.loading : liveStreams.loading) };
+    },
+    [dayKeys, dayMatches, liveMatches, sources.isPending, dayStreams.loading, liveStreams.loading],
+  );
+  const matchesOf = useCallback((g: Game) => streamsOf(g).streams, [streamsOf]);
+  const hasStream = (g: Game) => (matchesOf(g)?.length ?? 0) > 0;
+
+  // From here on the games are what the page may tell about them.
+  const everyLive = useMemo(() => gamesToShow(allLive.games, scores), [allLive.games, scores]);
+  const everyDay = useMemo(() => gamesToShow(allDay.games, scores), [allDay.games, scores]);
+  const inView = useCallback((g: Game) => view === null || (view === 'mine' ? followsGame(followed, g) : g.league === view), [view, followed]);
+  const follows = useCallback((g: Game) => followsGame(followed, g), [followed]);
+
   // Nothing is hidden for want of a stream until matching is done, or where there is nothing to match or
   // the channels couldn't be read.
   const filterStreams = streamsOnly && hasSources && !matching && streamsError === null;
-  const keep = (list: Game[]) => (filterStreams ? list.filter(hasStream) : list);
+  const found = useMemo(() => {
+    const keep = (list: readonly Game[]) => list.filter((g) => inView(g) && gameMatchesQuery(g, query));
+    return sectionGames(keep(everyLive), keep(everyDay));
+  }, [everyLive, everyDay, inView, query]);
+  const shown = (list: Game[]) => followedFirst(filterStreams ? list.filter(hasStream) : list, follows);
+  const live = shown(found.live);
+  const upcoming = shown(found.upcoming);
+  const final = shown(found.final);
+  const dayInView = everyDay.filter(inView);
 
-  const sections = useMemo(() => sectionGames(liveGames, dayGames), [liveGames, dayGames]);
-  const live = keep(sections.live);
-  const upcoming = keep(sections.upcoming);
-  const final = keep(sections.final);
   const { loading, error, refetch, failedLeagues } = allDay;
   const failed = error !== null && error !== undefined;
+  const noGames = allDay.games.length === 0;
   // Nothing counted yet (the day still loading, or ESPN failed with nothing to show): no number, not a 0.
-  const uncounted = allDay.games.length === 0 && (loading || failed);
-  const watchable =
-    hasSources && !matching && !uncounted && streamsError === null ? [...sections.live, ...sections.upcoming, ...sections.final].filter(hasStream).length : undefined;
+  const uncounted = noGames && (loading || failed);
+  const watchable = hasSources && !matching && !uncounted && streamsError === null ? [...found.live, ...found.upcoming, ...found.final].filter(hasStream).length : undefined;
 
   // A league that failed with no games kept has no count either; the others still have theirs. While a
-  // team search is on, the tabs count the games it finds, as With streams does: one toolbar, one kind of number.
+  // team search is on, the chips count the games it finds, as On my channels does: one kind of number.
   const counts = useMemo(() => {
     if (uncounted) return undefined;
     const all: Partial<Record<League, number>> = leagueCounts(filterGames(allDay.games, null, query));
@@ -296,60 +277,130 @@ export function SportsPage() {
     return all;
   }, [uncounted, allDay.games, failedLeagues, query]);
   const liveLeagues = useMemo(() => new Set<League>(filterGames(allLive.games, null, query).map((g) => g.league)), [allLive.games, query]);
-  const showLeague = league === null;
-  const myTeamsCount = useMemo(
-    () => (followed.size > 0 ? [...new Set([...leagueLive, ...leagueDay].filter((g) => followsGame(followed, g)).map((g) => g.key))].length : 0),
-    [leagueLive, leagueDay, followed],
+  const mineCount = useMemo(
+    () => (followed.size > 0 ? new Set([...allLive.games, ...allDay.games].filter((g) => followsGame(followed, g) && gameMatchesQuery(g, query)).map((g) => g.key)).size : undefined),
+    [allLive.games, allDay.games, followed, query],
   );
-  const filtered = league !== null || query.trim() !== '' || filterStreams || filterMyTeams;
-  const pickLeague = (next: League | null) => {
-    rememberLeague(next);
-    setRemembered(next);
-    setParam('league', next);
-  };
-  // A day, league or filter changed from the pinned toolbar part way down a long day would open the
-  // new list part way down too, its first rows under the toolbar: the shell's scroll memory only
-  // starts a new page at the top. While the toolbar is pinned (its top on the scroller's), the page
-  // goes back to the top first. Unpinned, the toolbar is only in reach near the top anyway.
-  const toolbarRef = useRef<HTMLDivElement>(null);
-  const backToTop = () => {
-    const bar = toolbarRef.current;
+
+  // The top of the page. Its line of games is the whole day, whatever is listed below.
+  const everyGame = useMemo(() => {
+    const all = sectionGames(everyLive, everyDay);
+    return [all.live, all.upcoming, all.final].flatMap((list) => followedFirst(list, follows));
+  }, [everyLive, everyDay, follows]);
+  const playing = playingGame(ctx, everyGame, matchesOf);
+  const listed = useMemo(() => {
+    const mine = day === today ? everyGame.filter(inView) : dayInView;
+    return mine.length > 0 ? mine : everyGame.filter(inView);
+    // The day's games in the view follow from the rest.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [everyGame, everyDay, inView, day, today]);
+  const canWatch = (g: Game) => (g.phase === 'final' ? gameOffer(g, matchesOf(g), ctx, '').action !== null : hasStream(g));
+  const asked = params.get('game');
+  const hero = useHeroGame({ all: everyGame, listed, view: `${day} ${view}`, asked, loading: loading && noGames, matching: hasSources && matching, playing, follows, hasChannel: canWatch });
+  // What starts to play takes the place of the game that was asked for before.
+  const played = useRef(playing);
+  useEffect(() => {
+    if (playing !== null && played.current !== playing && asked !== null && asked !== playing) setUrl({ game: null });
+    played.current = playing;
+  }, [playing, asked, setUrl]);
+  const strip = useMemo<StripGame[]>(() => {
+    const first = everyGame.filter((g) => g.key === playing);
+    return [...first, ...everyGame.filter((g) => g.key !== playing)].map((game) => {
+      const best = gameOffer(game, matchesOf(game), ctx, '').best;
+      return { game, channel: best && ctx.nameOf(best) };
+    });
+  }, [everyGame, playing, matchesOf, ctx]);
+
+  // A day, league or filter changed part way down a long list would open the new one part way down too: the shell's
+  // scroll memory only starts a new page at the top. While the tools hold on under the bar, the page goes back to
+  // where the list begins, with the tools where they are.
+  const tools = useRef<HTMLDivElement>(null);
+  const backToStart = () => {
+    const bar = tools.current;
     const main = bar?.closest<HTMLElement>('#main');
-    if (!bar || !main || main.scrollTop === 0) return;
-    if (Math.abs(bar.getBoundingClientRect().top - main.getBoundingClientRect().top) < 1) main.scrollTop = 0;
+    const place = bar?.previousElementSibling;
+    if (!bar || !main || !place) return;
+    const past = place.getBoundingClientRect().top - bar.getBoundingClientRect().top;
+    if (past < 0) main.scrollTop += past;
   };
-  // A team search with no game on the picked day can look through the days after it (on a press:
-  // up to 28 scoreboards), and a game found there opens its day, in every league if need be.
-  const [weekSearch, setWeekSearch] = useState(false);
-  if (weekSearch && !query.trim()) setWeekSearch(false);
-  const dayAt = days.indexOf(day);
-  const weekDays = useMemo(() => days.slice(dayAt + 1, dayAt + 8), [days, dayAt]);
-  const openWeekGame = (g: Game) => {
-    backToTop();
-    pickDay(g.etDate);
-    const otherLeague = league !== null && g.league !== league;
-    if (otherLeague) {
-      rememberLeague(null);
-      setRemembered(null);
+  const pageRef = useRef<HTMLDivElement>(null);
+  const showGame = useCallback(
+    (game: Game, keys = false) => {
+      setUrl({ game: game.key });
+      const page = pageRef.current;
+      page?.closest<HTMLElement>('#main')?.scrollTo?.({ top: 0, behavior: motionOff() ? 'auto' : 'smooth' });
+      // From the keyboard the focus goes along, once the picture is this game's.
+      if (keys) requestAnimationFrame(() => page?.querySelector<HTMLElement>('[data-hero-actions] button, [data-hero-actions] a')?.focus({ preventScroll: true }));
+    },
+    [setUrl],
+  );
+
+  const [picking, setPicking] = useState<'teams' | 'view' | null>(null);
+  const pickView = (next: View) => {
+    if (next === 'mine' && followed.size === 0) {
+      // No team to show yet: which ones, first.
+      setPicking('view');
+      return;
     }
-    // One update for both, or the second would bring back what the first took out.
-    setParams(
-      (prev) => {
-        const p = new URLSearchParams(prev);
-        if (otherLeague) p.delete('league');
-        if (g.etDate === today) p.delete('day');
-        else p.set('day', g.etDate);
-        return p;
-      },
-      { replace: true },
-    );
+    backToStart();
+    const mine = next === 'mine';
+    writeMyTeamsOnly(mine);
+    setMyTeamsOnly(mine);
+    const one = mine ? null : next;
+    rememberLeague(one);
+    setRemembered(one);
+    setUrl({ league: one, game: null });
+  };
+  const pickTheDay = (next: string) => {
+    backToStart();
+    pickDay(next);
+    setUrl({ day: next === today ? null : next, game: null });
+  };
+  const toggleStreamsOnly = (on: boolean) => {
+    writeStreamsOnly(on);
+    setStreamsOnly(on);
   };
   const clearFilters = () => {
     setQuery('');
     toggleStreamsOnly(false);
-    toggleMyTeamsOnly(false);
-    pickLeague(null);
+    pickView(null);
   };
+
+  // A question the picked day cannot answer (a searched team, or one of theirs, does not play) can look through the
+  // days after it, on a press (up to 28 scoreboards), and a game found there opens its day.
+  const [weekSearch, setWeekSearch] = useState<string | null>(null);
+  const question = search !== '' ? `?${search}` : view === 'mine' ? 'mine' : null;
+  if (weekSearch !== null && weekSearch !== question && !(weekSearch.startsWith('?') && question?.startsWith('?'))) setWeekSearch(null);
+  const dayAt = days.indexOf(day);
+  const weekDays = useMemo(() => days.slice(dayAt + 1, dayAt + 8), [days, dayAt]);
+  const ahead = useMemo(() => days.filter((d) => d > today), [days, today]);
+  const inQuestion = useCallback((g: Game) => (search !== '' ? gameMatchesQuery(g, search) : followsGame(followed, g)), [search, followed]);
+  const openWeekGame = (g: Game) => {
+    backToStart();
+    pickDay(g.etDate);
+    const otherView = view !== null && !inView(g);
+    if (otherView) {
+      writeMyTeamsOnly(false);
+      setMyTeamsOnly(false);
+      rememberLeague(null);
+      setRemembered(null);
+    }
+    // One update for all, or the second would bring back what the first took out.
+    setUrl({ day: g.etDate === today ? null : g.etDate, game: g.key, ...(otherView ? { league: null } : {}) });
+  };
+
+  const [menu, setMenu] = useState<GameMenuRequest | null>(null);
+  const openMenu = useCallback((game: Game, pos: { x: number; y: number }) => setMenu({ game, pos }), []);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const [channelsOf, setChannelsOf] = useState<Game | null>(null);
+  const openChannels = useCallback((game: Game) => setChannelsOf(game), []);
+  const closeChannels = useCallback(() => setChannelsOf(null), []);
+  // Side by side: the games on now that the page lists, as many as the accounts allow at once.
+  const toShare = useMemo(() => gamesToShare(live, matchesOf, ctx), [live, matchesOf, ctx]);
+  const together = useSideBySide(toShare);
+  const [sharing, setSharing] = useState(false);
+  const [sheet, setSheet] = useState(false);
+  const closeSharing = useCallback(() => setSharing(false), []);
 
   // A league that failed while others answered is named, so its missing games and count are explained.
   const failedNames = failedLeagues.map((l) => t(LEAGUE_KEYS[l]));
@@ -357,71 +408,101 @@ export function SportsPage() {
     failedNames.length > 0 && failedNames.length < LEAGUES.length
       ? t('errorLeague', { league: new Intl.ListFormat(intlLocale(i18n.language), { type: 'conjunction' }).format(failedNames) })
       : t('errorTitle');
-  const grid = (games: Game[]) => <GameGrid games={games} streamsOf={streamsOf} showStreams={hasSources} showLeague={showLeague} ctx={ctx} />;
+
+  const grid = {
+    streamsOf,
+    showStreams: hasSources,
+    showLeague: view === null || view === 'mine',
+    playing,
+    current: hero?.key ?? null,
+    ctx,
+    onShow: showGame,
+    onMenu: openMenu,
+  };
+  const onNow = (
+    <Section
+      id="live"
+      title={t('shell:railOnNow')}
+      games={live}
+      action={
+        together > 1 ? (
+          <Button icon={<LayoutGrid aria-hidden size={16} />} onClick={() => setSharing(true)} data-testid="sports-share">
+            {t('watchGames', { count: together })}
+          </Button>
+        ) : undefined
+      }
+      {...grid}
+    />
+  );
+  // The games on now lead a day that one of them belongs to; another day's games come before them.
+  const liveFirst = day === today || live.some((g) => dayKeys.has(g.key));
+
+  const searchWeek = (label: string) =>
+    weekDays.length > 0 ? (
+      <Button size="sm" variant="secondary" onClick={() => setWeekSearch(question)} data-testid="sports-search-week">
+        {label}
+      </Button>
+    ) : undefined;
   let body: ReactNode;
-  if (allDay.games.length === 0 && loading) {
+  if (noGames && loading) {
     body = <SportsSkeleton label={t('loading')} />;
-  } else if (allDay.games.length === 0 && failed) {
-    body = <ErrorState error={error} title={t('errorTitle')} hint={t('errorHint')} onRetry={refetch} />;
-  } else if (allDay.games.length === 0) {
-    body = <EmptyState icon={<CalendarX2 />} title={t('emptyDay')} description={t('emptyDayHint')} />;
-  } else if (league !== null && leagueDay.length === 0 && failedLeagues.includes(league)) {
-    body = <ErrorState error={error} title={errorTitle} hint={t('errorHint')} onRetry={refetch} />;
-  } else if (league !== null && leagueDay.length === 0 && !query.trim() && !filterStreams && !filterMyTeams) {
+  } else if (noGames && hero === null) {
+    // The top of the page says it, with what to do about it.
+    body = weekSearch !== null ? <WeekSearch days={weekDays} today={today} finds={inQuestion} query={search || null} onPick={openWeekGame} /> : null;
+  } else if (noGames && failed) {
+    body = <ErrorState size="inline" error={error} title={t('errorTitle')} hint={t('errorHint')} onRetry={refetch} />;
+  } else if (noGames) {
+    body = <EmptyState size="inline" icon={<CalendarX2 />} title={t('emptyDay')} description={t('emptyDayHint')} />;
+  } else if (view !== null && view !== 'mine' && dayInView.length === 0 && failedLeagues.includes(view)) {
+    body = <ErrorState size="inline" error={error} title={errorTitle} hint={t('errorHint')} onRetry={refetch} />;
+  } else if (search !== '' && filterGames(dayInView, null, search).length === 0) {
+    // The search names no game of the day: the question is mostly when the team plays next.
+    body =
+      weekSearch !== null ? (
+        <WeekSearch days={weekDays} today={today} finds={inQuestion} query={search} onPick={openWeekGame} />
+      ) : (
+        <EmptyState
+          size="inline"
+          icon={<SearchX />}
+          title={t('noTeamGame', { query: search })}
+          description={weekDays.length > 0 ? t('noTeamGameHint') : t('noMatchesHint')}
+          action={searchWeek(t('searchWeek')) ?? <SearchEverythingLink query={query} size="sm" />}
+        />
+      );
+  } else if (view === 'mine' && dayInView.length === 0) {
+    body =
+      weekSearch !== null ? (
+        <WeekSearch days={weekDays} today={today} finds={inQuestion} query={null} onPick={openWeekGame} />
+      ) : (
+        <EmptyState size="inline" icon={<Star />} title={t('noMyTeamsDay')} description={weekDays.length > 0 ? t('noTeamGameHint') : t('emptyDayHint')} action={searchWeek(t('searchWeekMine'))} />
+      );
+  } else if (view !== null && dayInView.length === 0) {
     // The league has no games that day: nothing was filtered, so there is nothing to clear.
     body = (
       <EmptyState
+        size="inline"
         icon={<CalendarX2 />}
-        title={t('emptyLeagueDay', { league: t(LEAGUE_KEYS[league]) })}
+        title={t('emptyLeagueDay', { league: view === 'mine' ? t('myTeams') : t(LEAGUE_KEYS[view]) })}
         description={t('emptyLeagueDayHint')}
         action={
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => {
-              backToTop();
-              pickLeague(null);
-            }}
-            data-testid="sports-all-leagues"
-          >
+          <Button size="sm" variant="secondary" onClick={() => pickView(null)} data-testid="sports-all-leagues">
             {t('showAllLeagues')}
           </Button>
         }
       />
     );
-  } else if (query.trim() !== '' && filterGames(leagueDay, null, query).length === 0) {
-    // The search names no game of the day: the question is mostly when the team plays next.
-    body = weekSearch ? (
-      <WeekSearch days={weekDays} query={query} onPick={openWeekGame} />
-    ) : (
-      <EmptyState
-        icon={<SearchX />}
-        title={t('noTeamGame', { query: query.trim() })}
-        description={weekDays.length > 0 ? t('noTeamGameHint') : t('noMatchesHint')}
-        action={
-          weekDays.length > 0 ? (
-            <Button size="sm" variant="secondary" onClick={() => setWeekSearch(true)} data-testid="sports-search-week">
-              {t('searchWeek')}
-            </Button>
-          ) : (
-            <SearchEverythingLink query={query} size="sm" />
-          )
-        }
-      />
-    );
-  } else if (keep(dayGames).length === 0) {
-    // Every game of the day is filtered away; Live now may still show games of today or yesterday above.
+  } else if (upcoming.length + final.length === 0 && !live.some((g) => dayKeys.has(g.key))) {
+    // Every game of the day is filtered away; On now may still show games of today or yesterday.
     body = (
       <EmptyState
+        size="inline"
         icon={<SearchX />}
         title={t('noMatches')}
         description={t('noMatchesHint')}
         action={
-          filtered ? (
-            <Button size="sm" variant="secondary" onClick={clearFilters} data-testid="sports-clear-filters">
-              {t('clearFilters')}
-            </Button>
-          ) : undefined
+          <Button size="sm" variant="secondary" onClick={clearFilters} data-testid="sports-clear-filters">
+            {t('clearFilters')}
+          </Button>
         }
       />
     );
@@ -430,153 +511,145 @@ export function SportsPage() {
       <>
         {/* A league that failed while others answered: its last good games stay, with a way to ask again. */}
         {failed ? <ErrorState size="inline" error={error} title={errorTitle} hint={t('errorHint')} onRetry={refetch} /> : null}
-        {upcoming.length > 0 ? (
-          <Section id="upcoming" title={t('upcoming')} count={upcoming.length}>
-            {grid(upcoming)}
-          </Section>
-        ) : null}
-        {final.length > 0 ? (
-          <Section id="final" title={t('finalGames')} count={final.length}>
-            {grid(final)}
-          </Section>
-        ) : null}
+        <Section id="upcoming" title={t('upcoming')} games={upcoming} {...grid} />
+        <Section id="final" title={t('finalGames')} games={final} {...grid} />
       </>
     );
   }
 
+  const toolsProps: GameToolsProps = {
+    onSheet: setSheet,
+    view,
+    onView: pickView,
+    counts,
+    mine: mineCount,
+    live: liveLeagues,
+    days,
+    day,
+    today,
+    onDay: pickTheDay,
+    dayPanel: DAY_PANEL,
+    query,
+    onQuery: setQuery,
+    scores,
+    onScores: (on) => setPref('hideScores', !on),
+    watchable: hasSources
+      ? {
+          on: streamsOnly,
+          label: t('withStreamsFilter'),
+          hint: t('withStreamsHint'),
+          count: watchable,
+          toggle: () => {
+            backToStart();
+            toggleStreamsOnly(!streamsOnly);
+          },
+        }
+      : null,
+    quality: hasSources
+      ? {
+          on: hdOnly || liveFloor,
+          label: `${qualityLabel}+`,
+          hint: liveFloor ? t('qualityLiveOn', { quality: qualityLabel }) : t('qualityHint', { quality: qualityLabel }),
+          toggle: () => {
+            // Live TV's filter is on: the chip can't loosen it from here, so a press (or a tap,
+            // with no tooltip to read) says where it is set.
+            if (liveFloor) {
+              toast({ title: t('qualityLiveOn', { quality: qualityLabel }) });
+              return;
+            }
+            backToStart();
+            writeHdOnly(!hdOnly);
+            setHdOnly(!hdOnly);
+          },
+        }
+      : null,
+  };
+
   return (
-    <Page width="wide" className="flex min-w-0 flex-col gap-6 pb-10" data-testid="sports-page">
-      {/* C16: the page's single h1; the shell header shows the same text as a paragraph. */}
+    <div ref={pageRef} className="relative isolate flex min-h-full shrink-0 flex-col pb-6" data-testid="sports-page">
+      {/* C16: the page's single h1; the picture's words name the game. */}
       <h1 className="sr-only">{title}</h1>
-      {/* Pinned, it covers the cards under it with the page's own colour, and keeps a strip of it above
-          the league tabs (the margin takes back the padding where it is not pinned). The day tabs'
-          rule is its bottom edge.
-          On a phone it is two rows, not three: the league tabs across the width, then the day strip
-          with the filter chips at its end, drawn as their icon and count while off (their label stays
-          their name) and "1080p+" in words. The chips' own row held a sixth of the first screen for one or two small chips. The
-          first row's box steps aside there (display: contents), so its two parts sit on the grid. */}
-      <div
-        ref={toolbarRef}
-        className={cn('z-10 -mt-3 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-y-3 bg-bg pt-3 sm:flex sm:flex-col sm:gap-3', PINNED)}
-        data-testid="sports-toolbar"
-      >
-        <div className="contents sm:flex sm:min-w-0 sm:flex-wrap sm:items-center sm:justify-between sm:gap-3">
-          <LeagueFilter
-            className="max-sm:col-span-2"
-            value={league}
-            onChange={(next) => {
-              backToTop();
-              pickLeague(next);
-            }}
-            counts={counts}
-            live={liveLeagues}
-          />
-          {followed.size > 0 || hasSources ? (
-            <div className="flex items-center gap-2 max-sm:col-start-2 max-sm:row-start-2 max-sm:ms-2 sm:flex-wrap" data-testid="sports-filters">
-              {followed.size > 0 ? (
-                <FilterChip
-                  pressed={myTeamsOnly}
-                  onClick={() => {
-                    backToTop();
-                    toggleMyTeamsOnly(!myTeamsOnly);
-                  }}
-                  className={compactChip(myTeamsOnly)}
-                  icon={<Star aria-hidden size={14} className={myTeamsOnly ? 'shrink-0 fill-current' : 'shrink-0'} />}
-                  count={myTeamsCount}
-                  title={t('myTeamsHint')}
-                  data-testid="sports-my-teams"
-                >
-                  <span className={compactLabel(myTeamsOnly)}>{t('myTeams')}</span>
-                </FilterChip>
-              ) : null}
-              {hasSources ? (
-                <FilterChip
-                  pressed={streamsOnly}
-                  onClick={() => {
-                    backToTop();
-                    toggleStreamsOnly(!streamsOnly);
-                  }}
-                  className={compactChip(streamsOnly)}
-                  icon={<Tv aria-hidden size={14} className="shrink-0" />}
-                  count={watchable}
-                  title={t('withStreamsHint')}
-                  data-testid="sports-streams-only"
-                >
-                  <span className={compactLabel(streamsOnly)}>{t('withStreamsFilter')}</span>
-                </FilterChip>
-              ) : null}
-              {hasSources ? (
-                <FilterChip
-                  pressed={qualityOn}
-                  onClick={() => {
-                    // Live TV's filter is on: the chip can't loosen it from here, so a press (or a tap,
-                    // with no tooltip to read) says where it is set.
-                    if (liveFloor) {
-                      toast({ title: t('qualityLiveOn', { quality: qualityLabel }) });
-                      return;
-                    }
-                    backToTop();
-                    writeHdOnly(!hdOnly);
-                    setHdOnly(!hdOnly);
-                  }}
-                  // On a phone, the words alone: an HD glyph said nothing on a touch screen, where its
-                  // tooltip never shows, and "1080p+" is about as narrow.
-                  className="max-sm:px-3"
-                  icon={<Hd aria-hidden size={14} className="shrink-0 max-sm:hidden" />}
-                  title={liveFloor ? t('qualityLiveOn', { quality: qualityLabel }) : t('qualityHint', { quality: qualityLabel })}
-                  data-testid="sports-quality"
-                >
-                  {`${qualityLabel}+`}
-                </FilterChip>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-        <DayStrip
-          className="max-sm:col-start-1 max-sm:row-start-2"
-          days={days}
-          value={day}
+      {hero ? (
+        <GameHero
+          game={hero}
+          strip={strip}
+          streams={matchesOf(hero)}
+          streamsLoading={streamsOf(hero).loading}
+          showStreams={hasSources}
+          ctx={ctx}
+          playing={playing}
           today={today}
-          onChange={(d) => {
-            backToTop();
-            pickDay(d);
-            setParam('day', d === today ? null : d);
-          }}
-          panelIdPrefix={DAY_PANEL}
+          onChoose={(game) => setUrl({ game })}
+          onChannels={openChannels}
+          onMenu={openMenu}
         />
+      ) : everyGame.length > 0 || (noGames && loading) || allLive.loading ? (
+        <GameHeroSkeleton />
+      ) : failed ? (
+        <HeroMessage title={t('errorTitle')} text={t('errorHint')} error={error} onRetry={refetch} />
+      ) : (
+        <HeroMessage title={day === today ? t('noGamesToday') : t('emptyDay')} text={t('emptyDayHint')}>
+          {followed.size > 0 && view === 'mine' ? searchWeek(t('searchWeekMine')) : null}
+        </HeroMessage>
+      )}
+      <GameTools ref={tools} {...toolsProps} />
+      <div className="flex min-w-0 flex-1 flex-col gap-8 px-(--page-gutter) pt-4">
+        {noSources ? (
+          // One short row over the day's games, which still list without a source.
+          <NoSourcesState layout="banner" icon={<Tv />} title={t('noSourcesTitle')} description={t('noSourcesHint')} testId="sports-add-source" stateTestId="sports-no-sources" stay />
+        ) : null}
+        {streamsError !== null && everyGame.length > 0 ? (
+          // One message for the page, not "none of your channels" on every card: the cards say they couldn't check.
+          <ErrorState size="inline" error={streamsError} title={t('streamsErrorTitle')} onRetry={retryStreams} />
+        ) : null}
+        {guideError !== null && everyGame.length > 0 ? (
+          <p role="status" className="flex items-start gap-2 text-body-sm text-fg-muted" data-testid="sports-guide-failed">
+            <TriangleAlert aria-hidden size={14} className="mt-px shrink-0 text-warning" />
+            <span>
+              {t('guideErrorNote')}{' '}
+              <button type="button" className={TEXT_LINK} onClick={retryStreams} data-testid="sports-guide-retry">
+                {t('common:retry')}
+              </button>
+            </span>
+          </p>
+        ) : null}
+        {view === 'mine' ? <MyTeams onEdit={() => setPicking('teams')} /> : null}
+        {liveFirst ? onNow : null}
+        <div role="tabpanel" id={`${DAY_PANEL}-${day}`} aria-labelledby={`${DAY_PANEL}-tab-${day}`} className="flex min-w-0 flex-col gap-8 empty:hidden" data-testid="sports-day-panel">
+          {body}
+        </div>
+        {liveFirst ? null : onNow}
+        <PageFoot />
       </div>
-      {noSources ? (
-        // One short row over the day's games, which still list without a source.
-        <NoSourcesState layout="banner" icon={<Tv />} title={t('noSourcesTitle')} description={t('noSourcesHint')} testId="sports-add-source" stateTestId="sports-no-sources" stay />
-      ) : null}
-      {streamsError !== null && allDay.games.length > 0 ? (
-        // One message for the page, not "No stream found" on every card: the cards say they couldn't check.
-        <ErrorState
-          size="inline"
-          error={streamsError}
-          title={t('streamsErrorTitle')}
-          onRetry={retryStreams}
-        />
-      ) : null}
-      {guideError !== null && allDay.games.length > 0 ? (
-        <p role="status" className="-mt-2 flex items-start gap-2 text-caption text-fg-muted" data-testid="sports-guide-failed">
-          <TriangleAlert aria-hidden size={14} className="mt-px shrink-0 text-warning" />
-          <span>
-            {t('guideErrorNote')}{' '}
-            <button type="button" className={TEXT_LINK} onClick={retryStreams} data-testid="sports-guide-retry">
-              {t('common:retry')}
-            </button>
-          </span>
-        </p>
-      ) : null}
-      {live.length > 0 ? (
-        <Section id="live" title={t('liveNow')} count={live.length}>
-          {grid(live)}
-        </Section>
-      ) : null}
-      <div role="tabpanel" id={`${DAY_PANEL}-${day}`} aria-labelledby={`${DAY_PANEL}-tab-${day}`} className="flex min-w-0 flex-col gap-6" data-testid="sports-day-panel">
-        {body}
-      </div>
-    </Page>
+      <ThumbFilters tools={tools} open={sheet} {...toolsProps} />
+      <GameMenu
+        request={menu}
+        streams={menu ? matchesOf(menu.game) : undefined}
+        ctx={ctx}
+        current={menu !== null && menu.game.key === hero?.key}
+        onShow={showGame}
+        onChannels={openChannels}
+        onClose={closeMenu}
+      />
+      <ChannelsDialog
+        game={channelsOf}
+        streams={channelsOf ? matchesOf(channelsOf) : undefined}
+        loading={channelsOf !== null && streamsOf(channelsOf).loading}
+        ctx={ctx}
+        playing={channelsOf !== null && channelsOf.key === playing}
+        onClose={closeChannels}
+      />
+      <SideBySide open={sharing} games={toShare} ctx={ctx} onClose={closeSharing} />
+      <TeamPicker
+        open={picking !== null}
+        games={everyGame}
+        days={ahead}
+        onClose={() => {
+          const forView = picking === 'view';
+          setPicking(null);
+          if (forView && followed.size > 0) pickView('mine');
+        }}
+      />
+    </div>
   );
 }

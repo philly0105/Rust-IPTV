@@ -1,5 +1,5 @@
 /**
- * Games on the Sports page, normalized from ESPN's scoreboard (lib/espn.ts). One `Game` per event; times are
+ * Games on Game Day, normalized from ESPN's scoreboard (lib/espn.ts). One `Game` per event; times are
  * UTC milliseconds, and `etDate` is the US Eastern day ESPN files the game under.
  */
 

@@ -267,6 +267,7 @@
   "shortcutSleepTimer": "Timer di spegnimento (disattivato, 15, 30, 45, 60, 90 min)",
   "zapLoadingGuide": "Caricamento della guida",
   "zapNoGuide": "Nessuna informazione nella guida",
+  "nextAt": "A seguire alle {{time}}: {{title}}",
   "zapLocked": "Bloccato",
   "zapMinutesLeft": "mancano {{minutes}} min",
   "zapNow": "Ora",

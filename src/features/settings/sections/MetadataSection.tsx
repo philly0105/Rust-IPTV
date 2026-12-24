@@ -7,7 +7,7 @@ import { rpc } from '@/api/transport';
 
 import { Button, Select, buttonClass, useToast, errorDescription } from '@/ui';
 import { SecretInput } from '../../sources/components/SecretInput';
-import { SettingsGroup, SettingsNote, SettingsRow, SettingsSection, SwitchRow } from '../components';
+import { SettingsBlock, SettingsGroup, SettingsNote, SettingsRow, SettingsSection, SwitchRow } from '../components';
 import { TMDB_LANGUAGES } from '../lib/languages';
 import { openExternal } from '../lib/links';
 import { tmdbPatch } from '../lib/patch';
@@ -112,7 +112,7 @@ export function MetadataSection({ settings, update }: SectionProps) {
                 <Button
                   size="md"
                   variant="secondary"
-                  icon={<PlugZap aria-hidden className="size-4" />}
+                  icon={<PlugZap aria-hidden size={18} />}
                   loading={test.status === 'running'}
                   disabled={!enabled}
                   onClick={() => void runTest()}
@@ -130,7 +130,7 @@ export function MetadataSection({ settings, update }: SectionProps) {
                 className={buttonClass('ghost', 'sm', 'self-start')}
                 data-testid="tmdb-get-key"
               >
-                <ExternalLink aria-hidden className="size-4" />
+                <ExternalLink aria-hidden size={16} />
                 {t('tmdbGetKey')}
               </a>
               {test.status === 'done' ? (
@@ -164,6 +164,7 @@ export function MetadataSection({ settings, update }: SectionProps) {
               id={id}
               aria-describedby={describedBy}
               disabled={!enabled}
+              className="w-auto"
               value={settings.tmdb.language ?? ''}
               options={languageOptions}
               onValueChange={(language) => void update(tmdbPatch(settings, { language })).then((ok) => (ok ? invalidate('tmdb.') : undefined))}
@@ -171,16 +172,17 @@ export function MetadataSection({ settings, update }: SectionProps) {
           )}
         </SettingsRow>
         <SettingsRow label={t('tmdbCache')} description={t('tmdbCacheHint')}>
-          {() => (
-            <Button size="sm" variant="secondary" icon={<Trash2 aria-hidden className="size-4" />} loading={clearing} onClick={() => void clearCache()}>
+          {/* No id: the row's name would replace the button's own, which says what it does. */}
+          {({ describedBy }) => (
+            <Button aria-describedby={describedBy} icon={<Trash2 aria-hidden size={18} />} loading={clearing} onClick={() => void clearCache()}>
               {t('tmdbClearCache')}
             </Button>
           )}
         </SettingsRow>
-        {/* TMDB's terms ask for the notice wherever its data is configured: the group's footer, not a loose line. */}
-        <p className="rounded-b-lg bg-surface-2/50 px-4 py-2.5 text-caption text-fg-subtle" data-testid="tmdb-attribution">
-          {t('tmdbAttribution')}
-        </p>
+        {/* TMDB's terms ask for the notice wherever its data is configured: the sheet's last line. */}
+        <SettingsBlock testId="tmdb-attribution">
+          <p className="text-caption text-fg-subtle">{t('tmdbAttribution')}</p>
+        </SettingsBlock>
       </SettingsGroup>
     </SettingsSection>
   );

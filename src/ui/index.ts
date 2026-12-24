@@ -23,7 +23,7 @@ export type {
 } from './Field';
 export { SEGMENT_TRACK, SegmentedControl, segmentClass } from './Segmented';
 export type { SegmentedControlProps, SegmentedOption, SegmentedSize, SegmentedTone } from './Segmented';
-export { BackButton, Page, PageHeader, SEE_ALL_LINK, SectionHeader } from './Page';
+export { BackButton, PAGE_COLUMN, Page, PageHeader, SEE_ALL_LINK, SectionHeader } from './Page';
 export { BrandMark } from './BrandMark';
 export type { BrandMarkProps } from './BrandMark';
 export type { BackButtonProps, PageHeaderProps, PageProps, PageWidth, SectionHeaderProps } from './Page';
@@ -43,7 +43,7 @@ export { VirtualList } from './VirtualList';
 export type { VirtualItemState, VirtualListProps } from './VirtualList';
 export { VirtualGrid, aspectRatio, gridLayout } from './VirtualGrid';
 export { useListVirtualizer } from './virtualizer';
-export { scrollerOf, usePageScroll } from './pageScroll';
+export { PAGE_SCROLLER, scrollerOf, usePageScroll } from './pageScroll';
 export type { PageScroll } from './pageScroll';
 export type { GridAspect, VirtualGridProps } from './VirtualGrid';
 export { ToastViewport, dismissToast, focusToasts, toast, useToast, useToastStore } from './Toast';

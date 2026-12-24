@@ -267,6 +267,7 @@
   "shortcutSleepTimer": "Temporizador de apagado (desactivado, 15, 30, 45, 60, 90 min)",
   "zapLoadingGuide": "Cargando la guía",
   "zapNoGuide": "Sin información de la guía",
+  "nextAt": "Después, a las {{time}}: {{title}}",
   "zapLocked": "Bloqueado",
   "zapMinutesLeft": "quedan {{minutes}} min",
   "zapNow": "Ahora",

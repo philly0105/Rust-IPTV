@@ -267,6 +267,7 @@
   "shortcutSleepTimer": "Sleep-Timer (aus, 15, 30, 45, 60, 90 Min.)",
   "zapLoadingGuide": "Programmführer wird geladen",
   "zapNoGuide": "Keine Programminformationen",
+  "nextAt": "Danach um {{time}}: {{title}}",
   "zapLocked": "Gesperrt",
   "zapMinutesLeft": "noch {{minutes}} Min.",
   "zapNow": "Jetzt",

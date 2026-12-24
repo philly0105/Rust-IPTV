@@ -15,6 +15,7 @@
   "retry": "Réessayer",
   "live": "Direct",
   "timeLeft": "encore {{time}}",
+  "dayAtTime": "{{day}} à {{time}}",
   "moreActions": "Plus d'actions",
   "noActions": "Aucune action disponible",
   "dismiss": "Ignorer",

@@ -267,6 +267,7 @@
   "shortcutSleepTimer": "Uyku zamanlayıcısı (kapalı, 15, 30, 45, 60, 90 dk)",
   "zapLoadingGuide": "Rehber yükleniyor",
   "zapNoGuide": "Rehber bilgisi yok",
+  "nextAt": "Sırada, {{time}}: {{title}}",
   "zapLocked": "Kilitli",
   "zapMinutesLeft": "{{minutes}} dk kaldı",
   "zapNow": "Şimdi",

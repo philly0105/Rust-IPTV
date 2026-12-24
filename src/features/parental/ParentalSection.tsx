@@ -21,7 +21,7 @@ import { useTranslation } from 'react-i18next';
 import { useRpcQuery } from '@/api/query';
 import { rpc, RpcError } from '@/api/transport';
 import type { ContentType, ParentalLock, ParentalLockTarget, ParentalMode, ParentalStatus, Source } from '@/api/types';
-import { SectionError, SectionSkeleton, Segmented, SettingsGroup, SettingsRow, SettingsSection, SwitchRow } from '@/features/settings/components';
+import { SectionError, SectionSkeleton, Segmented, SettingsBlock, SettingsGroup, SettingsRow, SettingsSection, SwitchRow } from '@/features/settings/components';
 import type { SectionProps } from '@/features/settings/sections/types';
 import { Badge, Button, EmptyState, ErrorState, IconButton, ProgressBar, Select, Skeleton, cn, toast, errorDescription } from '@/ui';
 
@@ -186,6 +186,7 @@ function ParentalSettings({ status }: { status: ParentalStatus }) {
               <Select
                 id={id}
                 aria-describedby={describedBy}
+                className="w-auto"
                 value={String(status.unlockMinutes)}
                 options={unlockOptions}
                 disabled={busy === 'config'}
@@ -202,8 +203,8 @@ function ParentalSettings({ status }: { status: ParentalStatus }) {
       {status.enabled ? (
         <SettingsGroup title={t('pinTitle')}>
           <SettingsRow label={t('changePin')} description={t('changePinText')}>
-            {() => (
-              <Button variant="secondary" icon={<KeyRound aria-hidden size={16} />} onClick={() => setDialog({ kind: 'setPin', mode: 'change' })} data-testid="parental-change-pin">
+            {({ id, describedBy }) => (
+              <Button id={id} aria-describedby={describedBy} icon={<KeyRound aria-hidden size={18} />} onClick={() => setDialog({ kind: 'setPin', mode: 'change' })} data-testid="parental-change-pin">
                 {t('changePin')}
               </Button>
             )}
@@ -216,8 +217,8 @@ function ParentalSettings({ status }: { status: ParentalStatus }) {
       {status.enabled ? (
         <SettingsGroup title={t('settings:dangerZone')} tone="danger">
           <SettingsRow label={t('turnOff')} description={t('turnOffText')}>
-            {() => (
-              <Button variant="secondary" icon={<ShieldOff aria-hidden size={16} />} onClick={() => setDialog({ kind: 'disable' })} data-testid="parental-turn-off">
+            {({ id, describedBy }) => (
+              <Button id={id} aria-describedby={describedBy} icon={<ShieldOff aria-hidden size={18} />} onClick={() => setDialog({ kind: 'disable' })} data-testid="parental-turn-off">
                 {t('turnOffButton')}
               </Button>
             )}
@@ -352,7 +353,7 @@ function StatusPanel({
     title = t('statusLocked');
     text = status.mode === 'hide' ? t('statusLockedHide') : t('statusLockedAsk');
     action = (
-      <Button variant="secondary" icon={<LockOpen aria-hidden size={16} />} onClick={onUnlock} data-testid="parental-unlock-button">
+      <Button icon={<LockOpen aria-hidden size={18} />} onClick={onUnlock} data-testid="parental-unlock-button">
         {t('unlock')}
       </Button>
     );
@@ -360,7 +361,7 @@ function StatusPanel({
     title = t('statusUnlocked');
     text = status.unlockedUntil ? t('unlockedUntil', { time: formatUntil(status.unlockedUntil, i18n.language, now) }) : t('unlockedUntilRestart');
     action = (
-      <Button icon={<Lock aria-hidden size={16} />} onClick={onLockNow} loading={locking} data-testid="parental-lock-now">
+      <Button icon={<Lock aria-hidden size={18} />} onClick={onLockNow} loading={locking} data-testid="parental-lock-now">
         {t('lockNow')}
       </Button>
     );
@@ -369,8 +370,8 @@ function StatusPanel({
   const total = status.unlockMinutes * 60_000;
   const lockoutLeft = lockout ? Math.max(0, (status.retryAfterSeconds ?? 0) * 1000 - (Math.max(now, Date.now()) - dataUpdatedAt)) : 0;
 
-  // Off: the whole page is this card, so it says what turning controls on gives, with the one
-  // next step as the page's primary button.
+  // Off: the whole page is this, so it says what turning controls on gives, with the one next step
+  // as the page's primary button.
   if (state === 'off') {
     const benefits = [
       { icon: FolderLock, title: t('offBenefitLockTitle'), text: t('offBenefitLockText') },
@@ -378,80 +379,77 @@ function StatusPanel({
       { icon: ShieldAlert, title: t('offBenefitAdultTitle'), text: t('offBenefitAdultText') },
     ];
     return (
-      <div className="flex flex-col gap-5 rounded-lg border border-edge bg-surface p-5 @2xl:p-6" data-testid="parental-status" data-state={state}>
-        {/* A phone-width column puts the shield above the title, so the text keeps the full width. */}
-        <div className="flex flex-col gap-3 @md:flex-row @md:items-start @md:gap-4">
-          <span aria-hidden className="flex size-12 shrink-0 items-center justify-center rounded-xl border border-edge bg-surface-2 text-fg-muted">
-            <ShieldCheck size={24} />
-          </span>
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <p className="text-title-sm text-fg" role="status">
-              {title}
-            </p>
-            <p className="max-w-[38rem] text-body-sm text-fg-muted">{text}</p>
+      <SettingsBlock className="py-6">
+        <div className="flex flex-col gap-7" data-testid="parental-status" data-state={state}>
+          {/* A phone-width column puts the shield above the title, so the text keeps the full width. */}
+          <div className="flex flex-col gap-4 @md:flex-row @md:items-center @md:gap-5">
+            <span aria-hidden className="flex size-14 shrink-0 items-center justify-center rounded-full bg-hover text-fg">
+              <ShieldCheck size={28} />
+            </span>
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <p className="text-title text-fg" role="status">
+                {title}
+              </p>
+              <p className="max-w-[38rem] text-ui text-pretty text-fg-muted">{text}</p>
+            </div>
+          </div>
+          <ul className="grid gap-x-8 gap-y-5 @2xl:grid-cols-3" data-testid="parental-benefits">
+            {benefits.map(({ icon: BenefitIcon, title: bt, text: bx }) => (
+              <li key={bt} className="flex items-start gap-3">
+                <BenefitIcon aria-hidden size={20} className="mt-0.5 shrink-0 text-fg-muted" />
+                <span className="flex min-w-0 flex-col gap-0.5">
+                  <span className="text-body font-medium text-fg">{bt}</span>
+                  <span className="text-body-sm text-pretty text-fg-muted">{bx}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+            <Button variant="primary" icon={<KeyRound aria-hidden size={18} />} onClick={onSetPin} data-testid="parental-set-pin">
+              {t('setPin')}
+            </Button>
+            <span className="text-body-sm text-fg-subtle">{t('offPinNote')}</span>
           </div>
         </div>
-        <ul className="grid gap-4 @2xl:grid-cols-3" data-testid="parental-benefits">
-          {benefits.map(({ icon: BenefitIcon, title: bt, text: bx }) => (
-            <li key={bt} className="flex items-start gap-2.5">
-              <BenefitIcon aria-hidden size={16} className="mt-0.5 shrink-0 text-fg-subtle" />
-              <span className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-body-sm font-medium text-fg">{bt}</span>
-                <span className="text-body-sm text-fg-muted">{bx}</span>
-              </span>
-            </li>
-          ))}
-        </ul>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-divider pt-4">
-          <Button variant="primary" icon={<KeyRound aria-hidden size={16} />} onClick={onSetPin} data-testid="parental-set-pin">
-            {t('setPin')}
-          </Button>
-          <span className="text-caption text-fg-subtle">{t('offPinNote')}</span>
-        </div>
-      </div>
+      </SettingsBlock>
     );
   }
 
   return (
-    <div
-      className={cn(
-        'flex flex-col gap-4 rounded-lg border bg-surface p-5 @2xl:flex-row @2xl:items-center',
-        state === 'unlocked' ? 'border-warning/50' : 'border-edge',
-      )}
-      data-testid="parental-status"
-      data-state={state}
-    >
-      <span
-        aria-hidden
-        className={cn(
-          'flex size-12 shrink-0 items-center justify-center rounded-full',
-          state === 'locked' && 'bg-success/15 text-success',
-          state === 'unlocked' && 'bg-warning/15 text-warning',
-        )}
-      >
-        <Icon size={24} />
-      </span>
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <p className="text-title-sm text-fg" role="status">
-          {title}
-        </p>
-        <p className="text-body-sm text-fg-muted">{text}</p>
-        {state === 'unlocked' && left !== null && total > 0 ? (
-          <div className="mt-1 flex max-w-sm items-center gap-3">
-            <ProgressBar value={left} max={Math.max(total, left)} size="xs" label={t('unlockTimeLeft')} className="flex-1" />
-            <span className="text-xs text-fg-subtle tabular" data-testid="parental-unlock-left">
-              {formatCountdown(left / 1000)}
-            </span>
-          </div>
-        ) : null}
-        {lockout && lockoutLeft > 0 ? (
-          <p className="text-sm font-medium text-danger" data-testid="parental-status-lockout">
-            {t('lockoutActive', { time: formatCountdown(lockoutLeft / 1000) })}
+    <SettingsBlock className="py-5">
+      <div className="flex flex-col gap-4 @xl:flex-row @xl:items-center @xl:gap-5" data-testid="parental-status" data-state={state}>
+        <span
+          aria-hidden
+          className={cn(
+            'flex size-14 shrink-0 items-center justify-center rounded-full',
+            state === 'locked' && 'bg-success/15 text-success',
+            state === 'unlocked' && 'bg-warning/15 text-warning',
+          )}
+        >
+          <Icon size={28} />
+        </span>
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <p className="text-title text-fg" role="status">
+            {title}
           </p>
-        ) : null}
+          <p className="max-w-[38rem] text-ui text-pretty text-fg-muted">{text}</p>
+          {state === 'unlocked' && left !== null && total > 0 ? (
+            <div className="mt-2 flex max-w-sm items-center gap-3">
+              <ProgressBar value={left} max={Math.max(total, left)} size="xs" label={t('unlockTimeLeft')} className="flex-1" />
+              <span className="text-body-sm text-fg-muted tabular" data-testid="parental-unlock-left">
+                {formatCountdown(left / 1000)}
+              </span>
+            </div>
+          ) : null}
+          {lockout && lockoutLeft > 0 ? (
+            <p className="text-ui font-medium text-danger" data-testid="parental-status-lockout">
+              {t('lockoutActive', { time: formatCountdown(lockoutLeft / 1000) })}
+            </p>
+          ) : null}
+        </div>
+        <div className="flex shrink-0 flex-wrap gap-2">{action}</div>
       </div>
-      <div className="flex shrink-0 flex-wrap gap-2">{action}</div>
-    </div>
+    </SettingsBlock>
   );
 }
 
@@ -492,7 +490,7 @@ function LocksGroup({
   if (sources.error || locks.error) {
     const err = sources.error ?? locks.error;
     body = (
-      <div className="p-4">
+      <div className="px-5 py-4 @md:px-7">
         <ErrorState
           size="inline"
           error={err}
@@ -505,15 +503,15 @@ function LocksGroup({
     );
   } else if (!sources.data || !locks.data) {
     body = (
-      <div className="flex flex-col gap-3 p-4" aria-busy="true" aria-label={t('loadingLocks')}>
-        {Array.from({ length: 3 }, (_, i) => (
-          <Skeleton key={i} className="h-10" />
+      <div className="flex flex-col gap-4 px-5 py-5 @md:px-7" role="status" aria-busy="true" aria-label={t('loadingLocks')}>
+        {['w-48', 'w-64', 'w-40'].map((width) => (
+          <Skeleton key={width} className={cn('h-5 max-w-full rounded-control', width)} />
         ))}
       </div>
     );
   } else if (sources.data.length === 0 && total === 0) {
     body = (
-      <div className="p-4">
+      <div className="px-5 py-4 @md:px-7">
         <EmptyState size="inline" icon={<FolderLock aria-hidden size={24} />} title={t('noSourcesTitle')} description={t('noSourcesText')} />
       </div>
     );
@@ -626,17 +624,17 @@ function SourceLocks({
   }, [locks]);
 
   return (
-    <div className="flex flex-col gap-2 px-4 py-4" data-testid="parental-source-locks">
+    <div className="flex flex-col gap-2 px-5 py-4 @md:px-7" data-testid="parental-source-locks">
       {/* The name wraps rather than truncates (a phone leaves it little room beside the button); the count sits under it. */}
-      <div className="flex items-start gap-3">
-        <div className="flex min-w-0 flex-1 flex-col">
-          <h4 className="font-medium text-fg [overflow-wrap:anywhere]" dir="auto">
+      <div className="flex items-center gap-4">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <h4 className="text-body font-medium text-fg [overflow-wrap:anywhere]" dir="auto">
             <span className="text-match-parent">{name}</span>
           </h4>
-          {locks.length > 0 ? <span className="text-sm text-fg-subtle tabular">{t('lockCount', { count: locks.length })}</span> : null}
+          {locks.length > 0 ? <span className="text-body-sm text-fg-muted tabular">{t('lockCount', { count: locks.length })}</span> : null}
         </div>
         {onChooseGroups ? (
-          <Button ref={chooseRef} size="sm" variant="secondary" icon={<ListChecks aria-hidden size={16} />} onClick={onChooseGroups} data-testid="parental-choose-groups">
+          <Button ref={chooseRef} size="sm" icon={<ListChecks aria-hidden size={16} />} onClick={onChooseGroups} data-testid="parental-choose-groups">
             {t('chooseGroups')}
           </Button>
         ) : null}
@@ -646,7 +644,7 @@ function SourceLocks({
           <Button
             size="sm"
             variant="ghost"
-            className="-ms-2"
+            className="-ms-3.5"
             icon={<ShieldAlert aria-hidden size={16} className="text-danger" />}
             iconRight={<ChevronDown aria-hidden size={14} className={cn('motion-safe:transition-transform', autoOpen && 'rotate-180')} />}
             aria-expanded={autoOpen}
@@ -656,7 +654,7 @@ function SourceLocks({
           >
             {t('autoAdultRule')}
           </Button>
-          <div id={autoId} hidden={!autoOpen} aria-live="polite" className="ps-7 text-sm text-fg-muted">
+          <div id={autoId} hidden={!autoOpen} aria-live="polite" className="ps-6 text-body-sm text-fg-muted">
             {!autoOpen ? null : autoLoading ? (
               <div aria-busy="true">
                 <Skeleton className="h-5 w-56 max-w-full" />
@@ -669,20 +667,20 @@ function SourceLocks({
         </div>
       ) : null}
       {locks.length === 0 ? (
-        autoApplies ? null : <p className="text-sm text-fg-subtle">{t('sourceNoLocks')}</p>
+        autoApplies ? null : <p className="text-body-sm text-fg-subtle">{t('sourceNoLocks')}</p>
       ) : (
-        <ul ref={listRef} className="flex flex-col" aria-label={t('locksIn', { source: name })}>
+        <ul ref={listRef} className="flex flex-col divide-y divide-divider" aria-label={t('locksIn', { source: name })}>
           {shown.map((l, i) => {
             const TypeIcon = l.kind === 'category' ? FolderLock : TYPE_ICON[l.contentType];
             const isAdult = l.kind === 'category' && !!adult[l.contentType]?.includes(l.targetId);
             return (
-              <li key={lockKey(l)} className="flex min-h-12 items-center gap-3 border-t border-divider py-1.5 first:border-t-0" data-testid="parental-lock-row">
-                <TypeIcon aria-hidden size={18} className="shrink-0 text-fg-subtle" />
+              <li key={lockKey(l)} className="flex min-h-14 items-center gap-4 py-1.5" data-testid="parental-lock-row">
+                <TypeIcon aria-hidden size={20} className="shrink-0 text-fg-muted" />
                 <div className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-sm text-fg text-match-parent" dir="auto">
+                  <span className="truncate text-ui text-fg text-match-parent" dir="auto" title={l.name}>
                     {l.name}
                   </span>
-                  <span className="flex flex-wrap items-center gap-2 text-xs text-fg-subtle">
+                  <span className="flex flex-wrap items-center gap-x-2 text-caption text-fg-subtle">
                     <span>{kindText(l.kind, l.contentType)}</span>
                     {formatDay(l.createdAt, i18n.language) ? <span>{t('lockedOn', { date: formatDay(l.createdAt, i18n.language) })}</span> : null}
                   </span>

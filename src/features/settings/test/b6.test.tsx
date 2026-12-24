@@ -167,13 +167,13 @@ describe('Backup file checks match the core (D10)', () => {
   });
 });
 
-describe('Interface size slider', () => {
-  it('sits on one line like Minimum rating: the value at body size, Reset holding its place at 100 %', async () => {
+describe('Text and button size slider', () => {
+  it('sits on one line like Minimum rating: the value at text size, Reset holding its place at 100 %', async () => {
     renderAt(settingsRoutes, '/settings/appearance');
     const slider = (await screen.findByTestId('ui-scale')) as HTMLInputElement;
     const value = screen.getByTestId('ui-scale-value');
-    // Not a 2xl display readout over the slider, which made this row half again as tall as Density.
-    expect(value.className).toContain('text-body-sm');
+    // Not a 2xl display readout over the slider, which made this row half again as tall as Spacing.
+    expect(value.className).toContain('text-ui');
     expect(value.className).not.toContain('text-2xl');
     expect(value.parentElement).toBe(screen.getByTestId('ui-scale-reset').parentElement);
     // Hidden, not removed, at 100 %, so a drag that brings it up never moves the slider.
@@ -192,16 +192,10 @@ describe('Interface size slider', () => {
     // On a phone the control has its own line under the label: Reset's hidden slot goes after the
     // value, not before the slider, where it left a blank about 60 px wide at 100 %.
     expect(reset.className).toContain('@max-md:order-last');
-    // The ticks hang under the slider out of flow, so the value and Reset centre on the track
-    // itself, not on the slider and its ticks (which put the number below the track).
-    const ticks = slider.nextElementSibling!;
-    expect(ticks.getAttribute('aria-hidden')).toBe('true');
-    expect(ticks.className).toContain('absolute');
-    expect(ticks.className).toContain('top-full');
-    expect(slider.parentElement!.className).toContain('relative');
+    // The three stand directly on the line, so the value and Reset centre on the track itself.
     const line = reset.parentElement!;
     expect(line.className).toContain('items-center');
-    expect(Array.from(line.children)).toEqual([reset, slider.parentElement, value]);
+    expect(Array.from(line.children)).toEqual([reset, slider, value]);
   });
 
   it('does not resize the app under the pointer mid-drag, and previews on release', async () => {
@@ -392,24 +386,34 @@ describe('A saved player path that stopped working is flagged (D20)', () => {
   });
 });
 
-describe('Theme preview colours follow the tokens (D22)', () => {
-  it('matches --color-bg, surface, divider, fg and accent for each theme', async () => {
-    const { readFileSync } = await import('node:fs');
-    const { resolve } = await import('node:path');
-    const { PREVIEW_PALETTE } = await import('../sections/AppearanceSection');
-    const css = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8');
-    for (const theme of ['dark', 'light'] as const) {
-      const block = css.split(`:root[data-theme='${theme}']`)[1]!.split('}')[0]!;
-      const token = (name: string) => new RegExp(`--color-${name}:\\s*(#[0-9a-f]{6})`, 'i').exec(block)?.[1]?.toLowerCase();
-      const p = PREVIEW_PALETTE[theme];
-      expect({ bg: p.bg, surface: p.surface, line: p.line, fg: p.fg, accent: p.accent }).toEqual({
-        bg: token('bg'),
-        surface: token('surface'),
-        line: token('divider'),
-        fg: token('fg'),
-        accent: token('accent'),
-      });
+describe('The theme and color pictures are the rooms the app draws (D22)', () => {
+  /** The room a preview shows: its ground, as the browser reads it back. */
+  const groundOf = (el: HTMLElement) => (el.querySelector('[aria-hidden][style*="background-color"]') as HTMLElement).style.backgroundColor;
+  const rgb = (hex: string) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
+
+  it('each theme and each color is painted from ui/room, so it cannot drift from the app', async () => {
+    const { ACCENT_ROOM_SEEDS, roomColors } = await import('@/ui/room');
+    current = settings({ accent: 'violet', theme: 'dark', oledBlack: false });
+    renderAt(settingsRoutes, '/settings/appearance');
+    await screen.findByTestId('settings-appearance');
+    const card = (theme: string) => screen.getByTestId(`theme-${theme}`).closest('label')!;
+    expect(groundOf(card('dark'))).toBe(rgb(roomColors(ACCENT_ROOM_SEEDS.violet, 'dark').bg));
+    expect(groundOf(card('light'))).toBe(rgb(roomColors(ACCENT_ROOM_SEEDS.violet, 'light').bg));
+    const { ACCENTS } = await import('@/api/types');
+    for (const accent of ACCENTS) {
+      if (accent === 'amber') continue;
+      expect(groundOf(screen.getByTestId(`accent-${accent}`)), accent).toBe(rgb(roomColors(ACCENT_ROOM_SEEDS[accent], 'dark').bg));
     }
+  });
+
+  it('"From the picture" shows the room the picture on screen makes now, and True black shows on the dark cards', async () => {
+    const { pictureSeed } = await import('@/shell');
+    const { roomColors } = await import('@/ui/room');
+    current = settings({ accent: 'amber', theme: 'dark', oledBlack: true });
+    renderAt(settingsRoutes, '/settings/appearance');
+    await screen.findByTestId('settings-appearance');
+    expect(groundOf(screen.getByTestId('accent-amber'))).toBe(rgb(roomColors(pictureSeed(), 'oled').bg));
+    expect(groundOf(screen.getByTestId('theme-dark').closest('label')!)).toBe(rgb(roomColors(pictureSeed(), 'oled').bg));
   });
 });
 

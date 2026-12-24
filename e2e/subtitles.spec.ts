@@ -111,8 +111,8 @@ test.describe.serial('subtitles', () => {
     });
   });
 
-  test('the Playback settings page previews and saves the subtitle look', async ({ page, request }) => {
-    await page.goto('/settings/playback');
+  test('the Subtitles settings page previews and saves the subtitle look', async ({ page, request }) => {
+    await page.goto('/settings/subtitles');
     const preview = page.getByTestId('subtitle-preview');
     await expect(preview).toBeVisible();
     const line = page.getByTestId('subtitle-preview-line');

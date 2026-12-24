@@ -57,10 +57,10 @@ if errorlevel 1 (
   exit /b 1
 )
 
-if not exist "node_modules\" (
-  echo Installing dependencies...
-  call pnpm install || (pause & exit /b 1)
-)
+rem Every time, not only the first: an update of the code can bring packages of its own, and with
+rem nothing new this takes about a second.
+echo Checking dependencies...
+call pnpm install --frozen-lockfile || (pause & exit /b 1)
 
 echo Starting Tsrust IPTV in development mode...
 call pnpm tauri dev

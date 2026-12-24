@@ -9,15 +9,24 @@ import { GLASS_FOCUS } from './focus';
 
 /**
  * Page widths (DS-PAGE-FRAME), in rem so they follow the UI scale:
- *   narrow   60rem  settings, forms, a single column of rows
+ *   narrow   60rem  a single column of rows
+ *   column   74rem  settings and forms, in the middle of the window with their page head
  *   default  84rem  lists, stats, archive, scheduled
  *   wide     no cap poster grids, pages that mix rails with rows of text
  *   full     no cap the guide, the player, anything that scrolls sideways
  */
-export type PageWidth = 'narrow' | 'default' | 'wide' | 'full';
+export type PageWidth = 'narrow' | 'column' | 'default' | 'wide' | 'full';
+
+/**
+ * A centred column. Rows with a name at one end and a control at the other fall apart when they are
+ * as wide as a big window, and a sheet of them hugging one side leaves the rest empty. The page head
+ * takes the same box (`header.column`), so the two keep one starting line.
+ */
+export const PAGE_COLUMN = 'mx-auto max-w-[calc(74rem+2*var(--page-gutter))]';
 
 const PAGE_WIDTHS: Record<PageWidth, string> = {
   narrow: 'max-w-[calc(60rem+2*var(--page-gutter))]',
+  column: PAGE_COLUMN,
   default: 'max-w-[calc(84rem+2*var(--page-gutter))]',
   wide: 'max-w-none',
   full: 'max-w-none',
@@ -32,9 +41,9 @@ export interface PageProps extends ComponentPropsWithRef<'div'> {
 /**
  * The page container: side padding from --page-gutter (tokens.css), which the top bar and the page
  * head use too, so everything starts on the same line. Content starts at the gutter and stops at
- * the width's cap; it is not centred, or it would leave that line on wide windows. The page head
- * (PageHead in the shell) brings the space above; pass classes to lay out children
- * (`flex flex-col gap-8`).
+ * the width's cap; only a `column` is centred, with its head, or a page would leave that line on wide
+ * windows. The page head (PageHead in the shell) brings the space above; pass classes to lay out
+ * children (`flex flex-col gap-8`).
  */
 export function Page({ width = 'default', as: Tag = 'div', className, ...rest }: PageProps) {
   return <Tag data-page={width} className={cn('w-full px-(--page-gutter) pt-2 pb-14', PAGE_WIDTHS[width], className)} {...rest} />;
@@ -96,7 +105,7 @@ export interface SectionHeaderProps {
  * touch screen an invisible band takes its target to 44 px.
  */
 export const SEE_ALL_LINK =
-  'relative inline-flex h-9 shrink-0 items-center gap-1 rounded-control px-3 text-ui font-medium whitespace-nowrap text-fg-muted hover:bg-active hover:text-fg active:bg-pressed ' +
+  'relative inline-flex h-9 shrink-0 items-center gap-1 rounded-control px-3 text-ui font-medium whitespace-nowrap text-fg-muted hover:bg-active hover:text-fg active:bg-pressed pointer-coarse:min-h-[calc(34rem/15)] ' +
   'motion-safe:transition-[color,background-color,scale] motion-safe:active:scale-[0.955] pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-[calc(5rem/15)]';
 
 /**
@@ -108,7 +117,7 @@ export const SEE_ALL_LINK =
 export function SectionHeader({ title, count, meta, seeAll, action, as: Heading = 'h2', id, className }: SectionHeaderProps) {
   const { t } = useTranslation('common');
   return (
-    <div className={cn('flex min-h-11 items-center gap-2', className)}>
+    <div data-arrow-loose="" className={cn('flex min-h-11 items-center gap-2', className)}>
       <Heading id={id} dir="auto" className={cn('flex min-w-0 items-baseline gap-2.5 text-fg', Heading === 'h2' ? 'text-title' : 'text-title-sm')}>
         <span className="truncate">{title}</span>
         {count !== undefined && count !== null && <span className="shrink-0 text-ui font-normal tracking-normal text-fg-subtle tabular">{count}</span>}

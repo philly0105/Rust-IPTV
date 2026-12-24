@@ -6,8 +6,9 @@ import { Link } from 'react-router';
 
 import { SERVICE_NAMES, type ServiceId, type ServiceSummary, type StreamingSettings } from '@/api/types';
 import { useServices } from '@/features/streaming/hooks/queries';
-import { Button, Dialog, IconButton, Skeleton, Switch, TEXT_LINK, errorDescription } from '@/ui';
-import { RowMark, SettingsGroup, SettingsNote, SettingsRow, SettingsSection, SwitchRow } from '../components';
+import { Button, Dialog, IconButton, Skeleton, Switch, TEXT_LINK, cn, errorDescription } from '@/ui';
+import { RowMark, SETTINGS_ROW, SettingsBlock, SettingsGroup, SettingsNote, SettingsRow, SettingsSection, SwitchRow } from '../components';
+import { useFinding } from '../find';
 import { streamingPatch } from '../lib/patch';
 import { movedOrder, tabEntries, tabKey, withHidden, type MoveDirection, type TabEntry } from '../lib/streamingTabs';
 import type { SectionProps } from './types';
@@ -22,11 +23,18 @@ export function StreamingSection({ settings, update }: SectionProps) {
   const streaming = settings.streaming;
   const off = !streaming.enabled;
   const tmdbOff = !settings.tmdb.enabled;
+  const finding = useFinding();
   const [announcement, setAnnouncement] = useState('');
   const save = (partial: Partial<StreamingSettings>) => update(streamingPatch(settings, partial));
 
   return (
     <SettingsSection title={t('sectionStreaming')} testId="settings-streaming">
+      {/* Moves, shows and resets said once to a screen reader; the controls only change state. Search results have none of those. */}
+      {finding ? null : (
+        <p role="status" aria-live="polite" className="sr-only" data-testid="streaming-announce">
+          {announcement}
+        </p>
+      )}
       <SettingsGroup title={t('streamingPageGroup')} id="streaming-page">
         <SwitchRow
           label={t('streamingEnabled')}
@@ -40,56 +48,49 @@ export function StreamingSection({ settings, update }: SectionProps) {
 
       {/* Turned off, the rest stays readable but steps down a tone and out of use, as the TMDB
           rows do while TMDB is off: the choices are kept for when the page comes back. */}
-      <div className="flex flex-col gap-8 max-md:gap-6" data-testid="streaming-rest" data-off={off || undefined}>
-        <TabsGroup streaming={streaming} off={off} save={save} announce={setAnnouncement} />
+      <TabsGroup streaming={streaming} off={off} save={save} announce={setAnnouncement} />
 
-        <SettingsGroup title={t('streamingMotionGroup')} description={t('streamingMotionHint')} id="streaming-motion">
-          <SwitchRow
-            label={t('streamingIdent')}
-            description={t('streamingIdentHint')}
-            checked={streaming.ident}
-            disabled={off}
-            onChange={(ident) => void save({ ident })}
-            testId="toggle-streaming-ident"
-          />
-          <SwitchRow
-            label={t('streamingHeroMotion')}
-            description={t('streamingHeroMotionHint')}
-            checked={streaming.heroMotion}
-            disabled={off}
-            onChange={(heroMotion) => void save({ heroMotion })}
-            testId="toggle-streaming-hero-motion"
-          />
-          <SwitchRow
-            label={t('streamingTrailers')}
-            description={
-              <>
-                {t('streamingTrailersHint')}
-                {tmdbOff ? (
-                  <>
-                    {' '}
-                    <span data-testid="streaming-trailers-tmdb">
-                      <Trans t={t} i18nKey="streamingTrailersNeedTmdb" components={{ tmdb: <Link to="/settings/metadata" className={TEXT_LINK} /> }} />
-                    </span>
-                  </>
-                ) : null}
-              </>
-            }
-            // Off while TMDB is off shows what the banners will really do, whatever was saved.
-            checked={streaming.trailerBanners && !tmdbOff}
-            disabled={off || tmdbOff}
-            onChange={(trailerBanners) => void save({ trailerBanners })}
-            testId="toggle-streaming-trailers"
-          />
-        </SettingsGroup>
+      <SettingsGroup title={t('streamingMotionGroup')} description={t('streamingMotionHint')} id="streaming-motion">
+        <SwitchRow
+          label={t('streamingIdent')}
+          description={t('streamingIdentHint')}
+          checked={streaming.ident}
+          disabled={off}
+          onChange={(ident) => void save({ ident })}
+          testId="toggle-streaming-ident"
+        />
+        <SwitchRow
+          label={t('streamingHeroMotion')}
+          description={t('streamingHeroMotionHint')}
+          checked={streaming.heroMotion}
+          disabled={off}
+          onChange={(heroMotion) => void save({ heroMotion })}
+          testId="toggle-streaming-hero-motion"
+        />
+        <SwitchRow
+          label={t('streamingTrailers')}
+          description={
+            <>
+              {t('streamingTrailersHint')}
+              {tmdbOff ? (
+                <>
+                  {' '}
+                  <span data-testid="streaming-trailers-tmdb">
+                    <Trans t={t} i18nKey="streamingTrailersNeedTmdb" components={{ tmdb: <Link to="/settings/metadata" className={TEXT_LINK} /> }} />
+                  </span>
+                </>
+              ) : null}
+            </>
+          }
+          // Off while TMDB is off shows what the banners will really do, whatever was saved.
+          checked={streaming.trailerBanners && !tmdbOff}
+          disabled={off || tmdbOff}
+          onChange={(trailerBanners) => void save({ trailerBanners })}
+          testId="toggle-streaming-trailers"
+        />
+      </SettingsGroup>
 
-        <ExcludedGroups streaming={streaming} off={off} save={save} announce={setAnnouncement} />
-      </div>
-
-      {/* Moves, shows and resets said once to a screen reader; the controls only change state. */}
-      <p role="status" aria-live="polite" className="sr-only" data-testid="streaming-announce">
-        {announcement}
-      </p>
+      <ExcludedGroups streaming={streaming} off={off} save={save} announce={setAnnouncement} />
     </SettingsSection>
   );
 }
@@ -162,19 +163,19 @@ function TabsGroup({
         ) : null
       }
     >
-      <div ref={groupRef} className="contents" data-testid="streaming-tabs">
+      <SettingsBlock flush>
         {list.isPending ? (
           <div role="status" aria-busy="true" aria-label={t('streamingTabsLoading')} className="flex flex-col divide-y divide-divider">
             {Array.from({ length: 3 }, (_, i) => (
-              <div key={i} className="flex items-center gap-3 px-4 py-3.5">
-                <Skeleton className="size-7 rounded-md" />
-                <Skeleton className="h-4 w-32" />
-                <Skeleton className="ms-auto h-6 w-28" />
+              <div key={i} className={cn(SETTINGS_ROW, 'gap-4')}>
+                <Skeleton className="size-8 rounded-control" />
+                <Skeleton className="h-4 w-32 rounded-control" />
+                <Skeleton className="ms-auto h-8 w-14 rounded-control" />
               </div>
             ))}
           </div>
         ) : list.isError ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3" data-testid="streaming-tabs-error">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 @md:px-7" data-testid="streaming-tabs-error">
             <p className="min-w-0 text-body-sm text-fg-muted">
               {t('streamingTabsError')} <span className="text-fg-subtle">{errorDescription(list.error)}</span>
             </p>
@@ -187,7 +188,7 @@ function TabsGroup({
             <Trans t={t} i18nKey="streamingNoServices" components={{ sources: <Link to="/sources" className={TEXT_LINK} /> }} />
           </SettingsNote>
         ) : (
-          <>
+          <div ref={groupRef} className="flex flex-col divide-y divide-divider" data-testid="streaming-tabs">
             {entries.map((entry, i) => (
               <TabRow
                 key={entry.id}
@@ -200,9 +201,9 @@ function TabsGroup({
               />
             ))}
             {visibleCount === 0 ? <SettingsNote testId="streaming-all-hidden">{t('streamingAllHidden')}</SettingsNote> : null}
-          </>
+          </div>
         )}
-      </div>
+      </SettingsBlock>
     </SettingsGroup>
   );
 }
@@ -244,7 +245,7 @@ function TabRow({
       data-testid="streaming-tab-row"
       data-service={entry.id}
       data-hidden={entry.hidden || undefined}
-      className="relative flex items-center gap-3 px-4 py-3 max-md:gap-2.5 max-md:px-3"
+      className={cn(SETTINGS_ROW, 'gap-4 @max-md:gap-2.5 @max-md:ps-4 @max-md:pe-3')}
     >
       {/* Brand names are never translated (SERVICE_NAMES). The badge is the key that opens the tab
           on the Streaming page: 1 to 9, 0 for the tenth, and an empty slot past it, since the
@@ -252,15 +253,15 @@ function TabRow({
       <span
         aria-hidden
         className={clsx(
-          'flex size-7 shrink-0 items-center justify-center rounded-md text-caption font-semibold tabular-nums',
-          entry.hidden ? 'border border-dashed border-edge text-fg-subtle' : key !== undefined ? 'border border-edge bg-surface-2 text-fg-muted' : '',
+          'flex size-8 shrink-0 items-center justify-center rounded-lg text-body-sm font-semibold tabular-nums',
+          entry.hidden ? 'text-fg-subtle' : key !== undefined ? 'bg-active text-fg' : '',
         )}
         data-testid="streaming-tab-place"
       >
-        {entry.hidden ? <EyeOff size={14} /> : key}
+        {entry.hidden ? <EyeOff size={18} /> : key}
       </span>
       <div className="flex min-w-0 flex-1 flex-col">
-        <label htmlFor={id} className={clsx('truncate text-body font-medium', quiet ? 'text-fg-muted' : 'text-fg')}>
+        <label htmlFor={id} dir="auto" className={clsx('truncate text-body font-medium text-match-parent', quiet ? 'text-fg-muted' : 'text-fg')}>
           {name}
         </label>
         <p id={descId} className={clsx('truncate text-body-sm', quiet ? 'text-fg-subtle' : 'text-fg-muted')}>
@@ -268,15 +269,18 @@ function TabRow({
           {entry.hidden ? <span className="sr-only">{`, ${t('streamingTabHiddenState')}`}</span> : null}
         </p>
       </div>
-      <Switch
-        id={id}
-        checked={!entry.hidden}
-        onCheckedChange={onShow}
-        disabled={off}
-        aria-label={t('streamingShowTab', { name })}
-        aria-describedby={descId}
-        data-testid={`streaming-show-${entry.id}`}
-      />
+      <span className="relative inline-flex shrink-0">
+        <Switch
+          id={id}
+          checked={!entry.hidden}
+          onCheckedChange={onShow}
+          disabled={off}
+          aria-label={t('streamingShowTab', { name })}
+          aria-describedby={descId}
+          data-testid={`streaming-show-${entry.id}`}
+        />
+        <RowMark rowId={id} />
+      </span>
       <div className="flex shrink-0 items-center">
         <IconButton
           size="sm"
@@ -299,7 +303,6 @@ function TabRow({
           data-testid={`streaming-down-${entry.id}`}
         />
       </div>
-      <RowMark rowId={id} />
     </div>
   );
 }
@@ -322,12 +325,11 @@ function ExcludedGroups({ streaming, off, save, announce }: { streaming: Streami
   return (
     <SettingsGroup title={t('streamingGroupsGroup')} id="streaming-groups">
       <SettingsRow label={count > 0 ? t('streamingExcluded', { count }) : t('streamingExcludedNone')} description={t('streamingExcludedHint')} dimmed={off}>
-        {({ id, describedBy }) => (
+        {/* No id: the row's name (how many are out) would replace what the button says it does. */}
+        {({ describedBy }) => (
           <Button
-            id={id}
             aria-describedby={describedBy}
-            variant="secondary"
-            icon={<RotateCcw aria-hidden size={16} />}
+            icon={<RotateCcw aria-hidden size={18} />}
             disabled={off || count === 0}
             onClick={() => setOpen(true)}
             data-testid="streaming-groups-reset"

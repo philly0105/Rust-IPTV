@@ -267,6 +267,7 @@
   "shortcutSleepTimer": "Timer de desligamento (desativado, 15, 30, 45, 60, 90 min)",
   "zapLoadingGuide": "Carregando o guia",
   "zapNoGuide": "Sem informações do guia",
+  "nextAt": "A seguir às {{time}}: {{title}}",
   "zapLocked": "Bloqueado",
   "zapMinutesLeft": "faltam {{minutes}} min",
   "zapNow": "Agora",

@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import { CircleAlert, CircleCheck, CircleDashed, Eraser, LoaderCircle, Plus, RefreshCw, Trash2, type LucideIcon } from 'lucide-react';
+import { CircleAlert, CircleCheck, CircleDashed, Eraser, LoaderCircle, Minus, Plus, RefreshCw, Trash2, type LucideIcon } from 'lucide-react';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -8,13 +8,16 @@ import { invalidate, queryClient, rpcKey, useRpcQuery } from '@/api/query';
 import { rpc, rpcRaw } from '@/api/transport';
 import type { EpgProgressEvent, EpgSourceStatus, EpgViewMode, Settings } from '@/api/types';
 
-import { Badge, Button, Dialog, ErrorState, IconButton, Input, MetaLine, SkeletonList, Switch, Tooltip, useToast, errorDescription, type BadgeVariant } from '@/ui';
+import { Badge, Button, Dialog, ErrorState, IconButton, Input, MetaLine, SkeletonList, Switch, Tooltip, cn, useToast, errorDescription, type BadgeVariant } from '@/ui';
 import { absoluteTime, formatCount, relativeTime } from '../../sources/lib/format';
 import { redactText, redactUrl } from '../../sources/lib/redact';
-import { CommitInput, Segmented, SettingsGroup, SettingsRow, SettingsSection, SwitchRow } from '../components';
+import { CommitInput, SETTINGS_ROW, Segmented, SettingsBlock, SettingsGroup, SettingsRow, SettingsSection, SwitchRow } from '../components';
 import { epgErrorText } from '../lib/epgError';
-import { addEpgUrl, validateEpgOffset } from '../lib/patch';
+import { addEpgUrl, EPG_OFFSET_MAX, validateEpgOffset } from '../lib/patch';
 import { parity, type SectionProps } from './types';
+
+/** Minutes the buttons beside the guide's time shift move it by. */
+const OFFSET_STEP = 30;
 
 /** Each guide's state as a badge: colour plus an icon, so the state never rests on colour alone. */
 const STATUS_BADGE: Record<EpgSourceStatus['status'], { variant: BadgeVariant; icon: LucideIcon }> = {
@@ -58,15 +61,15 @@ function GuideStatusRow({
   const fetching = status === 'fetching';
   const { variant, icon: Icon } = STATUS_BADGE[status];
   return (
-    <li className="flex items-start gap-3 px-4 py-3" data-testid="epg-status-row" data-status={status}>
+    <li className={cn(SETTINGS_ROW, 'gap-4 py-4')} data-testid="epg-status-row" data-status={status}>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <span className="truncate text-body font-medium text-fg text-match-parent" dir="auto" data-testid="epg-status-origin">
+        <span className="truncate text-body font-medium text-fg text-match-parent" dir="auto" title={origin} data-testid="epg-status-origin">
           {origin}
         </span>
         <MetaLine
           id={`${id}-state`}
           // A phone-width column stacks state, counts and age, so no separator hangs at a line end.
-          className="text-body-sm @max-md:flex-col @max-md:items-start @max-md:[&>[aria-hidden]]:hidden"
+          className="text-body-sm @max-md:flex-col @max-md:items-start @max-md:[&>span>[aria-hidden]]:hidden"
           items={[
             <Badge key="state" variant={variant} data-testid="epg-status-state">
               <Icon aria-hidden size={12} className={clsx('shrink-0', fetching && 'motion-safe:animate-spin')} />
@@ -91,11 +94,11 @@ function GuideStatusRow({
           </p>
         ) : null}
       </div>
-      <div className="flex shrink-0 items-center gap-1">
+      <div className="flex shrink-0 items-center gap-2">
         <IconButton
           label={t('epgRefreshOne', { url: shown })}
           tooltip={t('epgRefresh')}
-          icon={<RefreshCw aria-hidden size={16} className={clsx(fetching && 'motion-safe:animate-spin')} />}
+          icon={<RefreshCw aria-hidden size={18} className={clsx(fetching && 'motion-safe:animate-spin')} />}
           disabled={!enabled || fetching}
           onClick={onRefresh}
           data-testid="epg-status-refresh"
@@ -226,6 +229,10 @@ export function EpgSection({ settings, update }: SectionProps) {
 
   const lang = i18n.language;
   const offset = parity(settings).epgOffsetMinutes;
+  const shift = (minutes: number) => {
+    setOffsetError(null);
+    void update({ epgOffsetMinutes: Math.min(EPG_OFFSET_MAX, Math.max(-EPG_OFFSET_MAX, offset + minutes)) });
+  };
 
   return (
     <SettingsSection title={t('sectionEpg')} testId="settings-epg">
@@ -248,7 +255,17 @@ export function EpgSection({ settings, update }: SectionProps) {
         </SettingsRow>
         <SettingsRow label={t('epgOffset')} description={t('epgOffsetHint')} error={offsetError ? t(offsetError) : null}>
           {({ id, describedBy, invalid }) => (
+            // Half an hour at a time beside the field: guides are off by an hour or a half, and most
+            // people would rather press twice than work out which way a minus goes.
             <div className="flex items-center gap-2">
+              <IconButton
+                variant="secondary"
+                label={t('epgOffsetEarlier')}
+                icon={<Minus aria-hidden size={18} />}
+                disabled={offset <= -EPG_OFFSET_MAX}
+                onClick={() => shift(-OFFSET_STEP)}
+                data-testid="epg-offset-earlier"
+              />
               <CommitInput
                 id={id}
                 describedBy={describedBy}
@@ -257,7 +274,7 @@ export function EpgSection({ settings, update }: SectionProps) {
                 // Not "numeric": phone keypads for it have no minus sign, and the shift can be negative.
                 inputMode="text"
                 value={String(offset)}
-                className="w-24 text-end tabular-nums"
+                className="w-20 text-center tabular-nums"
                 onError={setOffsetError}
                 validate={(v) => {
                   const r = validateEpgOffset(v);
@@ -269,7 +286,15 @@ export function EpgSection({ settings, update }: SectionProps) {
                 }}
                 testId="input-epgOffsetMinutes"
               />
-              <span className="text-sm text-fg-muted">{t('epgOffsetUnit')}</span>
+              <span className="text-body-sm text-fg-muted">{t('epgOffsetUnit')}</span>
+              <IconButton
+                variant="secondary"
+                label={t('epgOffsetLater')}
+                icon={<Plus aria-hidden size={18} />}
+                disabled={offset >= EPG_OFFSET_MAX}
+                onClick={() => shift(OFFSET_STEP)}
+                data-testid="epg-offset-later"
+              />
             </div>
           )}
         </SettingsRow>
@@ -286,69 +311,75 @@ export function EpgSection({ settings, update }: SectionProps) {
       <SettingsGroup
         title={t('epgStatus')}
         actions={
-          <Button size="sm" variant="secondary" icon={<RefreshCw aria-hidden className="size-4" />} onClick={() => void refresh()} data-testid="epg-refresh-all">
+          <Button size="sm" variant="secondary" icon={<RefreshCw aria-hidden size={16} />} onClick={() => void refresh()} data-testid="epg-refresh-all">
             {t('epgRefreshAll')}
           </Button>
         }
       >
-        {statuses.isPending ? (
-          <div className="p-4">
-            <SkeletonList rows={3} />
-          </div>
-        ) : statuses.isError ? (
-          <ErrorState error={statuses.error} onRetry={() => void statuses.refetch()} />
-        ) : statuses.data.length === 0 ? (
-          <p className="px-4 py-6 text-center text-sm text-fg-muted">{t('epgStatusEmpty')}</p>
-        ) : (
-          <ul className="flex flex-col divide-y divide-divider" aria-label={t('epgStatus')}>
-            {statuses.data.map((s) => {
-              const ev = live[s.url];
-              const fetching = s.status === 'fetching' || Boolean(ev && ev.phase !== 'done' && ev.phase !== 'error');
-              const status = fetching ? 'fetching' : s.status;
-              const origin = s.origin === 'settings' ? t('epgFromSettings') : (sourceNames.get(s.sourceId ?? '') ?? t('epgFromSource'));
-              return (
-                <GuideStatusRow
-                  key={s.url}
-                  url={s.url}
-                  origin={origin}
-                  status={status}
-                  counts={
-                    ev && fetching
-                      ? t('epgProgramsSoFar', { count: ev.programs, value: formatCount(ev.programs, lang) })
-                      : t('epgCounts', { programs: formatCount(s.programCount, lang), channels: formatCount(s.channelCount, lang) })
-                  }
-                  fetchedAt={s.lastFetchAt}
-                  error={s.error && !fetching ? epgErrorText(s.error, t, lang) : null}
-                  enabled={s.enabled}
-                  onEnabled={(v) => void setEnabled(s.url, v)}
-                  onRefresh={() => void refresh(s.url)}
-                />
-              );
-            })}
-          </ul>
-        )}
+        <SettingsBlock flush>
+          {statuses.isPending ? (
+            <div className="px-5 py-4 @md:px-7">
+              <SkeletonList rows={3} />
+            </div>
+          ) : statuses.isError ? (
+            <ErrorState error={statuses.error} onRetry={() => void statuses.refetch()} />
+          ) : statuses.data.length === 0 ? (
+            <p className="px-5 py-4 text-body-sm text-fg-muted @md:px-7">{t('epgStatusEmpty')}</p>
+          ) : (
+            <ul className="flex flex-col divide-y divide-divider" aria-label={t('epgStatus')}>
+              {statuses.data.map((s) => {
+                const ev = live[s.url];
+                const fetching = s.status === 'fetching' || Boolean(ev && ev.phase !== 'done' && ev.phase !== 'error');
+                const status = fetching ? 'fetching' : s.status;
+                const origin = s.origin === 'settings' ? t('epgFromSettings') : (sourceNames.get(s.sourceId ?? '') ?? t('epgFromSource'));
+                return (
+                  <GuideStatusRow
+                    key={s.url}
+                    url={s.url}
+                    origin={origin}
+                    status={status}
+                    counts={
+                      ev && fetching
+                        ? t('epgProgramsSoFar', { count: ev.programs, value: formatCount(ev.programs, lang) })
+                        : t('epgCounts', { programs: formatCount(s.programCount, lang), channels: formatCount(s.channelCount, lang) })
+                    }
+                    fetchedAt={s.lastFetchAt}
+                    error={s.error && !fetching ? epgErrorText(s.error, t, lang) : null}
+                    enabled={s.enabled}
+                    onEnabled={(v) => void setEnabled(s.url, v)}
+                    onRefresh={() => void refresh(s.url)}
+                  />
+                );
+              })}
+            </ul>
+          )}
+        </SettingsBlock>
       </SettingsGroup>
 
       <SettingsGroup title={t('epgGlobalUrls')} description={t('epgGlobalUrlsHint')}>
-        {settings.epgUrls.length === 0 ? (
-          <p className="px-4 py-4 text-sm text-fg-muted">{t('epgGlobalEmpty')}</p>
-        ) : (
-          settings.epgUrls.map((url) => (
-            <div key={url} className="flex items-center gap-3 px-4 py-2.5">
-              <span className="min-w-0 flex-1 truncate font-mono text-sm text-fg" title={redactUrl(url)} data-testid="epg-global-url">
-                {redactUrl(url)}
-              </span>
-              <IconButton
-                label={t('epgRemoveUrl', { url: redactUrl(url) })}
-                icon={<Trash2 aria-hidden className="size-4" />}
-                onClick={(e) => void removeUrl(url, e.currentTarget)}
-                data-epg-remove=""
-              />
-            </div>
-          ))
-        )}
-        <div className="flex flex-col gap-1.5 px-4 py-4">
-          <label htmlFor={addId} className="text-sm font-medium text-fg">
+        <SettingsBlock flush={settings.epgUrls.length > 0}>
+          {settings.epgUrls.length === 0 ? (
+            <p className="text-body-sm text-fg-muted">{t('epgGlobalEmpty')}</p>
+          ) : (
+            <ul className="flex flex-col divide-y divide-divider">
+              {settings.epgUrls.map((url) => (
+                <li key={url} className={cn(SETTINGS_ROW, 'min-h-14 gap-4 py-2')}>
+                  <span className="min-w-0 flex-1 truncate text-match-parent font-mono text-body-sm text-fg" dir="ltr" title={redactUrl(url)} data-testid="epg-global-url">
+                    {redactUrl(url)}
+                  </span>
+                  <IconButton
+                    label={t('epgRemoveUrl', { url: redactUrl(url) })}
+                    icon={<Trash2 aria-hidden size={18} />}
+                    onClick={(e) => void removeUrl(url, e.currentTarget)}
+                    data-epg-remove=""
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+        </SettingsBlock>
+        <SettingsBlock className="flex flex-col gap-2 pb-5">
+          <label htmlFor={addId} className="text-body font-medium text-fg">
             {t('epgAddUrl')}
           </label>
           <div className="flex gap-2">
@@ -374,16 +405,16 @@ export function EpgSection({ settings, update }: SectionProps) {
               }}
               data-testid="epg-add-input"
             />
-            <Button icon={<Plus aria-hidden className="size-4" />} disabled={!draft.trim()} onClick={() => void addUrl()} data-testid="epg-add">
+            <Button icon={<Plus aria-hidden size={18} />} disabled={!draft.trim()} onClick={() => void addUrl()} data-testid="epg-add">
               {t('add')}
             </Button>
           </div>
           {addError ? (
-            <p id={`${addId}-err`} role="alert" className="text-sm text-danger">
+            <p id={`${addId}-err`} role="alert" className="text-body-sm text-danger">
               {t(addError)}
             </p>
           ) : null}
-        </div>
+        </SettingsBlock>
       </SettingsGroup>
 
       {/* The same danger zone as Reset settings in Backup and storage: one name, one row, and a
@@ -396,7 +427,7 @@ export function EpgSection({ settings, update }: SectionProps) {
               id={id}
               aria-describedby={describedBy}
               variant="secondary"
-              icon={<Eraser aria-hidden className="size-4" />}
+              icon={<Eraser aria-hidden size={18} />}
               onClick={() => setClearOpen(true)}
               data-testid="epg-clear-all"
             >

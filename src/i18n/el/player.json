@@ -267,6 +267,7 @@
   "shortcutSleepTimer": "Χρονοδιακόπτης ύπνου (ανενεργός, 15, 30, 45, 60, 90 λεπ.)",
   "zapLoadingGuide": "Φόρτωση οδηγού",
   "zapNoGuide": "Δεν υπάρχουν πληροφορίες οδηγού",
+  "nextAt": "Ακολουθεί στις {{time}}: {{title}}",
   "zapLocked": "Κλειδωμένο",
   "zapMinutesLeft": "απομένουν {{minutes}} λεπ.",
   "zapNow": "Τώρα",

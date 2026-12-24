@@ -14,19 +14,22 @@ export interface IdentProps {
   hero?: boolean;
   /** Without the logo, for a card that shows it elsewhere: the colour alone. */
   bare?: boolean;
+  /** Classes for the place the logo fills on a card with words over it. In the middle without. */
+  logoAt?: string | undefined;
   className?: string;
 }
 
 /** The most a small logo is blown up: past it, it only gets blurry. */
 const LOGO_GROWTH = 2.5;
 
-function IdentLogo({ src, sourceId, hero }: { src: string; sourceId?: string | undefined; hero: boolean }) {
+function IdentLogo({ src, sourceId, hero, placed }: { src: string; sourceId?: string | undefined; hero: boolean; /** In a place of its own, which it fills. */ placed: boolean }) {
   const image = useImageChain([src], sourceId, hero ? 512 : 224);
   const [seen, setSeen] = useState<{ url: string; ratio: number; height: number; reading: LogoReading } | null>(null);
   if (!image.url) return null;
   const known = seen?.url === image.url ? seen : null;
   // The box is the logo's own shape, so its corners and its plate are the logo's.
   const height = known && Math.round(known.height * LOGO_GROWTH);
+  const [most, wide] = placed ? [100, 100] : [66, 50];
   return (
     <img
       key={image.url}
@@ -43,7 +46,7 @@ function IdentLogo({ src, sourceId, hero }: { src: string; sourceId?: string | u
       }}
       style={
         known
-          ? { aspectRatio: String(known.ratio), height: hero ? `min(17vw, 34vh, ${34 / known.ratio}vw, ${height}px)` : `min(66cqh, ${50 / known.ratio}cqw, ${height}px)` }
+          ? { aspectRatio: String(known.ratio), height: hero ? `min(17vw, 34vh, ${34 / known.ratio}vw, ${height}px)` : `min(${most}cqh, ${wide / known.ratio}cqw, ${height}px)` }
           : undefined
       }
       className={cn(
@@ -62,7 +65,7 @@ function IdentLogo({ src, sourceId, hero }: { src: string; sourceId?: string | u
  * one corner, as a station ident is. The colour comes from the logo through the image cache, and
  * from the name while there is none.
  */
-export function Ident({ name, logo, number, sourceId, hero = false, bare = false, className }: IdentProps) {
+export function Ident({ name, logo, number, sourceId, hero = false, bare = false, logoAt, className }: IdentProps) {
   const read = useArtSeed(logo, sourceId);
   // Until the logo has been read the card stays plain: a tint that turned into another looked like a fault.
   const tones = logo && read === undefined ? null : identTones(read ?? nameSeed(name));
@@ -87,10 +90,10 @@ export function Ident({ name, logo, number, sourceId, hero = false, bare = false
             'absolute flex items-center',
             hero
               ? 'end-[9vw] top-[38%] -translate-y-1/2 justify-end max-sm:start-0 max-sm:end-0 max-sm:justify-center'
-              : 'inset-0 justify-center',
+              : (logoAt && cn('[container-type:size]', logoAt)) || 'inset-0 justify-center',
           )}
         >
-          <IdentLogo src={logo} sourceId={sourceId} hero={hero} />
+          <IdentLogo src={logo} sourceId={sourceId} hero={hero} placed={!!logoAt} />
         </span>
       ) : number ? (
         <span
@@ -106,7 +109,7 @@ export function Ident({ name, logo, number, sourceId, hero = false, bare = false
   );
 }
 
-export interface ShotProps extends Omit<IdentProps, 'hero' | 'bare' | 'className'> {
+export interface ShotProps extends Omit<IdentProps, 'hero' | 'bare' | 'logoAt' | 'className'> {
   /** The programme's own picture, when the guide has one. */
   still?: string | null | undefined;
   /** CSS px it is drawn at. */

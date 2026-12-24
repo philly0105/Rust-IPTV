@@ -42,7 +42,7 @@ const routes = () => [
   },
 ];
 
-const PHONE = ['(max-width: 639px)', '(max-width: 1099px)'];
+const PHONE = ['(max-width: 639px)'];
 let matchMedia: typeof window.matchMedia;
 beforeAll(() => {
   installDomStubs();
@@ -80,7 +80,7 @@ describe('More sheet props (15acc599: a tile drawn as current did not say so to 
       const tiles = within(sheet).getAllByRole('link').filter((l) => l.closest('ul[class*="grid"]'));
       expect(tiles.length).toBeGreaterThan(2);
       for (const tile of tiles) {
-        expect(tile.getAttribute('aria-current') === 'page', `${at}: ${tile.textContent}`).toBe(tile.className.includes('bg-selected'));
+        expect(tile.getAttribute('aria-current') === 'page', `${at}: ${tile.textContent}`).toBe(tile.className.includes('on-pale'));
       }
     };
     // The concrete case: a movie's detail page draws the Movies tile as current.

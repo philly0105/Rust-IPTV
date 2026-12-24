@@ -32,6 +32,8 @@ export interface ProgramActionsProps {
    * Off where the room is short and the detail is a click away (the guide's preview band).
    */
   explainNoRecording?: boolean;
+  /** Off on a card with room for two words: the series is recorded from the programme's own details. */
+  series?: boolean;
 }
 
 /**
@@ -66,7 +68,7 @@ export function ProgramActions(props: ProgramActionsProps) {
   return <ProgramActionsView {...props} shared={useProgramActionsShared()} />;
 }
 
-export function ProgramActionsView({ channelRef, channelName, program, now, variant = 'buttons', explainNoRecording = true, shared }: ProgramActionsProps & { shared: ProgramActionsShared }) {
+export function ProgramActionsView({ channelRef, channelName, program, now, variant = 'buttons', explainNoRecording = true, series = true, shared }: ProgramActionsProps & { shared: ProgramActionsShared }) {
   const { index, rules, actions, remindersOn, t, tg } = shared;
   const unavailableId = useId();
   const rule = ruleFor(rules, channelRef, program.title);
@@ -99,7 +101,7 @@ export function ProgramActionsView({ channelRef, channelName, program, now, vari
   const showRemind = options.remind || !!reminder;
   const showRecord = (options.record && canRecord) || !!recording;
   // Rules match XMLTV programmes only: one made from the provider's guide would never schedule.
-  const showSeries = (canRecord && !program.fromProvider && canHaveRule(channelRef, program.title)) || !!rule;
+  const showSeries = series && ((canRecord && !program.fromProvider && canHaveRule(channelRef, program.title)) || !!rule);
   const toggleRemind = () => void run('remind', () => actions.toggleReminder(target, reminder));
   // Stopping a recording that is writing now cannot be undone: it asks first.
   const toggleRecord = () => {

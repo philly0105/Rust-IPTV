@@ -77,11 +77,16 @@ export function useTitleAtHand(ref: ItemRef, sourceKind: SourceKind | undefined)
     }
     const seasons = series.data?.seasons ?? [];
     const next = positions.data ? resumeTarget(episodeOrder(seasons), positions.data) : undefined;
-    const minutesLeft = next?.resume ? left(positions.data?.find((p) => p.episodeId === next.episode.id)) : undefined;
+    // Until its episodes are known, the place saved last still says that the series goes on, and for how long.
+    const last = next ? undefined : [...(positions.data ?? [])].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+    const place = next?.resume ? positions.data?.find((p) => p.episodeId === next.episode.id) : isResumable(last) ? last : undefined;
+    const minutesLeft = left(place);
     return {
       model: series.data ? mergeSeriesDetail(series.data) : undefined,
       seasonCount: seasons.filter((s) => s.number > 0).length,
-      start: next && { resume: next.resume, season: next.episode.season, episode: next.episode.episode, ...(minutesLeft ? { minutesLeft } : {}) },
+      start: next
+        ? { resume: next.resume, season: next.episode.season, episode: next.episode.episode, ...(minutesLeft ? { minutesLeft } : {}) }
+        : place && { resume: true, ...(minutesLeft ? { minutesLeft } : {}) },
     };
   }, [isMovie, movie.data, series.data, position.data, positions.data]);
 }

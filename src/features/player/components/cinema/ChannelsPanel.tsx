@@ -342,7 +342,8 @@ export function ChannelsPanel() {
         />
       </InHead>
       <ChipRow role="group" aria-label={tl('groups')} wrapperClassName="mx-(--cine-side) mb-2 shrink-0" data-testid="panel-scopes">
-        {hasHistory && chip({ kind: 'recent' }, tl('recentGroup'))}
+        {/* Asked for by its key it is there even with nothing before the playing channel in it. */}
+        {(hasHistory || watchedBefore) && chip({ kind: 'recent' }, tl('recentGroup'))}
         {picked.kind === 'list' && chip(picked, listName ?? ' ')}
         {chip(picked.kind === 'favorites' ? picked : { kind: 'favorites', sourceId: channelSource }, tl('favoritesGroup'))}
         {chip({ kind: 'all' }, tl('allChannels'))}

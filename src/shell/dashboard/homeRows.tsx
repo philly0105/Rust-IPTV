@@ -26,7 +26,7 @@ import { Button, whenIdle } from '@/ui';
 
 import { sourceBasePath } from '../railLinks';
 import { WIDE_CARD, WIDE_CARD_PHONE } from './cardWidths';
-import { ChannelCard, ContinueCard, NameCard, REMOVE_FAVORITE_ID, RailPoster, SearchPoster, SourceCard, itemPath, joinList, useOpenPosters, type CardMenuItem } from './cards';
+import { ChannelCard, ContinueCard, NameCard, REMOVE_FAVORITE_ID, RailPoster, SourceCard, TrendingPoster, itemPath, useOpenPosters, type CardMenuItem } from './cards';
 import { snapshotChannel } from './ChannelCardMenu';
 import { DashboardRail, type RailCardProps } from './DashboardRail';
 import { useNearView } from './nearView';
@@ -330,7 +330,7 @@ export const FavoriteTitlesRow = memo(function FavoriteTitlesRow({ items, loadin
         open={open}
         renderCard={(f, rail) => {
           const { title, year, posterUrl } = savedTitle(f);
-          return <RailPoster rail={rail} itemRef={f.ref} title={title} year={year} posterUrl={posterUrl} />;
+          return <RailPoster rail={rail} itemRef={f.ref} title={title} year={year} posterUrl={posterUrl} meta={t(f.ref.contentType === 'series' ? 'series' : 'movie')} />;
         }}
         {...usePosterRow()}
       />
@@ -342,7 +342,7 @@ type NewTitlesProps<T> = RowQueryProps & SourceNames & { items: readonly T[]; se
 
 /** What the sources have added lately: movies as posters, each opening in place. */
 export const NewMoviesRow = memo(function NewMoviesRow({ items, seeAll, loading, loaded, error, refetch, sourceName }: NewTitlesProps<VodItem>) {
-  const { t, i18n } = useTranslation('shell');
+  const { t } = useTranslation('shell');
   const open = useOpenPosters<VodItem>(titleOf);
   return (
     <GridMyListProvider>
@@ -367,7 +367,7 @@ export const NewMoviesRow = memo(function NewMoviesRow({ items, seeAll, loading,
             rating={v.rating}
             posterUrl={v.posterUrl}
             backdropUrl={v.backdropUrl}
-            meta={joinList([v.year, sourceName(v.ref.sourceId)], i18n.language) || undefined}
+            meta={sourceName(v.ref.sourceId)}
           />
         )}
         {...usePosterRow()}
@@ -447,7 +447,6 @@ type Matches = Map<string, VodItem | SeriesItem>;
  * (SH-home-rpc-fanout).
  */
 function TrendingCard({ b, rail, ready, matches, sourceName }: SourceNames & { b: TmdbBrief; rail: RailCardProps; ready: boolean; matches: Matches }) {
-  const { i18n } = useTranslation('shell');
   const [card, setCard] = useState<HTMLElement | null>(null);
   const near = useNearView(card);
   const found = useRpcQuery(
@@ -462,19 +461,16 @@ function TrendingCard({ b, rail, ready, matches, sourceName }: SourceNames & { b
     if (match) matches.set(trendingKey(b), match);
     else matches.delete(trendingKey(b));
   }, [b, match, matches]);
-  const cardRail: RailCardProps = { ...rail, ref: setCard };
-  if (!match) return <SearchPoster rail={cardRail} title={b.title} posterUrl={b.posterUrl} year={b.year} />;
-  const year = match.year ?? b.year;
   return (
-    <RailPoster
-      rail={cardRail}
-      itemRef={match.ref}
-      title={match.titleBase || match.title}
-      year={year}
+    <TrendingPoster
+      rail={{ ...rail, ref: setCard }}
+      itemRef={match?.ref}
+      title={match ? match.titleBase || match.title : b.title}
+      year={match?.year ?? b.year}
       rating={b.rating}
-      posterUrl={match.posterUrl ?? b.posterUrl}
-      backdropUrl={match.backdropUrl}
-      meta={joinList([year, sourceName(match.ref.sourceId)], i18n.language) || undefined}
+      posterUrl={match?.posterUrl ?? b.posterUrl}
+      backdropUrl={match?.backdropUrl}
+      meta={match && sourceName(match.ref.sourceId)}
     />
   );
 }

@@ -229,6 +229,7 @@ fun ChoiceDialog(
                 .width(300.dp)
                 .clip(RoundedCornerShape(Tsr.layout.sheet))
                 .background(colors.deep)
+                .border(1.dp, colors.edge, RoundedCornerShape(Tsr.layout.sheet))
                 .onKeys { key ->
                     if (key.isLeftKey || key.isMenuKey) {
                         if (!key.isRepeat) onClose()

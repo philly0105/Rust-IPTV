@@ -92,7 +92,7 @@ import com.philly.tsrustiptv.tv.ui.isRightKey
 import com.philly.tsrustiptv.tv.ui.isUpKey
 import com.philly.tsrustiptv.tv.ui.onKeys
 import com.philly.tsrustiptv.tv.ui.syncStageText
-import com.philly.tsrustiptv.tv.ui.vod.rememberMinimalScroll
+import com.philly.tsrustiptv.tv.ui.vod.rememberRowAtTop
 import com.philly.tsrustiptv.tv.ui.widgets.Art
 import com.philly.tsrustiptv.tv.ui.widgets.ArtKind
 import com.philly.tsrustiptv.tv.ui.widgets.ChannelCard
@@ -121,6 +121,9 @@ private val WallY = 246.dp
 /** Room around the wall and the chips for the ring of what has focus. */
 private val RingRoom = 12.dp
 private val CardW = 160.dp
+
+/** A card with its lines. */
+private val CardH = 136.dp
 private val CardGap = 16.dp
 
 @Composable
@@ -475,7 +478,7 @@ private fun ChannelWall(state: LiveState) {
     val sourceId = state.sourceId
     val layout = Tsr.layout
     Box(Modifier.fillMaxSize()) {
-        CompositionLocalProvider(LocalBringIntoViewSpec provides rememberMinimalScroll(RingRoom, after = 30.dp)) {
+        CompositionLocalProvider(LocalBringIntoViewSpec provides rememberRowAtTop(RingRoom)) {
             LazyVerticalGrid(
                 GridCells.FixedSize(CardW),
                 Modifier.fillMaxSize().onKeys { key ->
@@ -506,7 +509,7 @@ private fun ChannelWall(state: LiveState) {
                     }
                 },
                 state = state.channelsList,
-                contentPadding = PaddingValues(start = layout.contentX, end = layout.safeX, top = RingRoom, bottom = 28.dp),
+                contentPadding = PaddingValues(start = layout.contentX, end = layout.safeX, top = RingRoom, bottom = layout.hintsY - WallY - RingRoom - CardH),
                 horizontalArrangement = Arrangement.spacedBy(CardGap),
                 verticalArrangement = Arrangement.spacedBy(CardGap),
             ) {

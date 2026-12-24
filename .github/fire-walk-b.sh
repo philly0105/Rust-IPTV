@@ -1,6 +1,5 @@
 demo
-tab 3; k $D $L $L $L $L; shot 41-movies-source 2; k $C; shot 42-source-picker 2; k $D $C; shot 43-movies-posters 9
-k $D $R $R $R; shot 44-movies-focus 3; k $D $D; shot 45-movies-scrolled 3; k $M; shot 46-movies-menu 2; k $B; k $C; shot 47-movie-art 6
-k $C; shot 48-vod-start 3; shot 49-vod-player 15; k $D; shot 50-vod-bar 2; k $D; shot 51-vod-buttons 2; k $B; sleep 1; k $B; sleep 1; shot 52-movie-resume 3
-tab 0; shot 53-home-resume 3; k $D $D $D; shot 54-home-upnext 3
-tab 6; shot 55-library 2; k $D $R $R; shot 56-library-resume 3
+tab 3; k $D $L $L $L $L $C $D $C; sleep 8; k $D $R $R $R $D $D; shot 90-movies-scrolled 3; k MEDIA_FAST_FORWARD MEDIA_FAST_FORWARD; shot 91-movies-paged 3
+k $U; shot 92-movies-up 2; k $B $R $R $R $R $R; shot 93-movies-category 5; k $D; for i in $(seq 1 14); do k $D; done; shot 94-movies-end 3
+k $C; sleep 4; k $M; shot 95-title-menu 2; k $B $B
+tab 8; k $D $D $D $D $D $D; shot 96-settings-parental 2; k $R $C; shot 97-pin 3; k $B; k $B $D $D; shot 98-settings-about 2; k $R $D $D $D $C; shot 99-fonts 4

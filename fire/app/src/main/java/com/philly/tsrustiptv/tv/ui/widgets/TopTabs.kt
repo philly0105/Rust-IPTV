@@ -8,7 +8,6 @@ package com.philly.tsrustiptv.tv.ui.widgets
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -161,11 +160,21 @@ fun TopTabs(
                 Tab(item, item.id == selectedId, requesters.getValue(item.id), onOpen) { focusedId = it }
             }
         }
-        Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Settings and the time in a pill of their own: a picture runs behind the bar, and the time
+        // must read over a bright one too.
+        Row(
+            Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .background(colors.deep.copy(alpha = 0.82f), shape)
+                .border(1.dp, colors.edge, shape)
+                .padding(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             for (item in items.filter { it.id == SETTINGS }) {
-                Tab(item, item.id == selectedId, requesters.getValue(item.id), onOpen, Modifier.background(colors.deep.copy(alpha = 0.82f), shape).border(1.dp, colors.edge, shape).padding(4.dp)) { focusedId = it }
+                Tab(item, item.id == selectedId, requesters.getValue(item.id), onOpen) { focusedId = it }
             }
-            Clock()
+            Clock(Modifier.padding(start = 8.dp, end = 12.dp))
         }
     }
 }
@@ -180,42 +189,39 @@ private fun Tab(
     selected: Boolean,
     requester: FocusRequester,
     onOpen: (String) -> Unit,
-    modifier: Modifier = Modifier,
     onFocused: (String) -> Unit,
 ) {
     val colors = Tsr.colors
     val label = stringResource(item.label)
     val size = if (item.iconOnly) Modifier.size(width = 38.dp, height = 34.dp) else Modifier.height(34.dp)
-    Box(modifier) {
-        FocusBox(
-            onClick = { onOpen(item.id) },
-            modifier = size.focusRequester(requester),
-            shape = RoundedCornerShape(50),
-            fill = true,
-            background = if (selected) Color.White.copy(alpha = 0.18f) else Color.Transparent,
-            contentAlignment = Alignment.Center,
-            onFocus = { if (it) onFocused(item.id) },
-        ) { focused ->
-            val ink = when {
-                focused -> colors.accentFg
-                selected -> colors.fg
-                else -> colors.fgMuted
-            }
-            if (item.iconOnly) {
-                Icon(painterResource(item.icon), contentDescription = label, modifier = Modifier.size(20.dp), tint = ink)
-            } else {
-                Text(
-                    label, Modifier.padding(horizontal = 13.dp), style = Tsr.type.body, color = ink, maxLines = 1, softWrap = false,
-                    fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Medium,
-                )
-            }
+    FocusBox(
+        onClick = { onOpen(item.id) },
+        modifier = size.focusRequester(requester),
+        shape = RoundedCornerShape(50),
+        fill = true,
+        background = if (selected) Color.White.copy(alpha = 0.18f) else Color.Transparent,
+        contentAlignment = Alignment.Center,
+        onFocus = { if (it) onFocused(item.id) },
+    ) { focused ->
+        val ink = when {
+            focused -> colors.accentFg
+            selected -> colors.fg
+            else -> colors.fgMuted
+        }
+        if (item.iconOnly) {
+            Icon(painterResource(item.icon), contentDescription = label, modifier = Modifier.size(20.dp), tint = ink)
+        } else {
+            Text(
+                label, Modifier.padding(horizontal = 13.dp), style = Tsr.type.body, color = ink, maxLines = 1, softWrap = false,
+                fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Medium,
+            )
         }
     }
 }
 
 /** The time, in the `timeFormat` setting, updated each minute. */
 @Composable
-private fun Clock() {
+private fun Clock(modifier: Modifier) {
     val store = App.get().store
     val change by store.changes.collectAsState()
     var now by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
@@ -226,5 +232,5 @@ private fun Clock() {
         }
     }
     val use24h = remember(change) { store.str("timeFormat") == "24h" }
-    Text(clockText(now, use24h), style = Tsr.type.body.copy(fontFeatureSettings = "tnum"), color = Tsr.colors.fg, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
+    Text(clockText(now, use24h), modifier, style = Tsr.type.body.copy(fontFeatureSettings = "tnum"), color = Tsr.colors.fg, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
 }

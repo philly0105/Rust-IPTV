@@ -75,6 +75,7 @@ import com.philly.tsrustiptv.tv.ui.isRightKey
 import com.philly.tsrustiptv.tv.ui.isUpKey
 import com.philly.tsrustiptv.tv.ui.onKeys
 import com.philly.tsrustiptv.tv.ui.onPreviewKeys
+import com.philly.tsrustiptv.tv.ui.overPicture
 import com.philly.tsrustiptv.tv.ui.widgets.Art
 import com.philly.tsrustiptv.tv.ui.widgets.ArtKind
 import com.philly.tsrustiptv.tv.ui.widgets.ChipGap
@@ -208,8 +209,8 @@ private fun BrowseHero(model: VodBrowseModel) {
         Modifier.offset(layout.contentRight - 250.dp, layout.contentTop).size(250.dp, WordsBottom - layout.contentTop),
         horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.Bottom,
     ) {
-        if (count.isNotEmpty()) Text(count, style = Tsr.type.caption, fontWeight = FontWeight.SemiBold, color = colors.onImage, maxLines = 1)
-        Text(filters.joinToString(" · "), style = Tsr.type.caption, color = colors.onImageMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (count.isNotEmpty()) Text(count, style = Tsr.type.caption.overPicture(), fontWeight = FontWeight.SemiBold, color = colors.onImage, maxLines = 1)
+        Text(filters.joinToString(" · "), style = Tsr.type.caption.overPicture(), color = colors.onImageMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -393,8 +394,7 @@ private fun Grid(model: VodBrowseModel) {
         model.focusGrid = Vod.pageJump(model.gridIndex, pages, VodBrowseModel.COLUMNS, VodBrowseModel.ROWS, titles.size)
     }
 
-    // Whole rows: the grid scrolls only as far as the focused poster needs.
-    CompositionLocalProvider(LocalBringIntoViewSpec provides rememberMinimalScroll(GridPad, after = FadeH)) {
+    CompositionLocalProvider(LocalBringIntoViewSpec provides rememberRowAtTop(GridPad)) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(VodBrowseModel.COLUMNS),
             modifier = Modifier
@@ -430,8 +430,9 @@ private fun Grid(model: VodBrowseModel) {
                     }
                 },
             state = state,
-            // Room for the focused poster and its ring inside the grid's clip.
-            contentPadding = PaddingValues(start = Tsr.layout.contentX, end = Tsr.layout.safeX, top = GridPad, bottom = FadeH),
+            // Room for the focused poster and its ring inside the grid's clip, and for the last row to
+            // come to the top like the others.
+            contentPadding = PaddingValues(start = Tsr.layout.contentX, end = Tsr.layout.safeX, top = GridPad, bottom = Tsr.layout.hintsY - WallY - GridPad - Tsr.layout.posterH),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalArrangement = Arrangement.spacedBy(15.dp),
         ) {

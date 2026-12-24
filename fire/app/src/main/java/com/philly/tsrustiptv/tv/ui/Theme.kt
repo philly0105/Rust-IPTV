@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -228,6 +229,9 @@ data class TsrLook(
     val shape: Shape = RoundedCornerShape(radius)
     val buttonShape: Shape = RoundedCornerShape(buttonRadius)
 }
+
+/** With a soft dark shadow: small text over a picture where no shade lies under it. */
+fun TextStyle.overPicture(): TextStyle = copy(shadow = Shadow(Color.Black.copy(alpha = 0.7f), blurRadius = 10f))
 
 /** `style` in the look's display face; `style` itself under the default look. */
 fun TsrLook.heading(style: TextStyle): TextStyle = if (display == null) style else style.copy(fontFamily = display)

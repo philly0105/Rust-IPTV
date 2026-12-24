@@ -297,7 +297,7 @@ export function SportsPage() {
   }, [everyGame, everyDay, inView, day, today]);
   const canWatch = (g: Game) => (g.phase === 'final' ? gameOffer(g, matchesOf(g), ctx, '').action !== null : hasStream(g));
   const asked = params.get('game');
-  const hero = useHeroGame({ all: everyGame, listed, view: `${day} ${view}`, asked, loading: loading && noGames, matching: hasSources && matching, playing, follows, hasChannel: canWatch });
+  const hero = useHeroGame({ all: everyGame, listed, view: `${day} ${view}`, asked, loading: loading && noGames, matching: sources.isPending || (hasSources && matching), playing, follows, hasChannel: canWatch });
   // What starts to play takes the place of the game that was asked for before.
   const played = useRef(playing);
   useEffect(() => {

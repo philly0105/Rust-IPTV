@@ -11,7 +11,6 @@ import { Fragment, useMemo, useState, type MouseEvent, type ReactNode } from 're
 import { useTranslation } from 'react-i18next';
 
 import { sameRef, type ChannelQuality } from '@/api/types';
-import { plainChannelName } from '@/lib/channelName';
 import { channelQuality } from '@/lib/channelQuality';
 
 import { Badge, Button, ChannelLogo, ChannelName, MetaLine, cn, formatClock, formatTimeRange, ms, useToast } from '../deps';
@@ -40,8 +39,6 @@ function StreamRow({ game, match, title, ctx, playing, best }: { game: Game; mat
   const { toast } = useToast();
   const [busy, setBusy] = useState(false);
   const name = ctx.nameOf(match);
-  // What a screen reader hears: the cleaned name toasts use ("ESPN HD (US)"), not the provider's "US| ESPN HD".
-  const spoken = plainChannelName(match.channel.name, ctx.strip);
   const action = streamAction(game, match, ctx.now, ctx.canRecord, title);
   const run = (work: () => Promise<unknown>) => {
     setBusy(true);
@@ -63,7 +60,7 @@ function StreamRow({ game, match, title, ctx, playing, best }: { game: Game; mat
         variant={best ? 'primary' : 'secondary'}
         icon={<Play size={14} aria-hidden className="fill-current" />}
         loading={busy}
-        aria-label={t('watchLabel', { title, name: spoken })}
+        aria-label={t('watchLabel', { title, name })}
         onClick={() => run(() => ctx.watch(game, match, title))}
         data-testid="sports-watch"
       >
@@ -78,7 +75,7 @@ function StreamRow({ game, match, title, ctx, playing, best }: { game: Game; mat
         variant={best ? 'primary' : 'secondary'}
         icon={<History size={16} aria-hidden />}
         loading={busy}
-        aria-label={t('replayLabel', { title, name: spoken })}
+        aria-label={t('replayLabel', { title, name })}
         onClick={() => run(() => ctx.replay(game, match, program))}
         data-testid="sports-replay"
       >
@@ -97,7 +94,7 @@ function StreamRow({ game, match, title, ctx, playing, best }: { game: Game; mat
         variant="secondary"
         icon={<Circle size={14} aria-hidden className="fill-live text-live" />}
         loading={busy}
-        aria-label={t('recordLabel', { title, name: spoken })}
+        aria-label={t('recordLabel', { title, name })}
         onClick={() => run(() => ctx.record(match, program))}
         data-testid="sports-record"
       >
@@ -201,7 +198,7 @@ function StreamRow({ game, match, title, ctx, playing, best }: { game: Game; mat
               icon={reminder ? <BellOff size={16} aria-hidden /> : <Bell size={16} aria-hidden />}
               aria-pressed={!!reminder}
               loading={busy}
-              aria-label={reminder ? undefined : t('remindLabel', { title, name: spoken })}
+              aria-label={reminder ? undefined : t('remindLabel', { title, name })}
               onClick={remind}
               data-testid="sports-remind"
             >

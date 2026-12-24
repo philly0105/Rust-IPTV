@@ -55,20 +55,31 @@ function Dot({ className }: { className?: string }) {
   return <span aria-hidden className={cn('size-2 shrink-0 rounded-full bg-warning', className)} />;
 }
 
+/** On a phone they are in the sheet, and one that is on is here too: what hides games says so by its name. */
 function ChannelFilters({ watchable, quality }: Pick<GameToolsProps, 'watchable' | 'quality'>) {
+  const off = (f: PageFilter) => (f.on ? undefined : 'max-sm:hidden');
+  if (!watchable && !quality) return null;
   return (
-    <>
+    <div className={cn('flex shrink-0 items-center gap-1.5', !watchable?.on && !quality?.on && 'max-sm:hidden')} data-testid="sports-filters">
       {watchable ? (
-        <FilterChip pressed={watchable.on} onClick={watchable.toggle} icon={<Tv aria-hidden size={16} className="shrink-0" />} count={watchable.count} title={watchable.hint} data-testid="sports-streams-only">
+        <FilterChip
+          pressed={watchable.on}
+          onClick={watchable.toggle}
+          icon={<Tv aria-hidden size={16} className="shrink-0" />}
+          count={watchable.count}
+          title={watchable.hint}
+          className={off(watchable)}
+          data-testid="sports-streams-only"
+        >
           {watchable.label}
         </FilterChip>
       ) : null}
       {quality ? (
-        <FilterChip pressed={quality.on} onClick={quality.toggle} icon={<Hd aria-hidden size={16} className="shrink-0" />} title={quality.hint} data-testid="sports-quality">
+        <FilterChip pressed={quality.on} onClick={quality.toggle} icon={<Hd aria-hidden size={16} className="shrink-0" />} title={quality.hint} className={off(quality)} data-testid="sports-quality">
           {quality.label}
         </FilterChip>
       ) : null}
-    </>
+    </div>
   );
 }
 
@@ -93,9 +104,7 @@ export function GameTools({ ref, ...p }: GameToolsProps & { ref?: RefObject<HTML
       </div>
       <div className="flex min-w-0 items-center gap-2.5">
         <DayStrip className="flex-1" days={p.days} value={p.day} today={p.today} onChange={p.onDay} panelIdPrefix={p.dayPanel} />
-        <div className="flex shrink-0 items-center gap-1.5 empty:hidden max-sm:hidden" data-testid="sports-filters">
-          <ChannelFilters watchable={p.watchable} quality={p.quality} />
-        </div>
+        <ChannelFilters watchable={p.watchable} quality={p.quality} />
       </div>
     </Tools>
   );
@@ -115,6 +124,7 @@ export function ThumbFilters({ tools, open, ...p }: GameToolsProps & { tools: Re
     return () => io.disconnect();
   }, [tools]);
   const viewName = p.view === null ? t('allSports') : p.view === 'mine' ? t('myTeams') : t(LEAGUE_KEYS[p.view]);
+  const named = [viewName, dayName(p.day), p.query.trim(), ...[p.watchable, p.quality].map((f) => (f?.on ? f.label : ''))].filter(Boolean);
   const close = () => p.onSheet(false);
   return (
     // In the page's flow, so its end has room for the button under the last thing there is to read.
@@ -123,7 +133,7 @@ export function ThumbFilters({ tools, open, ...p }: GameToolsProps & { tools: Re
         icon={<SlidersHorizontal aria-hidden size={16} />}
         onClick={() => p.onSheet(true)}
         aria-haspopup="dialog"
-        aria-label={[t('filters'), viewName, dayName(p.day)].join(listSeparator(i18n.language))}
+        aria-label={[t('filters'), ...named].join(listSeparator(i18n.language))}
         className={cn(
           'max-w-full bg-deep shadow-3 motion-safe:transition-[opacity,translate,visibility]',
           away || open ? 'pointer-events-auto' : 'invisible translate-y-3 opacity-0',

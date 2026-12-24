@@ -379,7 +379,7 @@ describe('the offline detail page', () => {
     expect(screen.getByTestId('page-title').textContent).toBeTruthy();
   });
 
-  it("draws the hero's icon buttons in the rounded square of Play and of the catalogue's detail heroes", async () => {
+  it("draws the hero's icon buttons with the corners of Play", async () => {
     rpc.handlers['myvideos.list'] = () => [
       makeDownload({ id: 7, title: 'Heat', status: 'completed', fileAvailable: true, fileName: 'Heat (1995).mkv', positionSeconds: 600 }),
     ];
@@ -389,9 +389,8 @@ describe('the offline detail page', () => {
     // Play, then Start over (a saved spot), Show in folder (the desktop app) and Remove.
     expect(buttons[0]).toBe(play);
     expect(buttons).toHaveLength(4);
-    for (const b of buttons) {
-      expect(b.className, b.getAttribute('aria-label') ?? '').toContain('rounded-md');
-      expect(b.className, b.getAttribute('aria-label') ?? '').not.toContain('rounded-full');
-    }
+    const corners = (b: HTMLElement) => b.className.split(/\s+/).filter((c) => c.startsWith('rounded-'));
+    expect(corners(play)).toEqual(['rounded-control']);
+    for (const b of buttons) expect(corners(b), b.getAttribute('aria-label') ?? '').toEqual(corners(play));
   });
 });

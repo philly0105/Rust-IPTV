@@ -2,6 +2,11 @@ import { useEffect, useRef, type ComponentPropsWithRef } from 'react';
 
 import { cn, scrollerOf } from '@/ui';
 
+export interface ToolsProps extends ComponentPropsWithRef<'div'> {
+  /** Stays on a phone too, for the one field a page is about (Search). */
+  pinned?: boolean;
+}
+
 /**
  * A page's row of tools: its groups or genres as chips, its filters, its search field. It stays under
  * the bar while the page scrolls, on the page's own colour once it does, so what passes under it does
@@ -9,7 +14,7 @@ import { cn, scrollerOf } from '@/ui';
  *
  * What the page scrolls to keeps clear of it (the scroller's scroll padding).
  */
-export function Tools({ className, children, ...rest }: ComponentPropsWithRef<'div'>) {
+export function Tools({ pinned = false, className, children, ...rest }: ToolsProps) {
   const box = useRef<HTMLDivElement>(null);
   const mark = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -23,7 +28,8 @@ export function Tools({ className, children, ...rest }: ComponentPropsWithRef<'d
         page.style.scrollPaddingTop = '';
         return;
       }
-      const top = parseFloat(getComputedStyle(el).top) || 0;
+      // A sticky offset counts from inside the scroller's padding, which keeps clear of the bar.
+      const top = (parseFloat(getComputedStyle(page).paddingTop) || 0) + (parseFloat(getComputedStyle(el).top) || 0);
       page.style.scrollPaddingTop = `${Math.round(top + el.offsetHeight + 12)}px`;
       io?.disconnect();
       // The mark stands where the row does until the row holds back and the mark goes on.
@@ -49,14 +55,18 @@ export function Tools({ className, children, ...rest }: ComponentPropsWithRef<'d
         ref={box}
         data-page-tools=""
         className={cn(
-          'group/tools top-[calc(var(--top-bar)-0.375rem)] z-4 flex shrink-0 items-center gap-2.5 px-(--page-gutter) py-1.5 sm:sticky max-sm:flex-wrap',
+          'group/tools -top-1.5 z-4 flex shrink-0 items-center gap-2.5 px-(--page-gutter) py-1.5',
+          pinned ? 'sticky' : 'sm:sticky max-sm:flex-wrap',
           className,
         )}
         {...rest}
       >
         <span
           aria-hidden
-          className="pointer-events-none absolute inset-x-0 -top-(--top-bar) -bottom-3 -z-1 bg-bg opacity-0 room-wash mask-[linear-gradient(#000_90%,transparent)] group-data-stuck/tools:opacity-100 max-sm:hidden"
+          className={cn(
+            'pointer-events-none absolute inset-x-0 -top-(--top-bar) -bottom-3 -z-1 bg-bg opacity-0 room-wash mask-[linear-gradient(#000_90%,transparent)] group-data-stuck/tools:opacity-100',
+            !pinned && 'max-sm:hidden',
+          )}
         />
         {children}
       </div>

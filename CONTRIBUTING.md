@@ -82,7 +82,7 @@ This runs, in order: `pnpm typecheck` (tsc-rs), `pnpm test` (vitest), `cargo tes
 
 ### Screenshots
 
-`e2e/screens.spec.ts` captures the main screens (dashboard, live TV, movie detail, player, multi-view, settings, lists, stats, the guide with its search, the tour and What's new) at 1280 x 800 and 390 x 844, in the dark, light and OLED themes, into `test-results/screens/<screen>-<viewport>-<theme>.png`. It also fails when a screen scrolls sideways. Run it alone with `pnpm e2e e2e/screens.spec.ts`; CI uploads the folder as the `screens` artifact. The README's images live in `docs/screenshots/`, whose README lists each file.
+`e2e/screens.spec.ts` captures the main screens (Home, live TV, movie detail, player, multi-view, settings, lists, stats, the guide with its search, the tour and What's new) at 1280 x 800 and 390 x 844, in the dark, light and OLED themes, into `test-results/screens/<screen>-<viewport>-<theme>.png`. It also fails when a screen scrolls sideways. Run it alone with `pnpm e2e e2e/screens.spec.ts`; CI uploads the folder as the `screens` artifact. The README's images live in `docs/screenshots/`, whose README lists each file.
 
 `tools/brand-icons.mjs` renders every app, installer and web icon from the SVG masters in `docs/brand/` (see the README there).
 

@@ -370,7 +370,7 @@
   background-color: rgb(255 255 255 / 0.23);
 }
 /* A title page's Play, Resume, Trailer and My List are the same pills as the banner's. */
-:root[data-service='viaplay'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action']:not([data-icon-only]) {
+:root[data-service='viaplay'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action']:not([data-icon-only]) {
   min-height: calc(46rem / 15);
   padding-inline: 1.5rem;
   font-size: calc(15.5rem / 15);
@@ -381,7 +381,7 @@
   padding: 0;
   aspect-ratio: 1;
 }
-:root[data-service='viaplay'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-icon-only] {
+:root[data-service='viaplay'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-icon-only] {
   inline-size: calc(46rem / 15);
   block-size: calc(46rem / 15);
   min-height: 0;

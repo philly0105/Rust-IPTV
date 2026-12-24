@@ -1,8 +1,7 @@
 /**
  * UI audit 2026-11-16, Live list lane: the group on search rows, "No guide data" inside a group,
- * provider heading rows, the number column's width, the name's tooltip, the arrows between the
- * group column and the channel list, one Tab stop for the group column, keys acting on the focused
- * row, the region options and the Manage dialog's region filter.
+ * provider heading rows, the number column's width, the name's tooltip, keys acting on the focused
+ * row and the Manage dialog's region filter.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -14,7 +13,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { queryClient } from '@/api/query';
 import type { Category, Channel, EpgNowNext } from '@/api/types';
 
-import { CategorySidebar } from '../components/CategorySidebar';
 import { ChannelList, resetChannelListMemory } from '../components/ChannelList';
 import { ManageCategoriesDialog } from '../components/ManageCategoriesDialog';
 import { QualityFilterButton } from '../components/QualityFilterButton';
@@ -206,88 +204,6 @@ const groups: Category[] = [
   { id: 'g4', name: 'US| SPORTS', itemCount: 6 },
 ] as Category[];
 
-function sidebar(activeId?: string, inDrawer?: boolean) {
-  return (
-    <CategorySidebar
-      inDrawer={inDrawer}
-      categories={groups}
-      hiddenCount={0}
-      isLoading={false}
-      error={null}
-      onRetry={() => undefined}
-      activeId={activeId}
-      hrefFor={(id) => `/s/src1/live${id ? `/${id}` : ''}`}
-      onManage={() => undefined}
-      totalLabel="All channels"
-      pinned={[
-        { id: '@favorites', label: 'Favorites', icon: null },
-        { id: '@recent', label: 'Recently watched', icon: null },
-      ]}
-      regionScope="src1:live"
-    />
-  );
-}
-
-describe('the group column', () => {
-  it('is one Tab stop, on the open link, across the pinned views, All channels and the groups (a11y-keyboard-04)', () => {
-    wrap(sidebar());
-    const stops = [...document.querySelectorAll<HTMLElement>('[data-cat-index]')].filter((el) => el.tabIndex === 0);
-    expect(stops.map((el) => el.dataset.catIndex)).toEqual(['all']);
-    cleanup();
-    wrap(sidebar('@recent'));
-    const open = [...document.querySelectorAll<HTMLElement>('[data-cat-index]')].filter((el) => el.tabIndex === 0);
-    expect(open.map((el) => el.dataset.catIndex)).toEqual(['pin-1']);
-  });
-
-  it('keeps the groups scroller out of the Tab order, so it is no unnamed stop (w-a11y-01)', () => {
-    wrap(sidebar());
-    expect(screen.getByTestId('group-list').getAttribute('tabindex')).toBe('-1');
-  });
-
-  it('names its region options by groups, and is as tall as the button beside it (live-15, live-03)', () => {
-    wrap(sidebar());
-    const select = screen.getByTestId('group-region') as HTMLSelectElement;
-    // Closed in the column's narrow header, "All" (v-themes-locales-08).
-    expect([...select.options].map((o) => o.text)).toEqual(['All', 'UK · United Kingdom · 2 groups', 'US · United States · 2 groups']);
-    expect(select.className).toContain('h-8');
-    expect(select.className).not.toContain('text-xs');
-  });
-
-  it('in the drawer leaves "Groups" to the drawer title and gives the region select the row in full words (v-phone-01, v-phone-12, w-a11y-12)', () => {
-    wrap(sidebar(undefined, true));
-    expect(screen.queryByRole('heading', { name: 'Groups' })).toBeNull();
-    const select = screen.getByTestId('group-region') as HTMLSelectElement;
-    expect(select.options[0]!.text).toBe('All regions');
-    expect(select.className).toContain('flex-1');
-    expect(select.className).not.toContain('max-w-28');
-  });
-});
-
-describe('arrows between the group column and the channel list (a11y-keyboard-02)', () => {
-  it('Right from a group goes to the list cursor, Left from a row back to the group column', async () => {
-    wrap(
-      <>
-        {sidebar('g2')}
-        <ChannelList
-          paged={pagedOf([makeChannel(0), makeChannel(1)])}
-          resetKey="k"
-          openOnDoubleClick={false}
-          now={Date.now()}
-          onPlay={() => undefined}
-          onToggleFavorite={() => undefined}
-          onContextMenu={() => undefined}
-        />
-      </>,
-    );
-    const group = await screen.findByRole('link', { name: /SPORTS \(UK\)/ });
-    group.focus();
-    fireEvent.keyDown(group, { key: 'ArrowRight' });
-    expect(document.activeElement).toBe(row(0));
-    fireEvent.keyDown(row(0)!, { key: 'ArrowLeft' });
-    expect(document.activeElement).toBe(group);
-  });
-});
-
 describe('Manage visible groups (live-10)', () => {
   it('filters by region, and its bulk buttons say they act on the rows shown', async () => {
     rpcMock.handlers['catalog.categories'] = () => groups;
@@ -308,7 +224,7 @@ describe('the quality filter button (live-09)', () => {
     const { rerender } = wrap(<QualityFilterButton min={null} hideUntagged={false} onChange={() => undefined} />);
     const button = screen.getByTestId('live-quality-filter');
     expect(button.textContent).toBe('Channel quality, Any quality');
-    expect(button.className).not.toContain('border-border');
+    expect(button.className.split(' ')).not.toContain('on-pale');
     rerender(
       <QueryClientProvider client={queryClient}>
         <I18nextProvider i18n={i18n}>
@@ -319,6 +235,6 @@ describe('the quality filter button (live-09)', () => {
       </QueryClientProvider>,
     );
     expect(screen.getByTestId('live-quality-filter').textContent).toContain('1080p+');
-    expect(screen.getByTestId('live-quality-filter').className).toContain('bg-fg');
+    expect(screen.getByTestId('live-quality-filter').className.split(' ')).toContain('on-pale');
   });
 });

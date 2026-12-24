@@ -19,8 +19,8 @@ import { batchedItemQuery, rpcKey, useRpcQuery } from '@/api/query';
 import type { RpcResult } from '@/api/transport';
 import { itemKey, type Channel, type ContentType, type EpgNowNext, type FavoriteEntry, type ItemKey, type ItemRef, type RecentEntry } from '@/api/types';
 
-import { foldForFilter } from '../components/CategorySidebar';
 import { MINUTE, ms } from '../lib/epgTime';
+import { foldForFilter } from '../lib/groupFilter';
 import { refreshNowNext } from './refreshNowNext';
 import type { PagedChannels } from './usePagedChannels';
 

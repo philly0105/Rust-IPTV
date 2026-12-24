@@ -7,8 +7,8 @@ import type { ContentType } from '@/api/types';
 import { intlLocale } from '@/lib/intl';
 import { Button, Checkbox, Dialog, ErrorState, SearchInput, Select, Skeleton, cn, errorDescription, useListVirtualizer, useRowHeight, useToast } from '@/ui';
 
+import { filterByName, foldForFilter } from '../lib/groupFilter';
 import { groupRegions, regionLabel } from '../lib/groupRegion';
-import { filterByName, foldForFilter } from './CategorySidebar';
 
 /** A group's row at 100 %, as in the Groups panel, and how much of it is air, which compact density tightens. */
 const ROW = 42;

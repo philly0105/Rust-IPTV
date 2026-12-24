@@ -13,8 +13,8 @@ import { useTranslation } from 'react-i18next';
 import { cn, fieldClass, Select, TOUCH_TARGET } from '@/ui';
 import { intlLocale } from '@/lib/intl';
 
+import { filterByName, foldForFilter } from '../lib/groupFilter';
 import { groupRegions, readRegion, writeRegion } from '../lib/groupRegion';
-import { filterByName, foldForFilter } from './CategorySidebar';
 import { ChannelName } from './ChannelLogo';
 import type { PickerSection } from './ScopePicker';
 

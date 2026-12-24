@@ -10,7 +10,6 @@ import { useRouteIntent } from '@/shell/routeIntent';
 import { KEEP_SCROLL } from '@/shell/scrollMemory';
 import { Button, ErrorState, SearchInput, Select, Skeleton, Switch, cn, useListVirtualizer, useRowHeight, useScaledPx } from '@/ui';
 
-import { filterByName, foldForFilter } from '../components/CategorySidebar';
 import { ChannelName } from '../components/ChannelLogo';
 import { HiddenChannelsButton } from '../components/HiddenChannelsButton';
 import { ToolPanel } from '../components/ToolPanel';
@@ -18,6 +17,7 @@ import { LIVE_VIEW_ID } from '../hooks/useLiveViewChannels';
 import { useLongPress } from '../hooks/useLongPress';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { plainChannelName } from '../lib/channelName';
+import { filterByName, foldForFilter } from '../lib/groupFilter';
 import { regionLabel, type GroupRegion } from '../lib/groupRegion';
 import { documentIsRtl } from '../lib/rtl';
 

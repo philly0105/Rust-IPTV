@@ -29,7 +29,6 @@
   "railFavorites": "Favorites",
   "railRecent": "Recent",
 
-  "searchEverything": "Search everything",
   "searchEverythingFor": "Search everything for \"{{query}}\"",
   "hideDetails": "Hide details",
   "showDetails": "Show details",

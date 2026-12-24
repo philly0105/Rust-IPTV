@@ -109,6 +109,7 @@
   "scFullscreen": "Volledig scherm (de speler tijdens het afspelen)",
   "shortcutsListLabel": "Lijst met sneltoetsen",
   "scListMove": "Door een lijst bewegen",
+  "scMove": "Over de pagina bewegen",
   "scListRun": "Geselecteerd item openen",
   "scListClose": "Lijst sluiten",
 
@@ -132,8 +133,6 @@
 
   "seeAll": "Alles bekijken",
   "loadingRail": "{{title}} laden",
-  "scrollBack": "Terug scrollen",
-  "scrollForward": "Vooruit scrollen",
   "radio": "Radio",
   "liveTv": "Live tv",
   "movie": "Film",

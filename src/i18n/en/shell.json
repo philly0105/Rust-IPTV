@@ -109,6 +109,7 @@
   "scFullscreen": "Fullscreen (the player while something plays)",
   "shortcutsListLabel": "Shortcut list",
   "scListMove": "Move through a list",
+  "scMove": "Move around the page",
   "scListRun": "Open the selected item",
   "scListClose": "Close the list",
 
@@ -132,8 +133,6 @@
 
   "seeAll": "See all",
   "loadingRail": "Loading {{title}}",
-  "scrollBack": "Scroll back",
-  "scrollForward": "Scroll forward",
   "radio": "Radio",
   "liveTv": "Live TV",
   "movie": "Movie",

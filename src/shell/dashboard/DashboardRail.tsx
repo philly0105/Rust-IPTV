@@ -1,28 +1,20 @@
-import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router';
 
-import { ErrorState, PosterWidthContext, SEE_ALL_LINK, SectionHeader, Skeleton, cn, useScaledPx } from '@/ui';
+import { ErrorState, PosterWidthContext, SectionHeader, ShelfArrows, Skeleton, cn, stepShelf, useOpenRow, useScaledPx, type OpenCards } from '@/ui';
 
+import { focusBar } from '../arrowFlow';
 import { PHONE_QUERY } from '../navigation';
 import { useMediaQuery } from '../useMediaQuery';
 import { RailDeferContext, firstScreenCards, settleFirstScreen, useFirstScreenSettled } from './firstScreen';
 import { readRailEmpty, writeRailEmpty } from './railEmpty';
 
-/** Arrow scrolls jump instantly under prefers-reduced-motion, like the CSS animations. */
-export function railScrollBehavior(): ScrollBehavior {
-  const reduced = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  return reduced ? 'auto' : 'smooth';
-}
-
 /**
  * Which step buttons a rail shows. `scrollLeft` runs 0..max in LTR and
  * 0..-max in RTL, so `|scrollLeft|` is the distance from the inline start in
  * both directions: Back needs room behind the start, Forward room before the end.
- * The buttons sit at `start-0`/`end-0` and `scrollBy` maps Back/Forward to the
- * inline direction, so no RTL special case belongs here.
+ * `stepShelf` maps the two to the inline direction, so no RTL special case belongs here.
  */
 export function dashRailButtons(scrollLeft: number, scrollWidth: number, clientWidth: number): { canPrev: boolean; canNext: boolean } {
   const pos = Math.abs(scrollLeft);
@@ -68,6 +60,13 @@ export interface DashboardRailProps<T> {
   phoneCardWidth?: number;
   /** Placeholder card aspect while loading (width / height). */
   skeletonAspect: number;
+  /** The cards are pictures alone (posters that open), so their placeholders have no caption lines. */
+  bare?: boolean;
+  /**
+   * The card a poster opens into while the pointer or the keyboard rests on it. The card marks its
+   * picture with `data-open-art`.
+   */
+  open?: OpenCards<T> | undefined;
   loading?: boolean;
   error?: unknown;
   /**
@@ -85,45 +84,27 @@ export interface DashboardRailProps<T> {
 }
 
 /**
- * The track's padding (focus rings and shadows room), shared by the skeleton row and the error
- * spacer so all three stand exactly as tall.
+ * The track's padding: room for the frame of a focused card, given back by its margin so the row
+ * stands where its heading leaves it.
  */
-const TRACK_PAD = 'pt-1 pb-3';
+const TRACK = '-my-1.5 flex py-1.5 px-(--page-gutter)';
 
-/**
- * A rail's step button, for the mouse (shown on the rail's hover, out of the tab order: the
- * keyboard has the arrows): a round button on the surface, centred on the cards' artwork (its
- * wrapper is the artwork's height, from the track's pt-1), so it never sits on a caption and
- * reads over any picture. A bare chevron on a 48 px fade was barely visible over artwork.
- * Marked pure: a top-level call kept this whole module in the cards chunk that Search, the
- * category grid, Live and the guide load (pnpm size:check).
- */
-const STEP_BUTTON = /* @__PURE__ */ cn(
-  'hidden size-10 items-center justify-center rounded-full bg-surface/90 text-fg shadow-2 ring-1 ring-edge hover:bg-surface-3 active:text-accent-pressed',
-  'opacity-0 group-hover/rail:opacity-100 motion-safe:transition-opacity [@media(hover:hover)]:flex',
-);
-
-/** The track's start gutter fades in, once it has scrolled from its start. */
-const GUTTER_FADE =
-  '[mask-image:linear-gradient(to_right,transparent,#000_var(--page-gutter))] rtl:[mask-image:linear-gradient(to_left,transparent,#000_var(--page-gutter))]';
-
-/**
- * One placeholder card, as tall as the cards it stands in for: the art at the rail's aspect,
- * then two caption lines of the cards' text-sm line height (1lh), the first after their mt-2.
- * Thinner bars with gap-2 between them came up 22 px short, so every rail grew as it loaded
- * (a 0.166 layout shift on the Arabic dashboard, L3-visual-14).
- */
-function SkeletonCard({ width, aspect }: { width: number; aspect: number }) {
+/** One placeholder card, as tall as the cards it stands in for: their art, then their two caption lines. */
+function SkeletonCard({ width, aspect, bare }: { width: number; aspect: number; bare: boolean }) {
   return (
     <div className="flex shrink-0 flex-col" style={{ width }} data-rail-skeleton-card="">
       <div className="skeleton-surface w-full rounded-lg motion-safe:animate-shimmer" style={{ aspectRatio: aspect }} />
-      {/* The cards' caption lines (CAPTION_TITLE, CAPTION_META in cards.tsx). */}
-      <div className="mt-2 flex h-[1lh] items-center text-body-sm">
-        <Skeleton className="h-3.5 w-4/5" />
-      </div>
-      <div className="flex h-[1lh] items-center text-caption">
-        <Skeleton className="h-3 w-1/2 opacity-70" />
-      </div>
+      {!bare && (
+        // The cards' caption lines (CAPTION_TITLE, CAPTION_META in cards.tsx).
+        <>
+          <div className="mt-3 flex h-5.5 items-center">
+            <Skeleton className="h-3.5 w-4/5" />
+          </div>
+          <div className="flex h-5.5 items-center">
+            <Skeleton className="h-3 w-1/2 opacity-70" />
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -148,10 +129,8 @@ function focusFirst(selector: string): boolean {
   return !!el;
 }
 
-/** Above the first rail: the hero's first action (Resume or Play, else Details). */
-const HERO_ACTION = '[data-testid="hero-slide"] button:not(:disabled), [data-testid="hero-slide"] a[href]';
-/** Before a rail's first card: the app rail's link to this page (the rail is not mounted on a phone). */
-const APP_RAIL_CURRENT = '[data-testid="shell-rail"] [aria-current="page"]';
+/** Above the first rail: the hero's main action (Watch or Play, else Details). */
+const HERO_ACTION = '[data-hero] [data-hero-actions] :is(button:not(:disabled), a[href])';
 
 interface RailCardSlotProps<T> {
   item: T;
@@ -169,11 +148,10 @@ const RailCardSlot = memo(function RailCardSlot<T>({ item, tabIndex, renderCard 
 }) as <T>(props: RailCardSlotProps<T>) => ReactNode;
 
 /**
- * Horizontal, snap-scrolling rail of cards. One tab stop per rail (roving
- * tabindex); ArrowLeft/Right/Home/End move within it, ArrowUp/Down jump to
- * the same position in the neighbouring rail. At the edges the arrows cross
- * regions: Up from the first rail to the hero's actions, toward the inline
- * start from the first card to the app rail. Empty rails render nothing.
+ * A row of cards that scrolls sideways. One Tab stop per row (roving tabindex); Left, Right, Home and
+ * End move within it, Up and Down jump to the same position in the row above or below, and Up from
+ * the first row goes to the hero's main button, or to the bar on a page without one. Empty rows
+ * render nothing.
  */
 export function DashboardRail<T>({
   id,
@@ -184,6 +162,8 @@ export function DashboardRail<T>({
   cardWidth,
   phoneCardWidth,
   skeletonAspect,
+  bare = false,
+  open,
   loading,
   error,
   loaded = false,
@@ -212,8 +192,6 @@ export function DashboardRail<T>({
   const deferred = useContext(RailDeferContext) && !settled;
   const drawn = settled ? count : deferred ? 0 : Math.min(count, firstScreenCards(width));
   const trackShown = !error && drawn > 0;
-  /** The cards' artwork height: the step buttons centre on it. */
-  const artHeight = Math.round(width / skeletonAspect);
   // Whether the track sat at its inline start before the last render.
   const atStartRef = useRef(true);
   // The track element and item order the last commit showed.
@@ -221,8 +199,13 @@ export function DashboardRail<T>({
   const orderKey = items?.map(getKey).join('\u0000') ?? '';
   // The card that holds focus (on the card or on its menu button), by key and place in the rail.
   const focusedRef = useRef<{ key: string; index: number } | null>(null);
+  const opening = useOpenRow(trackRef, {
+    enabled: !!open && trackShown,
+    resetKey: orderKey,
+    onOpen: (index) => open?.onOpen?.(index === null ? null : (items?.[index] ?? null)),
+  });
 
-  // Scroll snapping keeps the previously snapped card snapped across layout
+  // Scroll snapping (under a finger) keeps the previously snapped card snapped across layout
   // changes; when the items reorder (e.g. sources ranked once recents load) the
   // first card moves and the browser follows it to the end. A rail that was at
   // its start stays at its start.
@@ -305,13 +288,6 @@ export function DashboardRail<T>({
 
   if (!error && count === 0 && (!loading || wasEmpty)) return null;
 
-  const scrollBy = (dir: 1 | -1) => {
-    const el = trackRef.current;
-    if (!el) return;
-    const rtl = getComputedStyle(el).direction === 'rtl';
-    el.scrollBy({ left: dir * (rtl ? -1 : 1) * el.clientWidth * 0.85, behavior: railScrollBehavior() });
-  };
-
   const onKeyDown = (e: KeyboardEvent<HTMLUListElement>) => {
     // The whole row before a move: End, or a step past the last card drawn so far, needs it.
     if (!settled) flushSync(() => settleFirstScreen(true));
@@ -320,16 +296,6 @@ export function DashboardRail<T>({
     if (cur < 0) return;
     const rtl = getComputedStyle(e.currentTarget).direction === 'rtl';
     let next = -1;
-    // An arrow toward the inline start on the first card leaves for the app rail, so arrows alone
-    // (a remote) reach the navigation.
-    const toStart = e.key === (rtl ? 'ArrowRight' : 'ArrowLeft');
-    if (toStart && cur === 0) {
-      if (focusFirst(APP_RAIL_CURRENT)) {
-        e.preventDefault();
-        e.stopPropagation();
-      }
-      return;
-    }
     switch (e.key) {
       case 'ArrowRight':
         next = rtl ? cur - 1 : cur + 1;
@@ -345,10 +311,9 @@ export function DashboardRail<T>({
         break;
       case 'ArrowDown':
       case 'ArrowUp':
-        // Up from the first rail goes to the hero's actions.
         if (
           sectionRef.current &&
-          (focusAdjacentRail(sectionRef.current, e.key === 'ArrowDown' ? 1 : -1, cur) || (e.key === 'ArrowUp' && focusFirst(HERO_ACTION)))
+          (focusAdjacentRail(sectionRef.current, e.key === 'ArrowDown' ? 1 : -1, cur) || (e.key === 'ArrowUp' && (focusFirst(HERO_ACTION) || focusBar())))
         ) {
           e.preventDefault();
           e.stopPropagation();
@@ -365,6 +330,8 @@ export function DashboardRail<T>({
   };
 
   const headingId = `rail-${id}-title`;
+  // Wide pictures stand a little further apart than posters.
+  const gap = skeletonAspect > 1 ? 'gap-4.5' : 'gap-4';
 
   return (
     <section
@@ -374,37 +341,24 @@ export function DashboardRail<T>({
       // The shell's skip link lands on the first rail's card in focus, past the hero (the first rail wins).
       data-skip-target=""
       data-testid={`dashboard-rail-${id}`}
-      className="group/rail relative flex flex-col gap-3"
+      className="relative flex flex-col gap-2.5"
     >
-      {meta ? (
-        // The kit's SectionHeader draws a count inside its heading; a rail's meta (My List's
-        // "11 titles") stays beside it, so the heading's name is the title alone. Same row.
-        <div className="flex min-h-8 items-center justify-between gap-4 px-(--page-gutter)">
-          <div className="flex min-w-0 items-baseline gap-2">
-            <h2 id={headingId} dir="auto" title={title} className="truncate text-title-sm text-fg">
-              {title}
-            </h2>
-            {meta}
-          </div>
-          {seeAll && (
-            // The kit's See all link, with its 44 px touch band, as SectionHeader draws it.
-            <Link to={seeAll.to} className={cn(SEE_ALL_LINK, 'shrink-0')}>
-              {seeAll.label ?? t('seeAll')}
-              <ChevronRight aria-hidden size={16} className="rtl:rotate-180" />
-            </Link>
-          )}
-        </div>
-      ) : (
-        <SectionHeader id={headingId} title={title} seeAll={seeAll} className="px-(--page-gutter)" />
-      )}
+      <SectionHeader
+        id={headingId}
+        title={title}
+        meta={meta}
+        seeAll={seeAll}
+        className="px-(--page-gutter)"
+        // For the mouse: the row has one Tab stop and the arrow keys.
+        action={trackShown && <ShelfArrows mouseOnly back={canPrev} next={canNext} onStep={(dir) => trackRef.current && stepShelf(trackRef.current, dir)} />}
+      />
 
       {error ? (
         // One grid cell holds an invisible skeleton card and the error, so the error box is
         // at least as tall as the skeleton it replaces; the row layout keeps it from being taller.
-        <div className="mx-(--page-gutter) grid rounded-lg border border-edge bg-surface" data-testid="dashboard-rail-error">
-          {/* -my-px: the box's 1px border plus this cell equal the bare skeleton row. */}
-          <div aria-hidden className={cn('invisible col-start-1 row-start-1 -my-px', TRACK_PAD)} data-rail-error-spacer="">
-            <SkeletonCard width={width} aspect={skeletonAspect} />
+        <div className="mx-(--page-gutter) grid rounded-xl bg-surface" data-testid="dashboard-rail-error">
+          <div aria-hidden className="invisible col-start-1 row-start-1" data-rail-error-spacer="">
+            <SkeletonCard width={width} aspect={skeletonAspect} bare={bare} />
           </div>
           <ErrorState
             error={error}
@@ -415,63 +369,55 @@ export function DashboardRail<T>({
           />
         </div>
       ) : (loading && count === 0) || drawn === 0 ? (
-        <div className={cn('flex gap-4 overflow-hidden px-(--page-gutter)', TRACK_PAD)} aria-busy="true" aria-label={t('loadingRail', { title })}>
+        <div className={cn('overflow-hidden', TRACK, gap)} aria-busy="true" aria-label={t('loadingRail', { title })}>
           {Array.from({ length: 8 }, (_, i) => (
-            <SkeletonCard key={i} width={width} aspect={skeletonAspect} />
+            <SkeletonCard key={i} width={width} aspect={skeletonAspect} bare={bare} />
           ))}
         </div>
       ) : (
-        <div className="relative">
-          <ul
-            ref={trackRef}
-            onKeyDown={onKeyDown}
-            onFocus={(e) => {
-              const cards = Array.from(trackRef.current?.querySelectorAll<HTMLElement>('[data-rail-card]') ?? []);
-              const i = cards.indexOf(e.target as HTMLElement);
-              if (i >= 0 && i !== focusIndex) setFocusIndex(i);
-              // The card, or its menu button: both sit in the card's list item.
-              const li = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-rail-key]') : null;
-              const track = trackRef.current;
-              if (li && track?.contains(li)) focusedRef.current = { key: li.dataset['railKey']!, index: Array.prototype.indexOf.call(track.children, li) };
-            }}
-            onBlur={(e) => {
-              // Focus left the rail (a menu it opened counts: the menu hands focus back on close).
-              if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) focusedRef.current = null;
-            }}
-            aria-labelledby={headingId}
-            className={cn(
-              // The track bleeds to the window edge; its padding is the page gutter, so the first card
-              // lines up with the header title and the page, and snapping keeps that inset.
-              'flex snap-x snap-mandatory scroll-px-(--page-gutter) gap-4 overflow-x-auto overflow-y-visible px-(--page-gutter) scrollbar-none motion-safe:scroll-smooth',
-              TRACK_PAD,
-              // Scrolled on, the card cut off in the start gutter fades out instead of showing a sliver.
-              canPrev && GUTTER_FADE,
-            )}
-          >
-            {/* The cards' artwork fills the card, so it loads at this width without measuring (SH-6). */}
-            <PosterWidthContext.Provider value={width}>
-              {(drawn < count ? items!.slice(0, drawn) : items!).map((item, i) => (
-                <li key={getKey(item)} data-rail-key={getKey(item)} className="shrink-0 snap-start" style={{ width }}>
+        <ul
+          ref={trackRef}
+          onKeyDown={onKeyDown}
+          onFocus={(e) => {
+            opening.handlers.onFocus(e);
+            const cards = Array.from(trackRef.current?.querySelectorAll<HTMLElement>('[data-rail-card]') ?? []);
+            const i = cards.indexOf(e.target as HTMLElement);
+            if (i >= 0 && i !== focusIndex) setFocusIndex(i);
+            // The card, or its menu button: both sit in the card's list item.
+            const li = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-rail-key]') : null;
+            const track = trackRef.current;
+            if (li && track?.contains(li)) focusedRef.current = { key: li.dataset['railKey']!, index: Array.prototype.indexOf.call(track.children, li) };
+          }}
+          onBlur={(e) => {
+            opening.handlers.onBlur(e);
+            // Focus left the rail (a menu it opened counts: the menu hands focus back on close).
+            if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) focusedRef.current = null;
+          }}
+          onPointerMove={open && opening.handlers.onPointerMove}
+          onPointerLeave={open && opening.handlers.onPointerLeave}
+          aria-labelledby={headingId}
+          className={cn(
+            // The track bleeds to the window edge; its padding is the page gutter, so the first card
+            // lines up with the heading and the page. Cards snap under a finger only: a mouse steps by
+            // whole cards already, and a card that slides aside for an opening one would snap back.
+            'scroll-px-(--page-gutter) overflow-x-auto overflow-y-visible scrollbar-none pointer-coarse:snap-x',
+            TRACK,
+            gap,
+          )}
+        >
+          {/* The cards' artwork fills the card, so it loads at this width without measuring (SH-6). */}
+          <PosterWidthContext.Provider value={width}>
+            {(drawn < count ? items!.slice(0, drawn) : items!).map((item, i) => {
+              const at = open && opening.at(i);
+              return (
+                <li key={getKey(item)} data-rail-key={getKey(item)} data-open-cell={open ? i : undefined} className="relative shrink-0 snap-start" style={{ width }}>
                   <RailCardSlot item={item} tabIndex={i === focusIndex ? 0 : -1} renderCard={renderCard} />
+                  {at ? open.render(item, i, at) : null}
                 </li>
-              ))}
-            </PosterWidthContext.Provider>
-          </ul>
-          {canPrev && (
-            <div className="absolute start-0 top-1 flex items-center ps-2" style={{ height: artHeight }}>
-              <button type="button" tabIndex={-1} aria-label={t('scrollBack')} onClick={() => scrollBy(-1)} className={STEP_BUTTON}>
-                <ChevronLeft aria-hidden size={22} className="rtl:rotate-180" />
-              </button>
-            </div>
-          )}
-          {canNext && (
-            <div className="absolute end-0 top-1 flex items-center pe-2" style={{ height: artHeight }}>
-              <button type="button" tabIndex={-1} aria-label={t('scrollForward')} onClick={() => scrollBy(1)} className={STEP_BUTTON}>
-                <ChevronRight aria-hidden size={22} className="rtl:rotate-180" />
-              </button>
-            </div>
-          )}
-        </div>
+              );
+            })}
+          </PosterWidthContext.Provider>
+        </ul>
       )}
     </section>
   );

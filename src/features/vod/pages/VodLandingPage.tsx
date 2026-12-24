@@ -13,6 +13,7 @@ import { groupRegion, groupRegions, readRegion, writeRegion, type GroupRegion } 
 import { snapshotTitle } from '@/lib/title';
 
 import { CatalogRail, type CatalogRailProps } from '../components/CatalogRail';
+import { titleOf, useOpenTitles } from '../components/OpenTitle';
 import { CategoryIndex, FROM_LANDING, categoryEntries, type CategoryEntry } from '../components/CategoryIndex';
 import { HiddenCategoriesDialog } from '../components/HiddenCategoriesDialog';
 import { myListTarget, PosterCard } from '../components/PosterCard';
@@ -346,6 +347,7 @@ export function VodLandingPage({ kind }: { kind: VodKind }) {
   const isEmptySource =
     source.data && source.data.kind !== 'stalker' && sourceCount === 0 && shownCats && shownCats.length === 0 && hiddenCount === 0;
   const allHref = hrefFor(ALL_CATEGORIES);
+  const open = useOpenTitles<VodItem | SeriesItem>({ title: titleOf, sourceKind: () => sourceKind, menu: railMenu });
   // One failure, one message (states-feedback-05): when the categories and Recently added both
   // fail, the library itself is failing, and every rail below would draw the same error with its
   // own Try again. One error with one retry stands in for the chips, the rails and the index, as
@@ -410,6 +412,7 @@ export function VodLandingPage({ kind }: { kind: VodKind }) {
               empty={recent.isError ? <ErrorState size="inline" error={recent.error} onRetry={() => void recent.refetch()} /> : undefined}
               myList={myListTarget}
               menu={railMenu}
+              open={open}
               render={(item, i, rail) => card(item, i, rail, watched.has(itemKey(item.ref)))}
             />
             {/* A Stalker portal sorts by name or by date added only: its "top rated" would be the newest. */}

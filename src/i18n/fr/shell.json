@@ -109,6 +109,7 @@
   "scFullscreen": "Plein écran (le lecteur pendant une lecture)",
   "shortcutsListLabel": "Liste des raccourcis",
   "scListMove": "Se déplacer dans une liste",
+  "scMove": "Se déplacer dans la page",
   "scListRun": "Ouvrir l'élément sélectionné",
   "scListClose": "Fermer la liste",
 
@@ -133,8 +134,6 @@
 
   "seeAll": "Voir tout",
   "loadingRail": "Chargement de {{title}}",
-  "scrollBack": "Défiler vers l'arrière",
-  "scrollForward": "Défiler vers l'avant",
   "radio": "Radio",
   "liveTv": "TV en direct",
   "movie": "Film",

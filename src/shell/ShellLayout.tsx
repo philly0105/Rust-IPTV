@@ -14,6 +14,7 @@ import '@/i18n';
 import { focusToasts, ToastViewport } from '@/ui';
 import { isTypingTarget } from '@/ui/focus';
 
+import { arrowMove, enterPage, skipToContent } from './arrowFlow';
 import { ConnectionBanner, ConnectionWatcher } from './connection';
 import { ContextPanel } from './ContextPanel';
 import { useLanguageSync, useLastRoutePersistence, useShellEvents, useWindowStatePersistence } from './effects';
@@ -23,7 +24,7 @@ import { DocumentTitle, PageHead } from './PageHead';
 import { SecureContextNotice } from './SecureContextNotice';
 import { useOutletScrollMemory } from './scrollMemory';
 import { bufferPaletteKeys } from './paletteKeys';
-import { modalOpen, useShortcut } from './shortcuts';
+import { modalOpen, useShortcut, type ShortcutOptions } from './shortcuts';
 import { PLAYER_PREFETCH_DELAY_MS, scheduleIdleLoad, schedulePlayerLoad } from './idleLoad';
 import { ShellSkeleton } from './ShellSkeleton';
 import { useShellStore, type ShellStore } from './store';
@@ -265,6 +266,26 @@ function GlobalShortcuts() {
     },
     { description: t('scStreaming'), area, enabled: streamingShown },
   );
+  // The arrows move around the page, unless something on it wants them (arrowFlow.ts). Not in a
+  // streaming service's look, which has its own keys.
+  const arrows = useShellStore((s) => s.takeover === null);
+  const move = useRef<(() => void) | null>(null);
+  const flow: ShortcutOptions = {
+    description: t('scMove'),
+    area: 'Navigation',
+    enabled: arrows,
+    global: true,
+    priority: -1,
+    when: (e) => {
+      move.current = modalOpen() ? null : arrowMove(e);
+      return move.current !== null;
+    },
+  };
+  const flowTo = () => move.current?.();
+  useShortcut('arrowup', flowTo, flow);
+  useShortcut('arrowdown', flowTo, flow);
+  useShortcut('arrowleft', flowTo, flow);
+  useShortcut('arrowright', flowTo, flow);
   useShortcut('f11', toggleFullscreenKey, { description: t('scFullscreen'), area, allowInInput: true, allowInModal: true });
   useShortcut(
     'escape',
@@ -284,22 +305,7 @@ function GlobalShortcuts() {
   return null;
 }
 
-/** The first control a `data-skip-target="first"` region hands focus to. */
-const FIRST_CONTROL = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]';
-
-/**
- * The skip link's target: the page's first `[data-skip-target]` (its main list, grid or rail), at
- * the item in it that takes Tab (the roving row, cell or card), else `main#main` itself. A region
- * of plain controls (a settings section) says `data-skip-target="first"`: its first control.
- * Exported for tests.
- */
-export function skipToContent(): void {
-  const main = document.getElementById('main');
-  const target = main?.querySelector<HTMLElement>('[data-skip-target]');
-  const into = target?.querySelector<HTMLElement>(target.dataset['skipTarget'] === 'first' ? FIRST_CONTROL : '[tabindex="0"]') ?? target;
-  into?.focus();
-  if (!into || document.activeElement !== into) main?.focus();
-}
+export { skipToContent } from './arrowFlow';
 
 const NON_TEXT_INPUTS = new Set(['button', 'checkbox', 'radio', 'range', 'submit', 'reset', 'color', 'file', 'image']);
 
@@ -561,7 +567,7 @@ export function ShellLayout() {
         <GlobalShortcuts />
         <ConnectionBanner />
         <div className="relative flex min-h-0 flex-1">
-          {phone ? !barAway && <PhoneBar /> : (!barAway || (navPeek && !takeover)) && <TopBar intoPage={skipToContent} />}
+          {phone ? !barAway && <PhoneBar /> : (!barAway || (navPeek && !takeover)) && <TopBar intoPage={enterPage} />}
           {!phone && stepAside && !takeover && (navPeek ? <BarScrim /> : <BarAsideButton />)}
           {/*
             The outlet is a bounded flex column at every width: the row above has a definite height

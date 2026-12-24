@@ -109,6 +109,7 @@
   "scFullscreen": "Pantalla completa (el reproductor mientras algo se reproduce)",
   "shortcutsListLabel": "Lista de atajos",
   "scListMove": "Moverse por una lista",
+  "scMove": "Moverse por la página",
   "scListRun": "Abrir el elemento seleccionado",
   "scListClose": "Cerrar la lista",
 
@@ -133,8 +134,6 @@
 
   "seeAll": "Ver todo",
   "loadingRail": "Cargando {{title}}",
-  "scrollBack": "Desplazar hacia atrás",
-  "scrollForward": "Desplazar hacia adelante",
   "radio": "Radio",
   "liveTv": "TV en vivo",
   "movie": "Película",

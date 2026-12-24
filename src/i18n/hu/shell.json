@@ -109,6 +109,7 @@
   "scFullscreen": "Teljes képernyő (lejátszás közben a lejátszó)",
   "shortcutsListLabel": "Billentyűparancsok listája",
   "scListMove": "Mozgás a listában",
+  "scMove": "Mozgás az oldalon",
   "scListRun": "A kijelölt elem megnyitása",
   "scListClose": "A lista bezárása",
 
@@ -132,8 +133,6 @@
 
   "seeAll": "Összes megjelenítése",
   "loadingRail": "{{title}} betöltése",
-  "scrollBack": "Görgetés vissza",
-  "scrollForward": "Görgetés előre",
   "radio": "Rádió",
   "liveTv": "Élő tévéadás",
   "movie": "Film",

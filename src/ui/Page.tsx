@@ -79,6 +79,8 @@ export interface SectionHeaderProps {
   title: ReactNode;
   /** A number after the title, muted. */
   count?: ReactNode;
+  /** The same place for what is not part of the heading's name ("11 titles", a badge). */
+  meta?: ReactNode;
   /** Where "See all" goes; the link text defaults to "See all". */
   seeAll?: { to: string; label?: ReactNode };
   /** Controls on the inline end, before See all (rail arrows, a sort menu). */
@@ -90,9 +92,8 @@ export interface SectionHeaderProps {
 }
 
 /**
- * The "See all" link in a section's heading row, for a row that builds its own heading (a
- * dashboard rail with a meta line beside the title). A bare pill, so it reads as something to
- * press; on a touch screen an invisible band takes its target to 44 px.
+ * The "See all" link in a section's heading row. A bare pill, so it reads as something to press; on a
+ * touch screen an invisible band takes its target to 44 px.
  */
 export const SEE_ALL_LINK =
   'relative inline-flex h-9 shrink-0 items-center gap-1 rounded-control px-3 text-ui font-medium whitespace-nowrap text-fg-muted hover:bg-active hover:text-fg active:bg-pressed ' +
@@ -104,7 +105,7 @@ export const SEE_ALL_LINK =
  * See all follows the words it belongs to: at the far end of a wide window it was a glance and a
  * long reach away from them.
  */
-export function SectionHeader({ title, count, seeAll, action, as: Heading = 'h2', id, className }: SectionHeaderProps) {
+export function SectionHeader({ title, count, meta, seeAll, action, as: Heading = 'h2', id, className }: SectionHeaderProps) {
   const { t } = useTranslation('common');
   return (
     <div className={cn('flex min-h-11 items-center gap-2', className)}>
@@ -112,6 +113,7 @@ export function SectionHeader({ title, count, seeAll, action, as: Heading = 'h2'
         <span className="truncate">{title}</span>
         {count !== undefined && count !== null && <span className="shrink-0 text-ui font-normal tracking-normal text-fg-subtle tabular">{count}</span>}
       </Heading>
+      {meta}
       {seeAll && (
         <Link to={seeAll.to} className={SEE_ALL_LINK}>
           {seeAll.label ?? t('seeAll')}

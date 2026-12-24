@@ -1,5 +1,5 @@
 /**
- * Playing from Home and the command palette. The player loads on the press (performance audit
+ * Playing from Home and the command palette, in the full window unless `fill` is false. The player loads on the press (performance audit
  * SH-2), so neither chunk carries it. A series episode also gets the series queue, so the next
  * episode follows on its own, as it does from the detail page and from Recently watched (library
  * resumePosition); without it the player had no Up next and playback stopped after the episode.
@@ -9,7 +9,7 @@ export type PlayItemArgs = Parameters<typeof import('@/features/player').playIte
 
 export async function playFromShell(args: PlayItemArgs): Promise<void> {
   const { playItem } = await import('@/features/player');
-  await playItem(args);
+  await playItem({ fill: true, ...args });
   if (args.ref.contentType !== 'series' || !args.episodeId) return;
   // Light (the player is in by now): the series detail is fetched and the queue starts only if
   // this episode is the one playing (a refused PIN leaves what played alone).

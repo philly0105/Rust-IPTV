@@ -375,7 +375,7 @@ export function SearchPage({ scoped }: { scoped?: boolean }) {
   const playChannel = useCallback(
     (c: Channel, hit: SearchHit) => {
       if (!hit.sourceKind) return;
-      const args: PlayItemArgs = { ref: c.ref, title: c.name, isLive: true, isRadio: c.isRadio, sourceKind: hit.sourceKind };
+      const args: PlayItemArgs = { ref: c.ref, title: c.name, isLive: true, isRadio: c.isRadio, sourceKind: hit.sourceKind, fill: true };
       if (c.logoUrl) args.posterUrl = c.logoUrl;
       if (c.categoryId) args.categoryId = c.categoryId;
       // The player loads on the press, as on Home (performance audit SH-2): a static import of the

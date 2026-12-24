@@ -56,6 +56,7 @@ export async function openEntry(
     isLive: true,
     isRadio: ref.contentType === 'radio',
     sourceKind: source.kind,
+    fill: true,
   };
   if (snapshot.subtitle) args.subtitle = snapshot.subtitle;
   if (snapshot.posterUrl) args.posterUrl = snapshot.posterUrl;
@@ -75,7 +76,7 @@ export async function openEntry(
 export async function resumePosition(p: PlaybackPosition, source: Source | undefined): Promise<void> {
   if (!source) throw new SourceGoneError();
   const title = p.snapshot?.title ?? p.ref.itemId;
-  const args: Parameters<typeof playItem>[0] = { ref: p.ref, title, isLive: false, isRadio: false, sourceKind: source.kind };
+  const args: Parameters<typeof playItem>[0] = { ref: p.ref, title, isLive: false, isRadio: false, sourceKind: source.kind, fill: true };
   if (p.episodeId) args.episodeId = p.episodeId;
   if (p.snapshot?.subtitle) args.subtitle = p.snapshot.subtitle;
   if (p.snapshot?.posterUrl) args.posterUrl = p.snapshot.posterUrl;

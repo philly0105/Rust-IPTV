@@ -42,7 +42,7 @@ export async function playDownload(d: Download, opts?: DownloadStart): Promise<v
   if (!source.subtitle && d.subtitle) source.subtitle = d.subtitle;
   if (!source.posterUrl && d.posterUrl) source.posterUrl = d.posterUrl;
   source.resumeSeconds = downloadStartSeconds(d, opts);
-  await playSource(source);
+  await playSource(source, { fill: true });
   trackDownloadPosition(usePlayerStore, d.id, source.url);
 }
 
@@ -60,6 +60,6 @@ export async function playActiveCatchupDownload(d: Download): Promise<void> {
     isLive: false,
     isRadio: false,
   };
-  await playSource(source);
+  await playSource(source, { fill: true });
   trackDownloadPosition(usePlayerStore, d.id, source.url);
 }

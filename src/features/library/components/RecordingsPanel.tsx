@@ -47,7 +47,7 @@ export function usePlayRecording(): (f: RecordingFile) => Promise<void> {
   return useCallback(
     async (f: RecordingFile) => {
       try {
-        await playSource(await rpc('recordings.playSource', { id: f.id }));
+        await playSource(await rpc('recordings.playSource', { id: f.id }), { fill: true });
       } catch (e) {
         toast({ variant: 'error', title: t('recPlayFailed'), description: errorDescription(e) });
         void invalidate('recordings.');

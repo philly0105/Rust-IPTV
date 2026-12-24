@@ -75,6 +75,7 @@ export function StatsPage() {
       isLive: true,
       isRadio: item.ref.contentType === 'radio',
       sourceKind: source.kind,
+      fill: true,
     }).catch((err: unknown) => {
       toast({ variant: 'error', title: t('playFailed', { title: item.title }), description: errorDescription(err) });
     });

@@ -109,6 +109,7 @@
   "scFullscreen": "全屏（播放时为播放器）",
   "shortcutsListLabel": "快捷键列表",
   "scListMove": "在列表中移动",
+  "scMove": "在页面中移动",
   "scListRun": "打开所选项目",
   "scListClose": "关闭列表",
 
@@ -132,8 +133,6 @@
 
   "seeAll": "查看全部",
   "loadingRail": "正在加载 {{title}}",
-  "scrollBack": "向后滚动",
-  "scrollForward": "向前滚动",
   "radio": "广播",
   "liveTv": "直播电视",
   "movie": "电影",

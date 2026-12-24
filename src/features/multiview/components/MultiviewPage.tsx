@@ -299,6 +299,7 @@ export function MultiviewPage() {
         isLive: true,
         isRadio: false,
         sourceKind: source.kind,
+        fill: true,
         ...(tile.logo ? { posterUrl: tile.logo } : {}),
         ...(tile.categoryId ? { categoryId: tile.categoryId } : {}),
       }).catch(() => toast({ variant: 'error', title: t('errorGenericTitle'), description: t('errorGeneric') }));

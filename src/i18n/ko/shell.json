@@ -109,6 +109,7 @@
   "scFullscreen": "전체 화면(재생 중에는 플레이어)",
   "shortcutsListLabel": "단축키 목록",
   "scListMove": "목록에서 이동",
+  "scMove": "페이지 안에서 이동",
   "scListRun": "선택한 항목 열기",
   "scListClose": "목록 닫기",
 
@@ -132,8 +133,6 @@
 
   "seeAll": "모두 보기",
   "loadingRail": "{{title}} 불러오는 중",
-  "scrollBack": "뒤로 스크롤",
-  "scrollForward": "앞으로 스크롤",
   "radio": "라디오",
   "liveTv": "라이브 TV",
   "movie": "영화",

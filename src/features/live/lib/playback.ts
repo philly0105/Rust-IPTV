@@ -83,6 +83,7 @@ export async function openCatchupSource(
 }
 
 /**
+ * A press on Watch: the channel plays in the full window.
  * `displayName`: the name the live views show (`settings.stripCountryPrefix`); it titles the player and history.
  * The row goes along, so an M3U channel with its URL plays without a `catalog.item` lookup.
  */
@@ -98,6 +99,7 @@ export function playChannel(channel: Channel, kind: SourceKind, nowTitle?: strin
     // The parental gate checks group locks with it (C2).
     ...(channel.categoryId ? { categoryId: channel.categoryId } : {}),
     channel,
+    fill: true,
   });
 }
 
@@ -160,7 +162,7 @@ async function catchupPlaybackSource(channel: Channel, kind: SourceKind, program
 }
 
 /**
- * Plays an archived programme: the portal's timeshift link, or the M3U `catchup` URL.
+ * Plays an archived programme in the full window: the portal's timeshift link, or the M3U `catchup` URL.
  * `displayName` (the name the live views show) titles the player when given.
  */
 export async function playCatchup(
@@ -172,10 +174,7 @@ export async function playCatchup(
   resumeSeconds?: number,
 ): Promise<void> {
   const src = await catchupPlaybackSource(channel, kind, program, now, displayName);
-  await playSource({
-    ...src,
-    ...(resumeSeconds !== undefined ? { resumeSeconds } : {}),
-  });
+  await playSource({ ...src, ...(resumeSeconds !== undefined ? { resumeSeconds } : {}) }, { fill: true });
 }
 
 /**

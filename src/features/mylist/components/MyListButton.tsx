@@ -167,8 +167,7 @@ function MyListButtonBody({
         data-variant="round"
         data-state={status}
         data-in-list={inList || undefined}
-        // A saved title reads as pressed (the neutral selected fill), not amber: saved is a state, not an action.
-        className={cn(inList && 'bg-selected text-fg', (pending || loading) && 'cursor-progress', className)}
+        className={cn((pending || loading) && 'cursor-progress', className)}
       />
     );
   }
@@ -193,11 +192,9 @@ function MyListButtonBody({
           data-variant="hero"
           data-state={status}
           data-in-list={inList || undefined}
-          // Saved reads as pressed (the neutral selected fill), not amber, as on the round variant.
           className={cn(
             size === 'lg' ? 'max-sm:w-12' : size === 'md' ? 'max-sm:w-10' : 'max-sm:w-8',
             'max-sm:px-0',
-            inList && 'bg-selected text-fg',
             (pending || loading) && 'cursor-progress',
             className,
           )}
@@ -224,8 +221,7 @@ function MyListButtonBody({
         data-variant="button"
         data-state={status}
         data-in-list={inList || undefined}
-        // Saved is a state, not an action: the neutral selected fill, as the round variant draws it.
-        className={cn(inList && 'bg-selected text-fg', (pending || loading) && 'cursor-progress', className)}
+        className={cn((pending || loading) && 'cursor-progress', className)}
       >
         {t('buttonLabel')}
       </Button>

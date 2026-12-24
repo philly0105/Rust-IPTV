@@ -2,6 +2,9 @@ import { useListVirtualizer } from './virtualizer';
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import { cn } from './cn';
+import { OpenLayer } from './OpenCard';
+import { useOpenRow, type OpenCards } from './openRow';
+import { usePageScroll } from './pageScroll';
 import { PosterCellWidthContext } from './Poster';
 import { scalePx, useDensity, useUiScale } from './scale';
 import type { VirtualItemState } from './VirtualList';
@@ -36,6 +39,7 @@ interface GridSlotProps {
   active: boolean;
   selected: boolean;
   setSize: number;
+  opens: boolean;
   render: (item: unknown, index: number, state: VirtualItemState) => ReactNode;
   onPick: (index: number) => void;
   onPress: (index: number) => void;
@@ -45,7 +49,7 @@ interface GridSlotProps {
  * One cell. Memoised with primitive props and a stable click handler, so a scroll that only
  * moves the window re-renders the rows that enter it, not every cell already on screen.
  */
-const GridSlot = memo(function GridSlot({ item, index, id, active, selected, setSize, render, onPick, onPress }: GridSlotProps) {
+const GridSlot = memo(function GridSlot({ item, index, id, active, selected, setSize, opens, render, onPick, onPress }: GridSlotProps) {
   return (
     <div
       id={id}
@@ -55,6 +59,7 @@ const GridSlot = memo(function GridSlot({ item, index, id, active, selected, set
       aria-setsize={setSize}
       data-index={index}
       data-active={active || undefined}
+      data-open-cell={opens ? index : undefined}
       className="min-w-0"
       // The cursor follows a press (any button, before the grid takes focus) and a context menu,
       // so the menu and the keyboard shortcuts act on the title under the pointer (L3-visual-1).
@@ -114,6 +119,19 @@ export interface VirtualGridProps<T> {
    * width instead of measuring their frames as they mount (P2-GRID-1).
    */
   postersFillCells?: boolean;
+  /**
+   * What scrolls: the grid's own box, which its parent sizes (the default), or the page, with the
+   * grid as tall as its titles.
+   */
+  scroll?: 'self' | 'page';
+  /**
+   * With `scroll="page"`: the card a cell opens into while the pointer or the keyboard's cursor rests
+   * on it (`useOpenRow`; the cell marks its picture with `data-open-art`). It is drawn beside the
+   * listbox, so it can hold buttons.
+   */
+  open?: OpenCards<T> | undefined;
+  /** Up from the first row, for a page with something above the grid. */
+  onLeaveTop?: ((e: KeyboardEvent<HTMLElement>) => void) | undefined;
 }
 
 /**
@@ -143,7 +161,11 @@ export function VirtualGrid<T>({
   initialActiveIndex,
   resetKey,
   postersFillCells,
+  scroll = 'self',
+  open,
+  onLeaveTop,
 }: VirtualGridProps<T>) {
+  const paged = scroll === 'page';
   const uiScale = useUiScale();
   const density = useDensity();
   const minColumnWidth = scalePx(baseMinColumnWidth, uiScale, density, true);
@@ -152,6 +174,8 @@ export function VirtualGrid<T>({
   // The caption holds text, which density does not shrink.
   const captionHeight = scalePx(baseCaptionHeight, uiScale, density);
   const parentRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const pageScroll = usePageScroll(parentRef, paged);
   const baseId = useId();
   const [width, setWidth] = useState(initialRect.width);
   // The cells mount once the grid has read its own width (a layout effect, before the first
@@ -183,7 +207,8 @@ export function VirtualGrid<T>({
 
   const virtualizer = useListVirtualizer({
     count: rowCount,
-    getScrollElement: () => parentRef.current,
+    getScrollElement: () => (paged ? pageScroll.scroller() : parentRef.current),
+    scrollMargin: paged ? pageScroll.margin : 0,
     estimateSize: () => rowHeight + gap,
     paddingStart,
     // The keyboard cursor scrolled to the first row shows the space above it too.
@@ -222,17 +247,33 @@ export function VirtualGrid<T>({
     setActive(keyboard && items.length > 0 ? 0 : -1);
   }, [resetKey]);
 
+  // The cursor opens cards only while the keyboard moves it: a press leaves it where it was made.
+  const [byKeys, setByKeys] = useState(false);
+  const opening = useOpenRow(rootRef, {
+    enabled: paged && !!open,
+    resetKey: open ? `${columns} ${resetKey ?? ''} ${items.length}` : undefined,
+    cursor: byKeys && active >= 0 ? active : null,
+    onOpen: (index) => open?.onOpen?.(index === null ? null : (items[index] ?? null)),
+  });
+
   const moveTo = (i: number) => {
     if (items.length === 0) return;
     const next = Math.max(0, Math.min(items.length - 1, i));
     setActive(next);
-    virtualizer.scrollToIndex(Math.floor(next / columns), { align: 'auto' });
+    setByKeys(true);
+    const row = Math.floor(next / columns);
+    if (paged) {
+      const from = paddingStart + row * (rowHeight + gap);
+      // The first row brings what is above the grid with it.
+      pageScroll.reveal(row === 0 ? Math.min(0, from) : from, from + rowHeight + gap / 2);
+    } else virtualizer.scrollToIndex(row, { align: 'auto' });
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget) return;
     const cur = active < 0 ? 0 : active;
-    const visibleRows = Math.max(1, Math.floor((parentRef.current?.clientHeight ?? rowHeight * 3) / (rowHeight + gap)));
+    const shown = paged ? pageScroll.page() : (parentRef.current?.clientHeight ?? rowHeight * 3);
+    const visibleRows = Math.max(1, Math.floor(shown / (rowHeight + gap)));
     // Grid columns mirror in RTL, so the horizontal arrows swap meaning there.
     const rtl = getComputedStyle(e.currentTarget).direction === 'rtl';
     switch (e.key) {
@@ -246,6 +287,11 @@ export function VirtualGrid<T>({
         moveTo(active < 0 ? 0 : cur + columns);
         break;
       case 'ArrowUp':
+        if (onLeaveTop && cur < columns) {
+          onLeaveTop(e);
+          if (e.defaultPrevented) e.stopPropagation();
+          return;
+        }
         moveTo(cur - columns);
         break;
       case 'PageDown':
@@ -279,7 +325,10 @@ export function VirtualGrid<T>({
     setActive(index);
     if (index < list.length) select?.(list[index]!, index);
   }, []);
-  const onPress = useCallback((index: number) => setActive(index), []);
+  const onPress = useCallback((index: number) => {
+    setActive(index);
+    setByKeys(false);
+  }, []);
   const renderCell = render as GridSlotProps['render'];
   // Rounded as the frame's clientWidth is, so a poster asks for the size it measured before. A box
   // with one identity: posters read it as their pictures mount, so a new width re-renders none of
@@ -287,7 +336,7 @@ export function VirtualGrid<T>({
   const posterWidth = useRef(0);
   posterWidth.current = Math.round(cellWidth);
 
-  return (
+  const listbox = (
     <div
       ref={parentRef}
       role="listbox"
@@ -300,11 +349,13 @@ export function VirtualGrid<T>({
         // Keyboard focus (Tab, or a key that moved focus here) starts the cursor on the first
         // title. A pointer press puts it on the pressed title instead (GridSlot), so a press
         // between cards or a click never paints the ring on card 0.
-        if (e.target === e.currentTarget && active < 0 && items.length > 0 && focusVisible(e.currentTarget)) setActive(0);
+        if (e.target !== e.currentTarget || items.length === 0 || !focusVisible(e.currentTarget)) return;
+        if (active < 0) setActive(0);
+        setByKeys(true);
       }}
       data-testid={testId}
       data-columns={columns}
-      className={cn('relative h-full overflow-y-auto overscroll-contain', className)}
+      className={paged ? 'relative outline-none' : cn('relative h-full overflow-y-auto overscroll-contain', className)}
     >
       <div style={{ height: virtualizer.getTotalSize(), position: 'relative', width: '100%' }}>
         <PosterCellWidthContext.Provider value={postersFillCells ? posterWidth : undefined}>
@@ -321,7 +372,7 @@ export function VirtualGrid<T>({
                   left: 0,
                   width: '100%',
                   height: rowHeight,
-                  transform: `translateY(${row.start}px)`,
+                  transform: `translateY(${row.start - virtualizer.options.scrollMargin}px)`,
                   display: 'grid',
                   gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
                   columnGap: gap,
@@ -338,6 +389,7 @@ export function VirtualGrid<T>({
                       active={index === active}
                       selected={index === selectedIndex}
                       setSize={items.length}
+                      opens={paged && !!open}
                       render={renderCell}
                       onPick={onPick}
                       onPress={onPress}
@@ -350,6 +402,29 @@ export function VirtualGrid<T>({
         </PosterCellWidthContext.Provider>
       </div>
       {footer}
+    </div>
+  );
+  if (!paged) return listbox;
+  return (
+    <div
+      ref={rootRef}
+      className={cn('relative', className)}
+      {...opening.handlers}
+      onBlur={(e) => {
+        opening.handlers.onBlur(e);
+        if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setByKeys(false);
+      }}
+    >
+      {listbox}
+      {open && (
+        <OpenLayer
+          row={opening}
+          render={(at) => {
+            const item = items[at.box.index];
+            return item === undefined ? null : open.render(item, at.box.index, at);
+          }}
+        />
+      )}
     </div>
   );
 }

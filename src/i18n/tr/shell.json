@@ -109,6 +109,7 @@
   "scFullscreen": "Tam ekran (bir şey oynarken oynatıcı)",
   "shortcutsListLabel": "Kısayol listesi",
   "scListMove": "Listede gezin",
+  "scMove": "Sayfada gezin",
   "scListRun": "Seçili öğeyi aç",
   "scListClose": "Listeyi kapat",
 
@@ -132,8 +133,6 @@
 
   "seeAll": "Tümünü gör",
   "loadingRail": "{{title}} yükleniyor",
-  "scrollBack": "Geri kaydır",
-  "scrollForward": "İleri kaydır",
   "radio": "Radyo",
   "liveTv": "Canlı TV",
   "movie": "Film",

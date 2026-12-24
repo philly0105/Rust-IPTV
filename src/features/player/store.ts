@@ -1304,6 +1304,17 @@ export interface PlayItemArgs {
    * this playback overwrites the position (VL-start-over-unwatches).
    */
   fromStart?: boolean;
+  /**
+   * The picture takes the whole window as it starts: a press on Watch or Play. A station has no
+   * picture, and an external player has a window of its own: those start where they are.
+   */
+  fill?: boolean;
+}
+
+/** Whether a start asked for with `fill` can have the whole window. Fullscreen is more than that already. */
+function fillsWindow(fill: boolean | undefined, source: Pick<PlayerSource, 'isLive' | 'isRadio' | 'catchupProgramStart' | 'drm'>): boolean {
+  if (!fill || source.isRadio || usePlayerStore.getState().isFullscreen) return false;
+  return modeForSettings(playerForSource(peekSettings(), source), source) !== 'external';
 }
 
 /** True when `ref` is the item playing now or the one the parental gate last let through. */
@@ -1624,9 +1635,16 @@ export async function startItem(
     error: undefined,
     source: args.isLive ? (before.source ?? placeholder) : placeholder,
     dock: stageCount > 0 ? 'stage' : before.dock === 'hidden' ? 'mini' : before.dock,
+    isWindowFilled: before.isWindowFilled || fillsWindow(args.fill, { isLive: args.isLive, isRadio: !!args.isRadio }),
   };
   // A zap's tune finds its placeholder loading already: no update for every subscriber to compare.
-  if (before.status !== loading.status || before.error !== undefined || before.source !== loading.source || before.dock !== loading.dock) {
+  if (
+    before.status !== loading.status ||
+    before.error !== undefined ||
+    before.source !== loading.source ||
+    before.dock !== loading.dock ||
+    before.isWindowFilled !== loading.isWindowFilled
+  ) {
     usePlayerStore.setState(loading);
   }
   let source: PlayerSource;
@@ -1656,7 +1674,8 @@ export async function startItem(
   return 'started';
 }
 
-export async function playSource(source: PlayerSource): Promise<void> {
+/** Plays a source the caller resolved itself (an archived programme, a file). `fill` as in {@link PlayItemArgs}. */
+export async function playSource(source: PlayerSource, opts?: { fill?: boolean }): Promise<void> {
   const seq = ++requestSeq;
   preloadEngineFor(source.url);
   cancelUpNext();
@@ -1666,6 +1685,7 @@ export async function playSource(source: PlayerSource): Promise<void> {
   if (!source.isLive) {
     usePlayerStore.setState({ status: 'loading', error: undefined, source: vodSwitchPlaceholder({ ...source, url: '' }) });
   }
+  if (fillsWindow(opts?.fill, source)) usePlayerStore.setState({ isWindowFilled: true });
   const withPos = await withResume(source);
   if (seq !== requestSeq) return;
   await previousUnloaded;

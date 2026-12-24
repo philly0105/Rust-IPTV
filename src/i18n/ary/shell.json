@@ -109,6 +109,7 @@
   "scFullscreen": "الشاشة كاملة (المشغّل ملي كيخدم شي حاجة)",
   "shortcutsListLabel": "لائحة الاختصارات",
   "scListMove": "تحرك فاللائحة",
+  "scMove": "تحرك فالصفحة",
   "scListRun": "حل العنصر المختار",
   "scListClose": "سد اللائحة",
 
@@ -136,8 +137,6 @@
 
   "seeAll": "شوف الكل",
   "loadingRail": "جاري تشريج {{title}}",
-  "scrollBack": "رجع اللور",
-  "scrollForward": "زيد القدام",
   "radio": "راديو",
   "liveTv": "البث المباشر",
   "movie": "فيلم",

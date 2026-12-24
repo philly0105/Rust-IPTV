@@ -948,6 +948,56 @@ html[data-page-hidden] [class*='animate-shimmer']::after {
 }
 
 /*
+ * A card that opens in its row (src/ui/OpenCard.tsx). It lies over its own closed picture and is
+ * uncovered from there by a clip, while openRow.ts slides the cell it sits in, so its edges and its
+ * neighbours' move together; its picture holds still on the screen meanwhile. Left and right are
+ * physical, because the row's movement is worked out in window coordinates.
+ */
+@utility open-card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  width: var(--open-w);
+  height: var(--open-h);
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  opacity: 0;
+  clip-path: inset(0 calc(var(--open-w) - var(--open-c)) 0 0 round var(--radius-lg));
+  transition:
+    clip-path var(--open-ms) var(--open-ease),
+    opacity 150ms ease 100ms,
+    background-color var(--duration-wash);
+  --open-ms: 270ms;
+  --open-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  & > .open-card-art {
+    position: absolute;
+    inset: 0;
+    transform: translateX(calc(-1 * var(--open-d)));
+    transition: transform var(--open-ms) var(--open-ease);
+  }
+  & > .open-card-text {
+    opacity: 0;
+    transition: opacity 90ms ease;
+  }
+  &[data-open] {
+    opacity: 1;
+    clip-path: inset(0 0 0 0 round var(--radius-lg));
+    transition:
+      clip-path var(--open-ms) var(--open-ease),
+      opacity 140ms ease,
+      background-color var(--duration-wash);
+    & > .open-card-art {
+      transform: none;
+    }
+    & > .open-card-text {
+      opacity: 1;
+      transition: opacity 170ms ease 110ms;
+    }
+  }
+}
+
+/*
  * The kit Slider (src/ui/Field.tsx) on a native range input: a thin white line up to the value
  * (--slider-fill, set by Slider), the rest of the track see-through white that still keeps 3:1
  * against the page, and a white thumb that grows a little under the pointer. The fill follows the

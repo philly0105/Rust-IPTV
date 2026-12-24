@@ -109,6 +109,7 @@
   "scFullscreen": "全画面表示（再生中はプレーヤー）",
   "shortcutsListLabel": "ショートカット一覧",
   "scListMove": "リスト内を移動",
+  "scMove": "ページ内を移動",
   "scListRun": "選択した項目を開く",
   "scListClose": "リストを閉じる",
 
@@ -132,8 +133,6 @@
 
   "seeAll": "すべて表示",
   "loadingRail": "{{title}}を読み込み中",
-  "scrollBack": "前へスクロール",
-  "scrollForward": "次へスクロール",
   "radio": "ラジオ",
   "liveTv": "ライブTV",
   "movie": "映画",

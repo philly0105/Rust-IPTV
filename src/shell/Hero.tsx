@@ -256,5 +256,5 @@ export function HeroText({ className, ...rest }: ComponentPropsWithRef<'p'>) {
 
 /** The buttons of a hero: the white one first. */
 export function HeroActions({ className, ...rest }: ComponentPropsWithRef<'div'>) {
-  return <div className={cn('mt-2 flex flex-wrap items-center gap-2.5 max-sm:mt-1.5 max-sm:gap-2', className)} {...rest} />;
+  return <div data-hero-actions="" className={cn('mt-2 flex flex-wrap items-center gap-2.5 max-sm:mt-1.5 max-sm:gap-2', className)} {...rest} />;
 }

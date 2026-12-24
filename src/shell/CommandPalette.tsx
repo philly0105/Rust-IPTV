@@ -191,13 +191,9 @@ function useContentItems(query: string, open: boolean): PaletteItem[] {
         detail: sourceById.size > 1 ? [kind, source.name] : [kind],
         run: live
           ? () =>
-              void import('@/features/player')
-                .then(({ playItem }) =>
-                  playItem({ ref, title, posterUrl: snapshot.posterUrl, isLive: true, isRadio: ref.contentType === 'radio', sourceKind: source.kind }),
-                )
-                .catch((err: unknown) =>
-                  toast({ variant: 'error', title: t('playFailed', { title: plainChannelName(title, strip) }), description: errorDescription(err) }),
-                )
+              void playFromShell({ ref, title, posterUrl: snapshot.posterUrl, isLive: true, isRadio: ref.contentType === 'radio', sourceKind: source.kind }).catch(
+                (err: unknown) => toast({ variant: 'error', title: t('playFailed', { title: plainChannelName(title, strip) }), description: errorDescription(err) }),
+              )
           : () => void navigate(`/s/${sid}/${ref.contentType}/${iid}`),
       };
     });

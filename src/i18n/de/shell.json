@@ -109,6 +109,7 @@
   "scFullscreen": "Vollbild (der Player, solange etwas läuft)",
   "shortcutsListLabel": "Liste der Tastenkürzel",
   "scListMove": "In einer Liste bewegen",
+  "scMove": "Auf der Seite bewegen",
   "scListRun": "Ausgewähltes Element öffnen",
   "scListClose": "Liste schließen",
 
@@ -132,8 +133,6 @@
 
   "seeAll": "Alle anzeigen",
   "loadingRail": "{{title}} wird geladen",
-  "scrollBack": "Zurückblättern",
-  "scrollForward": "Weiterblättern",
   "radio": "Radio",
   "liveTv": "Live-TV",
   "movie": "Film",

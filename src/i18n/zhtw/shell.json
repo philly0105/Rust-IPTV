@@ -109,6 +109,7 @@
   "scFullscreen": "全螢幕（播放時為播放器）",
   "shortcutsListLabel": "快速鍵清單",
   "scListMove": "在清單中移動",
+  "scMove": "在頁面中移動",
   "scListRun": "開啟所選項目",
   "scListClose": "關閉清單",
 
@@ -132,8 +133,6 @@
 
   "seeAll": "查看全部",
   "loadingRail": "正在載入 {{title}}",
-  "scrollBack": "向後捲動",
-  "scrollForward": "向前捲動",
   "radio": "廣播",
   "liveTv": "直播電視",
   "movie": "電影",

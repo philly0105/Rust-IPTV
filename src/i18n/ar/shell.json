@@ -109,6 +109,7 @@
   "scFullscreen": "ملء الشاشة (المشغّل أثناء التشغيل)",
   "shortcutsListLabel": "قائمة الاختصارات",
   "scListMove": "التنقل في القائمة",
+  "scMove": "التنقل في الصفحة",
   "scListRun": "فتح العنصر المحدد",
   "scListClose": "إغلاق القائمة",
 
@@ -136,8 +137,6 @@
 
   "seeAll": "عرض الكل",
   "loadingRail": "جارٍ تحميل {{title}}",
-  "scrollBack": "تمرير للخلف",
-  "scrollForward": "تمرير للأمام",
   "radio": "راديو",
   "liveTv": "البث المباشر",
   "movie": "فيلم",

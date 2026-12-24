@@ -2,7 +2,7 @@ import { Maximize2 } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentPropsWithRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { cn, motionOff, QUARTER_BLUR, useImageChain } from '@/ui';
+import { cn, motionOff, QUARTER_BLUR, useImageChain, type RoomSeed } from '@/ui';
 
 import { useRoom } from './ambient';
 import { Ident } from './Ident';
@@ -34,6 +34,10 @@ export interface HeroArt {
   live?: boolean;
   /** Its picture is still being looked up: the one on screen stays until then. */
   pending?: boolean;
+  /** Drawn from edge to edge where there is no picture, instead of the channel's own card (a match-up in its teams' colours). */
+  backdrop?: ReactNode;
+  /** The room's colour where there is no picture, instead of the name's. */
+  tint?: RoomSeed | undefined;
 }
 
 export type HeroSize = 'home' | 'live' | 'browse' | 'sports' | 'title';
@@ -117,9 +121,7 @@ function HeroPicture({ art, onReady }: { art: HeroArt; onReady: () => void }) {
           <img src={poster.url} alt="" draggable={false} referrerPolicy="no-referrer" className={FRAMED} />
         </>
       ) : (
-        <span className="absolute inset-0 block melt">
-          <Ident name={art.name} logo={art.logo} number={art.number} sourceId={art.sourceId} hero />
-        </span>
+        <span className="absolute inset-0 block melt">{art.backdrop ?? <Ident name={art.name} logo={art.logo} number={art.number} sourceId={art.sourceId} hero />}</span>
       )}
     </span>
   );
@@ -201,7 +203,7 @@ export interface HeroProps extends Omit<ComponentPropsWithRef<'section'>, 'child
  */
 export function Hero({ size, art, playing = false, children, words, aside, below, className, ...rest }: HeroProps) {
   const known = art && !art.pending ? art : null;
-  useRoom(known && { url: known.wide ?? known.poster ?? known.logo, name: known.name, ...(known.sourceId ? { sourceId: known.sourceId } : {}) });
+  useRoom(known && { url: known.wide ?? known.poster ?? known.logo, name: known.name, fallback: known.tint, ...(known.sourceId ? { sourceId: known.sourceId } : {}) });
   const movable = usePlaying((s) => s.movable) && playing;
   const moving = usePlaying((s) => s.inHero) && playing;
   const live = !!art?.live;
@@ -236,7 +238,12 @@ export function Hero({ size, art, playing = false, children, words, aside, below
         className={cn(
           'pointer-events-none relative flex min-w-0 flex-col justify-end gap-5 px-(--page-gutter) max-sm:pb-4',
           below ? 'pb-4' : size === 'live' || size === 'home' ? 'pb-7' : 'pb-5',
-          live ? 'pt-[calc(var(--top-bar)-0.625rem+5.9vw)] max-sm:pt-[calc(56.25vw+0.5rem)]' : 'pt-[calc(var(--top-bar)+0.125rem)] max-sm:pt-[calc(74vw-2.5rem)]',
+          // A game's words are its score, large, so they may stand where the broadcaster has it small.
+          size === 'sports'
+            ? 'pt-[calc(var(--top-bar)+0.125rem)] max-sm:pt-[calc(56.25vw+0.5rem)]'
+            : live
+              ? 'pt-[calc(var(--top-bar)-0.625rem+5.9vw)] max-sm:pt-[calc(56.25vw+0.5rem)]'
+              : 'pt-[calc(var(--top-bar)+0.125rem)] max-sm:pt-[calc(74vw-2.5rem)]',
         )}
       >
         <div className="flex min-w-0 flex-wrap items-end justify-between gap-x-10 gap-y-4">

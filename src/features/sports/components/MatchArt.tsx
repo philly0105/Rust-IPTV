@@ -66,7 +66,7 @@ const SPLIT = 'bg-[linear-gradient(106deg,var(--one)_49.85%,var(--two)_50.15%)] 
 
 function Score({ team, lost, wide }: { team: GameTeam; lost: boolean; wide: boolean }) {
   return (
-    <span className={cn('leading-none font-bold tracking-[-0.04em] text-white tabular', wide ? 'text-[1.875rem]' : 'text-[2.5rem]', lost && 'opacity-72')} data-testid="sports-score">
+    <span className={cn('font-bold tracking-[-0.04em] text-white tabular', wide ? 'text-[1.875rem]' : 'text-[2.5rem]', 'leading-none', lost && 'opacity-72')} data-testid="sports-score">
       {team.score}
     </span>
   );

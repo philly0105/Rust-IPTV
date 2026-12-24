@@ -91,6 +91,8 @@ describe('what a card says', () => {
     setDay([g]);
     await openReady();
     expect(within(card(g)).getByTestId('sports-no-streams').textContent).toBe('Not on your channels');
+    // Read out as well, with the league that is drawn beside it.
+    expect(name(g)).toBe('Details, Boston Celtics 78, New York Knicks 71, On now, Q3 5:42, NBA, Not on your channels');
     cleanup();
 
     h.resetShared();
@@ -206,6 +208,38 @@ describe('a press on a card', () => {
     expect(player.catchups[0]!.channel).toEqual(ARCHIVED);
     expect(player.catchups[0]!.displayName).toBe('ESPN 2');
     expect(verb(lost)).toBe('Details');
+  });
+});
+
+describe('a press from the keyboard on a game with nothing to watch', () => {
+  it('takes the focus along to the top, once the top is that game', async () => {
+    const [g, other] = [h.liveGame('1'), bearsLive('2')];
+    setDay([g, other]);
+    setStreams(g, [h.match(ESPN)]);
+    await openReady();
+    await waitFor(() => expect(hero().getAttribute('data-game')).toBe('nba:1'));
+    // The router shows the game some frames after the press: a frame that comes first must not take the last game's buttons.
+    const frame = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((run) => (run(0), 1));
+    try {
+      press(other).focus();
+      fireEvent.click(press(other), { detail: 0 });
+      await waitFor(() => expect(hero().getAttribute('data-game')).toBe('nfl:2'));
+      await waitFor(() => expect(document.activeElement?.closest('[data-hero-actions]')).toBeTruthy());
+      expect(hero().contains(document.activeElement)).toBe(true);
+    } finally {
+      frame.mockRestore();
+    }
+  });
+
+  it('leaves the focus on the card for a pointer', async () => {
+    const [g, other] = [h.liveGame('1'), bearsLive('2')];
+    setDay([g, other]);
+    setStreams(g, [h.match(ESPN)]);
+    await openReady();
+    press(other).focus();
+    fireEvent.click(press(other), { detail: 1 });
+    await waitFor(() => expect(hero().getAttribute('data-game')).toBe('nfl:2'));
+    expect(document.activeElement).toBe(press(other));
   });
 });
 

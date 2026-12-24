@@ -325,16 +325,23 @@ export function SportsPage() {
     if (past < 0) main.scrollTop += past;
   };
   const pageRef = useRef<HTMLDivElement>(null);
+  const focusOn = useRef<string | null>(null);
   const showGame = useCallback(
     (game: Game, keys = false) => {
+      focusOn.current = keys ? game.key : null;
       setUrl({ game: game.key });
       const page = pageRef.current;
       page?.closest<HTMLElement>('#main')?.scrollTo?.({ top: 0, behavior: motionOff() ? 'auto' : 'smooth' });
-      // From the keyboard the focus goes along, once the picture is this game's.
-      if (keys) requestAnimationFrame(() => page?.querySelector<HTMLElement>('[data-hero-actions] button, [data-hero-actions] a')?.focus({ preventScroll: true }));
     },
     [setUrl],
   );
+  // From the keyboard the focus goes along, once the picture is this game's: the router shows it some frames after
+  // the press, and until then the buttons there are the last game's.
+  useEffect(() => {
+    if (hero === null || focusOn.current !== hero.key) return;
+    focusOn.current = null;
+    pageRef.current?.querySelector<HTMLElement>('[data-hero-actions] button, [data-hero-actions] a')?.focus({ preventScroll: true });
+  });
 
   const [picking, setPicking] = useState<'teams' | 'view' | null>(null);
   const pickView = (next: View) => {

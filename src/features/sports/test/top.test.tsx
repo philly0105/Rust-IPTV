@@ -293,6 +293,15 @@ describe("the line of the day's games", () => {
     fireEvent.keyDown(row, { key: 'ArrowRight' });
     await waitFor(() => expect(onTop()).toBe('nfl:2'));
     expect(document.activeElement?.getAttribute('data-game')).toBe('nfl:2');
+    // Keys faster than the top follows go on from the tile with the focus: back and forth is where it was.
+    act(() => {
+      fireEvent.keyDown(row, { key: 'ArrowLeft' });
+      fireEvent.keyDown(row, { key: 'ArrowRight' });
+    });
+    await waitFor(() => expect(onTop()).toBe('nfl:2'));
+    expect(document.activeElement?.getAttribute('data-game')).toBe('nfl:2');
+    fireEvent.keyDown(row, { key: 'Home' });
+    await waitFor(() => expect(onTop()).toBe('nba:1'));
     fireEvent.keyDown(row, { key: 'End' });
     await waitFor(() => expect(onTop()).toBe('mlb:3'));
     fireEvent.keyDown(row, { key: 'ArrowRight' });

@@ -7,6 +7,7 @@
  */
 
 import { Bell, BellOff, Circle, Clock, History, Play, TriangleAlert, Volume2 } from 'lucide-react';
+import type { TFunction } from 'i18next';
 import { Fragment, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -212,26 +213,29 @@ function StreamRow({ game, match, title, ctx, playing, best }: { game: Game; mat
   );
 }
 
-/** What stands where a game has no channel: it is still being looked for, couldn't be, or there is none. */
+/** Why a game has no channel: it is still being looked for, couldn't be, or there is none. */
+export const noStreamsText = (loading: boolean, ctx: Pick<StreamContext, 'streamsFailed'>, t: TFunction<'sports'>): string => t(loading ? 'findingStreams' : ctx.streamsFailed ? 'streamsFailed' : 'noStreams');
+
+/** The same where its channel would stand. */
 export function NoStreams({ loading, ctx, className }: { loading: boolean; ctx: Pick<StreamContext, 'streamsFailed' | 'qualityFiltered'>; className?: string }) {
   const { t } = useTranslation('sports');
   if (loading) {
     return (
       <span className={className} data-testid="sports-streams-loading">
-        {t('findingStreams')}
+        {noStreamsText(loading, ctx, t)}
       </span>
     );
   }
   if (ctx.streamsFailed) {
     return (
       <span className={className} data-testid="sports-streams-failed">
-        {t('streamsFailed')}
+        {noStreamsText(loading, ctx, t)}
       </span>
     );
   }
   return (
     <span className={className} data-testid="sports-no-streams">
-      {t('noStreams')}
+      {noStreamsText(loading, ctx, t)}
       {ctx.qualityFiltered ? <span data-testid="sports-quality-note"> · {t('qualityNote')}</span> : null}
     </span>
   );

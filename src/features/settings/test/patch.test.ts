@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_SETTINGS, type Settings } from '@/api/types';
+import en from '@/i18n/en/settings.json';
 
 import { inspectBackup } from '../lib/backup';
 import {
@@ -76,6 +77,17 @@ describe('settings validators', () => {
   it('adds EPG urls without duplicates', () => {
     expect(addEpgUrl([], 'epg.example.com/guide.xml')).toEqual({ ok: true, list: ['http://epg.example.com/guide.xml'] });
     expect(addEpgUrl(['http://epg.example.com/guide.xml'], 'http://epg.example.com/guide.xml')).toEqual({ ok: false, error: 'errorEpgDuplicate' });
+  });
+
+  it('has a sentence in Settings for everything that can be wrong with a guide address', () => {
+    const known = 'http://epg.example.com/guide.xml';
+    const wrong = ['', 'my guide.example.com/guide.xml', 'ftp://epg.example.com/guide.xml', 'http://', known];
+    const errors = wrong.map((raw) => {
+      const r = addEpgUrl([known], raw);
+      return r.ok ? `${raw} was taken` : r.error;
+    });
+    expect(errors).toEqual(['errorRequired', 'errorUrlSpaces', 'errorUrlScheme', 'errorUrlInvalid', 'errorEpgDuplicate']);
+    for (const key of errors) expect(en).toHaveProperty(key);
   });
 
   it('reads a typographic minus in the EPG offset as a minus sign', () => {

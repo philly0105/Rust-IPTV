@@ -342,6 +342,7 @@
   "errorRequired": "Obligatoire.",
   "errorUrlInvalid": "Saisissez une adresse complète, comme http://example.com/guide.xml.",
   "errorUrlScheme": "Seules les adresses http et https sont acceptées ici.",
+  "errorUrlSpaces": "Une adresse ne peut pas contenir d'espaces. Copiez à nouveau le lien.",
   "errorEpgDuplicate": "Cette URL est déjà dans la liste.",
   "errorPortNumber": "Saisissez un nombre entier.",
   "errorPortRange": "Utilisez un port entre 1024 et 65535.",

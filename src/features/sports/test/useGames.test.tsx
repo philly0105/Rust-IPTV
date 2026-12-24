@@ -220,6 +220,52 @@ describe('useSportsDay', () => {
     expect(callsTo('nba', '2026-10-22')).toBe(3);
   });
 
+  it('asks nothing at all from a window that starts hidden, until it shows', async () => {
+    serve('nba', '2026-10-22', () => board(liveTonight()));
+    act(() => focusManager.setFocused(false));
+    const { result } = renderHook(() => useSportsDay('2026-10-22', ['nba']), { wrapper });
+    await advance(3 * LIVE_POLL_MS);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(result.current.loading).toBe(true);
+    act(() => focusManager.setFocused(true));
+    await settle();
+    expect(callsTo('nba', '2026-10-22')).toBe(1);
+    expect(result.current.games).toHaveLength(1);
+  });
+
+  it('asks nothing while the player covers the page, and for what is stale once it shows again', async () => {
+    serve('nba', '2026-10-22', () => board(liveTonight()));
+    // The player makes what is under it inert while it has the whole window.
+    const shell = document.createElement('div');
+    shell.innerHTML = '<main id="main"></main>';
+    document.body.append(shell);
+    try {
+      const { result } = renderHook(() => useSportsDay('2026-10-22', ['nba']), { wrapper });
+      await settle();
+      expect(callsTo('nba', '2026-10-22')).toBe(1);
+      shell.setAttribute('inert', '');
+      await settle();
+      await advance(3 * LIVE_POLL_MS);
+      expect(callsTo('nba', '2026-10-22')).toBe(1);
+      // The games it had stay: the page under the player is what comes back.
+      expect(result.current.games).toHaveLength(1);
+      expect(result.current.loading).toBe(false);
+      shell.removeAttribute('inert');
+      await settle();
+      expect(callsTo('nba', '2026-10-22')).toBe(2);
+      await advance(LIVE_POLL_MS);
+      expect(callsTo('nba', '2026-10-22')).toBe(3);
+      // A look at the player and back before anything is stale asks for nothing.
+      shell.setAttribute('inert', '');
+      await settle();
+      shell.removeAttribute('inert');
+      await settle();
+      expect(callsTo('nba', '2026-10-22')).toBe(3);
+    } finally {
+      shell.remove();
+    }
+  });
+
   it('stops polling when the page unmounts', async () => {
     serve('nba', '2026-10-22', () => board(liveTonight()));
     const { unmount } = renderHook(() => useSportsDay('2026-10-22', ['nba']), { wrapper });

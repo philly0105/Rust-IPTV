@@ -33,7 +33,9 @@ function localNoon(day: string): number {
  * The middle is then rounded to the nearest tab's edge at the box's left, so the strip starts on a
  * whole day: centred exactly, it cut the first and last labels mid-word at 1024 and 1280 px
  * ("ct 22"), which read as a layout fault even under the fade. The picked tab moves at most half
- * a tab off the middle; the far edge keeps the kit's fade to show the strip goes on.
+ * a tab off the middle; the far edge keeps the kit's fade to show the strip goes on. In a box hardly
+ * wider than a day (a phone with a filter's chip beside the strip) the nearest edge is the picked
+ * tab's own, which would lie under the fade: there it is centred exactly.
  */
 function centreTab(list: HTMLElement, smooth: boolean) {
   const tab = list.querySelector<HTMLElement>(':scope > :is([aria-selected=true],[aria-pressed=true])');
@@ -43,14 +45,17 @@ function centreTab(list: HTMLElement, smooth: boolean) {
   if (box.width <= 0) return;
   const want = r.left + r.width / 2 - box.width / 2;
   let edge = want;
+  let nearest: HTMLElement = tab;
   let best = Infinity;
   for (const t of list.querySelectorAll<HTMLElement>(':scope > button')) {
     const left = t.getBoundingClientRect().left;
     if (Math.abs(left - want) < best) {
       best = Math.abs(left - want);
       edge = left;
+      nearest = t;
     }
   }
+  if (nearest === tab) edge = want;
   const by = edge - box.left;
   if (Math.abs(by) < 1) return;
   if (smooth && !motionOff() && typeof list.scrollBy === 'function') list.scrollBy({ left: by, behavior: 'smooth' });

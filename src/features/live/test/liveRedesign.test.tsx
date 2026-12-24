@@ -1,9 +1,10 @@
 /**
  * The Live redesign (stage 1): compact clock formats, the coloured monogram (LG-14), channel rows
  * with three lines and a ⋮ menu that touch can reach (LG-03, LG-04), the long press, the shared
- * idle stage with Resume (CB-AUTOPLAY-LAST), the ribbon's hover preview and pick (LG-06), Up next
- * (LG-02), the phone's folded ribbon (LG-17), the guide link that names the group and the playing
- * channel (LG-01), and catch-up downloads only for archive links that end (FW-ARCHIVE-DOWNLOAD-UNBOUNDED).
+ * idle stage with Resume (CB-AUTOPLAY-LAST; Live's own offer is in liveHero.test.tsx), the ribbon's
+ * hover preview and pick (LG-06), Up next (LG-02), the phone's folded ribbon (LG-17), the guide link
+ * that names the group and the playing channel (LG-01), and catch-up downloads only for archive links
+ * that end (FW-ARCHIVE-DOWNLOAD-UNBOUNDED).
  */
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
@@ -11,10 +12,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import type { Channel, EpgProgram, Page, PageQuery } from '@/api/types';
 import { tintFill } from '@/ui/tint';
-import { CATCHUP_RESUME_KEY } from '@/features/player/catchupResume';
 
 import { ChannelLogo } from '../components/ChannelLogo';
-import { resetChannelListMemory } from '../components/ChannelList';
 import { ChannelRow } from '../components/ChannelRow';
 import { EpgRibbon, RIBBON_PREVIEW_LINGER_MS } from '../components/EpgRibbon';
 import { guideLink, LivePage } from '../components/LivePage';
@@ -24,6 +23,7 @@ import { LONG_PRESS_MS } from '../hooks/useLongPress';
 import { m3uCatchupEnds } from '../lib/catchup';
 import { formatClock, formatClockBare, formatTimeRange, HOUR, MINUTE } from '../lib/epgTime';
 import { canDownloadCatchup, catchupDownloadArgs } from '../lib/playback';
+import { resetChannelGridMemory } from '../page/ChannelGrid';
 import { i18n, installDomStubs, makeChannel, program, renderAt, settings } from './harness';
 
 const rpcMock = vi.hoisted(() => {
@@ -65,7 +65,6 @@ beforeAll(() => {
   installDomStubs();
 });
 beforeEach(() => {
-  localStorage.removeItem(CATCHUP_RESUME_KEY);
   const h = rpcMock.handlers;
   for (const k of Object.keys(h)) delete h[k];
   rpcMock.calls.length = 0;
@@ -81,7 +80,7 @@ beforeEach(() => {
   h['recent.list'] = () => [];
   h['remote.status'] = () => ({ running: false, port: 7310 });
   h['catalog.item'] = (a) => makeChannel(Number((a as { ref: { itemId: string } }).ref.itemId.slice(1)));
-  resetChannelListMemory();
+  resetChannelGridMemory();
   fakes.usePlayerStore.setState({ source: undefined } as never);
 });
 afterEach(() => {
@@ -126,11 +125,8 @@ describe('channel logos (LG-14)', () => {
     const { container } = render(<ChannelLogo name="Ringside Fight" size={64} />);
     const tile = container.querySelector<HTMLElement>('[data-monogram]')!;
     expect(tile.textContent).toBe('RF');
-    // The shared tint (src/ui/tint.ts): deep stops in the dark themes, pale ones with deep ink in light.
-    expect(tile.style.getPropertyValue('--tint-dark')).toBe(tintFill('Ringside Fight', 'dark'));
-    expect(tile.style.getPropertyValue('--tint-light')).toBe(tintFill('Ringside Fight', 'light'));
-    expect(tile.className).toContain('light:not-in-data-player-stage:[background-image:var(--tint-light)]');
-    expect(tile.className).toContain('light:not-in-data-player-stage:[color:var(--tint-ink)]');
+    // The shared tint (src/ui/tint.ts).
+    expect(tile.style.getPropertyValue('--tint-dark')).toBe(tintFill('Ringside Fight'));
     expect(tile.style.fontSize).toBe('23px');
     const again = render(<ChannelLogo name="Ringside Fight" size={20} />).container.querySelector<HTMLElement>('[data-monogram]')!;
     expect(again.style.getPropertyValue('--tint-dark')).toBe(tile.style.getPropertyValue('--tint-dark'));
@@ -284,55 +280,29 @@ describe('the idle stage (CB-AUTOPLAY-LAST)', () => {
     expect(screen.getByText('Pick a station')).toBeTruthy();
     expect(screen.queryByTestId('stage-resume')).toBeNull();
   });
-
-  it('Live offers the channel last watched on this source and plays it on Resume', async () => {
-    rpcMock.handlers['recent.list'] = () => [
-      { ref: { sourceId: 'src1', contentType: 'movie', itemId: 'm1' }, viewedAt: '', snapshot: { title: 'A film', contentType: 'movie' } },
-      { ref: makeChannel(7).ref, viewedAt: '', snapshot: { title: 'Channel 7', contentType: 'live' } },
-    ];
-    renderAt('/s/src1/live', [{ path: '/s/:sourceId/live', element: <LivePage /> }]);
-    const resume = await screen.findByTestId('stage-resume');
-    expect(resume.getAttribute('aria-label')).toBe('Resume Channel 7');
-    // The name is right above it: the button itself says only what a press does.
-    expect(resume.textContent).toBe('Resume');
-    expect((rpcMock.calls.find((c) => c.cmd === 'recent.list')!.args as { sourceId: string }).sourceId).toBe('src1');
-    fireEvent.click(resume);
-    await waitFor(() => expect(fakes.recorded.playItem.at(-1)).toMatchObject({ ref: makeChannel(7).ref }));
-  });
-
-  it('resumes the saved catch-up programme at its position after relaunch', async () => {
-    const channel = makeChannel(1);
-    const savedProgram = program('Yesterday News', Date.now() - 24 * HOUR, Date.now() - 23 * HOUR);
-    localStorage.setItem(CATCHUP_RESUME_KEY, JSON.stringify({ ref: channel.ref, program: savedProgram, positionSeconds: 1800 }));
-    rpcMock.handlers['recent.list'] = () => [{ ref: channel.ref, viewedAt: '', snapshot: { title: channel.name, contentType: 'live' } }];
-    rpcMock.handlers['xtream.catchupUrl'] = () => ({ url: 'http://fresh.example/archive', kind: 'direct' });
-    renderAt('/s/src1/live', [{ path: '/s/:sourceId/live', element: <LivePage /> }]);
-    const resume = await screen.findByTestId('stage-resume');
-    await waitFor(() => expect(resume.getAttribute('aria-label')).toBe('Resume Yesterday News'));
-    expect(resume.textContent).toBe('Resume');
-    expect(screen.getByTestId('stage-idle-catchup').textContent).toContain('30 min in');
-    fireEvent.click(resume);
-    await waitFor(() => expect(fakes.recorded.playSource.at(-1)).toMatchObject({
-      url: 'http://fresh.example/archive', isLive: false, catchupProgramStart: savedProgram.start, resumeSeconds: 1800,
-    }));
-    expect(rpcMock.calls.filter((c) => c.cmd === 'xtream.catchupUrl')).toHaveLength(1);
-  });
 });
 
 describe('the Live page header and guide link', () => {
-  it('names the section, then the scope: no group for All channels, the count with its noun', async () => {
+  const heading = () => screen.getByTestId('live-group').querySelector('h2')!;
+
+  it('names the section, and over the list what it holds: the count with its noun', async () => {
     renderAt('/s/src1/live', [{ path: '/s/:sourceId/live', element: <LivePage /> }]);
-    await screen.findByText('Channel 0');
-    // The title is the section the rail lights, not the source; with one source its name is left out.
-    await waitFor(() => expect(fakes.lastHeader()).toMatchObject({ title: 'Live TV', subtitle: '20 channels' }));
+    await within(await screen.findByTestId('channel-list')).findByText('Channel 0');
+    // The title is the section the bar lights, not the source; the page draws it over its own picture.
+    await waitFor(() => expect(fakes.lastHeader()).toMatchObject({ title: 'Live TV', bare: true }));
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Live TV');
+    expect(heading().textContent).toBe('All channels');
+    expect(heading().parentElement!.textContent).toBe('All channels20 channels');
+    // With one source there is none to name.
+    expect(screen.queryByTestId('live-source')).toBeNull();
   });
 
-  it('names a group before its count, and the source first only when there are others', async () => {
+  it('names a group before its count, and the source only when there are others', async () => {
     rpcMock.handlers['sources.list'] = () => [rpcMock.handlers['sources.get']!({}), { ...(rpcMock.handlers['sources.get']!({}) as object), id: 'src2', name: 'Other' }];
     renderAt('/s/src1/live/g1', [{ path: '/s/:sourceId/live/:categoryId', element: <LivePage /> }]);
-    await screen.findByText('Channel 0');
-    await waitFor(() => expect(fakes.lastHeader()).toMatchObject({ title: 'Live TV', subtitle: 'Demo portal · News · 20 channels' }));
+    await within(await screen.findByTestId('channel-list')).findByText('Channel 0');
+    expect(heading().parentElement!.textContent).toBe('News20 channels');
+    expect(screen.getByTestId('live-source').textContent).toBe('Demo portal');
   });
 
   it('shows the section title while the source is still loading', async () => {

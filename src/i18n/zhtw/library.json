@@ -158,6 +158,7 @@
   "searchLibrary": "搜尋我的影片",
   "filterLabel": "篩選我的影片",
   "filterAll": "全部",
+  "filterByType": "顯示",
   "filterMovies": "電影",
   "filterSeries": "影集",
   "filterMissing": "檔案遺失",
@@ -406,5 +407,8 @@
   "speedLoadRetry": "無法載入速度設定。重試",
   "speedInherited": "預設：{{speed}}",
   "speedOverride": "限速",
-  "speedEditAria": "變更 {{title}} 的下載速度（{{speed}}）"
+  "speedEditAria": "變更 {{title}} 的下載速度（{{speed}}）",
+  "viewLabel": "檢視",
+  "viewGrid": "格狀",
+  "viewList": "清單"
 }

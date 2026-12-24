@@ -70,7 +70,7 @@ export function SubtitleTrackMenu({ onDone, onStyle }: { onDone(): void; onStyle
         <MenuChoice key={a.id} label={a.label} selected={a.selected} onClick={() => pick(a.id)} />
       ))}
       {tracks.length === 0 && (
-        <p className="player-on-glass-muted px-3 pt-0.5 pb-1.5 ps-9 text-caption" data-testid="subtitle-menu-empty">
+        <p className="px-3 pt-0.5 pb-1.5 ps-9 text-caption text-fg-muted" data-testid="subtitle-menu-empty">
           {t('subtitleNoTracks')}
         </p>
       )}
@@ -82,7 +82,7 @@ export function SubtitleTrackMenu({ onDone, onStyle }: { onDone(): void; onStyle
         aria-busy={loading || undefined}
         onClick={load}
         data-testid="subtitle-load"
-        className={cn(MENU_ITEM, 'gap-2 aria-disabled:cursor-progress aria-disabled:text-on-glass-muted')}
+        className={cn(MENU_ITEM, 'gap-2 aria-disabled:cursor-progress aria-disabled:text-fg-muted')}
       >
         {loading ? <LoaderCircle className="size-4 shrink-0 motion-safe:animate-spin" aria-hidden /> : <FileUp className="size-4 shrink-0" aria-hidden />}
         <span className="truncate">{loading ? t('subtitleLoading') : t('subtitleLoad')}</span>
@@ -117,7 +117,7 @@ export function SubtitleStyleMenu({ panel = false }: { panel?: boolean }) {
   const settings = usePlayerSettings();
   if (!settings) {
     return (
-      <p role="status" className="player-on-glass-muted flex items-center gap-2 px-3 py-3 text-body-sm" data-testid="subtitle-style-loading">
+      <p role="status" className="flex items-center gap-2 px-3 py-3 text-body-sm text-fg-muted" data-testid="subtitle-style-loading">
         <LoaderCircle className="size-4 motion-safe:animate-spin" aria-hidden />
         {t('subtitleStyle.loading')}
       </p>
@@ -125,7 +125,7 @@ export function SubtitleStyleMenu({ panel = false }: { panel?: boolean }) {
   }
   const style = styleFromSettings(settings);
   const save = (patch: Partial<Settings>): void => saveSubtitleSettings(patch, t('subtitleStyle.saveFailed'));
-  const label = cn('text-caption', panel ? 'text-fg-muted' : 'player-on-glass-muted px-1');
+  const label = cn('text-caption text-fg-muted', !panel && 'px-1');
   return (
     <div className={panel ? 'flex flex-wrap gap-x-8 gap-y-3' : 'flex flex-col gap-2.5 px-2 pt-1 pb-2'} data-testid="subtitle-style-menu">
       <div className="flex flex-col gap-1">

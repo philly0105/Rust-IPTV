@@ -175,8 +175,6 @@ function Actions({ subject, source, playing, now, favoriteOverride, onWatch, onC
   const when = program ? programWhen(program, now) : 'now';
   const archive = !!program && canCatchUp(program, channel, source?.kind, now);
   const play = <Play aria-hidden size={18} className="fill-current" />;
-  // What plays already is only given the window: asking for it again would open a second stream.
-  const watch = () => (playing === 'live' ? void openPlayer() : onWatch(channel));
   return (
     <HeroActions
       data-top-part="actions"
@@ -188,7 +186,7 @@ function Actions({ subject, source, playing, now, favoriteOverride, onWatch, onC
       )}
     >
       {when === 'now' ? (
-        <Button variant="primary" size="lg" icon={play} disabled={!source} onClick={watch} data-testid="guide-watch">
+        <Button variant="primary" size="lg" icon={play} disabled={!source} onClick={() => onWatch(channel)} data-testid="guide-watch">
           {t('watchLive')}
         </Button>
       ) : null}
@@ -197,6 +195,7 @@ function Actions({ subject, source, playing, now, favoriteOverride, onWatch, onC
           variant={when === 'past' ? 'primary' : 'secondary'}
           size="lg"
           icon={when === 'past' ? play : <RotateCcw aria-hidden size={18} />}
+          // What plays from there already is only given the window: its link again would open a second stream.
           onClick={() => (when === 'past' && playing === 'archive' ? void openPlayer() : onCatchup(channel, program))}
           data-testid="guide-catchup"
         >

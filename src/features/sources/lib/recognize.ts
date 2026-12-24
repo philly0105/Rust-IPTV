@@ -23,16 +23,22 @@ export interface FoundSource extends Record<SourcePart, string> {
 /** A message is short; only a playlist is long, and that one is recognised by its first line. */
 const MESSAGE_MAX = 20_000;
 
+/** Four addresses or more, one per line and nothing else: a playlist without its usual header. */
+function isLinkList(text: string): boolean {
+  const lines = text.slice(0, MESSAGE_MAX).split(/[\r\n]+/).filter((line) => line.trim());
+  return lines.length > 3 && lines.every((line) => /^\s*(?:#|https?:\/\/\S+\s*$)/i.test(line));
+}
+
 /** The text is a playlist, not a message with a link to one. */
 export function isPlaylistText(text: string): boolean {
-  return /^\s*#EXTM3U/i.test(text.slice(0, 200)) || /^#EXTINF\s*:/im.test(text);
+  return /^\s*#EXTM3U/i.test(text.slice(0, 200)) || /^#EXTINF\s*:/im.test(text) || isLinkList(text);
 }
 
 /** The entries of a playlist, without reading it line by line (some hold a hundred thousand). */
 export function countEntries(text: string): number {
   let n = 0;
   for (let at = text.indexOf('#EXTINF'); at >= 0; at = text.indexOf('#EXTINF', at + 7)) n += 1;
-  return n;
+  return n || (text.match(/^\s*https?:\/\//gim)?.length ?? 0);
 }
 
 // ---------------------------------------------------------------------------------------- links

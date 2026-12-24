@@ -28,6 +28,21 @@ Notable changes to Tsrust IPTV. The format follows [Keep a Changelog](https://ke
 
 ### Changed
 
+- A new interface, on every page:
+  - The side menu is gone. The places are in a bar along the top of the window: Home, Live, Guide, Movies, Shows, Streaming, Game Day, Library and Search, with Sources and settings at the end. In a narrow window the bar closes up to icons; on phones the places are at the bottom. My List, Favorites, Channel lists, Recently watched, Downloads, My videos, Scheduled and Watch stats are tabs of Library, and Multi-view opens from Live, Game Day, the player and the command palette.
+  - Pages open on a picture of what you can watch, and the app takes its colour from it. Settings > Look keeps one of six colours instead. The light theme is a bright room with white text instead of white pages.
+  - Home has one thing to watch at the top, which stays until you pick another: it no longer turns by itself. What you left half-watched and your favorite channels share one row, Up next; On now is a compact grid; new movies and new shows have a row each.
+  - Posters carry no words or buttons. Point at one and it opens in place, with the plot, Play and My List.
+  - Play, Watch and Resume fill the window with the player, whose controls, channel list, episodes, sound and subtitles are made to be read from a sofa. When you leave it, what plays goes on in a strip along the bottom of the window, which replaces the floating mini player. Picture-in-picture is still there.
+  - Live has a shelf of channels for each group, with a picture of what is on, or one dense list.
+  - The Guide shows the programme you are on over the grid, with its picture, what it is about and its buttons.
+  - Movies and Shows open on a title you have not started, over one row of filters and a wall of posters. A title's page has one row of buttons (Play or Resume, Start over, Trailer, My List, More), and episodes are a shelf of stills.
+  - Search leads with the one best answer, then titles, channels and what is on.
+  - To add a source, paste whatever your provider sent (a link, a login, the whole message) and the app finds the address, name and password in it, on your own computer.
+  - Settings begin with the few most people change, and a search field finds the others.
+  - The arrow keys alone reach everything, so a remote control that sends them works. Left and Right move along a row, Up and Down to the next, and Up from the top of a page to the bar.
+  - A new app icon, and Geist as the app's typeface, which comes with the app.
+- The Sports page is Game Day, and has a place in the bar. The game to watch is at the top with its score, every match-up has a card in the teams' own colours, and the page sorts them into on now, coming up and finished, by league and by day. Follow teams, turn scores off if you watch later, and put games side by side within the number of connections your provider allows. Home can show the day's games too: that is off by default, because it asks ESPN for scores while Home is open.
 - Movie and series names lose more of the provider's decoration, so the same title on two sources is more often recognised as one: a prefix with a plus sign (`D+ - `, `A+ - `, `DSC+ - `, `4K-D+ - `) comes off like `NF - ` does, and a year written as `Title - 2019` counts as the year when tags follow it (`Title - 2019 [MULTI-SUB]`). Titles of a source already imported change at its next refresh.
 - Downloads write to disk in 1 MiB blocks through one writer instead of each connection writing on its own.
 - A split download starts its extra connections as soon as the provider's first answer shows that ranges work, instead of a second later, and the next queued download's link is fetched while the current one runs.

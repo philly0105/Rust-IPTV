@@ -61,7 +61,6 @@ function reset() {
 
 beforeAll(() => {
   installDomStubs();
-  // A wide screen: Clear history sits in the header.
   window.matchMedia = ((query: string) => ({
     matches: false,
     media: query,
@@ -87,7 +86,7 @@ describe('Clear history', () => {
         expect(recentSearchList()).toEqual(queries);
         if (whole) renderAt('/recent', [{ path: '/recent', element: <RecentPage /> }]);
         else renderAt('/s/src1/recent', [{ path: '/s/:sourceId/recent', element: <RecentPage /> }]);
-        fireEvent.click(await within(screen.getByTestId('fake-header')).findByRole('button', { name: 'Clear history' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Clear history' }));
         const dialog = await screen.findByRole('dialog');
         fireEvent.click(within(dialog).getByRole('button', { name: 'Clear history' }));
         await waitFor(() => expect(rpc.callsOf('recent.clear')).toHaveLength(1));

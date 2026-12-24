@@ -175,6 +175,7 @@
   "searchLibrary": "Buscar en Mis videos",
   "filterLabel": "Filtrar Mis videos",
   "filterAll": "Todas",
+  "filterByType": "Mostrar",
   "filterMovies": "Películas",
   "filterSeries": "Series",
   "filterMissing": "Archivos que faltan",
@@ -430,5 +431,8 @@
   "speedLoadRetry": "No se pudo cargar la configuración de velocidad. Reintentar",
   "speedInherited": "Predeterminada: {{speed}}",
   "speedOverride": "Límite de velocidad",
-  "speedEditAria": "Cambiar la velocidad de descarga de {{title}} ({{speed}})"
+  "speedEditAria": "Cambiar la velocidad de descarga de {{title}} ({{speed}})",
+  "viewLabel": "Vista",
+  "viewGrid": "Cuadrícula",
+  "viewList": "Lista"
 }

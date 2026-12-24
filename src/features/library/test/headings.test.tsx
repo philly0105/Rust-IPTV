@@ -140,7 +140,7 @@ describe.each(cases)('$name page has one h1', ({ path, route, element, cmd, data
   it('on error', async () => {
     rpc.handlers[cmd] = fail;
     at();
-    await screen.findByRole('button', { name: /retry/i });
+    await screen.findByRole('button', { name: 'Try again' });
     await expectSingleH1(title);
   });
 });
@@ -175,7 +175,7 @@ describe('my video detail page has one h1', () => {
   it('on error', async () => {
     rpc.handlers['myvideos.list'] = fail;
     at(1);
-    await screen.findByRole('button', { name: /retry/i });
+    await screen.findByRole('button', { name: 'Try again' });
     await expectSingleH1('My videos');
   });
 

@@ -1,4 +1,4 @@
-import { configure, act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { FavoriteEntry, PlaybackPosition, RecentEntry, VodItem } from '@/api/types';
@@ -69,8 +69,6 @@ vi.mock('@/features/player', () => ({
 const { ROUTE_ANNOUNCE_DELAY_MS, ShellLayout } = await import('../ShellLayout');
 const { shellRoutes } = await import('../routes');
 const { useShell, useShellHeader, useShellStore } = await import('../store');
-const { sharedRailError } = await import('../dashboard/DashboardPage');
-const { RpcError } = await import('@/api/transport');
 const { useEffect, useState } = await import('react');
 
 /** A page that fills the context panel with two links. */
@@ -528,86 +526,24 @@ describe('route announcements and the skip link', () => {
   });
 });
 
-describe('sharedRailError', () => {
-  const down = new RpcError('network', 'server unreachable');
-  it('collapses two or more identical failures', () => {
-    expect(sharedRailError([down, new RpcError('network', 'server unreachable'), { code: 'network', message: 'server unreachable' }])).toBe(down);
-  });
-  it('keeps per-rail errors when any rail succeeded, is loading, or failed differently', () => {
-    expect(sharedRailError([down])).toBeUndefined();
-    expect(sharedRailError([down, null])).toBeUndefined();
-    expect(sharedRailError([null, down])).toBeUndefined();
-    expect(sharedRailError([down, new RpcError('network', 'other')])).toBeUndefined();
-    expect(sharedRailError([down, new RpcError('timeout', 'server unreachable')])).toBeUndefined();
-    expect(sharedRailError([])).toBeUndefined();
-  });
-});
-
-describe('DashboardPage', () => {
-  it('renders the hero and every rail with mocked data', async () => {
-    renderRoutes(routes(), '/dashboard');
-    const hero = await screen.findByTestId('dashboard-hero');
-    expect(within(hero).getByText('The Long Signal')).toBeTruthy();
-    expect(within(hero).getByText('60 minutes left')).toBeTruthy();
-    const live = await screen.findByTestId('dashboard-rail-live-favorites');
-    // The one title in progress is the hero's slide, so Continue watching does not repeat it (home-08).
-    expect(screen.queryByTestId('dashboard-rail-continue-watching')).toBeNull();
-    expect(within(live).getByText('Harbor News')).toBeTruthy();
-    expect(await within(live).findByText('Morning Bulletin')).toBeTruthy();
-    // The cards show titles and times only, so the programme descriptions stay off the wire (L3-serve-ui-8).
-    const nowNextArgs = rpcMock.calls.filter((c) => c.cmd === 'epg.nowNext').map((c) => c.args as { withDescription?: boolean });
-    expect(nowNextArgs.length).toBeGreaterThan(0);
-    for (const a of nowNextArgs) expect(a.withDescription).toBe(false);
-    // No LIVE pill on channel tiles (SH-live-pill-noise), and no animation per card: an infinite
-    // pulse on every card kept an idle dashboard compositing (L3-perf-desktop-1).
-    expect(live.querySelector('[data-live-pill]')).toBeNull();
-    expect(live.querySelector('[class*="animate-"]:not([data-rail-skeleton-card] *)')).toBeNull();
-    expect(within(await screen.findByTestId('dashboard-rail-recent-live')).getByText('Metro Sport')).toBeTruthy();
-    expect(within(await screen.findByTestId('dashboard-rail-favorite-vod')).getByText('Quiet Coast')).toBeTruthy();
-    expect(within(await screen.findByTestId('dashboard-rail-recently-added')).getByText('Fresh Arrival')).toBeTruthy();
-    const srcRail = await screen.findByTestId('dashboard-rail-recent-sources');
-    // s2 was used most recently, so it ranks first.
-    expect(within(srcRail).getAllByRole('link')[1]!.textContent).toContain('Backup 1');
-    expect(screen.getByTestId('page-title').textContent).toBe('Home');
-  });
-
-  it('hero resume calls playItem with the source kind', async () => {
-    renderRoutes(routes(), '/dashboard');
-    const hero = await screen.findByTestId('dashboard-hero');
-    fireEvent.click(within(hero).getByRole('button', { name: 'Resume' }));
-    await waitFor(() => expect(playerMock.playItem).toHaveBeenCalledTimes(1));
-    expect(playerMock.playItem).toHaveBeenCalledWith(
-      expect.objectContaining({ ref: { sourceId: 's1', contentType: 'movie', itemId: '10' }, isLive: false, sourceKind: 'xtream', title: 'The Long Signal' }),
-    );
-  });
-
-  it('respects settings.dashboardRails', async () => {
-    rpcMock.handlers['settings.get'] = () =>
-      settings({ dashboardRails: { ...settings().dashboardRails, hero: false, liveFavorites: false } });
-    renderRoutes(routes(), '/dashboard');
-    await screen.findByTestId('dashboard-rail-continue-watching');
-    expect(screen.queryByTestId('dashboard-hero')).toBeNull();
-    expect(screen.queryByTestId('dashboard-rail-live-favorites')).toBeNull();
-  });
-
-  it('first run welcomes with the mark, the three kinds and the backup link, and adds a source right on Home (SH-welcome-generic)', async () => {
+describe('the first run', () => {
+  it('first run welcomes with one box for what the provider sent and the backup link, and adds a source right on Home (SH-welcome-generic)', async () => {
     baseHandlers({ sources: 0 });
     const { router } = renderRoutes(routes(), '/dashboard');
     const welcome = await screen.findByTestId('dashboard-welcome', {}, { timeout: 3000 });
     expect(within(welcome).getByRole('heading', { name: 'Welcome to Tsrust IPTV' })).toBeTruthy();
-    expect(welcome.querySelector('svg')).toBeTruthy();
-    for (const kind of ['m3u', 'xtream', 'stalker']) expect(within(welcome).getByTestId(`onboard-${kind}`)).toBeTruthy();
+    expect(within(welcome).getByRole('textbox', { name: 'What your provider sent you' })).toBeTruthy();
     expect(within(welcome).getByRole('link', { name: 'Import a backup' }).getAttribute('href')).toBe('/settings/backup');
-    // The browser build keeps its logins on the server, said once: the onboarding's line, with no
-    // second privacy sentence of the welcome's own under it.
+    // The browser build keeps its logins on the server, said once: the box's line, with no second
+    // privacy sentence of the welcome's own under it.
     expect(within(welcome).getByText(/kept on the server that runs this app/)).toBeTruthy();
     expect(within(welcome).queryByText(/stay on your Tsrust server/)).toBeNull();
-    // One call to action: the rail shows no add row of its own beside the welcome.
-    expect(screen.queryByTestId('rail-add-source')).toBeNull();
 
-    // A tile opens the add dialog here, on its kind; cancelling stays on Home (SH-cancel-returns).
-    fireEvent.click(within(welcome).getByTestId('onboard-xtream'));
+    // The details by hand open the add dialog here, with the kinds as its tabs; cancelling stays on
+    // Home (SH-cancel-returns).
+    fireEvent.click(within(welcome).getByRole('button', { name: 'Enter the details myself' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add a source' }, { timeout: 3000 });
+    expect(within(within(dialog).getByRole('tablist', { name: 'Source type' })).getAllByRole('tab')).toHaveLength(3);
     expect(router.state.location.pathname).toBe('/dashboard');
     fireEvent.keyDown(dialog, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add a source' })).toBeNull());
@@ -622,8 +558,9 @@ describe('DashboardPage', () => {
     rpcMock.handlers['sources.add'] = () => new Promise((resolve) => (finishImport = resolve));
     const added = makeSource('new', { kind: 'm3u', name: 'Sample', channelCount: 12, movieCount: 0 });
     const { router } = renderRoutes(routes(), '/dashboard');
-    fireEvent.click(await screen.findByTestId('onboard-m3u', {}, { timeout: 3000 }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Enter the details myself' }, { timeout: 3000 }));
     const dialog = await screen.findByRole('dialog', { name: 'Add a source' }, { timeout: 3000 });
+    fireEvent.click(within(dialog).getByRole('tab', { name: 'M3U playlist' }));
     const type = (label: RegExp, value: string) => fireEvent.change(within(dialog).getByLabelText(label, { selector: 'input,textarea' }), { target: { value } });
     type(/^Name/, 'Sample');
     type(/^Playlist URL/, 'lists.example.com/tv.m3u');
@@ -632,130 +569,14 @@ describe('DashboardPage', () => {
 
     // The core says sources.changed (added) before the import runs: sources.list now has the source.
     rpcMock.handlers['sources.list'] = () => [added];
+    // Resolves once the new list has come in, so Home has had it too.
     await act(() => queryClient.invalidateQueries({ queryKey: ['sources.list'] }));
-    // The rail has the new list, so Home has had it too.
-    await screen.findByTestId('rail-sources');
     // The welcome, and the dialog showing the import, stay until the import ends.
     expect(screen.getByRole('dialog', { name: 'Add a source' })).toBeTruthy();
     expect(screen.getByTestId('dashboard-welcome')).toBeTruthy();
 
     await act(async () => finishImport(added));
     await waitFor(() => expect(router.state.location.pathname).toBe('/s/new/live'));
-  });
-
-  it('warms the playback engines at idle once there is something to play (XB2-14)', async () => {
-    const { __setEngineLoadersForTests } = await import('@/features/player/enginePreload');
-    const hls = vi.fn(async () => ({}));
-    const mpegts = vi.fn(async () => ({}));
-    __setEngineLoadersForTests({ hls, mpegts });
-    try {
-      baseHandlers({ sources: 0 });
-      renderRoutes(routes(), '/dashboard');
-      await screen.findByTestId('dashboard-welcome');
-      // jsdom has no requestIdleCallback: the preload falls back to a 300 ms timer.
-      await new Promise((r) => setTimeout(r, 400));
-      expect(hls).not.toHaveBeenCalled();
-      cleanup();
-      (await import('@/api/query')).queryClient.clear();
-      baseHandlers();
-      renderRoutes(routes(), '/dashboard');
-      await screen.findByTestId('dashboard-hero');
-      await waitFor(() => expect(hls).toHaveBeenCalledTimes(1));
-      expect(mpegts).toHaveBeenCalledTimes(1);
-    } finally {
-      __setEngineLoadersForTests(null);
-    }
-  });
-
-  it('shows a rail error with retry', async () => {
-    let fail = true;
-    rpcMock.handlers['favorites.list'] = () => {
-      if (fail) throw { code: 'network', message: 'down' };
-      return [];
-    };
-    renderRoutes(routes(), '/dashboard');
-    const rail = await screen.findByTestId('dashboard-rail-live-favorites');
-    expect(await within(rail).findByText("Couldn't reach the server")).toBeTruthy();
-    // The browser build: the data lives on the server (SH-kind-labels-copy), not "this computer".
-    expect(within(rail).getByText(/stored on your Tsrust server/)).toBeTruthy();
-    fail = false;
-    fireEvent.click(within(rail).getByRole('button', { name: 'Try again' }));
-    await waitFor(() => expect(screen.queryByTestId('dashboard-rail-live-favorites')).toBeNull());
-  });
-
-  it('collapses identical failures of every rail into one dashboard error with one retry', async () => {
-    let fail = true;
-    const failing = (ok: (args: unknown) => unknown) => (args: unknown) => {
-      if (fail) throw { code: 'network', message: 'down' };
-      return ok(args);
-    };
-    const h = rpcMock.handlers;
-    h['positions.continueWatching'] = failing(h['positions.continueWatching']!);
-    h['favorites.list'] = failing(h['favorites.list']!);
-    h['recent.list'] = failing(h['recent.list']!);
-    h['catalog.recentlyAdded'] = failing(() => []);
-    renderRoutes(routes(), '/dashboard');
-
-    const banner = await screen.findByTestId('dashboard-error');
-    // Local-data copy, not the provider-network hint.
-    expect(within(banner).getByRole('heading', { name: "Couldn't load your dashboard" })).toBeTruthy();
-    expect(within(banner).getByText(/stored on your Tsrust server/)).toBeTruthy();
-    expect(within(banner).queryByText(/provider URL/)).toBeNull();
-    expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1);
-    // Failed rails collapse; the card sits in the normal flow (never over live content) and
-    // shares a grid cell with an invisible hero skeleton, so it is at least the hero's height.
-    for (const id of ['continue-watching', 'live-favorites', 'recent-live', 'favorite-vod', 'recently-added']) {
-      expect(screen.queryByTestId(`dashboard-rail-${id}`)).toBeNull();
-    }
-    expect(banner.className).not.toMatch(/absolute/);
-    const slot = screen.getByTestId('dashboard-error-slot');
-    expect(slot.className).toContain('grid');
-    const spacer = slot.querySelector('[data-hero-spacer]')!;
-    expect(spacer.className).toContain('invisible');
-    expect(spacer.getAttribute('aria-hidden')).toBe('true');
-    expect(banner.className).toContain('col-start-1');
-    expect(spacer.className).toContain('col-start-1');
-    // Not "nothing to watch yet": the dashboard failed, it is not empty.
-    expect(screen.queryByText('Nothing to show yet')).toBeNull();
-    // Sources still loaded, so their rail stays.
-    expect(screen.getByTestId('dashboard-rail-recent-sources')).toBeTruthy();
-
-    fail = false;
-    fireEvent.click(within(banner).getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByTestId('dashboard-rail-live-favorites')).toBeTruthy();
-    expect(screen.queryByTestId('dashboard-error')).toBeNull();
-    expect(await screen.findByTestId('dashboard-hero')).toBeTruthy();
-  });
-
-  it('keeps per-rail errors when rails fail differently', async () => {
-    rpcMock.handlers['favorites.list'] = () => {
-      throw { code: 'network', message: 'down' };
-    };
-    rpcMock.handlers['recent.list'] = () => {
-      throw { code: 'internal', message: 'database is locked' };
-    };
-    renderRoutes(routes(), '/dashboard');
-    const live = await screen.findByTestId('dashboard-rail-live-favorites');
-    expect(await within(live).findByText("Couldn't reach the server")).toBeTruthy();
-    expect(screen.queryByTestId('dashboard-error')).toBeNull();
-  });
-
-  it('arrow keys move between cards and rails', async () => {
-    renderRoutes(routes(), '/dashboard');
-    const live = await screen.findByTestId('dashboard-rail-live-favorites');
-    const first = await within(live).findByRole('button', { name: 'Play Harbor News' });
-    // A rail below with cards.
-    await within(await screen.findByTestId('dashboard-rail-favorite-vod')).findByText('Quiet Coast');
-    first.focus();
-    fireEvent.keyDown(first, { key: 'ArrowDown' });
-    // The next rail down with cards.
-    const rails = [...document.querySelectorAll('[data-dash-rail]')];
-    expect(rails.indexOf(document.activeElement!.closest('[data-dash-rail]')!)).toBeGreaterThan(rails.indexOf(live));
-    // Toward the inline start on a rail's first card: the app rail's link to Home.
-    first.focus();
-    fireEvent.keyDown(first, { key: 'ArrowLeft' });
-    expect(document.activeElement?.closest('[data-testid="shell-rail"]')).toBeTruthy();
-    expect(document.activeElement?.getAttribute('aria-current')).toBe('page');
   });
 });
 
@@ -896,7 +717,7 @@ describe('polish pass (B7)', () => {
     const input = within(palette).getByPlaceholderText('Type a command or search');
     fireEvent.change(input, { target: { value: 'recording' } });
     // The section, and as their detail the single settings it holds ("Recordings folder").
-    expect((await within(palette).findAllByText('Settings: Recording')).length).toBeGreaterThan(0);
+    expect((await within(palette).findAllByText('Settings: Recording and reminders')).length).toBeGreaterThan(0);
     fireEvent.change(input, { target: { value: 'scheduled' } });
     expect(await within(palette).findByText('Scheduled')).toBeTruthy();
   });
@@ -934,22 +755,6 @@ describe('startup without layout jumps (B7, SH-hero-skeleton-flash)', () => {
     expect(pending.className).toContain('px-(--page-gutter)');
     expect(pending.getAttribute('aria-busy')).toBe('true');
   });
-
-  it('a hero that loaded empty last time shows no skeleton while Home loads', async () => {
-    const { writeRailEmpty } = await import('../dashboard/railEmpty');
-    rpcMock.handlers['positions.continueWatching'] = () => [];
-    rpcMock.handlers['catalog.recentlyAdded'] = () => [];
-    renderRoutes(routes(), '/dashboard');
-    await screen.findByTestId('dashboard');
-    await waitFor(() => expect(localStorage.getItem('tsrust.dashRailEmpty.hero')).toBe('1'));
-    cleanup();
-    (await import('@/api/query')).queryClient.clear();
-    writeRailEmpty('hero', true);
-    rpcMock.handlers['positions.continueWatching'] = () => new Promise(() => undefined);
-    renderRoutes(routes(), '/dashboard');
-    await screen.findByTestId('dashboard');
-    expect(screen.queryByTestId('hero-skeleton')).toBeNull();
-  });
 });
 
 function StartupOnly() {
@@ -984,69 +789,6 @@ describe('B7 shell fixes', () => {
     await first;
     expect(queryClient.getQueryData<{ theme: string }>(rpcKey('settings.get'))?.theme).toBe('dark');
     expect(useThemeStore.getState().theme).toBe('dark');
-  });
-
-  it('the quiet dashboard state waits for every visible rail', async () => {
-    const h = rpcMock.handlers;
-    h['positions.continueWatching'] = () => [];
-    h['favorites.list'] = () => [];
-    h['recent.list'] = () => [];
-    h['catalog.recentlyAdded'] = () => new Promise(() => {});
-    renderRoutes(routes(), '/dashboard');
-    // Your sources, the last rail, waits behind the pending one; the other rails have answered.
-    await screen.findByTestId('dashboard');
-    await waitFor(() => expect(['favorites.list', 'recent.list', 'catalog.recentlyAdded'].every((cmd) => rpcMock.calls.some((c) => c.cmd === cmd))).toBe(true));
-    await act(() => new Promise((r) => setTimeout(r, 20)));
-    expect(screen.queryByText('Nothing to show yet')).toBeNull();
-    cleanup();
-    h['catalog.recentlyAdded'] = () => [];
-    renderRoutes(routes(), '/dashboard');
-    expect(await screen.findByText('Nothing to show yet')).toBeTruthy();
-  });
-
-  it('rails the user switched off do not count as content', async () => {
-    const h = rpcMock.handlers;
-    h['settings.get'] = () => settings({ dashboardRails: { ...settings().dashboardRails, hero: false, continueWatching: false } });
-    h['favorites.list'] = () => [];
-    h['recent.list'] = () => [];
-    h['catalog.recentlyAdded'] = () => [];
-    renderRoutes(routes(), '/dashboard');
-    expect(await screen.findByText('Nothing to show yet')).toBeTruthy();
-  });
-
-  it('poster cards are named once by their caption', async () => {
-    rpcMock.handlers['catalog.recentlyAdded'] = (a) =>
-      (a as { contentType: string }).contentType === 'movie'
-        ? ([{ ref: { sourceId: 's1', contentType: 'movie', itemId: '99' }, title: 'Fresh Arrival', posterUrl: 'http://x.test/p.jpg', added: '2026-10-09T00:00:00Z', categoryId: 'c' }] satisfies VodItem[])
-        : [];
-    renderRoutes(routes(), '/dashboard');
-    const rail = await screen.findByTestId('dashboard-rail-recently-added');
-    const link = await within(rail).findByRole('link', { name: /Fresh Arrival/ });
-    expect(link.querySelector('img')!.getAttribute('alt')).toBe('');
-    expect(within(rail).queryByRole('img', { name: 'Fresh Arrival' })).toBeNull();
-  });
-
-  it('recently added cards show the title without its year or provider tag, as the detail page does', async () => {
-    rpcMock.handlers['catalog.recentlyAdded'] = (a) =>
-      (a as { contentType: string }).contentType === 'movie'
-        ? ([
-            {
-              ref: { sourceId: 's1', contentType: 'movie', itemId: '98' },
-              title: 'Dune: Part Two (2024) [MULTI]',
-              titleBase: 'Dune: Part Two',
-              year: 2024,
-              added: '2026-10-09T00:00:00Z',
-              categoryId: 'c',
-            },
-          ] satisfies VodItem[])
-        : [];
-    renderRoutes(routes(), '/dashboard');
-    const rail = await screen.findByTestId('dashboard-rail-recently-added');
-    const link = await within(rail).findByRole('link', { name: /Dune: Part Two/ });
-    expect(link.getAttribute('aria-label')).not.toMatch(/MULTI|\(2024\)/);
-    expect(within(link).getByText('Dune: Part Two')).toBeTruthy();
-    expect(within(link).getByText(/2024/)).toBeTruthy();
-    expect(within(rail).queryByText(/MULTI/)).toBeNull();
   });
 
   it('saves the last screen at once when the window hides inside the debounce', async () => {
@@ -1085,7 +827,7 @@ describe('B7 shell fixes', () => {
     );
   });
 
-  it('sources waiting out their delete-undo window leave the bar, Home and the palette', async () => {
+  it('sources waiting out their delete-undo window leave the bar and the palette (Home: homePage.test.tsx)', async () => {
     const { usePendingRemovals } = await import('@/features/sources/lib/pendingRemoval');
     localStorage.setItem('tsrust.lastSource', 's2');
     act(() => usePendingRemovals.setState({ ids: new Set(['s2']) }));
@@ -1140,142 +882,9 @@ describe('B7 review round 1', () => {
     expect(link.className).toContain('motion-safe:active:scale-');
   });
 
-  it('joins card counts with the locale list format, and names carry dir="auto"', async () => {
-    const { joinList } = await import('../dashboard/cards');
-    const iso = (x: string) => `⁨${x}⁩`;
-    expect(joinList(['120 channels', '40 movies'], 'en')).toBe(`${iso('120 channels')}, ${iso('40 movies')}`);
-    for (const lng of ['ru', 'fr', 'ko', 'tr', 'de']) expect(joinList(['a', 'b'], lng)).toBe(`${iso('a')}, ${iso('b')}`);
-    expect(joinList(['a', false, undefined, '', 'b'], 'en')).toBe(`${iso('a')}, ${iso('b')}`);
-    expect(joinList(['a', 'b'], 'ja')).toBe(`${iso('a')}、${iso('b')}`);
-    expect(joinList(['a', 'b'], 'zh-TW')).toBe(`${iso('a')}、${iso('b')}`);
-    // Arabic: Arabic comma, no "و" conjunction, and the year isolated so it stays in place.
-    expect(joinList(['مصدر', 2019], 'ar')).toBe(`${iso('مصدر')}، ${iso('2019')}`);
-    expect(joinList([2019], 'ary')).toBe(iso('2019'));
-    // Parts with no letters or digits are left bare (PosterCard derives the separator this way).
-    expect(joinList(['', ''], 'en').slice(1, -1)).toBe(', ');
-    expect(joinList([], 'en')).toBe('');
-
-    renderRoutes(routes(), '/dashboard');
-    const rail = await screen.findByTestId('dashboard-rail-recent-sources');
-    const name = await within(rail).findByText('Night Portal');
-    expect(name.getAttribute('dir')).toBe('auto');
-    const counts = joinList(['120 channels', '40 movies'], 'en');
-    expect(within(rail).getAllByText(counts).length).toBeGreaterThan(0);
-  });
 });
 
 describe('B7 review round 2', () => {
-  const railsOff = (over: Record<string, boolean>) =>
-    settings({ dashboardRails: { ...settings().dashboardRails, ...over } as ReturnType<typeof settings>['dashboardRails'] });
-
-  it('with the hero off, the shared error sits in the flow with no hero spacer', async () => {
-    const h = rpcMock.handlers;
-    h['settings.get'] = () => railsOff({ hero: false, continueWatching: false, recentlyWatchedLive: false, favoriteMoviesAndSeries: false });
-    const fail = () => {
-      throw { code: 'db', message: 'database is locked' };
-    };
-    h['favorites.list'] = fail;
-    h['catalog.recentlyAdded'] = fail;
-    renderRoutes(routes(), '/dashboard');
-    const slot = await screen.findByTestId('dashboard-error-slot');
-    expect(slot.querySelector('[data-hero-spacer]')).toBeNull();
-    // The error slot comes before the sources rail in document order, both in flow.
-    const sources = screen.getByTestId('dashboard-rail-recent-sources');
-    expect(slot.compareDocumentPosition(sources) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByTestId('dashboard-error').className).not.toMatch(/\babsolute\b/);
-  });
-
-  it('a rail error reserves its skeleton card height and lays out in a row', async () => {
-    rpcMock.handlers['recent.list'] = () => {
-      throw { code: 'db', message: 'locked' };
-    };
-    renderRoutes(routes(), '/dashboard');
-    const rail = await screen.findByTestId('dashboard-rail-recent-live');
-    const box = await within(rail).findByTestId('dashboard-rail-error');
-    const spacer = box.querySelector<HTMLElement>('[data-rail-error-spacer]')!;
-    expect(spacer.getAttribute('aria-hidden')).toBe('true');
-    expect(spacer.className).toContain('invisible');
-    // Same skeleton card as the loading state: the rail's card width and aspect.
-    expect((spacer.firstElementChild as HTMLElement).style.width).toBe('232px');
-    expect(within(box).getByRole('alert').className).toContain('flex-row');
-  });
-
-  it('a loading rail stands as tall as the loaded one (L3-visual-14)', async () => {
-    rpcMock.handlers['recent.list'] = () => new Promise(() => undefined);
-    renderRoutes(routes(), '/dashboard');
-    const rail = await screen.findByTestId('dashboard-rail-recent-live');
-    const busy = rail.querySelector<HTMLElement>('[aria-busy="true"]')!;
-    // The track's padding, then per card the art and two caption lines one text-sm line tall,
-    // the first after the cards' mt-2: no thinner bars that come up short and shift the page.
-    expect(busy.className).toMatch(/\bpt-1\b/);
-    expect(busy.className).toMatch(/\bpb-3\b/);
-    const card = busy.querySelector<HTMLElement>('[data-rail-skeleton-card]')!;
-    const title = card.children[1] as HTMLElement;
-    const subtitle = card.children[2] as HTMLElement;
-    // The cards' caption spec (CAPTION_TITLE in body-sm, CAPTION_META in caption size).
-    expect(title.className).toMatch(/\bh-\[1lh\].*\btext-body-sm\b/);
-    expect(subtitle.className).toMatch(/\bh-\[1lh\].*\btext-caption\b/);
-    expect(title.className).toMatch(/\bmt-2\b/);
-    expect(card.className).not.toMatch(/\bgap-/);
-  });
-
-  it('the one favorites query shows one error panel, not two', async () => {
-    rpcMock.handlers['favorites.list'] = () => {
-      throw { code: 'db', message: 'locked' };
-    };
-    renderRoutes(routes(), '/dashboard');
-    const live = await screen.findByTestId('dashboard-rail-live-favorites');
-    expect(await within(live).findByRole('alert')).toBeTruthy();
-    expect(screen.queryByTestId('dashboard-rail-favorite-vod')).toBeNull();
-    expect(screen.getAllByRole('alert')).toHaveLength(1);
-  });
-
-  it('the favorite-vod rail shows the favorites error when the live rail is off', async () => {
-    rpcMock.handlers['settings.get'] = () => railsOff({ liveFavorites: false });
-    rpcMock.handlers['favorites.list'] = () => {
-      throw { code: 'db', message: 'locked' };
-    };
-    renderRoutes(routes(), '/dashboard');
-    const vod = await screen.findByTestId('dashboard-rail-favorite-vod');
-    expect(await within(vod).findByRole('alert')).toBeTruthy();
-  });
-
-  it('a rail that loaded empty last time shows no skeleton while it loads', async () => {
-    const { readRailEmpty } = await import('../dashboard/railEmpty');
-    let resolve!: (v: unknown) => void;
-    rpcMock.handlers['favorites.list'] = () => [];
-    renderRoutes(routes(), '/dashboard');
-    await waitFor(() => expect(readRailEmpty('live-favorites')).toBe(true));
-    cleanup();
-    const { queryClient } = await import('@/api/query');
-    queryClient.clear();
-    rpcMock.handlers['favorites.list'] = () => new Promise((r) => (resolve = r));
-    renderRoutes(routes(), '/dashboard');
-    await screen.findByTestId('dashboard-hero');
-    expect(screen.queryByTestId('dashboard-rail-live-favorites')).toBeNull();
-    expect(screen.queryByTestId('dashboard-rail-favorite-vod')).toBeNull();
-    // Rails below the still-loading favorites wait for it (round 3 hold rule), then appear.
-    expect(screen.queryByTestId('dashboard-rail-recent-live')).toBeNull();
-    resolve([]);
-    expect(await screen.findByTestId('dashboard-rail-recent-live')).toBeTruthy();
-  });
-
-  it('rail "See all" links and scroll arrows have pressed states', async () => {
-    const { readFileSync } = await import('node:fs');
-    const { join } = await import('node:path');
-    const src = readFileSync(join(__dirname, '..', 'dashboard', 'DashboardRail.tsx'), 'utf8');
-    // The two scroll arrows share STEP_BUTTON; the hand-built heading row's See all takes the kit's
-    // SEE_ALL_LINK, which carries the pressed state for it and for SectionHeader's link.
-    expect(src.match(/active:text-accent-pressed/g)).toHaveLength(1);
-    expect(src.match(/className=\{STEP_BUTTON\}/g)).toHaveLength(2);
-    expect(src).toContain('className={cn(SEE_ALL_LINK');
-    const { SEE_ALL_LINK } = await import('@/ui');
-    expect(SEE_ALL_LINK).toContain('active:text-accent-pressed');
-    renderRoutes(routes(), '/dashboard');
-    const live = await screen.findByTestId('dashboard-rail-live-favorites');
-    expect((await within(live).findByRole('link', { name: 'See all' })).className).toContain('active:text-accent-pressed');
-  });
-
   it('typing in the palette scrolls the list back to the selected top result', async () => {
     renderRoutes(routes(), '/favorites');
     await screen.findByText('favorites page');
@@ -1286,115 +895,6 @@ describe('B7 review round 2', () => {
     Object.defineProperty(list, 'scrollTop', { value: 284, writable: true, configurable: true });
     fireEvent.change(within(palette).getByPlaceholderText('Type a command or search'), { target: { value: 'mo' } });
     await waitFor(() => expect(list.scrollTop).toBe(0));
-  });
-});
-
-describe('B7 review round 3', () => {
-  it('a failed rail, or one whose error is hidden, never writes the "loaded empty" flag', async () => {
-    const { readRailEmpty } = await import('../dashboard/railEmpty');
-    rpcMock.handlers['favorites.list'] = () => {
-      throw { code: 'db', message: 'locked' };
-    };
-    renderRoutes(routes(), '/dashboard');
-    const live = await screen.findByTestId('dashboard-rail-live-favorites');
-    expect(await within(live).findByRole('alert')).toBeTruthy();
-    // favorite-vod reads the same failed query with its error hidden: still no flag.
-    expect(readRailEmpty('live-favorites')).toBe(false);
-    expect(readRailEmpty('favorite-vod')).toBe(false);
-  });
-
-  it('a shared failure of every rail writes no flags', async () => {
-    const { readRailEmpty } = await import('../dashboard/railEmpty');
-    const fail = () => {
-      throw { code: 'network', message: 'down' };
-    };
-    const h = rpcMock.handlers;
-    for (const c of ['positions.continueWatching', 'favorites.list', 'recent.list', 'catalog.recentlyAdded']) h[c] = fail;
-    renderRoutes(routes(), '/dashboard');
-    await screen.findByTestId('dashboard-error');
-    for (const id of ['continue-watching', 'live-favorites', 'recent-live', 'favorite-vod', 'recently-added']) {
-      expect(readRailEmpty(id), id).toBe(false);
-    }
-  });
-
-  it('maps query results to the rails they feed', async () => {
-    const { railsWithContent } = await import('../dashboard/railEmpty');
-    const live = { ref: { contentType: 'live' } };
-    const movie = { ref: { contentType: 'movie' } };
-    expect(railsWithContent('favorites.list', [live, movie])).toEqual(['live-favorites', 'favorite-vod']);
-    expect(railsWithContent('favorites.list', [movie])).toEqual(['favorite-vod']);
-    expect(railsWithContent('recent.list', [movie])).toEqual([]);
-    expect(railsWithContent('recent.list', [live])).toEqual(['recent-live']);
-    // The hero rotates both, so either clears its flag too (SH-hero-skeleton-flash).
-    expect(railsWithContent('positions.continueWatching', [movie])).toEqual(['continue-watching', 'hero']);
-    expect(railsWithContent('catalog.recentlyAdded', [movie])).toEqual(['recently-added', 'hero']);
-    expect(railsWithContent('favorites.list', [])).toEqual([]);
-    expect(railsWithContent('sources.list', [movie])).toEqual([]);
-  });
-
-  it('content arriving anywhere in the query cache clears a stale flag', async () => {
-    const { QueryClient } = await import('@tanstack/react-query');
-    const { bindRailEmptySync, readRailEmpty, writeRailEmpty } = await import('../dashboard/railEmpty');
-    const client = new QueryClient();
-    const off = bindRailEmptySync(client);
-    writeRailEmpty('live-favorites', true);
-    writeRailEmpty('favorite-vod', true);
-    // E.g. the Favorites page after the first live favorite.
-    client.setQueryData(['favorites.list', null], [{ ref: { contentType: 'live' } }]);
-    expect(readRailEmpty('live-favorites')).toBe(false);
-    expect(readRailEmpty('favorite-vod')).toBe(true);
-    off();
-    client.setQueryData(['favorites.list', {}], [{ ref: { contentType: 'series' } }]);
-    expect(readRailEmpty('favorite-vod')).toBe(true);
-  });
-
-  it('nothing renders below the first section still loading', async () => {
-    let resolve!: () => void;
-    const recent = rpcMock.handlers['recent.list']!;
-    rpcMock.handlers['recent.list'] = (a) => new Promise((r) => (resolve = () => r(recent(a))));
-    renderRoutes(routes(), '/dashboard');
-    // Above the pending rail: settled content. The pending rail: its skeleton.
-    await screen.findByTestId('dashboard-rail-live-favorites');
-    expect(screen.getByTestId('dashboard-rail-recent-live')).toBeTruthy();
-    for (const id of ['favorite-vod', 'recent-sources', 'recently-added']) {
-      expect(screen.queryByTestId(`dashboard-rail-${id}`), id).toBeNull();
-    }
-    resolve();
-    expect(await screen.findByTestId('dashboard-rail-recent-sources')).toBeTruthy();
-    expect(screen.getByTestId('dashboard-rail-favorite-vod')).toBeTruthy();
-    expect(await screen.findByTestId('dashboard-rail-recently-added')).toBeTruthy();
-  });
-
-  it('card names follow their own script inside an RTL page', async () => {
-    renderRoutes(routes(), '/dashboard');
-    const live = await screen.findByTestId('dashboard-rail-live-favorites');
-    const name = within(live).getByText('Harbor News');
-    expect(name.getAttribute('dir')).toBe('auto');
-    expect(name.className).toContain('text-match-parent');
-    expect((await within(live).findByText('Morning Bulletin')).className).toContain('text-match-parent');
-    const src = await screen.findByTestId('dashboard-rail-recent-sources');
-    const srcName = within(src).getByText('Night Portal');
-    expect(srcName.getAttribute('dir')).toBe('auto');
-    expect(srcName.className).toContain('text-match-parent');
-  });
-
-  it('source and recently-added cards read the name first', async () => {
-    rpcMock.handlers['catalog.recentlyAdded'] = (a) =>
-      (a as { contentType: string }).contentType === 'movie'
-        ? ([
-            { ref: { sourceId: 's1', contentType: 'movie', itemId: '99' }, title: 'Fresh Arrival', year: 2024, rating: 7.46, added: '2026-10-09T00:00:00Z', categoryId: 'c' },
-          ] as VodItem[])
-        : [];
-    renderRoutes(routes(), '/dashboard');
-    const src = await screen.findByTestId('dashboard-rail-recent-sources');
-    // Monogram "NP" and the kind badge are decorative; the kind follows the name.
-    const link = within(src).getByRole('link', { name: /^Night Portal, Xtream/ });
-    expect(within(link).getByText('NP').getAttribute('aria-hidden')).toBe('true');
-    const added = await screen.findByTestId('dashboard-rail-recently-added');
-    const strip = (s: string | null) => (s ?? '').replace(/[⁨⁩]/g, '');
-    expect(strip(within(added).getByRole('link').getAttribute('aria-label'))).toBe('Fresh Arrival, Night Portal, 2024, rated 7.5');
-    const vod = await screen.findByTestId('dashboard-rail-favorite-vod');
-    expect(strip(within(vod).getByRole('link', { name: /Quiet Coast/ }).getAttribute('aria-label'))).toBe('Quiet Coast, Series');
   });
 });
 
@@ -1499,22 +999,6 @@ describe('L1 shell polish', () => {
     a.setAttribute('href', '/s/x y/live');
     expect(focusSelector(a)).toMatch(/^a\[href="/);
   });
-
-  it('the dashboard hides a pending-removal source in continue watching and favourites', async () => {
-    const { usePendingRemovals } = await import('@/features/sources/lib/pendingRemoval');
-    act(() => usePendingRemovals.setState({ ids: new Set(['s1']) }));
-    try {
-      renderRoutes(routes(), '/dashboard');
-      expect(await screen.findByText('Metro Sport')).toBeTruthy();
-      expect(screen.queryByText('The Long Signal')).toBeNull();
-      expect(screen.queryByText('Harbor News')).toBeNull();
-      expect(screen.queryByText('Quiet Coast')).toBeNull();
-      act(() => usePendingRemovals.setState({ ids: new Set() }));
-      expect((await screen.findAllByText('Harbor News')).length).toBeGreaterThan(0);
-    } finally {
-      act(() => usePendingRemovals.setState({ ids: new Set() }));
-    }
-  });
 });
 
 describe("the page's own search field", () => {
@@ -1577,29 +1061,5 @@ describe('F11 (L2-desktop-8)', () => {
     playerState.mode = 'external';
     key('F11');
     expect(request).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe('dashboard base titles (L2-visual-3)', () => {
-  it('Continue watching and favourite VOD cards drop the provider tags an old snapshot still carries', async () => {
-    // No hero: the one title in progress would be its slide, and Continue watching would go (home-08).
-    rpcMock.handlers['settings.get'] = () => settings({ dashboardRails: { ...settings().dashboardRails, hero: false } });
-    rpcMock.handlers['positions.continueWatching'] = (): PlaybackPosition[] => [
-      { ref: { sourceId: 's1', contentType: 'movie', itemId: '10' }, positionSeconds: 1800, durationSeconds: 5400, watched: false, updatedAt: '2026-10-10T20:00:00Z', snapshot: snapshot('|EN| 4K - Night Train [MULTI-SUB] (2019)') },
-    ];
-    rpcMock.handlers['favorites.list'] = (): FavoriteEntry[] => [
-      { ref: { sourceId: 's1', contentType: 'live', itemId: '1' }, addedAt: '2026-10-01T00:00:00Z', position: 0, snapshot: snapshot('US: Harbor News', 'live') },
-      { ref: { sourceId: 's1', contentType: 'series', itemId: '7' }, addedAt: '2026-10-01T00:00:00Z', position: 1, snapshot: snapshot('EN: Quiet Coast - 2021', 'series') },
-    ];
-    renderRoutes(routes(), '/dashboard');
-    const cont = await screen.findByTestId('dashboard-rail-continue-watching');
-    expect(await within(cont).findByText('Night Train')).toBeTruthy();
-    expect(within(cont).queryByText(/MULTI-SUB|\|EN\|/)).toBeNull();
-    const vod = await screen.findByTestId('dashboard-rail-favorite-vod');
-    expect(within(vod).getByText('Quiet Coast')).toBeTruthy();
-    // The stripped year moves under the title.
-    expect(within(vod).getByText('2021')).toBeTruthy();
-    // A channel's prefix is part of its name and stays (after it, as plain text says it, for screen readers).
-    expect(within(await screen.findByTestId('dashboard-rail-live-favorites')).getByText('Harbor News (US)')).toBeTruthy();
   });
 });

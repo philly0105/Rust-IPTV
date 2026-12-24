@@ -44,6 +44,7 @@ const OTHER_REFERENCES: Readonly<Record<string, string>> = {
   'src/api/rpc.ts': 'the command map: types only',
   'src/features/sources/lib/userLists.ts': "a key prefix: drops a removed source's rows from every cached copy",
   'src/features/vod/components/SourceMissing.tsx': "a key prefix: reads a title's saved name from rows already cached",
+  'src/shell/dashboard/railEmpty.ts': 'asks nothing: which rows of Home an answer that came in anyway has something for',
 };
 
 const COMMAND = /(['"`])watchlist\.list\1/;

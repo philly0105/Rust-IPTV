@@ -59,7 +59,7 @@ export function PanelToggle({ className }: { className?: string }) {
  * The page's own search field (header.search). Ctrl+F and `/` focus it (data-shell-search). On a
  * phone it folds into a magnifier until it is used.
  */
-export function HeadField({ search, phone = false }: { search: NonNullable<HeaderState['search']>; phone?: boolean }) {
+export function HeadField({ search, phone = false, className }: { search: NonNullable<HeaderState['search']>; phone?: boolean; className?: string }) {
   return (
     <SearchInput
       className={cn(
@@ -76,6 +76,7 @@ export function HeadField({ search, phone = false }: { search: NonNullable<Heade
           // The field's own padding is wider than the button: with it the input would run past the bar's end.
           '[&:not(:focus-within)>input:placeholder-shown]:cursor-pointer [&:not(:focus-within)>input:placeholder-shown]:px-0 [&:not(:focus-within)>input::placeholder]:text-transparent',
         ],
+        className,
       )}
       value={search.value}
       onChange={search.onChange}
@@ -111,7 +112,8 @@ function Subtitle({ text, end }: { text: string; end?: string }) {
         text
       ) : (
         <>
-          <span className="min-w-0 truncate">{head}</span>
+          {/* Not `truncate`: it would drop the space before the count. */}
+          <span className="min-w-0 overflow-hidden text-ellipsis">{head}</span>
           <span className="shrink-0">{end}</span>
         </>
       )}

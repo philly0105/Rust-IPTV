@@ -4,13 +4,14 @@ import { useTranslation } from 'react-i18next';
 
 import type { M3uOrigin } from '@/api/types';
 
-import { Button, Input, Tabs, Textarea } from '@/ui';
+import { Button, Input, Tabs, Textarea, cn } from '@/ui';
 import type { DraftErrors, M3uDraft } from '../lib/draft';
 import { MAX_WEB_FILE_BYTES, PLAYLIST_EXTENSIONS, baseName, formatFileSize, pickPathDesktop, readFileText } from '../lib/files';
 import { usePlaylistPreview } from '../lib/usePreview';
 import { parseXtreamLink } from '../lib/validate';
 import { Field } from './Field';
 import { HeadersFields } from './HeadersFields';
+import { FORM_NOTE } from './parts';
 import { PreviewPanel } from './PreviewPanel';
 
 export interface M3uFormProps {
@@ -98,7 +99,7 @@ export function M3uForm({ value, onChange, errors, isDesktop, disabled, mode, on
         }}
       />
       <Button
-        icon={<Upload aria-hidden className="size-4" />}
+        icon={<Upload aria-hidden size={18} />}
         loading={reading}
         disabled={disabled}
         aria-describedby={fileHintId}
@@ -109,8 +110,8 @@ export function M3uForm({ value, onChange, errors, isDesktop, disabled, mode, on
     </>
   );
   const chosenFile = value.fileName ? (
-    <span className="flex min-w-0 items-center gap-1.5 text-sm text-fg-muted" title={value.filePath || value.fileName}>
-      <FileText aria-hidden className="size-4 shrink-0" />
+    <span className="flex min-w-0 items-center gap-1.5 text-body-sm text-fg-muted" title={value.filePath || value.fileName}>
+      <FileText aria-hidden size={16} className="shrink-0" />
       <span className="truncate">{value.fileName}</span>
     </span>
   ) : null;
@@ -126,7 +127,7 @@ export function M3uForm({ value, onChange, errors, isDesktop, disabled, mode, on
       {mode === 'add' ? (
         // A pill row, not a second underline bar: it picks where this playlist comes from, under the kind tabs above (SS-14).
         <div className="flex flex-col gap-1.5">
-          <span aria-hidden className="text-sm font-medium text-fg">
+          <span aria-hidden className="text-body-sm font-medium text-fg">
             {t('m3uOriginLabel')}
           </span>
           <Tabs
@@ -160,7 +161,7 @@ export function M3uForm({ value, onChange, errors, isDesktop, disabled, mode, on
             )}
           </Field>
           {xtreamLink && onUseXtream ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-edge bg-surface-2 px-3 py-2.5 text-sm">
+            <div className={cn(FORM_NOTE, 'flex flex-wrap items-center justify-between gap-3 bg-field')}>
               <p className="min-w-0 flex-1 text-fg">{t('xtreamLinkDetected')}</p>
               <Button size="sm" variant="secondary" disabled={disabled} onClick={() => onUseXtream(xtreamLink)}>
                 {t('useXtreamImport')}
@@ -172,10 +173,10 @@ export function M3uForm({ value, onChange, errors, isDesktop, disabled, mode, on
 
       {value.origin === 'file' ? (
         <div className="flex flex-col gap-1.5">
-          <span className="text-sm font-medium text-fg">{t('playlistFile')}</span>
+          <span className="text-body-sm font-medium text-fg">{t('playlistFile')}</span>
           <div className="flex flex-wrap items-center gap-3">
             {isDesktop ? (
-              <Button icon={<FolderOpen aria-hidden className="size-4" />} disabled={disabled} onClick={() => void chooseDesktopFile()}>
+              <Button icon={<FolderOpen aria-hidden size={18} />} disabled={disabled} onClick={() => void chooseDesktopFile()}>
                 {value.filePath ? t('chooseAnotherFile') : t('chooseFile')}
               </Button>
             ) : (
@@ -183,11 +184,11 @@ export function M3uForm({ value, onChange, errors, isDesktop, disabled, mode, on
             )}
             {chosenFile}
           </div>
-          <p id={fileHintId} className="text-sm text-fg-muted">
+          <p id={fileHintId} className="text-body-sm text-fg-muted">
             {isDesktop ? t('fileHintDesktop') : t('fileHintWeb')}
           </p>
           {fileError || err('m3u.file') ? (
-            <p role="alert" className="text-sm text-danger">
+            <p role="alert" className="text-body-sm text-danger">
               {fileError ?? err('m3u.file')}
             </p>
           ) : null}
@@ -196,7 +197,7 @@ export function M3uForm({ value, onChange, errors, isDesktop, disabled, mode, on
 
       {editText ? (
         <>
-          <p className="rounded-md border border-edge bg-surface-2/60 p-3 text-sm text-fg-muted" data-testid="m3u-text-origin-note">
+          <p className={cn(FORM_NOTE, 'bg-field text-fg-muted')} data-testid="m3u-text-origin-note">
             {t('textOriginReplaceNote')}
           </p>
           <Field label={t('replacePlaylistText')} error={err('m3u.text')} hint={t('replacePlaylistTextHint')}>
@@ -206,7 +207,7 @@ export function M3uForm({ value, onChange, errors, isDesktop, disabled, mode, on
                 rows={6}
                 spellCheck={false}
                 disabled={disabled}
-                className="font-mono text-sm"
+                className="font-mono text-body-sm"
                 data-testid="m3u-replace-text"
                 value={value.text}
                 onChange={(e) => set({ text: e.target.value, fileText: '', fileName: '' })}
@@ -218,11 +219,11 @@ export function M3uForm({ value, onChange, errors, isDesktop, disabled, mode, on
               {uploadButton}
               {chosenFile}
             </div>
-            <p id={fileHintId} className="text-sm text-fg-muted">
+            <p id={fileHintId} className="text-body-sm text-fg-muted">
               {t('replacePlaylistFileHint')}
             </p>
             {fileError || err('m3u.file') ? (
-              <p role="alert" className="text-sm text-danger">
+              <p role="alert" className="text-body-sm text-danger">
                 {fileError ?? err('m3u.file')}
               </p>
             ) : null}
@@ -238,7 +239,7 @@ export function M3uForm({ value, onChange, errors, isDesktop, disabled, mode, on
               rows={8}
               spellCheck={false}
               disabled={disabled}
-              className="font-mono text-sm"
+              className="font-mono text-body-sm"
               placeholder={'#EXTM3U\n#EXTINF:-1 tvg-id="news.1" group-title="News",News One\nhttps://example.com/news1.m3u8'}
               data-autofocus={autoFocusAddress ? '' : undefined}
               value={value.text}

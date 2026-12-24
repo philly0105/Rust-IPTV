@@ -1,4 +1,4 @@
-// The Sports page on a big account (test/slate.ts: 8,000 channels in 40 sports groups, 12 programmes each
+// Game Day on a big account (test/slate.ts: 8,000 channels in 40 sports groups, 12 programmes each
 // with 300-character descriptions, a 60-game Saturday slate). Prints what the page costs: the matching
 // pass, the index and guide reads against a mocked core with fixed latencies and 8 connections, the
 // epg.grid calls and answer bytes, the peak of calls in flight and the longest stretch the main thread

@@ -132,11 +132,10 @@ export function useScrub({ min, max, value, from = min, to = max, onSeek }: Scru
 }
 
 /**
- * The preview labels over the bar: the glass tooltip's look. The time under the pointer is what
- * the user reads while aiming, so it is body size (PV-18).
+ * The labels over the bar. The time under the pointer is what the user reads while aiming, so it
+ * is body size (PV-18), on paper as in the full window; how far back it reaches is a quiet plate.
  */
-const SEEK_LABEL =
-  'pointer-events-none absolute bottom-7 rounded-sm border border-glass-border bg-glass-strong px-2.5 py-1 font-numeric text-body-sm text-on-glass tabular-nums shadow-2 pointer-coarse:bottom-10';
+const SEEK_LABEL = 'pointer-events-none absolute bottom-7 rounded-control px-2.5 py-1 font-numeric text-body-sm font-semibold tabular-nums pointer-coarse:bottom-10';
 
 /**
  * The seek bar (PL-BAR-HIERARCHY): a 4 px track that thickens under the pointer, the buffered
@@ -206,7 +205,7 @@ export function SeekBar({ min, max, value, buffered, live, edgeSlack, edge = fal
           <div
             aria-hidden
             data-testid="rewind-depth"
-            className={cn(SEEK_LABEL, 'left-0 text-on-glass-muted opacity-0 group-hover/seek:opacity-100 group-focus-visible/seek:opacity-100 motion-safe:transition-opacity')}
+            className={cn(SEEK_LABEL, 'cine-plate left-0 text-fg-muted opacity-0 group-hover/seek:opacity-100 group-focus-visible/seek:opacity-100 motion-safe:transition-opacity')}
             style={{ opacity: hover && hover.x < 64 ? 0 : undefined }}
           >
             -{formatTime(span)}
@@ -219,7 +218,7 @@ export function SeekBar({ min, max, value, buffered, live, edgeSlack, edge = fal
           data-testid="seek-preview"
           data-mpv-overlay=""
           data-mpv-seek-preview=""
-          className={cn(SEEK_LABEL, '-translate-x-1/2')}
+          className={cn(SEEK_LABEL, 'paper -translate-x-1/2')}
           style={{ left: labelLeft }}
         >
           {live ? `-${formatTime(Math.max(0, max - hover.time))}` : formatTime(hover.time)}

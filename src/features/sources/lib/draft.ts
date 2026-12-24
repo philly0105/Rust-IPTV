@@ -16,12 +16,14 @@ import type {
   XtreamSourceConfig,
 } from '@/api/types';
 
+import { baseName } from './files';
 import {
   checkHeaderValue,
   checkHttpUrl,
   checkOrigin,
   normalizeMac,
   normalizeXtreamServer,
+  suggestName,
 } from './validate';
 
 export interface HeadersDraft {
@@ -474,4 +476,28 @@ export function patchNeedsRefresh(patch: SourcePatch, before?: Pick<Source, 'm3u
   if (!before?.m3u) return true;
   // The catch-up override applies when channels are read, so it needs no refresh either.
   return !sameConfig({ ...m3u, headers: undefined, catchup: undefined }, { ...before.m3u, headers: undefined, catchup: undefined });
+}
+
+/**
+ * The name an add uses when the optional Name field is left empty: the one the current address or
+ * file suggests, or `pasted` for a pasted playlist, which has neither. A name another source already
+ * has (`taken`, any case) gets the first free number, "sports (2)", so the rail never lists two
+ * sources that read the same.
+ */
+export function defaultName(d: SourceDraft, pasted: string, taken: readonly string[] = []): string {
+  const name =
+    d.kind === 'xtream'
+      ? suggestName(d.xtream.serverUrl)
+      : d.kind === 'stalker'
+        ? suggestName(d.stalker.portalUrl)
+        : d.m3u.origin === 'url'
+          ? suggestName(d.m3u.url)
+          : d.m3u.origin === 'file'
+            ? baseName(d.m3u.filePath || d.m3u.fileName).replace(/\.(m3u8?|txt)$/i, '')
+            : pasted;
+  const used = new Set(taken.map((n) => n.trim().toLocaleLowerCase()));
+  if (!name || !used.has(name.toLocaleLowerCase())) return name;
+  let n = 2;
+  while (used.has(`${name} (${n})`.toLocaleLowerCase())) n++;
+  return `${name} (${n})`;
 }

@@ -238,7 +238,8 @@ describe('On now, and the channels after it', () => {
     expect(cardNames(await row('up-next'))).toEqual(['Play News 24, Morning Bulletin']);
     // What neither of them shows, of the channels watched lately.
     expect(cardNames(await row('recent-live'))).toEqual(['Play Quiet Channel']);
-    expect(asked('epg.nowNext')).toHaveLength(1);
+    // Titles and times are all the rows show: the descriptions stay off the wire (L3-serve-ui-8).
+    expect(asked('epg.nowNext')).toEqual([expect.objectContaining({ withDescription: false })]);
   });
 
   it('leaves out the channel that fills the top', async () => {
@@ -333,7 +334,7 @@ describe('the rows of titles', () => {
     open({
       off: ['hero'],
       sources: [makeSource('s1', { name: 'Night Portal' }), makeSource('s2', { name: 'Backup' })],
-      movies: [film(movie('m1'), 'Open Water (2023)', { titleBase: 'Open Water', year: 2023, rating: 7.1 })],
+      movies: [film(movie('m1'), 'Open Water (2023) [MULTI]', { titleBase: 'Open Water', year: 2023, rating: 7.1 })],
       shows: [show(series('v1', 's2'), 'Harbor Nine', { year: 2021 })],
       favorites: [favorite(movie('m2'), 'EN - Heat (1995)'), favorite(series('v2'), 'Paper Moons')],
       saved: [saved(movie('m3'), 'Far Shore', { watched: true, snapshot: { title: 'Far Shore', subtitle: '2019', contentType: 'movie' } }), saved(series('v3'), 'Cold Harbor')],
@@ -345,8 +346,21 @@ describe('the rows of titles', () => {
     expect(cardNames(await row('favorite-vod'))).toEqual(['Heat (1995), Movie', 'Paper Moons, Series']);
     await waitFor(async () => expect(cardNames(await row('my-list'))).toEqual(['Far Shore (2019), Movie, Watched', 'Cold Harbor, Series']));
     expect(within(await row('new-movies')).getAllByRole('link').map((a) => a.getAttribute('href'))).toContain('/s/s1/movie/m1');
-    // A poster is its picture: the title is in its name, and written nowhere under it.
+    // A poster is its picture: the title is in its name, written nowhere under it and not said again by the picture.
     expect(within(await row('new-movies')).queryByText(/Open Water/)).toBeNull();
+    expect([...(await row('new-movies')).querySelectorAll('img')].map((i) => i.getAttribute('alt'))).toEqual(['']);
+  });
+
+  it('what an older version saved with the provider\'s tags is named as its page names it (L2-visual-3)', async () => {
+    open({
+      off: ['hero'],
+      half: [half(movie('m5'), '|EN| 4K - Night Train [MULTI-SUB] (2019)')],
+      favorites: [favorite(live('c1'), 'US: Harbor News'), favorite(series('v5'), 'EN: Quiet Coast - 2021')],
+    });
+    // A channel's tag is part of its name and stays, after it.
+    expect(cardNames(await row('up-next'))).toEqual(['Resume Night Train, 1h left', 'Play Harbor News (US)']);
+    expect((await row('up-next')).textContent).not.toMatch(/MULTI-SUB|\|EN\|/);
+    expect(cardNames(await row('favorite-vod'))).toEqual(['Quiet Coast (2021), Series']);
   });
 });
 

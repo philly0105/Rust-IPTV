@@ -36,7 +36,6 @@
   "remove": "{{title}} eltávolítása a Saját listából",
   "dragHandle": "Húzza az átrendezéshez",
   "addedAgo": "Hozzáadva: {{time}}",
-  "filterLabel": "Megjelenítés",
   "filterAll": "Összes",
   "filterMovies": "Filmek",
   "filterSeries": "Sorozatok",
@@ -79,8 +78,5 @@
   "resumeTitle": "{{title}} folytatása",
   "playFailed": "A lejátszás nem indult el",
   "minutesLeft_one": "Még {{count}} perc",
-  "minutesLeft_other": "Még {{count}} perc",
-  "viewLabel": "Nézet",
-  "viewGrid": "Rács",
-  "viewList": "Lista"
+  "minutesLeft_other": "Még {{count}} perc"
 }

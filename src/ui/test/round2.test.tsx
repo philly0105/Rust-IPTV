@@ -11,7 +11,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import '@/i18n';
-import type { Episode, PlaybackPosition, WatchlistEntry } from '@/api/types';
+import type { Episode, PlaybackPosition } from '@/api/types';
 
 vi.mock('@/api/transport', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/transport')>()),
@@ -25,7 +25,6 @@ const { TOOLTIP_CLOSE_MS } = await import('../Tooltip');
 const { PosterCard } = await import('@/features/vod/components/PosterCard');
 const { EpisodeList } = await import('@/features/vod/components/detail/EpisodeList');
 const { UpNextRail } = await import('@/features/vod/components/detail/UpNext');
-const { MyListCard } = await import('@/features/mylist/components/MyListCard');
 
 const STYLES = join(__dirname, '..', '..', 'styles');
 
@@ -115,26 +114,16 @@ describe('bars on artwork are glass in every theme', () => {
     expect(bar.parentElement!.className).not.toMatch(/\bbg-/);
   });
 
-  it('a My List card: glass bar, and the watched mark is the kit chip in the top-end corner', () => {
-    const entry = (watched: boolean): WatchlistEntry => ({
-      ref: { sourceId: 's1', contentType: 'movie', itemId: watched ? 'm2' : 'm1' },
-      snapshot: { title: watched ? 'Heat' : 'Arrival', contentType: 'movie' },
-      addedAt: '2026-10-01T00:00:00Z',
-      watched,
-    }) as WatchlistEntry;
-    render(
-      <>
-        <MyListCard entry={entry(false)} busy={false} progress={0.25} progressLabel="90 minutes left" onRemove={() => {}} />
-        <MyListCard entry={entry(true)} busy={false} onRemove={() => {}} />
-      </>,
-    );
-    const [arrival, heat] = screen.getAllByTestId('mylist-card');
-    expect(fill(bars(arrival)[0]!).className).toContain('bg-glass-accent');
-    const chip = within(heat!).getByTestId('mylist-watched');
+  it('a finished title: the kit chip in the top-end corner, drawn only, and no bar', () => {
+    wrap(<PosterCard title="Heat" href="/h" watched progress={1} />);
+    const link = screen.getByRole('link', { name: /^Heat/ });
+    expect(link.getAttribute('aria-label')).toMatch(/Watched/);
+    expect(bars(link)).toHaveLength(0);
+    const chip = within(link).getByTestId('poster-watched');
     expect(chip.getAttribute('aria-hidden')).toBe('true');
     expect(chip.className).toContain('rounded-full');
     expect(chip.className).toContain('on-pale');
-    expect(chip.className).toContain('end-1.5');
+    expect(chip.className).toMatch(/\bend-/);
     expect(chip.textContent).toBe('');
   });
 

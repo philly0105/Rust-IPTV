@@ -29,7 +29,7 @@ export function AlternatesRow({ onOpen }: { onOpen(): void }) {
 
 function QualityTag({ quality }: { quality: ChannelQuality }) {
   return (
-    <span className="shrink-0 rounded-xs border border-white/25 px-1 text-2xs leading-4 font-semibold text-on-glass-muted">
+    <span className="shrink-0 rounded-xs border border-edge px-1 text-2xs leading-4 font-semibold text-fg-muted">
       {QUALITY_LABEL[quality]}
     </span>
   );
@@ -47,7 +47,7 @@ function AlternateItem({ alt, pinned, onPick }: { alt: LiveAlternate; pinned: bo
     >
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate">{alt.channel.name}</span>
-        <span className="flex min-w-0 items-center gap-1 text-caption text-on-glass-muted">
+        <span className="flex min-w-0 items-center gap-1 text-caption text-fg-muted">
           {pinned && <Pin className="size-3 shrink-0" aria-label={t('preferredSource')} />}
           <span className="truncate">{alt.sourceName}</span>
         </span>
@@ -71,7 +71,7 @@ export function AlternatesMenu({ onDone }: { onDone(): void }) {
 
   if (status === 'loading') {
     return (
-      <p role="status" className="flex items-center gap-2 px-3 py-2 text-body-sm text-on-glass-muted">
+      <p role="status" className="flex items-center gap-2 px-3 py-2 text-body-sm text-fg-muted">
         <InlineSpinner />
         {t('alternateSourcesLoading')}
       </p>
@@ -83,7 +83,7 @@ export function AlternatesMenu({ onDone }: { onDone(): void }) {
   return (
     <>
       {list.length === 0 ? (
-        <p className="px-3 py-2 text-body-sm text-on-glass-muted">{t('alternateSourcesNone')}</p>
+        <p className="px-3 py-2 text-body-sm text-fg-muted">{t('alternateSourcesNone')}</p>
       ) : (
         list.map((alt) => (
           <AlternateItem
@@ -108,8 +108,8 @@ export function AlternatesMenu({ onDone }: { onDone(): void }) {
             onClick={() => setPin(pinnedHere ? null : ref)}
             className={cn(MENU_ITEM, 'gap-2')}
           >
-            {/* On: a filled pin in the accent's indicator tone, like the menus' check marks. */}
-            <Pin className={cn('size-4 shrink-0', pinnedHere ? 'fill-current text-accent' : 'text-on-glass-muted')} aria-hidden />
+            {/* On: a filled pin, in the tone of the menus' check marks. */}
+            <Pin className={cn('size-4 shrink-0', pinnedHere ? 'fill-current text-accent' : 'text-fg-muted')} aria-hidden />
             <span className="min-w-0 flex-1">{t('preferSource', { channel: plainChannelName(source.title, false) })}</span>
           </button>
         </>

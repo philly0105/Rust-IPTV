@@ -13,7 +13,7 @@ import { useToastStore } from '@/ui';
 import { FavoritesPage } from '../pages/FavoritesPage';
 import { RecentPage } from '../pages/RecentPage';
 import { makeFavorite, makeRecent } from '../test/fixtures';
-import { installDomStubs, renderAt } from '../test/harness';
+import { favoritesAsLines, installDomStubs, renderAt } from '../test/harness';
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -52,6 +52,7 @@ beforeEach(() => {
   rpc.handlers['positions.continueWatching'] = () => [];
   rpc.handlers['favorites.remove'] = () => undefined;
   rpc.handlers['recent.remove'] = () => undefined;
+  localStorage.clear();
 });
 afterEach(cleanup);
 
@@ -66,26 +67,33 @@ const prefixed = fc
   })
   .map(({ tag, sep, words }) => ({ title: `${tag}${sep}${words.join(' ')}`, tag }));
 
-/** Every accessible name in the row and the toast use the cleaned name and never the raw prefix. */
+/** Every button in the row is named with the cleaned name, never with the raw prefix. */
+function checkLabels(row: HTMLElement, title: string, tag: string) {
+  const spoken = plainChannelName(title, false);
+  // A tile's name isolates its parts (U+2068 … U+2069) for mixed scripts.
+  expect(within(row).getByRole('button', { name: (n) => n.replace(/[\u2068\u2069]/g, '') === `Play ${spoken}` })).toBeTruthy();
+  expect(within(row).getByRole('button', { name: `Actions for ${spoken}` })).toBeTruthy();
+  // A prefix the name rules take for a place moves behind the name; one they keep ("EX-YU: …" is
+  // not read as a place) is part of the name, in the labels as on screen.
+  if (spoken === title) return;
+  for (const b of within(row).getAllByRole('button')) {
+    const label = b.getAttribute('aria-label');
+    if (label) expect(label.startsWith(tag) || label.includes(`${tag}|`) || label.includes(`${tag}:`)).toBe(false);
+  }
+}
+
+/** The row's labels, its Remove and the toast after it all say the cleaned name. */
 async function checkRow(title: string, tag: string, removeName: (s: string) => string, toast: (s: string) => string) {
   const spoken = plainChannelName(title, false);
   const remove = await screen.findByRole('button', { name: removeName(spoken) });
-  const row = remove.closest<HTMLElement>('[role="listitem"]')!;
-  expect(within(row).getByRole('button', { name: `Play ${spoken}` })).toBeTruthy();
-  // A prefix the name rules take for a place moves behind the name; one they keep ("EX-YU: …" is
-  // not read as a place) is part of the name, in the labels as on screen.
-  if (spoken !== title) {
-    for (const b of within(row).getAllByRole('button')) {
-      const label = b.getAttribute('aria-label');
-      if (label) expect(label.startsWith(tag) || label.includes(`${tag}|`) || label.includes(`${tag}:`)).toBe(false);
-    }
-  }
+  checkLabels(remove.closest<HTMLElement>('[role="listitem"]')!, title, tag);
   fireEvent.click(remove);
   await waitFor(() => expect(lastToast()).toBe(toast(spoken)));
 }
 
 describe('channel names on library rows', () => {
   it('Favorites: the row labels and the removal toast use the cleaned name', async () => {
+    favoritesAsLines();
     await fc.assert(
       fc.asyncProperty(prefixed, async ({ title, tag }) => {
         cleanup();
@@ -95,6 +103,20 @@ describe('channel names on library rows', () => {
         rpc.handlers['favorites.list'] = () => [fav];
         renderAt('/favorites', [{ path: '/favorites', element: <FavoritesPage /> }]);
         await checkRow(title, tag, (s) => `Remove ${s} from favorites`, (s) => `Removed ${s} from favorites`);
+      }),
+      { numRuns: 12, examples: [[{ title: 'UK| BBC Two', tag: 'UK' }]] },
+    );
+  });
+
+  it("Favorites: a channel's tile and its menu's button use the cleaned name", async () => {
+    await fc.assert(
+      fc.asyncProperty(prefixed, async ({ title, tag }) => {
+        cleanup();
+        const fav: FavoriteEntry = makeFavorite('live', 'c1', 0);
+        fav.snapshot = { title, contentType: 'live' };
+        rpc.handlers['favorites.list'] = () => [fav];
+        renderAt('/favorites', [{ path: '/favorites', element: <FavoritesPage /> }]);
+        checkLabels(await screen.findByTestId('channel-tile'), title, tag);
       }),
       { numRuns: 12, examples: [[{ title: 'UK| BBC Two', tag: 'UK' }]] },
     );

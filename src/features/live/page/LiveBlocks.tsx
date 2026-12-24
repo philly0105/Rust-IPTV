@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
+import { SHELF_CHANNELS } from '@/api/bootPrefetch';
 import type { Category, ItemRef } from '@/api/types';
 import { ErrorState, Skeleton, useListVirtualizer, usePageScroll } from '@/ui';
 
@@ -11,7 +12,7 @@ import type { LiveShared } from './channelView';
 import { CARD_GAP, CARD_WIDTH, cardHeight, gutterPx, headHeights, lineColumns, lineHeight, useSize, type LiveLayout, type Size } from './layout';
 import { LiveCardSkeleton } from './LiveCard';
 import { LiveLineSkeleton } from './LiveLine';
-import { LiveShelf, SHELF_CHANNELS } from './LiveShelf';
+import { LiveShelf } from './LiveShelf';
 import { useListWidth } from './useListWidth';
 
 /** What the page asks a group's channels with. */
@@ -141,6 +142,7 @@ export const LiveBlocks = memo(function LiveBlocks({ groups, favorites, ...share
     count,
     getScrollElement: page.scroller,
     scrollMargin: page.margin,
+    inPage: true,
     estimateSize: (i) => heights[i] ?? 0,
     getItemKey: keyAt,
     overscan: 1,

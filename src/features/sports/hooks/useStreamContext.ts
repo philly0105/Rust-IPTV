@@ -47,7 +47,7 @@ export interface StreamContext {
   /** What the player plays, and the game a press here started it for. */
   playing: PlayingItem | null;
   started: string | null;
-  /** The channel's name as the page writes it. */
+  /** The channel's name in a line of text, on screen or read out: "ESPN HD (US)" where the country's tag is kept. */
   nameOf(match: StreamMatch): string;
   /** A recording is waiting or running for this programme on this channel. */
   isRecording(ref: ItemRef, program: EpgProgram): boolean;
@@ -75,6 +75,9 @@ export function forgetStartedForTests(): void {
 
 const selectMinQuality = (s: Settings) => s.liveMinQuality ?? null;
 
+/** The name a channel goes by in the player, on the wall and in a recording, as when Live TV starts one. */
+export const givenName = (m: StreamMatch, strip: boolean): string => displayChannelName(m.channel.name, strip) || m.channel.name;
+
 export function useStreamContext(now: number, sourceCount: number, hdOnly = false, streamsFailed = false): StreamContext {
   const { t } = useTranslation('sports');
   const { toast } = useToast();
@@ -87,7 +90,7 @@ export function useStreamContext(now: number, sourceCount: number, hdOnly = fals
   const playing = usePlaying((s) => s.item);
   const started = useStarted((s) => (s.game !== null && playing && s.isLive === playing.isLive && sameRef(s.ref, playing.ref) ? s.game : null));
 
-  const nameOf = useCallback((m: StreamMatch) => displayChannelName(m.channel.name, strip) || m.channel.name, [strip]);
+  const nameOf = useCallback((m: StreamMatch) => plainChannelName(m.channel.name, strip) || m.channel.name, [strip]);
 
   const watch = useCallback(
     async (game: Game, m: StreamMatch, title: string) => {
@@ -101,14 +104,14 @@ export function useStreamContext(now: number, sourceCount: number, hdOnly = fals
           return;
         }
         const [{ playChannel }, { usePlayerStore }] = await Promise.all([loadPlayback(), loadPlayerStore()]);
-        await playChannel(m.channel, m.sourceKind, title, nameOf(m));
+        await playChannel(m.channel, m.sourceKind, title, givenName(m, strip));
         // Channel up and down then walk the channel's group, not the last Live category. Only when this
         // channel is the one playing: a refused PIN leaves what played alone.
         if (!sameRef(usePlayerStore.getState().source?.ref, ref)) return;
         useStarted.setState({ game: game.key, ref, isLive: true }, true);
         usePlayerStore.setState({ zapContext: { sourceId: m.sourceId, ...(m.channel.categoryId ? { categoryId: m.channel.categoryId } : {}) } });
       } catch (err) {
-        toast({ variant: 'error', title: t('playFailed', { name: plainChannelName(m.channel.name, strip) }), description: errorDescription(err) });
+        toast({ variant: 'error', title: t('playFailed', { name: nameOf(m) }), description: errorDescription(err) });
       }
     },
     [t, toast, strip, nameOf],
@@ -125,17 +128,17 @@ export function useStreamContext(now: number, sourceCount: number, hdOnly = fals
           return;
         }
         const [{ playCatchup }, { usePlayerStore }] = await Promise.all([loadPlayback(), loadPlayerStore()]);
-        await playCatchup(m.channel, m.sourceKind, program, Date.now(), nameOf(m));
+        await playCatchup(m.channel, m.sourceKind, program, Date.now(), givenName(m, strip));
         const { source } = usePlayerStore.getState();
         if (source && !source.isLive && sameRef(source.ref, ref)) useStarted.setState({ game: game.key, ref, isLive: false }, true);
       } catch (err) {
         toast({ variant: 'error', title: t('replayFailed'), description: errorDescription(err) });
       }
     },
-    [t, toast, nameOf],
+    [t, toast, strip],
   );
 
-  const target = useCallback((m: StreamMatch, { title, start, end }: EpgProgram) => ({ ref: m.channel.ref, channelName: nameOf(m), program: { title, start, end } }), [nameOf]);
+  const target = useCallback((m: StreamMatch, { title, start, end }: EpgProgram) => ({ ref: m.channel.ref, channelName: givenName(m, strip), program: { title, start, end } }), [strip]);
   const record = useCallback((m: StreamMatch, program: EpgProgram) => schedule(target(m, program)), [schedule, target]);
   const remind = useCallback((m: StreamMatch, program: EpgProgram, existing: Reminder | undefined) => toggleReminder(target(m, program), existing), [toggleReminder, target]);
   const isRecording = useCallback((ref: ItemRef, program: EpgProgram) => !!markFor(index, ref, program).recording, [index]);

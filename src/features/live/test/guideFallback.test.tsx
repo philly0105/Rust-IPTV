@@ -7,6 +7,7 @@ import { useToastStore } from '@/ui';
 import { EpgGridPage } from '../components/EpgGridPage';
 import { EpgRibbon } from '../components/EpgRibbon';
 import { LivePage } from '../components/LivePage';
+import { openDetails } from '../guide/test/harness';
 import { HOUR, MINUTE } from '../lib/epgTime';
 import { installDomStubs, makeChannel, program, renderAt, settings } from './harness';
 
@@ -189,9 +190,8 @@ describe('EpgGridPage short-EPG fallback', () => {
     rpcMock.handlers['xtream.catchupUrl'] = () => ({ url: 'http://provider.test/timeshift/news.ts', kind: 'direct' });
     rpcMock.handlers['downloads.start'] = () => ({ id: 42 });
     renderAt('/epg?source=src1', [{ path: '/epg', element: <EpgGridPage /> }]);
-    fireEvent.click(await screen.findByRole('button', { name: /Yesterday news/ }));
-    const pop = await screen.findByTestId('program-popover');
-    fireEvent.click(within(pop).getByTestId('program-download'));
+    const details = await openDetails(await screen.findByRole('button', { name: /Yesterday news/ }));
+    fireEvent.click(within(details).getByTestId('program-download'));
     await waitFor(() => expect(rpcMock.calls.filter((c) => c.cmd === 'downloads.start')).toHaveLength(1));
     // Under the download's own id, so its Downloaded toast replaces this one instead of stacking.
     await waitFor(() => expect(useToastStore.getState().toasts.map((x) => x.id)).toContain('download-42'));
@@ -199,7 +199,7 @@ describe('EpgGridPage short-EPG fallback', () => {
     // The clipboard takes the link at once when it can.
     const writeText = vi.fn(async () => undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
-    fireEvent.click(within(pop).getByTestId('program-copy-link'));
+    fireEvent.click(within(details).getByTestId('program-copy-link'));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('http://provider.test/timeshift/news.ts'));
     expect(screen.queryByTestId('programme-link-field')).toBeNull();
     // Named as the button names it, not as the channel's own stream address (v-guide-08).
@@ -207,7 +207,7 @@ describe('EpgGridPage short-EPG fallback', () => {
 
     // When it refuses, the link is offered in a field with a Copy button.
     writeText.mockRejectedValue(new Error('denied'));
-    fireEvent.click(within(pop).getByTestId('program-copy-link'));
+    fireEvent.click(within(details).getByTestId('program-copy-link'));
     const field = await screen.findByTestId<HTMLInputElement>('programme-link-field');
     expect(field.value).toBe('http://provider.test/timeshift/news.ts');
     expect(screen.getByRole('dialog', { name: 'Copy programme link' })).toBeTruthy();
@@ -222,19 +222,21 @@ describe('EpgGridPage short-EPG fallback', () => {
     const cell = await screen.findByRole('button', { name: /^Provider c0,/ });
     // Rows with programmes are no longer "no guide data anywhere".
     expect(screen.queryByText(/No guide data for these channels yet/)).toBeNull();
-    fireEvent.click(cell);
-    const pop = await screen.findByTestId('program-popover');
-    expect(within(pop).getByTestId('program-from-provider').textContent).toBe("From the provider's guide");
+    const close = async () => {
+      fireEvent.keyDown(window, { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    };
+    const details = await openDetails(cell);
+    expect(within(details).getByTestId('program-from-provider').textContent).toBe("From the provider's guide");
     // K6: one archive action in the dialog.
-    expect(within(pop).getAllByTestId('program-browse-archive')).toHaveLength(1);
+    expect(within(details).getAllByTestId('program-browse-archive')).toHaveLength(1);
+    await close();
     // Not on a programme that has not aired yet: there is nothing of it to catch up on (walkthrough-10).
-    fireEvent.click(screen.getByRole('button', { name: /^Provider next c0,/ }));
-    const next = await screen.findByTestId('program-popover');
-    await waitFor(() => expect(within(next).getByRole('heading', { name: 'Provider next c0' })).toBeTruthy());
+    const next = await openDetails(screen.getByRole('button', { name: /^Provider next c0,/ }));
+    expect(within(next).getByRole('heading', { name: 'Provider next c0' })).toBeTruthy();
     expect(within(next).queryByTestId('program-browse-archive')).toBeNull();
-    fireEvent.click(within(next).getByRole('button', { name: 'Close' }));
-    fireEvent.click(cell);
-    fireEvent.click(within(await screen.findByTestId('program-popover')).getByTestId('program-browse-archive'));
+    await close();
+    fireEvent.click(within(await openDetails(cell)).getByTestId('program-browse-archive'));
     expect(await screen.findByText('archive route')).toBeTruthy();
   });
 

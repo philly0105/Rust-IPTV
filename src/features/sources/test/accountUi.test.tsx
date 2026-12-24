@@ -73,9 +73,9 @@ describe('source card account status', () => {
     expect((await within(c).findByTestId('account-badge-expiring')).textContent).toMatch('Expires in 3 days');
     expect(within(c).getByTestId('account-badge-trial').textContent).toMatch('Trial');
     const conns = within(c).getByTestId('account-badge-connections');
-    expect(conns.textContent).toMatch('2/2 connections');
+    expect(conns.textContent).toMatch('2 of 2 in use');
     expect(conns.getAttribute('data-full')).toEqual('true');
-    expect(conns.getAttribute('title')).toEqual(expect.stringContaining('Every connection is in use'));
+    expect(conns.closest('[title]')?.getAttribute('title')).toEqual(expect.stringContaining('Every connection is in use'));
   });
 
   it('shows expired as an error and stays quiet for a healthy unlimited account', async () => {
@@ -112,7 +112,8 @@ describe('source card account status', () => {
     mockPage(sources, [], schedule);
     renderAt(sourcesRoutes, '/sources');
     const a = await card('a');
-    expect(within(a).getByTestId('source-refreshed').textContent).toMatch('Refreshed 3 hours ago');
+    expect(within(a).getByText('Updated', { selector: 'dt' }).nextElementSibling?.contains(within(a).getByTestId('source-refreshed'))).toBe(true);
+    expect(within(a).getByTestId('source-refreshed').textContent).toBe('3 hours ago');
     expect((await within(a).findByTestId('source-next-refresh')).textContent).toMatch('Next refresh in 9 hours');
     const b = await card('b');
     expect(within(b).getByTestId('source-failed-at').textContent).toMatch('Failed 2 hours ago');

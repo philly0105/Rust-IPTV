@@ -7,7 +7,7 @@ import { ChannelLogo, ChannelName } from '../components/ChannelLogo';
 import { useLongPress } from '../hooks/useLongPress';
 import { displayChannelName, isSeparatorName, plainChannelName, separatorLabel } from '../lib/channelName';
 import { formatClock, ms } from '../lib/epgTime';
-import { archiveText, channelViewName, leftText, noteChannel, onAir, words, type ChannelViewProps } from './channelView';
+import { archiveText, awaitsGuide, channelViewName, leftText, noteChannel, onAir, words, type ChannelViewProps } from './channelView';
 import { underButton } from './LiveCard';
 
 /** 2.25rem, on the 15 px root. */
@@ -22,7 +22,7 @@ export interface LiveLineProps extends ChannelViewProps {
  * Number, logo, name over programme, time left, and what follows. The number column starts at two
  * digits and is as wide as the list's highest number (`--num-w`, set by the list).
  */
-export const LINE_GRID =
+const LINE_GRID =
   'grid h-full items-center gap-3.5 grid-cols-[max(2.125rem,var(--num-w,0px))_2.25rem_minmax(0,1fr)_4.75rem] ' +
   'data-wide:grid-cols-[max(2.125rem,var(--num-w,0px))_2.25rem_minmax(0,1.35fr)_4.75rem_minmax(0,1fr)] max-sm:gap-3 max-sm:grid-cols-[max(1.75rem,var(--num-w,0px))_2.25rem_minmax(0,1fr)_4.25rem]';
 
@@ -111,6 +111,10 @@ export const LiveLine = memo(function LiveLine(p: LiveLineProps) {
             ) : next ? (
               <span dir="auto" title={next.title} data-testid="row-next">
                 {t('player:nextAt', { time: formatClock(ms(next.start), language), title: next.title })}
+              </span>
+            ) : awaitsGuide(p, channel) ? (
+              <span className="flex h-5 items-center" data-testid="row-guide-pending">
+                <Skeleton className="h-3 w-2/5 opacity-70" />
               </span>
             ) : (
               <span dir="auto" data-testid="row-no-guide">

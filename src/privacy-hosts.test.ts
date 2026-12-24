@@ -22,7 +22,7 @@ const OUTBOUND: readonly { host: string; why: string; browserOnly?: true }[] = [
   { host: 'image.tmdb.org', why: "TMDB's image server: posters and backdrops" },
   { host: 'www.themoviedb.org', why: "TMDB's website: the attribution link and the API key page, opened by a click" },
   { host: 'www.youtube-nocookie.com', why: "YouTube's privacy-enhanced player, only when a trailer plays" },
-  { host: 'site.api.espn.com', why: "ESPN's public scoreboard while the Sports page is open; the browser asks it, never the server", browserOnly: true },
+  { host: 'site.api.espn.com', why: "ESPN's public scoreboard while Game Day is open, and Home once its row of games is switched on; the browser asks it, never the server", browserOnly: true },
   { host: 'github.com', why: 'the project page, its releases page and docs, opened by a click' },
 ];
 

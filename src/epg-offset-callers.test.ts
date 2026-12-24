@@ -2,7 +2,7 @@
 /**
  * Every `epg.nowNext` request carries `settings.epgOffsetMinutes` as `offsetMinutes`. The core
  * names the programme airing at `now - offset` as on now and reads a missing offset as 0, so a view
- * that leaves it out shows a different programme as airing than the ribbon, the guide and the
+ * that leaves it out shows a different programme as airing than Live, the guide and the
  * channel list. `offsetMinutes` is optional in the command's args type, so tsc lets that through.
  *
  * Each call whose first argument is the command has its args followed through object literals,
@@ -230,10 +230,10 @@ describe('every epg.nowNext request passes the EPG offset', () => {
     ]);
   });
 
-  it('sees the ribbon request in src, and every request there passes the offset', () => {
+  it("sees the request of Live's top in src, and every request there passes the offset", () => {
     const { calls, violations } = repoScan();
-    // The ribbon is what every other view must agree with; losing it would mean the scan went blind.
-    expect(calls.filter((c) => c.startsWith('src/features/live/components/LivePage.tsx: useRpcQuery('))).toHaveLength(1);
+    // It is what every other view must agree with; losing it would mean the scan went blind.
+    expect(calls.filter((c) => c.startsWith('src/features/live/page/useChannelNow.ts: useRpcQuery('))).toHaveLength(1);
     const fresh = violations.filter((v) => !(v in KNOWN_GAPS));
     expect(fresh, `epg.nowNext requests without the EPG offset:\n${fresh.join('\n')}`).toEqual([]);
   });

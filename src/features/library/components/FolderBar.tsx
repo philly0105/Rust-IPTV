@@ -64,13 +64,12 @@ export function FolderBar({ pageError = false }: { pageError?: boolean }) {
     }
   };
 
-  // One quiet line under the header (not a bordered panel): where files go, and the two folder
-  // actions beside it. The queue below is what the page is for.
+  // One quiet line in the page's row of tools: where files go, and the two folder actions beside it.
   return (
-    // On a phone the line is the page row's whole width and the path wraps under its label, lined
-    // up with it, so it keeps its folder and the parents that fit.
-    <div className="flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 text-caption text-fg-muted max-sm:basis-full" data-testid="downloads-folder">
-      <span className="flex min-w-0 flex-1 items-center gap-2 max-sm:flex-wrap max-sm:gap-y-0.5 sm:flex-initial">
+    // On a phone the path takes a line of its own under its label, lined up with it, so it keeps its
+    // folder and the parents that fit.
+    <div className="flex min-w-0 items-center gap-1 text-body-sm text-fg-muted" data-testid="downloads-folder">
+      <span className="flex min-w-0 items-center gap-2 max-sm:flex-1 max-sm:flex-wrap max-sm:gap-y-0.5 sm:me-2">
         <HardDrive aria-hidden size={14} className="shrink-0 text-fg-subtle" />
         {/* In a browser the folder is on the server's disk, not on the device in hand. */}
         <span className="shrink-0">{t(isDesktop ? 'savingTo' : 'savingToServer')}</span>
@@ -99,7 +98,7 @@ export function FolderBar({ pageError = false }: { pageError?: boolean }) {
         )}
       </span>
       {isDesktop && (
-        <span className="flex items-center gap-1">
+        <span className="flex shrink-0 items-center gap-1">
           <Button size="sm" variant="ghost" icon={<FolderOpen size={14} aria-hidden />} onClick={() => void openFolder()} disabled={!path}>
             {t('openFolder')}
           </Button>
@@ -119,7 +118,7 @@ export function FolderBar({ pageError = false }: { pageError?: boolean }) {
  * to right in every locale.
  */
 function FolderPath({ path, unknown, hint }: { path: string | undefined; unknown: string; hint?: string }) {
-  const cls = 'font-mono text-caption text-fg';
+  const cls = 'text-fg';
   if (!path) return <span className={cls}>{unknown}</span>;
   const { head, tail } = splitPath(path);
   return (

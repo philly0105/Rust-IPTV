@@ -268,8 +268,6 @@ function checkPins(counts: Record<string, number>, pins: Record<string, number>)
 const CONTROL_BORDERS: Record<string, number> = {
   'src/ui/Field.tsx': 3, // the kit input, the checkbox and the radio
   'src/features/parental/PinField.tsx': 1, // the empty PIN cell
-  'src/features/lists/components/NewListForm.tsx': 1, // the new list name input
-  'src/features/lists/dialogs/ManageListsDialog.tsx': 1, // the rename input
   'src/features/stats/components/DayChart.tsx': 1, // the chart baseline, a rule rather than a container edge
 };
 
@@ -281,17 +279,7 @@ const BARE_ACCENT_FILLS: Record<string, number> = {
  * Focus drawn in a colour other than the focus token, each for a reason. A new glass control takes
  * GLASS_FOCUS (src/ui/focus.ts), which points the token at the glass accent, instead of a pin here.
  */
-const OFF_TOKEN_FOCUS: Record<string, number> = {
-  // The wall's own buttons over video ring in the glass accent, the colour GLASS_FOCUS gives the kit's
-  // glass controls beside them (the layout picker, the panels' buttons). Glass stays dark in every
-  // theme, and the theme's focus colour is a deep shade in light that does not read on it.
-  'src/features/multiview/styles.ts: focus-visible:ring-glass-accent': 1, // GLASS_BUTTON: the tile tools and the floating toolbar
-  'src/features/multiview/components/WallToolbar.tsx: focus-visible:ring-glass-accent': 1, // the volume slider over the wall
-  'src/features/multiview/components/Tile.tsx: focus-visible:ring-[color:var(--color-glass-accent,#f5b544)]': 1, // the sound-blocked pill
-  // The tile itself: a white ring inside a dark band, so its focus never reads as the amber tally of
-  // the tile with sound, and a tile with both shows both.
-  'src/features/multiview/components/Tile.tsx: focus-visible:outline-[color:var(--color-on-glass,#f4f6fa)]': 1,
-};
+const OFF_TOKEN_FOCUS: Record<string, number> = {};
 
 const KIT_ONLY: Record<string, readonly string[]> = { type: ['checkbox', 'radio'], role: ['switch', 'checkbox', 'radio'] };
 

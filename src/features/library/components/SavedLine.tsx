@@ -1,9 +1,10 @@
 import { Ellipsis, GripVertical } from 'lucide-react';
-import { useId, type ReactNode } from 'react';
+import { useId, type MouseEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 
 import { buttonMenuAnchor } from '@/shell/dashboard/cards';
-import { IconButton, ProgressBar } from '@/ui';
+import { Button, IconButton, ProgressBar, Tooltip, type ButtonProps } from '@/ui';
 import { cn } from '@/ui/cn';
 import { ROW, ROW_ACTIONS, ROW_HIT, ROW_LINE, ROW_TEXT, ROW_TITLE } from '@/ui/rows';
 
@@ -35,44 +36,113 @@ export interface SavedLineProps {
   progress?: number | undefined;
   left?: string | undefined;
   airing?: boolean;
+  /** Stands there in place of the two: a transfer's bar and numbers, what went wrong. */
+  foot?: ReactNode;
   /** Its place in the user's order. */
   place?: string | undefined;
   /** The line's own button; the menu's stands after it. */
   action?: ReactNode;
   /** What a press on the line does, when that is not opening the title: "Play BBC One". */
   openLabel?: string | undefined;
+  /** It takes a double click (`settings.openStreamOnDoubleClick`); one click only puts the keyboard there. */
+  twice?: boolean | undefined;
+  /** This is what plays. */
+  current?: boolean | undefined;
   busy?: boolean;
   /** Set where lines can be moved with the mouse. */
   drag?: DragHandlers | undefined;
   held?: boolean;
   drop?: DropSide | null;
-  onOpen: () => void;
-  onMenu: (pos: { x: number; y: number }) => void;
+  /** The line is the list's Tab stop, and its buttons come after it. Without this they are reached with the arrow keys alone. */
+  tabbable?: boolean;
+  /** What a press on the line does; one that has only its buttons leaves it out. */
+  onOpen?: (() => void) | undefined;
+  /** The page a press leads to, for a line that is a link. */
+  to?: string | undefined;
+  onMenu?: ((pos: { x: number; y: number }) => void) | undefined;
   testId: string;
   contentType: string;
 }
 
+/** What a press does: `twice` takes a double click, or the keyboard's Enter, whose click counts no presses. */
+export function openHandlers(onOpen: () => void, twice: boolean | undefined) {
+  return twice ? { onClick: (e: MouseEvent) => e.detail === 0 && onOpen(), onDoubleClick: onOpen } : { onClick: onOpen };
+}
+
+/** The one button of a line, in words. A phone has room for its icon alone. `shortcut`: its key, told with the pointer over it. */
+export function LineButton({ shortcut, tabbable, className, children, ...rest }: Omit<ButtonProps, 'size'> & { shortcut?: string | undefined; tabbable?: boolean | undefined }) {
+  const button = (
+    <Button size="sm" tabIndex={tabbable ? 0 : -1} className={cn('max-sm:size-10 max-sm:p-0', className)} {...rest}>
+      <span className="max-sm:sr-only">{children}</span>
+    </Button>
+  );
+  return shortcut ? (
+    <Tooltip content={children} shortcut={shortcut} describe={false}>
+      {button}
+    </Tooltip>
+  ) : (
+    button
+  );
+}
+
 /**
- * One saved title or channel in a list that puts each on a line: its picture, its name with a line of
- * facts, how far it was watched, one button and a menu with the rest. A press anywhere else opens it.
+ * One title or channel in a list that puts each on a line: its picture, its name with a line of facts,
+ * how far it has got, one button and a menu with the rest. A press anywhere else opens it. Attributes
+ * of its own (`data-status`) go on the line.
  *
- * The line around it (VirtualRows) is what the keyboard stops at, so nothing in it is in the Tab order.
+ * The line around it (VirtualRows) is what the keyboard stops at, so nothing in it is in the Tab order
+ * unless it is `tabbable`.
  */
-export function SavedLine({ entryKey, name, title, picture, facts, progress, left, airing, place, action, openLabel, busy, drag, held, drop, onOpen, onMenu, testId, contentType }: SavedLineProps) {
+export function SavedLine({ entryKey, name, title, picture, facts, progress, left, airing, foot, place, action, openLabel, twice, current, busy, drag, held, drop, tabbable, onOpen, to, onMenu, testId, contentType, ...rest }: SavedLineProps) {
   const { t } = useTranslation('library');
   const id = useId();
+  const hit = {
+    'aria-label': openLabel,
+    // With a name of its own the button no longer says the words in it.
+    'aria-describedby': openLabel && `${id}-facts ${id}-left`,
+    className: cn(ROW_HIT, 'after:absolute after:inset-0'),
+    'data-action': 'open',
+  };
+  const about = (
+    <>
+      {picture}
+      <span className={ROW_TEXT}>
+        <span dir="auto" className={ROW_TITLE} title={name}>
+          {title ?? name}
+        </span>
+        <span id={`${id}-facts`} className={ROW_LINE}>
+          <Facts parts={facts} />
+        </span>
+        {foot ??
+          (!!(progress || left) && (
+            <span className="mt-1 flex min-w-0 items-center gap-2.5 text-caption text-fg-muted">
+              {!!progress && <ProgressBar value={progress} max={1} size="xs" tone={airing ? 'quiet' : 'fg'} className="w-28 shrink-0 max-sm:w-16" decorative />}
+              {left && (
+                <span id={`${id}-left`} className="tabular min-w-0 truncate">
+                  {left}
+                </span>
+              )}
+            </span>
+          ))}
+      </span>
+    </>
+  );
   return (
     <div
-      className={cn(ROW, 'h-full in-focus-visible:bg-hover max-sm:flex-nowrap max-sm:gap-x-2', held && 'opacity-40', busy && 'opacity-60')}
+      className={cn(ROW, 'h-full in-focus-visible:bg-hover max-sm:flex-nowrap max-sm:gap-x-2', current && 'bg-active', held && 'opacity-40', busy && 'opacity-60')}
       data-entry-key={entryKey}
       data-testid={testId}
       data-content-type={contentType}
+      {...rest}
       onDragOver={drag && ((e) => drag.onOver(entryKey, e))}
       onDrop={drag && ((e) => drag.onDrop(entryKey, e))}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        onMenu({ x: e.clientX, y: e.clientY });
-      }}
+      onContextMenu={
+        onMenu &&
+        ((e) => {
+          e.preventDefault();
+          onMenu({ x: e.clientX, y: e.clientY });
+        })
+      }
     >
       {drop && <span aria-hidden className={cn('pointer-events-none absolute inset-x-2 z-2 h-0.5 rounded-full bg-light', drop === 'before' ? '-top-px' : '-bottom-px')} data-testid="drop-mark" />}
       {(place !== undefined || drag) && (
@@ -100,47 +170,30 @@ export function SavedLine({ entryKey, name, title, picture, facts, progress, lef
           )}
         </span>
       )}
-      <button
-        type="button"
-        tabIndex={-1}
-        onClick={onOpen}
-        aria-label={openLabel}
-        // With a name of its own the button no longer says the words in it.
-        aria-describedby={openLabel && `${id}-facts ${id}-left`}
-        className={cn(ROW_HIT, 'after:absolute after:inset-0')}
-        data-action="open"
-      >
-        {picture}
-        <span className={ROW_TEXT}>
-          <span dir="auto" className={ROW_TITLE} title={name}>
-            {title ?? name}
-          </span>
-          <span id={`${id}-facts`} className={ROW_LINE}>
-            <Facts parts={facts} />
-          </span>
-          {!!(progress || left) && (
-            <span className="mt-1 flex min-w-0 items-center gap-2.5 text-caption text-fg-muted">
-              {!!progress && <ProgressBar value={progress} max={1} size="xs" tone={airing ? 'quiet' : 'fg'} className="w-28 shrink-0 max-sm:w-16" decorative />}
-              {left && (
-                <span id={`${id}-left`} className="tabular min-w-0 truncate">
-                  {left}
-                </span>
-              )}
-            </span>
-          )}
-        </span>
-      </button>
+      {to !== undefined ? (
+        <Link to={to} tabIndex={tabbable ? 0 : -1} {...hit}>
+          {about}
+        </Link>
+      ) : onOpen ? (
+        <button type="button" tabIndex={-1} {...openHandlers(onOpen, twice)} aria-current={current ? 'true' : undefined} {...hit}>
+          {about}
+        </button>
+      ) : (
+        <div className={ROW_HIT}>{about}</div>
+      )}
       <span className={cn(ROW_ACTIONS, 'relative z-1')}>
         {action}
-        <IconButton
-          size="sm"
-          tabIndex={-1}
-          label={t('entryMenu', { title: name })}
-          aria-haspopup="menu"
-          icon={<Ellipsis aria-hidden size={18} />}
-          onClick={(e) => onMenu(buttonMenuAnchor(e.currentTarget))}
-          data-action="menu"
-        />
+        {onMenu && (
+          <IconButton
+            size="sm"
+            tabIndex={tabbable ? 0 : -1}
+            label={t('entryMenu', { title: name })}
+            aria-haspopup="menu"
+            icon={<Ellipsis aria-hidden size={18} />}
+            onClick={(e) => onMenu(buttonMenuAnchor(e.currentTarget))}
+            data-action="menu"
+          />
+        )}
       </span>
     </div>
   );

@@ -1,8 +1,8 @@
 /**
  * Confirm dialogs for series recording rules (Run 2 C5): "Record series"
  * from a guide programme, and removing a rule (optionally cancelling the
- * recordings it already scheduled). Shared by the guide popover, the ribbon,
- * the guide search panel and the Scheduled page's rules panel.
+ * recordings it already scheduled). Shared by a programme's
+ * actions wherever they are and the Scheduled page's rules panel.
  */
 
 import { Repeat } from 'lucide-react';

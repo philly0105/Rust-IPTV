@@ -20,7 +20,7 @@ import { EpgGridPage, GRID_CHUNK, GRID_HORIZONTAL_IDLE_MS } from '../../componen
 import { defaultStart, GRID_DATA_LENGTH, GRID_DATA_STEP, GRID_ROW, guideColumn, guideDataLength, guideDataStart } from '../layout';
 import { floorLocal, HOUR, MINUTE, layoutBlocks } from '../../lib/epgTime';
 import * as guideClock from '../../hooks/useNow';
-import { cellTextPadPx, createStickyTitleManager, GRID_NOW_VAR, GuideRow, type GuideRowProps } from '../GuideRow';
+import { createStickyTitleManager, GRID_NOW_VAR, GuideRow, type GuideRowProps } from '../GuideRow';
 import { createRpcMock, installDomStubs, makeChannel, moveBy, program, PX_PER_MIN, renderGuide, router, settings, STEP } from './harness';
 
 const rpcMock = vi.hoisted(() => ({ current: null as null | ReturnType<typeof import('./harness')['createRpcMock']> }));
@@ -142,13 +142,6 @@ function cellTrackLeft(cell: HTMLElement): number {
 }
 
 describe('cell text of a clipped cell (L2-guide-library-2, L3-perf-ui-4)', () => {
-  it('cellTextPadPx pushes the text of a clipped cell past the edge, keeping room for it', () => {
-    expect(cellTextPadPx(0, 0, 300)).toBe(0);
-    expect(cellTextPadPx(100, 0, 300)).toBe(98);
-    expect(cellTextPadPx(400, 0, 300)).toBe(300 - 20 - 48); // the cell's end pushes it out
-    expect(cellTextPadPx(100, 300, 300)).toBe(0); // not clipped
-  });
-
   it('primes only the titles at and beside the viewport edge while scrolling in either direction', () => {
     const row = document.createElement('div');
     row.innerHTML = '<span data-pad-left="0" data-pad-width="600"></span><span data-pad-left="600" data-pad-width="300"></span><span data-pad-left="900" data-pad-width="300"></span><span data-pad-left="1200" data-pad-width="300"></span>';

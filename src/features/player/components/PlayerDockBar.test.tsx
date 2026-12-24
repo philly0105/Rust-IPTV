@@ -124,13 +124,15 @@ describe('the full window', () => {
   });
 
   it('nor do the second click and a held Enter on what opens a panel', async () => {
-    // Loaded before the press, so the panel is up within a double click's time however busy the machine is.
     await import('./cinema/PanelSheet');
     phone(false);
     playing(live);
     render(<><PlayerStage className="h-40 w-64" /><PlayerDock /></>);
     act(() => usePlayerStore.getState().toggleWindowFill());
+    // The time a second click may take starts on a clock that stands still: a busy machine can need longer to draw the panel.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     fireEvent.click(screen.getByRole('button', { name: 'More' }), { detail: 1 });
+    vi.useRealTimers();
     const stop = await screen.findByRole('button', { name: 'Stop' });
     fireEvent.click(stop, { detail: 2 });
     fireEvent.keyDown(stop, { key: 'Enter', repeat: true });
@@ -139,7 +141,7 @@ describe('the full window', () => {
     expect(usePlayerStore.getState().source).toBeUndefined();
   });
 
-  it('Escape closes an open panel first, then full screen, then the full window', () => {
+  it('Escape closes an open panel first, then full screen, then the full window, a step for each press however long it is held', () => {
     phone(false);
     playing(live);
     render(<><PlayerStage className="h-40 w-64" /><PlayerDock /></>);
@@ -155,6 +157,7 @@ describe('the full window', () => {
     const steps = [open()];
     for (let i = 0; i < 3; i += 1) {
       fireEvent.keyDown(window, { key: 'Escape' });
+      fireEvent.keyDown(window, { key: 'Escape', repeat: true });
       steps.push(open());
     }
     expect(steps).toEqual(['channels, screen, window', 'screen, window', 'window', '']);

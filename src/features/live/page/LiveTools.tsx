@@ -186,6 +186,8 @@ export function LiveTools(p: LiveToolsProps) {
   const several = p.sources.length > 1;
   // Words for both providers and both kinds take a third of a laptop's line, so the chips get their own sooner.
   const crowded = several || hasRadio;
+  // With both, a phone's line of them has room for the picture of the Groups button only.
+  const tight = several && hasRadio;
 
   const onFindKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'ArrowDown' || (e.key === 'Enter' && !e.nativeEvent.isComposing)) {
@@ -214,7 +216,7 @@ export function LiveTools(p: LiveToolsProps) {
         <Chips radio={radio} groups={p.groups} lists={p.lists} activeId={p.activeId} searching={p.searching} hrefFor={p.hrefFor} onChoose={p.onChoose} onListMenu={p.onListMenu} onGroupMenu={panel.onMenu} onMore={panel.onToggle} />
       </div>
       {several && (
-        <div className="order-1 flex min-w-0 max-sm:flex-[1_1_40%] max-sm:[&>*]:flex-1" data-testid="live-source">
+        <div className={cn('order-1 flex min-w-0 max-sm:[&>*]:flex-1', tight ? 'max-sm:flex-[1_1_6rem]' : 'max-sm:flex-[1_1_40%]')} data-testid="live-source">
           <SourcePicker sources={p.sources} sourceId={sourceId} radio={radio} />
         </div>
       )}
@@ -238,11 +240,11 @@ export function LiveTools(p: LiveToolsProps) {
         aria-controls={panel.open ? panelId : undefined}
         aria-keyshortcuts="Control+B"
         onClick={panel.onToggle}
-        className={buttonClass('secondary', 'md', 'order-3 shrink-0 max-sm:flex-[1_1_40%]')}
+        className={buttonClass('secondary', 'md', cn('order-3 shrink-0', tight ? 'max-sm:aspect-square max-sm:px-0' : 'max-sm:flex-[1_1_40%]'))}
         data-testid="live-groups-toggle"
       >
         <SlidersHorizontal aria-hidden size={16} />
-        {t('groups')}
+        <span className={cn(tight && 'max-sm:sr-only')}>{t('groups')}</span>
       </button>
       <SearchInput
         // On a phone it leaves room beside it for the two buttons that follow, and for no more.

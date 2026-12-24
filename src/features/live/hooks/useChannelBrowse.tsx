@@ -173,7 +173,7 @@ export function useChannelBrowse({ enabled, sourceId, scope, query, limit }: Cha
     [favorites, recent, refEntries, limit, channels],
   );
   const refPages = pagesOf(refs.length).map((p) => refs.slice(p.offset, p.offset + p.limit));
-  // "On now" is picked on the user's EPG offset, as the ribbon and the guide pick it, or a row names
+  // "On now" is picked on the user's EPG offset, as Live and the guide pick it, or a row names
   // another programme than they do. The offset is in the args, so an offset change asks again.
   const { epgOffsetMinutes } = useDisplayPrefs();
   const nnArgs = (r: ItemRef[]) => nowNextArgs(r, epgOffsetMinutes);

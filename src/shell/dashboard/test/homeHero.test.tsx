@@ -22,12 +22,17 @@ vi.mock('@/api/transport', async (orig) => ({
   rpcRaw: (cmd: string, args?: unknown) => rpcMock.call(cmd, args),
   isDesktop: false,
 }));
-vi.mock('@/features/player', () => ({ playItem: (...a: unknown[]) => (playerMock.playItem as (...x: unknown[]) => Promise<void>)(...a) }));
+const toggleWindowFill = vi.hoisted(() => vi.fn());
+vi.mock('@/features/player', () => ({
+  playItem: (...a: unknown[]) => (playerMock.playItem as (...x: unknown[]) => Promise<void>)(...a),
+  usePlayerStore: { getState: () => ({ isWindowFilled: false, toggleWindowFill }) },
+}));
 vi.mock('@/features/live/lib/playback', () => ({ playCatchup }));
 
 const { queryClient } = await import('@/api/query');
 const { HomeHero } = await import('../HomeHero');
 const { CardMenuContext, ChannelMenuContext, PosterMenuContext } = await import('../cards');
+const { usePlaying } = await import('../../playing');
 
 const IMG = (url: string) => `/api/img?${new URLSearchParams({ url, sourceId: 's1' })}`;
 const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
@@ -94,12 +99,13 @@ beforeEach(() => {
   queryClient.clear();
   queryClient.setDefaultOptions({ queries: { retry: false, gcTime: Infinity } });
   mockHome();
-  for (const spy of [menus.channel, menus.card, menus.poster, play, playCatchup, playerMock.playItem]) spy.mockClear();
+  for (const spy of [menus.channel, menus.card, menus.poster, play, playCatchup, playerMock.playItem, toggleWindowFill]) spy.mockClear();
 });
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
   document.documentElement.removeAttribute('dir');
+  usePlaying.setState({ item: null, movable: false, inHero: false });
 });
 
 describe('a channel', () => {
@@ -145,6 +151,19 @@ describe('a channel', () => {
     expect(menus.channel).toHaveBeenCalledWith(expect.objectContaining({ channel: row, nowTitle: 'Morning Bulletin' }));
     (menus.channel.mock.calls[0]![0] as { onPlay(): void }).onPlay();
     expect(play).toHaveBeenCalledTimes(2);
+  });
+
+  it('while it is on air in the player its button gives it the window; an archive of it is not what it starts', () => {
+    renderHero([onChannel(c1, 'News 24')]);
+    act(() => usePlaying.setState({ item: { ref: c1, isLive: true, title: 'News 24' } }));
+    expect(button('Full window')).toBe(within(hero()).getByTestId('home-hero-play'));
+    act(() => usePlaying.setState({ item: { ref: c1, isLive: false, title: 'News 24' } }));
+    expect(button('Watch live')).toBeTruthy();
+    // It failed, or plays in VLC: the button starts it (again).
+    act(() => usePlaying.setState({ item: { ref: c1, isLive: true, title: 'News 24', failed: true } }));
+    expect(button('Watch live')).toBeTruthy();
+    act(() => usePlaying.setState({ item: { ref: c1, isLive: true, title: 'News 24', elsewhere: true } }));
+    expect(button('Watch live')).toBeTruthy();
   });
 
   it('has nothing to start over without an archive', async () => {
@@ -210,6 +229,17 @@ describe('a film or a show', () => {
     // Its row and its place, both kept by the app.
     expect(commands().filter((c) => !/^(settings\.get|catalog\.item|positions\.get)$/.test(c))).toEqual([]);
     expect(asked('catalog.item')).toEqual([{ ref: m1 }]);
+  });
+
+  it('while it plays its button gives it the window, and nothing would start it over', async () => {
+    renderHero([title(m1, 'The Long Signal', { item: row, position: half(m1, 'The Long Signal') })]);
+    expect(button('Start over')).toBeTruthy();
+    act(() => usePlaying.setState({ item: { ref: m1, isLive: false, title: 'The Long Signal' } }));
+    expect(button('Full window')).toBe(within(hero()).getByTestId('home-hero-play'));
+    expect(within(hero()).queryByRole('button', { name: 'Start over' })).toBeNull();
+    fireEvent.click(button('Full window'));
+    await waitFor(() => expect(toggleWindowFill).toHaveBeenCalledTimes(1));
+    expect(play).not.toHaveBeenCalled();
   });
 
   it('a half-watched episode says which one, and plays that one', async () => {

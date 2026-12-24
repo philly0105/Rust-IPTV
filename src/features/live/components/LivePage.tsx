@@ -282,7 +282,7 @@ export function LivePage({ mode = 'live' }: { mode?: 'live' | 'radio' }) {
     }),
     [t, language, now, offset, strip, playingKey, settings.data?.openStreamOnDoubleClick, locksPending, locks, sourceOf, hearts, play, openChannel],
   );
-  const liveFavorites = useMemo((): LiveShared => ({ ...live, play: playFavorite }), [live, playFavorite]);
+  const liveFavorites = useMemo((): LiveShared => ({ ...live, allFavorites: true, play: playFavorite }), [live, playFavorite]);
   const favorites = useMemo(() => ({ id: LIVE_VIEW_ID.favorites, title: t('favoritesGroup'), live: liveFavorites }), [t, liveFavorites]);
   const shortEpg = useShortEpgEnabled(kind);
   // Asks for nothing itself: it hears whether the portal answers the lists, and asks again for all of them.
@@ -638,9 +638,10 @@ export function LivePage({ mode = 'live' }: { mode?: 'live' | 'radio' }) {
 
       <DigitOsd state={number.readout} />
       <ProgramsSheet
-        channel={programsOf}
+        // Until the lock list is in it can neither name programmes nor say that the channel is locked.
+        channel={locksPending ? null : programsOf}
         kind={programsOf ? sourceOf(programsOf.ref.sourceId)?.kind : undefined}
-        locked={!!programsOf && (locksPending || locks.channelLocked(programsOf))}
+        locked={!!programsOf && locks.channelLocked(programsOf)}
         now={now}
         guideHref={programsOf ? guideHref(programsOf.categoryId || undefined, programsOf) : ''}
         from={location.pathname + location.search}

@@ -142,12 +142,13 @@ function KnownFor({ person, sourceId, scroller }: { person: TmdbPerson; sourceId
   const briefs = person.knownFor ?? NO_BRIEFS;
   const movieBriefs = useMemo(() => briefs.filter((b) => b.mediaType === 'movie'), [briefs]);
   const tvBriefs = useMemo(() => briefs.filter((b) => b.mediaType === 'tv'), [briefs]);
-  const sourceKind = useSource(sourceId || undefined).data?.kind;
+  const source = useSource(sourceId || undefined);
+  const sourceKind = source.data?.kind;
   // A Stalker portal's titles are not in the local catalog: nothing could match, so nothing is asked.
-  const lookups = sourceKind !== 'stalker';
+  const lookups = !source.isPending && sourceKind !== 'stalker';
   const movies = useCatalogMatches(movieBriefs, sourceId || undefined, 'movie', lookups);
   const shows = useCatalogMatches(tvBriefs, sourceId || undefined, 'series', lookups);
-  const pending = movies.pending || shows.pending;
+  const pending = source.isPending || movies.pending || shows.pending;
   // The newest first, films and shows together, as TMDB has them.
   const titles = useMemo<Title[]>(() => [...movies.items, ...shows.items].sort((a, b) => (b.year ?? 0) - (a.year ?? 0)), [movies.items, shows.items]);
   const watched = useWatchedKeys(titles);

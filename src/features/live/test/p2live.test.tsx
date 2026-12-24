@@ -5,7 +5,7 @@
  */
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { useLayoutEffect, useMemo, type ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { I18nextProvider, useTranslation } from 'react-i18next';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -14,7 +14,6 @@ import { categoriesArgs } from '@/api/bootPrefetch';
 import { queryClient, rpcKey } from '@/api/query';
 import type { Channel, EpgNowNext, Page, PageQuery } from '@/api/types';
 
-import { ChannelList, resetChannelListMemory } from '../components/ChannelList';
 import { ChannelLogo } from '../components/ChannelLogo';
 import { LivePage } from '../components/LivePage';
 import type { PagedChannels } from '../hooks/usePagedChannels';
@@ -73,7 +72,6 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   queryClient.clear();
-  resetChannelListMemory();
   resetChannelGridMemory();
 });
 
@@ -84,59 +82,6 @@ function wrap(ui: ReactNode) {
     </QueryClientProvider>
   );
 }
-
-describe('channel rows (P2-LIVE-3)', () => {
-  const now = Date.now();
-  // Every row has a programme on, as on a source with a guide.
-  const airing: EpgNowNext = { now: program('News at noon', now - 10 * MINUTE, now + 20 * MINUTE) };
-  const paged: PagedChannels = {
-    total: TOTAL,
-    getChannel: (i) => (i >= 0 && i < TOTAL ? makeChannel(i) : undefined),
-    getNowNext: () => airing,
-    isFavorite: () => false,
-    setVisibleRange: () => undefined,
-    isLoading: false,
-    refreshing: false,
-    error: null,
-    retry: () => undefined,
-    loaded: [],
-    pageSize: 120,
-    guideUnavailable: false,
-    retryGuide: () => undefined,
-  };
-  const list = (at: number) => (
-    <ChannelList
-      paged={paged}
-      resetKey="k"
-      openOnDoubleClick={false}
-      now={at}
-      onPlay={() => undefined}
-      onToggleFavorite={() => undefined}
-      onContextMenu={() => undefined}
-    />
-  );
-
-  it('a screen of rows asks i18next to listen once, not once per row', () => {
-    const on = vi.spyOn(i18n, 'on');
-    render(wrap(list(now)));
-    const rows = screen.getAllByRole('listitem').length;
-    expect(rows).toBeGreaterThanOrEqual(12);
-    // The list's own useTranslation; each row's subscribed too.
-    expect(on.mock.calls.length).toBeLessThanOrEqual(2);
-  });
-
-  it('reads the words every row shares once, not on every row and render', () => {
-    const t = vi.spyOn(i18n, 't');
-    const view = render(wrap(list(now)));
-    const rows = screen.getAllByRole('listitem').length;
-    // Each row still names its own programme ("Now: …"); the favourite, menu, archive and time-left
-    // texts are the same on every row.
-    expect(t.mock.calls.length).toBeLessThan(rows * 2);
-    t.mockClear();
-    view.rerender(wrap(list(now + MINUTE)));
-    expect(t.mock.calls.length).toBeLessThan(rows * 2);
-  });
-});
 
 describe.each(['cards', 'list'] as const)('the channels of a page as %s (P2-LIVE-3)', (shape) => {
   const now = Date.now();
@@ -224,73 +169,6 @@ describe('Live page dialogs (P2-LIVE-4)', () => {
     expect(screen.queryByRole('dialog', { name: 'Manage visible groups' })).toBeNull();
     // Kept for its exit and the next opening.
     expect(groupsQuery()?.getObserversCount()).toBe(2);
-  });
-});
-
-describe('opening on the playing channel (P2-LIVE-5)', () => {
-  it('the list is on the playing row, within its own height, when the mount commit ends', () => {
-    const height = 600;
-    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(height);
-    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(height);
-    vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(100_000);
-    const scrolls: number[] = [];
-    vi.spyOn(Element.prototype, 'scrollTo').mockImplementation(((arg?: ScrollToOptions) => {
-      if (typeof arg === 'object') scrolls.push(arg.top ?? Number.NaN);
-    }) as never);
-    // A window taller than the list, whose size stands in for the list's until it is laid out.
-    const own = Object.getOwnPropertyDescriptor(window, 'innerHeight');
-    Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 1080 });
-    try {
-      let atCommit: number[] = [];
-      // Its layout effects run after the list's, in the commit that mounts both: what the first
-      // paint shows.
-      function AfterList() {
-        useLayoutEffect(() => {
-          atCommit = [...scrolls];
-        }, []);
-        return null;
-      }
-      const paged: PagedChannels = {
-        total: TOTAL,
-        getChannel: (i) => (i >= 0 && i < TOTAL ? makeChannel(i) : undefined),
-        getNowNext: () => undefined,
-        isFavorite: () => false,
-        setVisibleRange: () => undefined,
-        isLoading: false,
-        refreshing: false,
-        error: null,
-        retry: () => undefined,
-        loaded: Array.from({ length: 120 }, (_, i) => ({ index: i, channel: makeChannel(i) })),
-        pageSize: 120,
-        guideUnavailable: false,
-        retryGuide: () => undefined,
-      };
-      render(
-        wrap(
-          <>
-            <ChannelList
-              paged={paged}
-              resetKey="opening"
-              playingRef={makeChannel(15).ref}
-              openOnDoubleClick={false}
-              now={Date.now()}
-              onPlay={() => undefined}
-              onToggleFavorite={() => undefined}
-              onContextMenu={() => undefined}
-            />
-            <AfterList />
-          </>,
-        ),
-      );
-      const row = parseFloat(screen.getAllByRole('listitem')[0]!.style.height);
-      // Row 15's bottom on the list's bottom edge. Aligned against the window's 1080 px, the row
-      // sat 480 px under it; from a passive effect, the list painted its top first.
-      const target = 16 * row - height;
-      expect(atCommit).toEqual([target]);
-      expect(scrolls[scrolls.length - 1]).toBe(target);
-    } finally {
-      if (own) Object.defineProperty(window, 'innerHeight', own);
-    }
   });
 });
 

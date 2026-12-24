@@ -72,7 +72,7 @@ export function useShortEpgPreviews(
   );
 }
 
-/** One channel's short EPG (ribbon, playing channel), tagged as the provider's. */
+/** One channel's short EPG, tagged as the provider's. */
 export function useShortEpg(ref: ItemRef | undefined, enabled: boolean): EpgProgram[] | undefined {
   const q = useRpcQuery(
     'epg.shortEpg',

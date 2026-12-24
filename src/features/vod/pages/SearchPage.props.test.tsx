@@ -100,12 +100,12 @@ const movieHits = fc
   .uniqueArray(fc.record({ t: fc.nat({ max: pool.length - 1 }), src: fc.constantFrom('src1', 'src2') }), { minLength: 1, maxLength: 6, selector: (m) => `${m.t}@${m.src}` })
   .map((ms) => ms.map(({ t, src }, i): VodItem => ({ ref: { sourceId: src, contentType: 'movie', itemId: `m${i}` }, title: pool[t]!, titleBase: pool[t]!, year: 2024, categoryId: 'c1' })));
 
-/** "Movies and series4" -> ["Movies and series", 4]; a name without a number (the best answer's) has none. */
+/** "Movies and shows4" -> ["Movies and shows", 4]; a name without a number (the best answer's) has none. */
 const split = (text: string | null): [string, number] => {
   const m = /^(.*?)(\d+)$/.exec(text ?? '');
   return m ? [m[1]!, Number(m[2])] : [text ?? '', NaN];
 };
-const KINDS: Record<string, string[]> = { Movies: ['Movies'], Series: ['Series'], Channels: ['Channels'], 'Movies and series': ['Movies', 'Series'] };
+const KINDS: Record<string, string[]> = { Movies: ['Movies'], Shows: ['Shows'], Channels: ['Channels'], 'Movies and shows': ['Movies', 'Shows'] };
 
 describe('Top results counts', () => {
   it('each heading counts what its tabs count, and the type found most leads', async () => {
@@ -147,7 +147,7 @@ describe('Top results See all', () => {
         const field = screen.getByRole('searchbox');
         await waitFor(() => expect(document.activeElement).toBe(field));
         const top = await screen.findByTestId('search-top');
-        const heading = within(top).getByRole('heading', { name: open === 'movies' ? /^Movies/ : /^Series/ });
+        const heading = within(top).getByRole('heading', { name: open === 'movies' ? /^Movies/ : /^Shows/ });
         const seeAll = within(heading.closest('section')!).getByRole('link', { name: /See all/ });
         seeAll.focus();
         fireEvent.click(seeAll);

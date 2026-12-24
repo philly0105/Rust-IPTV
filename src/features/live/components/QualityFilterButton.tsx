@@ -140,7 +140,9 @@ export function QualityFilterButton({ min, hideUntagged, onChange }: QualityFilt
           aria-controls={open ? panelId : undefined}
           data-testid="live-quality-filter"
           onClick={() => setOpen((o) => !o)}
-          className={buttonClass('secondary', 'md', min ? 'on-pale px-4 shadow-none hover:halo' : cn('w-11 px-0', TOUCH_TARGET_SQUARE))}
+          // An attribute, not a class of its own: pale has to win over the dark button's pointer and open states.
+          data-on={min ? '' : undefined}
+          className={buttonClass('secondary', 'md', cn('data-on:on-pale data-on:shadow-none data-on:hover:halo', min ? 'px-4' : ['w-11 px-0', TOUCH_TARGET_SQUARE]))}
         >
           <Hd aria-hidden size={20} className="shrink-0" />
           {min && current?.short ? <span aria-hidden>{t(current.short)}</span> : null}

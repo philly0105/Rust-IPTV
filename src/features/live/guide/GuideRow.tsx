@@ -24,7 +24,7 @@ import type { GuideHydrator, HydrationTicket } from './hydration';
 import { programmeChunks, sameProgrammeChunk, type ProgrammeChunk } from './programmeChunks';
 import type { GuideRenderWindow } from './renderWindow';
 
-export { CELL_TEXT_MIN_PX, cellTextPadPx } from '../lib/epgTime';
+export { CELL_TEXT_MIN_PX } from '../lib/epgTime';
 
 /**
  * Now, in px from the rows' origin: a CSS variable set only on an airing cell's aired part and on

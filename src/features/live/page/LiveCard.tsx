@@ -10,9 +10,10 @@ import { ChannelLogo, ChannelName } from '../components/ChannelLogo';
 import { useProgramDescription } from '../guide/programDescription';
 import { useLongPress } from '../hooks/useLongPress';
 import { displayChannelName, isSeparatorName, plainChannelName, separatorLabel } from '../lib/channelName';
-import { formatClock, MINUTE, ms } from '../lib/epgTime';
+import { MINUTE } from '../lib/epgTime';
 import { documentIsRtl } from '../lib/rtl';
 import { awaitsGuide, channelViewName, leftText, noteChannel, onAir, words, type ChannelViewProps } from './channelView';
+import { NextAt } from './NextAt';
 
 /** 2rem, on the 15 px root. */
 const LOGO_PX = 30;
@@ -127,17 +128,11 @@ export const LiveCard = memo(function LiveCard(p: LiveCardProps) {
               <LivePill size="sm" dot="still" label={w.onNow} className="min-w-0 text-caption" />
             ) : cur || waiting ? (
               <ChannelName name={name} strip={p.strip} className="truncate text-match-parent" />
+            ) : next ? (
+              <NextAt t={t} language={language} programme={next} data-testid="row-next" />
             ) : (
               <span dir="auto" className="truncate text-match-parent" data-testid="row-no-guide">
-                {p.locked
-                  ? w.locked
-                  : next
-                    ? t('player:nextAt', { time: formatClock(ms(next.start), language), title: next.title })
-                    : p.guideDown
-                      ? w.guideDown
-                      : channel.isRadio
-                        ? channel.categoryName
-                        : w.noGuide}
+                {p.locked ? w.locked : p.guideDown ? w.guideDown : channel.isRadio ? channel.categoryName : w.noGuide}
               </span>
             )}
             {p.locked && <Lock aria-hidden size={12} className="shrink-0" data-testid="row-locked" />}
@@ -248,9 +243,11 @@ export function OpenLiveCard({ at, t, language, index, channel, nowNext, favorit
       </span>
       {cur ? (
         <About channel={channel} programme={cur} offset={offset} lines={title.length > LONG_TITLE ? 1 : 2} />
+      ) : next ? (
+        <NextAt t={t} language={language} programme={next} className="max-w-[86%] text-body-sm text-fg/90" />
       ) : (
         <span dir="auto" className="max-w-[86%] truncate text-match-parent text-body-sm text-fg/90">
-          {locked ? t('lockedGuide') : next ? t('player:nextAt', { time: formatClock(ms(next.start), language), title: next.title }) : channel.isRadio ? channel.categoryName : w.noGuide}
+          {locked ? t('lockedGuide') : channel.isRadio ? channel.categoryName : w.noGuide}
         </span>
       )}
       <span className="mt-1.5 flex items-center gap-2">

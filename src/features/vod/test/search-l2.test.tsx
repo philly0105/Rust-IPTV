@@ -197,7 +197,7 @@ describe('L1-vod-3: search focus and keyboard', () => {
     renderApp('/start');
     fireEvent.click(screen.getByRole('link', { name: 'Rail search' }));
     // "movie" matches a setting, so the page says in one line that nothing else did (v-shell-home-03).
-    await screen.findByText('No channels, movies, series or programmes match "movie".');
+    await screen.findByText('No channels, movies, shows or programmes match "movie".');
     await waitFor(() => expect(document.activeElement).toBe(field()));
     const ev = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true });
     field().dispatchEvent(ev);

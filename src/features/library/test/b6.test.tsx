@@ -17,7 +17,7 @@ import { MyVideosPage } from '../pages/MyVideosPage';
 import { RecentPage } from '../pages/RecentPage';
 import { stopTrackingDownloadPosition } from '../lib/positionSync';
 import { makeDownload, makeEpisode, makeFavorite, makePosition, makeRecent } from './fixtures';
-import { fakePlayer, favoritesAsLines, i18n, installDomStubs, renderAt } from './harness';
+import { fakePlayer, favoritesAsLines, i18n, installDomStubs, openLineMenu, renderAt } from './harness';
 
 const rpcMock = vi.hoisted(() => ({ current: null as null | ReturnType<typeof import('./harness')['createRpcMock']> }));
 const queueSpy = vi.hoisted(() => ({ calls: [] as unknown[] }));
@@ -486,7 +486,8 @@ describe('downloads', () => {
     rpc.handlers['downloads.cancel'] = () => new Promise<void>((r) => (release = r));
     renderAt('/downloads', [{ path: '/downloads', element: <DownloadsPage /> }]);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Cancel Big file' }));
+    await openLineMenu('Big file');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Cancel download' }));
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel download' }));
     await waitFor(() => expect(rpc.callsOf('downloads.cancel')).toHaveLength(1));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

@@ -2,8 +2,8 @@
  * Campaign loop 2 (live channels): search answers within the budget (L2-live-2), the list jumps
  * to a channel tuned outside its loaded pages (L2-live-3), pages are read ahead of a scroll
  * (L2-live-4) but not while a drag passes them (LV-1), number entry commits as soon as no longer number exists (L2-live-7), a source
- * emptied by parental Hide mode says so (L2-settings-4), focus comes back to the channel on Back even
- * from the shell's bar (L2-live-14) and the ribbon header wraps on a phone (L2-live-15).
+ * emptied by parental Hide mode says so (L2-settings-4) and focus comes back to the channel on Back even
+ * from the shell's bar (L2-live-14).
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, configure, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
@@ -16,7 +16,6 @@ import { channelPageArgs } from '@/api/bootPrefetch';
 import { rpcKey } from '@/api/query';
 import type { Channel, ItemRef, Page, PageQuery } from '@/api/types';
 
-import { EpgRibbon } from '../components/EpgRibbon';
 import { LivePage } from '../components/LivePage';
 import { DIGIT_COMMIT_MS, digitsComplete, useDigitEntry } from '../hooks/useDigitEntry';
 import { CHANNEL_PAGE_SIZE, PAGE_SETTLE_MS, usePagedChannels } from '../hooks/usePagedChannels';
@@ -421,20 +420,6 @@ describe('focus back on the channel after Back from the bar (L2-live-14)', () =>
     await inList('Channel 0');
     await new Promise((r) => setTimeout(r, 50));
     expect(document.activeElement).toBe(live);
-  });
-});
-
-describe('phone layout (L2-live-15)', () => {
-  it('the ribbon header wraps its buttons under the programme below 480 px', () => {
-    renderAt('/', [
-      {
-        path: '/',
-        element: <EpgRibbon channel={makeChannel(1)} sourceKind="xtream" watchingLive={false} onPlayLive={() => undefined} onMapEpg={() => undefined} />,
-      },
-    ]);
-    const header = screen.getByTestId('ribbon-header');
-    expect(header.className).toContain('flex-wrap');
-    expect((header.firstElementChild as HTMLElement).className).toContain('max-[480px]:basis-full');
   });
 });
 

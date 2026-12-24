@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { render } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import i18next from 'i18next';
 import { I18nextProvider, initReactI18next } from 'react-i18next';
 import { MemoryRouter, Route, Routes } from 'react-router';
@@ -162,6 +162,21 @@ export function renderAt(path: string, routes: { path: string; element: React.Re
 /** Favorites as lines, one entry on each with its own buttons, where it would show tiles and posters. */
 export function favoritesAsLines(): void {
   localStorage.setItem('favorites.view', 'list');
+}
+
+/** Opens the menu of the line of that title. */
+export async function openLineMenu(title: string): Promise<void> {
+  fireEvent.click(await screen.findByRole('button', { name: `Actions for ${title}` }));
+  await screen.findAllByRole('menuitem');
+}
+
+/** What the open menu offers, without the keys and values shown beside the words. */
+export function menuWords(): string[] {
+  return screen.getAllByRole('menuitem').map((item) => {
+    const words = item.cloneNode(true) as HTMLElement;
+    for (const aside of words.querySelectorAll('[aria-hidden="true"]')) aside.remove();
+    return words.textContent ?? '';
+  });
 }
 
 /** i18n only, for rendering a single component outside a page. */

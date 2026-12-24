@@ -170,6 +170,17 @@ describe('SegmentedControl', () => {
     expect(outer).not.toHaveBeenCalled();
   });
 
+  it('draws an icon beside the words, which stay the name and need no tooltip', () => {
+    render(<SegmentedControl label="Layout" value="a" onChange={() => {}} options={[{ value: 'a', label: 'One large', icon: <svg data-testid="icon" /> }, { value: 'b', label: 'Same size' }]} />);
+    const segment = screen.getByRole('radio', { name: 'One large' });
+    expect(segment.firstElementChild).toBe(screen.getByTestId('icon'));
+    expect(segment.lastElementChild!.textContent).toBe('One large');
+    expect(segment.hasAttribute('aria-label')).toBe(false);
+    fireEvent.mouseEnter(segment);
+    fireEvent.focus(segment);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+
   it('names a segment that shows a sample through its label, and pill Tabs share the thumb', () => {
     render(
       <>
@@ -889,12 +900,9 @@ describe('features use the kit controls (DS-DUPLICATE-CONTROLS)', () => {
   });
 
   // Round 2: settings drew Chromium's own grey range control. A page slider is the kit Slider. The
-  // level sliders over video keep their own look: the player's white `.player-range` (player.css)
-  // and the multi-view wall's volume, which sits on glass in full screen.
+  // level sliders over video keep their own look: the player's white `.player-range` (player.css).
   it('draws no range input of its own outside the level sliders over video', () => {
-    const OVER_VIDEO = new Set(['features/multiview/components/WallToolbar.tsx']);
     const own = files.flatMap((f) => {
-      if (OVER_VIDEO.has(rel(f))) return [];
       const text = readFileSync(f, 'utf8');
       return [...text.matchAll(/<input\b((?:=>|[^>])*?)\/?>/gs)]
         .filter((m) => /type="range"/.test(m[1]!) && !/\bplayer-range\b/.test(m[1]!))

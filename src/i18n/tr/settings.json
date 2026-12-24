@@ -201,11 +201,7 @@
   "epgRefreshAll": "Tüm rehberleri yenile",
   "epgRefreshFailed": "Rehber yenilenemedi",
   "epgUnreadable": "Bu rehberin bir kısmı okunamadı: {{seen}} programdan {{skipped}} tanesinin saati bilinmeyen bir biçimde. URL’yi kontrol edin veya sağlayıcınıza sorun.",
-  "epgViewMode": "Rehber düzeni",
   "epgDisplayGroup": "Görünüm",
-  "epgViewModeHint": "Rehberin bir kanalın programlarını nasıl göstereceği.",
-  "epgViewList": "Liste",
-  "epgViewTimeline": "Zaman çizelgesi",
 
   "tmdbEnabled": "TMDB'den afiş ve ayrıntıları al",
   "tmdbEnabledHint": "Afiş ve ayrıntıları bulmak için film ve dizi adlarını TMDB'ye gönderir.",

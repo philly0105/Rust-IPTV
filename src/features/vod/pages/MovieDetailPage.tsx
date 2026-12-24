@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { Layers, Maximize2, Play, RotateCcw } from 'lucide-react';
+import { Layers, Play, RotateCcw } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router';
@@ -13,7 +13,7 @@ import { MyListButton } from '@/features/mylist/components/MyListButton';
 import { useLockMenuItems } from '@/features/parental/lockMenu';
 import { intlLocale, listSeparator } from '@/lib/intl';
 import { timeLeftText } from '@/lib/timeLeft';
-import { openPlayer } from '@/shell/playFromShell';
+import { HeroPlay } from '@/shell/Hero';
 import { Button, Page, TEXT_LINK, errorDescription, useToast, type MenuItem } from '@/ui';
 
 import { AboutSection } from '../components/detail/AboutSection';
@@ -132,6 +132,7 @@ export function MovieDetailPage() {
   const ownWatch = useWatchState(ref);
   const pinnedWatch = useWatchState(pinnedOther?.ref ?? ref);
   const watching = ownWatch.active || (!!pinnedOther && pinnedWatch.active);
+  const openable = ownWatch.openable || (!!pinnedOther && pinnedWatch.openable);
   // Back, the header's or Escape: where you came from, or the movies landing. What plays goes on.
   const moviesHref = links.sectionHref('movie', sourceId);
   useDetailEscapeBack(true, moviesHref);
@@ -246,18 +247,9 @@ export function MovieDetailPage() {
         notice={detail.data?.providerDetailsUnavailable ? t('providerDetailsUnavailable') : undefined}
         pending={placeholder}
       >
-        <Button
-          ref={playRef}
-          size="lg"
-          variant="primary"
-          icon={watching ? <Maximize2 aria-hidden size={18} /> : <Play aria-hidden size={18} className="fill-current" />}
-          aria-describedby="vod-detail-title"
-          // Playing already, it needs no new connection: the picture takes the window.
-          onClick={() => (watching ? void openPlayer() : play())}
-          data-testid="vod-play"
-        >
-          {watching ? t('player:windowFill') : (resumeLabel ?? t('play'))}
-        </Button>
+        <HeroPlay ref={playRef} playing={openable} onPlay={play} aria-describedby="vod-detail-title" data-testid="vod-play">
+          {resumeLabel ?? t('play')}
+        </HeroPlay>
         {resumeLabel && !watching && (
           <Button size="lg" icon={<RotateCcw aria-hidden size={18} />} onClick={() => play(true)} data-testid="vod-start-over">
             {t('startOver')}

@@ -13,11 +13,14 @@ import i18next from 'i18next';
 import type { ReactNode } from 'react';
 import { I18nextProvider, initReactI18next } from 'react-i18next';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
+import { vi } from 'vitest';
 
 import { queryClient } from '@/api/query';
 import type { Channel, ItemRef, Source } from '@/api/types';
 import common from '@/i18n/en/common.json';
 import multiview from '@/i18n/en/multiview.json';
+// A tile says "Muted" and "Channel 20" in the player's words.
+import player from '@/i18n/en/player.json';
 // The shared no-source state (sources feature) draws its actions in its own namespace.
 import sources from '@/i18n/en/sources.json';
 
@@ -28,9 +31,9 @@ export const i18n = i18next.createInstance();
 void i18n.use(initReactI18next).init({
   lng: 'en',
   fallbackLng: 'en',
-  ns: ['multiview', 'common', 'sources'],
+  ns: ['multiview', 'common', 'player', 'sources'],
   defaultNS: 'multiview',
-  resources: { en: { multiview, common, sources } },
+  resources: { en: { multiview, common, player, sources } },
   interpolation: { escapeValue: false },
 });
 
@@ -65,6 +68,20 @@ export function installMediaStubs(): void {
     } as unknown as typeof ResizeObserver;
   }
   Element.prototype.scrollIntoView ??= function scrollIntoView() {};
+}
+
+/** The window answers these media queries with yes, and no other. Undone by `vi.unstubAllGlobals()`. */
+export function matchOnly(...queries: string[]): void {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: queries.includes(query),
+    media: query,
+    onchange: null,
+    addEventListener() {},
+    removeEventListener() {},
+    addListener() {},
+    removeListener() {},
+    dispatchEvent: () => false,
+  }));
 }
 
 /** A fresh wall and fresh queries for each test. */

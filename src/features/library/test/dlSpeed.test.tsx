@@ -298,15 +298,16 @@ describe('Speed details dialog', () => {
 describe('opening the dialog from the Downloads page', () => {
   const running = makeDownload({ id: 21, status: 'downloading', bytesDownloaded: 10 * MB, totalBytes: 100 * MB, title: 'Arrival', stats: { ...BIG, id: 21 } });
 
-  it('opens from the focused button, closes on Escape and gives focus back', async () => {
+  it('opens from the line menu, closes on Escape and gives focus back', async () => {
     rpc.handlers['downloads.list'] = () => [running];
     renderAt('/downloads', [{ path: '/downloads', element: <DownloadsPage /> }]);
-    const button = await screen.findByRole('button', { name: 'Speed details for Arrival' });
-    expect(button.getAttribute('aria-haspopup')).toBe('dialog');
+    const button = await screen.findByRole('button', { name: 'Actions for Arrival' });
+    expect(button.getAttribute('aria-haspopup')).toBe('menu');
     button.focus();
     expect(document.activeElement).toBe(button);
     // A focused native button activates on Enter or Space as a click.
     fireEvent.click(button);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Speed details' }));
     const dialog = await screen.findByTestId('download-details');
     expect(dialog.getAttribute('role')).toBe('dialog');
     expect(dialog.contains(document.activeElement)).toBe(true);
@@ -320,9 +321,7 @@ describe('opening the dialog from the Downloads page', () => {
     rpc.handlers['downloads.list'] = () => [running];
     renderAt('/downloads', [{ path: '/downloads', element: <DownloadsPage /> }]);
     await screen.findAllByTestId('download-row');
-    expect(screen.queryByRole('button', { name: 'Speed details for Arrival' })).toBeNull();
-    const triggers = screen.getAllByRole('button', { name: t('entryMenu', { title: 'Arrival' }) });
-    fireEvent.click(triggers.at(-1)!);
+    fireEvent.click(screen.getByRole('button', { name: t('entryMenu', { title: 'Arrival' }) }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Speed details' }));
     const dialog = await screen.findByTestId('download-details');
     // The kit dialog's sheet: fixed to the bottom edge, full width, below sm.
@@ -331,11 +330,12 @@ describe('opening the dialog from the Downloads page', () => {
     expect(dialog.className).toContain('max-sm:rounded-b-none');
   });
 
-  it('puts the total-speed sparkline in the header while something downloads', async () => {
+  it('puts the total-speed sparkline in the row of tools while something downloads', async () => {
     rpc.handlers['downloads.list'] = () => [running];
     progressStore.ingest({ id: 21, bytesDownloaded: 10 * MB, totalBytes: 100 * MB, bytesPerSecond: 2 * MB });
     renderAt('/downloads', [{ path: '/downloads', element: <DownloadsPage /> }]);
-    const spark = await within(screen.getByTestId('fake-header')).findByTestId('downloads-sparkline');
+    const spark = await screen.findByTestId('downloads-sparkline');
+    expect(spark.closest('[data-page-tools]')).not.toBeNull();
     expect(spark.getAttribute('role')).toBe('img');
     expect(spark.getAttribute('aria-label')).toBe(`Total download speed ${formatSpeed(2 * MB, 'en')}`);
   });

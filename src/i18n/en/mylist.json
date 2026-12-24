@@ -2,7 +2,7 @@
   "title": "My List",
   "count_one": "{{count, number}} title",
   "count_other": "{{count, number}} titles",
-  "lead": "Movies and series to watch later, in your order",
+  "lead": "Movies and shows to watch later, in your order",
   "seeAll": "See all",
   "loading": "Loading My List",
   "errorHint": "My List is stored by the app, not your provider. Try again, or restart the app if it keeps failing.",

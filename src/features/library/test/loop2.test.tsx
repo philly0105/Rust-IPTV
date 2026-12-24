@@ -222,14 +222,14 @@ describe('Downloads folder bar (L2-guide-library-14)', () => {
     expect(splitPath('Videos')).toEqual({ head: '', tail: 'Videos' });
   });
 
-  it('shows the status summary once (in the header) and the full path in a tooltip', async () => {
+  it('shows the full path in a tooltip, and says how much waits by the heading alone', async () => {
     rpc.handlers['downloads.dir'] = () => ({ path: 'D:\\Media\\Downloads\\Tsrust' });
     rpc.handlers['downloads.list'] = () => [makeDownload({ id: 7, status: 'queued' }), makeDownload({ id: 8, status: 'paused' })];
     renderAt('/downloads', [{ path: '/downloads', element: <DownloadsPage /> }]);
     const dir = await screen.findByTestId('downloads-dir');
     // In a browser the tooltip adds that the folder is on the server.
     expect(dir.getAttribute('title')?.split('\n')[0]).toBe('D:\\Media\\Downloads\\Tsrust');
-    // Once: the fake header renders the subtitle since loop 3, so the summary is there and nowhere else.
-    expect(screen.getAllByText(/1 queued/).map((el) => el.dataset.testid)).toEqual(['page-subtitle']);
+    expect((await screen.findByRole('heading', { name: /^Queue/ })).textContent).toBe('Queue2');
+    expect(screen.queryByTestId('page-subtitle')).toBeNull();
   });
 });

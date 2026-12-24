@@ -96,7 +96,7 @@ export const DOCUMENTED_SHORTCUTS: readonly { combo: string; descKey: string; ar
   { combo: 'contextmenu', descKey: 'vod:shortcutPosterMenu', area: 'Vod' },
   { combo: 'w', descKey: 'vod:shortcutWatched', area: 'Vod' },
   { combo: 'shift+w', descKey: 'vod:shortcutHideWatched', area: 'Vod' },
-  // The search page (SearchPage.tsx): the header field's onKeyDown and the first result's ArrowUp.
+  // The search page (SearchPage.tsx): the field's onKeyDown, and the shell's arrows up from the first results.
   { combo: 'arrowdown', descKey: 'scSearchToResults', area: 'Search' },
   { combo: 'arrowup', descKey: 'scResultsToSearch', area: 'Search' },
   // My List page (MyListPage.tsx), acting on the focused row.

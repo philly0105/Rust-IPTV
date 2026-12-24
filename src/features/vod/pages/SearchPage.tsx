@@ -35,9 +35,9 @@ import { normalizeQuery, type SearchHit } from '../lib/search';
 import type { ProgrammeRow } from '../lib/searchAnswer';
 
 /**
- * Pause after the last keystroke before the query runs (L2-perf-ui-5): with `catalog.search`
- * under 50 ms this answers inside the 150 ms budget. A request a newer query replaced is aborted
- * (its query loses its observer, and `useRpcQuery` hands the signal to the transport).
+ * Pause after the last keystroke before the query runs: with `catalog.search` under 50 ms the page
+ * answers within 150 ms. A request a newer query replaced is aborted (its query loses its observer,
+ * and `useRpcQuery` hands the signal to the transport).
  */
 const DEBOUNCE_MS = 100;
 
@@ -81,7 +81,7 @@ export function SearchPage({ scoped }: { scoped?: boolean }) {
   const q = params.get('q') ?? '';
   const facet = scoped ? undefined : (params.get('source') ?? undefined);
   const typeParam = params.get('type');
-  // The field's text, debounced into `q`; a write of its own never comes back over newer typing (L3-vod-1).
+  // The field's text, debounced into `q`; a write of its own never comes back over newer typing.
   const [draft, setDraft] = useUrlSearchDraft({ delayMs: DEBOUNCE_MS, toParam: keepTyped });
   const query = normalizeQuery(q);
 
@@ -148,8 +148,8 @@ export function SearchPage({ scoped }: { scoped?: boolean }) {
     void navigate(`${id ? `/s/${encodeURIComponent(id)}` : ''}/search?${next.toString()}`);
   };
 
-  // The player loads on the press, as on Home (performance audit SH-2): a static import of the
-  // player barrel made a cold Search wait for the player's controls before its first render.
+  // The player loads on the press, as on Home: a static import of the player barrel made a cold
+  // Search wait for the player's controls before its first render.
   const play = useCallback(
     (args: PlayItemArgs) => {
       import('@/features/player')
@@ -181,7 +181,7 @@ export function SearchPage({ scoped }: { scoped?: boolean }) {
   );
 
   const resume = useResumeLookup(!!query);
-  // VL-search-locks: the parental lock on every source with hits, as the grids and rails show it.
+  // The parental lock on every source with hits, as the grids and rails show it.
   const locked = useSearchLocks(useMemo(() => [...new Set(groups.flatMap((g) => g.hits.map((h) => h.sourceId)))], [groups]));
   const prefs = useDisplayPrefs();
 
@@ -307,7 +307,7 @@ export function SearchPage({ scoped }: { scoped?: boolean }) {
 
   let body;
   if (scoped && scopedSource.isError && isSourceMissing(scopedSource.error)) {
-    // L1-vod-13: the scoped source was removed; nothing to search, so offer the way back instead.
+    // The scoped source was removed: nothing to search, so offer the way back instead.
     body = <SourceMissing />;
   } else if (noSources) {
     body = <NoSourcesState icon={<Search />} title={t('searchTitle')} description={t('searchNoSources')} />;

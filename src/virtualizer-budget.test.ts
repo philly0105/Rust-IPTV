@@ -7,13 +7,12 @@
  * `useVirtualizer` or `useWindowVirtualizer` from `@tanstack/react-virtual`.
  * Scans every non-test `.ts` and `.tsx` file under src/.
  *
- * Row heights follow the UI scale. Most lists do not measure their rows (SearchPage's grid does),
- * so a row is as tall as estimateSize says, while the text, icons and padding inside it are
- * rem-sized and grow with the root font size. A raw px height stays put: at a larger UI scale the
- * rows clip or overlap, and compact density does not tighten them. So a row height comes from
- * useScaledPx or useRowHeight in `@/ui` (VirtualList and VirtualGrid scale the 100 % sizes they
- * are given), and so do the props that VirtualRows and VirtualCardGrid size their rows with
- * unscaled. The scan follows a value through consts, imported numeric consts, `+`, `-`, `??`,
+ * Row heights follow the UI scale. Lists do not measure their rows, so a row is as tall as
+ * estimateSize says, while the text, icons and padding inside it are rem-sized and grow with the
+ * root font size. A raw px height stays put: at a larger UI scale the rows clip or overlap, and
+ * compact density does not tighten them. So a row height comes from useScaledPx or useRowHeight in
+ * `@/ui` (VirtualList and VirtualGrid scale the 100 % sizes they are given), and so do the props
+ * that VirtualRows and VirtualCardGrid size their rows with unscaled. The scan follows a value through consts, imported numeric consts, `+`, `-`, `??`,
  * conditionals, the function given to useCallback or useMemo, and what functions and hooks
  * declared in src return. It takes those two scale hooks, a parameter, a method call or a product
  * as scaled or measured.

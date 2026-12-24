@@ -32,7 +32,7 @@ import {
 import { foldProgrammes, type ProgrammeRow } from '../lib/searchAnswer';
 
 /**
- * Portal searches wait longer than the library's and need a few characters (VD-6): each one asks every
+ * Portal searches wait longer than the library's and need a few characters: each one asks every
  * Stalker source for movies and series, up to 4 portal pages a call, so a shorter pause sent dozens of
  * portal requests per typed word.
  */
@@ -155,7 +155,7 @@ export function useSearchResults({ query, draft, sourceId, facet, sources }: Sea
   // A picked source is searched alone, so its results and caps are its own.
   const searchSourceId = sourceId ?? facet;
   const catalogArgs = searchSourceId ? { query, sourceId: searchSourceId, limit: requestLimit } : { query, limit: requestLimit };
-  // Its answers re-render the page in a transition (NAV-3), not in one task.
+  // Its answers re-render the page in a transition, not in one task.
   const catalog = useRpcQuery('catalog.search', catalogArgs, { enabled: !!query, staleTime: 30_000, keepPrevious: true, transition: true });
   // The source menu keeps counting every source while one is picked (the same args as the
   // unfiltered first page, so picking a source reads it from the cache).
@@ -194,8 +194,8 @@ export function useSearchResults({ query, draft, sourceId, facet, sources }: Sea
     [ranked, numbered.channels, stalker.movies, stalker.series, allSources, facet],
   );
 
-  // L3-vod-5: the query the results on screen answer (catalog.search keeps the last answer while a
-  // newer one loads). While the field holds a longer query than that, the results narrow to it at
+  // The query the results on screen answer (catalog.search keeps the last answer while a newer one
+  // loads). While the field holds a longer query than that, the results narrow to it at
   // once, from the frame of the key, and the full answer replaces them when it arrives.
   const [answered, setAnswered] = useState(query);
   if (catalog.data && !catalog.isPlaceholderData && !catalog.isFetching && answered !== query) setAnswered(query);
@@ -215,8 +215,8 @@ export function useSearchResults({ query, draft, sourceId, facet, sources }: Sea
   );
 
   const facetCapped = useMemo(() => (facet ? capSearchResult(facetBase.data, SEARCH_LIMIT) : capped), [facet, facetBase.data, capped]);
-  // L2-perf-desktop-11: the counts come from the search of every source (each hit names its source);
-  // no source is searched alone just to count it. Where a type hit its cap they are lower bounds
+  // The counts come from the search of every source (each hit names its source): no source is
+  // searched alone just to count it. Where a type hit its cap they are lower bounds
   // ("N+"). The picked source's own search is on screen already, so its count comes from that.
   const facetOwn = useMemo(
     () => (facet && catalog.data && !catalog.isPlaceholderData ? new Map<string, SourceSearch>([[facet, { groups: answerGroups, more: capped.more }]]) : undefined),

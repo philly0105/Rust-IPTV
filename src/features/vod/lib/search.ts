@@ -188,7 +188,7 @@ export function searchTerms(text: string): string[] {
 }
 
 /**
- * True when every title matching `next` also matches `prev` (L3-vod-5): `next` only adds letters or
+ * True when every title matching `next` also matches `prev`: `next` only adds letters or
  * words to the end of `prev`, so the answer to `prev` can preview the answer to `next`.
  */
 export function narrowsQuery(next: string, prev: string): boolean {
@@ -208,7 +208,7 @@ export function previewMatches(title: string, terms: readonly string[]): boolean
 }
 
 /**
- * The results on screen narrowed to a longer query while its answer loads (L3-vod-5): typing
+ * The results on screen narrowed to a longer query while its answer loads: typing
  * 'the' after 'th' answers within a frame of the key from what 'th' found. Groups left empty
  * drop out; when nothing is left, the old results stay as they are rather than flash "No results".
  */

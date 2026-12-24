@@ -200,7 +200,7 @@ function PosterCardBody({
   t,
   locale,
 }: PosterCardProps & { list?: GridMyList; t: TFunction; locale: string }) {
-  // Until the list is known nothing counts as saved (useInMyList's rule).
+  // Until the list is known nothing counts as saved.
   const saved = !!myList && !!list && list.status === 'ready' && list.keys.has(itemKey(myList.itemRef));
   const ownIntent = usePrefetchIntent(intent ? null : (prefetch ?? null));
   const { onPointerEnter: warm, onPointerLeave, onFocus, onBlur } = intent ?? ownIntent;

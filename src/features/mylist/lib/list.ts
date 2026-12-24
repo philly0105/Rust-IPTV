@@ -27,7 +27,7 @@ export function canSave(ref: Pick<ItemRef, 'contentType'>): boolean {
   return ref.contentType === 'movie' || ref.contentType === 'series';
 }
 
-/** `${sourceId}|${contentType}|${itemId}`, the `useInMyList` key. */
+/** `${sourceId}|${contentType}|${itemId}`: names an entry. */
 export function entryKey(e: Pick<WatchlistEntry, 'ref'>): string {
   return itemKey(e.ref);
 }

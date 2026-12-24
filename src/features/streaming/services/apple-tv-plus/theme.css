@@ -428,45 +428,45 @@
 }
 /* A title page's actions are the banner's: the same white pill for Play, Resume or Episodes and
    the same grey glass for everything beside it. */
-:root[data-service='apple-tv-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'] {
+:root[data-service='apple-tv-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'] {
   border-radius: 999px;
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 /* Play or Episodes and More info: one height and one type size, as Apple pairs its pills. */
-:root[data-service='apple-tv-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action']:not([data-icon-only]) {
+:root[data-service='apple-tv-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action']:not([data-icon-only]) {
   height: calc(45rem / 15);
   padding-inline: calc(20rem / 15) calc(22rem / 15);
   font-size: calc(15rem / 15);
 }
-:root[data-service='apple-tv-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-icon-only] {
+:root[data-service='apple-tv-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-icon-only] {
   justify-content: center;
   width: calc(45rem / 15);
   height: calc(45rem / 15);
   padding: 0;
 }
 /* The white pill: the one bright control on the banner. */
-:root[data-service='apple-tv-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='primary'] {
+:root[data-service='apple-tv-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-variant='primary'] {
   border-color: rgb(255 255 255 / 0);
   background-color: var(--color-accent-solid);
   color: var(--color-accent-solid-fg);
 }
-:root[data-service='apple-tv-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='primary']:hover {
+:root[data-service='apple-tv-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-variant='primary']:hover {
   background-color: var(--color-accent-solid-hover);
 }
 /* Every other banner button is the translucent grey pill. */
-:root[data-service='apple-tv-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='secondary'] {
+:root[data-service='apple-tv-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-variant='secondary'] {
   border-color: rgb(255 255 255 / 0);
   background-color: var(--atv-glass-pill);
   color: var(--color-on-glass);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.1);
 }
-:root[data-service='apple-tv-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='secondary']:hover {
+:root[data-service='apple-tv-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-variant='secondary']:hover {
   background-color: var(--atv-glass-pill-hover);
 }
 /* The kit points the focus token at the text colour inside the banner, so the ring stays white on
    art; the dark glow fills the gap, so the ring holds on pale art and around the white pill. */
-:root[data-service='apple-tv-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action']:focus-visible {
+:root[data-service='apple-tv-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action']:focus-visible {
   outline: 2px solid var(--color-focus);
   outline-offset: 3px;
   box-shadow: 0 0 0 5px var(--color-glow);
@@ -833,16 +833,16 @@
   html:not([data-reduced-motion='true'])[data-service='apple-tv-plus'] [data-svc='nav-link']:active {
     transform: scale(0.95);
   }
-  html:not([data-reduced-motion='true'])[data-service='apple-tv-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'],
+  html:not([data-reduced-motion='true'])[data-service='apple-tv-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'],
   html:not([data-reduced-motion='true'])[data-service='apple-tv-plus'] [data-svc='top-bar-actions'] :is(a, button) {
     transition:
       background-color var(--duration-base) var(--svc-ease),
       transform var(--duration-base) var(--svc-ease);
   }
-  html:not([data-reduced-motion='true'])[data-service='apple-tv-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action']:hover {
+  html:not([data-reduced-motion='true'])[data-service='apple-tv-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action']:hover {
     transform: scale(1.03);
   }
-  html:not([data-reduced-motion='true'])[data-service='apple-tv-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action']:active,
+  html:not([data-reduced-motion='true'])[data-service='apple-tv-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action']:active,
   html:not([data-reduced-motion='true'])[data-service='apple-tv-plus'] [data-svc='top-bar-actions'] :is(a, button):active {
     transform: scale(0.97);
   }

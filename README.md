@@ -20,7 +20,7 @@
   <a href="https://github.com/philly0105/Rust-IPTV/actions/workflows/ci.yml"><img src="https://github.com/philly0105/Rust-IPTV/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
 </p>
 
-![The Tsrust IPTV dashboard with a featured title, Continue watching and channel rails](docs/screenshots/home.png)
+![Home: one title over its own picture, with Resume and Details, more to watch beside it, and the Up next row under it](docs/screenshots/home.png)
 
 No channels, films or other content come with the app. It plays the sources you add.
 
@@ -58,11 +58,17 @@ Then open http://127.0.0.1:7180 on the same machine. To use it from phones, tabl
 
 1. Install the app, or start the container and open it in your browser.
 2. Add a source: paste a playlist URL (or choose an M3U file), enter an Xtream server, username and password, or a Stalker portal address and MAC.
-3. Open Live TV and pick a channel, or open the TV guide. A card points out search and the command palette; Show me around on it tours your sources, My List and search.
+3. Open Live and pick a channel, or open the Guide. A card points out search and the command palette; Show me around on it tours your sources, My List and search.
 
 ![The Sources page with an M3U playlist, an Xtream account and a Stalker portal](docs/screenshots/sources.png)
 
 ## What you can do
+
+### Find something to watch
+
+- Home opens on one thing to watch over its own picture, with your half-watched titles, your favorite channels and what is on right now under it.
+- Point at a poster and it opens in place: what it is about, Play and My List.
+- The app takes its colour from the picture on screen, or keeps the one you choose.
 
 ### Watch live TV and use the guide
 
@@ -113,7 +119,8 @@ Record a programme or a whole series from the guide, or the next 30 minutes to 3
 ### Use a remote or a phone
 
 - A web remote in another browser tab, or on your phone after scanning a QR code in the desktop app: change channels, type a number, play, pause, seek and set the volume.
-- On phones, a tab bar at the bottom (Home, Live TV, TV guide, Search and More; a Streaming tab brings its own), a compact mini player that stays above it, and tap-to-show controls. Narrow windows can hide the sidebar.
+- On phones, a tab bar at the bottom (Home, Live, Guide, Search and More; a Streaming tab brings its own), a strip above it with what plays, and tap-to-show controls.
+- The arrow keys and Enter alone reach everything, so a remote control that sends them works too.
 
 ![The phone layout](docs/screenshots/phone.png)
 
@@ -122,7 +129,7 @@ Record a programme or a whole series from the guide, or the next 30 minutes to 3
 - Parental controls: a PIN locks groups, channels, movies and series, and adult groups can be locked automatically. Locked content is either hidden or asks for the PIN.
 - No telemetry and no account. See [Privacy](#privacy).
 
-The interface is in 19 languages, has light, dark and OLED themes with seven accent colours, and works from the keyboard (Ctrl+K opens the command palette, `?` lists the shortcuts).
+The interface is in 19 languages, has dark, true black and light themes, and works from the keyboard (Ctrl+K opens the command palette, `?` lists the shortcuts).
 
 ## Privacy
 

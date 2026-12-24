@@ -954,7 +954,7 @@ describe('actions the pages build', () => {
     const moreInfo = within(box as HTMLElement).getByRole('link', { name: 'More info' });
     const shape = (el: Element) => el.className.split(/\s+/).filter((c) => /^(h|w|size|rounded|px)-|^rounded$/.test(c)).sort();
     expect(shape(moreInfo)).toEqual(shape(myList));
-    expect(shape(moreInfo)).toEqual(expect.arrayContaining(['h-8', 'w-8']));
+    expect(shape(moreInfo)).toContain('size-9');
   });
 
   it('reach the buttons of the empty and error panels', async () => {
@@ -1212,7 +1212,7 @@ describe('one gutter in a tab', () => {
     expect(more.className).toBe(buttonClass('secondary', 'lg'));
     expect([more.getAttribute('data-svc'), more.getAttribute('data-variant')]).toEqual(['action', 'secondary']);
     const play = document.querySelector('[data-svc="hero-slide"][data-state="active"] [data-svc-page="play"]')!;
-    for (const cls of ['h-12', 'px-6', 'text-base']) {
+    for (const cls of ['h-13', 'px-5.5', 'text-base']) {
       expect(more.classList.contains(cls), cls).toBe(true);
       expect(play.classList.contains(cls), cls).toBe(true);
     }
@@ -1225,39 +1225,36 @@ describe('one gutter in a tab', () => {
     mount('/streaming/netflix/movie/src-fixture/m-harbor', {}, 'netflix', { titlePages: true });
     const row = await waitFor(() => {
       const el = document.querySelector('[data-testid="vod-hero-actions"]');
-      if (!el?.querySelector('[data-testid="vod-hero-icons"] button')) throw new Error('no actions yet');
+      if (!el?.querySelector('[data-testid="mylist-button"]')) throw new Error('no actions yet');
       return el;
     });
     await waitFor(() => expect(row.getAttribute('data-svc')).toBe('title-actions'));
-    const play = within(row as HTMLElement).getByRole('button', { name: /^(Play|Resume)/ });
-    expect([play.getAttribute('data-svc'), play.getAttribute('data-variant')]).toEqual(['action', 'primary']);
-    const icons = row.querySelector('[data-testid="vod-hero-icons"]')!;
-    expect(icons.getAttribute('data-svc')).toBe('title-icons');
-    const iconHooks = hooksOf([...icons.children].map((c) => (c.matches('button, a[href]') ? c : c.querySelector('button, a[href]'))!));
-    expect(iconHooks.length).toBeGreaterThan(1);
-    for (const [svc, variant] of iconHooks) expect([svc, variant]).toEqual(['action', 'secondary']);
-    // Favorite and Watched show only their icon; My List names itself from the sm width (jsdom has no media, so it shows its words).
-    expect(within(icons as HTMLElement).getByRole('button', { name: /Favorite/i }).getAttribute('data-icon-only')).toBe('true');
-    expect(within(icons as HTMLElement).getByTestId('mylist-button').getAttribute('data-icon-only')).toBeNull();
+    const hooks = hooksOf(row.querySelectorAll('button, a[href]'));
+    expect(hooks.length).toBeGreaterThan(2);
+    // Play first and primary; the others step back, and More alone shows no words.
+    expect(within(row as HTMLElement).getByRole('button', { name: /^(Play|Resume)/ })).toBe(row.querySelector('button, a[href]'));
+    expect(hooks[0]).toEqual(['action', 'primary', null]);
+    for (const hook of hooks.slice(1, -1)) expect(hook).toEqual(['action', 'secondary', null]);
+    expect(hooks.at(-1)).toEqual(['action', 'secondary', 'true']);
 
     cleanup();
     mount('/s/src-fixture/movie/m-harbor', {}, 'netflix', { titlePages: true });
     const outside = await waitFor(() => {
       const el = document.querySelector('[data-testid="vod-hero-actions"]');
-      if (!el?.querySelector('[data-testid="vod-hero-icons"] button')) throw new Error('no actions yet');
+      if (!el?.querySelector('[data-testid="mylist-button"]')) throw new Error('no actions yet');
       return el;
     });
     expect(outside.getAttribute('data-svc')).toBeNull();
     expect(outside.querySelector('[data-svc]')).toBeNull();
-    expect(within(outside as HTMLElement).getByTestId('mylist-button').getAttribute('data-variant')).toBe('hero');
+    expect(within(outside as HTMLElement).getByTestId('mylist-button').getAttribute('data-variant')).toBe('button');
   });
 
-  it('marks a lone text action primary and settles after one pass', async () => {
+  it('marks the first of a row of actions primary, one without words icon-only, and settles after one pass', async () => {
     const { markTitleActions } = await import('../pages/ServiceTitlePage');
     const root = document.createElement('div');
     root.innerHTML =
-      '<div data-testid="vod-hero-actions"><div><button>Trailer</button></div>' +
-      '<div data-testid="vod-hero-icons"><div><button data-variant="round" aria-label="Save"><svg></svg></button><span aria-hidden="true">My List</span></div></div></div>';
+      '<div data-testid="vod-hero-actions"><div><button>Trailer</button>' +
+      '<span><button data-variant="round" aria-label="Save"><svg></svg></button><span aria-hidden="true">My List</span></span></div></div>';
     markTitleActions(root);
     const before = root.innerHTML;
     markTitleActions(root);

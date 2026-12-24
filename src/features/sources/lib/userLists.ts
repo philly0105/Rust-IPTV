@@ -10,7 +10,7 @@ export const SOURCE_SCOPED_LISTS = ['watchlist.list', 'favorites.list', 'recent.
 
 /**
  * Takes the titles of removed sources out of every cached copy of those lists (any arguments),
- * at once. A removal hides its source while the Undo toast runs; when it commits, the rails and
+ * at once. A removal hides its source while the Undo toast runs; when it commits, Home's rows and
  * pages would otherwise show the old cached list again for the moment between un-hiding and the
  * refetch landing. Callers invalidate the same prefixes afterwards: that also cancels, without
  * reverting, any fetch that was already in flight with the old list.

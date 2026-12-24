@@ -70,7 +70,7 @@
   "noteRemotePlayTitle": "スマホのリモコンが便利に",
   "noteRemotePlayText": "リモコンで再生、一時停止、停止ができ、先にライブTVを開かなくてもチャンネルが一覧に出ます。",
   "notePhoneLayoutTitle": "スマホとタッチ画面",
-  "notePhoneLayoutText": "小さな画面ではサイドバーを隠せ、ミニプレーヤーが小さくなり、動画をタップするとコントロールが表示されます。全画面ではボタンでチャンネル一覧を開けます。",
+  "notePhoneLayoutText": "小さな画面にも対応し、動画をタップするとコントロールが表示されます。",
   "noteMessagesTitle": "わかりやすいメッセージ",
   "noteMessagesText": "エラーが使用中の言語で対処法を示し、日付、数値、キー名もその言語に合わせて表示されます。",
   "noteWindowStartTitle": "最大化や全画面で起動",

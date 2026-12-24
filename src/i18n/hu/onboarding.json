@@ -70,7 +70,7 @@
   "noteRemotePlayTitle": "Jobb távirányító a telefonon",
   "noteRemotePlayText": "A távirányító lejátszik, szüneteltet és leállít, és a csatornákat is mutatja anélkül, hogy előbb megnyitná az élő adást.",
   "notePhoneLayoutTitle": "Telefonok és érintőképernyők",
-  "notePhoneLayoutText": "Rejtse el az oldalsávot kis képernyőn, használja a kisebb minilejátszót, és koppintson a videóra a vezérlők megjelenítéséhez. Teljes képernyőn egy gomb nyitja meg a csatornalistát.",
+  "notePhoneLayoutText": "Az alkalmazás kis képernyőkhöz is igazodik, és a videóra koppintva megjelennek a vezérlők.",
   "noteMessagesTitle": "Érthetőbb üzenetek",
   "noteMessagesText": "A hibák az Ön nyelvén mondják el, mit érdemes kipróbálni, a dátumok, számok és billentyűnevek pedig követik a nyelvet.",
   "noteWindowStartTitle": "Indítás teljes méretben vagy teljes képernyőn",

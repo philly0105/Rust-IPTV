@@ -70,7 +70,7 @@
   "noteRemotePlayTitle": "更好用的手机遥控器",
   "noteRemotePlayText": "遥控器可以播放、暂停和停止，无需先打开直播电视就能列出频道。",
   "notePhoneLayoutTitle": "手机与触摸屏",
-  "notePhoneLayoutText": "在小屏幕上可隐藏侧边栏，迷你播放器更小，轻点视频即可显示控制栏。全屏时可用按钮打开频道列表。",
+  "notePhoneLayoutText": "应用适配小屏幕，轻点视频即可显示控制栏。",
   "noteMessagesTitle": "更清晰的提示",
   "noteMessagesText": "错误会用你的语言说明可以尝试什么，日期、数字和按键名称也随之显示。",
   "noteWindowStartTitle": "以最大化或全屏启动",

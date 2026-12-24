@@ -70,7 +70,7 @@
   "noteRemotePlayTitle": "A better phone remote",
   "noteRemotePlayText": "The remote plays, pauses and stops, and lists your channels without opening Live TV first.",
   "notePhoneLayoutTitle": "Phones and touch screens",
-  "notePhoneLayoutText": "Hide the sidebar on small screens, use a smaller mini player, and tap the video to show the controls. A button opens the channel list in fullscreen.",
+  "notePhoneLayoutText": "The app fits small screens, and a tap on the video shows the controls.",
   "noteMessagesTitle": "Clearer messages",
   "noteMessagesText": "Errors say what to try in your language, and dates, numbers and key names follow it.",
   "noteWindowStartTitle": "Start maximized or fullscreen",

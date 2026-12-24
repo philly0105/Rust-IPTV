@@ -720,7 +720,7 @@ function ErrorOverlay({
       onClick={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
     >
-      <div className={cn('m-auto flex w-full max-w-md flex-col items-center text-center', tight ? 'gap-2' : 'gap-4')}>
+      <div className={cn('m-auto flex w-full max-w-lg flex-col items-center text-center', tight ? 'gap-2' : 'gap-3')}>
         {tight ? (
           <>
             {switchedLine}
@@ -735,21 +735,19 @@ function ErrorOverlay({
                 </p>
               )
             )}
-            <h2 className="flex max-w-full items-center gap-2 text-body-sm font-medium" title={message ? `${view.title}: ${message}` : undefined}>
+            <h2 className="flex max-w-full items-center gap-2 text-body-sm font-semibold" title={message ? `${view.title}: ${message}` : undefined}>
               <AlertTriangle className="size-4 shrink-0 text-warning" aria-hidden />
               <span className="truncate">{view.title}</span>
             </h2>
           </>
         ) : (
           <>
-            <span aria-hidden className="flex size-14 items-center justify-center rounded-full bg-white/8 ring-1 ring-white/15">
-              <AlertTriangle className="size-6 text-warning" />
-            </span>
+            <AlertTriangle className="size-8 shrink-0 text-warning" aria-hidden />
             {switchedLine}
-            <h2 className="text-title-sm text-balance">{view.title}</h2>
+            <h2 className="text-title font-semibold text-balance">{view.title}</h2>
           </>
         )}
-        <p className={cn('text-on-glass-muted', tight ? '-mt-1 line-clamp-2 text-caption' : '-mt-2 text-body-sm text-pretty')}>{hint}</p>
+        <p className={cn('text-on-glass-muted', tight ? '-mt-1 line-clamp-2 text-caption' : '-mt-1 text-body text-pretty')}>{hint}</p>
         <ErrorActions
           view={view}
           source={source}
@@ -761,7 +759,7 @@ function ErrorOverlay({
           max={tight ? 2 : 4}
           keepRetry
           primaryRef={primaryRef}
-          className={cn('flex flex-wrap justify-center', tight ? 'gap-1.5' : 'mt-1 gap-2')}
+          className={cn('flex flex-wrap justify-center', tight ? 'gap-1.5' : 'mt-3 gap-2.5')}
         />
         {message && !tight && (
           // What the engine said, for a bug report or a provider ticket: out of the way until asked for.
@@ -770,7 +768,7 @@ function ErrorOverlay({
               <ChevronRight className="size-3.5 transition-transform rtl:-scale-x-100 ltr:group-open:rotate-90 rtl:group-open:-rotate-90 motion-reduce:transition-none" aria-hidden />
               {t('errorDetails')}
             </summary>
-            <div className="mt-2 flex w-full flex-col items-stretch gap-1.5 rounded-md bg-white/6 p-2.5 text-start ring-1 ring-white/10">
+            <div className="cine-plate mt-2 flex w-full flex-col items-stretch gap-1.5 rounded-lg p-3 text-start">
               <p dir="auto" className="font-mono break-all select-all">
                 {message}
               </p>
@@ -811,9 +809,8 @@ export function ConnectingNotice({ source, compact, inFlow = false }: { source?:
         aria-live="polite"
         data-testid="connecting-notice"
         className={cn(
-          'cine-plate inline-flex max-w-[90%] items-center gap-2 rounded-full py-1',
-          offerSwitch ? 'pe-1 ps-3' : 'px-3',
-          compact ? 'text-caption' : 'text-body-sm',
+          'cine-plate inline-flex max-w-[90%] items-center gap-2.5 rounded-control font-medium text-fg',
+          compact ? 'px-3 py-1 text-caption' : cn('py-1.5 text-body-sm', offerSwitch ? 'ps-4 pe-1.5' : 'px-4'),
         )}
       >
         <span className="truncate">{t('stillConnecting')}</span>
@@ -826,7 +823,7 @@ export function ConnectingNotice({ source, compact, inFlow = false }: { source?:
               onSwitch();
             }}
             onDoubleClick={(e) => e.stopPropagation()}
-            className="pointer-events-auto shrink-0 rounded-full bg-white/12 px-2.5 py-0.5 font-medium hover:bg-white/20 active:bg-white/25 disabled:opacity-60 pointer-coarse:py-1.5"
+            className={glassButton('secondary', 'xs', 'pointer-events-auto')}
           >
             {t('tryAnotherSource')}
           </button>

@@ -56,6 +56,8 @@ export function lazyPart<P extends object>(load: () => Promise<ComponentType<P>>
   return part;
 }
 
+/** The dock itself, with the surfaces, the controls and the strip: the shell mounts it, and the pages behind it need only the store and the stage. */
+export const PlayerDock = lazyPart(() => import('./PlayerDock').then((m) => m.PlayerDock));
 export const ChannelHistory = lazyPart(() => import('./ChannelHistory').then((m) => m.ChannelHistory));
 export const AlternatesRow = lazyPart(() => import('./AlternateSources').then((m) => m.AlternatesRow));
 export const AlternatesMenu = lazyPart(() => import('./AlternateSources').then((m) => m.AlternatesMenu));

@@ -13,7 +13,7 @@ import { knownSourceKind, usePlayerStore } from '../store';
 import { toggleStreamInfo, useStreamInfoStore } from '../streamInfo';
 import { ChannelActions } from './lazyParts';
 import { MenuAction, MenuChoice, MenuRow, MenuSeparator, MenuToggle, PictureRows, SpeedRows, usePictureSummary } from './Controls';
-import { playerMenuLayer } from './menuFrame';
+import { MENU_BACK, menuFrameClass, playerMenuLayer, UNMEASURED } from './menuFrame';
 import { SleepMenu, SleepRowValue } from './SleepTimer';
 import { SubtitleStyleMenu, SubtitleTrackMenu } from './SubtitleMenu';
 import { SyncRows, useSyncAvailable, useSyncSummary } from './SyncMenu';
@@ -131,7 +131,7 @@ export function VideoContextMenu({ at, onClose }: { at: { x: number; y: number }
       role={styleView ? undefined : 'menuitem'}
       data-menu-back
       onClick={() => setView(view === 'style' ? 'text' : 'root')}
-      className="mb-1 flex w-full items-center gap-1 rounded-md px-2 py-1.5 text-start text-body-sm font-medium text-on-glass hover:bg-white/10"
+      className={`${MENU_BACK} mb-1 w-full`}
     >
       <ChevronLeft className="size-4 rtl:rotate-180" aria-hidden />
       {view === 'audio'
@@ -182,7 +182,7 @@ export function VideoContextMenu({ at, onClose }: { at: { x: number; y: number }
           items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
         }
       }}
-      className="player-glass-strong player-glass-edge glass-blur fixed z-[60] max-h-[calc(100dvh-1rem)] w-64 overflow-y-auto rounded-lg border p-1.5 motion-safe:animate-pop-in"
+      className={menuFrameClass(UNMEASURED, 'fixed z-[60] max-h-[calc(100dvh-1rem)] w-64')}
     >
       {view === 'root' && (
         <>

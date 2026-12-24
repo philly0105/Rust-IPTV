@@ -338,7 +338,7 @@ export function ChannelsPanel() {
           onKeyDown={onFieldKeyDown}
           label={t('searchChannels')}
           placeholder={t('searchChannels')}
-          className="w-56 min-w-0 shrink max-sm:w-36"
+          className="cine-find [&_input]:text-ellipsis"
         />
       </InHead>
       <ChipRow role="group" aria-label={tl('groups')} wrapperClassName="mx-(--cine-side) mb-2 shrink-0" data-testid="panel-scopes">
@@ -444,9 +444,9 @@ function ArchiveLink() {
   const { channel, kind } = useLiveChannel(ref);
   if (!ref || !channel || !canBrowseArchive(channel, kind)) return null;
   return (
-    <span data-testid="panel-browse-archive" className="contents max-md:hidden">
+    <span data-testid="panel-browse-archive" className="contents">
       <PageLink to={archivePath(ref)} icon={<CalendarClock size={16} aria-hidden />}>
-        {t('browseArchive')}
+        <span className="cine-tool-word">{t('browseArchive')}</span>
       </PageLink>
     </span>
   );

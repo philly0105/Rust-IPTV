@@ -7,6 +7,7 @@ import { Tooltip } from '@/ui/Tooltip';
 import { cn } from '../cn';
 import { usePlayerStore } from '../store';
 import { readStats, statsRows, useStreamInfoStore, type StreamStats } from '../streamInfo';
+import { MENU_CLOSE } from './menuFrame';
 
 /** How often the open panel reads the stats. */
 export const STATS_POLL_MS = 1000;
@@ -60,19 +61,19 @@ function OpenPanel({ className, big, columns }: { className?: string | undefined
       onDoubleClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
       className={cn(
-        'player-glass player-glass-edge glass-blur pointer-events-auto absolute z-30 max-w-[calc(100%-1rem)] overflow-y-auto rounded-lg border text-on-glass motion-safe:animate-pop-in',
+        'cine-plate pointer-events-auto absolute z-30 max-w-[calc(100%-1rem)] overflow-y-auto rounded-xl text-fg motion-safe:animate-pop-in',
         big ? 'w-96' : columns ? 'w-[30rem]' : 'w-64',
         className,
       )}
     >
-      <header className="flex items-center gap-1 border-b border-white/10 ps-3 pe-1">
-        <h2 className="min-w-0 flex-1 truncate py-1.5 text-body-sm font-medium">{t('streamInfo')}</h2>
+      <header className="flex items-center gap-1 border-b border-divider ps-3.5 pe-1.5">
+        <h2 className="min-w-0 flex-1 truncate py-2 text-body-sm font-semibold">{t('streamInfo')}</h2>
         <Tooltip content={t('streamInfoClose')} shortcut="i" tone="glass" describe={false}>
           <button
             type="button"
             aria-label={t('streamInfoClose')}
             onClick={() => useStreamInfoStore.setState({ open: false })}
-            className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-on-glass-muted hover:bg-white/10 hover:text-on-glass pointer-coarse:size-[calc(44rem/15)]"
+            className={cn(MENU_CLOSE, 'size-7')}
           >
             <X className="size-4" aria-hidden />
           </button>
@@ -81,14 +82,14 @@ function OpenPanel({ className, big, columns }: { className?: string | undefined
       {stats ? (
         <dl
           className={cn(
-            'px-3 py-2.5',
+            'px-3.5 py-2.5',
             columns ? 'columns-2 gap-x-6 *:mb-1 *:flex *:break-inside-avoid *:justify-between *:gap-3' : 'grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1',
             big ? 'text-body-sm' : 'text-caption',
           )}
         >
           {statsRows(stats, url, t, i18n.language).map(([label, value]) => (
             <div key={label} className={columns ? undefined : 'contents'}>
-              <dt className="player-on-glass-muted">{label}</dt>
+              <dt className="text-fg-muted">{label}</dt>
               {/* A long value (the decoder's state, a server address) wraps rather than losing its end. */}
               <dd className="text-end font-mono tabular-nums [overflow-wrap:anywhere]" dir="auto">
                 {value}
@@ -97,7 +98,7 @@ function OpenPanel({ className, big, columns }: { className?: string | undefined
           ))}
         </dl>
       ) : (
-        <p role="status" className="player-on-glass-muted px-3 py-3 text-caption">
+        <p role="status" className="px-3.5 py-3 text-caption text-fg-muted">
           {t('streamInfoWaiting')}
         </p>
       )}

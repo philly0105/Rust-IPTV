@@ -10,6 +10,8 @@
  * - Only while the focus shows: after a press with the mouse the arrows scroll the page, as anywhere.
  */
 
+import { PAGE_SCROLLER } from '@/ui/pageScroll';
+
 export type ArrowDir = 'up' | 'down' | 'left' | 'right';
 
 /** The part of a DOMRect this reads. */
@@ -69,7 +71,7 @@ function stops(root: Element | null): HTMLElement[] {
 /** Focus, and as much scrolling as it takes; to the very top for what belongs to the page's picture. */
 function go(el: HTMLElement): void {
   el.focus({ preventScroll: true });
-  const page = el.closest<HTMLElement>('[data-shell-outlet]');
+  const page = el.closest<HTMLElement>(PAGE_SCROLLER);
   if (page && el.closest('[data-hero]')) page.scrollTop = 0;
   else el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }

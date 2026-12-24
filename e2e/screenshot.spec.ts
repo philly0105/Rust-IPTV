@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import type { Download } from '@playwright/test';
 
 import type { AppInfo, Settings } from '../src/api/types';
-import { ensureSource, rpc } from './helpers/api';
+import { ensureSource, resetApp, rpc } from './helpers/api';
 import { MOCK, MOCK_FACTS } from './helpers/env';
 import { expect, test } from './helpers/fixtures';
 import { mediaState } from './helpers/media';
@@ -33,6 +33,8 @@ test.describe.serial('screenshots in server mode', () => {
   let sourceId: string;
 
   test.beforeAll(async ({ request }) => {
+    // Nothing watched yet: a movie an earlier file played offers "Resume" instead of "Play".
+    await resetApp(request);
     sourceId = (await ensureSource(request, 'xtream', NAME)).id;
     // Keep the first-run tour and What's new out of the way of the player.
     const { version } = await rpc<AppInfo>(request, 'app.info');

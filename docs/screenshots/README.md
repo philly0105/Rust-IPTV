@@ -16,7 +16,7 @@ Desktop pictures are 1280 x 800 CSS pixels, the phone's 390 x 844, both at devic
 
 ## Taking them again
 
-Use made-up data only: no real provider, broadcaster, show or film, and nobody who can be recognized. `iptv-mock` (`pnpm mock`) needs two changes first. Its movies, series, posters and backdrops are invented, and its logos are generated initials. But its live channels carry real broadcaster names (BBC One, CNN International, Sky News, Sky Sports and others), and so does `fixtures/sample.m3u`. Its guide mixes invented programme titles with real ones such as Newsnight, Grand Designs and Tom & Jerry Classics. Before capturing, replace those names in `crates/iptv-mock/src/catalog.rs` (`CHANNELS`, `NEWS_SHOWS`, `SPORTS_SHOWS`, `ENT_SHOWS`) on a scratch branch. Renaming channels in the app (Rename in a channel's menu) fixes the channel names but not the programme titles that `live.webp` and `guide.webp` show.
+Use made-up data only: no real provider, broadcaster, show or film, and nobody who can be recognised. `iptv-mock` (`pnpm mock`) needs two changes first. Its movies, series, posters and backdrops are invented, and its logos are generated initials. But its live channels carry real broadcaster names (BBC One, CNN International, Sky News, Sky Sports and others), and so does `fixtures/sample.m3u`. Its guide mixes invented programme titles with real ones such as Newsnight, Grand Designs and Tom & Jerry Classics. Before capturing, replace those names in `crates/iptv-mock/src/catalog.rs` (`CHANNELS`, `NEWS_SHOWS`, `SPORTS_SHOWS`, `ENT_SHOWS`) on a scratch branch. Renaming channels in the app (Rename in a channel's menu) fixes the channel names but not the programme titles that `live.webp` and `guide.webp` show.
 
 Game Day asks ESPN, so its picture needs an invented answer too: `e2e/helpers/espn.ts` shows how a test gives one. The teams in `game-day.webp` do not exist.
 
@@ -24,7 +24,7 @@ For layout checks there is also `e2e/screens.spec.ts`, which captures the main s
 
 ## Photo credits
 
-The sample artwork is made from photos under [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/), found through the [Open Images](https://storage.googleapis.com/openimages/web/index.html) dataset. All of them were cropped, enlarged and color graded, and the posters carry a made-up title. The ones marked "retouched" also had logos, signs or noise removed. The photographers have nothing to do with this app.
+The sample artwork is made from photos under [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/), found through the [Open Images](https://storage.googleapis.com/openimages/web/index.html) dataset. All of them were cropped, enlarged and colour graded, and the posters carry a made-up title. The ones marked "retouched" also had logos, signs or noise removed. The photographers have nothing to do with this app.
 
 | Photo | By | In | Retouched |
 | --- | --- | --- | --- |

@@ -91,7 +91,7 @@ Then open http://127.0.0.1:7180 on the same machine. To use it from phones, tabl
 - Find a team, follow your teams, and turn the scores off if you watch later.
 - Watch a game live, replay it from a channel's archive, record it, or put several games side by side in multi-view.
 
-![Game Day: a live game with its score over the picture, the other games on now beside it, and match-up cards in the teams' colors](docs/screenshots/game-day.webp)
+![Game Day: a live game with its score over the picture, the other games on now beside it, and match-up cards in the teams' colours](docs/screenshots/game-day.webp)
 
 ### Watch movies and shows
 

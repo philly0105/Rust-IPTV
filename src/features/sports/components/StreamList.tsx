@@ -235,7 +235,7 @@ export function NoStreams({ loading, ctx, className }: { loading: boolean; ctx: 
   return (
     <span className={className} data-testid="sports-no-streams">
       {t('noStreams')}
-      {ctx.qualityFiltered ? <span data-testid="sports-quality-note"> {t('qualityNote')}</span> : null}
+      {ctx.qualityFiltered ? <span data-testid="sports-quality-note"> · {t('qualityNote')}</span> : null}
     </span>
   );
 }

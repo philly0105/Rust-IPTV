@@ -11,31 +11,17 @@ import { useTranslation } from 'react-i18next';
 
 import { listSeparator } from '@/lib/intl';
 
-import { Badge, CARD_ART, CARD_ROOT, CardMenuButton, buttonMenuAnchor, cn, menuHandlers, useLongPress } from '../deps';
+import { CARD_ART, CARD_ROOT, CardMenuButton, buttonMenuAnchor, cn, menuHandlers, useLongPress } from '../deps';
 import { setFollowed, teamKey, useFollowedTeams } from '../hooks/useFollowedTeams';
 import type { StreamContext } from '../hooks/useStreamContext';
 import { gameOffer } from '../lib/actions';
 import type { StreamMatch } from '../lib/match';
-import { clockLabel, finalLabel, inOrder, matchUp, matchUpParts, spokenGame, startLabel } from '../lib/say';
+import { inOrder, matchUp, spokenGame } from '../lib/say';
 import type { Game, GameTeam } from '../lib/types';
+import { LINE, Middle, Names, StateLine, stateText } from './CardParts';
 import { LEAGUE_SHORT_KEYS } from './LeagueFilter';
 import { MatchArt } from './MatchArt';
 import { NoStreams } from './StreamList';
-
-/** The two caption lines under every wide card's picture. */
-const NAMES = 'mt-3 block truncate pe-9 text-match-parent text-base leading-5.5 font-semibold text-fg';
-const LINE = 'flex min-w-0 items-center gap-1.75 text-body-sm leading-5.5 text-fg-muted';
-
-/** What stands between two teams without a score: when they start, else the word between their names. */
-function Middle({ game }: { game: Game }) {
-  const { t, i18n } = useTranslation('sports');
-  if (game.phase !== 'scheduled') return <span className="px-2 text-body font-medium text-white/80">{matchUpParts(t)[1]?.trim()}</span>;
-  return (
-    <span className="z-1 inline-flex h-9 max-w-36 items-center rounded-control bg-black/45 px-3.5 text-ui font-semibold text-white tabular" data-testid="sports-start">
-      <span className="truncate">{startLabel(game, i18n.language, t)}</span>
-    </span>
-  );
-}
 
 /** A star over a team's corner of the picture. */
 function FollowCorner({ game, team, followed, start }: { game: Game; team: GameTeam; followed: boolean; start: boolean }) {
@@ -61,30 +47,6 @@ function FollowCorner({ game, team, followed, start }: { game: Game; team: GameT
     >
       <Star aria-hidden size={16} className={cn(followed && 'fill-current text-warning')} />
     </button>
-  );
-}
-
-/** "Gales at Harbors", a poll rank before a ranked team and a star before a followed one. */
-function Names({ game, follows }: { game: Game; follows(team: GameTeam): boolean }) {
-  const { t } = useTranslation('sports');
-  const [before, between, after] = matchUpParts(t);
-  const [one, two] = inOrder(game, t);
-  const name = (team: GameTeam) => (
-    <>
-      {/* On touch the star is in the corner of the picture for good. */}
-      {follows(team) ? <Star aria-hidden size={14} className="me-1 inline-block -translate-y-px fill-current text-warning [@media(hover:none)]:hidden" data-testid="sports-team-followed" /> : null}
-      {team.rank !== null ? <span className="me-1 text-caption font-medium text-fg-subtle tabular">{team.rank}</span> : null}
-      <bdi>{team.shortDisplayName}</bdi>
-    </>
-  );
-  return (
-    <span className={NAMES}>
-      {before}
-      {name(one)}
-      <span className="font-normal text-fg-muted">{between}</span>
-      {name(two)}
-      {after}
-    </span>
   );
 }
 
@@ -139,19 +101,11 @@ export const GameCard = memo(function GameCard({ game, streams, streamsLoading, 
   const openMenu = (pos: { x: number; y: number }) => onMenu(game, pos);
   const longPress = useLongPress((x, y) => openMenu({ x, y }));
 
-  const clock = live ? clockLabel(game, lang, t) : '';
-  const state = live
-    ? [playing ? t('playing') : t('shell:railOnNow'), clock].filter(Boolean).join(', ')
-    : game.phase === 'final'
-      ? playing
-        ? t('playing')
-        : finalLabel(game, t)
-      : game.phase === 'scheduled'
-        ? startLabel(game, lang, t)
-        : t(game.phase);
   const league = t(LEAGUE_SHORT_KEYS[game.league]);
   const channel = best && ctx.nameOf(best);
   const where = channel ? (showLeague ? t('leagueOnChannel', { league, channel }) : channel) : null;
+  // Drawn, each name keeps its own direction and the words between them this language's.
+  const whereDrawn = channel && showLeague ? t('leagueOnChannel', { league: `\u2068${league}\u2069`, channel: `\u2068${channel}\u2069` }) : where;
   const networks = [...new Set(game.broadcasts.map((b) => b.name))].join(', ');
   const mine = [one, two].filter(follows);
   // What was asked for ahead of a game shows on its card.
@@ -168,7 +122,7 @@ export const GameCard = memo(function GameCard({ game, streams, streamsLoading, 
           {...longPress}
           aria-busy={busy || undefined}
           aria-current={current || undefined}
-          aria-label={[verb, spokenGame(game, lang, t), mine.length > 0 ? t('myTeams') : null, state, where, ...asked].filter(Boolean).join(listSeparator(lang))}
+          aria-label={[verb, spokenGame(game, lang, t), mine.length > 0 ? t('myTeams') : null, stateText(game, playing, lang, t), where, ...asked].filter(Boolean).join(listSeparator(lang))}
           title={title}
           className={cn(CARD_ROOT, 'block w-full rounded-lg text-start font-normal pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]')}
           data-testid="sports-card"
@@ -197,30 +151,12 @@ export const GameCard = memo(function GameCard({ game, streams, streamsLoading, 
               {verb}
             </span>
           </span>
-          <Names game={game} follows={follows} />
-          {game.phase === 'scheduled' ? null : (
-            <span className={LINE} data-testid="sports-state">
-              {live ? (
-                <>
-                  <span aria-hidden className="size-2 shrink-0 rounded-full bg-live-dot" />
-                  <span className="min-w-0 truncate tabular">
-                    <span className="font-semibold text-fg">{playing ? t('playing') : t('shell:railOnNow')}</span>
-                    {clock ? <span data-testid="sports-clock">, {clock}</span> : null}
-                  </span>
-                </>
-              ) : game.phase === 'postponed' || game.phase === 'canceled' || game.phase === 'suspended' ? (
-                <Badge variant="warning" data-testid="sports-phase-badge">
-                  {t(game.phase)}
-                </Badge>
-              ) : (
-                <span className="min-w-0 truncate font-semibold text-fg tabular">{state}</span>
-              )}
-            </span>
-          )}
+          <Names game={game} follows={follows} tools />
+          <StateLine game={game} playing={playing} />
           <span className={cn(LINE, 'pe-1')} title={networks || undefined}>
             {where ? (
-              <span dir="auto" className="min-w-0 truncate" data-testid="sports-game-where">
-                {where}
+              <span dir={showLeague ? undefined : 'auto'} className="min-w-0 truncate" data-testid="sports-game-where">
+                {whereDrawn}
               </span>
             ) : (
               <>

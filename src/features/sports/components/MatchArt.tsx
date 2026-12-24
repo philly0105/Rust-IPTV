@@ -84,10 +84,11 @@ export function MatchArt({ game, middle }: { game: Game; middle: ReactNode }) {
   const wide = Math.max(away.score ?? 0, home.score ?? 0) > 99;
   const lost = (team: GameTeam) => game.phase === 'final' && team.winner === false;
   const side = (team: GameTeam) => (
-    <span className="flex min-w-0 flex-col items-center gap-1.5">
+    // The season hangs under the emblem, so emblems, scores and what is between them share one line.
+    <span className="relative grid min-w-0 place-items-center">
       <TeamMark team={team} className={scored || !team.record ? 'size-20' : 'size-17'} letters={team.abbreviation.length > 3 ? 'text-[1.625rem]' : scored ? 'text-[2.25rem]' : 'text-[1.875rem]'} />
       {!scored && team.record ? (
-        <span className="text-caption leading-none font-medium text-white/80 tabular" data-testid="sports-record">
+        <span className="absolute top-full mt-1 text-caption leading-none font-medium whitespace-nowrap text-white/80 tabular" data-testid="sports-season">
           {team.record}
         </span>
       ) : null}

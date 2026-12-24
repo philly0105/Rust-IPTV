@@ -108,7 +108,7 @@ export function SavedLine({ entryKey, name, title, picture, facts, progress, lef
     <>
       {picture}
       <span className={ROW_TEXT}>
-        <span dir="auto" className={ROW_TITLE} title={name}>
+        <span dir="auto" className={ROW_TITLE} title={name} data-testid="line-title">
           {title ?? name}
         </span>
         <span id={`${id}-facts`} className={ROW_LINE}>

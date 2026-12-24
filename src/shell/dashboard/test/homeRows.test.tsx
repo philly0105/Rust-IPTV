@@ -341,10 +341,10 @@ describe('the rows of titles', () => {
     });
     // Once each: the year, the source.
     await waitFor(async () => expect(cardNames(await row('new-movies'))).toEqual(['Open Water (2023), Night Portal, rated 7.1 of 10']));
-    expect(cardNames(await row('new-shows'))).toEqual(['Harbor Nine, Series, 2021, Backup']);
+    expect(cardNames(await row('new-shows'))).toEqual(['Harbor Nine, Show, 2021, Backup']);
     // A mixed row says what each of them is.
-    expect(cardNames(await row('favorite-vod'))).toEqual(['Heat (1995), Movie', 'Paper Moons, Series']);
-    await waitFor(async () => expect(cardNames(await row('my-list'))).toEqual(['Far Shore (2019), Movie, Watched', 'Cold Harbor, Series']));
+    expect(cardNames(await row('favorite-vod'))).toEqual(['Heat (1995), Movie', 'Paper Moons, Show']);
+    await waitFor(async () => expect(cardNames(await row('my-list'))).toEqual(['Far Shore (2019), Movie, Watched', 'Cold Harbor, Show']));
     expect(within(await row('new-movies')).getAllByRole('link').map((a) => a.getAttribute('href'))).toContain('/s/s1/movie/m1');
     // A poster is its picture: the title is in its name, written nowhere under it and not said again by the picture.
     expect(within(await row('new-movies')).queryByText(/Open Water/)).toBeNull();
@@ -360,7 +360,7 @@ describe('the rows of titles', () => {
     // A channel's tag is part of its name and stays, after it.
     expect(cardNames(await row('up-next'))).toEqual(['Resume Night Train, 1h left', 'Play Harbor News (US)']);
     expect((await row('up-next')).textContent).not.toMatch(/MULTI-SUB|\|EN\|/);
-    expect(cardNames(await row('favorite-vod'))).toEqual(['Quiet Coast (2021), Series']);
+    expect(cardNames(await row('favorite-vod'))).toEqual(['Quiet Coast (2021), Show']);
   });
 });
 

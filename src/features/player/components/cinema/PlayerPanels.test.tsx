@@ -35,6 +35,7 @@ const { useSleepTimer } = await import('../../sleepTimer');
 const { useAlternatesStore } = await import('../../failover');
 const { startEpisodeQueue, stopEpisodeQueue } = await import('@/features/vod/lib/episodeQueue');
 const { PlayerSurface } = await import('../PlayerSurface');
+const { STACKED_QUERY } = await import('../useNarrow');
 // Loaded apart from the controls in the app; here at once.
 await import('./PanelSheet');
 await import('./ItemActions');
@@ -331,6 +332,17 @@ describe('Up next', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/epg'));
     expect(new URLSearchParams(router.state.location.search).get('focus')).toBe('1');
     expect(usePlayerStore.getState().isWindowFilled).toBe(false);
+  });
+
+  it('a phone held upright has that way on top of the picture, once', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === STACKED_QUERY, addEventListener() {}, removeEventListener() {} }));
+    rpcMock.handlers['epg.programs'] = () => [programme('Morning Report', -10, 50)];
+    play(channel);
+    mount();
+    open('next');
+    expect(await within(panel()).findByText('Morning Report')).toBeTruthy();
+    expect(within(panel()).queryByRole('button', { name: 'Guide' })).toBeNull();
+    expect(button('Guide', screen.getByTestId('cine-top'))).toBeTruthy();
   });
 });
 

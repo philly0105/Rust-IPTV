@@ -120,11 +120,14 @@ export function StripWords({ zapping = false }: { zapping?: boolean }) {
         )}
       </p>
       {(line || left) && (
-        <p className={cn('flex min-w-0 items-center text-sm', failed ? 'text-danger' : 'text-fg-muted')}>
-          {isLive && !doing && <span className="me-1.5 size-1.5 shrink-0 rounded-full bg-live-dot" aria-hidden />}
-          {/* dir="auto" truncates a Latin programme at its own end; text-match-parent keeps it on the name's side in RTL. */}
-          <span dir="auto" data-testid="mini-bar-status" className="min-w-0 truncate text-match-parent">
-            {line}
+        // One line high: where the channel's name and the time left do not fit together, the time wraps out of sight.
+        <p className={cn('flex h-[1lh] min-w-0 flex-wrap items-center overflow-hidden text-sm', failed ? 'text-danger' : 'text-fg-muted')}>
+          <span className="flex max-w-full min-w-0 items-center">
+            {isLive && !doing && <span className="me-1.5 size-1.5 shrink-0 rounded-full bg-live-dot" aria-hidden />}
+            {/* dir="auto" truncates a Latin programme at its own end; text-match-parent keeps it on the name's side in RTL. */}
+            <span dir="auto" data-testid="mini-bar-status" className="min-w-0 truncate text-match-parent">
+              {line}
+            </span>
           </span>
           {left && (
             <span data-testid="mini-bar-left" className="shrink-0 whitespace-pre tabular-nums">

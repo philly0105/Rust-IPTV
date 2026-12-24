@@ -160,6 +160,8 @@ function StartOver() {
     <CinePill
       id="start-over"
       label={t('startOver')}
+      // Its word goes where the window is short, so the tooltip has it too.
+      tooltip={t('startOver')}
       icon={<RotateCcw size={18} strokeWidth={2.25} aria-hidden />}
       onClick={() => {
         usePlayerStore.getState().seekTo(0);

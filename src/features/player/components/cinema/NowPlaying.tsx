@@ -102,7 +102,7 @@ export function NowPlaying({ failed, oneLine }: { failed: boolean; oneLine: bool
           )}
         </p>
       )}
-      <Billing as="h2" text={billed} scale={oneLine ? 0.42 : 0.62} data-testid="player-title" className={cn(oneLine && 'line-clamp-1')} />
+      <Billing as="h2" text={billed} scale={oneLine ? 0.42 : 0.62} data-testid="player-title" className="cine-title" />
       {!oneLine && (
         <div className="flex min-w-0 flex-wrap gap-x-4 gap-y-0.5 text-ui leading-6 text-fg-muted">
           {lead && (
@@ -111,7 +111,7 @@ export function NowPlaying({ failed, oneLine }: { failed: boolean; oneLine: bool
             </p>
           )}
           {next && (
-            <p dir="auto" data-testid="player-next" className="line-clamp-1 max-w-full text-match-parent">
+            <p dir="auto" data-testid="player-next" className="cine-next line-clamp-1 max-w-full text-match-parent">
               {next}
             </p>
           )}

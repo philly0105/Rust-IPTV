@@ -10,6 +10,7 @@ import { CustomListRails } from '@/features/lists/rails';
 import { MyListRail } from '@/features/mylist/components/MyListRail';
 import { useMyList } from '@/features/mylist/hooks/useMyList';
 import { usePendingRemovals } from '@/features/sources/lib/pendingRemoval';
+import { GameDayRow } from '@/features/sports/home/GameDayRow';
 import { isDesktop, RpcError } from '@/api/transport';
 import { EmptyState, ErrorState, scalePx, useDensity, useToast, useUiScale, errorDescription } from '@/ui';
 
@@ -445,6 +446,8 @@ function DashboardBody() {
     ['upNext', halfOn || liveOn, upNextPending],
     // On now waits for the lists it reads and the guide's answer; its own skeleton holds its place.
     ['onNow', liveOn, false],
+    // Off until it is switched on (Game Day), and it keeps its own place while it loads.
+    ['gameDay', hasSources, false],
     ['recentlyAdded', show('recentlyAdded'), addedMovies.isPending || addedSeries.isPending],
     // My List loads inside its own rail (skeleton first), so it never holds back the rest.
     ['myList', myListOn, false],
@@ -556,6 +559,7 @@ function DashboardBody() {
 
         {visible('onNow') && <OnNow items={onNowPending || upNextPending ? undefined : onNow} columns={onNowSize.columns} limit={onNowSize.limit} sourceName={sourceName} play={play} />}
         {visible('onNow') && showChannels && topLiveSource && <SourceChannelsRow source={topLiveSource} items={fillChannels} play={play} />}
+        {visible('gameDay') && <GameDayRow />}
 
         {/* Run 2 C3: one rail per custom list with "Show on Home" on, in list order. */}
         <RailDeferContext.Provider value={deferred('customLists')}>

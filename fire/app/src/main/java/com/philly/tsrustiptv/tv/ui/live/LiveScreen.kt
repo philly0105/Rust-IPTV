@@ -353,7 +353,8 @@ private fun GroupChips(state: LiveState, modifier: Modifier) {
             return@Row
         }
         LazyRow(
-            Modifier.weight(1f).onKeys { key ->
+            // As in the Movies page: half of the gap after the source chip is outside the row.
+            Modifier.weight(1f).padding(start = if (sourceShown) ChipGap / 2 else 0.dp).onKeys { key ->
                 val page = pageKey(key)
                 when {
                     key.isDownKey -> {
@@ -374,7 +375,7 @@ private fun GroupChips(state: LiveState, modifier: Modifier) {
             },
             state = state.groupsList,
             horizontalArrangement = Arrangement.spacedBy(ChipGap),
-            contentPadding = PaddingValues(start = if (sourceShown) ChipGap else layout.contentX, end = layout.safeX),
+            contentPadding = PaddingValues(start = if (sourceShown) ChipGap / 2 else layout.contentX, end = layout.safeX),
         ) {
             // A special group's id, a real group's file index: both stay the same across reloads.
             itemsIndexed(column, key = { _, entry -> if (entry.special) entry.id else entry.index }) { index, entry ->

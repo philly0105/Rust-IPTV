@@ -314,8 +314,11 @@ private fun CategoryChips(model: VodBrowseModel, modifier: Modifier) {
             )
         }
         LazyRow(
+            // The gap after the source chip is half outside the row, so a chip scrolling away is
+            // cut off clear of it, and half inside, for the first chip's focus ring.
             Modifier
                 .weight(1f)
+                .padding(start = if (several) ChipGap / 2 else 0.dp)
                 .onFocusChanged { if (it.hasFocus) model.area = VodArea.Categories }
                 .onKeys { key ->
                     when {
@@ -337,7 +340,7 @@ private fun CategoryChips(model: VodBrowseModel, modifier: Modifier) {
                 .focusGroup(),
             state = state,
             horizontalArrangement = Arrangement.spacedBy(ChipGap),
-            contentPadding = PaddingValues(start = if (several) ChipGap else layout.contentX, end = layout.safeX),
+            contentPadding = PaddingValues(start = if (several) ChipGap / 2 else layout.contentX, end = layout.safeX),
         ) {
             itemsIndexed(categories, key = { _, cat -> cat.id }) { index, cat ->
                 GroupChip(

@@ -928,10 +928,11 @@ Streaming shows a category not fetched yet as loading while this is true, and as
 
 A browse tab has the title focus is on at the top, over its own picture (what the list already
 holds: title, year, rating; nothing is asked for it), the categories as a row of chips, and a wall
-of posters seven to a line. A poster carries no caption. A title's page is its picture over the
-whole screen (a series' over the upper part) with the words and buttons at its foot; a series has
-its seasons as chips and its episodes as a row of stills under that. Opened from a service it keeps
-the service's look and its own layout, the poster beside the words.
+of posters seven to a line. A poster carries no caption. The row with focus comes to the top of the
+wall, as in Live TV's (`rememberRowAtTop`), so there is never a half row above it. A title's page is
+its picture over the whole screen (a series' over the upper part) with the words and buttons at its
+foot; a series has its seasons as chips and its episodes as a row of stills under that. Opened from
+a service it keeps the service's look and its own layout, the poster beside the words.
 
 `VodViews` builds the poster grid off the main thread from the catalog files: parental filter,
 the category, Hide watched, the decade and the sort (`Vod.buildView`). It asks no provider; an
@@ -1193,7 +1194,7 @@ composes exactly as before.
 - Tab ids, in bar order (`Rail.items`): `home live guide movies series streaming library search
   settings` (shown as Live and Shows where the ids say live and series). `nav.go("sources")` opens
   Sources over Settings. In the bar the places are one dark pill in the middle, between the app's
-  mark and name and, at the end, Settings and the clock.
+  mark and name and, at the end, a pill with Settings and the clock.
 
 Back that no screen used pops a pushed screen, goes Home from another top-level screen, and asks
 "Exit Tsrust IPTV?" on Home and Welcome (`Navigator.back`). Exit locks the parental session, as

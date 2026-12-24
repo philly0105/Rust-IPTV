@@ -117,7 +117,7 @@ describe('ScheduledPage', () => {
     expect(await screen.findByText('Nothing scheduled')).toBeTruthy();
     expect(screen.getByRole('link', { name: /Open TV guide/ }).getAttribute('href')).toBe('/epg');
     // Nothing recorded or set to record: My videos would open empty, so the page does not point there.
-    expect(screen.queryByTestId('scheduled-recordings-link')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'In My videos' })).toBeNull();
   });
 
   it('with no source, asks for one first and leaves out the link to recordings (v-vod-13)', async () => {
@@ -128,7 +128,7 @@ describe('ScheduledPage', () => {
     expect(await screen.findByText(/Add a source first/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Add a source' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: /Open TV guide/ })).toBeNull();
-    expect(screen.queryByTestId('scheduled-recordings-link')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'In My videos' })).toBeNull();
   });
 
   it('lists running, upcoming and finished items and cancels a reminder', async () => {
@@ -148,6 +148,9 @@ describe('ScheduledPage', () => {
 
     const now = await screen.findByTestId('scheduled-now');
     expect(within(now).getByText('Film')).toBeTruthy();
+    // What records now is not counted as coming up.
+    expect(within(now).getByRole('heading').textContent).toBe('Recording now1');
+    expect(within(screen.getByTestId('scheduled-upcoming')).getByRole('heading').textContent).toBe('Upcoming2');
     expect(within(now).getByRole('button', { name: 'Stop recording Film' })).toBeTruthy();
     const next = screen.getByTestId('scheduled-upcoming');
     expect(within(next).getByText('News')).toBeTruthy();
@@ -238,7 +241,7 @@ describe('ScheduledPage', () => {
     const confirm = await screen.findByTestId('stop-recording-confirm');
     fireEvent.click(confirm);
     fireEvent.click(confirm);
-    await waitFor(() => expect((screen.getByTestId('recording-stop') as HTMLButtonElement).disabled).toBe(true));
+    await waitFor(() => expect(screen.getByTestId('recording-stop').getAttribute('aria-disabled')).toBe('true'));
     fireEvent.click(screen.getByTestId('recording-stop'));
     expect(rpc.callsOf('recordings.cancel')).toEqual([{ id: 'run' }]);
     finish(null);
@@ -274,12 +277,18 @@ describe('ScheduledPage', () => {
     renderAt('/scheduled', [{ path: '/scheduled', element: <ScheduledPage /> }]);
     const finished = await screen.findByTestId('scheduled-finished');
     // The first part plays; the list entry's X leaves the files where they are.
-    fireEvent.click(await within(finished).findByRole('button', { name: 'Play Film' }));
+    const play = await within(finished).findByTestId('finished-play');
+    expect(play.getAttribute('aria-label')).toBe('Play Film');
+    fireEvent.click(play);
     await waitFor(() => expect(fakePlayer.played.map((x) => x.url)).toEqual(['http://x/r.r1.1']));
-    expect(within(finished).getByRole('link', { name: 'In My videos' }).getAttribute('href')).toBe('/my-videos?filter=recordings');
+    // So does a press on its words; a missed one has nothing to press but Remove.
+    const [first, missed] = within(finished).getAllByTestId('finished-row');
+    fireEvent.click(first!.querySelector('[data-action="open"]')!);
+    await waitFor(() => expect(fakePlayer.played).toHaveLength(2));
+    expect(within(missed!).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Remove Gold Rush from the list']);
+    // Where recordings end up is said once, beside the heading.
+    expect(within(finished).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['In My videos', '/my-videos?filter=recordings']]);
     expect(within(finished).getByText('The series will record the next airing.')).toBeTruthy();
-    // The page's first line links to where recordings end up.
-    expect(screen.getByTestId('scheduled-recordings-link').getAttribute('href')).toBe('/my-videos?filter=recordings');
   });
 
   it('explains when the server cannot record', async () => {

@@ -1,9 +1,8 @@
 /**
  * Product redesign, stage 2 (library): Favorites and Recently watched say what is on air,
  * Downloads names the source only when the queue mixes sources, Scheduled says the
- * recording padding once and has a labelled Stop, My Videos keeps the queue link in its toolbar
- * with the active count, and an offline title's page is the catalogue's detail hero with its
- * facts and a way back to the title in its source.
+ * recording padding once and has a labelled Stop, and an offline title's page is the catalogue's
+ * detail hero with its facts and a way back to the title in its source.
  */
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -278,7 +277,7 @@ describe('Scheduled says the padding once and stops with a labelled button', () 
     ).toEqual({ before: 1, after: 5 });
   });
 
-  it('puts the shared padding beside the Upcoming heading; a row that differs keeps its own note', async () => {
+  it('says the shared padding once, under the Upcoming heading; a line that differs keeps its own note', async () => {
     rpc.handlers['reminders.list'] = () => [];
     rpc.handlers['recordings.rules'] = () => [];
     rpc.handlers['recordings.list'] = () => [
@@ -294,17 +293,19 @@ describe('Scheduled says the padding once and stops with a labelled button', () 
     expect(rows.some((r) => r.textContent?.includes('Starts 1 min early'))).toBe(false);
   });
 
-  it('marks the kind once: a record dot or a bell, named for screen readers', async () => {
+  it('says the kind once, with a record dot or a bell for the eye alone', async () => {
     rpc.handlers['reminders.list'] = () => [{ id: 'm1', ref: rec({}).ref, channelName: 'Alpha', title: 'News', start: minutes(30), end: minutes(60), status: 'pending' }];
     rpc.handlers['recordings.rules'] = () => [];
     rpc.handlers['recordings.list'] = () => [rec({})];
     renderAt('/scheduled', [{ path: '/scheduled', element: <ScheduledPage /> }]);
     const rows = await screen.findAllByTestId('upcoming-row');
     const reminder = rows.find((r) => r.dataset['kind'] === 'reminder')!;
-    expect(within(reminder).getByTestId('upcoming-reminder-mark')).toBeTruthy();
-    expect(within(reminder).getByText('Reminder').className).toContain('sr-only');
+    expect(within(reminder).getByTestId('upcoming-reminder-mark').getAttribute('aria-hidden')).toBe('true');
+    expect(within(reminder).getAllByText('Reminder')).toHaveLength(1);
     const recording = rows.find((r) => r.dataset['kind'] === 'recording')!;
     expect(within(recording).getByTestId('upcoming-record-mark').className).toContain('bg-live');
+    expect(within(recording).getByTestId('upcoming-record-mark').getAttribute('aria-hidden')).toBe('true');
+    expect(within(recording).getAllByText('Will record')).toHaveLength(1);
   });
 
   it('heads each day with its word and date', async () => {

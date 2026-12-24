@@ -10,7 +10,10 @@ export interface IdentProps {
   /** Drawn large and faint for a channel with no logo. */
   number?: number | null | undefined;
   sourceId?: string | undefined;
-  /** Across the top of a page, with the logo at the inline end, clear of the words; `--ident-at` is how far down its middle is. */
+  /**
+   * Across the top of a page, with the logo at the inline end, clear of the words. `--ident-at` is how far
+   * down its middle is, `--ident-h` how tall it may be where the page gives it less than the picture has.
+   */
   hero?: boolean;
   /** Without the logo, for a card that shows it elsewhere: the colour alone. */
   bare?: boolean;
@@ -46,7 +49,7 @@ function IdentLogo({ src, sourceId, hero, placed }: { src: string; sourceId?: st
       }}
       style={
         known
-          ? { aspectRatio: String(known.ratio), height: hero ? `min(17vw, 34vh, ${34 / known.ratio}vw, ${height}px)` : `min(${most}cqh, ${wide / known.ratio}cqw, ${height}px)` }
+          ? { aspectRatio: String(known.ratio), height: hero ? `min(17vw, 34vh, var(--ident-h, 34vh), ${34 / known.ratio}vw, ${height}px)` : `min(${most}cqh, ${wide / known.ratio}cqw, ${height}px)` }
           : undefined
       }
       className={cn(
@@ -99,7 +102,7 @@ export function Ident({ name, logo, number, sourceId, hero = false, bare = false
         <span
           className={cn(
             'absolute leading-[0.8] font-bold tracking-[-0.06em] text-white/16 tabular',
-            hero ? 'end-[5vw] top-[var(--ident-at,40%)] -translate-y-1/2 text-[min(26vw,52vh)]' : 'end-[6%] top-1/2 -translate-y-1/2 text-[length:44cqh]',
+            hero ? 'end-[5vw] top-[var(--ident-at,40%)] -translate-y-1/2 text-[min(26vw,52vh,calc(var(--ident-h,52vh)*1.35))]' : 'end-[6%] top-1/2 -translate-y-1/2 text-[length:44cqh]',
           )}
         >
           {number}

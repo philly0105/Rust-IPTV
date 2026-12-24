@@ -34,17 +34,21 @@ export function useHiddenEdges(list: HTMLElement | null): { left: boolean; right
       setEdges((prev) => (prev.left === next.left && prev.right === next.right ? prev : next));
     };
     list.addEventListener('scroll', measure, { passive: true });
-    // P2-RAILS-5: the first reading comes from the observer too, after the browser's own layout.
-    // Read here, right after the page committed (search opening on its tabs), it forced that layout.
+    // P2-RAILS-5: every reading comes from the observer, after the browser's own layout. Read right
+    // after a commit (search opening on its tabs, the categories arriving), it forced that layout.
     // The callback comes before paint, and flushSync puts the fade on screen in that frame.
     const ro = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => flushSync(measure));
-    if (ro) {
+    const watch = () => {
+      if (!ro) return measure();
+      // What is newly observed is reported after the next layout, changed or not.
+      ro.disconnect();
       ro.observe(list);
       // Chips that arrive or go change what is hidden without changing the row's own box.
       if (list.firstElementChild) ro.observe(list.firstElementChild);
       if (list.lastElementChild && list.lastElementChild !== list.firstElementChild) ro.observe(list.lastElementChild);
-    } else measure();
-    const mo = typeof MutationObserver === 'undefined' ? undefined : new MutationObserver(measure);
+    };
+    watch();
+    const mo = typeof MutationObserver === 'undefined' ? undefined : new MutationObserver(watch);
     mo?.observe(list, { childList: true });
     return () => {
       list.removeEventListener('scroll', measure);

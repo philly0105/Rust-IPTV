@@ -9,7 +9,6 @@ import { Bell, Circle, Clock, Ellipsis, History, Maximize2, Play, RotateCcw, Rot
 import { useEffect, useId, useState, type CSSProperties, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { plainChannelName } from '@/lib/channelName';
 import { channelQuality } from '@/lib/channelQuality';
 
 import {
@@ -284,7 +283,7 @@ export function GameHero({ game, strip, streams, streamsLoading, showStreams, ct
             icon={<Circle aria-hidden size={16} className="fill-live text-live" />}
             disabled={recording}
             onClick={() => void ctx.record(best, record)}
-            aria-label={recording ? undefined : t('recordLabel', { title, name: plainChannelName(best.channel.name, ctx.strip) })}
+            aria-label={recording ? undefined : t('recordLabel', { title, name: ctx.nameOf(best) })}
             data-testid="sports-hero-record"
           >
             {recording ? t('recordingSet') : t('record')}

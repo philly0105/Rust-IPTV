@@ -34,7 +34,7 @@ const harness = await import('./harness');
 rpcMock.current = harness.createRpcMock();
 const rpc = rpcMock.current;
 const { queryClient } = await import('@/api/query');
-const { WatchedButton } = await import('@/features/vod/components/detail/actions');
+const { MoreMenu, useWatchedItem } = await import('@/features/vod/components/detail/actions');
 
 const i18n = i18next.createInstance();
 void i18n.use(initReactI18next).init({
@@ -80,14 +80,23 @@ function lastToast() {
   const toasts = useToastStore.getState().toasts;
   return toasts[toasts.length - 1];
 }
-function renderButton(props: Parameters<typeof WatchedButton>[0]) {
+type Target = Parameters<typeof useWatchedItem>[0];
+/** A title page's menu, as far as the watched mark is concerned. */
+function TitleMenu(props: Target) {
+  return <MoreMenu title="Film" items={[useWatchedItem(props)]} />;
+}
+function renderMenu(props: Target) {
   return render(
     <QueryClientProvider client={queryClient}>
       <I18nextProvider i18n={i18n}>
-        <WatchedButton {...props} />
+        <TitleMenu {...props} />
       </I18nextProvider>
     </QueryClientProvider>,
   );
+}
+async function choose(name: string) {
+  fireEvent.click(screen.getByRole('button'));
+  fireEvent.click(await screen.findByRole('menuitem', { name }));
 }
 const sorted = (list: PlaybackPosition[]) => [...list].sort((a, b) => key(a).localeCompare(key(b)));
 
@@ -113,8 +122,8 @@ describe('Mark watched / unwatched Undo (D33)', () => {
       snapshot: { title: 'Film', contentType: 'movie' },
     };
     rows = [original];
-    renderButton({ itemRef: movie, watched: false });
-    fireEvent.click(screen.getByRole('button', { name: 'Mark as watched' }));
+    renderMenu({ itemRef: movie, watched: false });
+    await choose('Mark as watched');
     await waitFor(() => expect(lastToast()?.action?.label).toBe('Undo'));
     expect(rows[0]).toMatchObject({ watched: true, updatedAt: NOW });
 
@@ -127,8 +136,8 @@ describe('Mark watched / unwatched Undo (D33)', () => {
     const e2: PlaybackPosition = { ref: show, episodeId: 'e2', positionSeconds: 300, durationSeconds: 1200, watched: false, updatedAt: '2026-10-03T10:00:00.000Z' };
     const other: PlaybackPosition = { ref: show, episodeId: 'e9', positionSeconds: 50, durationSeconds: 1200, watched: false, updatedAt: '2026-10-04T10:00:00.000Z' };
     rows = [e1, e2, other];
-    renderButton({ itemRef: show, episodeIds: ['e1', 'e2', 'e3'], watched: true });
-    fireEvent.click(screen.getByRole('button', { name: 'Mark as unwatched' }));
+    renderMenu({ itemRef: show, episodeIds: ['e1', 'e2', 'e3'], watched: true });
+    await choose('Mark as unwatched');
     await waitFor(() => expect(lastToast()?.action?.label).toBe('Undo'));
     expect(rows).toEqual([other]);
 
@@ -140,8 +149,8 @@ describe('Mark watched / unwatched Undo (D33)', () => {
 
   it('Undo refreshes My List and the grid pages Hide watched filters, not only positions', async () => {
     rows = [{ ref: movie, positionSeconds: 600, durationSeconds: 6000, watched: false, updatedAt: '2026-10-01T10:00:00.000Z' }];
-    renderButton({ itemRef: movie, watched: false });
-    fireEvent.click(screen.getByRole('button', { name: 'Mark as watched' }));
+    renderMenu({ itemRef: movie, watched: false });
+    await choose('Mark as watched');
     await waitFor(() => expect(lastToast()?.action?.label).toBe('Undo'));
 
     // Fresh copies after the mark: only the Undo can make them stale now.
@@ -162,8 +171,8 @@ describe('Mark watched / unwatched Undo (D33)', () => {
     rpc.handlers['positions.get'] = () => {
       throw new Error('offline');
     };
-    renderButton({ itemRef: movie, watched: false });
-    fireEvent.click(screen.getByRole('button', { name: 'Mark as watched' }));
+    renderMenu({ itemRef: movie, watched: false });
+    await choose('Mark as watched');
     await waitFor(() => expect(lastToast()?.title).toBe(vod.markedWatched));
     expect(lastToast()?.action).toBeUndefined();
   });

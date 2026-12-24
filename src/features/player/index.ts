@@ -12,8 +12,9 @@ export {
 } from './store';
 export { useChannelZap } from './useChannelZap';
 export { preloadEngines } from './enginePreload';
-export { PlayerDock } from './components/PlayerDock';
+// The dock loads behind import(): the surfaces and the controls come with it, and a page that only
+// draws the stage or starts something must not wait for them before its first render.
+export { PlayerDock } from './components/lazyParts';
 export { PlayerStage, type PlayerStageProps } from './components/PlayerStage';
-export { RadioPlayer } from './components/RadioPlayer';
 export { ExternalPlaybackFooter } from './components/ExternalPlaybackFooter';
 export { stopExternalPlayback } from './external';

@@ -289,13 +289,15 @@ describe('Stalker guide timeouts in the views', () => {
 
 describe('R6 round 2: layout fixes', () => {
   it('the /epg window fills wide screens in whole slots and never drops below 6 h', async () => {
-    const { gridWindowFor, stalkerGridLimit, stalkerArchiveQuery, GRID_WINDOW } = await import('../components/EpgGridPage');
-    expect(gridWindowFor(0, 220)).toBe(GRID_WINDOW);
-    expect(gridWindowFor(1366 - 64, 220)).toBe(GRID_WINDOW); // 1082 px of track: 6 h already overflows
+    const { stalkerGridLimit, stalkerArchiveQuery } = await import('../components/EpgGridPage');
+    const { gridWindowFor, GRID_WINDOW } = await import('../guide/layout');
+    const slot = 150;
+    expect(gridWindowFor(0, 220, slot)).toBe(GRID_WINDOW);
+    expect(gridWindowFor(1366 - 64, 220, slot)).toBe(GRID_WINDOW); // 1082 px of track: 6 h already overflows
     // 2560 px page: 2340 px of track = 15.6 slots -> 16 slots = 8 h, no gap at the right edge.
-    const wide = gridWindowFor(2560, 220);
+    const wide = gridWindowFor(2560, 220, slot);
     expect(wide).toBe(8 * HOUR);
-    expect((wide / MINUTE) * (150 / 30)).toBeGreaterThanOrEqual(2560 - 220);
+    expect((wide / MINUTE) * (slot / 30)).toBeGreaterThanOrEqual(2560 - 220);
     expect(stalkerGridLimit(GRID_WINDOW)).toBe(12);
     expect(stalkerGridLimit(wide)).toBe(16);
     const now = Date.now();

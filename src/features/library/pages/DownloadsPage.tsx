@@ -310,8 +310,7 @@ export function DownloadsPage() {
           if (primary) onAction(primary, d);
         }}
         testId="downloads-list"
-        className="-mx-2"
-        listClassName="max-w-5xl"
+        className="-mx-2 max-w-5xl"
       />
     );
   }

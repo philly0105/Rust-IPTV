@@ -34,6 +34,11 @@ export interface TabsProps {
    * is in the DOM, so the others point at nothing.
    */
   panelIdPrefix?: string;
+  /**
+   * With `chips`: more of them that are no tabs (the switch of a filter), behind the tabs. They scroll
+   * along, so a narrow window has one row of chips.
+   */
+  after?: ReactNode;
 }
 
 /**
@@ -41,7 +46,7 @@ export interface TabsProps {
  * activate (automatic activation). Up and Down are left to the page: they lead
  * out of the row, to what is above and below it.
  */
-export function Tabs({ items, value, onChange, label, className, variant = 'chips', panelIdPrefix }: TabsProps) {
+export function Tabs({ items, value, onChange, label, className, variant = 'chips', panelIdPrefix, after }: TabsProps) {
   const autoId = useId();
   const prefix = panelIdPrefix ?? autoId;
   const refs = useRef(new Map<string, HTMLButtonElement>());
@@ -135,6 +140,16 @@ export function Tabs({ items, value, onChange, label, className, variant = 'chip
   });
   const listProps = { role: 'tablist', 'aria-label': label, 'aria-orientation': 'horizontal' as const, onKeyDown: move };
   if (variant === 'chips') {
+    if (after) {
+      return (
+        <ChipRow ref={setList} wrapperClassName={className}>
+          <div className="flex shrink-0 items-center gap-1.5" {...listProps}>
+            {tabs}
+          </div>
+          {after}
+        </ChipRow>
+      );
+    }
     return (
       <ChipRow ref={setList} wrapperClassName={className} {...listProps}>
         {tabs}

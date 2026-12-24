@@ -37,7 +37,6 @@
   "remove": "Quitar {{title}} de Mi lista",
   "dragHandle": "Arrastra para reordenar",
   "addedAgo": "Añadido {{time}}",
-  "filterLabel": "Mostrar",
   "filterAll": "Todo",
   "filterMovies": "Películas",
   "filterSeries": "Series",
@@ -82,8 +81,5 @@
   "playFailed": "No se pudo iniciar la reproducción",
   "minutesLeft_one": "Queda {{count}} minuto",
   "minutesLeft_many": "Quedan {{count}} minutos",
-  "minutesLeft_other": "Quedan {{count}} minutos",
-  "viewLabel": "Vista",
-  "viewGrid": "Cuadrícula",
-  "viewList": "Lista"
+  "minutesLeft_other": "Quedan {{count}} minutos"
 }

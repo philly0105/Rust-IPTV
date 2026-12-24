@@ -1,5 +1,5 @@
 /**
- * Every read the Sports page sends to the core: the groups list, the group pages, the network searches, the
+ * Every read Game Day sends to the core: the groups list, the group pages, the network searches, the
  * guide chunks and the fallback searches. At most {@link PAGE_READS} are in flight at once and the rest wait
  * their turn in the order they were asked. The core has 8 database connections that every page reads
  * through, and on desktop a sent call cannot be cancelled, so on a big account (dozens of group pages, about

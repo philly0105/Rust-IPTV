@@ -72,7 +72,7 @@ export function renderAt(path: string, routes: { path: string; element: ReactNod
 
 /**
  * The guide grid's cell for the programme `title`: a button in the row that shows the title, named
- * after it. The wait polls the title text, not the role. A role query works out the accessible
+ * after it. (The top of the page may name the same programme.) The wait polls the title text, not the role. A role query works out the accessible
  * name of every button in the grid, tens of ms in jsdom and far more on a busy machine, and
  * findByRole repeats it on every DOM change and every 50 ms: that held up the very render it waited
  * for until the 1 s default ran out. The role and name are checked once the title is there, within
@@ -82,7 +82,8 @@ export function renderAt(path: string, routes: { path: string; element: ReactNod
  * than the test's timeout.
  */
 export async function findCell(title: string): Promise<HTMLElement> {
-  const text = await screen.findByText(title, undefined, { timeout: 4000 });
+  const grid = await screen.findByTestId('epg-grid', undefined, { timeout: 4000 });
+  const text = await within(grid).findByText(title, undefined, { timeout: 4000 });
   const row = text.closest<HTMLElement>('[role="row"]');
   if (!row) throw new Error(`"${title}" is not in a guide row`);
   return within(row).getByRole('button', { name: new RegExp(`^${title},`) });

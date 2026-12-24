@@ -151,22 +151,25 @@ async function transfer(id: number, label: string) {
 }
 
 describe('DL-7: a running download on its detail page', () => {
-  it('moves the movie hero ring from the live samples, without refetching the list or re-rendering the page', async () => {
+  it("moves the percent among a movie's facts from the live samples, without refetching the list or re-rendering the page", async () => {
     rpcMock.handlers['downloads.list'] = () => [running(1, movieRef)];
     open('/s/src1/movie/m7');
-    await screen.findByRole('link', { name: i18n.t('vod:downloadingPercent', { percent: 0 }) });
+    const fact = await screen.findByTestId('vod-download-fact');
+    expect(fact.textContent).toBe(i18n.t('vod:downloadingPercent', { percent: 0 }));
+    expect(fact.getAttribute('href')).toBe('/downloads');
     const { list, page } = await transfer(1, 'movie');
-    expect(screen.getByRole('link', { name: i18n.t('vod:downloadingPercent', { percent: 80 }) })).toBeTruthy();
+    expect(screen.getByTestId('vod-download-fact').textContent).toBe(i18n.t('vod:downloadingPercent', { percent: 80 }));
     expect(list).toBe(0);
     expect(page).toBe(0);
   }, 10_000);
 
-  it("moves an episode row's percent the same way", async () => {
+  it("moves the percent in an episode's line the same way", async () => {
     rpcMock.handlers['downloads.list'] = () => [running(2, seriesRef, 'e11')];
     open('/s/src1/series/s1');
-    await screen.findByRole('link', { name: `${i18n.t('vod:downloadingPercent', { percent: 0 })} S01E01 Pilot` });
+    const line = await screen.findByTestId('episode-download-state');
+    expect(line.textContent).toBe(i18n.t('vod:downloadingPercent', { percent: 0 }));
     const { list, page } = await transfer(2, 'series');
-    await waitFor(() => expect(screen.getByRole('link', { name: `${i18n.t('vod:downloadingPercent', { percent: 80 })} S01E01 Pilot` })).toBeTruthy());
+    expect(screen.getByTestId('episode-download-state').textContent).toBe(i18n.t('vod:downloadingPercent', { percent: 80 }));
     expect(list).toBe(0);
     expect(page).toBe(0);
   }, 10_000);

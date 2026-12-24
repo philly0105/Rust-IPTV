@@ -58,7 +58,7 @@ describe('MyListRail', () => {
       .getAllByRole('link')
       .map((a) => a.getAttribute('aria-label')?.replace(/[⁨⁩]/g, ''))
       .filter(Boolean);
-    expect(names).toEqual(['Arrival, Movie, Watched', 'Dark, Series', 'Heat (1995), Movie']);
+    expect(names).toEqual(['Arrival, Movie, Watched', 'Dark, Show', 'Heat (1995), Movie']);
   });
 
   it('cleans provider tags from old movie and series snapshot titles (L2-visual-3)', async () => {
@@ -70,7 +70,7 @@ describe('MyListRail', () => {
       .getAllByRole('link')
       .map((a) => a.getAttribute('aria-label')?.replace(/[⁨⁩]/g, ''))
       .filter(Boolean);
-    expect(names).toEqual(['The Matrix (1999), Movie', 'Le Bureau, Series']);
+    expect(names).toEqual(['The Matrix (1999), Movie', 'Le Bureau, Show']);
     expect(within(rail).queryByText(/EN - The Matrix/)).toBeNull();
   });
 

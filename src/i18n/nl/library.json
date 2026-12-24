@@ -158,6 +158,7 @@
   "searchLibrary": "Mijn video's doorzoeken",
   "filterLabel": "Mijn video's filteren",
   "filterAll": "Alle",
+  "filterByType": "Tonen",
   "filterMovies": "Films",
   "filterSeries": "Series",
   "filterMissing": "Ontbrekende bestanden",
@@ -406,5 +407,8 @@
   "speedLoadRetry": "Kan snelheidsinstellingen niet laden. Opnieuw proberen",
   "speedInherited": "Standaard: {{speed}}",
   "speedOverride": "Snelheidslimiet",
-  "speedEditAria": "Downloadsnelheid voor {{title}} wijzigen ({{speed}})"
+  "speedEditAria": "Downloadsnelheid voor {{title}} wijzigen ({{speed}})",
+  "viewLabel": "Weergave",
+  "viewGrid": "Raster",
+  "viewList": "Lijst"
 }

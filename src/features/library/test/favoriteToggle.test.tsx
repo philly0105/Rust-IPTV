@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 // states-feedback-01/02: the shared favourite toggle names what changed, a removal carries an
-// Undo that restores the old place, and the title page's heart keeps focus while it saves.
+// Undo that restores the old place, and the entry in a title page's menu says the new state at once.
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import i18next from 'i18next';
+import { I18nextProvider } from 'react-i18next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import '@/i18n';
@@ -30,7 +32,7 @@ const harness = await import('./harness');
 rpcMock.current = harness.createRpcMock();
 const rpc = rpcMock.current;
 const { toggleFavoriteWithUndo } = await import('../lib/favoriteToggle');
-const { FavoriteButton } = await import('@/features/vod/components/detail/actions');
+const { MoreMenu, useFavoriteItem } = await import('@/features/vod/components/detail/actions');
 
 const ref = (itemId: string): ItemRef => ({ sourceId: 's1', contentType: 'live', itemId });
 const entry = (itemId: string, position: number): FavoriteEntry => ({
@@ -94,28 +96,34 @@ describe('toggleFavoriteWithUndo', () => {
   });
 });
 
-describe('FavoriteButton on a title page', () => {
-  it('flips at once and keeps keyboard focus while the call runs', async () => {
+/** A title page's menu, as far as favorites are concerned. */
+function TitleMenu() {
+  return <MoreMenu title="Heat" items={[useFavoriteItem(ref('m'), { title: 'Heat', contentType: 'movie' }, false)]} />;
+}
+
+describe("the favorites entry of a title page's menu", () => {
+  it('says the new state at once, takes one press at a time, and the menu button has the focus back while the call runs', async () => {
     let answer: (v: { isFavorite: boolean }) => void = () => undefined;
     rpc.handlers['favorites.toggle'] = () => new Promise((r) => (answer = r));
     favs = [];
     render(
-      <>
-        <FavoriteButton itemRef={ref('m')} snapshot={{ title: 'Heat', contentType: 'movie' }} isFavorite={false} round />
+      <I18nextProvider i18n={i18next}>
+        <TitleMenu />
         <ToastViewport />
-      </>,
+      </I18nextProvider>,
     );
-    const btn = screen.getByTestId('vod-favorite-button');
-    btn.focus();
-    fireEvent.click(btn);
-    expect(btn.getAttribute('aria-pressed')).toBe('true');
-    expect(btn).not.toHaveProperty('disabled', true);
-    expect(document.activeElement).toBe(btn);
+    const more = screen.getByRole('button', { name: 'More actions for Heat' });
+    more.focus();
+    fireEvent.click(more);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Add to favorites' }));
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    expect(document.activeElement).toBe(more);
     // A second press while saving is ignored.
-    fireEvent.click(btn);
+    fireEvent.click(more);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove from favorites' }));
     await waitFor(() => expect(rpc.callsOf('favorites.toggle')).toHaveLength(1));
     await act(async () => answer({ isFavorite: true }));
     await waitFor(() => expect(useToastStore.getState().toasts[0]?.title).toBe('Added Heat to favorites'));
-    expect(document.activeElement).toBe(btn);
+    await waitFor(() => expect(document.activeElement).toBe(more));
   });
 });

@@ -82,7 +82,12 @@ export function PlayerPanels({ channelList }: { channelList: boolean }) {
     [],
   );
 
+  const stopDwelling = (): void => {
+    if (dwell.current) clearTimeout(dwell.current);
+    dwell.current = null;
+  };
   const openByEdge = (): void => {
+    dwell.current = null;
     byEdge.current = true;
     openPanel('channels');
     closeIn(EDGE_UNUSED_MS);
@@ -95,15 +100,14 @@ export function PlayerPanels({ channelList }: { channelList: boolean }) {
           aria-hidden
           data-testid="channel-edge"
           className="absolute inset-y-0 start-0 z-30 w-3"
-          onPointerEnter={(e) => {
-            if (e.pointerType === 'touch') return;
-            dwell.current = setTimeout(openByEdge, EDGE_DWELL_MS);
+          // A move, not an enter: the full window coming up under a resting pointer sends an enter too.
+          onPointerMove={(e) => {
+            if (e.pointerType !== 'touch') dwell.current ??= setTimeout(openByEdge, EDGE_DWELL_MS);
           }}
-          onPointerLeave={() => {
-            if (dwell.current) clearTimeout(dwell.current);
-          }}
+          onPointerLeave={stopDwelling}
           onClick={(e) => {
             e.stopPropagation();
+            stopDwelling();
             openPanel('channels');
           }}
         />

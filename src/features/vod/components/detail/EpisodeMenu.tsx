@@ -7,7 +7,7 @@ import { ContextMenu, type MenuEntry } from '@/features/live/components/ContextM
 import { Button, Dialog, Facts } from '@/ui';
 
 import { useDownloadItem } from './actions';
-import { offlineDownload, useEpisodeFacts, type EpisodeFacts, type EpisodesProps } from './episodeFacts';
+import { downloadedHref, offlineDownload, useEpisodeFacts, type EpisodeFacts, type EpisodesProps } from './episodeFacts';
 import { EpisodePicture } from './EpisodePicture';
 import { WatchedFact } from './TitleHero';
 
@@ -104,5 +104,3 @@ export function EpisodeMenu({ request, onClose, onPlay, onToggleWatched, canDown
     </>
   );
 }
-
-const downloadedHref = (f: EpisodeFacts) => (f.download ? `/my-videos/${f.download.id}` : '/my-videos');

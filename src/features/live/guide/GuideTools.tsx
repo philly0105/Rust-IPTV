@@ -12,7 +12,7 @@ import { useNavigate } from 'react-router';
 import { ChipRow, chipClass, FilterChip, IconButton, Menu, Tooltip, type MenuItem } from '@/ui';
 
 import { ScopePicker, type PickerSection } from '../components/ScopePicker';
-import { formatDay, formatTimeRange } from '../lib/epgTime';
+import { DAY, formatDay, formatTimeRange } from '../lib/epgTime';
 import { GENRES, genreColor, type Genre } from './genre';
 import { dayName, guideJumps, jumpDayName, viewLead, type GuideJump } from './layout';
 import { guideViewParam, type GuideView } from './viewChannels';
@@ -59,6 +59,8 @@ const GuideDayButton = memo(function GuideDayButton({ now, lang, onOpen }: { now
   const { t } = useTranslation('guide');
   const { start, end } = useContext(GuideWindowContext);
   const day = dayName(viewLead(start), now, lang);
+  // As wide as the longest of the days around now: the tools beside it hold still as a scroll passes midnight.
+  const longest = useMemo(() => Math.max(...[-DAY, 0, DAY].map((d) => dayName(now + d, now, lang).length)), [now, lang]);
   return (
     <Tooltip content={t('jumpTitle')} shortcut="t" describe={false}>
       <button
@@ -66,7 +68,8 @@ const GuideDayButton = memo(function GuideDayButton({ now, lang, onOpen }: { now
         aria-haspopup="dialog"
         onClick={onOpen}
         data-testid="guide-window"
-        className="inline-flex h-10 min-w-0 shrink-0 items-center rounded-control px-3 text-ui whitespace-nowrap text-fg-muted tabular hover:bg-hover hover:text-fg active:bg-active motion-safe:transition-colors"
+        style={{ minWidth: `calc(${longest}ch + 1.5rem)` }}
+        className="inline-flex h-10 shrink-0 items-center justify-center rounded-control px-3 text-ui whitespace-nowrap text-fg-muted tabular hover:bg-hover hover:text-fg active:bg-active motion-safe:transition-colors"
       >
         {day}
         <span className="sr-only">
@@ -250,7 +253,9 @@ export const GuideTools = memo(function GuideTools({
         onChange={pick}
         optionIcon={false}
         openOnArrows={false}
-        className="h-11 max-w-64 max-sm:max-w-44"
+        // A long group name takes a second line before it is cut.
+        wrapLabel
+        className="h-11 max-w-64 max-sm:max-w-[55%]"
         // Live TV's region select over the groups, sharing its pick for this source.
         regionScope={`${sourceId}:live`}
         testId="guide-scope"

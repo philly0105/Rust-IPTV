@@ -18,9 +18,12 @@ import { useLiveProgress, useLiveStats } from '../lib/progress';
 import { downloadNames, type QueueAction } from '../lib/queue';
 import { countsText, latestNote, noteText, servedByOf, type NameOf } from '../lib/transferText';
 import { SourceBadge, StatusBadge } from './bits';
-import { REVEAL_ON_FINE } from './EntryRow';
 
 export const DOWNLOAD_ROW_HEIGHT = 84;
+
+/** Buttons that a mouse sees on the row under it, the keyboard on the row it is at, and a finger always. */
+const REVEAL_ON_FINE =
+  'pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:in-focus-visible:opacity-100 pointer-fine:focus-within:opacity-100 motion-safe:transition-opacity';
 
 /** A row's title line (text-body-sm) and each caption line under it (text-caption), at 100 %. */
 const TITLE_LINE_PX = 20;

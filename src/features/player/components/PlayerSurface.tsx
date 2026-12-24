@@ -30,6 +30,7 @@ import { useStreamInfoStore } from '../streamInfo';
 import { hideZapBanner } from '../zapBanner';
 import { useRetryWhenOnline, useStreamError } from '../useStreamError';
 import { CinemaChrome } from './cinema/CinemaChrome';
+import { NextUp } from './cinema/NextUp';
 import { Opening } from './cinema/Opening';
 import { PlayerPanels } from './cinema/PlayerPanels';
 import { BarReadout, Controls, CtlButton, InlineSpinner, retryPlayback } from './Controls';
@@ -199,7 +200,8 @@ function OsdReadout({
 }
 
 /**
- * "Next episode" card with a 10 s countdown; Play now or Cancel.
+ * The next episode's 10 s countdown with Play now and Cancel: the full window's card (NextUp) over
+ * a stage with the room for it, one line at an edge of a smaller one.
  * `strip` lays it out in flow (embedded mpv: nothing may float over the native window).
  */
 function UpNextCard({ variant = 'overlay', compact = false, short = false }: { variant?: 'overlay' | 'strip'; compact?: boolean; short?: boolean }) {
@@ -214,11 +216,17 @@ function UpNextCard({ variant = 'overlay', compact = false, short = false }: { v
   }, [hasUpNext]);
   if (!upNext) return null;
   const { left, progress, lead, series, name } = upNext;
-  // The mini player is too narrow for the card: a bar across its bottom edge instead. A short
+  // A small window is too narrow for the card: a bar across its bottom edge instead. A short
   // player (a phone's 16:9) has no height for it above the bar: the strip's one line, across the top.
   const tight = compact && variant === 'overlay';
   const topStrip = short && !compact && variant === 'overlay';
-  const inline = variant === 'strip' || topStrip;
+  if (variant === 'overlay' && !tight && !topStrip) {
+    return (
+      <div className="absolute end-4 bottom-28 z-30 max-w-[calc(100%-2rem)]" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+        <NextUp small={false} />
+      </div>
+    );
+  }
   return (
     <div
       role="status"
@@ -226,14 +234,8 @@ function UpNextCard({ variant = 'overlay', compact = false, short = false }: { v
       data-testid="up-next"
       aria-label={t('nextEpisode')}
       className={cn(
-        'player-glass-strong overflow-hidden text-on-glass',
-        tight
-          ? 'absolute inset-x-0 bottom-0 z-30 border-t'
-          : topStrip
-            ? 'absolute inset-x-0 top-0 z-30 border-b motion-safe:animate-fade-in'
-            : variant === 'overlay'
-              ? 'player-glass-edge absolute end-4 bottom-28 z-30 w-72 max-w-[calc(100%-2rem)] rounded-lg border motion-safe:animate-pop-in'
-              : 'shrink-0 border-t',
+        'overflow-hidden bg-deep text-fg',
+        tight ? 'absolute inset-x-0 bottom-0 z-30' : topStrip ? 'absolute inset-x-0 top-0 z-30 motion-safe:animate-fade-in' : 'shrink-0 border-t border-divider',
       )}
       onClick={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
@@ -247,46 +249,28 @@ function UpNextCard({ variant = 'overlay', compact = false, short = false }: { v
       <div className="h-0.5 bg-white/10">
         <div className="h-full bg-accent-mark motion-safe:transition-[width] motion-safe:duration-300" style={{ width: `${progress * 100}%` }} />
       </div>
-      <div className={variant === 'overlay' && !tight && !topStrip ? 'p-3.5' : 'flex items-center gap-3 px-3 py-2'}>
+      <div className="flex items-center gap-3 px-3 py-2">
         <div className="min-w-0 flex-1">
-          <p className="text-caption text-on-glass-muted tabular-nums">{t('nextEpisodeIn', { count: left })}</p>
-          {!tight && !inline && (
-            <>
-              <p data-testid="up-next-title" className="mt-1 truncate text-body font-medium" title={name}>
-                {lead}
-              </p>
-              {series && (
-                <p data-testid="up-next-series" className="player-on-glass-muted truncate text-body-sm">
-                  {series}
-                </p>
-              )}
-            </>
-          )}
-          {inline && (
+          <p className="text-caption text-fg-muted tabular-nums">{t('nextEpisodeIn', { count: left })}</p>
+          {!tight && (
             <p className="mt-0.5 truncate" title={name}>
-              <span data-testid="up-next-title" className="text-body-sm font-medium">
+              <span data-testid="up-next-title" className="text-body-sm font-semibold">
                 {lead}
               </span>
               {series && (
-                <span data-testid="up-next-series" className="player-on-glass-muted ms-2 text-body-sm">
+                <span data-testid="up-next-series" className="ms-2 text-body-sm text-fg-muted">
                   {series}
                 </span>
               )}
             </p>
           )}
         </div>
-        <div className={cn('flex shrink-0 gap-2', !tight && !inline && 'mt-3')}>
-          <button
-            ref={playNowRef}
-            type="button"
-            onClick={playUpNextNow}
-            title={tight ? name : undefined}
-            className={glassButton('primary', tight || inline ? 'xs' : 'sm')}
-          >
+        <div className="flex shrink-0 gap-2">
+          <button ref={playNowRef} type="button" onClick={playUpNextNow} title={tight ? name : undefined} className={glassButton('primary', 'xs')}>
             <Play className="fill-current" aria-hidden />
             {t('playNow')}
           </button>
-          <button type="button" onClick={cancelUpNext} className={glassButton('ghost', tight || inline ? 'xs' : 'sm')}>
+          <button type="button" onClick={cancelUpNext} className={glassButton('ghost', 'xs')}>
             {t('cancel')}
           </button>
         </div>
@@ -368,7 +352,7 @@ function EndedOverlay({ compact, short = false, cinema = false }: { compact: boo
       >
         <span
           className={cn(
-            'flex items-center justify-center rounded-full bg-glass-strong ring-1 ring-white/20 group-hover:bg-accent-solid group-hover:text-accent-solid-fg group-hover:ring-transparent group-active:bg-accent-solid-pressed motion-safe:transition-colors',
+            'flex items-center justify-center rounded-full bg-accent-solid text-accent-solid-fg group-hover:halo group-active:bg-accent-solid-pressed motion-safe:transition-[box-shadow,background-color]',
             small ? 'size-11' : 'size-16',
           )}
         >
@@ -423,7 +407,7 @@ function MpvNotices({ compact, overlay = false, cinema = false }: { compact: boo
   // The full window's own foot has the next episode, and Replay as its large key.
   if (upNext && status !== 'error') return cinema ? null : <UpNextCard variant="strip" />;
 
-  const strip = cn('flex shrink-0 items-center gap-2 text-body-sm text-on-glass', cinema ? 'mb-4 rounded-md bg-white/10 px-4 py-2' : 'player-glass-strong border-t px-3 py-1.5');
+  const strip = cn('flex shrink-0 items-center gap-2 text-body-sm text-on-glass', cinema ? 'mb-4 rounded-lg bg-white/10 px-4 py-2.5' : 'border-t border-divider bg-deep px-3 py-1.5');
   if (status === 'error') {
     return (
       <div role="alert" data-mpv-reserved="" data-error-class={view.cls} className={cn(strip, 'flex-wrap')}>
@@ -751,7 +735,7 @@ function MpvPlayer({ compact, thumb, channelList }: { compact: boolean; thumb: b
                     data-mpv-reserved=""
                     data-tauri-drag-region=""
                     data-testid="pip-bar"
-                    className="player-glass-strong absolute inset-x-0 top-0 z-10 flex h-10 items-center gap-0.5 border-b ps-3 pe-1"
+                    className="absolute inset-x-0 top-0 z-10 flex h-10 items-center gap-0.5 bg-deep ps-3 pe-1 text-fg"
                     {...barEvents}
                   >
                     {/* The PiP bar has no room for a readout of its own: volume and seek feedback replace the title briefly. */}
@@ -1044,7 +1028,7 @@ export function PlayerSurface({ compact, channelPanelAvailable, thumb = false }:
                 ? 'start-(--cine-side) top-(--bar-height) max-h-[calc(100%-var(--bar-height)-1rem)]'
                 : shortPlayer
                   ? 'start-3 top-3 max-h-[calc(100%-4.5rem)]'
-                  : 'start-4 top-16 max-h-[calc(100%-9rem)]'
+                  : 'start-4 top-20 max-h-[calc(100%-10rem)]'
           }
         />
         {/*

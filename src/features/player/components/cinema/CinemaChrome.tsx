@@ -101,6 +101,7 @@ export function CinemaChrome({ visible, low, solid = false, notice, readout, cha
         data-player-controls=""
         data-testid="cine-foot"
         data-shown={visible}
+        data-failed={failed ? '' : undefined}
         hidden={panelOpen}
         className="cine-foot player-chrome"
         {...hold}

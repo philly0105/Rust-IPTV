@@ -8,7 +8,7 @@ import type { Source, SourceKind } from '@/api/types';
 
 import { sourceHomePath } from '@/shell/railLinks';
 import { useMediaQuery } from '@/shell/useMediaQuery';
-import { Button, Menu, SHEET, Tooltip, cn, type MenuItem } from '@/ui';
+import { Button, Menu, SHEET, TOUCH_BAND, Tooltip, cn, type MenuItem } from '@/ui';
 import { connections, connectionsFull, expiryState } from '../lib/account';
 import { absoluteTime, formatCount, formatDate, formatStatCount, relativeTime } from '../lib/format';
 import { useSourceGuide } from '../lib/epgRefresh';
@@ -345,10 +345,11 @@ export const SourceCard = memo(function SourceCard(props: SourceCardProps) {
                 id={nameId}
                 dir="auto"
                 title={s.name}
-                className="min-w-0 truncate rounded-xs text-fg underline-offset-4 hover:underline"
+                className={cn('-my-0.5 min-w-0 rounded-xs py-0.5 text-fg underline-offset-4 hover:underline', TOUCH_BAND)}
                 data-testid="source-name"
               >
-                {s.name}
+                {/* The name is cut in a box of its own: the link's would cut its reach for a finger. */}
+                <span className="block truncate">{s.name}</span>
               </Link>
             </h3>
             <p className="flex min-w-0 items-baseline text-body-sm text-fg-muted">

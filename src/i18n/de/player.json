@@ -298,8 +298,6 @@
   "subtitleNeedsVideo": "Starten Sie zuerst ein Video und laden Sie dann seine Untertitel.",
   "subtitleStyle.menu": "Untertitelstil…",
   "subtitleStyle.menuTitle": "Untertitelstil",
-  "subtitleStyle.title": "Untertitel",
-  "subtitleStyle.description": "So sehen Untertitel im integrierten Player und im eingebetteten mpv aus.",
   "subtitleStyle.loading": "Untertiteleinstellungen werden geladen…",
   "subtitleStyle.saveFailed": "Der Untertitelstil konnte nicht gespeichert werden",
   "subtitleStyle.size": "Größe",

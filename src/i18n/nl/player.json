@@ -298,8 +298,6 @@
   "subtitleNeedsVideo": "Start eerst een video en laad daarna de ondertitels.",
   "subtitleStyle.menu": "Ondertitelstijl…",
   "subtitleStyle.menuTitle": "Ondertitelstijl",
-  "subtitleStyle.title": "Ondertiteling",
-  "subtitleStyle.description": "Hoe ondertitels eruitzien in de ingebouwde speler en in ingebouwde mpv.",
   "subtitleStyle.loading": "Ondertitelinstellingen laden…",
   "subtitleStyle.saveFailed": "Kan de ondertitelstijl niet opslaan",
   "subtitleStyle.size": "Grootte",

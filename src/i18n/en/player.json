@@ -298,8 +298,6 @@
   "subtitleNeedsVideo": "Start a video first, then load its subtitles.",
   "subtitleStyle.menu": "Subtitle style…",
   "subtitleStyle.menuTitle": "Subtitle style",
-  "subtitleStyle.title": "Subtitles",
-  "subtitleStyle.description": "How subtitles look in the built-in player and in embedded mpv.",
   "subtitleStyle.loading": "Loading subtitle settings…",
   "subtitleStyle.saveFailed": "Couldn't save the subtitle style",
   "subtitleStyle.size": "Size",

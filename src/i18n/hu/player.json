@@ -298,8 +298,6 @@
   "subtitleNeedsVideo": "Előbb indítson el egy videót, majd töltse be hozzá a feliratot.",
   "subtitleStyle.menu": "Feliratstílus…",
   "subtitleStyle.menuTitle": "Feliratstílus",
-  "subtitleStyle.title": "Feliratok",
-  "subtitleStyle.description": "A feliratok megjelenése a beépített lejátszóban és a beágyazott mpv-ben.",
   "subtitleStyle.loading": "Feliratbeállítások betöltése…",
   "subtitleStyle.saveFailed": "Nem sikerült menteni a feliratstílust",
   "subtitleStyle.size": "Méret",

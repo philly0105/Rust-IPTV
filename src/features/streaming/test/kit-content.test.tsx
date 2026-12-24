@@ -13,6 +13,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ServiceId } from '@/api/types';
+import { setUiScaleState } from '@/ui';
 
 import {
   BrandTiles,
@@ -119,6 +120,8 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  // The widths here are at one rem of 15 px, whatever share of the scale a window gets (theme.tsx).
+  setUiScaleState(1, 'comfortable');
   reducedMotion = false;
   defaultVisible = true;
   installIntersection();

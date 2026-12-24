@@ -331,7 +331,7 @@
  * white button with black text; More info and My List are smoked glass with white text, as on the
  * service, so the pair reads as one primary choice and its quieter companions.
  */
-:root[data-service='hbo-max'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'] {
+:root[data-service='hbo-max'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='title-actions']) [data-svc='action'] {
   height: calc(44rem / 15);
   border-radius: var(--radius-md);
   font-family: var(--font-sans);
@@ -339,11 +339,11 @@
   font-weight: 600;
   letter-spacing: 0.005em;
 }
-:root[data-service='hbo-max'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action']:not([data-icon-only]) {
+:root[data-service='hbo-max'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='title-actions']) [data-svc='action']:not([data-icon-only]) {
   gap: 0.5rem;
   padding-inline: 1.25rem 1.375rem;
 }
-:root[data-service='hbo-max'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-icon-only] {
+:root[data-service='hbo-max'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='title-actions']) [data-svc='action'][data-icon-only] {
   width: calc(44rem / 15);
   padding: 0;
 }
@@ -354,12 +354,12 @@
 :root[data-service='hbo-max'] [data-svc='action'][data-variant='primary']:hover {
   background: var(--color-accent-solid-hover);
 }
-:root[data-service='hbo-max'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='secondary'] {
+:root[data-service='hbo-max'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='title-actions']) [data-svc='action'][data-variant='secondary'] {
   border: 1px solid rgb(255 255 255 / 0.16);
   background: rgb(255 255 255 / 0.12);
   color: #ffffff;
 }
-:root[data-service='hbo-max'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='secondary']:hover {
+:root[data-service='hbo-max'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='title-actions']) [data-svc='action'][data-variant='secondary']:hover {
   border-color: rgb(255 255 255 / 0.32);
   background: rgb(255 255 255 / 0.2);
 }

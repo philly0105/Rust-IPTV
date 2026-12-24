@@ -205,6 +205,8 @@ export function applyThemeToDocument(resolved: ResolvedTheme, reducedMotion: boo
 export const BIG_SCREEN = { width: 3000, height: 1600, rem: 24 } as const;
 /** One rem, in px, for the windows below {@link BIG_SCREEN}: `min` up to `from` px wide, then growing to `max`. */
 export const WINDOW_REM = { min: 16, max: 21, from: 1440, slope: 0.0045, step: 0.25 } as const;
+/** Tailwind's `sm`, in px: narrower is a phone. */
+const PHONE_BELOW = 640;
 /** The root size in px that --ui-scale multiplies (globals.css), and what the px lengths given to src/ui/scale.ts are meant for. */
 export const ROOT_PX = 15;
 
@@ -215,9 +217,13 @@ export const ROOT_PX = 15;
  * pixel. A 4K screen at 100 % (a PC on a TV, a TV browser that reports 3840 CSS px) is read from a
  * sofa and gets 24 px. Breakpoints are viewport tests, so they do not move. public/theme-boot.js
  * repeats this.
+ *
+ * The looks of the Streaming tabs (`service`) are drawn for a rem of {@link ROOT_PX}. A phone has no
+ * width to spare for more: their buttons would wrap, and the banner drop its plot for want of room.
  */
-export function viewportScaleFactor(): number {
+export function viewportScaleFactor(service = false): number {
   if (typeof window === 'undefined') return WINDOW_REM.min / ROOT_PX;
+  if (service && window.innerWidth < PHONE_BELOW) return 1;
   if (window.innerWidth >= BIG_SCREEN.width && window.innerHeight >= BIG_SCREEN.height) return BIG_SCREEN.rem / ROOT_PX;
   const { min, max, from, slope, step } = WINDOW_REM;
   const rem = Math.min(max, Math.max(min, min + (window.innerWidth - from) * slope));
@@ -250,7 +256,7 @@ export function applyAppearanceToDocument(appearance: Appearance, resolved: Reso
   if (oled) html.dataset['oled'] = '';
   else delete html.dataset['oled'];
   html.dataset['density'] = a.density;
-  const scale = Math.round(a.uiScale * viewportScaleFactor() * 10000) / 10000;
+  const scale = Math.round(a.uiScale * viewportScaleFactor('service' in html.dataset) * 10000) / 10000;
   html.style.setProperty('--ui-scale', String(scale));
   setUiScaleState(scale, a.density);
   applyRoomToDocument({ theme: oled ? 'oled' : resolved, accent: a.accent, off: 'service' in html.dataset });
@@ -443,11 +449,12 @@ export function ThemeSync({ settingsTheme, appearance }: ThemeSyncProps) {
   const reducedMotion = useReducedMotion();
   const eff = useAppearance();
   const [effAccent, effOled, effDensity, effScale] = [eff.accent, eff.oledBlack, eff.density, eff.uiScale];
-  // Re-applies when the window's share of the scale changes (applyAppearanceToDocument reads it).
-  const viewportFactor = useSyncExternalStore(subscribeResize, viewportScaleFactor, viewportScaleFactor);
   // A streaming service on show owns the window's colours: every look is dark, drawn on its own
   // blacks (so no OLED override), under a dark title bar. Clearing it puts the user's theme back.
   const takeover = useShellStore((s) => s.takeover);
+  // Re-applies when the window's share of the scale changes (applyAppearanceToDocument reads it).
+  const share = () => viewportScaleFactor(takeover !== null);
+  const viewportFactor = useSyncExternalStore(subscribeResize, share, share);
   // Before paint, so a takeover's first frame (or the first frame after one) never shows the
   // other colours.
   useLayoutEffect(() => {

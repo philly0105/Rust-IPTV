@@ -15,7 +15,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ServiceId } from '@/api/types';
-import { Button } from '@/ui';
+import { Button, setUiScaleState } from '@/ui';
 
 import {
   DEFAULT_PAGE_EASE,
@@ -81,6 +81,8 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  // The widths here are at one rem of 15 px, whatever share of the scale a window gets (theme.tsx).
+  setUiScaleState(1, 'comfortable');
   reducedMotion = false;
   onScreen = true;
   delete document.documentElement.dataset['reducedMotion'];
@@ -193,7 +195,7 @@ describe('action hooks', () => {
     ]);
     // Looks that still select by the Button's classes keep working until they move to the hook.
     expect(buttons[0]!.className).toContain('bg-accent-solid');
-    expect(buttons[1]!.className).toContain('bg-surface-2');
+    expect(buttons[1]!.className).toContain('pill-dark');
   });
 
   it('marks plain buttons by their place, and lets the caller say otherwise', () => {

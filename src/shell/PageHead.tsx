@@ -57,30 +57,26 @@ export function PanelToggle({ className }: { className?: string }) {
 
 /**
  * The page's own search field (header.search). Ctrl+F and `/` focus it (data-shell-search). On a
- * phone it folds into a magnifier until it is used; the Search page's field, which is the page,
- * stays whole there and is a big one of its own elsewhere (`big`).
+ * phone it folds into a magnifier until it is used.
  */
-export function HeadField({ search, phone = false, big = false }: { search: NonNullable<HeaderState['search']>; phone?: boolean; big?: boolean }) {
-  const folds = phone && !search.hidePalette;
+export function HeadField({ search, phone = false }: { search: NonNullable<HeaderState['search']>; phone?: boolean }) {
   return (
     <SearchInput
       className={cn(
-        !phone && !big && 'w-[clamp(14rem,22vw,21rem)] shrink',
+        !phone && 'w-[clamp(14rem,22vw,21rem)] shrink',
         /*
           Below sm a fixed-width field would squeeze the page title to its first
           letter, so the search folds into a search-icon button: the same input,
           only narrow and borderless, so a click, Tab or Ctrl+F still lands in it.
           Focused or holding a query, it unfolds over the title's space.
         */
-        folds && [
+        phone && [
           'w-11 min-w-0 shrink-0 focus-within:flex-1 has-[input:not(:placeholder-shown)]:flex-1',
           '[&:not(:focus-within):has(input:placeholder-shown)>svg]:start-[calc(50%-8px)]',
           // The field's own padding is wider than the button: with it the input would run past the bar's end.
           '[&:not(:focus-within)>input:placeholder-shown]:cursor-pointer [&:not(:focus-within)>input:placeholder-shown]:px-0 [&:not(:focus-within)>input::placeholder]:text-transparent',
         ],
-        phone && !folds && 'min-w-0 flex-[2]',
       )}
-      size={big ? 'lg' : 'md'}
       value={search.value}
       onChange={search.onChange}
       onSubmit={search.onSubmit}
@@ -92,7 +88,7 @@ export function HeadField({ search, phone = false, big = false }: { search: NonN
       aria-controls={search.controls}
       disabled={search.disabled}
       data-shell-search=""
-      shortcut={phone || big ? undefined : 'mod+f'}
+      shortcut={phone ? undefined : 'mod+f'}
     />
   );
 }
@@ -192,14 +188,6 @@ export const PageHead = memo(function PageHead({ phone }: { phone: boolean }) {
   const shared = useHeadTabs(phone);
   if (!header || header.bare) return null;
   if (phone) return shared ? <div className="shrink-0 px-(--page-gutter) pt-1 pb-4">{shared.tabs}</div> : null;
-  if (header.search?.hidePalette) {
-    return (
-      <div data-testid="page-head" className="flex shrink-0 flex-col gap-3 px-(--page-gutter) pt-2 pb-6">
-        <HeadField search={header.search} big />
-        {header.subtitle && <Subtitle text={header.subtitle} end={header.subtitleEnd} />}
-      </div>
-    );
-  }
   const title = shared?.title ?? header.title;
   if (!title && !shared && !header.actions && !header.search) return null;
   return (

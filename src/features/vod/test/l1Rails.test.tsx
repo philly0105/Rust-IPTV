@@ -189,12 +189,12 @@ describe('L1-vod-6: watched ticks', () => {
   });
 
   it('search results tick the watched titles', async () => {
-    rpcMock.handlers['catalog.search'] = () => ({ live: [], movies: [movie(1), movie(2)], series: [] });
+    rpcMock.handlers['catalog.search'] = () => ({ live: [], movies: [movie(1), movie(2), movie(3)], series: [] });
     rpcMock.handlers['positions.watchedContains'] = (a) => (a as { refs: ItemRef[] }).refs.filter((r) => r.itemId === 'm2');
     renderAt('/search?q=rail', [{ path: '/search', element: <SearchPage /> }]);
-    const watched = await screen.findByRole('link', { name: /^Rail Movie 2/ });
-    await waitFor(() => expect(within(watched).getByTestId('poster-watched')).toBeTruthy());
-    expect(within(screen.getByRole('link', { name: /^Rail Movie 1/ })).queryByTestId('poster-watched')).toBeNull();
+    const poster = (name: RegExp) => [...document.querySelectorAll<HTMLElement>('[data-poster-card]')].find((el) => name.test(el.getAttribute('aria-label')!))!;
+    await waitFor(() => expect(within(poster(/^Rail Movie 2/)).getByTestId('poster-watched')).toBeTruthy());
+    expect(within(poster(/^Rail Movie 3/)).queryByTestId('poster-watched')).toBeNull();
     expect(callsOf('positions.watchedContains').length).toBeGreaterThan(0);
   });
 });

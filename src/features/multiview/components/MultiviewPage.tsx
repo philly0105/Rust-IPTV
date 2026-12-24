@@ -3,34 +3,40 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent } fr
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router';
 
+import '@/features/player/player.css';
+import '../wall.css';
+
 import { invalidate } from '@/api/query';
 import { rpc } from '@/api/transport';
 import { itemKey } from '@/api/types';
-import { plainChannelName } from '@/lib/channelName';
 import { NoSourcesState, useNoSourcesAdding } from '@/features/sources/components/NoSourcesState';
+import { useGoBack } from '@/features/vod/hooks/useBackKey';
+import { plainChannelName } from '@/lib/channelName';
+import { PHONE_QUERY, readLastSource } from '@/shell/navigation';
 
 import { addToWall, gateItem } from '../addChannel';
 import { cn, ensureUnlocked, ErrorState, playItem, requestPin, Skeleton, toast, useMediaQuery, useShellHeader, useShortcut } from '../deps';
-import { capacityOf, MAX_TILES, nextLayout, slotClass, WALL_BASE, WALL_CLASSES } from '../layout';
+import { MAX_TILES, nextLayout } from '../layout';
 import { reinsertTile, restoreClearedWall, snapshotWall, useMultiviewAudio, useMultiviewStore } from '../store';
 import type { MultiviewChannelInput, MultiviewLayout, MultiviewTile } from '../types';
 import { focusTileOf, liveTvPath } from '../paths';
 import { useQuickPicks, type QuickPick } from '../quickPicks';
 import { useMainPlayerHandoff } from '../useMainPlayerHandoff';
+import { useTileMoves } from '../useTileMoves';
 import { inUse, overLimit, useNowPlaying, useParentalState, useSourceLoads, useSources, useTileLogoBackfill } from '../useWallData';
 import { focusSlot, useWallKeyboard } from '../useWallKeyboard';
 import { useWallFullscreen } from '../useWallFullscreen';
-import { LimitBanners, loadKey, MainPlayingBanner } from './Banners';
+import { ConnectionFigures, LimitBanners, loadKey, MainPlayingBanner } from './Banners';
 import { ChannelPicker, type PickerMode } from './ChannelPicker';
-import { LAYOUT_LABEL_KEYS, WallToolbar } from './WallToolbar';
 import { Wall } from './Wall';
+import { AddChannel, LAYOUT_LABEL_KEYS, LayoutSwitch, WallMenu, WallSound, type ControlTone } from './WallControls';
 
-/** Full screen: the toolbar fades after this long without pointer or key activity. */
+/** Over the pictures, the controls fade after this long without pointer or key activity. */
 export const CHROME_IDLE_MS = 2_500;
 
 /**
- * A window this short (a phone on its side) has no height to spare for a toolbar row above the
- * wall: the toolbar floats over the wall as it does in full screen, and fades when idle.
+ * A window this short (a phone on its side) has no height to spare for a title and a foot: the
+ * wall takes all of it, with its controls over it as in full screen, and they fade when idle.
  */
 export const SHORT_STAGE_QUERY = '(max-height: 480px)';
 
@@ -68,32 +74,25 @@ function useIdleChrome(active: boolean) {
   return { visible: !active || visible, poke, hold };
 }
 
-/** The page while the sources list loads with nothing on the wall: the toolbar and frames, without text. */
-function WallSkeleton({ layout }: { layout: MultiviewLayout }) {
+/** The page while the sources list loads with nothing on the wall: what an empty wall shows, without words. */
+function WallSkeleton() {
   return (
-    <div aria-hidden className="flex min-h-0 flex-1 flex-col" data-testid="multiview-loading">
-      <div className="flex items-center gap-3 border-b border-divider bg-surface px-(--page-gutter) py-2">
-        <Skeleton className="h-8 w-40 rounded-md" />
-        <Skeleton className="h-8 w-28 rounded-md" />
-      </div>
-      <div className="relative flex min-h-0 flex-1 overflow-y-auto p-1 [container-type:size] @2xl:p-2">
-        <div className={cn(WALL_BASE, WALL_CLASSES['2x2'])}>
-          {Array.from({ length: capacityOf(layout === '1x2' ? '1x2' : '2x2') }, (_, i) => (
-            <Skeleton key={i} className={cn('rounded-sm', slotClass('2x2', i))} />
-          ))}
-        </div>
-      </div>
+    <div aria-hidden className="grid min-h-0 flex-1 place-content-center justify-items-center gap-4 px-(--page-gutter) pb-10" data-testid="multiview-loading">
+      <Skeleton className="size-16 rounded-full" />
+      <Skeleton className="h-7 w-72 max-w-full rounded-md" />
+      <Skeleton className="h-4 w-96 max-w-full rounded-sm" />
+      <Skeleton className="mt-2 h-12 w-48 rounded-control" />
     </div>
   );
 }
 
 /**
- * `/multiview`: two to four live channels at once, laid out like a broadcast monitor wall.
+ * `/multiview`: up to four live channels at once.
  *
- * Pieces: the toolbar (layout, add, the wall's sound, full screen, clear), banners (accounts
- * over their connection limit, the main player playing), the wall (Wall and Tile), the
- * channel picker. The toolbar is there from the first visit; an empty wall says what multi-view
- * does in the header and its first free frame.
+ * On top the title, how the channels are laid out, and Add a channel; then the wall (Wall and Tile);
+ * at its foot what it takes of each account's connections and the sound of the whole wall. In full
+ * screen, and in a window too short for all that, the wall has the whole room and its controls lie
+ * over it. The channel picker is a dialog.
  *
  * Sound: exactly one tile holds it (the store's `audioKey`); clicking a tile or pressing its
  * number moves it there. The wall's mute silences all of them; the main player playing does
@@ -110,6 +109,9 @@ export function MultiviewPage() {
   const [picker, setPicker] = useState<PickerMode | null>(null);
   const [swapFrom, setSwapFrom] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState('');
+  const title = t('title');
+  // Opened from a link with nothing before it, the page leads back to Live TV.
+  const [lastSource] = useState(readLastSource);
   const stageRef = useRef<HTMLDivElement>(null);
   const wallRef = useRef<HTMLDivElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -117,7 +119,8 @@ export function MultiviewPage() {
   const count = tiles.length;
   const { active: fsActive, supported: fsSupported, toggle: fsToggle, exit: fsExit } = useWallFullscreen(stageRef);
   const shortStage = useMediaQuery(SHORT_STAGE_QUERY);
-  // The toolbar floats over the wall: in full screen, and on a short window once tiles are up.
+  const phone = useMediaQuery(PHONE_QUERY);
+  // The controls lie over the wall: in full screen, and in a short window once channels are up.
   const floating = fsActive || (shortStage && count > 0);
   const chrome = useIdleChrome(floating);
   const { mainPlaying, stopMain } = useMainPlayerHandoff(count > 0);
@@ -141,17 +144,8 @@ export function MultiviewPage() {
   const [pendingPick, setPendingPick] = useState<string | null>(null);
   const programmes = useNowPlaying(tiles);
   useTileLogoBackfill(tiles);
-  const soundSlot = tiles.findIndex((x) => x.key === audioKey);
+  useTileMoves(wallRef);
   const silent = muted || mainPlaying;
-
-  const title = t('title');
-  // The header's subtitle is the page's scope, a count with its noun ("0 of 4 on the wall"); the
-  // toolbar (or a phone's first frame) says how the wall works.
-  const subtitle = t('subtitle', { n: count, max: MAX_TILES });
-  // On a very short window (a phone on its side) the toolbar floats over the wall and says the
-  // same: the shell's header steps aside, and the wall gets its height.
-  const headerAside = shortStage && count > 0;
-  useShellHeader({ title, subtitle, stepAside: headerAside }, [title, subtitle, headerAside]);
 
   // A swap whose tile went away (closed, cleared, replaced from elsewhere) ends.
   useEffect(() => {
@@ -161,7 +155,7 @@ export function MultiviewPage() {
   useEffect(() => {
     if (count === 0 && fsActive) void fsExit();
   }, [count, fsActive, fsExit]);
-  // Full screen moves the toolbar between the page and the overlay, so the button that was
+  // Full screen moves the controls between the page and the overlay, so the button that was
   // focused unmounts and focus falls to the body. Put it on the full screen button again; a
   // focused tile stays mounted and keeps focus. In full screen that focus must not hold the
   // overlay up for good (a mouse click focuses the button too): it still fades when idle,
@@ -201,6 +195,8 @@ export function MultiviewPage() {
     [fsActive, fsExit],
   );
 
+  const add = useCallback(() => openPicker(ADD), [openPicker]);
+
   const listen = useCallback(
     (key: string) => {
       const s = useMultiviewStore.getState();
@@ -222,8 +218,8 @@ export function MultiviewPage() {
       const hadSound = s.audioKey === key;
       s.remove(key);
       setAnnouncement(t('announceClosed', { name: plainChannelName(tile.title, false) }));
-      // Focus stays where the tile was: the next tile, or the free frame now there.
-      if (useMultiviewStore.getState().tiles.length > 0) focusSlot(wallRef.current, index);
+      // Focus stays where the tile was: the next tile, the free place now there, or an empty wall's one button.
+      focusSlot(wallRef.current, index);
       toast({
         id: `multiview-closed-${key}`,
         title: t('toastClosed', { name: plainChannelName(tile.title, false) }),
@@ -243,6 +239,8 @@ export function MultiviewPage() {
     if (before.tiles.length === 0) return;
     useMultiviewStore.getState().clear();
     setAnnouncement(t('announceCleared'));
+    // The menu that was used is gone with the channels.
+    focusSlot(wallRef.current, 0);
     toast({
       id: 'multiview-cleared',
       title: t('toastCleared'),
@@ -428,7 +426,7 @@ export function MultiviewPage() {
     },
     { description: t('shortcutLayout'), area, priority: wallKey },
   );
-  useShortcut('a', () => openPicker(ADD), { description: t('shortcutAdd'), area, enabled: count < MAX_TILES && picker === null });
+  useShortcut('a', add, { description: t('shortcutAdd'), area, enabled: count < MAX_TILES && picker === null });
   useShortcut('escape', swapCancel, { description: t('shortcutSwapCancel'), area, enabled: swapFrom !== null });
 
   const onOverlayFocus = () => chrome.hold(true);
@@ -438,44 +436,61 @@ export function MultiviewPage() {
     chrome.poke();
   };
 
-  const toolbar = (overlay: boolean) => (
-    <WallToolbar
-      layout={layout}
-      count={count}
-      soundSlot={soundSlot}
+  const layoutSwitch = (tone: ControlTone) => <LayoutSwitch layout={layout} count={count} tone={tone} onLayout={setLayout} />;
+  const wallMenu = (tone: ControlTone) => <WallMenu layout={layout} count={count} tone={tone} onLayout={setLayout} onClear={clear} />;
+  const wallSound = (tone: ControlTone) => (
+    <WallSound
       muted={muted}
       volume={volume}
       fullscreen={fsActive}
       fullscreenSupported={fsSupported}
-      overlay={overlay}
-      onLayout={setLayout}
-      onAdd={() => openPicker(ADD)}
+      tone={tone}
       onToggleMute={toggleMute}
       onVolume={(v) => useMultiviewAudio.getState().setVolume(v)}
       onToggleFullscreen={fsToggle}
-      onClear={clear}
     />
   );
 
-  const limitBanners = (
-    <LimitBanners
-      over={shownOver}
-      lastTileOf={(id) => tiles.filter((x) => x.ref.sourceId === id).at(-1)}
-      onCloseTile={close}
-      onDismiss={(l) => setDismissed((d) => new Set(d).add(loadKey(l)))}
-    />
-  );
-  const banners = (
-    <div className={cn('flex flex-col gap-2', !floating && mainPlaying && 'px-3 pt-3 sm:px-4')} data-testid="multiview-banners">
-      {mainPlaying ? <MainPlayingBanner onStop={stopMain} /> : null}
-      {/* A floating toolbar: under it in the overlay, which already floats over the wall. */}
-      {floating ? limitBanners : null}
+  // An empty wall has its own way to the picker, and nothing to lay out.
+  const headControls = hasTiles && !floating;
+  const goBack = useGoBack(lastSource ? liveTvPath(lastSource) : '/dashboard');
+  // A phone's bar has the title and the page's keys; a wider window has them at the top of the page.
+  const barActions =
+    phone && headControls ? (
+      <>
+        {wallMenu('page')}
+        <AddChannel count={count} tone="page" icon onAdd={add} />
+      </>
+    ) : undefined;
+  // In a short window the bar steps aside too: the wall gets its height.
+  const barAside = shortStage && hasTiles;
+  useShellHeader({ title, bare: !phone, back: { onClick: goBack }, actions: barActions, stepAside: barAside }, [
+    title,
+    phone,
+    barAside,
+    headControls,
+    count,
+    layout,
+    setLayout,
+    clear,
+    add,
+    location.key,
+  ]);
+
+  const warned = useMemo(() => new Set(shownOver.map((l) => l.sourceId)), [shownOver]);
+  /** What is wrong with the wall and how to put it right, announced as it comes up. */
+  const notices = (className: string) => (
+    <div role="status" data-testid="multiview-banners" className={className}>
+      {mainPlaying ? <MainPlayingBanner over={floating} onStop={stopMain} /> : null}
+      <LimitBanners
+        shown={shownOver}
+        over={floating}
+        lastTileOf={(id) => tiles.filter((x) => x.ref.sourceId === id).at(-1)}
+        onCloseTile={close}
+        onDismiss={(l) => setDismissed((d) => new Set(d).add(loadKey(l)))}
+      />
     </div>
   );
-  // Out of full screen the connection-limit warning lies over the top of the wall, just under the
-  // toolbar, instead of pushing the wall down: after a cold load the account's limit can answer
-  // after the tiles are up (XB2-32). The toolbar stays usable beside it.
-  const limitOver = !floating && count > 0 && shownOver.length > 0;
 
   const wall = (
     <Wall
@@ -496,9 +511,10 @@ export function MultiviewPage() {
       limitedSources={atLimit}
       picksLoading={quick.loading}
       pendingPick={pendingPick}
-      onAdd={() => openPicker(ADD)}
+      onAdd={add}
       onPick={(p, slot) => void quickAdd(p, slot)}
       onListen={listen}
+      onMute={toggleMute}
       onClose={close}
       onReplace={replace}
       onSwapStart={swapStart}
@@ -513,81 +529,97 @@ export function MultiviewPage() {
   );
 
   let body;
-  if (count === 0 && !sources.loaded && !sources.error) {
-    body = <WallSkeleton layout={layout} />;
-  } else if (count === 0 && sources.error) {
+  if (!hasTiles && !sources.loaded && !sources.error) {
+    body = <WallSkeleton />;
+  } else if (!hasTiles && sources.error) {
     body = <ErrorState error={sources.error} onRetry={sources.refetch} />;
-  } else if (count === 0 && (sources.byId.size === 0 || adding)) {
-    body = (
-      <NoSourcesState icon={<LayoutGrid />} title={t('noSourcesTitle')} description={t('noSources')} stay />
-    );
+  } else if (!hasTiles && (sources.byId.size === 0 || adding)) {
+    body = <NoSourcesState icon={<LayoutGrid />} title={t('noSourcesTitle')} description={t('noSources')} stay />;
   } else {
     body = (
-      <>
+      <div
+        ref={stageRef}
+        data-testid="multiview-stage"
+        data-fullscreen={fsActive ? 'true' : 'false'}
+        data-floating={floating ? '' : undefined}
+        data-idle={floating && !chrome.visible ? '' : undefined}
+        onPointerMove={floating ? chrome.poke : undefined}
+        onPointerDown={floating ? chrome.poke : undefined}
+        onKeyDownCapture={floating ? chrome.poke : undefined}
+        className={cn('@container/stage relative flex min-h-0 flex-1 flex-col', floating && 'bg-black', floating && !chrome.visible && 'cursor-none')}
+      >
         <div
-          ref={stageRef}
-          data-testid="multiview-stage"
-          data-fullscreen={fsActive ? 'true' : 'false'}
-          onPointerMove={floating ? chrome.poke : undefined}
-          onPointerDown={floating ? chrome.poke : undefined}
-          onKeyDownCapture={floating ? chrome.poke : undefined}
-          className={cn('@container/stage relative flex min-h-0 flex-1 flex-col', fsActive ? 'bg-black' : 'bg-bg', floating && !chrome.visible && 'cursor-none')}
+          data-testid="multiview-wall-host"
+          // The padding is room for the frame of the tile with the sound, which stands outside its picture.
+          className={cn('wall-room relative flex min-h-0 flex-1 overflow-x-hidden overflow-y-auto', floating ? '[--wall-drop:100vh]' : 'px-(--page-gutter) py-1')}
         >
-          {/* One toolbar from the first visit on, so the layout choice never moves or changes look
-              when the first tile goes up. */}
-          {!floating ? (
-            <div className="relative z-40">
-              {toolbar(false)}
-              <div
-                data-testid="multiview-limit-layer"
-                className={cn('absolute inset-x-0 top-full', limitOver && 'border-b border-divider bg-surface px-(--page-gutter) py-2 shadow-2')}
-              >
-                {limitBanners}
+          {wall}
+        </div>
+        {floating ? (
+          <div
+            ref={overlayRef}
+            onFocus={onOverlayFocus}
+            onBlur={onOverlayBlur}
+            onPointerEnter={() => chrome.hold(true)}
+            onPointerLeave={() => {
+              chrome.hold(false);
+              chrome.poke();
+            }}
+            data-testid="multiview-overlay"
+            className={cn(
+              'pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col items-start gap-2 px-3 pt-3 pb-12',
+              'bg-[linear-gradient(to_bottom,rgb(0_0_0/0.72),rgb(0_0_0/0.4)_55%,transparent)]',
+              // In a short window the shell's round Menu button has the corner.
+              !fsActive && 'ps-[calc(env(safe-area-inset-left,0px)+4rem)] pt-2',
+              'motion-safe:transition-opacity motion-safe:duration-(--duration-base)',
+              chrome.visible ? 'opacity-100 *:pointer-events-auto' : 'opacity-0',
+            )}
+          >
+            <div role="group" aria-label={t('toolbarLabel')} className="flex max-w-full flex-wrap items-center gap-2">
+              {layoutSwitch('picture')}
+              {wallMenu('picture')}
+              <AddChannel count={count} tone="picture" onAdd={add} />
+              {wallSound('picture')}
+            </div>
+            {notices('flex w-full max-w-3xl flex-col gap-2 empty:pointer-events-none!')}
+          </div>
+        ) : hasTiles ? (
+          <div data-testid="multiview-foot" className="flex min-h-18 shrink-0 flex-wrap items-center gap-x-7 gap-y-2 px-(--page-gutter) py-2.5 text-ui text-fg-muted">
+            <div className="min-w-0 flex-1 basis-80">
+              {notices('flex flex-col gap-2 [&:not(:empty):not(:last-child)]:mb-2')}
+              {/* A line of each account's own, side by side where they fit. */}
+              <div className="flex flex-wrap items-center gap-x-7 gap-y-1 empty:hidden">
+                <ConnectionFigures loads={loads} warned={warned} count={count} />
               </div>
             </div>
-          ) : null}
-          {!floating ? banners : null}
-          <div
-            className={cn(
-              'relative flex min-h-0 flex-1 overflow-y-auto [container-type:size] [container-name:wall]',
-              fsActive ? 'p-0' : floating ? 'p-1' : 'px-(--page-gutter) py-3 sm:py-4',
-              // A full wall sits on black in every theme, as the player's picture does: pale chrome
-              // around video washes it out. Free frames are drawn for the page, so they keep it.
-              count >= capacityOf(layout) && 'bg-black',
-            )}
-            data-testid="multiview-wall-host"
-          >
-            {wall}
+            {wallSound('page')}
           </div>
-          {floating ? (
-            <div
-              ref={overlayRef}
-              onFocus={onOverlayFocus}
-              onBlur={onOverlayBlur}
-              onPointerEnter={() => chrome.hold(true)}
-              onPointerLeave={() => {
-                chrome.hold(false);
-                chrome.poke();
-              }}
-              data-testid="multiview-overlay"
-              className={cn(
-                'absolute inset-x-2 top-2 z-50 flex flex-col gap-2 sm:inset-x-4 sm:top-4',
-                'motion-safe:transition-opacity motion-safe:duration-200',
-                chrome.visible ? 'opacity-100' : 'pointer-events-none opacity-0',
-              )}
-            >
-              {toolbar(true)}
-              {banners}
-            </div>
-          ) : null}
-        </div>
-      </>
+        ) : null}
+      </div>
     );
   }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="multiview-page">
-      <h1 className="sr-only">{title}</h1>
+      {phone || barAside ? (
+        <>
+          <h1 className="sr-only">{title}</h1>
+          {headControls && count > 1 ? <div className="shrink-0 px-(--page-gutter) pt-1 pb-3">{layoutSwitch('page')}</div> : null}
+        </>
+      ) : (
+        <div data-testid="multiview-head" className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-3 px-(--page-gutter) pt-4 pb-5">
+          <h1 className="text-page">{title}</h1>
+          {headControls ? (
+            <>
+              {layoutSwitch('page')}
+              <div className="ms-auto flex items-center gap-2">
+                {wallMenu('page')}
+                <AddChannel count={count} tone="page" onAdd={add} />
+              </div>
+            </>
+          ) : null}
+        </div>
+      )}
       <p role="status" aria-live="polite" className="sr-only" data-testid="multiview-announcer">
         {announcement}
       </p>

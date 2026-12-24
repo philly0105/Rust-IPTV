@@ -2318,7 +2318,8 @@ export function EpgGridPage() {
               // The shell's skip link lands on the grid's current cell, past the tools.
               data-skip-target=""
               data-view-at={viewAtRef.current}
-              className="peer relative min-h-0 flex-1 cursor-grab overflow-auto overscroll-x-none overscroll-y-contain outline-none focus-visible:shadow-none"
+              // Its own outline would lie under the rows: the frame after it shows the focus.
+              className="peer relative min-h-0 flex-1 cursor-grab overflow-auto overscroll-x-none overscroll-y-contain outline-transparent focus-visible:shadow-none"
               style={{ overflowAnchor: 'none' }}
             >
               <div
@@ -2415,6 +2416,7 @@ export function EpgGridPage() {
                 after 150 ms: the brief holds of a time step (16-98 ms) would flash it. */}
             <span
               aria-hidden
+              data-testid="epg-grid-focus"
               className="pointer-events-none absolute inset-1 z-40 rounded-lg opacity-0 shadow-[inset_0_0_0_0.1875rem_var(--color-focus)] transition-opacity duration-0 peer-focus-visible:opacity-100 peer-focus-visible:delay-150"
             />
             <GuideNotices

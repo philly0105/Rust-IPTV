@@ -22,14 +22,15 @@ import { ACTIVE_SETTLE_MS, ChannelList, resetChannelListMemory } from '../compon
 import { CHANNEL_ROW_HEIGHT, ChannelRow } from '../components/ChannelRow';
 import { ChannelLogo } from '../components/ChannelLogo';
 import { EpgGridPage } from '../components/EpgGridPage';
-import { defaultStart } from '../guide/layout';
+import { dayName, nearestSlot, NOW_LEAD_MIN } from '../guide/layout';
+import { openDetails, pickMore } from '../guide/test/harness';
 import { EpgMappingDialog } from '../components/EpgMappingDialog';
 import { EpgRibbon } from '../components/EpgRibbon';
 import { LivePage } from '../components/LivePage';
 import { cellTextPadPx } from '../guide/GuideRow';
 import { ManageCategoriesDialog } from '../components/ManageCategoriesDialog';
 import type { PagedChannels } from '../hooks/usePagedChannels';
-import { addLocalDays, floorTo, MINUTE } from '../lib/epgTime';
+import { addLocalDays, floorTo, formatRange, MINUTE } from '../lib/epgTime';
 import { resetStalkerPreviewSources } from '../lib/stalkerPreviewQueue';
 import { i18n, installDomStubs, makeChannel, program, settings } from './harness';
 
@@ -881,7 +882,7 @@ describe('guide grid', () => {
     else process.env.TZ = ORIGINAL_TZ;
   });
 
-  it('the day buttons move a calendar day: the window keeps its wall-clock time across the DST change', async () => {
+  it('a step to the next or the previous day keeps the wall-clock time across the DST change', async () => {
     process.env.TZ = 'Europe/London';
     vi.useFakeTimers({ toFake: ['Date'] });
     // Saturday evening before the clocks go back (Sun 25 Oct 2026, 02:00 BST -> 01:00 GMT).
@@ -891,12 +892,12 @@ describe('guide grid', () => {
     await screen.findByText('Channel 0');
     const visibleAt = () => Number(screen.getByTestId('epg-grid').dataset.viewAt);
     await waitFor(() => expect(visibleAt()).toBeGreaterThan(0));
-    // The day steps go from the slot the guide opens on (now's half hour), not the window's
-    // start half an hour before it (guide-21).
-    const first = visibleAt();
-    expect(first).toBe(defaultStart(Date.now()) + 30 * MINUTE);
+    // The steps go from the slot nearest to where the guide opens (a little before now), not from the
+    // window's start (guide-21).
+    expect(visibleAt()).toBe(Date.now() - NOW_LEAD_MIN * MINUTE);
+    const first = nearestSlot(visibleAt());
 
-    fireEvent.click(screen.getByRole('button', { name: 'Next day' }));
+    await pickMore('Next day');
     await waitFor(() => expect(visibleAt()).toBe(addLocalDays(first, 1)));
     const next = visibleAt();
     expect(next).toBe(addLocalDays(first, 1));
@@ -904,8 +905,8 @@ describe('guide grid', () => {
     expect(new Date(next).getMinutes()).toBe(new Date(first).getMinutes());
     expect(next - first).toBe(25 * 60 * MINUTE);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Previous day' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Previous day' }));
+    await pickMore('Previous day');
+    await pickMore('Previous day');
     await waitFor(() => expect(visibleAt()).toBe(addLocalDays(first, -1)));
     expect(new Date(visibleAt()).getHours()).toBe(new Date(first).getHours());
   });
@@ -929,10 +930,9 @@ describe('guide grid', () => {
     expect(text.className).toContain('sticky');
     expect(parseFloat(text.style.insetInlineStart)).toBeGreaterThan(0);
     expect(text.style.maxWidth).toMatch(/^\d+px$/);
-    // The guide's pickers (LG-11): same accessible name, with a chevron like the kit Select's. One
-    // source here, so the group picker leads (the source picker shows only with a choice).
-    const group = screen.getByRole('combobox', { name: 'Group' });
-    expect(group.querySelector('svg.lucide-chevron-down')).toBeTruthy();
+    // The guide's one picker of channels (LG-11), with a chevron like the kit Select's.
+    const scope = screen.getByRole('combobox', { name: 'Channels' });
+    expect(scope.querySelector('svg.lucide-chevron-down')).toBeTruthy();
   });
 });
 
@@ -1073,7 +1073,7 @@ describe('guide grid (round 2)', () => {
     await waitFor(() => expect(document.activeElement?.getAttribute('data-channel-row')).toBe('40'));
   });
 
-  it('the programme popover joins channel and time with the locale separator, not a middle dot', async () => {
+  it("a programme's details join channel, day and time with the locale separator, not a middle dot", async () => {
     const now = Date.now();
     rpcMock.handlers['epg.grid'] = (a) =>
       Object.fromEntries(
@@ -1084,15 +1084,12 @@ describe('guide grid (round 2)', () => {
       );
     renderIn('/epg', [{ path: '/epg', element: <EpgGridPage /> }]);
     const cells = await screen.findAllByRole('button', { name: /Breakfast Briefing/ });
-    fireEvent.click(cells[0]!);
-    const pop = await screen.findByTestId('program-popover');
-    expect(pop.textContent).not.toContain('·');
-    // Each part bidi-isolated (the name by ChannelName's dir="auto", the time in a bdi), joined by
-    // the locale's separator (", " in English).
-    const line = pop.querySelector('p')!;
-    expect(line.textContent).toMatch(/^Channel 0, .+$/);
-    expect(line.querySelector('[dir="auto"]')!.textContent).toBe('Channel 0');
-    expect(line.querySelector('bdi')).toBeTruthy();
+    const details = await openDetails(cells[0]!);
+    expect(details.textContent).not.toContain('·');
+    // Each part bidi-isolated, joined by the locale's separator (", " in English).
+    const line = document.getElementById(details.getAttribute('aria-describedby')!)!;
+    const from = now - 10 * MINUTE;
+    expect(line.textContent).toBe(joinList(['Channel 0', dayName(from, now, 'en'), formatRange(program('', from, now + 30 * MINUTE), 'en')], 'en'));
   });
 });
 

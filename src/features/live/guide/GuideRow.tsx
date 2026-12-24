@@ -509,8 +509,13 @@ export const GuideRow = memo(function GuideRow({
             }}
             className={cn('absolute inset-x-0 inset-y-0.75 flex items-center overflow-clip rounded-md text-start', chosenStart !== null ? 'on-pale' : 'bg-fg/5 text-fg-muted hover:bg-fg/12')}
           >
-            {/* Sticks just past the channel column, so a grid scrolled to now still shows it. */}
-            <span data-testid="no-guide-label" className="sticky px-3 text-ui font-medium" style={{ insetInlineStart: channelCol }}>
+            {/* Sticks just past the channel column, so a grid scrolled to now still shows it, and runs
+                across the now line as the words of a cell do. */}
+            <span
+              data-testid="no-guide-label"
+              className={cn('sticky z-[3] px-3 text-ui font-medium', chosenStart === null && cn(LINE_BREAK, '[--cell:color-mix(in_srgb,var(--color-fg)_5%,var(--color-deep))]'))}
+              style={{ insetInlineStart: channelCol }}
+            >
               {labels.noGuideShort}
             </span>
           </button>
@@ -587,7 +592,7 @@ type ProgrammeChunkProps = Pick<GuideRowProps,
 const WORDS_ROWS = 1.6;
 /** A programme's picture shows in a cell with this much room, in rows. */
 export const THUMB_ROWS = 3.6;
-/** Letters of a programme on now with an edge in the colour of its cell (`--cell`), which hides the now line behind them. */
+/** Letters with an edge in the colour of what they stand on (`--cell`), which hides the now line behind them. */
 const LINE_BREAK =
   '[text-shadow:.125rem_0_.0625rem_var(--cell),-.125rem_0_.0625rem_var(--cell),0_.125rem_.125rem_var(--cell),0_-.125rem_.125rem_var(--cell),0_0_.25rem_var(--cell)]';
 /** Under this width, in px, no text fits: a clean narrow block rather than a lone ellipsis. */

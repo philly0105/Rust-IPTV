@@ -6,6 +6,7 @@ import { useToastStore } from '@/ui/Toast';
 
 import { EpgGridPage } from '../components/EpgGridPage';
 import { GRID_DATA_LENGTH, guideDataStart } from '../guide/layout';
+import { moveBy, pickMore, STEP } from '../guide/test/harness';
 import { LivePage } from '../components/LivePage';
 import { HOUR, MINUTE, ms } from '../lib/epgTime';
 import { StalkerPreviewQueue, resetStalkerPreviewSources } from '../lib/stalkerPreviewQueue';
@@ -209,9 +210,9 @@ describe('Stalker preview backoff and answers per source (R3 F3)', () => {
     await new Promise((r) => setTimeout(r, 50));
     const before = callsOf('stalker.epg').length;
 
-    fireEvent.click(screen.getByRole('button', { name: '3 hours earlier' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Previous day' }));
-    fireEvent.click(screen.getByRole('button', { name: '3 hours later' }));
+    moveBy(-STEP);
+    await pickMore('Previous day');
+    moveBy(STEP);
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.getByTestId('guide-unavailable')).toBeTruthy();
     expect(callsOf('stalker.epg').length).toBe(before);

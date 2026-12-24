@@ -21,7 +21,7 @@ import { defaultStart, GRID_DATA_LENGTH, GRID_DATA_STEP, GRID_ROW, guideColumn, 
 import { floorLocal, HOUR, MINUTE, layoutBlocks } from '../../lib/epgTime';
 import * as guideClock from '../../hooks/useNow';
 import { cellTextPadPx, createStickyTitleManager, GRID_NOW_VAR, GuideRow, type GuideRowProps } from '../GuideRow';
-import { createRpcMock, installDomStubs, makeChannel, program, PX_PER_MIN, renderGuide, router, settings, STEP } from './harness';
+import { createRpcMock, installDomStubs, makeChannel, moveBy, program, PX_PER_MIN, renderGuide, router, settings, STEP } from './harness';
 
 const rpcMock = vi.hoisted(() => ({ current: null as null | ReturnType<typeof import('./harness')['createRpcMock']> }));
 vi.mock('@/api/transport', async (orig) => ({
@@ -891,7 +891,7 @@ describe('guide requests', () => {
     fireEvent.scroll(grid);
     await screen.findByRole('button', { name: /^c1 P0,/ });
     // A window nothing is cached for.
-    for (let t = 0; t < 6 * HOUR; t += STEP) fireEvent.click(screen.getByRole('button', { name: 'Later' }));
+    moveBy(6 * HOUR);
     await screen.findByRole('button', { name: /^c1 P6,/ });
     await new Promise((r) => setTimeout(r, 300));
     rpc.calls.length = 0;
@@ -943,7 +943,8 @@ describe('guide requests', () => {
   // after a 6-hour data block line those two are in different blocks: the page must ask for the
   // block the view lands in, once, not for the default start's and then again.
   it.each([
-    ['10 minutes after', 10],
+    // Past the lead the view keeps before now, so it lands behind the line and the default start before it.
+    ['15 minutes after', 15],
     ['10 minutes before', -10],
   ])('a guide opened on now %s a data block line asks for its window once, around where it lands', async (_, minutes) => {
     vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['Date'] });

@@ -8,7 +8,7 @@ import { defaultStart, GRID_ROW } from '../layout';
 import { DAY, HOUR, MINUTE } from '../../lib/epgTime';
 import { hasGuideGap } from '../../lib/guideCoverage';
 import { resetStalkerPreviewSources, StalkerPreviewQueue } from '../../lib/stalkerPreviewQueue';
-import { createRpcMock, installDomStubs, makeChannel, program, renderGuide, settings } from './harness';
+import { createRpcMock, installDomStubs, makeChannel, moveBy, program, renderGuide, settings } from './harness';
 
 const rpcMock = vi.hoisted(() => ({ current: null as null | ReturnType<typeof import('./harness')['createRpcMock']> }));
 vi.mock('@/api/transport', async (orig) => ({
@@ -76,7 +76,7 @@ describe('Xtream programmes in the grid', () => {
     const channelCalls = () => rpc.of('catchup.table').filter((a) => (a as { ref: ItemRef }).ref.itemId === 'c0');
     await waitFor(() => expect(channelCalls()).toHaveLength(1));
 
-    fireEvent.click(screen.getByRole('button', { name: '3 hours earlier' }));
+    moveBy(-3 * HOUR);
     expect(await screen.findByRole('button', { name: /^Earlier provider,/ })).toBeTruthy();
     expect(channelCalls()).toHaveLength(1);
   });
@@ -111,9 +111,9 @@ describe('Xtream programmes in the grid', () => {
     const channelCalls = () => rpc.of('catchup.table').filter((a) => (a as { ref: ItemRef }).ref.itemId === 'c0');
     expect(channelCalls()).toHaveLength(1);
 
-    for (let i = 0; i < 3; i++) fireEvent.click(screen.getByRole('button', { name: '3 hours earlier' }));
+    moveBy(-9 * HOUR);
     expect(await screen.findByRole('button', { name: /^Beyond initial window,/ })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '3 hours later' }));
+    moveBy(3 * HOUR);
     await new Promise((r) => setTimeout(r, SHORT_EPG_SETTLE_MS + 50));
     expect(channelCalls()).toHaveLength(1);
   });
@@ -142,8 +142,7 @@ describe('Xtream programmes in the grid', () => {
     expect(await screen.findByRole('button', { name: /^Current programme,/ })).toBeTruthy();
     const initialGridCalls = rpc.of('epg.grid').length;
     rpc.handlers['epg.grid'] = () => new Promise(() => undefined);
-    fireEvent.click(screen.getByRole('button', { name: '3 hours earlier' }));
-    fireEvent.click(screen.getByRole('button', { name: '3 hours earlier' }));
+    moveBy(-6 * HOUR);
     await waitFor(() => expect(rpc.of('epg.grid').length).toBeGreaterThan(initialGridCalls));
     expect(screen.queryByTestId('guide-no-data')).toBeNull();
     expect(screen.getByRole('button', { name: /^Earlier programme,/ })).toBeTruthy();

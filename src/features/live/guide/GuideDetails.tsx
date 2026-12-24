@@ -11,6 +11,7 @@ import { useLocation, useNavigate } from 'react-router';
 
 import type { Channel, EpgProgram, Source } from '@/api/types';
 import { ProgramActions } from '@/features/recording';
+import { joinList } from '@/shell/dashboard/cards';
 import { Button, Dialog, Skeleton } from '@/ui';
 
 import { useDisplayPrefs } from '../hooks/useDisplayPrefs';
@@ -54,15 +55,7 @@ export function GuideDetails({ programme, ...rest }: GuideDetailsProps) {
       onClose={rest.onClose}
       title={<span dir="auto">{shown?.program.title}</span>}
       description={
-        shown ? (
-          <>
-            <bdi>{name}</bdi>
-            {' · '}
-            {dayName(ms(shown.program.start), rest.now, lang)}
-            {' · '}
-            <bdi>{formatRange(shown.program, lang)}</bdi>
-          </>
-        ) : undefined
+        shown ? joinList([name, dayName(ms(shown.program.start), rest.now, lang), formatRange(shown.program, lang)], lang) : undefined
       }
       size="md"
       testId="program-details"

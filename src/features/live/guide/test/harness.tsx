@@ -6,7 +6,7 @@
  * navigate are exposed, and an RPC double shared by the test files.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import i18next from 'i18next';
 import type { ReactNode } from 'react';
 import { I18nextProvider, initReactI18next } from 'react-i18next';
@@ -34,6 +34,26 @@ export const PX_PER_MIN = GUIDE_ZOOM_SLOT_PX[GUIDE_ZOOM_DEFAULT]! / GRID_SLOT_MI
 export const STEP = guideStep(0);
 /** The grid's own cells and rows: what is chosen in it is named at the top of the page too. */
 export const findGrid = async () => within(await screen.findByRole('grid'));
+
+// The Live tests' own i18n has no guide or common words, only their keys: names match either.
+/** Moves the view by `ms` with the Earlier and Later buttons. */
+export function moveBy(ms: number): void {
+  const button = screen.getByRole('button', { name: ms < 0 ? /^earlier$/i : /^later$/i });
+  for (let moved = 0; moved < Math.abs(ms); moved += STEP) fireEvent.click(button);
+}
+
+/** Picks an entry of the tools' "…" menu. */
+export async function pickMore(name: string): Promise<void> {
+  fireEvent.click(screen.getByRole('button', { name: /^more ?actions$/i }));
+  fireEvent.click(await screen.findByRole('menuitem', { name }));
+}
+
+/** Opens a programme's details from its cell's menu: a first press only chooses it, a second one plays what is on. */
+export async function openDetails(cell: HTMLElement): Promise<HTMLElement> {
+  fireEvent.contextMenu(cell);
+  fireEvent.click(await screen.findByRole('menuitem', { name: /^details$/i }));
+  return screen.findByTestId('program-details');
+}
 
 export const i18n = i18next.createInstance();
 void i18n.use(initReactI18next).init({

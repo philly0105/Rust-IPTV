@@ -3,7 +3,7 @@
 import type { TFunction } from 'i18next';
 
 import { formatClock, formatDay } from '@/features/live/lib/epgTime';
-import { listSeparator } from '@/lib/intl';
+import { dateTimeFormat, intlLocale, listSeparator } from '@/lib/intl';
 
 import { isTimed } from './actions';
 import type { Game, GameTeam } from './types';
@@ -66,11 +66,20 @@ export function clockLabel(game: Game, lang: string, t: T, short = false): strin
   }
 }
 
-/** "8:20 PM", "TBD" without a real time, and "Fri, 1:20 AM" for a late Eastern game that falls on the next day further east. */
+/** Spaces a line does not break at. */
+const unbroken = (text: string): string => text.replace(/\s/g, '\u00a0');
+
+/**
+ * "8:20 PM", "TBD" without a real time, and "Fri, 1:20 AM" for a late Eastern game that falls on the next day
+ * further east: the weekday alone, for the date is the picked day's own or the one after it. A line that is too
+ * short for both breaks between the two and nowhere else.
+ */
 export function startLabel(game: Game, lang: string, t: T): string {
   if (!isTimed(game)) return t('tbd');
-  const time = formatClock(game.startMs, lang);
-  return localDate(game.startMs) === game.etDate ? time : t('dayTime', { day: formatDay(game.startMs, lang), time });
+  const time = unbroken(formatClock(game.startMs, lang));
+  if (localDate(game.startMs) === game.etDate) return time;
+  const day = dateTimeFormat(intlLocale(lang), { weekday: 'short' }).format(game.startMs);
+  return t('dayTime', { day: unbroken(day), time });
 }
 
 /** The same with the day in front, for a game that stands alone: "Today, 8:20 PM", "Fri, Dec 25, 8:20 PM", or the day alone once it is over. */

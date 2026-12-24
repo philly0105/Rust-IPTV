@@ -71,7 +71,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-// The guide's search field is in the shell header's search slot.
+// The guide's search field is in the page's head.
 const GRID = [
   {
     path: '/epg',

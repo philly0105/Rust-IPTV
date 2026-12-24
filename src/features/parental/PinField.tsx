@@ -61,6 +61,8 @@ export function PinField({
   const [focused, setFocused] = useState(false);
   // Four slots to start, one more per digit typed, up to eight.
   const slots = Math.min(PIN_MAX, Math.max(PIN_MIN, value.length + 1));
+  // The slot that wears the focus ring: the one the next digit goes into, or the last once all are full.
+  const here = Math.min(value.length, slots - 1);
 
   const onPaste = (e: ClipboardEvent<HTMLInputElement>) => {
     e.preventDefault();
@@ -79,40 +81,27 @@ export function PinField({
 
   return (
     <div className="flex w-full flex-col items-center gap-3" data-testid={testId}>
-      <div className="flex w-full max-w-full items-center justify-center gap-1">
+      {/* The slots stand in the middle of the dialog, the eye beside them; from five digits on they share the room. */}
+      <div className="grid w-full grid-cols-[minmax(0,1fr)_minmax(0,auto)_minmax(2.75rem,1fr)] items-center">
         <div
           ref={slotsRef}
           dir="ltr"
-          className={cn(
-            'relative flex min-w-0 justify-center gap-1.5 rounded-lg p-1.5 sm:gap-2',
-            'focus-within:ring-2 focus-within:ring-focus',
-            disabled && 'opacity-50',
-          )}
+          className={cn('relative col-start-2 flex min-w-0 justify-center', slots > PIN_MIN ? 'gap-1.5' : 'gap-2.5', disabled && 'opacity-50')}
         >
           {Array.from({ length: slots }, (_, i) => {
             const digit = value[i];
-            const caret = focused && !disabled && i === value.length;
+            const current = focused && !disabled && i === here;
             return (
               <span
                 key={i}
                 aria-hidden
                 data-filled={digit !== undefined || undefined}
                 className={cn(
-                  'relative flex h-12 w-10 min-w-0 shrink items-center justify-center rounded-md border bg-surface-2 font-numeric text-xl text-fg tabular',
-                  'motion-safe:transition-[border-color,background-color] motion-safe:duration-150',
-                  // A filled cell firms up neutrally; only the cell taking the next digit wears the focus colour.
-                  invalid ? 'border-danger' : caret ? 'border-focus' : digit !== undefined ? 'border-fg-muted' : 'border-border',
-                  digit !== undefined && !invalid && 'bg-surface-3',
+                  'flex h-15 w-13 min-w-0 shrink items-center justify-center rounded-lg bg-field font-numeric text-title text-fg tabular',
+                  current ? 'inset-ring-2 inset-ring-focus' : invalid ? 'inset-ring-2 inset-ring-danger' : 'inset-ring inset-ring-border',
                 )}
               >
-                {digit === undefined ? null : revealed ? (
-                  digit
-                ) : (
-                  <span className="size-2.5 rounded-full bg-accent shadow-[0_0_10px_var(--color-glow)]" />
-                )}
-                {caret ? (
-                  <span className="absolute inset-x-2.5 bottom-1.5 h-0.5 rounded-full bg-accent motion-safe:animate-pulse" />
-                ) : null}
+                {digit === undefined ? null : revealed ? digit : <span className="size-3 rounded-full bg-fg" />}
               </span>
             );
           })}
@@ -146,13 +135,13 @@ export function PinField({
             onPaste={(e) => (disabled ? e.preventDefault() : onPaste(e))}
             onFocus={() => setFocused(true)}
             onBlur={() => setFocused(false)}
-            className="absolute inset-0 h-full w-full cursor-text rounded-lg text-base caret-transparent opacity-0 aria-disabled:cursor-not-allowed"
+            className="absolute inset-0 h-full w-full cursor-text text-base caret-transparent opacity-0 aria-disabled:cursor-not-allowed"
           />
         </div>
         <IconButton
           label={revealed ? t('hidePin') : t('showPin')}
           pressed={revealed}
-          icon={revealed ? <EyeOff aria-hidden size={18} /> : <Eye aria-hidden size={18} />}
+          icon={revealed ? <EyeOff aria-hidden size={20} /> : <Eye aria-hidden size={20} />}
           onClick={() => onRevealedChange(!revealed)}
           data-testid={`${testId}-reveal`}
         />
@@ -160,20 +149,21 @@ export function PinField({
 
       {message}
 
-      <div role="group" aria-label={t('keypad')} dir="ltr" className="grid grid-cols-3 gap-2" data-testid={`${testId}-keypad`}>
+      {/* As wide as the four slots over it. */}
+      <div role="group" aria-label={t('keypad')} dir="ltr" className="grid w-full max-w-[14.875rem] grid-cols-3 gap-2.5" data-testid={`${testId}-keypad`}>
         {KEYS.map((k) => (
           <KeypadKey key={k} label={k} disabled={disabled} onPress={() => press(k)}>
             {k}
           </KeypadKey>
         ))}
         <KeypadKey label={t('clearPin')} disabled={disabled || value.length === 0} onPress={() => press('clear')} muted>
-          <X aria-hidden size={18} />
+          <X aria-hidden size={20} />
         </KeypadKey>
         <KeypadKey label="0" disabled={disabled} onPress={() => press('0')}>
           0
         </KeypadKey>
         <KeypadKey label={t('deleteDigit')} disabled={disabled || value.length === 0} onPress={() => press('back')} muted>
-          <Delete aria-hidden size={18} />
+          <Delete aria-hidden size={20} />
         </KeypadKey>
       </div>
     </div>
@@ -203,10 +193,10 @@ function KeypadKey({
       onMouseDown={(e) => e.preventDefault()}
       onClick={onPress}
       className={cn(
-        'flex h-12 w-16 items-center justify-center rounded-md border border-border bg-surface-2 font-numeric text-xl tabular select-none sm:w-[4.5rem]',
-        'hover:bg-surface-3 active:bg-pressed disabled:cursor-not-allowed disabled:opacity-40',
-        'motion-safe:transition-colors motion-safe:active:translate-y-px',
-        muted ? 'text-fg-muted' : 'text-fg',
+        'flex h-13 items-center justify-center rounded-lg font-numeric text-title-sm tabular select-none active:bg-pressed disabled:cursor-not-allowed disabled:opacity-40',
+        'motion-safe:transition-colors',
+        // Digits are keys; what takes them back is quieter until the pointer is on it.
+        muted ? 'text-fg-muted not-disabled:hover:bg-hover not-disabled:hover:text-fg' : 'bg-hover text-fg not-disabled:hover:bg-active',
       )}
     >
       {children}

@@ -72,14 +72,14 @@ export function renderAt(path: string, routes: { path: string; element: ReactNod
 
 /**
  * The guide grid's cell for the programme `title`: a button in the row that shows the title, named
- * after it. (The top of the page may name the same programme.) The wait polls the title text, not the role. A role query works out the accessible
- * name of every button in the grid, tens of ms in jsdom and far more on a busy machine, and
- * findByRole repeats it on every DOM change and every 50 ms: that held up the very render it waited
- * for until the 1 s default ran out. The role and name are checked once the title is there, within
- * its row, so the check stays cheap. The cell itself comes after the grid's timers, animation frames
- * and, on a portal, its spaced requests, which took up to 2 s with three test runs in parallel. The
- * wait allows 4 s: under the 5 s a test gets, so a missing cell fails with its own message rather
- * than the test's timeout.
+ * after it. It looks in the grid only: the top of the page may name the same programme. The wait
+ * polls the title text, not the role. A role query works out the accessible name of every button in
+ * the grid, tens of ms in jsdom and far more on a busy machine, and findByRole repeats it on every
+ * DOM change and every 50 ms: that held up the very render it waited for until the 1 s default ran
+ * out. The role and name are checked once the title is there, within its row, so the check stays
+ * cheap. The cell itself comes after the grid's timers, animation frames and, on a portal, its
+ * spaced requests, which took up to 2 s with three test runs in parallel. The wait allows 4 s: under
+ * the 5 s a test gets, so a missing cell fails with its own message rather than the test's timeout.
  */
 export async function findCell(title: string): Promise<HTMLElement> {
   const grid = await screen.findByTestId('epg-grid', undefined, { timeout: 4000 });

@@ -11,7 +11,7 @@
  * hex, so no browser needs oklch() support.
  */
 
-import { oklchHex } from './tint';
+import { oklchFit } from './tint';
 
 /** What a picture lends the room: OKLCH chroma and hue (degrees). */
 export interface RoomSeed {
@@ -125,22 +125,6 @@ export function rgbToOklch(red: number, green: number, blue: number): [l: number
   return [L, Math.hypot(A, B), ((Math.atan2(B, A) * 180) / Math.PI + 360) % 360];
 }
 
-/**
- * OKLCH as hex, giving up chroma, never lightness, when a screen cannot show the colour. Clipping
- * the channels (oklchHex on its own) would brighten or darken it, and with it every contrast here.
- */
-function fitHex(l: number, c: number, h: number): string {
-  const rgbOf = (chroma: number) => channels(oklchHex(l, chroma, h));
-  let chroma = c;
-  while (chroma > 0) {
-    const [L] = rgbToOklch(...rgbOf(chroma));
-    const [, C] = rgbToOklch(...rgbOf(chroma));
-    if (Math.abs(L - l) < 0.006 && Math.abs(C - chroma) < 0.008) break;
-    chroma = Math.max(0, chroma - 0.004);
-  }
-  return toHex(rgbOf(chroma));
-}
-
 /** Yellow and green go muddy when they are darkened. */
 const muddy = (h: number): boolean => h >= 70 && h <= 156;
 
@@ -175,11 +159,11 @@ export function roomColors(seed: RoomSeed, theme: RoomTheme): RoomColors {
   const oled = theme === 'oled';
   // A grey picture still gives a room with a breath of colour; a neon one is calmed.
   const c = oled ? Math.min(seed.c, 0.02) : clamp(seed.c * 0.72, 0.026, 0.098);
-  const room = oled ? '#000000' : fitHex(s.room, c, h);
-  const deep = fitHex(s.deep, c * 0.72, h);
-  const lift = fitHex(s.lift, c * 0.96, h);
-  const pale = fitHex(0.915, Math.min(0.055, 0.016 + seed.c * 0.3), h);
-  const ink = fitHex(0.21, Math.min(0.05, c * 0.7), h);
+  const room = oled ? '#000000' : oklchFit(s.room, c, h);
+  const deep = oklchFit(s.deep, c * 0.72, h);
+  const lift = oklchFit(s.lift, c * 0.96, h);
+  const pale = oklchFit(0.915, Math.min(0.055, 0.016 + seed.c * 0.3), h);
+  const ink = oklchFit(0.21, Math.min(0.05, c * 0.7), h);
   const out: RoomColors = {
     bg: room,
     surface: oled ? '#000000' : mix(deep, room, 0.62),
@@ -195,7 +179,7 @@ export function roomColors(seed: RoomSeed, theme: RoomTheme): RoomColors {
     lift,
     pale,
     ink,
-    light: fitHex(0.62, clamp(seed.c * 1.15, 0.05, 0.17), h),
+    light: oklchFit(0.62, clamp(seed.c * 1.15, 0.05, 0.17), h),
     accent: pale,
     'accent-hover': '#ffffff',
     'accent-pressed': mix(pale, room, 0.86),
@@ -258,5 +242,5 @@ export function seedOfPixels(data: ArrayLike<number>): RoomSeed | null {
 /** The two tones of a card with no picture (a channel's logo on its own colour): lit at the top, falling off below. */
 export function identTones(seed: RoomSeed): readonly [string, string] {
   const c = clamp(seed.c * 0.85, 0.018, 0.12);
-  return [fitHex(0.44, c, seed.h), fitHex(0.29, c * 0.85, seed.h)];
+  return [oklchFit(0.44, c, seed.h), oklchFit(0.29, c * 0.85, seed.h)];
 }

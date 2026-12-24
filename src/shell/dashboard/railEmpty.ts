@@ -4,9 +4,9 @@ import type { QueryClient } from '@tanstack/react-query';
  * "This rail loaded empty last time" flags. A flagged rail skips its loading
  * skeleton on the next dashboard visit (it would most likely just collapse).
  * Set only by a rail whose own query succeeded with no items; cleared as soon
- * as data for that rail shows up anywhere in the query cache. The hero keeps
- * one too (`hero`, SH-hero-skeleton-flash): a new or M3U-only user has nothing
- * to rotate, and its 22rem placeholder showed and collapsed on every start.
+ * as data for that rail shows up anywhere in the query cache. The top picture keeps
+ * one too (`hero`, SH-hero-skeleton-flash): with nothing to offer yet, its tall
+ * placeholder would show and collapse on every start.
  */
 const RAIL_EMPTY_KEY = 'tsrust.dashRailEmpty.';
 
@@ -37,13 +37,13 @@ export function railsWithContent(cmd: string, data: unknown): string[] {
   const list = data as Ref[];
   switch (cmd) {
     case 'positions.continueWatching':
-      return ['continue-watching', 'hero'];
+      return ['up-next', 'hero'];
     case 'favorites.list':
-      return [...(list.some(isLive) ? ['live-favorites'] : []), ...(list.some(isVod) ? ['favorite-vod'] : [])];
+      return [...(list.some(isLive) ? ['up-next', 'hero'] : []), ...(list.some(isVod) ? ['favorite-vod'] : [])];
     case 'recent.list':
-      return list.some(isLive) ? ['recent-live'] : [];
+      return list.some(isLive) ? ['recent-live', 'hero'] : [];
     case 'catalog.recentlyAdded':
-      return ['recently-added', 'hero'];
+      return [...(list.some((x) => x.ref?.contentType === 'series') ? ['new-shows'] : []), ...(list.some((x) => x.ref?.contentType === 'movie') ? ['new-movies'] : []), 'hero'];
     default:
       return [];
   }

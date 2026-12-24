@@ -30,20 +30,40 @@ const srgb = (v: number) => {
   return c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055;
 };
 
-/** OKLCH (lightness 0..1, chroma, hue in degrees) as `#rrggbb`, clipped into sRGB. */
-export function oklchHex(l: number, c: number, h: number): string {
+/** OKLCH (lightness 0..1, chroma, hue in degrees) as linear light, red to blue: under 0 or over 1 where a screen cannot show it. */
+function oklchLight(l: number, c: number, h: number): [number, number, number] {
   const rad = (h * Math.PI) / 180;
   const a = c * Math.cos(rad);
   const b = c * Math.sin(rad);
   const l3 = (l + 0.3963377774 * a + 0.2158037573 * b) ** 3;
   const m3 = (l - 0.1055613458 * a - 0.0638541728 * b) ** 3;
   const s3 = (l - 0.0894841775 * a - 1.291485548 * b) ** 3;
-  const rgb = [
+  return [
     4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3,
     -1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3,
     -0.0041960863 * l3 - 0.7034186147 * m3 + 1.707614701 * s3,
   ];
-  return `#${rgb.map((v) => Math.round(srgb(v) * 255).toString(16).padStart(2, '0')).join('')}`;
+}
+
+const hexOf = (light: readonly number[]) => `#${light.map((v) => Math.round(srgb(v) * 255).toString(16).padStart(2, '0')).join('')}`;
+
+/** OKLCH (lightness 0..1, chroma, hue in degrees) as `#rrggbb`, clipped into sRGB. */
+export function oklchHex(l: number, c: number, h: number): string {
+  return hexOf(oklchLight(l, c, h));
+}
+
+/**
+ * The same, giving up chroma, never lightness or hue, when a screen cannot show the colour. Clipped,
+ * it would turn: the dark brown under a sunset came out blood red.
+ */
+export function oklchFit(l: number, c: number, h: number): string {
+  let chroma = c;
+  let light = oklchLight(l, chroma, h);
+  while (chroma > 0 && light.some((v) => v < -0.0005 || v > 1.0005)) {
+    chroma = Math.max(0, chroma - 0.004);
+    light = oklchLight(l, chroma, h);
+  }
+  return hexOf(light);
 }
 
 /** `#rrggbb` at an opacity, as `#rrggbbaa`. */

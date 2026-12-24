@@ -10,8 +10,10 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { itemKey, type WatchlistEntry } from '@/api/types';
+import { GridMyListProvider } from '@/features/vod/components/PosterCard';
+import { useRailCardBase } from '@/features/vod/hooks/useRailCardWidth';
 import { snapshotTitle } from '@/lib/title';
-import { PosterCard, itemPath, joinList } from '@/shell/dashboard/cards';
+import { RailPoster, useOpenPosters } from '@/shell/dashboard/cards';
 
 import { DashboardRail, usePendingRemovals, useSettings } from '../deps';
 import { useMyList } from '../hooks/useMyList';
@@ -28,8 +30,16 @@ export interface MyListRailProps {
   hideError?: boolean;
 }
 
+/** What is known of a saved title, for its poster and the card that opens from it. */
+function titleOfEntry({ ref, snapshot }: WatchlistEntry) {
+  // Older snapshots hold the provider's raw name ("EN - Heat (1995)"); show what the VOD cards show.
+  const base = snapshotTitle(ref, snapshot.title);
+  const year = Number(snapshot.subtitle) || base.year;
+  return { ref, title: base.title, ...(year ? { year } : {}), ...(snapshot.posterUrl ? { posterUrl: snapshot.posterUrl } : {}) };
+}
+
 export function MyListRail({ hideError = false }: MyListRailProps = {}) {
-  const { t, i18n } = useTranslation('mylist');
+  const { t } = useTranslation('mylist');
   const settings = useSettings();
   // The command's default staleTime: every write that changes a Watched tag invalidates the key
   // (watchlist.changed, the player's finishing save and the mark-watched actions through
@@ -41,50 +51,42 @@ export function MyListRail({ hideError = false }: MyListRailProps = {}) {
     const visible = hidden.size > 0 ? query.data.filter((e) => !hidden.has(e.ref.sourceId)) : query.data;
     return visible.slice(0, MY_LIST_RAIL_LIMIT);
   }, [query.data, hidden]);
+  const open = useOpenPosters(titleOfEntry);
+  const width = useRailCardBase();
 
   if (settings.data?.dashboardRails.myList === false) return null;
   const total = query.data ? query.data.filter((e) => !hidden.has(e.ref.sourceId)).length : 0;
 
   return (
-    <DashboardRail<WatchlistEntry>
-      id="my-list"
-      title={t('title')}
-      items={items}
-      loading={query.isPending}
-      loaded={query.isSuccess}
-      error={hideError ? undefined : (query.error ?? undefined)}
-      errorHint={t('errorHint')}
-      onRetry={() => void query.refetch()}
-      seeAll={{ to: MY_LIST_PATH, label: t('seeAll') }}
-      meta={
-        total > 0 ? (
-          <span className="shrink-0 text-caption text-fg-subtle tabular-nums" data-testid="mylist-rail-count">
-            {t('count', { count: total })}
-          </span>
-        ) : undefined
-      }
-      getKey={(e) => itemKey(e.ref)}
-      cardWidth={168}
-      skeletonAspect={2 / 3}
-      renderCard={(e, rail) => {
-        const subtitle = e.snapshot.subtitle ?? (e.ref.contentType === 'series' ? t('typeSeries') : t('typeMovie'));
-        // Older snapshots hold the provider's raw name ("EN - Heat (1995)"); show what the VOD cards show.
-        const title = snapshotTitle(e.ref, e.snapshot.title).title;
-        return (
-          <PosterCard
-            rail={rail}
-            title={title}
-            subtitle={subtitle}
-            posterUrl={e.snapshot.posterUrl}
-            to={itemPath(e.ref)}
-            myList={{ itemRef: e.ref, snapshot: e.snapshot }}
-            // Every title here is saved: the toggle shows on hover and focus only, not on every poster.
-            myListMark="hover"
-            watched={e.watched}
-            ariaLabel={joinList([title, subtitle, e.watched && t('watched')], i18n.language)}
-          />
-        );
-      }}
-    />
+    <GridMyListProvider>
+      <DashboardRail<WatchlistEntry>
+        id="my-list"
+        title={t('title')}
+        items={items}
+        loading={query.isPending}
+        loaded={query.isSuccess}
+        error={hideError ? undefined : (query.error ?? undefined)}
+        errorHint={t('errorHint')}
+        onRetry={() => void query.refetch()}
+        seeAll={{ to: MY_LIST_PATH, label: t('seeAll') }}
+        meta={
+          total > 0 ? (
+            <span className="shrink-0 text-ui text-fg-subtle tabular max-sm:hidden" data-testid="mylist-rail-count">
+              {t('count', { count: total })}
+            </span>
+          ) : undefined
+        }
+        getKey={(e) => itemKey(e.ref)}
+        cardWidth={width}
+        phoneCardWidth={width}
+        skeletonAspect={2 / 3}
+        bare
+        open={open}
+        renderCard={(e, rail) => {
+          const { title, year, posterUrl } = titleOfEntry(e);
+          return <RailPoster rail={rail} itemRef={e.ref} title={title} year={year} posterUrl={posterUrl} watched={e.watched} />;
+        }}
+      />
+    </GridMyListProvider>
   );
 }

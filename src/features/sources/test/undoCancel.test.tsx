@@ -5,7 +5,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { chooseCardAction, confirmDiscard, eagerRoutes, installDomStubs, makeSource, renderAt, rpcMock } from './harness';
+import { confirmDiscard, eagerRoutes, installDomStubs, makeSource, removeCard, renderAt, rpcMock } from './harness';
 
 vi.mock('@/api/transport', async (orig) => ({
   ...(await orig<typeof import('@/api/transport')>()),
@@ -25,7 +25,7 @@ const { useToastStore, dismissToast } = await import('@/ui');
 const { handleImportEvent, resetProgressForTests, useImportProgressStore } = await import('../lib/progress');
 const { flushPendingRemovals, resetPendingRemovalsForTests, scheduleRemoval, usePendingRemovals, UNDO_MS } = await import('../lib/pendingRemoval');
 const { ImportProgressView } = await import('../components/ImportProgressView');
-const { maskMac, sourceOrigin } = await import('../components/SourceCard');
+const { maskMac, sourceOrigin } = await import('../lib/origin');
 const { classifySourceError, splitErrorText } = await import('../lib/sourceError');
 const { importErrorCode, importSummaryKey, isCancelledImportError, nextStepKey, summaryKey } = await import('../lib/errors');
 const { displayHost, suggestName } = await import('../lib/validate');
@@ -62,7 +62,7 @@ describe('remove with undo (C9)', () => {
     rpcMock.handlers['sources.remove'] = () => null;
     renderAt(routes(), '/sources');
     await waitFor(() => expect(cards()).toEqual(['a', 'b']));
-    chooseCardAction('Remove');
+    removeCard();
     await waitFor(() => expect(cards()).toEqual(['b']));
   }
 
@@ -604,20 +604,22 @@ describe('review round 1', () => {
     renderAt(routes(), '/sources');
     await waitFor(() => expect(cards()).toEqual(['m', 'a']));
     const [m, a] = screen.getAllByTestId('source-card');
-    // The list's columns on every card, right-aligned against the actions, so each column holds one
-    // kind of count (review round 2); only the columns some card uses (no radio here, SS-10). The
-    // playlist never imported: no count is known yet, so every column is a dash.
+    // The list's columns on every card, so each column holds one kind of count (review round 2);
+    // only the columns some card uses (no radio here, SS-10). The playlist never imported: no
+    // count is known yet, so every column is a dash.
     const columns = (card: HTMLElement) => within(card).getAllByTestId('source-stat').map((e) => e.dataset['stat']);
     expect(columns(m!)).toEqual(['channels', 'movies', 'series']);
     expect(columns(a!)).toEqual(['channels', 'movies', 'series']);
     const empty = (card: HTMLElement) => within(card).getAllByTestId('source-stat').filter((e) => e.dataset['empty'] === '').map((e) => e.dataset['stat']);
     expect(empty(m!)).toEqual(['channels', 'movies', 'series']);
-    expect(within(m!).queryByTestId('source-stats-line')).toBeNull();
     expect(empty(a!)).toEqual([]);
-    for (const slot of [...within(m!).getAllByTestId('source-stat'), ...within(a!).getAllByTestId('source-stat')]) expect(slot.className).toContain('min-w-16');
-    // The same three action places on every card (Refresh, Edit, More), so they line up down the list.
-    expect(within(m!).getByTestId('source-actions').children).toHaveLength(3);
-    expect(within(a!).getByTestId('source-actions').children).toHaveLength(3);
+    // Both cards divide their width the same way.
+    const template = (card: HTMLElement) => within(card).getByTestId('source-stats').style.getPropertyValue('--facts');
+    expect(template(m!)).not.toBe('');
+    expect(template(a!)).toBe(template(m!));
+    // The same places on every card (Refresh, Edit, Remove, More), so they line up down the list.
+    expect(within(m!).getByTestId('source-actions').children).toHaveLength(4);
+    expect(within(a!).getByTestId('source-actions').children).toHaveLength(4);
     expect(within(m!).queryByTestId('source-refreshed')).toBeNull();
     expect(within(m!).queryByText('Not refreshed yet')).toBeNull();
     expect(within(a!).getByTestId('source-refreshed')).toBeTruthy();

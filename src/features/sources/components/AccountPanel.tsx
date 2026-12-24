@@ -10,6 +10,7 @@ import { Badge, Button, ErrorState, Skeleton } from '@/ui';
 import { intlLocale, listSeparator } from '@/lib/intl';
 import { absoluteTime, formatCount, relativeTime } from '../lib/format';
 import { redactText } from '../lib/redact';
+import { Disclosure, FORM_LIST } from './parts';
 
 type Tone = 'success' | 'warning' | 'danger' | 'neutral';
 
@@ -102,7 +103,7 @@ export function rawRows(raw: Record<string, unknown> | null | undefined): [strin
 function Row({ label, children, testId }: { label: string; children: ReactNode; testId?: string }) {
   return (
     <div className="flex flex-col gap-0.5 px-4 py-3 @xl:flex-row @xl:items-baseline @xl:gap-6" data-testid={testId}>
-      <dt className="w-44 shrink-0 text-sm text-fg-muted">{label}</dt>
+      <dt className="w-44 shrink-0 text-body-sm text-fg-muted">{label}</dt>
       <dd className="min-w-0 break-words text-fg">{children}</dd>
     </div>
   );
@@ -117,7 +118,7 @@ function When({ iso, lang, expiry }: { iso: string | undefined; lang: string; ex
   return (
     <span className="flex flex-wrap items-baseline gap-x-2">
       <span className="tabular-nums">{abs}</span>
-      {rel ? <span className={expiry && past ? 'text-sm text-danger' : 'text-sm text-fg-muted'}>{expiry && past ? t('accountExpired', { when: rel }) : rel}</span> : null}
+      {rel ? <span className={expiry && past ? 'text-body-sm text-danger' : 'text-body-sm text-fg-muted'}>{expiry && past ? t('accountExpired', { when: rel }) : rel}</span> : null}
     </span>
   );
 }
@@ -137,7 +138,7 @@ function Frame({ children, onRefresh, fetching }: { children: ReactNode; onRefre
   return (
     <div className="@container flex flex-col gap-3" data-testid="account-panel">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-fg-muted">{t('accountLead')}</p>
+        <p className="text-body-sm text-fg-muted">{t('accountLead')}</p>
         <Button size="sm" variant="ghost" icon={<RefreshCw aria-hidden className="size-4" />} loading={fetching} onClick={onRefresh} data-testid="account-refresh">
           {t('accountRefresh')}
         </Button>
@@ -163,7 +164,7 @@ function XtreamAccountView({ sourceId }: { sourceId: string }) {
   const formats = a.allowedOutputFormats?.filter(Boolean) ?? [];
   return (
     <Frame onRefresh={refresh} fetching={q.isFetching}>
-      <dl className="flex flex-col divide-y divide-divider rounded-lg border border-edge bg-surface">
+      <dl className={FORM_LIST}>
         <Row label={t('accountStatus')} testId="account-status">
           <StatusBadge status={a.status} />
         </Row>
@@ -221,9 +222,9 @@ function StalkerAccountView({ sourceId }: { sourceId: string }) {
   const empty = !a.status && !a.expDate && !a.tariff && rows.length === 0;
   return (
     <Frame onRefresh={refresh} fetching={q.isFetching}>
-      <dl className="flex flex-col divide-y divide-divider rounded-lg border border-edge bg-surface">
+      <dl className={FORM_LIST}>
         <Row label={t('accountMac')}>
-          <span className="font-mono text-sm">{a.mac}</span>
+          <span className="font-mono text-body-sm">{a.mac}</span>
         </Row>
         <Row label={t('accountStatus')} testId="account-status">
           {a.status ? <StatusBadge status={a.status} /> : <span className="text-fg-muted">{t('accountUnknown')}</span>}
@@ -233,18 +234,17 @@ function StalkerAccountView({ sourceId }: { sourceId: string }) {
         </Row>
         <Row label={t('accountTariff')}>{a.tariff ?? <span className="text-fg-muted">{t('accountUnknown')}</span>}</Row>
       </dl>
-      {empty ? <p className="text-sm text-fg-muted" data-testid="account-empty">{t('accountEmpty')}</p> : null}
+      {empty ? <p className="text-body-sm text-fg-muted" data-testid="account-empty">{t('accountEmpty')}</p> : null}
       {rows.length > 0 ? (
-        <details className="group rounded-lg border border-edge bg-surface" data-testid="account-raw">
-          <summary className="cursor-pointer select-none rounded-lg px-4 py-3 text-sm font-medium text-fg hover:bg-hover active:bg-active">{t('accountPortalDetails', { count: rows.length })}</summary>
-          <dl className="flex flex-col divide-y divide-divider border-t border-divider">
+        <Disclosure label={t('accountPortalDetails', { count: rows.length })} open={false} testId="account-raw">
+          <dl className="-mx-4 flex flex-col divide-y divide-divider">
             {rows.map(([k, v]) => (
               <Row key={k} label={k}>
-                <span className="text-sm">{redactText(v)}</span>
+                <span className="text-body-sm">{redactText(v)}</span>
               </Row>
             ))}
           </dl>
-        </details>
+        </Disclosure>
       ) : null}
     </Frame>
   );

@@ -164,14 +164,14 @@ describe('inline validation in the add dialog', () => {
 });
 
 describe('add dialog opened by a link (v-setup-07)', () => {
-  it('Escape hands focus to the first kind tile when there are no sources, and to Add a source when there are', async () => {
+  it('Escape hands focus to the button that opens the form, with or without sources', async () => {
     await openAdd();
     fireEvent.keyDown(dialog(), { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await waitFor(() => expect(document.activeElement?.closest('[data-testid="sources-onboarding"]')).not.toBeNull());
+    await waitFor(() => expect(document.activeElement?.getAttribute('data-testid')).toBe('sources-add'));
     cleanup();
     rpcMock.handlers['sources.list'] = () => [xtream('x')];
-    renderAt(routes(), '/sources?add=1');
+    renderAt(routes(), '/sources?add=1&kind=m3u');
     fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape' });
     await waitFor(() => expect(document.activeElement?.getAttribute('data-testid')).toBe('sources-add'));
   });
@@ -541,8 +541,9 @@ describe('refresh failures', () => {
   });
 
   it('offers Re-import on a pasted playlist, and Refresh all for it (FW-M3U-SERIES-MIGRATION)', async () => {
-    rpcMock.handlers['sources.list'] = () => [makeSource('p', { name: 'Pasted', m3u: { origin: 'text', headers: {} } })];
-    rpcMock.handlers['sources.refresh'] = () => makeSource('p', { name: 'Pasted', m3u: { origin: 'text', headers: {} } });
+    const text = (id: string, name: string) => makeSource(id, { name, m3u: { origin: 'text', headers: {} } });
+    rpcMock.handlers['sources.list'] = () => [text('p', 'Pasted'), text('q', 'Uploaded')];
+    rpcMock.handlers['sources.refresh'] = () => text('p', 'Pasted');
     renderAt(routes(), '/sources');
     const btn = await screen.findByTestId('sources-refresh-all');
     expect((btn as HTMLButtonElement).disabled).toBe(false);

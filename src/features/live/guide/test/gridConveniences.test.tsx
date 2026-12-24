@@ -1,7 +1,7 @@
 /**
  * Audit batch 5 (feature lane): the guide's row menu gets "Match guide channel" and a favorite
  * toggle (F-GUIDE-MENU), the no-data notice points at matching once guides are loaded
- * (F-GUIDE-NOMATCH), the time scale zooms with buttons and Ctrl+scroll, the group select shows
+ * (F-GUIDE-NOMATCH), the time scale zooms from the menu and with Ctrl+scroll, the scope shows
  * favorites or a custom list (F-GUIDE-CONVENIENCES), and a programme opened from outside the guide
  * lands on its row (F-SEARCH-PROGRAMMES).
  */
@@ -16,7 +16,7 @@ import { defaultStart } from '../layout';
 import { preloadScopePickerList } from '../../components/ScopePicker';
 import { guideHitLink } from '../programmeSearch';
 import { GUIDE_ZOOM_SLOT_PX } from '../zoom';
-import { createRpcMock, hit, installDomStubs, makeChannel, renderGuide, router, settings } from './harness';
+import { createRpcMock, hit, installDomStubs, makeChannel, pickMore, renderGuide, router, settings } from './harness';
 
 const rpcMock = vi.hoisted(() => ({ current: null as null | ReturnType<typeof import('./harness')['createRpcMock']> }));
 vi.mock('@/api/transport', async (orig) => ({
@@ -149,14 +149,17 @@ describe('the no-data notice (F-GUIDE-NOMATCH)', () => {
 describe('zoom (F-GUIDE-CONVENIENCES)', () => {
   const slotWidth = () => (screen.getAllByRole('columnheader')[1] as HTMLElement).style.width;
 
-  it('steps the time scale with the buttons, keeps the step, and zooms with Ctrl+scroll', async () => {
+  it('steps the time scale from the menu, keeps the step, and zooms with Ctrl+scroll', async () => {
     await openGuide();
     expect(slotWidth()).toBe(`${GUIDE_ZOOM_SLOT_PX[2]}px`);
-    fireEvent.click(screen.getByTestId('guide-zoom-in'));
+    await pickMore('Zoom in');
     expect(slotWidth()).toBe(`${GUIDE_ZOOM_SLOT_PX[3]}px`);
     expect(localStorage.getItem('tsrust.guideZoom')).toBe('3');
-    fireEvent.click(screen.getByTestId('guide-zoom-in'));
-    expect(screen.getByTestId('guide-zoom-in').hasAttribute('disabled')).toBe(true);
+    await pickMore('Zoom in');
+    // The widest step: the menu says there is no further.
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    expect((await screen.findByRole('menuitem', { name: 'Zoom in' })).getAttribute('aria-disabled')).toBe('true');
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
 
     // Ctrl+scroll down zooms out; a burst of wheel events moves one step.
     const grid = screen.getByTestId('epg-grid');
@@ -184,8 +187,8 @@ describe('zoom (F-GUIDE-CONVENIENCES)', () => {
 });
 
 describe('favorites and list views (F-GUIDE-CONVENIENCES)', () => {
-  // LG-11: the group picker is a combobox button opening a sectioned listbox.
-  const group = () => screen.getByRole('combobox', { name: 'Group' });
+  // LG-11: the scope is a combobox button opening a sectioned listbox.
+  const group = () => screen.getByRole('combobox', { name: 'Channels' });
   const choose = (name: string | RegExp) => {
     fireEvent.click(group());
     fireEvent.click(screen.getByRole('option', { name }));
@@ -193,7 +196,7 @@ describe('favorites and list views (F-GUIDE-CONVENIENCES)', () => {
   const fav = (ch: Channel, position: number): FavoriteEntry => ({ ref: ch.ref, position, addedAt: '2026-01-01T00:00:00Z', snapshot: { title: ch.name, contentType: 'live' } });
   const rows = () => [...document.querySelectorAll<HTMLElement>('[data-channel-row]')].map((el) => el.textContent ?? '');
 
-  it('the group select shows the source’s favorites in favorites order', async () => {
+  it('the scope shows the source’s favorites in favorites order', async () => {
     rpc.handlers['favorites.list'] = () => [fav(CHANNELS[5]!, 1), fav(CHANNELS[7]!, 0), { ...fav(CHANNELS[9]!, 2), ref: { sourceId: 'src1', contentType: 'radio', itemId: 'r9' } }];
     rpc.handlers['catalog.items'] = (a) => (a as { refs: ItemRef[] }).refs.map((r) => ({ item: CHANNELS.find((c) => c.ref.itemId === r.itemId)! }));
     await openGuide();
@@ -246,7 +249,7 @@ describe('a programme opened from the global search or the palette (F-SEARCH-PRO
     await waitFor(() => expect(document.querySelector('[data-channel-row="6"]')?.hasAttribute('data-highlighted')).toBe(true));
   });
 
-  it('opens the programme’s detail on its cell, marked, as a click on the cell would (walkthrough-06)', async () => {
+  it('chooses the programme, as a press on its cell would (walkthrough-06)', async () => {
     const start = Math.floor(Date.now() / 1_800_000) * 1_800_000 + 3_600_000;
     rpc.handlers['epg.grid'] = (a) =>
       Object.fromEntries(
@@ -258,9 +261,11 @@ describe('a programme opened from the global search or the palette (F-SEARCH-PRO
     await openGuide();
     const link = guideHitLink(hit('Late news', start, start + 1_800_000, { ref: CHANNELS[6]!.ref, channelName: 'Channel 6' }));
     act(() => void router.navigate!(link.to, { state: link.state }));
-    const popover = await screen.findByTestId('program-popover');
-    expect(within(popover).getByText('Late news')).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId('guide-top-title').textContent).toBe('Late news'));
     const cell = document.querySelector<HTMLElement>('[data-cell-row="6"]')!;
-    expect(cell.hasAttribute('data-selected')).toBe(true);
+    expect(cell.hasAttribute('data-chosen')).toBe(true);
+    expect(document.activeElement).toBe(cell);
+    // The page says all there is to say about it: no dialog over what the link led to.
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

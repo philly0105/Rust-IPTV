@@ -21,6 +21,7 @@ import live from '@/i18n/en/live.json';
 import multiview from '@/i18n/en/multiview.json';
 import parental from '@/i18n/en/parental.json';
 import shell from '@/i18n/en/shell.json';
+import sports from '@/i18n/en/sports.json';
 import vod from '@/i18n/en/vod.json';
 
 import { GRID_SLOT_MIN, guideStep } from '../layout';
@@ -52,7 +53,7 @@ export async function pickMore(name: string): Promise<void> {
 export async function openDetails(cell: HTMLElement): Promise<HTMLElement> {
   fireEvent.contextMenu(cell);
   fireEvent.click(await screen.findByRole('menuitem', { name: /^details$/i }));
-  return screen.findByTestId('program-details');
+  return screen.findByRole('dialog');
 }
 
 export const i18n = i18next.createInstance();
@@ -60,9 +61,9 @@ void i18n.use(initReactI18next).init({
   lng: 'en',
   fallbackLng: 'en',
   // The channel row menu (C2) also speaks channels, lists, multiview and parental.
-  ns: ['live', 'guide', 'common', 'channels', 'lists', 'multiview', 'parental', 'shell', 'vod'],
+  ns: ['live', 'guide', 'common', 'channels', 'lists', 'multiview', 'parental', 'shell', 'sports', 'vod'],
   defaultNS: 'live',
-  resources: { en: { live, guide, common, channels, lists, multiview, parental, shell, vod } },
+  resources: { en: { live, guide, common, channels, lists, multiview, parental, shell, sports, vod } },
   interpolation: { escapeValue: false },
 });
 

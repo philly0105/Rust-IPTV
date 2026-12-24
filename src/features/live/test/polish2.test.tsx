@@ -22,15 +22,15 @@ import { ACTIVE_SETTLE_MS, ChannelList, resetChannelListMemory } from '../compon
 import { CHANNEL_ROW_HEIGHT, ChannelRow } from '../components/ChannelRow';
 import { ChannelLogo } from '../components/ChannelLogo';
 import { EpgGridPage } from '../components/EpgGridPage';
-import { dayName, nearestSlot, NOW_LEAD_MIN } from '../guide/layout';
-import { openDetails, pickMore } from '../guide/test/harness';
+import { nearestSlot, NOW_LEAD_MIN } from '../guide/layout';
+import { pickMore } from '../guide/test/harness';
 import { EpgMappingDialog } from '../components/EpgMappingDialog';
 import { EpgRibbon } from '../components/EpgRibbon';
 import { LivePage } from '../components/LivePage';
 import { cellTextPadPx } from '../guide/GuideRow';
 import { ManageCategoriesDialog } from '../components/ManageCategoriesDialog';
 import type { PagedChannels } from '../hooks/usePagedChannels';
-import { addLocalDays, floorTo, formatRange, MINUTE } from '../lib/epgTime';
+import { addLocalDays, floorTo, MINUTE } from '../lib/epgTime';
 import { resetStalkerPreviewSources } from '../lib/stalkerPreviewQueue';
 import { i18n, installDomStubs, makeChannel, program, settings } from './harness';
 
@@ -1071,25 +1071,6 @@ describe('guide grid (round 2)', () => {
     Object.defineProperty(grid(), 'scrollTop', { configurable: true, value: 36 * 56, writable: true });
     fireEvent.scroll(grid());
     await waitFor(() => expect(document.activeElement?.getAttribute('data-channel-row')).toBe('40'));
-  });
-
-  it("a programme's details join channel, day and time with the locale separator, not a middle dot", async () => {
-    const now = Date.now();
-    rpcMock.handlers['epg.grid'] = (a) =>
-      Object.fromEntries(
-        (a as { refs: { sourceId: string; contentType: string; itemId: string }[] }).refs.map((r) => [
-          `${r.sourceId}|${r.contentType}|${r.itemId}`,
-          [program('Breakfast Briefing', now - 10 * MINUTE, now + 30 * MINUTE)],
-        ]),
-      );
-    renderIn('/epg', [{ path: '/epg', element: <EpgGridPage /> }]);
-    const cells = await screen.findAllByRole('button', { name: /Breakfast Briefing/ });
-    const details = await openDetails(cells[0]!);
-    expect(details.textContent).not.toContain('·');
-    // Each part bidi-isolated, joined by the locale's separator (", " in English).
-    const line = document.getElementById(details.getAttribute('aria-describedby')!)!;
-    const from = now - 10 * MINUTE;
-    expect(line.textContent).toBe(joinList(['Channel 0', dayName(from, now, 'en'), formatRange(program('', from, now + 30 * MINUTE), 'en')], 'en'));
   });
 });
 

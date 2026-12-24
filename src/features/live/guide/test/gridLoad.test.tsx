@@ -1,18 +1,19 @@
 /**
  * What the guide grid asks for: the provider's short guide only for a window it can fill
- * (L3-guide-library-4), the grid without descriptions, and the selected programme's description
- * when its detail opens (L3-serve-ui-6), with a core that still sends descriptions too.
+ * (L3-guide-library-4), the grid without descriptions, and one programme's description once it is
+ * chosen or its details open (L3-serve-ui-6), with a core that still sends descriptions too.
  */
 import { cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Channel, EpgProgram, Page, PageQuery } from '@/api/types';
+import { joinList } from '@/shell/dashboard/cards';
 import { useToastStore } from '@/ui';
 
 import { EpgGridPage, SHORT_EPG_REACH_MS, SHORT_EPG_SETTLE_MS, shortEpgReaches } from '../../components/EpgGridPage';
-import { defaultStart, GRID_ROW } from '../layout';
-import { DAY, HOUR, MINUTE } from '../../lib/epgTime';
-import { createRpcMock, installDomStubs, makeChannel, program, renderGuide, settings } from './harness';
+import { dayName, defaultStart, GRID_ROW } from '../layout';
+import { DAY, formatRange, HOUR, MINUTE } from '../../lib/epgTime';
+import { createRpcMock, installDomStubs, makeChannel, openDetails, program, renderGuide, settings } from './harness';
 
 const rpcMock = vi.hoisted(() => ({ current: null as null | ReturnType<typeof import('./harness')['createRpcMock']> }));
 vi.mock('@/api/transport', async (orig) => ({
@@ -126,38 +127,68 @@ describe('descriptions (L3-serve-ui-6)', () => {
     for (const a of rpc.of('epg.grid')) expect((a as { withDescription?: boolean }).withDescription).toBe(false);
   });
 
-  it("the detail asks for the programme's description when it opens, in guide time, and shows it when it arrives", async () => {
+  /** Two programmes an hour later than the guide says, the second one's description behind a gate. */
+  function twoWithOffset() {
     const now = Date.now();
-    const offset = 60;
-    // Guide time: the grid shows it an hour later.
-    const raw = program('Evening News', now - 70 * MINUTE, now - 10 * MINUTE);
-    handlers('m3u', (r) => (r.itemId === 'c1' ? [raw] : []), offset);
+    const on = program('Evening News', now - 70 * MINUTE, now - 10 * MINUTE);
+    const next = program('Late Film', now - 10 * MINUTE, now + 50 * MINUTE);
+    handlers('m3u', (r) => (r.itemId === 'c1' ? [on, next] : []), 60);
     let release: () => void = () => undefined;
     const gate = new Promise<void>((r) => (release = r));
-    rpc.handlers['epg.programs'] = async () => {
+    rpc.handlers['epg.programs'] = async (a) => {
+      if ((a as { from: string }).from !== next.start) return [];
       await gate;
-      return [{ ...raw, description: 'Headlines and the weather.' }];
+      return [{ ...next, description: 'Two brothers and a lighthouse.' }];
     };
+    const asked = () => rpc.of('epg.programs').filter((a) => (a as { from: string }).from === next.start);
+    return { next, asked, release: () => release() };
+  }
+
+  it("a press asks for the programme's description, once and in guide time, and the top of the page shows it when it arrives", async () => {
+    const { next, asked, release } = twoWithOffset();
     renderGuide({ path: '/epg?source=src1', routes: GRID });
-    const cell = await screen.findByRole('button', { name: /^Evening News, / });
+    const cell = await screen.findByRole('button', { name: /^Late Film, / });
+    // With the pointer down, so it is often there by the click.
     fireEvent.pointerDown(cell);
+    expect(asked()).toEqual([{ ref: channels[1]!.ref, from: next.start, to: next.end }]);
     fireEvent.click(cell);
-    const popover = await screen.findByTestId('program-popover');
-    expect(within(popover).getByTestId('program-description-pending')).toBeTruthy();
-    expect(rpc.of('epg.programs')[0]).toEqual({ ref: channels[1]!.ref, from: raw.start, to: raw.end });
+    // Its title waits a moment for the words, not for as long as they take.
+    await waitFor(() => expect(screen.getByTestId('guide-top-title').textContent).toBe('Late Film'));
+    expect(screen.queryByTestId('guide-top-description')).toBeNull();
     release();
-    expect((await within(popover).findByTestId('program-description')).textContent).toBe('Headlines and the weather.');
-    expect(within(popover).queryByTestId('program-description-pending')).toBeNull();
+    expect((await screen.findByTestId('guide-top-description')).textContent).toBe('Two brothers and a lighthouse.');
+    expect(asked()).toHaveLength(1);
+  });
+
+  it('the details hold a place for the description until it arrives', async () => {
+    const { release } = twoWithOffset();
+    renderGuide({ path: '/epg?source=src1', routes: GRID });
+    const details = await openDetails(await screen.findByRole('button', { name: /^Late Film, / }));
+    expect(within(details).getByTestId('program-description-pending')).toBeTruthy();
+    release();
+    expect((await within(details).findByTestId('program-description')).textContent).toBe('Two brothers and a lighthouse.');
+    expect(within(details).queryByTestId('program-description-pending')).toBeNull();
+  });
+
+  it('the details name the channel, the day and the time, joined with the locale separator, not a middle dot', async () => {
+    const from = Date.now() - 10 * MINUTE;
+    const news = program('Evening News', from, from + HOUR);
+    handlers('m3u', (r) => (r.itemId === 'c1' ? [news] : []));
+    renderGuide({ path: '/epg?source=src1', routes: GRID });
+    const details = await openDetails(await screen.findByRole('button', { name: /^Evening News, / }));
+    expect(details.textContent).not.toContain('·');
+    const line = document.getElementById(details.getAttribute('aria-describedby')!)!;
+    expect(line.textContent).toBe(joinList(['Channel 1', dayName(from, Date.now(), 'en'), formatRange(news, 'en')], 'en'));
   });
 
   it('a grid answer that still carries the description shows it at once and asks nothing more', async () => {
     const now = Date.now();
     handlers('m3u', (r) => (r.itemId === 'c1' ? [{ ...program('Evening News', now - 10 * MINUTE, now + 50 * MINUTE), description: 'Tonight.' }] : []));
     renderGuide({ path: '/epg?source=src1', routes: GRID });
-    fireEvent.click(await screen.findByRole('button', { name: /^Evening News, / }));
-    const popover = await screen.findByTestId('program-popover');
-    expect(within(popover).getByTestId('program-description').textContent).toBe('Tonight.');
-    expect(within(popover).queryByTestId('program-description-pending')).toBeNull();
+    const details = await openDetails(await screen.findByRole('button', { name: /^Evening News, / }));
+    expect(within(details).getByTestId('program-description').textContent).toBe('Tonight.');
+    expect(within(details).queryByTestId('program-description-pending')).toBeNull();
+    expect((await screen.findByTestId('guide-top-description')).textContent).toBe('Tonight.');
     await new Promise((r) => setTimeout(r, 50));
     expect(rpc.of('epg.programs')).toHaveLength(0);
   });

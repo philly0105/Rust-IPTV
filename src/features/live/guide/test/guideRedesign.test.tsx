@@ -1,9 +1,8 @@
 /**
- * The guide redesign (stage 1): genre buckets from XMLTV categories with stripes and a filter
- * (CB-GUIDE-GENRE), the playing channel's row marked and the guide opening at it (LG-01), the now
- * pill in the ruler (LG-18), the preview band (CB-GUIDE-PREVIEW), AM/PM on the hour only in the
- * ruler, and no guide for a source without live channels (LG-11). Stage 2: channel numbers move
- * the cursor (LG-01), slot labels stick past the channel column, and the row menu is Live's.
+ * The guide page: genre buckets from XMLTV categories and their filter (CB-GUIDE-GENRE), the playing
+ * channel's row marked and the guide opening at it (LG-01), the now tag in the ruler (LG-18), and no
+ * guide for a source without live channels (LG-11). Channel numbers move the cursor (LG-01), slot
+ * labels stick past the channel column, and the row menu is Live's. What is chosen in the grid and the top of the page have a file of their own (guideTop).
  */
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClientProvider } from '@tanstack/react-query';
@@ -15,13 +14,13 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { Channel, EpgProgram, Page, PageQuery } from '@/api/types';
 import { useToastStore } from '@/ui';
 
-import { EpgGridPage, PREVIEW_HOVER_MS } from '../../components/EpgGridPage';
+import { EpgGridPage } from '../../components/EpgGridPage';
 import { defaultStart, slotLabels } from '../layout';
 import { preloadScopePickerList } from '../../components/ScopePicker';
 import { formatClock, HOUR, MINUTE } from '../../lib/epgTime';
 import { genreOf } from '../genre';
 import { __resetGuideSourceForTests } from '../lastSource';
-import { createRpcMock, i18n, installDomStubs, makeChannel, newClient, program, renderGuide, router, settings } from './harness';
+import { createRpcMock, i18n, installDomStubs, makeChannel, newClient, pickMore, program, renderGuide, router, settings } from './harness';
 
 const rpcMock = vi.hoisted(() => ({ current: null as null | ReturnType<typeof import('./harness')['createRpcMock']> }));
 vi.mock('@/api/transport', async (orig) => ({
@@ -55,17 +54,6 @@ function hourly(at: number) {
       }),
     );
 }
-
-const media = (q: string) => ({
-  matches: q.includes('min-width') || q.includes('min-height'),
-  media: q,
-  onchange: null,
-  addEventListener() {},
-  removeEventListener() {},
-  addListener() {},
-  removeListener() {},
-  dispatchEvent: () => false,
-});
 
 // The first guide a file renders pays for the module graph: slower than the default 5 s here.
 vi.setConfig({ testTimeout: 20_000 });
@@ -110,6 +98,11 @@ afterEach(() => {
 });
 
 const GRID = [{ path: '/epg', element: <EpgGridPage /> }];
+/** Picks an option of one of the page's pickers. */
+function pick(picker: string, option: RegExp) {
+  fireEvent.click(screen.getByRole('combobox', { name: picker }));
+  fireEvent.click(screen.getByRole('option', { name: option }));
+}
 
 describe('genre buckets (CB-GUIDE-GENRE)', () => {
   it('reads English, DVB wording and common translations, and leaves the rest alone', () => {
@@ -129,35 +122,41 @@ describe('genre buckets (CB-GUIDE-GENRE)', () => {
     expect(genreOf(undefined)).toBeNull();
   });
 
-  it('stripes the cells by genre, and a filter chip leaves the others plain', async () => {
+  it('a filter steps the other genres back, says so beside the scope, and a press there ends it', async () => {
     renderGuide({ path: '/epg?source=src1', routes: GRID });
-    const movie = await screen.findByRole('button', { name: /^c0 P0,/ });
+    // Not of the first row: the top is about that one, and what is chosen never steps back.
+    const movie = await screen.findByRole('button', { name: /^c5 P0,/ });
     const sports = await screen.findByRole('button', { name: /^c1 P0,/ });
+    const classes = (el: HTMLElement) => el.className.split(/\s+/);
     expect(movie.dataset.genre).toBe('movie');
-    expect(within(movie).getByTestId('cell-genre').style.background).toBe('var(--color-genre-movie)');
-    expect(within(await screen.findByRole('button', { name: /^c4 P0,/ })).queryByTestId('cell-genre')).toBeNull();
+    expect((await screen.findByRole('button', { name: /^c4 P0,/ })).dataset.genre).toBeUndefined();
+    expect(classes(movie)).toContain('bg-fg/17');
+    expect(screen.queryByTestId('guide-genre-active')).toBeNull();
 
-    const chips = screen.getByRole('group', { name: 'Filter by genre' });
-    fireEvent.click(within(chips).getByRole('button', { name: 'Sports' }));
-    expect(within(chips).getByRole('button', { name: 'Sports' }).getAttribute('aria-pressed')).toBe('true');
-    await waitFor(() => expect(within(movie).queryByTestId('cell-genre')).toBeNull());
-    expect(movie.className).toContain('text-fg-subtle');
+    pick('Filter by genre', /^Sports/);
+    const chip = screen.getByTestId('guide-genre-active');
+    expect(chip.textContent).toBe('Sports');
+    expect(chip.getAttribute('aria-pressed')).toBe('true');
     // A cell of another genre stays a (faint) box: a guide without genre tags would otherwise
     // lose every cell edge (guide-05).
-    // Its edge is half strength in light, and a matching cell there is the white panel, so the
-    // two do not read alike (v-guide-02).
-    expect(movie.className.split(/\s+/)).toEqual(expect.arrayContaining(['bg-bg', 'inset-ring', 'inset-ring-edge/50', 'dark:inset-ring-edge']));
+    await waitFor(() => expect(classes(movie)).toEqual(expect.arrayContaining(['bg-fg/4', 'text-fg-subtle'])));
+    expect(within(movie).queryByTestId('cell-elapsed')).toBeNull();
     expect(screen.queryByTestId('guide-genre-hint')).toBeNull();
-    expect(within(sports).getByTestId('cell-genre')).toBeTruthy();
-    expect(sports.className.split(/\s+/)).toContain('bg-surface');
-    // Remembered for the next visit; pressing the chosen chip again shows everything.
+    expect(classes(sports)).toContain('bg-fg/17');
+    expect(classes(screen.getByRole('button', { name: /^c0 P0,/ }))).toContain('on-pale');
+    // Remembered for the next visit; pressing the chip shows everything.
     expect(localStorage.getItem('guide.genreFilter')).toBe('sports');
-    fireEvent.click(within(chips).getByRole('button', { name: 'Sports' }));
-    await waitFor(() => expect(within(movie).getByTestId('cell-genre')).toBeTruthy());
+    fireEvent.click(chip);
+    await waitFor(() => expect(classes(movie)).toContain('bg-fg/17'));
+    expect(screen.queryByTestId('guide-genre-active')).toBeNull();
     expect(localStorage.getItem('guide.genreFilter')).toBeNull();
     // A genre with nothing in view says so on screen, not only to screen readers.
-    fireEvent.click(within(chips).getByRole('button', { name: 'Series & shows' }));
-    expect((await screen.findByTestId('guide-genre-hint')).textContent).toBe("Nothing in view is tagged Series & shows. Many guides don't tag genres.");
+    pick('Filter by genre', /^Series & shows/);
+    const hint = await screen.findByTestId('guide-genre-hint');
+    expect(hint.textContent).toContain("Nothing in view is tagged Series & shows. Many guides don't tag genres.");
+    fireEvent.click(within(hint).getByRole('button', { name: 'All genres' }));
+    await waitFor(() => expect(screen.queryByTestId('guide-genre-hint')).toBeNull());
+    expect(localStorage.getItem('guide.genreFilter')).toBeNull();
   });
 
   it('names each cell’s genre and says what a filter did, for screen readers (review round 2)', async () => {
@@ -171,14 +170,13 @@ describe('genre buckets (CB-GUIDE-GENRE)', () => {
     expect(note.getAttribute('role')).toBe('status');
     expect(note.textContent).toBe('');
 
-    const chips = screen.getByRole('group', { name: 'Filter by genre' });
-    fireEvent.click(within(chips).getByRole('button', { name: 'Sports' }));
+    pick('Filter by genre', /^Sports/);
     await waitFor(() => expect(note.textContent).toMatch(/^Filtered to Sports\. Matching programmes: \d+$/));
     // c1, c6, c11 … carry sports: one programme an hour in the 6 h window, for every row whose guide is in.
     const matching = Number(/\d+$/.exec(note.textContent!)![0]);
     expect(matching).toBeGreaterThanOrEqual(6);
     expect(matching % 6).toBe(0);
-    fireEvent.click(within(chips).getByRole('button', { name: 'Sports' }));
+    pick('Filter by genre', /^All genres/);
     await waitFor(() => expect(note.textContent).toBe('Genre filter off'));
   });
 });
@@ -190,8 +188,9 @@ describe('what is playing (LG-01)', () => {
     await screen.findByRole('button', { name: /^c2 P0,/ });
     const playing = document.querySelector<HTMLElement>('[data-channel-row="2"]')!;
     expect(playing.getAttribute('aria-current')).toBe('true');
-    expect(within(playing).getByTestId('guide-playing-mark')).toBeTruthy();
-    expect(playing.closest('[role="rowheader"]')!.className).toContain('tuning-tick');
+    // In the place of the number, in words.
+    expect(within(playing).getByTestId('guide-playing-mark').textContent).toBe('Playing');
+    expect(screen.getAllByTestId('guide-playing-mark')).toHaveLength(1);
     expect(document.querySelector('[data-channel-row="1"]')!.hasAttribute('aria-current')).toBe(false);
     expect(screen.getByRole('button', { name: /^c2 P0,/ }).hasAttribute('data-playing')).toBe(true);
     expect(screen.getByRole('button', { name: /^c1 P0,/ }).hasAttribute('data-playing')).toBe(false);
@@ -213,7 +212,9 @@ describe('what is playing (LG-01)', () => {
 
     act(() => fakes.usePlayerStore.setState({ source: { ...source, catchupProgramStart: first.dataset.start } } as never));
     expect(first.getAttribute('aria-current')).toBe('true');
-    expect(first.className).toContain('ring-accent-mark');
+    // Seen as well as said: the sound mark stands before its title, in the place of the catch-up one.
+    expect(first.querySelector('.lucide-audio-lines')).toBeTruthy();
+    expect(second.querySelector('.lucide-audio-lines')).toBeNull();
     expect(first.getAttribute('aria-label')).toContain('playing');
     expect(second.hasAttribute('data-playing')).toBe(false);
     expect(otherChannel.hasAttribute('data-playing')).toBe(false);
@@ -228,16 +229,15 @@ describe('what is playing (LG-01)', () => {
     expect(second.hasAttribute('data-playing')).toBe(false);
   });
 
-  // Round 4: an amber foot under every airing cell stacked into stripes; amber is for "here".
-  it("draws the airing progress in the accent on the playing channel's row only", async () => {
+  // Round 4: a coloured foot under every airing cell stacked into stripes.
+  it('draws the aired part of what is on as a shade of the cell, the same on every row', async () => {
     fakes.usePlayerStore.setState({ source: { url: 'x', kind: 'hls', title: 'Channel 2', ref: makeChannel(2).ref, isLive: true, isRadio: false } } as never);
     renderGuide({ path: '/epg?source=src1', routes: GRID });
-    const playingCell = await screen.findByRole('button', { name: /^c2 P0,/ });
-    const otherCell = await screen.findByRole('button', { name: /^c1 P0,/ });
-    expect(within(playingCell).getByTestId('cell-progress').className).toContain('bg-accent-mark');
-    const other = within(otherCell).getByTestId('cell-progress').className;
-    expect(other).not.toContain('bg-accent');
-    expect(other).toContain('bg-fg-subtle/55');
+    const aired = async (name: RegExp) => within(await screen.findByRole('button', { name })).queryByTestId('cell-elapsed');
+    const playing = (await aired(/^c2 P0,/))!;
+    expect(playing.className.split(/\s+/)).toContain('bg-fg/8');
+    expect((await aired(/^c1 P0,/))!.className).toBe(playing.className);
+    expect(await aired(/^c1 P1,/)).toBeNull();
   });
 
   it('opens at the channel the link names, with the cursor on now', async () => {
@@ -279,9 +279,9 @@ describe('what is playing (LG-01)', () => {
 });
 
 describe('the ruler', () => {
-  it('names AM/PM on the hour only', () => {
-    const at = new Date(2026, 9, 20, 13, 0).getTime();
-    expect(slotLabels([at, at + 30 * MINUTE, at + HOUR], 'en')).toEqual(['1:00 PM', '1:30', '2:00 PM']);
+  it('names each half hour, and the day where that changes', () => {
+    const at = new Date(2026, 9, 20, 23, 0).getTime();
+    expect(slotLabels([at, at + 30 * MINUTE, at + HOUR, at + 90 * MINUTE], 'en')).toEqual(['11:00 PM', '11:30 PM', 'Wed, Oct 21', '12:30 AM']);
   });
 
   it('puts the current time on the now line (LG-18)', async () => {
@@ -296,11 +296,9 @@ describe('programme cells', () => {
   it('set the title at the dense-row size and the times at caption size, not 11 px', async () => {
     renderGuide({ path: '/epg?source=src1', routes: GRID });
     const cell = await screen.findByRole('button', { name: /^c0 P0,/ });
-    const [title, times] = Array.from(within(cell).getByTestId('cell-text').children) as HTMLElement[];
-    expect(title!.className).toContain('text-body-sm');
-    expect(title!.className).not.toContain('text-xs');
+    const [title, times] = Array.from(within(cell).getByText('c0 P0').closest('[data-testid="cell-text"]')!.lastElementChild!.children) as HTMLElement[];
+    expect(title!.className).toContain('text-ui');
     expect(times!.className).toContain('text-caption');
-    expect(times!.className).not.toContain('11rem');
   });
 
   // Round 4: a History badge on nearly every logo repeated the glyph on the ended cells. The
@@ -314,7 +312,9 @@ describe('programme cells', () => {
     await waitFor(() => expect(withArchive.textContent).toContain('Catch-up available'));
     expect(withArchive.title).toBe('Play Channel 0\nCatch-up available');
     expect(within(withArchive).getByTestId('guide-archive-mark').className).toContain('sr-only');
-    expect(withArchive.querySelector('svg')).toBeNull();
+    // The one picture beside the logo is what a press does, once the pointer is there.
+    expect([...withArchive.querySelectorAll('svg')].map((svg) => svg.classList.contains('lucide-play'))).toEqual([true]);
+    expect(withArchive.querySelector('svg')!.parentElement!.className).toContain('opacity-0');
     expect(without.textContent).not.toContain('Catch-up available');
     expect(without.title).toBe('Play Channel 5');
   });
@@ -345,7 +345,7 @@ describe('the channel column names a channel as Live TV does (round 5)', () => {
     expect(tag.className).toContain('text-fg-subtle');
     expect(row.title).toBe('Play US| Channel 0');
     // Screen readers hear the cleaned name, as toasts give it (w-a11y-03); the tooltip keeps the provider's.
-    expect(screen.getByRole('button', { name: /Channel 0 \(US\)/ })).toBe(row);
+    expect(screen.getByRole('button', { name: /^Channel 0 \(US\)/ })).toBe(row);
   });
 
   it('leaves the tag out with "Hide country tags" on', async () => {
@@ -359,52 +359,6 @@ describe('the channel column names a channel as Live TV does (round 5)', () => {
   });
 });
 
-describe('the preview band (CB-GUIDE-PREVIEW)', () => {
-  it('is hidden on short or narrow windows', async () => {
-    renderGuide({ path: '/epg?source=src1', routes: GRID });
-    await screen.findByRole('button', { name: /^c0 P0,/ });
-    expect(screen.queryByTestId('guide-preview')).toBeNull();
-    expect(screen.queryByTestId('guide-preview-toggle')).toBeNull();
-  });
-
-  it('describes the cursor programme, follows the pointer after a rest, and can be hidden', async () => {
-    vi.spyOn(window, 'matchMedia').mockImplementation(media as never);
-    renderGuide({ path: '/epg?source=src1', routes: GRID });
-    const band = await screen.findByTestId('guide-preview');
-    expect(within(band).getByTestId('player-stage')).toBeTruthy();
-    await waitFor(() => expect(within(band).getByTestId('guide-preview-title').textContent).toBe('c0 P0'));
-    expect(within(band).getByRole('button', { name: 'Watch live' })).toBeTruthy();
-
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    fireEvent.mouseEnter(await screen.findByRole('button', { name: /^c3 P1,/ }));
-    act(() => vi.advanceTimersByTime(PREVIEW_HOVER_MS + 10));
-    expect(within(band).getByTestId('guide-preview-title').textContent).toBe('c3 P1');
-    vi.useRealTimers();
-
-    // The toggle's name says what a press does, with no pressed or expanded state beside it.
-    const toggle = screen.getByTestId('guide-preview-toggle');
-    // By name: the other label sits invisible beside it, holding the button's width (v-guide-13).
-    expect(screen.getByRole('button', { name: 'Hide preview' })).toBe(toggle);
-    expect(toggle.hasAttribute('aria-pressed')).toBe(false);
-    expect(toggle.hasAttribute('aria-expanded')).toBe(false);
-    fireEvent.click(toggle);
-    expect(screen.queryByTestId('guide-preview')).toBeNull();
-    expect(localStorage.getItem('guide.preview')).toBe('0');
-    expect(screen.getByRole('button', { name: 'Show preview' })).toBe(screen.getByTestId('guide-preview-toggle'));
-  });
-
-  it('starts hidden on a window under 1000 px tall until the user opens it (review round 2)', async () => {
-    // Wide and 700 px or more, so the band fits; not 1000 px.
-    vi.spyOn(window, 'matchMedia').mockImplementation(((q: string) => ({ ...media(q), matches: media(q).matches && !q.includes('1000px') })) as never);
-    renderGuide({ path: '/epg?source=src1', routes: GRID });
-    await screen.findByRole('button', { name: /^c0 P0,/ });
-    expect(screen.queryByTestId('guide-preview')).toBeNull();
-    fireEvent.click(screen.getByTestId('guide-preview-toggle'));
-    expect(await screen.findByTestId('guide-preview')).toBeTruthy();
-    expect(localStorage.getItem('guide.preview')).toBe('1');
-  });
-});
-
 describe('sources without live channels (LG-11)', () => {
   it('opens on a source with live channels, and says so when the address names one without', async () => {
     rpc.handlers['sources.list'] = () => [
@@ -414,20 +368,22 @@ describe('sources without live channels (LG-11)', () => {
     renderGuide({ path: '/epg', routes: GRID });
     await screen.findByRole('button', { name: /^c0 P0,/ });
     // Films only is not offered: Demo is the one source with channels, so there is nothing to
-    // pick and no Source picker at all (the header names the source).
-    expect(screen.queryByRole('combobox', { name: 'Source' })).toBeNull();
-    expect(screen.queryByText('Films only')).toBeNull();
+    // pick among sources at all.
+    const scope = () => {
+      fireEvent.click(screen.getByRole('combobox', { name: 'Channels' }));
+      return within(screen.getByTestId('guide-scope-popover'));
+    };
+    const names = scope().getAllByRole('option').map((o) => o.textContent);
+    expect(names).toContain('All channels');
+    expect(names.join()).not.toMatch(/Films only|Demo/);
     cleanup();
 
     rpc.handlers['catalog.channels'] = () => ({ items: [], total: 0, offset: 0, limit: 120 });
     renderGuide({ path: '/epg?source=vod', routes: GRID });
     expect(await screen.findByText('This source has no live channels')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Open Demo' })).toBeTruthy();
-    // On a source without channels the picker is back, so Demo is one choice away there too.
-    const picker = screen.getByRole('combobox', { name: 'Source' });
-    expect(picker.textContent).toBe('Films only');
-    fireEvent.click(picker);
-    expect(screen.getByRole('option', { name: /^Demo/ })).toBeTruthy();
+    // On a source without channels the sources are there, so Demo is one choice away there too.
+    expect(scope().getByRole('option', { name: /^Demo/ })).toBeTruthy();
   });
 });
 
@@ -483,7 +439,7 @@ describe('the ruler and the row menu (stage 2)', () => {
     // Only the label the visible edge cuts is sticky at rest: each sticky label is a composited
     // layer, and the others never reach the edge without a scroll that primes them first.
     const viewAt = Number(screen.getByTestId('epg-grid').dataset.viewAt);
-    const sticky = labels.filter((l) => l.className.includes('sticky'));
+    const sticky = labels.filter((l) => l.classList.contains('sticky'));
     expect(sticky).toHaveLength(1);
     const slot = Number(sticky[0]!.parentElement!.dataset.slot);
     expect(slot <= viewAt && viewAt < slot + 30 * 60_000).toBe(true);
@@ -542,8 +498,7 @@ describe('focus links, Go to playing and views (LG-01)', () => {
     renderGuide({ path: '/epg?source=src1&category=g1&focus=c7', routes: GRID });
     await waitFor(() => expect((document.activeElement as HTMLElement | null)?.getAttribute('aria-label')).toMatch(/^c7 P0,/));
     expect(rpc.of('catalog.item')).toHaveLength(1);
-    fireEvent.click(screen.getByRole('combobox', { name: 'Group' }));
-    fireEvent.click(screen.getByRole('option', { name: /^Sports/ }));
+    pick('Channels', /^Sports/);
     await waitFor(() => expect(router.location?.search).toContain('category=g2'));
     expect(router.location?.search).not.toContain('focus=');
     await screen.findByRole('button', { name: /^c0 P0,/ });
@@ -560,21 +515,26 @@ describe('focus links, Go to playing and views (LG-01)', () => {
     await screen.findByRole('button', { name: /^c0 P0,/ });
     await waitFor(() => expect(rpc.of('catalog.item')).toContainEqual({ ref: makeChannel(25).ref }));
     await new Promise((r) => setTimeout(r, 50));
-    expect(screen.queryByTestId('guide-go-to-playing')).toBeNull();
+    const more = () => {
+      fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+      return within(screen.getByRole('menu'));
+    };
+    expect(more().queryByRole('menuitem', { name: 'Go to playing' })).toBeNull();
 
     cleanup();
+    rpc.calls.length = 0;
     renderGuide({ path: '/epg?source=src1&category=g1', routes: GRID });
-    expect(await screen.findByTestId('guide-go-to-playing')).toBeTruthy();
+    await screen.findByRole('button', { name: /^c0 P0,/ });
+    await waitFor(() => expect(rpc.of('catalog.item')).toContainEqual({ ref: makeChannel(25).ref }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(more().getByRole('menuitem', { name: 'Go to playing' })).toBeTruthy();
   });
 
-  it("a phone offers Go to playing among the header's actions, beside the genre filter", async () => {
+  it("a phone has the genre filter and the menu, with Go to playing, among the header's actions", async () => {
     rpc.handlers['catalog.categories'] = () => groups;
     fakes.usePlayerStore.setState({ source: { url: 'x', kind: 'hls', title: 'Channel 25', ref: makeChannel(25).ref, isLive: true, isRadio: false } } as never);
-    // jsdom has no layout: a 318 px guide page is the phone's layout.
-    const original = HTMLElement.prototype.getBoundingClientRect;
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      return this.dataset.testid === 'epg-grid-page' ? new DOMRect(0, 0, 318, 844) : original.call(this);
-    });
+    const original = window.matchMedia;
+    vi.spyOn(window, 'matchMedia').mockImplementation((q) => ({ ...original(q), matches: false }));
     renderGuide({
       path: '/epg?source=src1&category=g1',
       routes: [
@@ -590,15 +550,17 @@ describe('focus links, Go to playing and views (LG-01)', () => {
       ],
     });
     const actions = await screen.findByTestId('header-actions');
-    const go = await within(actions).findByTestId('guide-go-to-playing');
-    expect(go.getAttribute('aria-label')).toBe('Go to playing');
     expect(within(actions).getByRole('combobox', { name: 'Filter by genre' })).toBeTruthy();
-    // Not in the toolbar as well.
-    expect(screen.getAllByTestId('guide-go-to-playing')).toHaveLength(1);
+    // Not in the row of tools as well.
+    expect(screen.getAllByRole('button', { name: 'More actions' })).toHaveLength(1);
+    expect(within(actions).getByRole('button', { name: 'More actions' })).toBeTruthy();
+    await screen.findByRole('button', { name: /^c0 P0,/ });
+    await waitFor(() => expect(rpc.of('catalog.item')).toContainEqual({ ref: makeChannel(25).ref }));
+    await new Promise((r) => setTimeout(r, 50));
     // A press scrolls the grid to the playing row (jsdom needs room to scroll, or it is clamped to the top).
     vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(100_000);
     const scrolls = vi.spyOn(Element.prototype, 'scrollTo');
-    fireEvent.click(go);
+    await pickMore('Go to playing');
     await waitFor(() => expect(scrolls.mock.calls.some(([o]) => typeof o === 'object' && ((o as ScrollToOptions).top ?? 0) > 0)).toBe(true));
   });
 
@@ -620,59 +582,5 @@ describe('focus links, Go to playing and views (LG-01)', () => {
     await new Promise((r) => setTimeout(r, 100));
     // Favorite #51 is in the view: it does not open All channels.
     expect(router.location?.search).toContain('view=favorites');
-  });
-});
-
-describe('the preview band and the pointer (LG-06)', () => {
-  it('keeps the hovered programme while the pointer is on the band, for its buttons', async () => {
-    vi.spyOn(window, 'matchMedia').mockImplementation(media as never);
-    renderGuide({ path: '/epg?source=src1', routes: GRID });
-    const band = await screen.findByTestId('guide-preview');
-    const title = () => within(band).getByTestId('guide-preview-title').textContent;
-    await waitFor(() => expect(title()).toBe('c0 P0'));
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const cell = await screen.findByRole('button', { name: /^c3 P1,/ });
-    fireEvent.mouseEnter(cell);
-    act(() => vi.advanceTimersByTime(PREVIEW_HOVER_MS + 10));
-    expect(title()).toBe('c3 P1');
-    // On its way up to Record the pointer leaves the grid, then reaches the band.
-    fireEvent.mouseLeave(cell);
-    fireEvent.pointerEnter(band);
-    act(() => vi.advanceTimersByTime(PREVIEW_HOVER_MS * 3));
-    expect(title()).toBe('c3 P1');
-    fireEvent.pointerLeave(band);
-    act(() => vi.advanceTimersByTime(PREVIEW_HOVER_MS + 10));
-    expect(title()).toBe('c0 P0');
-    vi.useRealTimers();
-  });
-
-  it('keeps its height: the description has two lines and gives way before the title', async () => {
-    vi.spyOn(window, 'matchMedia').mockImplementation(media as never);
-    renderGuide({ path: '/epg?source=src1', routes: GRID });
-    const band = await screen.findByTestId('guide-preview');
-    // A third shorter than it was (13.5rem): the actions sit at the end of the title's line.
-    expect(band.className).toContain('h-[10.5rem]');
-    const row = await within(band).findByTestId('guide-preview-title-row');
-    expect(row.className).toContain('shrink-0');
-    expect(row.contains(within(band).getByTestId('guide-preview-title'))).toBe(true);
-    const actions = within(band).getByTestId('guide-preview-actions');
-    expect(row.contains(actions)).toBe(true);
-    expect(actions.className).toContain('shrink-0');
-  });
-
-  it('has one Watch button: the picture is the press target, out of the tab order, and says what comes next', async () => {
-    vi.spyOn(window, 'matchMedia').mockImplementation(media as never);
-    renderGuide({ path: '/epg?source=src1', routes: GRID });
-    const band = await screen.findByTestId('guide-preview');
-    await waitFor(() => expect(within(band).getByTestId('guide-preview-title').textContent).toBe('c0 P0'));
-    // The details' Watch live is the band's only Watch button in the tab order.
-    const tabbable = within(band)
-      .getAllByRole('button')
-      .filter((b) => b.tabIndex >= 0 && /watch/i.test(b.getAttribute('aria-label') ?? b.textContent ?? ''));
-    expect(tabbable.map((b) => b.textContent)).toEqual(['Watch live']);
-    const picture = within(band).getByTestId('guide-preview-picture');
-    expect(picture.tabIndex).toBe(-1);
-    expect(picture.getAttribute('aria-label')).toBe('Watch Channel 0');
-    expect(within(band).getByTestId('guide-preview-next').textContent).toContain('c0 P1');
   });
 });

@@ -4,7 +4,7 @@
  * (GD-FAV-GRID). The channel lookups answer after a staggered delay, so they land in separate
  * ticks as real calls do.
  */
-import { cleanup, configure, screen, waitFor } from '@testing-library/react';
+import { cleanup, configure, waitFor } from '@testing-library/react';
 import { Profiler } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -13,7 +13,7 @@ import type { Channel, ItemRef } from '@/api/types';
 import { EpgGridPage, GRID_CHUNK } from '../../components/EpgGridPage';
 import { defaultStart } from '../layout';
 import { HOUR } from '../../lib/epgTime';
-import { createRpcMock, installDomStubs, makeChannel, program, renderGuide, settings } from './harness';
+import { createRpcMock, findGrid, installDomStubs, makeChannel, program, renderGuide, settings } from './harness';
 
 const rpcMock = vi.hoisted(() => ({ current: null as null | ReturnType<typeof import('./harness')['createRpcMock']> }));
 vi.mock('@/api/transport', async (orig) => ({
@@ -86,9 +86,9 @@ afterEach(() => cleanup());
 describe("the guide's Favorites view (GD-FAV-GRID)", () => {
   it('asks complete favorite chunks for the visible slice and adjacent time slices', async () => {
     renderGuide({ path: `/epg?source=src1&view=favorites&at=${defaultStart(Date.now())}`, routes: GRID });
-    await screen.findByTestId('epg-grid');
+    const grid = await findGrid();
     await waitFor(() => {
-      for (let i = 0; i < 12; i++) expect(screen.getByText(`c${i} show`)).toBeTruthy();
+      for (let i = 0; i < 12; i++) expect(grid.getByText(`c${i} show`)).toBeTruthy();
     });
     const commitsToCells = commits;
     // The adjacent time slices are warmed at rest after at least 500 ms; wait for them, then a

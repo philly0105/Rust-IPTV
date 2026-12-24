@@ -1082,7 +1082,6 @@ export function EpgGridPage() {
   const clockPositionRef = useRef(clockPosition);
   clockPositionRef.current = clockPosition;
   useLayoutEffect(() => {
-    stickyTitles.current.setClock(clockPosition, scrollX.current);
     if (scroller.current) updateGuideClock(scroller.current, clockPosition);
   }, [clockPosition, gridMounted]);
   const [hydration] = useState(createGuideHydrator);
@@ -2038,8 +2037,9 @@ export function EpgGridPage() {
   };
   /** The chosen programme pressed again: watch it, live or from the archive; one that can only be waited for shows its details. */
   const activate = useStable((channel: Channel, program?: EpgProgram) => {
-    // What plays already is only given the window: asking for it again would open a second stream.
-    if (playingAs({ channel, program }) && usePlayerStore.getState().status !== 'error') return void openPlayer();
+    // What plays from the archive already is only given the window: its link again would open a second
+    // stream. For a live channel the player sees to that itself.
+    if (playingAs({ channel, program }) === 'archive' && usePlayerStore.getState().status !== 'error') return void openPlayer();
     const when = program ? programWhen(program, now) : 'now';
     if (when === 'now') playLive(channel);
     else if (program && when === 'past' && canCatchUp(program, channel, ownKind(channel), now)) catchup(channel, program);
@@ -2049,6 +2049,17 @@ export function EpgGridPage() {
   // What the memoised rows do: one stable object, each entry reading the latest render.
   /** The pointer is down on a cell: the focus that brings chooses nothing yet, the click will. A drag starts so too. */
   const aimed = useRef(false);
+  useEffect(() => {
+    const release = () => {
+      aimed.current = false;
+    };
+    window.addEventListener('pointerup', release, true);
+    window.addEventListener('pointercancel', release, true);
+    return () => {
+      window.removeEventListener('pointerup', release, true);
+      window.removeEventListener('pointercancel', release, true);
+    };
+  }, []);
   const aimCell = useStable((channel: Channel, program: EpgProgram) => {
     aimed.current = true;
     void fetchProgramDescription(queryClient, channel.ref, program, offsetMs);
@@ -2062,7 +2073,6 @@ export function EpgGridPage() {
     if (!aimed.current) choose(channel, program);
   });
   const pressCell = useStable((row: number, channel: Channel, program: EpgProgram | undefined, again: boolean) => {
-    aimed.current = false;
     putCursor(row, program);
     choose(channel, program);
     // A phone has the room for the choice at the top, and for what to do about it in a sheet.
@@ -2083,7 +2093,7 @@ export function EpgGridPage() {
     // Where the cell is cut or ends, worked out from its times: a sweep across the grid measures nothing.
     const at = (time: number) => ((time - start) / MINUTE) * pxPerMin;
     const when = programWhen(program, now);
-    // The words of what is on start at the now line.
+    // The words of what is on mostly start at the now line.
     const from = Math.max(at(when === 'now' ? now : ms(program.start)), scrollX.current);
     const to = Math.min(at(ms(program.end)) - CELL_GAP_PX, scrollX.current + (viewWidth.current || pageWidth) - channelCol);
     const room = (to - from) / rowH;

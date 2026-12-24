@@ -47,6 +47,7 @@ describe('rows (P2-GUIDE-5)', () => {
       now: at + 10 * MINUTE,
       pxPerMin: 5,
       channelCol: 220,
+      logoSize: 38,
       compact: false,
       rtl: false,
       kind: 'm3u',
@@ -54,12 +55,13 @@ describe('rows (P2-GUIDE-5)', () => {
       playing: i === 1,
       genreFilter: null,
       genreNames: { movie: 'Movies', sports: 'Sports', news: 'News', kids: 'Kids', series: 'Series & shows' },
-      labels: { onNow: 'On now', archive: 'Archive', playingNow: 'Playing now', noGuideShort: 'No guide', playChannel: (name) => `Play ${name}` },
+      labels: { onNow: 'On now', archive: 'Archive', playingNow: 'Playing now', playing: 'Playing', noGuideShort: 'No guide', playChannel: (name) => `Play ${name}` },
       cursorStart: null,
+      chosenStart: null,
       lang: 'en',
       stripCountryPrefix: false,
       schedule: buildScheduleIndex(),
-      handlers: { play: vi.fn(), open: vi.fn(), focusCell: vi.fn(), menu: vi.fn(), trackTitles: vi.fn(() => vi.fn()), press: vi.fn(), hover: vi.fn() },
+      handlers: { play: vi.fn(), press: vi.fn(), focusCell: vi.fn(), menu: vi.fn(), trackTitles: vi.fn(() => vi.fn()), aim: vi.fn(), hover: vi.fn() },
     };
   }
 
@@ -74,7 +76,7 @@ describe('rows (P2-GUIDE-5)', () => {
     );
     expect(fixed).not.toHaveBeenCalled();
     expect(screen.getByTitle('Play Channel 1')).toBeTruthy();
-    expect(screen.getByLabelText('Playing now')).toBeTruthy();
+    expect(screen.getByTestId('guide-playing-mark').textContent).toBe('Playing');
     expect(screen.getByRole('button', { name: /^c0 P0, .*, On now$/ })).toBeTruthy();
   });
 

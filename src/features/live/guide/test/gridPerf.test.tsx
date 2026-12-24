@@ -984,8 +984,9 @@ describe('the now line (L2-guide-library-6, L3-visual-3)', () => {
   const classes = (el: Element) => el.className.split(/\s+/);
 
   // Struck through by the line, or with it showing in every gap between the letters, the title and
-  // times of what is on could not be read. The words start after the line, and where the programme
-  // is too near its end for that they lie over it, with an edge that hides it behind them.
+  // times of what is on could not be read. The words start after the line where they fit there whole;
+  // where they do not they have the whole cell, and lie over the line with an edge that hides it
+  // behind them.
   it('never strikes through the words of a cell, and passes under the channel column', async () => {
     rpc.handlers['epg.grid'] = hourly(defaultStart(Date.now()));
     renderGuide({ path: '/epg?source=src1', routes: GRID });
@@ -993,8 +994,13 @@ describe('the now line (L2-guide-library-6, L3-visual-3)', () => {
     const cell = await screen.findByRole('button', { name: /^c1 P0,/ });
     const words = within(cell).getByTestId('cell-words');
     expect(words.contains(within(cell).getByTestId('cell-text'))).toBe(true);
-    // The box of the words follows the clock: `--grid-now` past the cell's start, or the start itself.
-    expect(words.style.insetInlineStart).toContain(`var(${GRID_NOW_VAR}, 0px)`);
+    // The clock alone moves them: a spacer as wide as the aired part (`--grid-now` past the cell's
+    // start) stands before them, and they wrap under it when both do not fit in the cell.
+    expect(classes(words)).toEqual(expect.arrayContaining(['inset-0', 'flex-wrap']));
+    const aired = words.firstElementChild as HTMLElement;
+    expect(aired.nextElementSibling).toBe(within(cell).getByTestId('cell-text'));
+    expect(aired.style.width).toBe(`calc(var(${GRID_NOW_VAR}, 0px) - ${words.querySelector<HTMLElement>('[data-pad-left]')!.dataset.padLeft}px)`);
+    expect(classes(aired)).toEqual(expect.arrayContaining(['h-0', 'shrink-0']));
     expect(words.style.getPropertyValue(GRID_NOW_VAR)).toMatch(/px$/);
     expect(classes(line)).toContain('z-[2]');
     expect(classes(words)).toContain('z-[3]');

@@ -12,7 +12,7 @@ import { EpgGridPage } from '../../components/EpgGridPage';
 import { defaultStart } from '../layout';
 import { HOUR } from '../../lib/epgTime';
 import { GUIDE_SCAN_PAGE } from '../viewChannels';
-import { createRpcMock, installDomStubs, makeChannel, program, renderGuide, router, settings } from './harness';
+import { createRpcMock, findGrid, installDomStubs, makeChannel, program, renderGuide, router, settings } from './harness';
 
 const rpcMock = vi.hoisted(() => ({ current: null as null | ReturnType<typeof import('./harness')['createRpcMock']> }));
 vi.mock('@/api/transport', async (orig) => ({
@@ -73,9 +73,9 @@ afterEach(() => cleanup());
 describe('the guide\'s "With guide data" view (realdata-03)', () => {
   it('shows only the channels with programmes, and reads only the pages the screen needs', async () => {
     renderGuide({ path: `/epg?source=src1&view=withGuide&at=${defaultStart(Date.now())}`, routes: GRID });
-    await screen.findByTestId('epg-grid');
+    const grid = await findGrid();
     await waitFor(() => {
-      for (const i of [3, 13, 23, 33]) expect(screen.getByText(`c${i} show`)).toBeTruthy();
+      for (const i of [3, 13, 23, 33]) expect(grid.getByText(`c${i} show`)).toBeTruthy();
     });
     // The rows are the channels with a guide, in channel order, with no empty rows between them.
     const names = Array.from(document.querySelectorAll<HTMLElement>('[data-channel-row]')).slice(0, 4).map((b) => b.title);
@@ -89,10 +89,10 @@ describe('the guide\'s "With guide data" view (realdata-03)', () => {
     expect(new Set(pages).size).toBe(pages.length);
   });
 
-  it('is offered in the group picker once a guide holds programmes', async () => {
+  it('is offered in the scope once a guide holds programmes', async () => {
     renderGuide({ path: `/epg?source=src1&at=${defaultStart(Date.now())}`, routes: GRID });
     await screen.findByTestId('epg-grid');
-    fireEvent.click(screen.getByTestId('guide-group'));
+    fireEvent.click(screen.getByTestId('guide-scope'));
     fireEvent.click(await screen.findByRole('option', { name: /With guide data/ }));
     await waitFor(() => expect(router.location?.search).toContain('view=withGuide'));
   });

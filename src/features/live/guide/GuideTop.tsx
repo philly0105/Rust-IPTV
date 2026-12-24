@@ -141,7 +141,7 @@ function Words({ subject, now, offsetMs, tall }: { subject: GuideSubject; now: n
         data-top-part="facts"
         data-testid="guide-top-facts"
         // One line, which a narrow window cuts with a fade.
-        className="group-data-tall/top:flex-nowrap group-data-tall/top:overflow-hidden group-data-tall/top:whitespace-nowrap group-data-tall/top:*:shrink-0 max-sm:group-data-tall/top:mask-[linear-gradient(to_right,#000_calc(100%-2rem),transparent)] max-sm:group-data-tall/top:rtl:mask-[linear-gradient(to_left,#000_calc(100%-2rem),transparent)]"
+        className="group-data-tall/top:flex-nowrap group-data-tall/top:overflow-hidden group-data-tall/top:whitespace-nowrap group-data-tall/top:*:shrink-0 group-data-tall/top:mask-[linear-gradient(to_right,#000_calc(100%-2rem),transparent)] group-data-tall/top:rtl:mask-[linear-gradient(to_left,#000_calc(100%-2rem),transparent)]"
         items={
           !program
             ? [<LiveFact key="live" />, channel.number !== undefined && t('channelNumberHit', { number: channel.number }), category(channel.categoryName)]

@@ -586,7 +586,7 @@ type ProgrammeChunkProps = Pick<GuideRowProps,
 /** Words need this much of a programme on now after the line, in rows, to start there. */
 const WORDS_ROWS = 1.6;
 /** A programme's picture shows in a cell with this much room, in rows. */
-const THUMB_ROWS = 3.6;
+export const THUMB_ROWS = 3.6;
 /** Letters of a programme on now with an edge in the colour of its cell (`--cell`), which hides the now line behind them. */
 const LINE_BREAK =
   '[text-shadow:.125rem_0_.0625rem_var(--cell),-.125rem_0_.0625rem_var(--cell),0_.125rem_.125rem_var(--cell),0_-.125rem_.125rem_var(--cell),0_0_.25rem_var(--cell)]';
@@ -736,8 +736,11 @@ const GuideProgrammeChunk = memo(function GuideProgrammeChunk({
               <span className={cn('flex h-5 flex-wrap gap-x-1.5 overflow-hidden text-caption leading-5 tabular', past || muted ? 'text-fg-subtle' : 'text-fg-muted')}>
                 <span className="max-w-full truncate">{range}</span>
                 {p.category ? (
-                  <span dir="auto" className="max-w-full truncate before:me-1.5 before:content-['·']">
-                    {p.category}
+                  // The dot belongs to the line, the word reads its own way.
+                  <span className="flex max-w-full before:me-1.5 before:content-['·']">
+                    <span dir="auto" className="truncate">
+                      {p.category}
+                    </span>
                   </span>
                 ) : null}
               </span>

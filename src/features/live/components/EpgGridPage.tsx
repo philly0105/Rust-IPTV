@@ -60,7 +60,7 @@ import { isGuideHitState } from '../guide/programmeSearch';
 import { GuideDetails, type ProgrammeRef } from '../guide/GuideDetails';
 import { GuideNotices } from '../guide/GuideNotices';
 import { GuideQuickAction, type QuickActionHandle } from '../guide/GuideQuickAction';
-import { CELL_GAP_PX, createStickyTitleManager, updateGuideClock, GuideRow, GUIDE_MOVING_ATTR, type GuideRowHandlers, type GuideRowLabels } from '../guide/GuideRow';
+import { CELL_GAP_PX, createStickyTitleManager, updateGuideClock, GuideRow, GUIDE_MOVING_ATTR, THUMB_ROWS, type GuideRowHandlers, type GuideRowLabels } from '../guide/GuideRow';
 import { GuideRowMenu, ProgrammeLinkDialog, type GuideMenuRequest, type ProgrammeLink } from '../guide/GuideRowMenu';
 import { GuideRuler } from '../guide/GuideRuler';
 import { GuideMore, GuideTools, GuideWindowAnnouncer, GuideWindowContext } from '../guide/GuideTools';
@@ -171,8 +171,12 @@ function wheelDeltaPx(delta: number, mode: number, pagePx: number): number {
   if (mode === WheelEvent.DOM_DELTA_PAGE) return delta * pagePx;
   return delta;
 }
-/** The quick action needs this much of its cell on screen, in rows; more on a programme that is over, which few come back to. */
+/**
+ * The quick action needs this much of its cell on screen, in rows, or it would lie over the title; more
+ * beside a picture, and on a programme that is over, which few come back to.
+ */
 const QUICK_ROWS = 2.9;
+const QUICK_ROWS_THUMB = 4.4;
 const QUICK_ROWS_PAST = 4.2;
 
 /** How long a channel row stays highlighted after a guide search hit moved the grid to it. */
@@ -2078,9 +2082,12 @@ export function EpgGridPage() {
     if (!program || !cell || horizontalScrolling.current) return quickAction.current?.hide();
     // Where the cell is cut or ends, worked out from its times: a sweep across the grid measures nothing.
     const at = (time: number) => ((time - start) / MINUTE) * pxPerMin;
-    const from = Math.max(at(ms(program.start)), scrollX.current);
+    const when = programWhen(program, now);
+    // The words of what is on start at the now line.
+    const from = Math.max(at(when === 'now' ? now : ms(program.start)), scrollX.current);
     const to = Math.min(at(ms(program.end)) - CELL_GAP_PX, scrollX.current + (viewWidth.current || pageWidth) - channelCol);
-    if (to - from < (programWhen(program, now) === 'past' ? QUICK_ROWS_PAST : QUICK_ROWS) * rowH) return quickAction.current?.hide();
+    const room = (to - from) / rowH;
+    if (room < (when === 'past' ? QUICK_ROWS_PAST : program.icon && room > THUMB_ROWS ? QUICK_ROWS_THUMB : QUICK_ROWS)) return quickAction.current?.hide();
     quickAction.current?.show({ channel, program, cell, archive: canCatchUp(program, channel, ownKind(channel), now), top: headerH + row * rowH, end: channelCol + to });
   });
   const rowHandlers = useMemo<GuideRowHandlers>(

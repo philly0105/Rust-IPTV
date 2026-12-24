@@ -14,6 +14,8 @@ export interface IdentProps {
   hero?: boolean;
   /** Without the logo, for a card that shows it elsewhere: the colour alone. */
   bare?: boolean;
+  /** Classes for the logo's place on a card with words over it. In the middle without. */
+  logoAt?: string | undefined;
   className?: string;
 }
 
@@ -51,7 +53,7 @@ function IdentLogo({ src, sourceId, hero }: { src: string; sourceId?: string | u
  * one corner, as a station ident is. The colour comes from the logo through the image cache, and
  * from the name while there is none.
  */
-export function Ident({ name, logo, number, sourceId, hero = false, bare = false, className }: IdentProps) {
+export function Ident({ name, logo, number, sourceId, hero = false, bare = false, logoAt, className }: IdentProps) {
   const read = useArtSeed(logo, sourceId);
   // Until the logo has been read the card stays plain: a tint that turned into another looked like a fault.
   const tones = logo && read === undefined ? null : identTones(read ?? nameSeed(name));
@@ -76,7 +78,7 @@ export function Ident({ name, logo, number, sourceId, hero = false, bare = false
             'absolute flex items-center',
             hero
               ? 'end-[9vw] top-[38%] -translate-y-1/2 justify-end max-sm:start-0 max-sm:end-0 max-sm:justify-center'
-              : 'inset-0 justify-center px-[24%] py-[16%]',
+              : (logoAt ?? 'inset-0 justify-center px-[24%] py-[16%]'),
           )}
         >
           <IdentLogo src={logo} sourceId={sourceId} hero={hero} />
@@ -95,7 +97,7 @@ export function Ident({ name, logo, number, sourceId, hero = false, bare = false
   );
 }
 
-export interface ShotProps extends Omit<IdentProps, 'hero' | 'bare' | 'className'> {
+export interface ShotProps extends Omit<IdentProps, 'hero' | 'bare' | 'logoAt' | 'className'> {
   /** The programme's own picture, when the guide has one. */
   still?: string | null | undefined;
   /** CSS px it is drawn at. */

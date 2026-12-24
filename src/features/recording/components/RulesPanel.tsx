@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
 import type { RecordingRule } from '@/api/types';
-import { buttonClass, cn, EmptyState, ErrorState, IconButton, SkeletonList, Toggle } from '@/ui';
+import { buttonClass, cn, EmptyState, ErrorState, IconButton, ROW_GRID, SkeletonList, Toggle } from '@/ui';
 
 import { useRecordingRules, useRuleActions } from '../hooks';
 import { sortRules } from '../lib/rules';
@@ -46,7 +46,7 @@ export function RecordingRulesPanel() {
     );
   } else {
     body = (
-      <ul className="-mx-3 grid" aria-labelledby={headingId}>
+      <ul className={ROW_GRID} aria-labelledby={headingId}>
         {list.map((r) => (
           <RuleRow key={r.id} rule={r} onRemove={() => setRemoving(r)} />
         ))}
@@ -86,7 +86,7 @@ function RuleRow({ rule, onRemove }: { rule: RecordingRule; onRemove: () => void
   };
 
   return (
-    <li className="flex items-center gap-4 rounded-lg px-3 py-2.5 hover:bg-hover" data-testid="rule-row" data-rule-id={rule.id} data-enabled={enabled ? '' : undefined}>
+    <li className="flex min-w-0 items-center gap-4 rounded-lg px-2 py-2.5 hover:bg-hover" data-testid="rule-row" data-rule-id={rule.id} data-enabled={enabled ? '' : undefined}>
       {/* A neutral glyph: red read as an error, and the switch already says whether the rule is on. */}
       <span className="flex size-6 shrink-0 items-center justify-center" aria-hidden>
         <Repeat size={16} className={enabled ? 'text-fg-muted' : 'text-fg-subtle'} />

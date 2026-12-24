@@ -2,7 +2,7 @@
  * VD-2: the category grid fetches the pages it rests on, not every page a scrollbar drag passes.
  * The page gate itself (open pages, the settle timer), and the grid on a 200k-title category.
  */
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Category, Page, PageQuery, VodItem } from '@/api/types';
@@ -10,7 +10,7 @@ import type { Category, Page, PageQuery, VodItem } from '@/api/types';
 import { PAGE_SETTLE_MS, PageGate } from '../hooks/pageGate';
 import { CATALOG_PAGE_SIZE } from '../lib/paging';
 import { CategoryGridPage } from '../pages/CategoryGridPage';
-import { installDomStubs, makeSource, renderAt, settings } from './harness';
+import { installDomStubs, makeSource, renderAt, scrollPageTo, settings } from './harness';
 
 const rpcMock = vi.hoisted(() => {
   const handlers: Record<string, (args: unknown) => unknown> = {};
@@ -128,14 +128,10 @@ describe('the category grid during a scrollbar drag (VD-2)', () => {
   it('asks for no page while the drag moves, then only the pages it stops on', async () => {
     renderAt('/s/src1/movies/c/c1', [{ path: '/s/:sourceId/movies/c/:categoryId', element: <CategoryGridPage kind="movie" /> }]);
     await screen.findByText('Film 0');
-    const grid = screen.getByTestId('vod-grid');
     await new Promise((r) => setTimeout(r, PAGE_SETTLE_MS + 50));
     rpcMock.calls.length = 0;
     // One scroll event per frame across most of the grid.
-    for (let k = 1; k <= 20; k++) {
-      grid.scrollTop = k * 400_000;
-      fireEvent.scroll(grid);
-    }
+    for (let k = 1; k <= 20; k++) scrollPageTo(k * 400_000);
     expect(pageReads()).toEqual([]);
     await waitFor(() => expect(pageReads().length).toBeGreaterThan(0));
     await act(() => new Promise((r) => setTimeout(r, PAGE_SETTLE_MS + 50)));

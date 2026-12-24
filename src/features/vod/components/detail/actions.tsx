@@ -188,8 +188,8 @@ export function downloadPercent(d: Pick<EffectiveProgress, 'bytesDownloaded' | '
 
 /**
  * How much of `d` is in, from its live `downloads.progress` sample while it transfers (DL-7). The
- * page no longer refetches `downloads.list` for progress, so this is what moves the ring and the
- * percent, and an event re-renders only the control that calls it.
+ * page does not refetch `downloads.list` for progress, so this is what moves the percent, and an
+ * event re-renders only what calls it.
  */
 function useDownloadPercent(d: Download): number | undefined {
   return downloadPercent(useLiveProgress(d));

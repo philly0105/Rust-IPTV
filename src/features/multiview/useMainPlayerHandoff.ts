@@ -4,18 +4,16 @@
  * not the wall has tiles yet; an external player (mpv or VLC in its own window) is left alone.
  *
  * The shell restores the last playback after a reload, which can land a moment after this
- * page mounts: for a short grace period any in-app playback that starts is stopped too.
- * After that, playback the user starts on purpose (remote, command palette) wins: it keeps
- * playing, in the strip, the wall goes quiet (`mainPlaying`) and the page offers to stop it.
+ * page mounts: that is stopped too, whenever it comes. Playback the user starts on purpose
+ * (remote, command palette) wins from the first moment: it keeps playing, in the strip, the
+ * wall goes quiet (`mainPlaying`) and the page offers to stop it.
  * Putting the first tile on an empty wall is a fresh request to watch the wall, so it stops the
  * main player again.
  */
 
 import { useCallback, useEffect } from 'react';
 
-import { keepInStrip, usePlayerStore } from './deps';
-
-export const RESTORE_GRACE_MS = 5_000;
+import { isBroughtBack, keepInStrip, usePlayerStore } from './deps';
 
 function stopInAppPlayback(): void {
   const s = usePlayerStore.getState();
@@ -25,19 +23,12 @@ function stopInAppPlayback(): void {
 export function useMainPlayerHandoff(hasTiles: boolean): { mainPlaying: boolean; stopMain: () => void } {
   const playing = usePlayerStore((s) => !!s.source && s.mode !== 'external');
 
-  // Opening the page: stop now, and stop a restore that lands during the grace period.
+  // Opening the page: stop now, and stop a restore that lands later.
   useEffect(() => {
     stopInAppPlayback();
-    const until = Date.now() + RESTORE_GRACE_MS;
-    const unsubscribe = usePlayerStore.subscribe((s, prev) => {
-      if (Date.now() > until) return;
-      if (s.source && !prev.source && s.mode !== 'external') stopInAppPlayback();
+    return usePlayerStore.subscribe((s, prev) => {
+      if (s.source !== prev.source && isBroughtBack(s.source)) stopInAppPlayback();
     });
-    const timer = setTimeout(unsubscribe, RESTORE_GRACE_MS);
-    return () => {
-      clearTimeout(timer);
-      unsubscribe();
-    };
   }, []);
 
   // The first tile going up on an empty wall.

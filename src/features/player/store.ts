@@ -1800,6 +1800,14 @@ export function playOnceResolved(item: UnresolvedSource, resolve: () => Promise<
   return started;
 }
 
+/** What the last {@link restorePlayback} started. */
+let broughtBack: PlayerSource | null = null;
+
+/** Whether `source` plays because a reload or a restart brought it back: nobody asked for it now. */
+export function isBroughtBack(source: PlayerSource | null | undefined): boolean {
+  return !!source && source === broughtBack;
+}
+
 /** Boot hook: replay `sessionStorage['player.resume']` (SC12). */
 export async function restorePlayback(): Promise<boolean> {
   const rec = readResume();
@@ -1809,6 +1817,7 @@ export async function restorePlayback(): Promise<boolean> {
   const source: PlayerSource = { ...rec.source };
   if (!source.isLive && rec.positionSeconds > 0) source.resumeSeconds = rec.positionSeconds;
   else delete source.resumeSeconds;
+  broughtBack = source;
   await usePlayerStore.getState().play(source, { mode: rec.mode });
   return true;
 }

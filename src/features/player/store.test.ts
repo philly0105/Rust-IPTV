@@ -31,7 +31,7 @@ const media = await import('./media');
 const nowNext = await import('./nowNext');
 const { queryClient, rpcKey } = await import('@/api/query');
 const { itemKey } = await import('@/api/types');
-const { usePlayerStore, playItem, playChannel, playOnceResolved, playSource, restorePlayback, zap, zapToNumber, handleEnded, registerStage, RESUME_KEY, SAVE_INTERVAL_MS } =
+const { usePlayerStore, playItem, playChannel, playOnceResolved, playSource, restorePlayback, isBroughtBack, zap, zapToNumber, handleEnded, registerStage, RESUME_KEY, SAVE_INTERVAL_MS } =
   store;
 
 const liveRef: ItemRef = { sourceId: 's1', contentType: 'live', itemId: '101' };
@@ -563,6 +563,10 @@ describe('resume persistence', () => {
     expect(s.source?.ref?.itemId).toBe('7');
     expect(s.source?.resumeSeconds).toBe(321);
     expect(s.positionSeconds).toBe(321);
+    // Multi-view tells it from what somebody starts there.
+    expect(isBroughtBack(s.source)).toBe(true);
+    await playSource(vod('201'));
+    expect(isBroughtBack(usePlayerStore.getState().source)).toBe(false);
   });
 
   it('restorePlayback ignores missing, corrupt and external records', async () => {

@@ -29,5 +29,5 @@ export {
 export type { MenuItem } from '@/ui';
 export { useShellHeader, useShortcut } from '@/shell';
 export { useMediaQuery } from '@/shell/useMediaQuery';
-export { keepInStrip, playItem, usePlayerStore } from '@/features/player';
+export { isBroughtBack, keepInStrip, playItem, usePlayerStore } from '@/features/player';
 export { ensureUnlocked, requestPin } from './parentalGate';

@@ -54,6 +54,8 @@ const h = vi.hoisted(() => {
     /** Whether the main player is held to the strip, now and as it was asked to start. */
     inStrip: 0,
     inStripThen: [] as number[],
+    /** What the main player plays because a reload brought it back. */
+    broughtBack: null as unknown,
     header: null as HeaderState | null,
   };
 });
@@ -91,7 +93,8 @@ vi.mock('@/features/player', async () => {
     h.inStrip++;
     return () => void h.inStrip--;
   };
-  return { usePlayerStore, playItem, keepInStrip };
+  const isBroughtBack = (source: unknown) => !!source && source === h.broughtBack;
+  return { usePlayerStore, playItem, keepInStrip, isBroughtBack };
 });
 
 vi.mock('../parentalGate', () => ({
@@ -192,6 +195,7 @@ beforeEach(() => {
   h.played.length = 0;
   h.openThen.length = 0;
   h.inStripThen.length = 0;
+  h.broughtBack = null;
 });
 
 afterEach(() => {
@@ -1305,6 +1309,23 @@ describe('main player', () => {
     renderPage();
     await screen.findByTestId('multiview-wall');
     expect(player.getState().source).toBeNull();
+  });
+
+  it('stops what a reload brings back a moment later, and nothing that is asked for here', async () => {
+    const { usePlayerStore } = await import('@/features/player');
+    const player = usePlayerStore as unknown as { setState(s: { source: unknown; mode: string }): void; getState(): { source: unknown } };
+    seed([1, 2]);
+    renderPage();
+    await screen.findByTestId('multiview-wall');
+    h.broughtBack = { url: 'http://main' };
+    act(() => player.setState({ source: h.broughtBack, mode: 'inline' }));
+    expect(player.getState().source).toBeNull();
+    // From the command palette or the remote control, however soon after the page opened.
+    const asked = { url: 'http://asked' };
+    act(() => player.setState({ source: asked, mode: 'inline' }));
+    expect(player.getState().source).toBe(asked);
+    expect(screen.getByTestId('multiview-main-playing')).toBeTruthy();
+    act(() => player.setState({ source: null, mode: 'inline' }));
   });
 
   it('is held to the strip while the wall has pictures of its own, which it would hide', async () => {

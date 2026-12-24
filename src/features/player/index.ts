@@ -6,6 +6,7 @@ export {
   playOnceResolved,
   keepInStrip,
   restorePlayback,
+  isBroughtBack,
   type PlayerMode,
   type PlayerState,
   type PlayerActions,

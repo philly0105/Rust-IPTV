@@ -147,12 +147,12 @@ describe('Source card stats', () => {
     const [withRadio, plain] = await screen.findAllByTestId('source-card');
     expect(withRadio!.textContent).toContain('48,500');
     expect(withRadio!.textContent).toContain('1,000');
-    expect(withRadio!.textContent).toMatch(/radio/);
-    // The narrow card's line of counts names only what the source has.
-    expect(within(plain!).getByTestId('source-stats-line').textContent).not.toMatch(/radio/);
-    // The wide card's columns are the list's: the source without stations has a dash under radio.
+    expect(within(withRadio!).getByText('Radio', { selector: 'dt' })).toBeTruthy();
+    // The columns are the list's: the source without stations has a dash under Radio, left out on
+    // a narrow card, which names only what the source has.
     const slot = within(plain!).getAllByTestId('source-stat').find((e) => e.dataset['stat'] === 'radio')!;
     expect(slot.dataset['empty']).toBe('');
+    expect(slot.className).toContain('@max-3xl:hidden');
     expect(slot.querySelector('dd [aria-hidden]')?.textContent).toBe('–');
   });
 });

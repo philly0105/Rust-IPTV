@@ -293,23 +293,6 @@
 }
 
 @layer base {
-  /*
-   * Under reduced motion everything gets a duration (the hard stop below). What declares no transition
-   * would then have one, of all its properties, and a size read right after a change would still be the
-   * old one: the top bar tries its steps that way (src/shell/barFit.ts).
-   */
-  @media (prefers-reduced-motion: reduce) {
-    *,
-    *::before,
-    *::after {
-      transition-property: none;
-    }
-  }
-  html[data-reduced-motion='true'] *,
-  html[data-reduced-motion='true'] *::before,
-  html[data-reduced-motion='true'] *::after {
-    transition-property: none;
-  }
   html {
     background: var(--color-bg);
     color: var(--color-fg);
@@ -613,6 +596,26 @@ html[data-reduced-motion='true'] *::after {
   transition-duration: 0.01ms !important;
   transition-delay: 0s !important;
   scroll-behavior: auto !important;
+}
+
+/*
+ * That gives everything a duration. What declares no transition would then have one, of all its
+ * properties, and a size read right after a change would still be the old one: the top bar tries its
+ * steps that way (src/shell/barFit.ts). In the base layer, so what does declare one keeps it.
+ */
+@layer base {
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      transition-property: none;
+    }
+  }
+  html[data-reduced-motion='true'] *,
+  html[data-reduced-motion='true'] *::before,
+  html[data-reduced-motion='true'] *::after {
+    transition-property: none;
+  }
 }
 
 /* A pressed control gives a little under motion-safe; the in-app reduced-motion switch stops that too. */

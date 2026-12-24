@@ -19,7 +19,7 @@ import { useRecordDialogs } from '@/features/recording';
 import { intlLocale, listSeparator, numberFormat } from '@/lib/intl';
 import { registerCommands, useShellHeader, useShortcut } from '@/shell';
 import { useVisibleSources } from '@/shell/useVisibleSources';
-import { EmptyState, ErrorState, TEXT_LINK, TOUCH_TARGET, buttonClass, cn, errorDescription, useToast } from '@/ui';
+import { EmptyState, ErrorState, TEXT_LINK, TOUCH_TARGET, buttonClass, cn, errorDescription, motionOff, useToast } from '@/ui';
 
 import { rememberGuideSource } from '../guide/lastSource';
 import { useDisplayPrefs } from '../hooks/useDisplayPrefs';
@@ -388,6 +388,8 @@ export function LivePage({ mode = 'live' }: { mode?: 'live' | 'radio' }) {
     if (navigationType !== 'POP' && list?.parentElement?.querySelector(':scope > [data-page-tools][data-stuck]')) list.scrollIntoView({ block: 'start' });
   }, [showing, navigationType]);
 
+  const makeRoom = useCallback(() => listArea.current?.scrollIntoView({ block: 'start', behavior: motionOff() ? 'auto' : 'smooth' }), []);
+
   // ---- the page -------------------------------------------------------------------
   const title = radio ? t('radio') : t('liveTv');
   const noRadio = radio && !!own && (own.radioCount ?? 0) === 0 && groups?.length === 0 && !words && !opened;
@@ -558,10 +560,12 @@ export function LivePage({ mode = 'live' }: { mode?: 'live' | 'radio' }) {
           region,
           onRegion,
           onSearchChannels: searchChannels,
+          onMakeRoom: makeRoom,
         }}
       />
-      {/* While the tools hold at the top the page stays long enough for them to: a short group does not pull the hero back in. */}
-      <div ref={listArea} className="min-w-0 [[data-stuck]~&]:min-h-[calc(100dvh-10rem)]">
+      {/* While the tools hold at the top, or are brought there for the panel, the page stays long enough
+          for them to: a short group does not pull the hero back in. */}
+      <div ref={listArea} className={cn('min-w-0 [[data-stuck]~&]:min-h-[calc(100dvh-10rem)]', panelOpen && 'sm:min-h-[calc(100dvh-10rem)]')}>
         {((region && !opened && !words) || (filtering && !empty)) && (
           <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1 px-(--page-gutter) pt-3">
             {region && !opened && !words && (

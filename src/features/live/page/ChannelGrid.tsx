@@ -82,6 +82,16 @@ export function playableFrom(paged: Pick<PagedChannels, 'getChannel'>, i: number
 }
 
 /**
+ * The list takes the focus itself while the cursor's channel is still being read. Only then: the page's
+ * arrow keys go to whatever can take it, and would stop at the list as a whole.
+ */
+function holdFocus(list: HTMLElement): void {
+  list.tabIndex = -1;
+  list.addEventListener('blur', () => list.removeAttribute('tabindex'), { once: true });
+  list.focus({ preventScroll: true });
+}
+
+/**
  * One list of channels as part of the page: pictures or lines, in as many columns as fit, and only
  * what is on screen is drawn and asked for. One Tab stop, which the arrow keys move; at the list's
  * edges they go on to what is around it (shell/arrowFlow.ts).
@@ -166,7 +176,7 @@ export function ChannelGrid(props: ChannelGridProps) {
     const outlet = list.closest('main');
     // The bar outlives the change of page, but it is not where the user was.
     if (focused && focused !== document.body && focused !== outlet && outlet?.contains(focused)) return;
-    list.focus({ preventScroll: true });
+    holdFocus(list);
     focusPending.current = place.active;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -187,7 +197,7 @@ export function ChannelGrid(props: ChannelGridProps) {
     if (lastFocused.current && !lastFocused.current.isConnected && (focused === document.body || focused === null)) {
       lastFocused.current = null;
       focusPending.current = cursor.current;
-      list.focus({ preventScroll: true });
+      holdFocus(list);
     }
     const want = focusPending.current;
     if (want === null) return;
@@ -220,7 +230,7 @@ export function ChannelGrid(props: ChannelGridProps) {
         el.focus({ preventScroll: true });
         focusPending.current = null;
       } else {
-        root.current?.focus({ preventScroll: true });
+        if (root.current) holdFocus(root.current);
         focusPending.current = next;
       }
       setActive(next);
@@ -359,8 +369,6 @@ export function ChannelGrid(props: ChannelGridProps) {
       data-testid="channel-list"
       data-skip-target={main ? '' : undefined}
       data-columns={columns}
-      // Focusable from script only: it holds focus while the cursor's channel is still being read.
-      tabIndex={-1}
       onKeyDown={onKeyDown}
       {...opening.handlers}
       onFocus={(e) => {

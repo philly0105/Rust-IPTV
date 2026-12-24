@@ -8,7 +8,7 @@ import { openCreateList, openManageLists } from '@/features/lists';
 import { intlLocale, numberFormat } from '@/lib/intl';
 import { useRouteIntent } from '@/shell/routeIntent';
 import { KEEP_SCROLL } from '@/shell/scrollMemory';
-import { Button, ErrorState, SearchInput, Select, Skeleton, Switch, cn, useListVirtualizer, useRowHeight } from '@/ui';
+import { Button, ErrorState, SearchInput, Select, Skeleton, Switch, cn, useListVirtualizer, useRowHeight, useScaledPx } from '@/ui';
 
 import { filterByName, foldForFilter } from '../components/CategorySidebar';
 import { ChannelName } from '../components/ChannelLogo';
@@ -29,6 +29,11 @@ const ROW_AIR = 20;
 const TOUCH_ROW = 48;
 /** With this many groups a field to find one by its name comes with them. */
 const FILTER_FROM = 9;
+/** The rows it opens with room for, and what stands above and below them (title, field, the lists' and groups' buttons). */
+const ROWS_IN_VIEW = 12;
+const AROUND = 190;
+/** All channels, Favorites, Recently watched. */
+const VIEWS = 3;
 
 export interface GroupsPanelProps {
   open: boolean;
@@ -54,11 +59,14 @@ export interface GroupsPanelProps {
   onRegion(tag: string | null): void;
   /** Takes the words over to the search of the channels: they matched no group. */
   onSearchChannels(words: string): void;
+  /** Brings the tools up to where they hold, for a panel with too little room under them. */
+  onMakeRoom(): void;
 }
 
 /** Every group of the source: to open, and to show or hide. */
 export function GroupsPanel(props: GroupsPanelProps) {
   const { t } = useTranslation('live');
+  const room = useScaledPx(AROUND + ROW * Math.min(ROWS_IN_VIEW, (props.groups?.length ?? ROWS_IN_VIEW) + VIEWS));
   return (
     <ToolPanel
       open={props.open}
@@ -66,6 +74,8 @@ export function GroupsPanel(props: GroupsPanelProps) {
       anchor={props.anchor}
       title={t('groups')}
       width={PANEL_WIDTH}
+      room={room}
+      makeRoom={props.onMakeRoom}
       id={props.id}
       testId="live-groups-panel"
       focus={(panel) => panel.querySelector<HTMLElement>('input') ?? panel.querySelector<HTMLElement>('[data-group-row][tabindex="0"]')}

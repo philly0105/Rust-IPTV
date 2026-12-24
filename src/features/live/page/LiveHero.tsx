@@ -63,6 +63,8 @@ const TITLE = '\u0000';
 
 /** A station has no picture to give the room to. */
 const RADIO = 'sm:min-h-[clamp(18rem,38vh,30rem)]';
+/** The two places to go to from here, a step smaller on a phone, where they share one line. */
+const ASIDE = 'max-sm:h-11 max-sm:gap-2 max-sm:px-4 max-sm:text-ui';
 
 function useQuality(name: string): string | undefined {
   const { t } = useTranslation('live');
@@ -150,11 +152,11 @@ export function LiveHero(p: LiveHeroProps) {
       aside={
         radio ? undefined : (
           <>
-            <Link to="/sports" className={buttonClass('secondary', 'lg')}>
+            <Link to="/sports" className={buttonClass('secondary', 'lg', ASIDE)}>
               <Trophy aria-hidden size={18} />
               {t('gamesAndScores')}
             </Link>
-            <Link to="/multiview" className={buttonClass('secondary', 'lg')}>
+            <Link to="/multiview" className={buttonClass('secondary', 'lg', ASIDE)}>
               <LayoutGrid aria-hidden size={18} />
               {t('multiview:title')}
             </Link>

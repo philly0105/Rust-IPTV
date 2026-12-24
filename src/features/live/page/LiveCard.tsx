@@ -95,7 +95,8 @@ export const LiveCard = memo(function LiveCard(p: LiveCardProps) {
         onDoubleClick={() => p.onActivate(index, 'double')}
         onContextMenu={menuAt}
         {...longPress}
-        className={cn(CARD_ROOT, 'block w-full rounded-lg text-start select-none [-webkit-touch-callout:none]')}
+        // Scrolled to, a card brings the heading over its row along.
+        className={cn(CARD_ROOT, 'block w-full scroll-mt-16 rounded-lg text-start select-none [-webkit-touch-callout:none]')}
       >
         <span className={cn(CARD_ART, 'block aspect-video')}>
           <Shot still={cur?.icon} name={name} logo={logoUrl} number={number} sourceId={ref.sourceId} width={width} className="absolute inset-0 h-full rounded-none">

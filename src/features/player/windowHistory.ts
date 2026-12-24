@@ -85,7 +85,7 @@ function onPopState(e: PopStateEvent): void {
     // Forward, into a full window that was closed with Back: open again, if anything still plays.
     const s = usePlayerStore.getState();
     if (s.source && s.mode !== 'external' && s.mode !== 'radio') usePlayerStore.setState({ isWindowFilled: true });
-    else window.history.back();
+    else void unmark();
     return;
   }
   if (covers(usePlayerStore.getState())) close();

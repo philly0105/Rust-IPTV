@@ -197,7 +197,16 @@ export function ProgrammeLine({ row, kit, solo }: { row: ProgrammeRow; kit: Prog
     );
   }
   const when = airTimeText(row.at, kit.now, t, language);
-  return solo ? <span className="inline-block first-letter:uppercase">{when}</span> : <>{joinList([channel, when], language)}</>;
+  if (solo) return <span className="inline-block first-letter:uppercase">{when}</span>;
+  const [where = '', after = ''] = joinList([channel, APART], language).split(APART);
+  return (
+    <>
+      {/* A narrow row gives each its own line, so a long channel cannot push the time out. */}
+      <span className="@max-[36rem]/row:block @max-[36rem]/row:truncate">{where}</span>
+      {when}
+      {after}
+    </>
+  );
 }
 
 function RowPicture({ hit }: { hit: GuideSearchHit }) {

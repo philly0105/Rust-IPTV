@@ -5,7 +5,7 @@ import { ensureSource, resetApp, rpc } from './helpers/api';
 import { MOCK } from './helpers/env';
 import { expect, test } from './helpers/fixtures';
 import { expectPlaying } from './helpers/media';
-import { channelButton, closeGroupsDrawer, gotoLive, playerRegion, showGroups } from './helpers/ui';
+import { channelButton, closeGroupsDrawer, expectWatching, fullWindow, gotoLive, showGroups } from './helpers/ui';
 
 // Parental controls (C2): the first PIN from Settings, Hide mode dropping a
 // locked group from the live list, Ask mode asking for the PIN before a
@@ -62,9 +62,9 @@ function lock(request: APIRequestContext, target: ParentalLockTarget): Promise<v
   return rpc(request, 'parental.setLocked', { target, locked: true });
 }
 
-/** A group link in the live view's Groups navigation ("News 3", or "Sports Locked 12" when Ask mode marks it). */
+/** A group in Live's Groups panel ("News 3", or "Sports Locked 12" when Ask mode marks it). */
 function groupLink(page: Page, name: string): Locator {
-  return page.getByRole('navigation', { name: 'Groups' }).getByRole('link', { name: new RegExp(`^${name}(?: Locked)? \\d+$`) });
+  return page.getByTestId('live-groups-panel').getByRole('link', { name: new RegExp(`^${name}(?: Locked)? \\d+$`) });
 }
 
 function toast(page: Page, text: string): Locator {
@@ -175,7 +175,6 @@ test.describe.serial('parental controls', () => {
     await expect(groupLink(page, 'Sports')).toBeVisible();
     await closeGroupsDrawer(page);
 
-    const heading = playerRegion(page).getByRole('heading', { level: 2, name: 'BBC One', exact: true });
     const gate = page.getByTestId('parental-unlock');
 
     // Cancel leaves the player alone.
@@ -184,7 +183,7 @@ test.describe.serial('parental controls', () => {
     await expect(gate.getByRole('heading', { name: 'Enter the parental PIN' })).toBeVisible();
     await gate.getByRole('button', { name: 'Cancel' }).click();
     await expect(gate).toBeHidden();
-    await expect(heading).toHaveCount(0);
+    await expect(fullWindow(page)).toBeHidden();
 
     // A wrong PIN says so and keeps the dialog; the right one plays the channel.
     consoleLog.allow(/parental\.unlock/);
@@ -193,11 +192,11 @@ test.describe.serial('parental controls', () => {
     const error = gate.getByTestId('pin-error');
     await expect(error).toHaveAttribute('data-kind', 'wrong');
     await expect(error).toContainText('Wrong PIN.');
-    await expect(heading).toHaveCount(0);
+    await expect(fullWindow(page)).toBeHidden();
 
     await enterPin(page, 'parental-unlock', PIN);
     await expect(gate).toBeHidden();
-    await expect(heading).toBeVisible();
+    await expectWatching(page, 'BBC One');
     await expectPlaying(page, { advance: 1 });
     expect(await status(page.request)).toMatchObject({ unlocked: true, failedAttempts: 0 });
   });

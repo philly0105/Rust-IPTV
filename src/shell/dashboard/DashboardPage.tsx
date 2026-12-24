@@ -350,7 +350,8 @@ function DashboardBody() {
   const firstScreenDone = useFirstScreenSettled(false);
   const drawnSections = useRef(new Set<string>());
   const retryAllRails = () => {
-    for (const q of railQueries) if (q.isError) void q.refetch();
+    // What On now is made of fails with the rest, and no row says so.
+    for (const q of [...railQueries, fill, nowNext]) if (q.isError) void q.refetch();
     // Its rail hides its own error behind the shared one, so the shared retry covers it too.
     if (myListOn && myList.isError) void myList.refetch();
   };

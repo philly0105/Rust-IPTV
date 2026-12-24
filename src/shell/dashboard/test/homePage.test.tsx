@@ -441,6 +441,25 @@ describe('when something fails', () => {
       expect(slot.compareDocumentPosition(screen.getByTestId('dashboard-rail-recent-sources')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
+    it('its button also asks again for what On now is made of, which has no row to say that it failed', async () => {
+      // No channels of one's own: the source's first ones fill On now, once the guide knows them.
+      const data: HomeData = { ...full(), favorites: [], recent: [], off: ['tmdbTrending'] };
+      for (const alsoGone of ['catalog.channels', 'epg.nowNext']) {
+        mockHome(data);
+        const usual = { ...rpcMock.handlers };
+        let gone = true;
+        const cmds = ['positions.continueWatching', 'favorites.list', 'recent.list', 'catalog.recentlyAdded', alsoGone];
+        open(data, Object.fromEntries(cmds.map((cmd) => [cmd, (a: unknown) => (gone ? fail()() : usual[cmd]!(a))])));
+        const error = await screen.findByTestId('dashboard-error');
+        await waitFor(() => expect(asked(alsoGone).length).toBeGreaterThan(0));
+        await settle();
+        gone = false;
+        fireEvent.click(within(error).getByRole('button', { name: 'Try again' }));
+        expect(cardNames(await row('on-now')), alsoGone).toEqual([expect.stringMatching(/^Play City One, Match Day,/)]);
+        cleanup();
+      }
+    });
+
     it('with the picture switched off it takes no more room than it needs', async () => {
       open({ ...full(), off: ['hero'] }, down());
       const slot = await screen.findByTestId('dashboard-error-slot');

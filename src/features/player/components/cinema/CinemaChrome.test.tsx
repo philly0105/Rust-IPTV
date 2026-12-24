@@ -416,6 +416,26 @@ describe('out of sight', () => {
     expect(shown()).toBe('false');
   });
 
+  it('at the end the key that plays it again has the focus the player had, so Enter is enough', () => {
+    play(film, { status: 'paused', positionSeconds: 600, durationSeconds: 600 });
+    mount();
+    expect(document.activeElement).toBe(button('Replay'));
+  });
+
+  it('nor does it take the focus from a list beside the player, or from the next episode', () => {
+    const field = document.body.appendChild(document.createElement('input'));
+    field.focus();
+    play(film, { status: 'paused', positionSeconds: 600, durationSeconds: 600 });
+    mount();
+    expect(document.activeElement).toBe(field);
+    field.remove();
+    cleanup();
+    play(episode, { status: 'paused', positionSeconds: 600, durationSeconds: 600 });
+    act(() => useMediaStore.setState({ upNext: { source: { ...episode, url: 'http://h/e3.mkv', episodeId: 'e3', subtitle: 'S1 E3, High Tide' }, deadline: Date.now() + 10_000 } }));
+    mount();
+    expect(document.activeElement?.textContent).toContain('Play now');
+  });
+
   it('a pause keeps them', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
     play(film, { status: 'paused', durationSeconds: 600 });

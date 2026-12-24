@@ -10,7 +10,8 @@ import { prefetchScreenData } from '@/api/bootPrefetch';
 import { queryClient } from '@/api/query';
 import type { Channel, EpgProgram, ItemRef, Page, PageQuery } from '@/api/types';
 
-import { defaultStart, EpgGridPage, GRID_DATA_STEP } from '../../components/EpgGridPage';
+import { EpgGridPage } from '../../components/EpgGridPage';
+import { defaultStart, GRID_DATA_STEP } from '../layout';
 import { floorLocal, HOUR, MINUTE } from '../../lib/epgTime';
 import { createRpcMock, installDomStubs, makeChannel, program, renderGuide, settings } from './harness';
 

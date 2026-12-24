@@ -42,7 +42,7 @@ const isolate = (part: string) => (ASCII_WORD.test(part) || ANY_WORD.test(part) 
 /**
  * Joins short facts ("120 channels", "40 movies") with the locale's separator,
  * each fact bidi-isolated so a Latin name or a year keeps its place in an RTL
- * list and vice versa. Falsy and empty parts are dropped. Exported for tests.
+ * list and vice versa. Falsy and empty parts are dropped.
  */
 export function joinList(parts: readonly (string | number | false | null | undefined)[], language: string): string {
   return parts

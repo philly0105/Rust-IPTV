@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { defaultStart, slotLabels } from '../components/EpgGridPage';
+import { defaultStart, slotLabels } from '../guide/layout';
 import { nowNextFrom } from '../lib/epgMerge';
 import {
   HOUR,

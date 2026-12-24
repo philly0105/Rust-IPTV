@@ -197,7 +197,7 @@ export function Select({
   const autoId = useId();
   const id = idProp ?? autoId;
   // As the round button it is there, and seen through.
-  const selectClass = cn(pillField, 'h-11 cursor-pointer appearance-none ps-4.5 pe-10 text-ui font-medium', className, phoneIcon && 'max-sm:h-11 max-sm:w-11 max-sm:opacity-0');
+  const selectClass = cn(pillField, 'h-11 cursor-pointer appearance-none ps-4.5 pe-10 text-ui font-medium', className, phoneIcon && 'max-sm:h-full max-sm:w-full max-sm:opacity-0');
   const chosen = rest.value !== undefined && rest.value !== options[0]?.value;
   // `w-auto` asks for a select as wide as its longest option. Chrome's own width for an
   // `appearance: none` select falls a few px short at some UI scales and densities, which cut
@@ -210,7 +210,7 @@ export function Select({
         className={cn(
           'relative',
           fit && 'grid',
-          phoneIcon && 'max-sm:size-11 max-sm:shrink-0 max-sm:rounded-control max-sm:has-[select:focus-visible]:outline-2 max-sm:has-[select:focus-visible]:outline-offset-2 max-sm:has-[select:focus-visible]:outline-focus',
+          phoneIcon && 'max-sm:size-11 max-sm:pointer-coarse:size-[calc(44rem/15)] max-sm:shrink-0 max-sm:rounded-control max-sm:has-[select:focus-visible]:outline-2 max-sm:has-[select:focus-visible]:outline-offset-2 max-sm:has-[select:focus-visible]:outline-focus',
           !label && !hint && !error && wrapperClassName,
         )}
       >

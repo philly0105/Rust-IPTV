@@ -35,6 +35,7 @@ import {
 } from '../store';
 import { stepVolume } from '../usePlaybackShortcuts';
 import { usePlayerSettings } from '../useSettings';
+import { glassButton } from './glassButton';
 import { VideoContextMenu } from './lazyParts';
 
 /** The one notice for embedded mpv falling back to the built-in player (replaced, never stacked). */
@@ -753,7 +754,7 @@ function MpvConnectingNotice({ source }: { source: PlayerSource | null | undefin
         aria-live="polite"
         data-mpv-overlay=""
         data-testid="connecting-notice"
-        className={cn('player-glass-strong inline-flex max-w-[90%] items-center gap-2 rounded-full border py-1 text-body-sm', offerSwitch ? 'pe-1 ps-3' : 'px-3')}
+        className={cn('cine-plate inline-flex max-w-[90%] items-center gap-2.5 rounded-control py-1.5 text-body-sm font-medium text-fg', offerSwitch ? 'ps-4 pe-1.5' : 'px-4')}
       >
         <span className="truncate">{t('stillConnecting')}</span>
         {offerSwitch && (
@@ -766,7 +767,7 @@ function MpvConnectingNotice({ source }: { source: PlayerSource | null | undefin
               void tryAnotherSource().finally(() => setBusy(false));
             }}
             onDoubleClick={(e) => e.stopPropagation()}
-            className="pointer-events-auto shrink-0 rounded-full bg-white/12 px-2.5 py-0.5 font-medium hover:bg-white/20 active:bg-white/25 disabled:opacity-60 pointer-coarse:py-1.5"
+            className={glassButton('secondary', 'xs', 'pointer-events-auto')}
           >
             {t('tryAnotherSource')}
           </button>

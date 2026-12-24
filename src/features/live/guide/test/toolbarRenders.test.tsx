@@ -1,7 +1,7 @@
 /**
- * The guide toolbar during a scroll: only the window label follows the visible time. The pickers,
- * genre chips and buttons around it stay as they are, so a pan or a Shift+wheel does not render
- * the whole toolbar on every frame. Genre chip renders are counted through a wrapped FilterChip.
+ * The guide's row of tools during a scroll: only the name of the day follows the visible time. The
+ * pickers, the days and the buttons around it stay as they are, so a pan or a Shift+wheel does not
+ * render the whole row on every frame. Its renders are counted through a wrapped ChipRow.
  * Also the refs signature the page compares cached grid answers by during a fast scroll.
  */
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
@@ -9,11 +9,12 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import type { Channel, EpgProgram, Page, PageQuery } from '@/api/types';
 
-import { defaultStart, EpgGridPage, refsSignature } from '../../components/EpgGridPage';
+import { EpgGridPage, refsSignature } from '../../components/EpgGridPage';
+import { defaultStart } from '../layout';
 import { HOUR } from '../../lib/epgTime';
 import { createRpcMock, installDomStubs, makeChannel, program, renderGuide, settings } from './harness';
 
-const chipRenders = vi.hoisted(() => ({ n: 0 }));
+const rowRenders = vi.hoisted(() => ({ n: 0 }));
 const rpcMock = vi.hoisted(() => ({ current: null as null | ReturnType<typeof import('./harness')['createRpcMock']> }));
 vi.mock('@/api/transport', async (orig) => ({
   ...(await orig<object>()),
@@ -27,12 +28,12 @@ vi.mock('@/features/player', async () => await import('../../test/fakes'));
 vi.mock('@/features/player/remote', async () => await import('../../test/fakes'));
 vi.mock('@/ui', async (orig) => {
   const ui = await orig<typeof import('@/ui')>();
-  const Chip = ui.FilterChip;
+  const Row = ui.ChipRow;
   return {
     ...ui,
-    FilterChip: (props: Parameters<typeof Chip>[0]) => {
-      chipRenders.n++;
-      return <Chip {...props} />;
+    ChipRow: (props: Parameters<typeof Row>[0]) => {
+      rowRenders.n++;
+      return <Row {...props} />;
     },
   };
 });
@@ -79,12 +80,12 @@ beforeEach(() => {
   h['recordings.rules'] = () => [];
   h['recordings.capabilities'] = () => ({ supported: true });
   h['channels.edits'] = () => [];
-  chipRenders.n = 0;
+  rowRenders.n = 0;
 });
 afterEach(cleanup);
 
-describe('the guide toolbar during a scroll', () => {
-  it('updates the window label without rendering the genre chips again', async () => {
+describe('the row of tools during a scroll', () => {
+  it('names the time on screen without rendering the rest again', async () => {
     const at = defaultStart(Date.now());
     rpc.handlers['epg.grid'] = (a) =>
       Object.fromEntries(
@@ -98,8 +99,8 @@ describe('the guide toolbar during a scroll', () => {
     await screen.findByRole('button', { name: /^c1 P0,/ });
     const label = screen.getByTestId('guide-window');
     const before = label.textContent;
-    expect(chipRenders.n).toBeGreaterThan(0);
-    chipRenders.n = 0;
+    expect(rowRenders.n).toBeGreaterThan(0);
+    rowRenders.n = 0;
     const grid = screen.getByTestId('epg-grid');
     // Earlier by a few minutes per frame: now stays in view, so only the label has news.
     for (let i = 0; i < 3; i++) {
@@ -110,7 +111,7 @@ describe('the guide toolbar during a scroll', () => {
       await act(() => new Promise((r) => requestAnimationFrame(() => r(undefined))));
     }
     await waitFor(() => expect(screen.getByTestId('guide-window').textContent).not.toBe(before));
-    expect(chipRenders.n).toBe(0);
+    expect(rowRenders.n).toBe(0);
   });
 });
 

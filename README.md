@@ -20,7 +20,7 @@
   <a href="https://github.com/philly0105/Rust-IPTV/actions/workflows/ci.yml"><img src="https://github.com/philly0105/Rust-IPTV/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
 </p>
 
-![The Tsrust IPTV dashboard with a featured title, Continue watching and channel rails](docs/screenshots/home.png)
+![Home: one title over its own picture, with Resume and Details, more to watch beside it, and the Up next row under it](docs/screenshots/home.png)
 
 No channels, films or other content come with the app. It plays the sources you add.
 
@@ -58,11 +58,17 @@ Then open http://127.0.0.1:7180 on the same machine. To use it from phones, tabl
 
 1. Install the app, or start the container and open it in your browser.
 2. Add a source: paste a playlist URL (or choose an M3U file), enter an Xtream server, username and password, or a Stalker portal address and MAC.
-3. Open Live TV and pick a channel, or open the TV guide. A card points out search and the command palette; Show me around on it tours your sources, My List and search.
+3. Open Live and pick a channel, or open the Guide. A card points out search and the command palette; Show me around on it tours your sources, My List and search.
 
 ![The Sources page with an M3U playlist, an Xtream account and a Stalker portal](docs/screenshots/sources.png)
 
 ## What you can do
+
+### Find something to watch
+
+- Home opens on one thing to watch over its own picture, with your half-watched titles, your favorite channels and what is on right now under it.
+- Point at a poster and it opens in place: what it is about, Play and My List.
+- The app takes its colour from the picture on screen, or keeps the one you choose.
 
 ### Watch live TV and use the guide
 
@@ -73,7 +79,7 @@ Then open http://127.0.0.1:7180 on the same machine. To use it from phones, tabl
 - Favorites and Recently watched sit at the top of each source's groups, in Live TV and Radio. Type a channel number in the guide to jump to its row.
 - Make your own channel lists across sources, or add a whole group at once, and rename or hide channels without changing the provider's data.
 - Hide channels below a picture quality, such as anything under 1080p, read from the provider's channel names.
-- Follow NFL, college football, NBA and MLB on the Sports page: games from a week ago to a week ahead with scores from ESPN, each with the channels of yours that carry it, found by channel name, the guide and the TV network. Find a team, follow your teams, and watch a game live, replay it from a channel's archive, record it, or put several games side by side in multi-view.
+- Follow NFL, college football, NBA and MLB on Game Day: games from a week ago to a week ahead with scores from ESPN, each with the channels of yours that carry it, found by channel name, the guide and the TV network. Find a team, follow your teams, hide the scores, and watch a game live, replay it from a channel's archive, record it, or put several games side by side in multi-view.
 
 ![Live TV with the group sidebar, the channel list and the player](docs/screenshots/live.png)
 
@@ -113,7 +119,8 @@ Record a programme or a whole series from the guide, or the next 30 minutes to 3
 ### Use a remote or a phone
 
 - A web remote in another browser tab, or on your phone after scanning a QR code in the desktop app: change channels, type a number, play, pause, seek and set the volume.
-- On phones, a tab bar at the bottom (Home, Live TV, TV guide, Search and More; a Streaming tab brings its own), a compact mini player that stays above it, and tap-to-show controls. Narrow windows can hide the sidebar.
+- On phones, a tab bar at the bottom (Home, Live, Guide, Search and More; a Streaming tab brings its own), a strip above it with what plays, and tap-to-show controls.
+- The arrow keys and Enter alone reach everything, so a remote control that sends them works too.
 
 ![The phone layout](docs/screenshots/phone.png)
 
@@ -122,7 +129,7 @@ Record a programme or a whole series from the guide, or the next 30 minutes to 3
 - Parental controls: a PIN locks groups, channels, movies and series, and adult groups can be locked automatically. Locked content is either hidden or asks for the PIN.
 - No telemetry and no account. See [Privacy](#privacy).
 
-The interface is in 19 languages, has light, dark and OLED themes with seven accent colours, and works from the keyboard (Ctrl+K opens the command palette, `?` lists the shortcuts).
+The interface is in 19 languages, has dark, true black and light themes, and works from the keyboard (Ctrl+K opens the command palette, `?` lists the shortcuts).
 
 ## Privacy
 
@@ -131,7 +138,7 @@ Tsrust IPTV has no telemetry, analytics, crash reporting, ads or account, and it
 - Your providers: the playlist, guide and portal addresses you enter, and the streams, logos and posters they list. Xtream accounts send VLC's User-Agent unless you set your own request headers.
 - TMDB, only after you turn it on in Settings > Posters and details with your own API key. TMDB then receives your key, your interface language, and the titles and years of the movies and series you open or point at and of those featured in a Streaming tab's banner, plus requests for its trending list. Posters and backdrops come from TMDB's image server.
 - YouTube's privacy-enhanced player (youtube-nocookie.com), only when you play a trailer, or in a Streaming tab's banner when you turn on Trailers in banners in Settings > Streaming (off by default; it needs TMDB).
-- ESPN, only while the Sports page is open. The page asks ESPN's public scoreboard (site.api.espn.com) for the leagues and days on screen and loads team logos from ESPN's image server. In the browser these requests come from the browser, not the server.
+- ESPN, only while Game Day is open; also while Home is open if you turn on "Show today's games on Home" at the foot of Game Day (off by default). Both ask ESPN's public scoreboard (site.api.espn.com) for today's and yesterday's games in all four leagues, Game Day also for the day you pick and, when you search the week or choose your teams, for the days ahead. They ask again every 30 seconds while a game is on and less often otherwise, and not at all while the window is hidden or the player covers the page. Team logos come from ESPN's image server. In the browser these requests come from the browser, not the server.
 - The Fire TV app (`fire/`) connects only to the sources you add on the TV; its built-in demo source, only when you add it, plays public test streams from Apple, Mux and Unified Streaming; with relay settings, only in a private install, it also connects to that relay, which you run yourself; while its Add from phone screen is open it serves a form on your local network (port 8888, behind a random code) ([fire/README.md](fire/README.md#privacy)).
 
 Everything else stays on your computer or your server: sources and their logins, favorites, history, watch stats, settings, the image cache and the logs, in which secrets are redacted. By default, exports omit the separate Xtream and Stalker password fields and Stalker signature keys. Playlist and guide URLs, playlist contents, and Stalker MAC addresses remain and may contain credentials. Treat every backup as private.

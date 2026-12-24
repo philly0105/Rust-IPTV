@@ -10,7 +10,7 @@ import { CARD_ROOT, IconButton, cn, useListVirtualizer, usePageScroll, useRowHei
 
 import { targetIndex } from '../../lib/gridNav';
 import { DownloadButton } from './actions';
-import { useEpisodeFacts, type EpisodeFacts, type EpisodesProps } from './episodeFacts';
+import { downloadedHref, useEpisodeFacts, type EpisodeFacts, type EpisodesProps } from './episodeFacts';
 import { EpisodeLine } from './EpisodeLine';
 import { EpisodePicture } from './EpisodePicture';
 
@@ -113,7 +113,13 @@ export function EpisodeList({ canDownload, pendingDownload, onDownload, onToggle
                       data-testid="episode-watched-toggle"
                     />
                     {canDownload && (
-                      <DownloadButton label={`${f.code} ${ep.title}`} download={downloads.get(ep.id)} pending={pendingDownload === ep.id} onStart={() => onDownload(ep)} />
+                      <DownloadButton
+                        label={`${f.code} ${ep.title}`}
+                        download={downloads.get(ep.id)}
+                        pending={pendingDownload === ep.id}
+                        onStart={() => onDownload(ep)}
+                        downloadedHref={downloadedHref(f)}
+                      />
                     )}
                   </>
                 )

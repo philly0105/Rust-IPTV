@@ -295,9 +295,9 @@ describe('EpgGridPage', () => {
     const gridCalls = rpcMock.calls.filter((c) => c.cmd === 'epg.grid');
     for (const c of gridCalls) expect((c.args as { refs: unknown[] }).refs.length).toBeLessThanOrEqual(40);
 
-    // program details popover
-    fireEvent.click(screen.getByRole('button', { name: /Show c0/ }));
-    expect(await screen.findByTestId('program-popover')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Watch live' })).toBeTruthy();
+    // A press on a programme brings it to the top of the page, with what can be done about it.
+    fireEvent.click(screen.getByRole('button', { name: /Show c1/ }));
+    await waitFor(() => expect(screen.getByTestId('guide-top-title').textContent).toBe('Show c1'));
+    expect(within(screen.getByTestId('guide-top')).getByRole('button', { name: 'Watch live' })).toBeTruthy();
   });
 });

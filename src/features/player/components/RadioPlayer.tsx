@@ -21,9 +21,10 @@ export interface RadioPlayerProps {
   className?: string;
 }
 
-/** The round icon buttons beside play: the control bar's (Controls CtlButton), 44 px under a coarse pointer. */
-const RADIO_BUTTON =
-  'inline-flex shrink-0 items-center justify-center rounded-full text-on-glass hover:bg-white/12 active:bg-white/20 motion-safe:transition-colors pointer-coarse:size-[calc(44rem/15)]';
+/** The round icon buttons beside play, 44 px under a coarse pointer: the stations as the full window's dark keys, the quiet ones as the bar's. */
+const ROUND = 'inline-flex shrink-0 items-center justify-center rounded-full motion-safe:transition-colors pointer-coarse:size-[calc(44rem/15)]';
+const STATION_KEY = `${ROUND} cine-ctl size-11 text-fg`;
+const RADIO_BUTTON = `${ROUND} size-9 text-on-glass hover:bg-white/12 active:bg-white/20`;
 
 /** Signal meter: five bars that breathe while audio plays (static under reduced motion). */
 function SignalMeter({ active }: { active: boolean }) {
@@ -82,7 +83,7 @@ export function RadioPlayer({ variant = 'stage', className }: RadioPlayerProps) 
       data-layout={shortStage ? 'rows' : undefined}
       className={cn(
         // The station's glow over the stage's dark (PlayerSurface): the glass accent, which every theme keeps bright.
-        'player-chrome flex h-full w-full flex-col items-center justify-center bg-[radial-gradient(ellipse_at_center,color-mix(in_srgb,var(--color-glass-accent)_14%,transparent),transparent_65%)]',
+        'player-chrome flex h-full w-full flex-col items-center justify-center [container-type:size] bg-[radial-gradient(ellipse_at_center,color-mix(in_srgb,var(--color-glass-accent)_14%,transparent),transparent_65%)]',
         shortStage ? 'gap-4 px-4 py-3' : 'gap-6 p-6',
         className,
       )}
@@ -90,8 +91,8 @@ export function RadioPlayer({ variant = 'stage', className }: RadioPlayerProps) 
       <div className={row}>
         <div
           className={cn(
-            'relative shrink-0 overflow-hidden rounded-lg bg-white/5 ring-1 ring-white/10',
-            shortStage ? 'size-20' : 'size-[clamp(96px,22vh,200px)]',
+            'relative shrink-0 overflow-hidden bg-white/5 ring-1 ring-white/10',
+            shortStage ? 'size-20 rounded-lg' : 'size-[clamp(6rem,34cqh,14rem)] rounded-xl',
           )}
         >
           {art.url ? (
@@ -110,7 +111,7 @@ export function RadioPlayer({ variant = 'stage', className }: RadioPlayerProps) 
           </div>
           <p
             dir="auto"
-            className={cn('truncate', shortStage ? 'mt-1 text-title-sm' : 'mt-2 text-title')}
+            className={cn('truncate', 'font-semibold', shortStage ? 'mt-1 text-title-sm' : 'mt-2 text-title')}
             title={source.title}
           >
             {source.title}
@@ -124,16 +125,16 @@ export function RadioPlayer({ variant = 'stage', className }: RadioPlayerProps) 
       </div>
 
       <div className={row}>
-        <div className={cn('flex shrink-0 items-center', shortStage ? 'gap-1' : 'gap-3')}>
+        <div className={cn('flex shrink-0 items-center', shortStage ? 'gap-2' : 'gap-4')}>
           {canZap && (
             <Tooltip content={t('previousStation')} tone="glass" describe={false}>
               <button
                 type="button"
                 aria-label={t('previousStation')}
                 onClick={() => void zap('up').catch(() => undefined)}
-                className={cn(RADIO_BUTTON, 'size-10')}
+                className={STATION_KEY}
               >
-                <SkipBack className="size-5" />
+                <SkipBack className="size-5 fill-current" aria-hidden />
               </button>
             </Tooltip>
           )}
@@ -143,11 +144,11 @@ export function RadioPlayer({ variant = 'stage', className }: RadioPlayerProps) 
               aria-label={playing ? t('pause') : t('play')}
               onClick={() => store.togglePlay()}
               className={cn(
-                'inline-flex shrink-0 items-center justify-center rounded-full bg-accent-solid text-accent-solid-fg hover:bg-accent-solid-hover active:bg-accent-solid-pressed motion-safe:transition-colors',
-                shortStage ? 'size-12' : 'size-14',
+                'inline-flex shrink-0 items-center justify-center rounded-full bg-accent-solid text-accent-solid-fg hover:halo active:bg-accent-solid-pressed motion-safe:transition-[box-shadow,scale] motion-safe:active:scale-[0.955]',
+                shortStage ? 'size-12' : 'size-16',
               )}
             >
-              {playing ? <Pause className="size-6 fill-current" /> : <Play className="size-6 fill-current" />}
+              {playing ? <Pause className="size-6 fill-current" aria-hidden /> : <Play className="size-6 translate-x-px fill-current" aria-hidden />}
             </button>
           </Tooltip>
           {canZap && (
@@ -156,9 +157,9 @@ export function RadioPlayer({ variant = 'stage', className }: RadioPlayerProps) 
                 type="button"
                 aria-label={t('nextStation')}
                 onClick={() => void zap('down').catch(() => undefined)}
-                className={cn(RADIO_BUTTON, 'size-10')}
+                className={STATION_KEY}
               >
-                <SkipForward className="size-5" />
+                <SkipForward className="size-5 fill-current" aria-hidden />
               </button>
             </Tooltip>
           )}
@@ -170,9 +171,9 @@ export function RadioPlayer({ variant = 'stage', className }: RadioPlayerProps) 
               type="button"
               aria-label={muted ? t('unmute') : t('mute')}
               onClick={() => store.toggleMute()}
-              className={cn(RADIO_BUTTON, 'size-9')}
+              className={RADIO_BUTTON}
             >
-              <VolIcon className="size-5" />
+              <VolIcon className="size-5" aria-hidden />
             </button>
           </Tooltip>
           <input

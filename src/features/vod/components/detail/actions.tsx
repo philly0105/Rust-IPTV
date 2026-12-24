@@ -201,19 +201,19 @@ export function DownloadButton({
   pending,
   onStart,
   label,
-  downloadedHref = '/my-videos',
+  downloadedHref,
 }: {
   download: Download | undefined;
   pending: boolean;
   onStart: () => void;
-  /** Accessible context, e.g. the episode title. */
-  label?: string;
-  /** Where the finished download opens: its own My Videos page when the caller knows it (VL-offline-play). */
-  downloadedHref?: string;
+  /** The episode, which its name ends with. */
+  label: string;
+  /** Where the finished download opens (VL-offline-play). */
+  downloadedHref: string;
 }) {
   const { t } = useTranslation('vod');
   const status = download?.status;
-  const ctx = label ? ` ${label}` : '';
+  const ctx = ` ${label}`;
 
   if (status === 'completed') {
     // The file-on-disk glyph the row's facts use, in the quiet icon tone: a green tick here sat

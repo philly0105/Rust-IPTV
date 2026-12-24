@@ -90,6 +90,18 @@ describe('the page', () => {
     expect(room()).toEqual(roomColors(nameSeed('Metro Sport'), 'dark'));
   });
 
+  it('or the colour the page has for it, where there is one: a match-up is not named after its teams', async () => {
+    const view = render(<PageOf about={{ name: 'Gales at Harbors', fallback: BLUE }} />);
+    expect(room()).toEqual(roomColors(BLUE, 'dark'));
+    view.rerender(<PageOf about={{ url: 'grey.jpg', name: 'Gales at Harbors', fallback: GREEN }} />);
+    await read('grey.jpg', null);
+    expect(room()).toEqual(roomColors(GREEN, 'dark'));
+    // A picture with a colour of its own still comes first.
+    view.rerender(<PageOf about={{ url: 'red.jpg', name: 'Gales at Harbors', fallback: GREEN }} />);
+    await read('red.jpg', RED);
+    expect(room()).toEqual(roomColors(RED, 'dark'));
+  });
+
   it('that has nothing to say (Settings, Lists) keeps the room the app had', async () => {
     const view = render(<PageOf about={{ seed: RED }} />);
     view.rerender(<PageOf about={null} />);

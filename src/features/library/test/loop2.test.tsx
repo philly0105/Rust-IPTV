@@ -1,17 +1,16 @@
 /** Loop 2 fixes on the library pages (L2-guide-library-*, L2-visual-*). */
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { RecordingFile } from '@/api/types';
 
-import { EntryRow } from '../components/EntryRow';
 import { splitPath } from '../components/FolderBar';
 import { DownloadsPage } from '../pages/DownloadsPage';
 import { MyVideoDetailPage } from '../pages/MyVideoDetailPage';
 import { MyVideosPage } from '../pages/MyVideosPage';
 import { scheduledSubtitle } from '../pages/ScheduledPage';
 import { makeDownload } from './fixtures';
-import { I18nWrap, fakePlayer, installDomStubs, renderAt } from './harness';
+import { fakePlayer, installDomStubs, renderAt } from './harness';
 
 const rpcMock = vi.hoisted(() => ({ current: null as null | ReturnType<typeof import('./harness')['createRpcMock']> }));
 
@@ -232,91 +231,5 @@ describe('Downloads folder bar (L2-guide-library-14)', () => {
     expect(dir.getAttribute('title')?.split('\n')[0]).toBe('D:\\Media\\Downloads\\Tsrust');
     // Once: the fake header renders the subtitle since loop 3, so the summary is there and nowhere else.
     expect(screen.getAllByText(/1 queued/).map((el) => el.dataset.testid)).toEqual(['page-subtitle']);
-  });
-});
-
-describe('Recently watched titles (L2-visual-3, -7, -11)', () => {
-  it('a title stopped part way keeps its cleaned title, isolated for RTL, over its progress and time left', () => {
-    render(
-      <I18nWrap>
-        <EntryRow
-          entryRef={{ sourceId: 's', contentType: 'movie', itemId: 'm1' }}
-          snapshot={{ title: 'EN - Black Harbor (2026) [4K]', contentType: 'movie' }}
-          showSource={false}
-          time=""
-          removeLabel="Remove"
-          menuRemoveLabel="Remove from history"
-          resume={{ fraction: 0.1, minutesLeft: 90, label: 'Continue Black Harbor at 10:00', onDetails: () => undefined, onForget: () => undefined }}
-          onOpen={() => undefined}
-          onRemove={() => undefined}
-        />
-      </I18nWrap>,
-    );
-    const caption = screen.getByText('Black Harbor');
-    expect(caption.getAttribute('dir')).toBe('auto');
-    expect(caption.className).toContain('text-match-parent');
-    const resume = screen.getByTestId('entry-resume');
-    // The user's own progress, so the accent bar, not the quiet one a channel's programme gets.
-    expect(within(resume).getByRole('progressbar', { name: '10% watched' })).toBeTruthy();
-    expect(within(resume).getByText('90 minutes left')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Continue Black Harbor at 10:00' })).toBeTruthy();
-  });
-
-  // The title rules themselves are pinned against the core's cases in src/lib/title.test.ts.
-  it('Recent and Favorites rows clean old movie and series snapshot titles; channel names stay as saved', () => {
-    const row = (contentType: 'movie' | 'series' | 'live', title: string) => (
-      <EntryRow
-        key={contentType}
-        entryRef={{ sourceId: 's', contentType, itemId: contentType }}
-        snapshot={{ title, contentType }}
-        showSource={false}
-        time=""
-        removeLabel="Remove"
-        menuRemoveLabel="Remove from favorites"
-        onOpen={() => undefined}
-        onRemove={() => undefined}
-      />
-    );
-    render(
-      <I18nWrap>
-        {row('movie', 'EN - The Matrix (1999) [4K]')}
-        {row('series', '|FR| Le Bureau FHD')}
-        {row('live', 'US: News HD')}
-      </I18nWrap>,
-    );
-    expect(screen.getByText('The Matrix')).toBeTruthy();
-    expect(screen.getByText('Le Bureau')).toBeTruthy();
-    // A channel keeps its whole name, quality word included: drawn with the place tag after it,
-    // and heard as "News HD (US)" (w-a11y-03).
-    expect(screen.getByText('News HD (US)')).toBeTruthy();
-    expect(screen.getByTestId('channel-name-tag').textContent).toBe('US');
-    expect(screen.queryByText(/EN - The Matrix/)).toBeNull();
-  });
-});
-
-describe('Favorites and Recent time column (L2-visual-10)', () => {
-  it('keeps the time on one line instead of wrapping in a fixed width', () => {
-    render(
-      <I18nWrap>
-        <EntryRow
-          entryRef={{ sourceId: 's', contentType: 'movie', itemId: 'm1' }}
-          snapshot={{ title: 'Heat', contentType: 'movie' }}
-          showSource={false}
-          time="Added 2 minutes ago"
-          removeLabel="Remove"
-          menuRemoveLabel="Remove from favorites"
-          onOpen={() => undefined}
-          onRemove={() => undefined}
-        />
-      </I18nWrap>,
-    );
-    const time = screen.getByTestId('entry-time');
-    expect(time.className).toContain('whitespace-nowrap');
-    // Round 2: one fixed width that holds "Added 2 weeks ago" (w-28 wrapped it, a min-width let a
-    // longer date push the source column left on its row); a longer one truncates, never wraps.
-    expect(time.className).toMatch(/(^|\s)w-36(\s|$)/);
-    expect(time.className).toContain('truncate');
-    expect(time.className).not.toMatch(/(^|\s)min-w-/);
-    expect(time.getAttribute('title')).toBe('Added 2 minutes ago');
   });
 });

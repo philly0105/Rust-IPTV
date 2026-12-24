@@ -1,8 +1,7 @@
 /**
  * My List (contract C3): a watchlist of movies and series.
  *
- * - `MyListButton`: the add/remove toggle for poster corners
- *   (`variant="icon"`) and detail pages (`variant="button"`, the default).
+ * - `MyListButton`: the add/remove toggle.
  * - `MyListRail`: the dashboard rail; renders nothing when switched off in
  *   Settings (`dashboardRails.myList`) or when the list is empty.
  * - `myListRoutes`: `/my-list`, the full page.

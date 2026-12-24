@@ -11,7 +11,7 @@ import { MyVideosPage } from '../pages/MyVideosPage';
 import { RecentPage } from '../pages/RecentPage';
 import { stopTrackingDownloadPosition } from '../lib/positionSync';
 import { makeDownload, makeEpisode, makeFavorite, makePosition, makeRecent } from './fixtures';
-import { fakePlayer, i18n, installDomStubs, renderAt } from './harness';
+import { fakePlayer, favoritesAsLines, i18n, installDomStubs, renderAt } from './harness';
 
 const rpcMock = vi.hoisted(() => ({ current: null as null | ReturnType<typeof import('./harness')['createRpcMock']> }));
 
@@ -55,6 +55,8 @@ beforeEach(() => {
   rpc.handlers['settings.get'] = () => ({ downloadRateLimitBps: 1024 * 1024 });
   fakePlayer.usePlayerStore.setState({ source: undefined, positionSeconds: 0 });
   fakePlayer.played.length = 0;
+  fakePlayer.items.length = 0;
+  localStorage.clear();
 });
 afterEach(() => {
   stopTrackingDownloadPosition();
@@ -351,7 +353,7 @@ describe('DownloadsPage', () => {
 
     rpc.handlers['sources.list'] = () => [liveOnly, { id: 'shows', kind: 'm3u', name: 'Shows', movieCount: 0, seriesCount: 4 }];
     renderAt('/downloads', [{ path: '/downloads', element: <DownloadsPage /> }]);
-    expect((await screen.findByRole('link', { name: 'Browse series' })).getAttribute('href')).toBe('/s/shows/series');
+    expect((await screen.findByRole('link', { name: 'Browse shows' })).getAttribute('href')).toBe('/s/shows/series');
     cleanup();
 
     rpc.handlers['sources.list'] = () => [liveOnly];
@@ -410,7 +412,7 @@ describe('DownloadsPage', () => {
       throw new Error('boom');
     };
     renderAt('/downloads', [{ path: '/downloads', element: <DownloadsPage /> }]);
-    expect(await screen.findByRole('button', { name: /retry/i })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy();
     expect(screen.queryByTestId('download-row')).toBeNull();
   });
 });
@@ -488,11 +490,11 @@ describe('MyVideoDetailPage', () => {
 describe('FavoritesPage', () => {
   const favs = [makeFavorite('live', 'c1', 0), makeFavorite('movie', 'v1', 1), makeFavorite('movie', 'v2', 2, 'src2'), makeFavorite('series', 's1', 3)];
 
-  it('searches in the header only with favorites to search; empty, it shows the heart and no page search', async () => {
+  it('has a search only with favorites to search; empty, it shows the heart and no search', async () => {
     rpc.handlers['favorites.list'] = () => [];
     renderAt('/favorites', [{ path: '/favorites', element: <FavoritesPage /> }]);
     expect(await screen.findByText('No favorites yet')).toBeTruthy();
-    expect(screen.queryByTestId('page-search')).toBeNull();
+    expect(screen.queryByRole('searchbox')).toBeNull();
     // One icon per idea: a favourite is the rail's heart, and the copy under it no longer says "Star".
     expect(document.querySelector('svg.lucide-heart')).toBeTruthy();
     // It says how to add one, and where a movie for later goes instead (library-01, library-11).
@@ -502,25 +504,29 @@ describe('FavoritesPage', () => {
 
     rpc.handlers['favorites.list'] = () => favs;
     renderAt('/favorites', [{ path: '/favorites', element: <FavoritesPage /> }]);
-    await screen.findAllByTestId('entry-row');
-    expect(screen.getByTestId('page-search').textContent).toBe('Search favorites');
+    await screen.findByTestId('channel-tile');
+    expect(screen.getByRole('searchbox', { name: 'Search favorites' })).toBeTruthy();
   });
 
-  it('groups entries and reorders with the move buttons (global page)', async () => {
+  it("groups entries and reorders from a line's menu (every source)", async () => {
+    favoritesAsLines();
     rpc.handlers['favorites.list'] = () => favs;
     rpc.handlers['favorites.reorder'] = () => undefined;
     renderAt('/favorites', [{ path: '/favorites', element: <FavoritesPage /> }]);
 
-    expect(await screen.findByText('Live and radio')).toBeTruthy();
-    expect(screen.getAllByTestId('entry-row')).toHaveLength(4);
-    expect(screen.getByText('Backup list')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Move movie v2 up' }));
+    expect((await screen.findAllByRole('heading', { level: 2 })).map((h) => h.textContent)).toEqual(['Channels', 'Movies', 'Shows']);
+    const rows = screen.getAllByTestId('entry-row');
+    expect(rows).toHaveLength(4);
+    expect(rows.map((r) => /Backup list|Home portal/.exec(r.textContent ?? '')?.[0])).toEqual(['Home portal', 'Home portal', 'Backup list', 'Home portal']);
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for movie v2' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Move up' }));
 
     await waitFor(() => expect(rpc.callsOf('favorites.reorder')).toHaveLength(1));
     expect(rpc.callsOf('favorites.reorder')[0]).toEqual({ refs: [favs[0]!.ref, favs[2]!.ref, favs[1]!.ref, favs[3]!.ref] });
   });
 
   it('passes sourceId on the per-source page', async () => {
+    favoritesAsLines();
     const own = favs.filter((f) => f.ref.sourceId === 'src1');
     rpc.handlers['favorites.list'] = () => own;
     renderAt('/s/src1/favorites', [{ path: '/s/:sourceId/favorites', element: <FavoritesPage /> }]);
@@ -534,10 +540,10 @@ describe('FavoritesPage', () => {
     const own = favs.filter((f) => f.ref.sourceId === 'src1');
     rpc.handlers['favorites.list'] = () => own;
     renderAt('/s/src1/favorites', [{ path: '/s/:sourceId/favorites', element: <FavoritesPage /> }]);
-    const rows = await screen.findAllByTestId('entry-row');
+    const tile = await screen.findByTestId('channel-tile');
     // The fake player does not change what plays: say the channel is playing once asked.
     fakePlayer.usePlayerStore.setState({ source: { url: 'u', kind: 'hls', title: 't', isLive: true, isRadio: false, ref: favs[0]!.ref } });
-    fireEvent.click(within(rows[0]!).getByText('live c1'));
+    fireEvent.click(within(tile).getByText('live c1'));
     await waitFor(() => expect(fakePlayer.items).toHaveLength(1));
     await waitFor(() =>
       expect((fakePlayer.usePlayerStore.getState() as { zapContext?: unknown }).zapContext).toEqual({ sourceId: 'src1', favorites: { sourceId: 'src1' } }),
@@ -563,12 +569,16 @@ describe('FavoritesPage', () => {
     expect(within(note).getByText('The Live TV quality filter may be hiding channels.')).toBeTruthy();
 
     fireEvent.click(within(note).getByRole('button', { name: 'Show all qualities' }));
-    expect(await screen.findAllByTestId('entry-row')).toHaveLength(1);
+    expect(await screen.findAllByTestId('channel-tile')).toHaveLength(1);
     expect(rpc.callsOf('settings.update')).toEqual([{ patch: { liveMinQuality: null } }]);
   });
 });
 
 describe('RecentPage', () => {
+  const lineOf = (el: HTMLElement) => el.closest<HTMLElement>('[data-testid="entry-row"]')!;
+  /** How much of its title a line's bar says was watched, in percent. */
+  const watched = (row: HTMLElement) => row.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow');
+
   it('renders history, a title stopped part way once with its progress, and clears it', async () => {
     const p1 = makePosition('p1', 600, 2400);
     rpc.handlers['recent.list'] = () => [
@@ -581,14 +591,12 @@ describe('RecentPage', () => {
     renderAt('/recent', [{ path: '/recent', element: <RecentPage /> }]);
 
     // No Continue watching cards above the days: the title's own row carries its saved spot.
-    const resume = await screen.findByTestId('entry-resume');
-    expect(screen.queryByTestId('continue-rail')).toBeNull();
+    const resume = lineOf(await screen.findByRole('button', { name: 'Continue Continue p1 at 10:00' }));
     expect(screen.queryByRole('heading', { name: 'Continue watching' })).toBeNull();
     expect(screen.getAllByTestId('entry-row')).toHaveLength(3);
     expect(screen.getAllByText('Continue p1')).toHaveLength(1);
-    expect(within(resume).getByRole('progressbar', { name: '25% watched' })).toBeTruthy();
-    expect(within(resume).getByText('30 minutes left')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Continue Continue p1 at 10:00' })).toBeTruthy();
+    expect(watched(resume)).toBe('25');
+    expect(within(resume).getByText('30m left')).toBeTruthy();
     expect(screen.getByText('Today')).toBeTruthy();
     expect(screen.getByText('Older')).toBeTruthy();
     expect(rpc.callsOf('recent.list')[0]).toEqual({ limit: 500 });
@@ -609,9 +617,7 @@ describe('RecentPage', () => {
     renderAt('/recent', [{ path: '/recent', element: <RecentPage /> }]);
 
     const first = await screen.findByText('Continue p24');
-    const row = first.closest<HTMLElement>('[data-testid="entry-row"]')!;
-    await waitFor(() => expect(within(row).getByTestId('entry-resume')).toBeTruthy());
-    expect(within(row).getByRole('progressbar', { name: '25% watched' })).toBeTruthy();
+    await waitFor(() => expect(watched(lineOf(first))).toBe('25'));
     expect(rpc.callsOf('positions.continueWatching')[0]).toEqual({ limit: 500 });
     // A click resumes it, as on the newer rows, rather than opening its page.
     fireEvent.click(first);
@@ -625,30 +631,23 @@ describe('RecentPage', () => {
     rpc.handlers['positions.continueWatching'] = () => [p1];
     renderAt('/recent', [{ path: '/recent', element: <RecentPage /> }]);
 
-    // No bar and no time left to show; the type line says where it stopped, in words (library-10).
-    const resume = await screen.findByTestId('entry-resume');
-    expect(within(resume).queryByRole('progressbar')).toBeNull();
-    expect(within(resume).getByTestId('entry-stopped').textContent).toBe('·Stopped at 30:00');
-    expect(within(resume).queryByTestId('entry-left')).toBeNull();
+    // No bar and no time left to show; the line says where it stopped, in words (library-10).
+    const resume = lineOf(await screen.findByRole('button', { name: 'Continue Continue p1 at 30:00' }));
+    expect(watched(resume)).toBeUndefined();
+    expect(within(resume).getByText('Stopped at 30:00')).toBeTruthy();
+    expect(within(resume).queryByText(/left$/)).toBeNull();
     // The other row is plain history: no clock.
-    expect(screen.getAllByTestId('entry-stopped')).toHaveLength(1);
-    // Without a time left it is the only clock on the row, so a phone keeps it too.
-    expect(within(resume).getByTestId('entry-stopped').className).not.toContain('max-sm:hidden');
+    expect(screen.getAllByText(/^Stopped at/)).toHaveLength(1);
   });
 
-  it('"Stopped at" gives way to the time left: it ellipsizes, and a phone drops it (v-themes-locales-02)', async () => {
+  it('a title with a time left does not say where it stopped as well: one clock is enough (v-themes-locales-02)', async () => {
     const p1 = makePosition('p1', 1800, 5400);
     rpc.handlers['recent.list'] = () => [{ ref: p1.ref, viewedAt: new Date().toISOString(), snapshot: p1.snapshot! }];
     rpc.handlers['positions.continueWatching'] = () => [p1];
     renderAt('/recent', [{ path: '/recent', element: <RecentPage /> }]);
 
-    const resume = await screen.findByTestId('entry-resume');
-    const stopped = within(resume).getByTestId('entry-stopped');
-    expect(stopped.className).toMatch(/(^|\s)min-w-0(\s|$)/);
-    expect(stopped.className).toContain('truncate');
-    expect(stopped.className).toContain('max-sm:hidden');
-    expect(stopped.className).not.toContain('shrink-0');
-    expect(within(resume).getByTestId('entry-left').className).toContain('shrink-0');
+    expect(await screen.findByText('1h left')).toBeTruthy();
+    expect(screen.queryByText(/^Stopped at/)).toBeNull();
   });
 
   it('empty while the quality filter is on, says it may be hiding channels', async () => {
@@ -673,6 +672,6 @@ describe('RecentPage', () => {
     await waitFor(() => expect(rpc.callsOf('recent.remove')).toHaveLength(1));
     expect(rpc.callsOf('recent.list')[0]).toEqual({ sourceId: 'src1', limit: 500 });
     // Another source's saved spot is not this page's.
-    expect(screen.queryByTestId('entry-resume')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Continue / })).toBeNull();
   });
 });

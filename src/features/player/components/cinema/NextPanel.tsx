@@ -11,6 +11,7 @@ import { ProgramActionsView, useProgramActionsShared, type ProgramActionsShared 
 import { plainChannelName } from '@/lib/channelName';
 import { intlLocale, listSeparator } from '@/lib/intl';
 import { Shot } from '@/shell/Ident';
+import { useMediaQuery } from '@/shell/useMediaQuery';
 import { Button } from '@/ui/Button';
 import { useScaledPx } from '@/ui/scale';
 import { errorDescription } from '@/ui/States';
@@ -21,6 +22,7 @@ import { closePanel } from '../../panel';
 import { isLockedZap, setPaused, usePlayerStore } from '../../store';
 import { usePlayerSettings } from '../../useSettings';
 import { useClock, useOnAir } from '../onAir';
+import { STACKED_QUERY } from '../useNarrow';
 import { useLiveChannel } from './ItemActions';
 import { guidePath, InHead, PageLink, PanelGhosts, PanelNote, PanelShelf } from './panelParts';
 
@@ -64,7 +66,9 @@ function Day({ channelRef }: { channelRef: ItemRef }) {
     return day.filter((p) => ms(p.end) > now || (!!channel && canCatchUp(p, channel, kind, now)));
   }, [guide.data, offset, current, upcoming, channel, kind, now]);
   const inRouter = useInRouterContext();
-  const toGuide = (
+  // A phone held upright has the guide on top of the picture already.
+  const guideAbove = useMediaQuery(STACKED_QUERY);
+  const toGuide = !guideAbove && (
     <PageLink to={guidePath(channelRef)} icon={<CalendarRange size={16} aria-hidden />}>
       {ts('tabGuide')}
     </PageLink>

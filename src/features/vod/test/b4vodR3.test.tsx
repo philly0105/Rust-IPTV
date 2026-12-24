@@ -23,7 +23,7 @@ const rejected = new RpcError('auth', 'TMDB rejected the API key (401)');
 const similar = (error: unknown) => (
   <QueryWrapper>
     <MemoryRouter>
-      <SimilarSection items={[]} loading={false} sourceId="src1" error={error} onRetry={() => undefined} keyMissing={false} enriched={false} />
+      <SimilarSection items={[]} loading={false} sourceId="src1" error={error} onRetry={() => undefined} keyMissing={false} />
     </MemoryRouter>
   </QueryWrapper>
 );

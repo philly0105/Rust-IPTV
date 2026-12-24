@@ -1,4 +1,5 @@
 import { Play } from 'lucide-react';
+import { useState } from 'react';
 
 import type { Episode } from '@/api/types';
 import { CARD_ART, ProgressBar, WatchedChip, WideArt, cn } from '@/ui';
@@ -45,6 +46,8 @@ export function EpisodePicture({
   className?: string;
 }) {
   const { watched, fraction, playing, upNext, resumable, code } = facts;
+  // The one it mounted with: a phone turned on its side does not load every picture again.
+  const [asked] = useState(width);
   return (
     <span
       className={cn(
@@ -58,7 +61,7 @@ export function EpisodePicture({
       data-testid="episode-thumb"
     >
       {ep.posterUrl?.trim() ? (
-        <WideArt title={ep.title.trim() || code} wide={ep.posterUrl} sourceId={ep.seriesRef.sourceId} width={width} />
+        <WideArt title={ep.title.trim() || code} wide={ep.posterUrl} sourceId={ep.seriesRef.sourceId} width={asked} />
       ) : (
         <span aria-hidden className={cn('absolute inset-0 grid place-items-center font-bold tabular text-fg-subtle', small ? 'text-title' : 'text-headline')} data-testid="episode-number-tile">
           {ep.episode > 0 ? ep.episode : code}

@@ -1,9 +1,9 @@
 /**
- * P2-POSTERS-2: download and favorites/recent rows load their artwork at the width their boxes
- * are given, instead of each picture reading its frame as it mounts (a forced layout per row).
+ * P2-POSTERS-2: download rows, the lines of favorites and history and the tiles of channels load
+ * their artwork at the width their boxes are given, instead of each picture reading its frame as it
+ * mounts (a forced layout per row).
  * P2-POSTERS-3: the card grid (My videos, My List) mounts its cards at the width it read before
- * having any, and hands their posters the column width. P2-POSTERS-4: so does a history row
- * with a saved spot (it was the continue rail).
+ * having any, and hands their posters the column width.
  */
 
 import { cleanup, render, screen } from '@testing-library/react';
@@ -13,8 +13,9 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { ItemRef } from '@/api/types';
 import { Poster } from '@/ui/Poster';
 
+import { ChannelTile } from '../components/ChannelTile';
 import { DownloadRow } from '../components/DownloadRow';
-import { EntryRow } from '../components/EntryRow';
+import { EntryLine } from '../components/EntryLine';
 import { VirtualCardGrid } from '../components/VirtualCardGrid';
 import { makeDownload } from './fixtures';
 import { i18n, installDomStubs } from './harness';
@@ -77,27 +78,50 @@ describe('P2-POSTERS-2: library rows', () => {
     expect(pictureReads).toEqual([]);
   });
 
-  for (const contentType of ['movie', 'live'] as ItemRef['contentType'][]) {
-    it(`a ${contentType} favorites row loads its artwork at its box's width without reading it`, () => {
-      const { container } = render(
-        <I18nextProvider i18n={i18n}>
-          <EntryRow
-            entryRef={{ sourceId: 's1', contentType, itemId: 'i1' }}
-            snapshot={{ title: 'BBC One', contentType, posterUrl: POSTER }}
-            showSource={false}
-            time="Today"
-            removeLabel="Remove BBC One"
-            menuRemoveLabel="Remove from favorites"
-            onOpen={() => undefined}
-            onRemove={() => undefined}
-          />
-        </I18nextProvider>,
-      );
-      // A w-8 poster (30 px) or the 40 px logo tile at 100 %: the 64 px copy.
-      expect(widthOf(container)).toBe('64');
+  const nothing = () => undefined;
+  const entry = (contentType: ItemRef['contentType'], over: Partial<Parameters<typeof EntryLine>[0]> = {}) => (
+    <I18nextProvider i18n={i18n}>
+      <EntryLine
+        entryKey="k"
+        entryRef={{ sourceId: 's1', contentType, itemId: 'i1' }}
+        snapshot={{ title: 'BBC One', contentType, posterUrl: POSTER }}
+        strip={false}
+        busy={false}
+        removeLabel="Remove BBC One"
+        onOpen={nothing}
+        onMenu={nothing}
+        onRemove={nothing}
+        {...over}
+      />
+    </I18nextProvider>
+  );
+
+  it("a movie's line loads its poster at its box's width without reading it", () => {
+    const { container } = render(entry('movie'));
+    // w-12, 45 px at 100 %: the 64 px copy.
+    expect(widthOf(container)).toBe('64');
+    expect(pictureReads).toEqual([]);
+  });
+
+  it('a still loads at the width of the lines’ stills, as what is on a channel and as a history line of a title', () => {
+    for (const el of [entry('live', { now: { title: 'News', progress: 0.5, minutesLeft: 9, icon: POSTER } }), entry('movie', { stills: true })]) {
+      const { container } = render(el);
+      // w-30, 112 px at 100 %: the 128 px copy.
+      expect(widthOf(container)).toBe('128');
       expect(pictureReads).toEqual([]);
-    });
-  }
+      cleanup();
+    }
+  });
+
+  it("a channel's tile loads its picture at its box's width without reading it", () => {
+    const { container } = render(
+      <I18nextProvider i18n={i18n}>
+        <ChannelTile entryKey="k" channel={{ sourceId: 's1', contentType: 'live', itemId: 'i1' }} snapshot={{ title: 'BBC One', contentType: 'live' }} now={{ title: 'News', progress: 0.5, minutesLeft: 9, icon: POSTER }} strip={false} current={false} busy={false} onOpen={nothing} onMenu={nothing} />
+      </I18nextProvider>,
+    );
+    expect(Number(widthOf(container))).toBeLessThanOrEqual(128);
+    expect(pictureReads).toEqual([]);
+  });
 });
 
 type Film = { id: string; src: string };
@@ -162,29 +186,5 @@ describe('P2-POSTERS-3: the card grid', () => {
     );
     const row = screen.getByRole('list').querySelector<HTMLElement>('[role="listitem"]')!.parentElement!;
     expect(row.style.gridTemplateColumns).toBe('repeat(3, minmax(0, 1fr))');
-  });
-});
-
-describe('P2-POSTERS-4: a title stopped part way', () => {
-  it("loads its artwork at the row's art width without reading it, as the other history rows do", () => {
-    // Recently watched had Continue watching cards with 150 px posters; the title is now one row.
-    const { container } = render(
-      <I18nextProvider i18n={i18n}>
-        <EntryRow
-          entryRef={{ sourceId: 's1', contentType: 'movie', itemId: 'm1' }}
-          snapshot={{ title: 'Heat', contentType: 'movie', posterUrl: POSTER }}
-          showSource={false}
-          time="Today"
-          removeLabel="Remove Heat from history"
-          menuRemoveLabel="Remove from history"
-          resume={{ fraction: 0.1, minutesLeft: 90, label: 'Continue Heat at 10:00', onDetails: () => undefined, onForget: () => undefined }}
-          onOpen={() => undefined}
-          onRemove={() => undefined}
-        />
-      </I18nextProvider>,
-    );
-    // A w-8 poster (30 px at 100 %): the 64 px copy.
-    expect(widthOf(container)).toBe('64');
-    expect(pictureReads).toEqual([]);
   });
 });

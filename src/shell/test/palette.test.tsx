@@ -1,6 +1,7 @@
 import { configure, act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { queryClient, rpcKey } from '@/api/query';
 import type { FavoriteEntry, ItemRef, RecentEntry } from '@/api/types';
 
 import { installDomStubs, makeSource, Page, playerMock, renderRoutes, rpcMock, settings } from './harness';
@@ -50,7 +51,7 @@ beforeAll(installDomStubs);
 beforeEach(() => {
   rpcMock.reset();
   playerMock.playItem.mockClear();
-  useShellStore.setState({ paletteOpen: false, helpOpen: false, panelOpen: false, railCollapsed: false });
+  useShellStore.setState({ paletteOpen: false, helpOpen: false, panelOpen: false });
   localStorage.clear();
   const h = rpcMock.handlers;
   h['settings.get'] = () => settings();
@@ -75,8 +76,8 @@ afterEach(cleanup);
 async function openPaletteWith(query: string) {
   const view = renderRoutes(routes, '/favorites');
   await screen.findByText('favorites page');
-  // Sources loaded (the rail shows them) before the palette filters.
-  await screen.findAllByText('Backup 1');
+  // Sources loaded before the palette filters.
+  await waitFor(() => expect(queryClient.getQueryData(rpcKey('sources.list'))).toHaveLength(2));
   act(() => useShellStore.getState().setPaletteOpen(true));
   const palette = await screen.findByTestId('command-palette');
   const input = within(palette).getByPlaceholderText('Type a command or search');

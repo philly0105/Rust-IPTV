@@ -590,24 +590,23 @@ describe('DashboardPage', () => {
     expect(screen.queryByTestId('dashboard-rail-live-favorites')).toBeNull();
   });
 
-  it('first run welcomes with the mark, the three kinds and the backup link, and adds a source right on Home (SH-welcome-generic)', async () => {
+  it('first run welcomes with one box for what the provider sent and the backup link, and adds a source right on Home (SH-welcome-generic)', async () => {
     baseHandlers({ sources: 0 });
     const { router } = renderRoutes(routes(), '/dashboard');
     const welcome = await screen.findByTestId('dashboard-welcome', {}, { timeout: 3000 });
     expect(within(welcome).getByRole('heading', { name: 'Welcome to Tsrust IPTV' })).toBeTruthy();
-    expect(welcome.querySelector('svg')).toBeTruthy();
-    for (const kind of ['m3u', 'xtream', 'stalker']) expect(within(welcome).getByTestId(`onboard-${kind}`)).toBeTruthy();
+    expect(within(welcome).getByRole('textbox', { name: 'What your provider sent you' })).toBeTruthy();
     expect(within(welcome).getByRole('link', { name: 'Import a backup' }).getAttribute('href')).toBe('/settings/backup');
-    // The browser build keeps its logins on the server, said once: the onboarding's line, with no
-    // second privacy sentence of the welcome's own under it.
+    // The browser build keeps its logins on the server, said once: the box's line, with no second
+    // privacy sentence of the welcome's own under it.
     expect(within(welcome).getByText(/kept on the server that runs this app/)).toBeTruthy();
     expect(within(welcome).queryByText(/stay on your Tsrust server/)).toBeNull();
-    // One call to action: the rail shows no add row of its own beside the welcome.
-    expect(screen.queryByTestId('rail-add-source')).toBeNull();
 
-    // A tile opens the add dialog here, on its kind; cancelling stays on Home (SH-cancel-returns).
-    fireEvent.click(within(welcome).getByTestId('onboard-xtream'));
+    // The details by hand open the add dialog here, with the kinds as its tabs; cancelling stays on
+    // Home (SH-cancel-returns).
+    fireEvent.click(within(welcome).getByRole('button', { name: 'Enter the details myself' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add a source' }, { timeout: 3000 });
+    expect(within(within(dialog).getByRole('tablist', { name: 'Source type' })).getAllByRole('tab')).toHaveLength(3);
     expect(router.state.location.pathname).toBe('/dashboard');
     fireEvent.keyDown(dialog, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add a source' })).toBeNull());
@@ -617,13 +616,14 @@ describe('DashboardPage', () => {
 
   it("the first source added from the welcome opens on its channels, and the dialog outlasts the core's early 'added' news (SS-6)", async () => {
     baseHandlers({ sources: 0 });
-    const { queryClient } = await import('@/api/query');
+    const { queryClient, rpcKey } = await import('@/api/query');
     let finishImport: (s: unknown) => void = () => {};
     rpcMock.handlers['sources.add'] = () => new Promise((resolve) => (finishImport = resolve));
     const added = makeSource('new', { kind: 'm3u', name: 'Sample', channelCount: 12, movieCount: 0 });
     const { router } = renderRoutes(routes(), '/dashboard');
-    fireEvent.click(await screen.findByTestId('onboard-m3u', {}, { timeout: 3000 }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Enter the details myself' }, { timeout: 3000 }));
     const dialog = await screen.findByRole('dialog', { name: 'Add a source' }, { timeout: 3000 });
+    fireEvent.click(within(dialog).getByRole('tab', { name: 'M3U playlist' }));
     const type = (label: RegExp, value: string) => fireEvent.change(within(dialog).getByLabelText(label, { selector: 'input,textarea' }), { target: { value } });
     type(/^Name/, 'Sample');
     type(/^Playlist URL/, 'lists.example.com/tv.m3u');
@@ -633,8 +633,8 @@ describe('DashboardPage', () => {
     // The core says sources.changed (added) before the import runs: sources.list now has the source.
     rpcMock.handlers['sources.list'] = () => [added];
     await act(() => queryClient.invalidateQueries({ queryKey: ['sources.list'] }));
-    // The rail has the new list, so Home has had it too.
-    await screen.findByTestId('rail-sources');
+    // The bar has the new list (its places are lit), so Home has had it too.
+    await waitFor(() => expect(queryClient.getQueryData<unknown[]>(rpcKey('sources.list'))).toHaveLength(1));
     // The welcome, and the dialog showing the import, stay until the import ends.
     expect(screen.getByRole('dialog', { name: 'Add a source' })).toBeTruthy();
     expect(screen.getByTestId('dashboard-welcome')).toBeTruthy();
@@ -896,7 +896,7 @@ describe('polish pass (B7)', () => {
     const input = within(palette).getByPlaceholderText('Type a command or search');
     fireEvent.change(input, { target: { value: 'recording' } });
     // The section, and as their detail the single settings it holds ("Recordings folder").
-    expect((await within(palette).findAllByText('Settings: Recording')).length).toBeGreaterThan(0);
+    expect((await within(palette).findAllByText('Settings: Recording and reminders')).length).toBeGreaterThan(0);
     fireEvent.change(input, { target: { value: 'scheduled' } });
     expect(await within(palette).findByText('Scheduled')).toBeTruthy();
   });

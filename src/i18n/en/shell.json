@@ -136,7 +136,7 @@
   "radio": "Radio",
   "liveTv": "Live TV",
   "movie": "Movie",
-  "series": "Shows",
+  "series": "Show",
   "untitled": "Untitled",
   "countChannels_one": "{{count, number}} channel",
   "countChannels_other": "{{count, number}} channels",

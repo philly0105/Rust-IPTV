@@ -38,7 +38,9 @@ No channels or other content come with the app. Add a source first:
 - An Xtream Codes account: server URL, username and password. Pasting a full `get.php` link fills in the fields for you.
 - A Stalker (Ministra) portal: the portal address ending in `/c/` and the MAC address registered with your provider.
 
-On first start, Home shows the three kinds side by side; pick one to open its form. Once the first source has imported, the app opens its live channels (or its movies or series if it has no channels), and a card points out search and the command palette. Got it closes it; Show me around turns it into a three-step tour of Live TV, movies and series (or My List when no source has movies) and search (Next, Back, Skip; Esc skips). After an update, What's new lists what changed since the version you last used. Both show once; "Take the tour" and "What's new" in the command palette (Ctrl+K) and Settings > About open them again.
+On first start, Home has one box for all three. Paste what your provider sent you: a link, a login, or the whole message. You can also drop a playlist file on it, or pick one with "Choose file". The app says what it found and asks for what is missing; "Add source" then imports it. Until you press "Add source", what you pasted stays in this window and is sent nowhere. "Enter the details myself" opens a form instead, with a tab for each kind.
+
+Once the first source has imported, the app opens its live channels (or its movies or shows if it has no channels), and a card points out search and the command palette. "Got it" closes it; "Show me around" turns it into three steps over Home: the places, the white button that plays, and Search ("Next", "Back", "Skip tour"; Esc skips). After an update, What's new lists what changed since the version you last used. Both show once; "Take the tour" and "What's new" in the command palette (Ctrl+K) and Settings > About open them again.
 
 ## Finding your way around
 
@@ -58,16 +60,23 @@ The places are in the bar along the top of the window: Home, Live, Guide, Movies
 
 ## Sources
 
+"Sources and settings" at the end of the top bar (on a phone, Sources under More) opens the Sources page; Settings is the tab beside it. A dot on that button means that a source needs a look: its last refresh failed, or its subscription has ended or soon will.
+
+- The box at the top adds a source, as on [first start](#getting-started).
+- Each source says how many channels, movies and shows it has and when it was last updated. Press its name to open it.
+- "Refresh", "Edit" and "Remove" are beside the name, and the menu after them has "Subscription details", "Hidden and renamed channels", "Move up" and "Move down". On a phone all of them are in that menu.
+- The sources stand in the order you give them: drag one by the grip at its start, or press Alt+Up or Alt+Down on it. From three sources on you can also sort and filter the list; "Show all in your order" goes back to yours.
+
 ### Refreshing
 
-- Auto refresh is on by default for new playlist URLs, Xtream accounts and Stalker portals. A pasted or uploaded playlist has no address to refetch: Re-import on its card (and Refresh all) imports the stored text again, and to update it, open the source's Edit dialog and paste the new playlist or choose a file. The channels are replaced in place, so favorites, history, positions, renames and locks stay with the channels that are still there. Saving new connection details (an address, a password, a MAC) in the Edit dialog refreshes the source at once.
-- Sources with auto refresh on refresh in the background every 12 hours, also while the app is in the tray (Settings > General > Sources: only at startup, 6, 12, 24 or 48 hours). At startup only sources more than a day old (or older than the chosen interval) refresh, about 30 s after launch. A source refreshes at most once at a time: a manual refresh of a source that is already refreshing waits for that refresh instead of starting another, Refresh all skips it, and a failing source retries later with a growing delay. Source cards show "Next refresh in ..." and when a refresh last failed.
-- An import or refresh can be cancelled while it runs. A cancelled run keeps the catalog the source had before, and a cancelled add leaves no source behind. "Refresh all" has a Stop button.
+- Auto refresh is on by default for new playlist URLs, Xtream accounts and Stalker portals. A pasted or uploaded playlist has no address to refetch: "Re-import" (and "Refresh all") imports the stored text again, and to update it, open the source's Edit dialog and paste the new playlist or choose a file. The channels are replaced in place, so favorites, history, positions, renames and locks stay with the channels that are still there. Saving new connection details (an address, a password, a MAC) in the Edit dialog refreshes the source at once.
+- Sources with auto refresh on refresh in the background every 12 hours, also while the app is in the tray (Settings > General > "Check for new channels and titles": only at startup, or every 6, 12, 24 or 48 hours). At startup only sources more than a day old (or older than the chosen interval) refresh, about 30 s after launch. A source refreshes at most once at a time: a manual refresh of a source that is already refreshing waits for that refresh instead of starting another, Refresh all skips it, and a failing source retries later with a growing delay. Under "Updated", each source shows when its next refresh is due and when one last failed.
+- An import or refresh can be cancelled while it runs. A cancelled run keeps the catalog the source had before, and a cancelled add leaves no source behind. "Refresh all", above the list once you have more than one source, has a Stop button.
 
 ### Account details
 
 - Xtream accounts can send their own User-Agent, Referer and Origin (Request headers in the Add and Edit dialogs) instead of the VLC User-Agent the app uses by default. They go with the account's API calls and with its streams, downloads and recordings.
-- Xtream and Stalker source cards show when the subscription expires, whether it is a trial, and how many connections are in use. The dashboard warns 7 days before a subscription expires (Settings > General > Sources; 0 days turns it off), and the warning can be dismissed until the next expiry date. When a stream fails because every connection is in use, the player says so ("Connection limit reached (2 of 2 in use)").
+- Xtream and Stalker sources show when the subscription expires, whether it is a trial, and how many connections are in use. Home warns 7 days before a subscription expires (Settings > General > "Warn before a subscription ends", which can also turn it off), and the warning can be dismissed until the next expiry date. When a stream fails because every connection is in use, the player says so ("Connection limit reached (2 of 2 in use)").
 
 ### Playlist options
 
@@ -76,7 +85,7 @@ The places are in the bar along the top of the window: Home, Live, Guide, Movies
 
 ### Removing a source
 
-Removing a source hides it and shows an Undo toast. The source is deleted 8 seconds later unless you press Undo, or right away when the app closes or reloads. Removing a source also removes its titles from My List.
+Removing a source hides it and shows an Undo toast. The source is deleted 8 seconds later unless you press Undo, or right away when the app closes or reloads. Removing a source also removes its titles from My List. "Remove all sources…", in the menu beside "Refresh all", first asks you to type a word.
 
 ## Live TV
 
@@ -309,13 +318,13 @@ Watch stats (`/stats`, under More in the side rail's Library) show time watched 
 
 ## Parental controls
 
-Settings > Parental controls: set a 4 to 8 digit PIN, then lock whole groups there or from a group's right-click menu, a channel from its right-click menu, and a movie or series from its page. Adult groups can be locked automatically. Locked content is either hidden everywhere until the PIN is entered, or stays visible and asks for the PIN before it opens. An unlock lasts 15 minutes by default; "Lock now" (Settings > Parental controls, "Lock parental controls now" in the command palette, Ctrl+K, or Ctrl+Alt+L) ends it.
+Settings > Parental controls: set a 4 to 8 digit PIN, then lock whole groups there or from a group's right-click menu, a channel from its right-click menu, and a movie or show from its page. Adult groups can be locked automatically. Locked content is either hidden everywhere until the PIN is entered, or stays visible and asks for the PIN before it opens. An unlock lasts 15 minutes by default; "Lock now" (Settings > Parental controls, "Lock parental controls now" in the command palette, Ctrl+K, or Ctrl+Alt+L) ends it. A forgotten PIN can't be reset, so keep it somewhere safe.
 
 ## Remote control
 
-Settings > Remote turns on a small web remote served at `http://127.0.0.1:7310/` (the port is configurable). Open it in another browser tab or window on the same machine to change channels, type a number, set volume, seek back 10 s or forward 30 s, and play, pause or stop. It lists the channels of the source you last opened in Live TV, also right after the app starts. The remote page is in English only. By default it binds to 127.0.0.1 only and rejects requests whose `Host` or `Origin` is not loopback, so other devices on the network cannot use it.
+Settings > Remote control turns on a small web remote served at `http://127.0.0.1:7310/` (the port is configurable). Open it in another browser tab or window on the same machine to change channels, type a number, set volume, seek back 10 s or forward 30 s, and play, pause or stop. It lists the channels of the source you last opened in Live TV, also right after the app starts. The remote page is in English only. By default it binds to 127.0.0.1 only and rejects requests whose `Host` or `Origin` is not loopback, so other devices on the network cannot use it.
 
-To use a phone, turn on "Allow phones on this network" under Settings > Remote (desktop app only, off by default). The app then also listens on this computer's private network addresses (home Wi-Fi or Ethernet, never public ones). Click Show pairing code and scan the QR code with the phone's camera; the code works once, expires after 5 minutes, and is hidden again after use. Each paired phone appears in the list below the code, where you can revoke it, and Reset pairing signs out every phone. Unpaired devices on the network see a "Not paired" page and cannot control playback. Windows may ask to allow access on private networks the first time; choose Allow. In server mode this option is hidden.
+To use a phone, turn on "Allow phones on this network" under Settings > Remote control (desktop app only, off by default). The app then also listens on this computer's private network addresses (home Wi-Fi or Ethernet, never public ones). Press "Show pairing code" and scan the QR code with the phone's camera; the code works once, expires after 5 minutes, and is hidden again after use. Each paired phone appears in the list below the code, where you can revoke it, and "Reset pairing" signs out every phone. Unpaired devices on the network see a "Not paired" page and cannot control playback. Windows may ask to allow access on private networks the first time; choose Allow. In server mode this option is hidden.
 
 ## Phones and touch screens
 
@@ -329,10 +338,11 @@ In a window that is narrow but not a phone, the top bar closes up step by step: 
 
 ## Appearance, language and startup
 
-- Settings > Appearance: light, dark or system theme, OLED black for the dark theme, seven accent colours, a compact density, and an interface size from 90 to 125 %.
+- Settings opens on Everyday, the few settings most people change; the other sections have the rest, and "Search settings" finds one by name.
+- Settings > Look: a dark or light theme, or the one your device uses, and "True black" for the dark theme. "Color" is "From the picture", so the app takes the colour of what is on screen, or one of six colours that stay. "Spacing" can be compact, "Text and button size" goes from 90 to 125 %, and you choose the size of posters and what Home shows.
 - The UI ships in 19 languages (Settings > General > Language; English is the fallback). English is bundled with the app; every other locale is loaded when you pick it or on start-up, and the first frame waits for it, so there is no English flash.
-- Settings > General > English only hides channels, movies and series whose name or category marks another language. Anything without a clear language still shows.
-- By default the app returns to the screen you last used (Settings > General > On startup). A fresh install opens the dashboard.
+- Settings > General > "English only" hides channels, movies and shows whose name or group marks another language. Anything without a clear language still shows.
+- By default the app returns to the screen you last used (Settings > General > "When the app opens"). A fresh install opens Home.
 - The window reopens at its last size and position. If that spot is no longer on any monitor (for example, a screen was unplugged), it is moved back onto one. To always open maximized or fullscreen instead, use Settings > General > Window at startup (desktop app). F11 leaves a fullscreen start.
 - Posters, channel logos and backdrops are cached on disk the first time they show, so pages you have seen fill in at once, also offline. Settings > Backup and storage > Image cache shows how much it holds, clears it, and sets its limit (250 MB to 5 GB, default 500 MB); past the limit the pictures used longest ago are dropped. In the browser the server keeps the cache.
 - Settings > Backup and storage > "Reset settings" puts every setting back to its default, including language, theme, player paths and the image cache limit. Sources, favorites, history, downloads, the added guide addresses and the TMDB API key stay, and the tour and What's new do not show again. In the browser the player and folder paths also stay, because only the desktop app can change them.
@@ -348,17 +358,18 @@ Press `?` in the app for the full list. The main ones:
 | Ctrl+R | Recently watched (desktop app; in a browser it reloads the page) |
 | Ctrl+Shift+L | Switch light / dark theme |
 | Ctrl+Alt+L | Lock parental controls now (while an unlock is running) |
-| Alt+Shift+S | Open Streaming (while it is in the side rail; see [Streaming page](#streaming-page) for its own keys) |
+| Alt+Shift+S | Open Streaming (while the top bar shows it; see [Streaming page](#streaming-page) for its own keys) |
 | F8 | Move focus to notifications |
 | F11 | Fullscreen: the player while something plays, otherwise the whole app |
 | ? | Shortcut help |
-| Ctrl+B | Toggle the live TV group sidebar |
+| Ctrl+B | Open or close the groups (live TV) |
 | T | Jump to a date and time (TV guide) |
-| 0-9 | Type a channel number to zap; Enter zaps at once instead of waiting |
+| 0-9 | Type a channel number to zap; Enter zaps at once instead of waiting. In the TV guide, go to that channel's row |
 | Page Up / Page Down | Previous / next channel (live TV; from a custom list, the list's order) |
 | Shift+Page Up / Shift+Page Down | Page through the focused channel list (plain Page Up / Page Down change the channel while live TV plays) |
 | Space or K | Play / pause |
 | F | Fullscreen (in picture-in-picture: back to the full window) |
+| Shift+F | Fill the window with the player, or go back to the page |
 | Left / Right | Seek 10 s |
 | Shift+Left / Shift+Right | Seek 30 s |
 | N | Play the next episode in the queue |
@@ -371,7 +382,7 @@ Press `?` in the app for the full list. The main ones:
 | I | Show or hide stream info |
 | Up / Down | Volume 5 % |
 | M | Mute |
-| C | Captions on / off (in fullscreen live TV: the channel panel) |
+| C | Captions on / off (while live TV fills the window: the channel list) |
 | Shift+C | Subtitles menu: load a subtitle file, pick a track, change the look |
 | Z | Sleep timer: off, 15, 30, 45, 60, 90 minutes |
 | S | Take a screenshot (while a video plays; in a focused live channel list S still toggles the favorite) |
@@ -389,7 +400,7 @@ Press `?` in the app for the full list. The main ones:
 | Delete | Remove the focused title (My List), favorite (Favorites), item (Recently watched), or episode (a title's page in My videos; the My videos grid has no Delete) |
 | P / R / X / Delete / O | Pause or resume / retry / cancel / remove / show in its folder the focused download (Downloads; O in the desktop app) |
 | Backspace | Back to My videos from a video's page |
-| Esc | Close the open dialog or overlay; leave picture-in-picture; on a movie or series page, go back to where you came from (a grid returns to the title you opened) |
+| Esc | Close the open dialog or overlay; leave fullscreen, then the full window; leave picture-in-picture; on a movie or series page, go back to where you came from (a grid returns to the title you opened) |
 
 Space, the arrows and Page Up / Page Down control the player while it is expanded on a page, fullscreen, in picture-in-picture, or focused. While only the mini player shows and focus is on the page, they scroll the page and move through its lists and radio buttons as usual. Over an open dialog the app's shortcuts are off except Esc, F11, Ctrl+Shift+L, Ctrl+Alt+L, and Ctrl+K inside the command palette (it closes it). Ctrl+F, and Ctrl+R in the desktop app, also do nothing in a text field, so they never throw away what you typed.
 

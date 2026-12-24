@@ -97,7 +97,8 @@ fun ChoiceCard(
         shape = if (compact) cardShape else RoundedCornerShape(Tsr.layout.sheet),
         fill = compact,
         selected = focused && !compact,
-        background = colors.surface,
+        // A compact one may lie on a panel, which is `surface` itself.
+        background = if (compact) colors.surface2 else colors.surface,
         contentAlignment = Alignment.TopStart,
         onFocus = {
             focused = it

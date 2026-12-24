@@ -204,7 +204,7 @@ const recordHeader = (h: ShellHeader) => {
 };
 
 /**
- * The shell header's search slot and actions, for a test that renders a page whose field or
+ * The page head's search field and actions, for a test that renders a page whose field or
  * actions live there (the guide's search): the field as the real header's SearchInput draws it
  * (its name, ref, focus and keys, Escape clearing a query), and the actions as given.
  */
@@ -214,7 +214,7 @@ export function HeaderSlot() {
   useEffect(() => () => useHeaderStore.setState({ header: null }), []);
   const search = header?.search;
   return (
-    <div data-testid="shell-header">
+    <div data-testid="page-head">
       {header?.actions ? <div data-testid="header-actions">{header.actions}</div> : null}
       {search ? (
         <input

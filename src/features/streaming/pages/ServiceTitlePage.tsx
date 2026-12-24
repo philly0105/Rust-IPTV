@@ -35,14 +35,15 @@ export function serviceTitleLinks(service: ServiceId): TitleLinks {
   };
 }
 
-/** The detail page's action row (Play, My List and the menu), by its stable test hook. */
+/** The title page's row of actions, by its stable test hook. */
 const TITLE_ACTIONS = "[data-testid='vod-hero-actions']";
 
 /**
- * Gives the detail page's actions the kit's action hooks, as the banner's carry, so a look that
- * styles `[data-svc='action'][data-variant]` draws a title page's Play like its banner's: the first
- * is primary, the rest secondary, and the menu's button, which shows no words, icon-only. The row is
- * named `title-actions` so a look can scope its rules to it.
+ * Gives the title page's actions the kit's action hooks, as the banner's carry, so a look that
+ * styles `[data-svc='action'][data-variant]` draws a title page's Play like its banner's. The buttons
+ * (Play or Resume, Start over, Trailer, My List, More) are marked by place: the first is primary, and
+ * one that is only an icon is marked so. The row is named `title-actions` so a look can scope its rules
+ * to it.
  *
  * Only the tab's wrapper calls this; the same pages outside a tab carry none of it. Writes only
  * what differs, so the observer that calls it again settles after one pass.
@@ -54,7 +55,7 @@ export function markTitleActions(root: ParentNode): void {
   }
 }
 
-/** Keeps the hooks on the detail page's actions as it renders, re-renders and changes width. */
+/** Keeps the hooks on the title page's actions as it renders and re-renders. */
 function useTitleActionHooks(root: RefObject<HTMLElement | null>): void {
   useLayoutEffect(() => {
     const el = root.current;
@@ -64,11 +65,7 @@ function useTitleActionHooks(root: RefObject<HTMLElement | null>): void {
     // Mutation callbacks run before the next paint, so a new button never shows a frame without its hook.
     const observer = new MutationObserver(mark);
     observer.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-variant', 'data-svc', 'class'] });
-    window.addEventListener('resize', mark);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener('resize', mark);
-    };
+    return () => observer.disconnect();
   }, [root]);
 }
 

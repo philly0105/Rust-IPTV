@@ -64,7 +64,6 @@
   overflow-y: auto;
 }
 
-
 /* Top bar */
 
 :where([data-svc='top-bar']) {
@@ -588,14 +587,14 @@
 
 /*
  * The player inside a tab: its seek bar's fill and thumb take the brand colour, the token the
- * Continue cards' progress uses. The player draws them with the accent text tone, which a look
- * lightens so small text stays readable; a fill wants the brand itself. Re-pointing the token on
+ * Continue cards' progress uses. The strip draws them with the accent's tone for marks, which a look
+ * lightens so small marks stay readable; a fill wants the brand itself. Re-pointing the token on
  * the seek bar alone leaves the player's text and its other marks as they are, and outside a tab
  * (no data-service on the document) nothing changes. The player keeps the `group/seek` class on
  * the slider; a test holds it to that.
  */
 :where(:root[data-service] .group\/seek[role='slider']) {
-  --color-accent: var(--color-accent-solid);
+  --color-accent-mark: var(--color-accent-solid);
 }
 
 /* Phone bottom bar: the app tab bar's place and height. */

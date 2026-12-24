@@ -543,6 +543,11 @@
     margin-inline: auto;
     width: max-content;
   }
+  /* Tighter buttons, so that two with words and the My List one share a 390 px phone's row in every
+     look's type. */
+  :where([data-svc='hero-actions']) > :where([data-svc='action']:not([data-icon-only='true'])) {
+    padding-inline: 1.25rem;
+  }
   /* A carousel card grows to its copy under its own clear room, instead of a fixed height the copy
      fills. */
   :where([data-svc='hero-card']) {

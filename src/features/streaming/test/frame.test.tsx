@@ -192,7 +192,7 @@ describe('the index', () => {
     expect(heading).toBeTruthy();
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expect(useShellStore.getState().takeover).toBeNull();
-    expect(screen.getByTestId('shell-rail')).toBeTruthy();
+    expect(screen.getByTestId('top-nav')).toBeTruthy();
     fireEvent.click(within(screen.getByRole('main')).getByRole('link', { name: 'Manage sources' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/sources'));
   });
@@ -220,7 +220,7 @@ describe('the frame', () => {
     await screen.findByRole('heading', { level: 1, name: 'Page not found' });
     expect(useShellStore.getState().takeover).toBeNull();
     expect(screen.queryByRole('tablist')).toBeNull();
-    expect(screen.getByTestId('shell-rail')).toBeTruthy();
+    expect(screen.getByTestId('top-nav')).toBeTruthy();
   });
 
   it('takes the window and draws one tab per visible service, the open one selected', async () => {
@@ -229,7 +229,7 @@ describe('the frame', () => {
     await frameReady();
     expect(screen.getByTestId('shell').dataset['takeover']).toBe('hulu');
     expect(document.documentElement.dataset['service']).toBe('hulu');
-    expect(screen.queryByTestId('shell-header')).toBeNull();
+    expect(screen.queryByTestId('top-bar')).toBeNull();
     expect(screen.getByRole('tablist').getAttribute('aria-label')).toBe('Streaming services');
     expect(tabNames()).toEqual(['Netflix', 'Hulu', 'Peacock']);
     const selected = tabs().filter((t) => t.getAttribute('aria-selected') === 'true');

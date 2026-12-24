@@ -27,8 +27,9 @@ const { useNarrow } = await import('./useNarrow');
 const { usePlayerStore, __resetPlayerForTests, reportProgress } = await import('../store');
 const { useMediaStore, resetMedia } = await import('../media');
 const { Controls, RecordControl, keepSpares } = await import('./Controls');
-const { playerMenuJustClosed } = await import('../menuDismiss');
 const { usePipStore } = await import('../pip');
+// The menu loads these on first use: loaded here, no test waits on the machine for them.
+await Promise.all([import('./SubtitleMenu'), import('./SleepTimer'), import('./ScreenshotButton'), import('./ChannelHistory'), import('./AlternateSources'), import('./ChannelActions')]);
 
 const commands = {
   setQuality: vi.fn(),
@@ -612,8 +613,6 @@ describe('Controls menu focus', () => {
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     expect(menu()).toBeNull();
     expect(document.activeElement).toBe(trigger);
-    // A page-level Escape (close the player) lets the next key go for a moment.
-    expect(playerMenuJustClosed()).toBe(true);
   });
 
   it('choosing a value leaves focus on the trigger, not the page', () => {

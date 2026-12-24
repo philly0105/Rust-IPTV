@@ -62,8 +62,9 @@ export function LiveHeroSkeleton({ radio = false }: { radio?: boolean }) {
   );
 }
 
-/** A station has no picture to give the room to. */
-const RADIO = 'sm:min-h-[clamp(18rem,38vh,30rem)]';
+/** A station has no picture to give the room to, and its logo stands between the bar and the tools. */
+const RADIO =
+  '[--hero-h:clamp(18rem,38vh,30rem)] sm:[--ident-at:calc((var(--top-bar)+var(--hero-h))/2)] sm:[--ident-h:calc(var(--hero-h)-var(--top-bar)-1.5rem)]';
 /**
  * For words that take the place of their own shapes: there at once, without the entrance of a hero's
  * words (words-in, globals.css). Arriving one after the other they leave the place empty for as long

@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 
 import { ChannelLogo, measureLogo, type LogoReading } from '@/features/live/components/ChannelLogo';
-import { cn, identTones, nameSeed, Poster, useArtSeed, useImageChain } from '@/ui';
+import { cn, gateImage, identTones, nameSeed, Poster, useArtSeed, useImageChain } from '@/ui';
 
 export interface IdentProps {
   /** The channel's name: the tint of one with no logo. */
@@ -10,7 +10,10 @@ export interface IdentProps {
   /** Drawn large and faint for a channel with no logo. */
   number?: number | null | undefined;
   sourceId?: string | undefined;
-  /** Across the top of a page, with the logo at the inline end, clear of the words; `--ident-at` is how far down its middle is. */
+  /**
+   * Across the top of a page, with the logo at the inline end, clear of the words. `--ident-at` is how far
+   * down its middle is, `--ident-h` how tall it may be where the page gives it less than the picture has.
+   */
   hero?: boolean;
   /** Without the logo, for a card that shows it elsewhere: the colour alone. */
   bare?: boolean;
@@ -24,29 +27,32 @@ const LOGO_GROWTH = 2.5;
 
 function IdentLogo({ src, sourceId, hero, placed }: { src: string; sourceId?: string | undefined; hero: boolean; /** In a place of its own, which it fills. */ placed: boolean }) {
   const image = useImageChain([src], sourceId, hero ? 512 : 224);
+  const { url } = image;
   const [seen, setSeen] = useState<{ url: string; ratio: number; height: number; reading: LogoReading } | null>(null);
-  if (!image.url) return null;
-  const known = seen?.url === image.url ? seen : null;
+  // At the top of a page it loads at once. On a card it takes its turn with every other picture
+  // (imageGate.ts sets the `src`), and a card that is only flung past asks for nothing.
+  const gate = useCallback((el: HTMLImageElement | null) => (el && url ? gateImage(el, url, hero) : undefined), [url, hero]);
+  if (!url) return null;
+  const known = seen?.url === url ? seen : null;
   // The box is the logo's own shape, so its corners and its plate are the logo's.
   const height = known && Math.round(known.height * LOGO_GROWTH);
   const [most, wide] = placed ? [100, 100] : [66, 50];
   return (
     <img
-      key={image.url}
-      src={image.url}
+      key={url}
+      ref={gate}
       alt=""
       draggable={false}
       decoding="async"
-      loading={hero ? 'eager' : 'lazy'}
       referrerPolicy="no-referrer"
       onError={image.onError}
       onLoad={(e) => {
         const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
-        setSeen({ url: image.url!, ratio: w && h ? w / h : 1, height: h || 224, reading: measureLogo(e.currentTarget) });
+        setSeen({ url, ratio: w && h ? w / h : 1, height: h || 224, reading: measureLogo(e.currentTarget) });
       }}
       style={
         known
-          ? { aspectRatio: String(known.ratio), height: hero ? `min(17vw, 34vh, ${34 / known.ratio}vw, ${height}px)` : `min(${most}cqh, ${wide / known.ratio}cqw, ${height}px)` }
+          ? { aspectRatio: String(known.ratio), height: hero ? `min(17vw, 34vh, var(--ident-h, 34vh), ${34 / known.ratio}vw, ${height}px)` : `min(${most}cqh, ${wide / known.ratio}cqw, ${height}px)` }
           : undefined
       }
       className={cn(
@@ -99,7 +105,7 @@ export function Ident({ name, logo, number, sourceId, hero = false, bare = false
         <span
           className={cn(
             'absolute leading-[0.8] font-bold tracking-[-0.06em] text-white/16 tabular',
-            hero ? 'end-[5vw] top-[var(--ident-at,40%)] -translate-y-1/2 text-[min(26vw,52vh)]' : 'end-[6%] top-1/2 -translate-y-1/2 text-[length:44cqh]',
+            hero ? 'end-[5vw] top-[var(--ident-at,40%)] -translate-y-1/2 text-[min(26vw,52vh,calc(var(--ident-h,52vh)*1.35))]' : 'end-[6%] top-1/2 -translate-y-1/2 text-[length:44cqh]',
           )}
         >
           {number}

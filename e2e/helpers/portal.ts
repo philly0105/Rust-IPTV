@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 import { favorites } from './api';
 import { expectPlaying, resumeRecord } from './media';
@@ -59,62 +59,49 @@ export async function openMovieFromGrid(page: Page, sourceId: string, title: str
   await expect(page.getByTestId('vod-movie-detail').getByRole('heading', { level: 1, name: new RegExp(title) })).toBeVisible();
 }
 
-/** Plays the movie on its detail page and waits for it to advance; returns the media url. */
+/** Plays the movie of its detail page, in the full window, and waits for it to advance; returns the media url. */
 export async function playMovieOnDetail(page: Page): Promise<string> {
   await page.getByTestId('vod-movie-detail').getByRole('button', { name: 'Play', exact: true }).click();
-  const nowPlaying = page.getByRole('region', { name: 'Now playing' });
-  await expect(nowPlaying).toBeVisible();
-  await expect(nowPlaying.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await expect(fullWindow(page).getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
   const st = await expectPlaying(page, { advance: 2 });
   expect(st.duration ?? 0).toBeGreaterThan(30);
   return st.src;
 }
 
+/** The "…" menu of a title's page: favorite, watched, download, other sources, the lock. */
+export async function openTitleMenu(page: Page, detailTestId: string): Promise<Locator> {
+  await page.getByTestId(detailTestId).getByTestId('vod-hero-actions').getByRole('button', { name: /^More actions/ }).click();
+  const menu = page.getByRole('menu');
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
 /**
- * Toggles the favorite from the detail page's hero off and on, and checks /favorites. Since
- * 81468a15 the favorite is not a More-menu item but the hero's round heart toggle, between My List
- * and Watched: a button named "Favorite" whose pressed state says whether the title is one, and
- * whose tooltip (its description while shown) says which way a press goes (Add to favorites,
- * Remove from favorites).
+ * Makes the title a favorite, takes that back and makes it one again, from the menu of its page, and
+ * checks /favorites. The menu's entry says which way a press goes.
  */
 export async function favoriteFromDetail(page: Page, detailTestId: string, title: string): Promise<void> {
-  const detail = page.getByTestId(detailTestId);
-  const actions = detail.getByTestId('vod-hero-actions');
-  const heart = actions.getByRole('button', { name: 'Favorite', exact: true });
-  // The primary (Play, or Resume from a saved spot): a text button with no tooltip of its own,
-  // where the pointer rests between presses.
-  const play = actions.getByRole('button', { name: /^(Play|Resume from .+)$/ });
   const isFav = async () => (await favorites(page.request)).some((f) => f.snapshot.title.includes(title));
-  /** Checks the button offers `offered` (the state the page shows), presses it and waits for the answer. */
   const toggle = async (offered: string, after: boolean) => {
-    await expect(heart).toHaveAttribute('aria-pressed', String(!after));
-    // Off the button and back on, so its tooltip shows again after the last press closed it.
-    await play.hover();
-    await heart.hover();
-    await expect(heart).toHaveAccessibleDescription(offered);
-    await heart.click();
-    await expect(heart).toHaveAttribute('aria-pressed', String(after));
-    // A press while the call runs is ignored: the next one waits for it.
-    await expect(heart).not.toHaveAttribute('aria-busy', 'true');
+    const menu = await openTitleMenu(page, detailTestId);
+    await menu.getByRole('menuitem', { name: offered, exact: true }).click();
+    await expect(menu).toBeHidden();
+    await expect.poll(isFav).toBe(after);
   };
   await toggle('Add to favorites', true);
-  await expect.poll(isFav).toBe(true);
-  // Toggle off and back on; each time the button offers the other way.
   await toggle('Remove from favorites', false);
-  await expect.poll(isFav).toBe(false);
   await toggle('Add to favorites', true);
-  await expect.poll(isFav).toBe(true);
-  await play.hover();
-  await heart.hover();
-  await expect(heart).toHaveAccessibleDescription('Remove from favorites');
-  await expect(heart).toHaveAttribute('aria-pressed', 'true');
+  const menu = await openTitleMenu(page, detailTestId);
+  await expect(menu.getByRole('menuitem', { name: 'Remove from favorites', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
 
   await page.goto('/favorites');
   await expect(page.getByTestId('favorites-page')).toBeVisible();
-  await expect(page.getByTestId('favorites-page').getByText(title).first()).toBeVisible();
+  await expect(page.getByTestId('favorites-page').getByRole('option', { name: new RegExp(title) })).toBeVisible();
 }
 
-/** Opens a series detail page, switches season tabs, and plays S01E01. Returns the media url. */
+/** Opens a show's page, goes to its second season and back, and plays S01E01 in the full window. Returns the media url. */
 export async function playFirstEpisode(page: Page, sourceId: string, title: string): Promise<string> {
   await page.goto(`/s/${sourceId}/series`);
   await expect(page.getByTestId('vod-landing-series')).toBeVisible();
@@ -123,21 +110,18 @@ export async function playFirstEpisode(page: Page, sourceId: string, title: stri
   await expect(detail).toBeVisible();
   await expect(detail.getByRole('heading', { level: 1, name: title })).toBeVisible();
 
-  // Season tabs are driven by keyboard (roving tabindex): a pointer click is
-  // intercepted by the DetailHero backdrop gradient (reported to U4).
+  // With a press, and back with the keyboard.
   const seasons = detail.getByRole('tablist', { name: 'Seasons' });
   const s1 = seasons.getByRole('tab', { name: /^Season 1/ });
   const s2 = seasons.getByRole('tab', { name: /^Season 2/ });
   await expect(s1).toHaveAttribute('aria-selected', 'true');
-  await s1.focus();
-  await page.keyboard.press('ArrowRight');
+  await s2.click();
   await expect(s2).toHaveAttribute('aria-selected', 'true');
   await expect(detail.getByRole('button', { name: /^Play S02E01/ })).toBeVisible();
   await page.keyboard.press('ArrowLeft');
   await expect(s1).toHaveAttribute('aria-selected', 'true');
-  const ep = detail.getByRole('button', { name: /^Play S01E01/ }).first();
-  await ep.focus();
-  await page.keyboard.press('Enter');
+  await detail.getByTestId('vod-episodes').getByRole('button', { name: /^Play S01E01/ }).click();
+  await expect(fullWindow(page)).toBeVisible();
   const st = await expectPlaying(page, { advance: 2 });
   return st.src;
 }

@@ -58,10 +58,10 @@ test.describe.serial('vod: resume offer and next episode', () => {
     await page.evaluate(() => sessionStorage.clear());
     await page.goto(detailUrl);
     const detail = page.getByTestId('vod-movie-detail');
-    const resume = detail.getByRole('button', { name: /^Resume from 0:[2-5]\d$/ });
+    // What is left stands on the button, and Start over is the next one.
+    const resume = detail.getByRole('button', { name: /^Resume · 1m left$/ });
     await expect(resume).toBeVisible({ timeout: 20_000 });
-    // Start over is the first of the hero's icon buttons, one press away beside Resume.
-    await expect(detail.getByTestId('vod-hero-icons').getByRole('button', { name: 'Start over', exact: true })).toBeVisible();
+    await expect(detail.getByTestId('vod-hero-actions').getByRole('button', { name: 'Start over', exact: true })).toBeVisible();
     expect(await resumeRecord(page)).toBeNull();
 
     await resume.click();
@@ -84,7 +84,7 @@ test.describe.serial('vod: resume offer and next episode', () => {
     const upNext = page.getByTestId('up-next');
     await expect(upNext).toBeVisible({ timeout: 20_000 });
     await expect(upNext).toHaveAccessibleName('Next episode');
-    await expect(upNext).toContainText(/S0?1\s*E0?2|1x02|Episode 2/i);
+    await expect(upNext).toContainText(/S0?1\s*E0?2/i);
     await expect(upNext).toContainText(/Starts in \d+ s/);
 
     await upNext.getByRole('button', { name: 'Play now' }).click();

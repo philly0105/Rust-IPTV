@@ -15,6 +15,7 @@
   "retry": "Újrapróbálkozás",
   "live": "Élő tévéadás",
   "timeLeft": "még {{time}}",
+  "dayAtTime": "{{day}}, {{time}}",
   "moreActions": "További műveletek",
   "noActions": "Nincs elérhető művelet",
   "dismiss": "Elvetés",

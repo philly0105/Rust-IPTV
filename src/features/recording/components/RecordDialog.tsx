@@ -81,7 +81,7 @@ function RecordChoices({ target, now, onClose }: { target: RecordTarget; now: nu
         <Button variant="ghost" onClick={onClose}>
           {t('cancel')}
         </Button>
-        <Button variant="primary" icon={<Circle aria-hidden size={16} className="fill-live text-live" />} loading={busy} onClick={() => void go()} data-testid="record-go">
+        <Button variant="primary" icon={<Circle aria-hidden size={16} className="fill-current" />} loading={busy} onClick={() => void go()} data-testid="record-go">
           {t('record')}
         </Button>
       </div>

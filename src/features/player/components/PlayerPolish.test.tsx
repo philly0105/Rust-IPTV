@@ -590,7 +590,7 @@ describe('up next card', () => {
     expect(title.contains(series)).toBe(false);
     expect(title.tagName).toBe('P');
     expect(series.tagName).toBe('P');
-    expect(series.className).toContain('player-on-glass-muted');
+    expect(series.className).toContain('text-fg-muted');
     // Hover shows the whole name in reading order.
     expect(title.getAttribute('title')).toBe('S01E02 · Low Tide · Harbor Lights');
   });

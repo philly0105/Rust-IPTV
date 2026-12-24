@@ -47,14 +47,14 @@ export function ExternalStage() {
       data-testid="external-stage"
       className="player-chrome player-stage-dark absolute inset-0 flex flex-col items-center justify-center gap-5 overflow-y-auto px-6 py-8 text-center"
     >
-      <span aria-hidden className="flex size-14 shrink-0 items-center justify-center rounded-full bg-white/8 ring-1 ring-white/15">
+      <span aria-hidden className="cine-plate flex size-16 shrink-0 items-center justify-center rounded-full">
         {failed ? <AlertTriangle className="size-6 text-warning" /> : <ExternalLink className="size-6" />}
       </span>
       <div className="flex max-w-[min(36rem,100%)] flex-col gap-1" role={failed ? 'alert' : 'status'}>
-        <p className="text-body-sm text-on-glass-muted">
+        <p className="text-body text-on-glass-muted">
           {failed ? t('externalFailed') : launching ? t('externalOpening', { player: name }) : t('externalPlaying', { player: name })}
         </p>
-        <h2 dir="auto" className="truncate text-title" title={source.title}>
+        <h2 dir="auto" className="truncate text-title font-semibold" title={source.title}>
           {source.title}
         </h2>
         {source.subtitle && (

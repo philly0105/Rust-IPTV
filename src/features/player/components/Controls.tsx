@@ -64,7 +64,7 @@ import { canZap, replay, reportStatus, retryResolve, sameSource, selectEnded, us
 import { toggleStreamInfo, useStreamInfoStore } from '../streamInfo';
 import { canEnterFullscreen } from '../fullscreen';
 import { InlineSpinner } from './InlineSpinner';
-import { MENU_HEADER, menuFrameClass, menuFrameStyle, playerMenuLayer, SHEET_BELOW_PX, type MenuFit } from './menuFrame';
+import { MENU_BACK, MENU_CLOSE, MENU_HEADER, menuFrameClass, menuFrameStyle, playerMenuLayer, SHEET_BELOW_PX, type MenuFit } from './menuFrame';
 import { useNarrow } from './useNarrow';
 // failover: AlternatesMenu, AlternatesRow
 import {
@@ -450,9 +450,16 @@ export function BarReadout({
 
 type MenuView = 'root' | 'quality' | 'audio' | 'text' | 'subStyle' | 'speed' | 'sync' | 'sources' | 'sleep' | 'picture'; // failover: + 'sources'
 
-/** Menu rows: a state layer on glass, 44 px tall under a coarse pointer (PL-TOUCH-ERGONOMICS). */
-export const MENU_ITEM =
-  'flex w-full items-center rounded-md px-3 py-2 text-start text-body-sm text-on-glass hover:bg-white/10 active:bg-white/15 pointer-coarse:min-h-[calc(44rem/15)] disabled:opacity-50 disabled:hover:bg-transparent';
+/**
+ * Menu rows: the kit menu's (ui/Menu), a little lower, as a menu over the picture has less room. The
+ * one under the pointer or the keyboard turns white. 44 px tall under a coarse pointer
+ * (PL-TOUCH-ERGONOMICS).
+ */
+const MENU_ROW =
+  'flex w-full items-center rounded-lg px-3 py-2 text-start text-body-sm font-medium outline-hidden select-none focus-visible:shadow-none pointer-coarse:min-h-[calc(44rem/15)] disabled:opacity-50';
+export const MENU_ITEM = `${MENU_ROW} text-fg enabled:hover:on-white focus-visible:on-white enabled:active:bg-accent-solid-pressed`;
+/** A row that ends something (Stop): red as a whole under the pointer, so it never looks like its neighbours. */
+const MENU_ITEM_DANGER = `${MENU_ROW} text-danger enabled:hover:bg-danger-solid enabled:hover:text-white focus-visible:bg-danger-solid focus-visible:text-white enabled:active:bg-danger-solid-pressed`;
 
 /**
  * A row that opens a submenu (shared with the video's context menu), also with ArrowRight
@@ -470,7 +477,7 @@ export function MenuRow({ label, value, disabled, onClick }: { label: string; va
       className={cn(MENU_ITEM, 'justify-between gap-6')}
     >
       <span>{label}</span>
-      <span className="flex items-center gap-1 text-on-glass-muted">
+      <span className="flex items-center gap-1 font-normal text-fg-muted">
         {value}
         {!disabled && <ChevronRight className="size-4 rtl:rotate-180" aria-hidden />}
       </span>
@@ -480,16 +487,15 @@ export function MenuRow({ label, value, disabled, onClick }: { label: string; va
 
 /**
  * A key hint at the end of a menu row, in the UI language; the item carries `aria-keyshortcuts`.
- * Not under a coarse pointer: a phone's menu has no keys to name. The kit's small key caps in the
- * glass tone the player's tooltips give theirs: as bare caption text a lone letter (the I after
- * Stream info) read as a stray divider at the row's end.
+ * Not under a coarse pointer: a phone's menu has no keys to name. The kit's small key caps: as bare
+ * caption text a lone letter (the I after Stream info) read as a stray divider at the row's end.
  */
 function MenuHint({ combo }: { combo: string }) {
   return (
     <span aria-hidden data-menu-hint="" className="ms-auto flex shrink-0 gap-1 ps-4 pointer-coarse:hidden">
       {/* One cap per key, without Kbd's spoken copy: the row's aria-keyshortcuts names the key. */}
       {comboKeys(combo).map((key, i) => (
-        <Kbd key={`${key}-${i}`} size="sm" className="border-glass-border bg-white/10 text-on-glass-muted">
+        <Kbd key={`${key}-${i}`} size="sm" className="text-fg-muted">
           {key}
         </Kbd>
       ))}
@@ -544,7 +550,7 @@ export function MenuAction({
       aria-keyshortcuts={shortcut ? CTL_KEYS[shortcut].aria : undefined}
       disabled={disabled}
       onClick={onClick}
-      className={cn(MENU_ITEM, 'gap-2', danger && 'text-danger')}
+      className={cn(danger ? MENU_ITEM_DANGER : MENU_ITEM, 'gap-2')}
     >
       <span className="flex size-4 shrink-0 items-center justify-center [&_svg]:size-4">{icon}</span>
       <span className="min-w-0 flex-1 truncate">{label}</span>
@@ -555,7 +561,7 @@ export function MenuAction({
 
 /** A rule between groups of menu rows. */
 export function MenuSeparator() {
-  return <div role="separator" className="mx-2 my-1 h-px bg-white/10" />;
+  return <div role="separator" className="mx-3 my-1.5 h-px bg-divider" />;
 }
 
 /** The Picture view: aspect and zoom for every channel; deinterlace for mpv. Choices keep the menu open. */
@@ -568,20 +574,20 @@ export function PictureRows() {
   return (
     <>
       <div role="group" aria-label={t('pictureAspect')}>
-        <p className="px-3 pt-1 pb-0.5 text-caption text-on-glass-muted">{t('pictureAspect')}</p>
+        <p className="px-3 pt-1 pb-0.5 text-caption text-fg-muted">{t('pictureAspect')}</p>
         {ASPECTS.map((a) => (
           <MenuChoice key={a} label={aspectLabel(a)} selected={picture.aspect === a} onClick={() => setPicture({ aspect: a })} />
         ))}
       </div>
-      <div role="group" aria-label={t('pictureZoom')} className="mt-1 border-t border-white/10 pt-1">
-        <p className="px-3 pt-1 pb-0.5 text-caption text-on-glass-muted">{t('pictureZoom')}</p>
+      <div role="group" aria-label={t('pictureZoom')} className="mt-1 border-t border-divider pt-1">
+        <p className="px-3 pt-1 pb-0.5 text-caption text-fg-muted">{t('pictureZoom')}</p>
         {ZOOMS.map((z) => (
           <MenuChoice key={z} label={zoomLabel(z)} selected={picture.zoom === z} onClick={() => setPicture({ zoom: z })} />
         ))}
       </div>
       {/* Browsers deinterlace on their own; only mpv takes the switch. */}
       {mpvMode && (
-        <div className="mt-1 border-t border-white/10 pt-1">
+        <div className="mt-1 border-t border-divider pt-1">
           <MenuToggle label={t('deinterlace')} checked={picture.deinterlace} onClick={() => setPicture({ deinterlace: !picture.deinterlace })} />
         </div>
       )}
@@ -920,14 +926,14 @@ function OptionsMenu({
   const header = (
     <div className={MENU_HEADER}>
       {view === 'root' ? (
-        <span className="flex-1 px-2 py-1.5 text-body-sm font-medium text-on-glass">{t('settingsMenu')}</span>
+        <span className="flex-1 px-2 py-1.5 text-body-sm font-semibold">{t('settingsMenu')}</span>
       ) : (
         <button
           type="button"
           role={styleView ? undefined : 'menuitem'}
           data-menu-back
           onClick={() => setView(view === 'subStyle' ? 'text' : 'root')}
-          className="flex flex-1 items-center gap-1 rounded-md px-2 py-1.5 text-start text-body-sm font-medium text-on-glass hover:bg-white/10"
+          className={MENU_BACK}
         >
           <ChevronLeft className="size-4 rtl:rotate-180" aria-hidden />
           {view === 'quality'
@@ -956,7 +962,7 @@ function OptionsMenu({
           data-menu-close
           aria-label={tc('close')}
           onClick={() => setView(null)}
-          className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-on-glass-muted hover:bg-white/10 hover:text-on-glass pointer-coarse:size-[calc(44rem/15)]"
+          className={MENU_CLOSE}
         >
           <X className="size-4" aria-hidden />
         </button>
@@ -1909,7 +1915,7 @@ export const Controls = memo(function Controls({ variant, visible, compact, shor
             ? compact
               ? cn('px-1', failed ? 'pt-1' : 'player-scrim-bottom player-scrim-compact pt-8')
               : cn('px-2 pb-1.5 sm:px-4 sm:pb-3', failed ? 'pt-2' : short ? 'player-scrim-bottom player-scrim-compact pt-8' : 'player-scrim-bottom pt-16')
-            : 'player-glass-strong border-t px-3 py-1.5',
+            : 'border-t border-divider bg-deep px-3 py-1.5',
           variant === 'overlay' && 'motion-safe:transition-opacity motion-safe:duration-(--duration-base)',
           // The scrim's padding is only shade: the pointer goes through it to what is under it (a
           // stream error's Retry, the picture), and only the pane and its menus take it.

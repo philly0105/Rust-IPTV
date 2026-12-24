@@ -64,7 +64,7 @@ function Logo({
     return (
       <span
         data-testid="zap-logo-fallback"
-        className={cn('player-on-glass-muted flex shrink-0 items-center justify-center bg-white/8 ring-1 ring-white/10', box)}
+        className={cn('flex shrink-0 items-center justify-center bg-white/8 text-fg-muted ring-1 ring-white/10', box)}
         aria-hidden
       >
         <Tv className={chip ? 'size-3.5' : compact ? 'size-4' : 'size-6'} />
@@ -90,7 +90,7 @@ function LockTile({ compact, chip = false, box: boxClass }: { compact: boolean; 
   return (
     <span
       data-testid="zap-lock"
-      className={cn('player-on-glass-muted flex shrink-0 items-center justify-center bg-white/8 ring-1 ring-white/10', box)}
+      className={cn('flex shrink-0 items-center justify-center bg-white/8 text-fg-muted ring-1 ring-white/10', box)}
       aria-hidden
     >
       <Lock className={chip ? 'size-3.5' : compact ? 'size-4' : 'size-6'} />
@@ -98,7 +98,7 @@ function LockTile({ compact, chip = false, box: boxClass }: { compact: boolean; 
   );
 }
 
-/** How far into the programme, as a thin bar lit in the accent like the seek bar. */
+/** How far into the programme, as a thin bar like the seek bar. */
 function Progress({ share, className, testId = 'zap-progress' }: { share: number; className?: string; testId?: string }) {
   return (
     <div className={cn('h-[3px] overflow-hidden rounded-full bg-white/15', className)} aria-hidden>
@@ -115,7 +115,7 @@ function GuideRows({ guide, now, compact, locked = false }: { guide: EpgNowNext 
   const lang = i18n.language;
   if (locked) {
     return (
-      <p data-testid="zap-locked" className={cn('player-on-glass-muted flex items-center gap-1.5 text-body-sm', compact ? 'mt-1' : 'mt-2')}>
+      <p data-testid="zap-locked" className={cn('text-fg-muted flex items-center gap-1.5 text-body-sm', compact ? 'mt-1' : 'mt-2')}>
         <Lock aria-hidden className="size-3.5 shrink-0" />
         {t('zapLocked')}
       </p>
@@ -137,7 +137,7 @@ function GuideRows({ guide, now, compact, locked = false }: { guide: EpgNowNext 
   const { current, upcoming } = airingPair(guide, now);
   if (!current && !upcoming) {
     return (
-      <p data-testid="zap-no-guide" className={cn('player-on-glass-muted text-body-sm', compact ? 'mt-1' : 'mt-2')}>
+      <p data-testid="zap-no-guide" className={cn('text-body-sm text-fg-muted', compact ? 'mt-1' : 'mt-2')}>
         {t('zapNoGuide')}
       </p>
     );
@@ -153,7 +153,7 @@ function GuideRows({ guide, now, compact, locked = false }: { guide: EpgNowNext 
           <span className="min-w-0 flex-1 truncate" title={shown.title}>
             {shown.title}
           </span>
-          <span className="player-on-glass-muted shrink-0 font-numeric tabular-nums">
+          <span className="shrink-0 font-numeric text-fg-muted tabular-nums">
             {current ? t('zapMinutesLeft', { minutes: minutesLeft }) : formatClock(ms(shown.start), lang)}
           </span>
         </div>
@@ -169,11 +169,11 @@ function GuideRows({ guide, now, compact, locked = false }: { guide: EpgNowNext 
     <div className="mt-2.5 grid grid-cols-[auto_minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-1 text-body-sm @max-md:grid-cols-[auto_minmax(0,1fr)]">
       {current && (
         <>
-          <span className="player-on-glass-muted text-caption font-medium">{t('zapNow')}</span>
+          <span className="text-caption font-medium text-fg-muted">{t('zapNow')}</span>
           <span data-testid="zap-now" className="truncate font-medium" title={current.title}>
             {current.title}
           </span>
-          <span className="player-on-glass-muted font-numeric text-caption tabular-nums @max-md:hidden">
+          <span className="font-numeric text-caption text-fg-muted tabular-nums @max-md:hidden">
             {formatTimeRange(ms(current.start), ms(current.end), lang)}
           </span>
           <span className="sr-only">, {t('zapMinutesLeft', { minutes: minutesLeft })}</span>
@@ -182,11 +182,11 @@ function GuideRows({ guide, now, compact, locked = false }: { guide: EpgNowNext 
       )}
       {upcoming && (
         <>
-          <span className="player-on-glass-muted text-caption font-medium">{t('zapNext')}</span>
-          <span data-testid="zap-next" className="player-on-glass-muted truncate" title={upcoming.title}>
+          <span className="text-caption font-medium text-fg-muted">{t('zapNext')}</span>
+          <span data-testid="zap-next" className="truncate text-fg-muted" title={upcoming.title}>
             {upcoming.title}
           </span>
-          <span className="player-on-glass-muted font-numeric text-caption tabular-nums @max-md:hidden">{formatClock(ms(upcoming.start), lang)}</span>
+          <span className="font-numeric text-caption text-fg-muted tabular-nums @max-md:hidden">{formatClock(ms(upcoming.start), lang)}</span>
         </>
       )}
     </div>
@@ -230,7 +230,7 @@ function ZapChip({
       <div className="flex min-w-0 items-center gap-2">
         {logo}
         {number !== undefined && (
-          <span data-testid="zap-number" className="shrink-0 font-numeric text-body leading-none text-on-glass-muted tabular-nums">
+          <span data-testid="zap-number" className="shrink-0 font-numeric text-body leading-none text-fg-muted tabular-nums">
             {number}
           </span>
         )}
@@ -242,19 +242,19 @@ function ZapChip({
           title={title}
           glass
           className={cn(
-            'text-body-sm leading-tight font-medium',
+            'text-body-sm leading-tight font-semibold',
             locked || guide === undefined || current ? 'max-w-[60%] shrink-0' : 'min-w-0 max-w-full',
           )}
         />
         {locked ? (
-          <span data-testid="zap-locked" className="player-on-glass-muted min-w-0 flex-1 truncate text-caption">
+          <span data-testid="zap-locked" className="min-w-0 flex-1 truncate text-caption text-fg-muted">
             {t('zapLocked')}
           </span>
         ) : guide === undefined ? (
           <span data-testid="zap-guide-loading" aria-hidden className="h-2.5 w-16 shrink self-center rounded-sm bg-white/10 motion-safe:animate-pulse" />
         ) : (
           current && (
-            <span data-testid="zap-now" className="player-on-glass-muted min-w-0 flex-1 truncate text-caption" title={current.title}>
+            <span data-testid="zap-now" className="min-w-0 flex-1 truncate text-caption text-fg-muted" title={current.title}>
               {current.title}
             </span>
           )
@@ -305,7 +305,7 @@ export function ZapBanner({ compact = false, chip = false, className }: { compac
         data-mpv-overlay=""
         data-mpv-reserved=""
         className={cn(
-          'player-glass player-glass-edge glass-blur pointer-events-auto absolute z-[12] overflow-hidden rounded-lg border px-2.5 py-1.5 motion-safe:animate-pop-in',
+          'cine-plate pointer-events-auto absolute z-[12] overflow-hidden rounded-lg px-3 py-1.5 text-fg motion-safe:animate-pop-in',
           className,
         )}
         onPointerEnter={hover.onPointerEnter}
@@ -337,9 +337,9 @@ export function ZapBanner({ compact = false, chip = false, className }: { compac
       data-mpv-overlay=""
       data-mpv-reserved=""
       className={cn(
-        'player-glass player-glass-edge glass-blur pointer-events-auto absolute z-[12] border motion-safe:animate-pop-in',
+        'cine-plate pointer-events-auto absolute z-[12] text-fg motion-safe:animate-pop-in',
         // Full: a size container, so the guide rows can fit a phone-width banner.
-        compact ? 'rounded-md px-2.5 py-2' : '@container w-[min(30rem,calc(100%-1.5rem))] rounded-lg p-3 sm:p-3.5',
+        compact ? 'rounded-lg px-3 py-2' : '@container w-[min(30rem,calc(100%-1.5rem))] rounded-xl p-3.5 sm:p-4',
         className,
       )}
       onPointerEnter={hover.onPointerEnter}
@@ -357,7 +357,7 @@ export function ZapBanner({ compact = false, chip = false, className }: { compac
               // the accent stays for the progress under what airs.
               <span
                 data-testid="zap-number"
-                className={cn('shrink-0 font-numeric leading-none text-on-glass-muted tabular-nums', compact ? 'text-body' : 'text-title @max-md:text-title-sm')}
+                className={cn('shrink-0 font-numeric leading-none text-fg-muted tabular-nums', compact ? 'text-body' : 'text-title @max-md:text-title-sm')}
               >
                 {number}
               </span>
@@ -366,7 +366,7 @@ export function ZapBanner({ compact = false, chip = false, className }: { compac
               testId="zap-title"
               title={source.title}
               glass
-              className={cn('min-w-0 leading-tight', compact ? 'text-body-sm font-medium' : 'text-title-sm')}
+              className={cn('min-w-0 leading-tight', compact ? 'text-body-sm font-semibold' : 'text-title-sm font-semibold')}
             />
           </div>
           <GuideRows guide={guide} now={now} compact={compact} locked={locked} />

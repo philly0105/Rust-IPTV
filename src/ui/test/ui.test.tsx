@@ -114,6 +114,15 @@ describe('SearchInput', () => {
     fireEvent.click(clear);
     expect(onChange).toHaveBeenCalledWith('');
   });
+
+  it('gives its words the place of the clear button while it is empty', () => {
+    render(<SearchInput value="" onChange={vi.fn()} placeholder="Search channels" />);
+    expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull();
+    const field = screen.getByRole('searchbox', { name: 'Search channels' });
+    expect(field.className).toContain('placeholder-shown:pe-4');
+    // Too long for the field all the same, they end in an ellipsis instead of in the middle of a letter.
+    expect(field.className).toContain('text-ellipsis');
+  });
 });
 
 describe('Tabs', () => {

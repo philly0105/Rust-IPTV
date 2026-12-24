@@ -141,7 +141,7 @@
   "ambientMode": "Tryb ambient",
   "ambientModeHint": "Barwi przestrzeń wokół wideo jego kolorami.",
   "fullscreenChannelPanel": "Lista kanałów na pełnym ekranie",
-  "fullscreenChannelPanelHint": "Pokazuje listę kanałów z boku na pełnym ekranie, gdy przesuniesz kursor do krawędzi lub naciśniesz przycisk listy kanałów.",
+  "fullscreenChannelPanelHint": "Na pełnym ekranie i w wypełnionym oknie otwiera kanały pod obrazem, gdy przesuniesz kursor do krawędzi lub naciśniesz „Kanały”.",
   "zapBanner": "Pokazuj informacje o kanale przy przełączaniu",
   "zapBannerHint": "Po każdej zmianie kanału przez kilka sekund pokazuje logo, numer oraz bieżący i następny program.",
   "showCaptions": "Pokazuj napisy",

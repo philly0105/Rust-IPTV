@@ -462,12 +462,11 @@ const TITLE_CLOCK_MS = 30_000;
  * The channel's logo in the player's title bar, where a LIVE pill used to repeat the bar's badge
  * (PL-DUPLICATE-CHROME). The banner's own lookup and image cache; the channel's monogram when none loads.
  */
-export function TitleLogo({ channel, posterUrl, big = false }: { channel: ItemRef; posterUrl?: string | undefined; big?: boolean }) {
+export function TitleLogo({ channel, posterUrl }: { channel: ItemRef; posterUrl?: string | undefined }) {
   const source = usePlayerStore((s) => s.source);
   const locked = isLockedZap(source);
   const { info } = useChannelData(channel, 0, locked);
-  // 40 px beside the title, 56 in fullscreen.
-  const box = big ? 'size-14 rounded-lg' : 'size-10 rounded-md';
+  const box = 'size-10 rounded-md';
   if (locked) return <LockTile compact box={box} />;
   return <Logo urls={[info?.logoUrl, posterUrl]} sourceId={channel.sourceId} name={source?.title} compact box={box} />;
 }

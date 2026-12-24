@@ -137,7 +137,7 @@
   "ambientMode": "Ambient mode",
   "ambientModeHint": "Tints the space around the video with its colors.",
   "fullscreenChannelPanel": "Channel list in fullscreen",
-  "fullscreenChannelPanelHint": "Shows the channel list at the side in fullscreen when you move the pointer to the edge or press the channel list button.",
+  "fullscreenChannelPanelHint": "In fullscreen and in the full window, opens the channels under the picture when you move the pointer to the edge or press Channels.",
   "zapBanner": "Show channel info when switching channels",
   "zapBannerHint": "Shows the logo, number and what's on now and next for a few seconds after each channel change.",
   "showCaptions": "Show captions",

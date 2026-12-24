@@ -139,7 +139,7 @@
   "ambientMode": "Modalità ambiente",
   "ambientModeHint": "Colora lo spazio attorno al video con i suoi colori.",
   "fullscreenChannelPanel": "Elenco dei canali a schermo intero",
-  "fullscreenChannelPanelHint": "Mostra l'elenco dei canali di lato a schermo intero quando porti il puntatore sul bordo o premi il pulsante dell'elenco dei canali.",
+  "fullscreenChannelPanelHint": "A schermo intero e quando il lettore riempie la finestra, apre i canali sotto l'immagine quando porti il puntatore sul bordo o premi «Canali».",
   "zapBanner": "Mostra le info del canale quando cambi canale",
   "zapBannerHint": "Dopo ogni cambio di canale mostra per qualche secondo il logo, il numero e il programma in onda e quello successivo.",
   "showCaptions": "Mostra sottotitoli",

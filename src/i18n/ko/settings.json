@@ -137,7 +137,7 @@
   "ambientMode": "앰비언트 모드",
   "ambientModeHint": "영상 주변을 영상의 색으로 은은하게 물들입니다.",
   "fullscreenChannelPanel": "전체 화면 채널 목록",
-  "fullscreenChannelPanelHint": "전체 화면에서 포인터를 가장자리로 옮기거나 채널 목록 버튼을 누르면 옆에 채널 목록을 표시합니다.",
+  "fullscreenChannelPanelHint": "전체 화면이나 창 전체 재생 중에 포인터를 가장자리로 옮기거나 '채널'을 누르면 화면 아래에 채널을 엽니다.",
   "zapBanner": "채널을 바꿀 때 채널 정보 표시",
   "zapBannerHint": "채널을 바꿀 때마다 몇 초 동안 로고, 번호, 지금과 다음 프로그램을 보여 줍니다.",
   "showCaptions": "자막 표시",

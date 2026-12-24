@@ -408,13 +408,6 @@ describe('PL-BAR-HIERARCHY: the redesigned bar', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Stop' }));
     expect(usePlayerStore.getState().source).toBeUndefined();
   });
-
-  it('grows its controls in fullscreen', () => {
-    act(() => usePlayerStore.setState({ isFullscreen: true }));
-    render(<Controls variant="overlay" visible />);
-    expect(document.querySelector('[data-player-controls]')!.hasAttribute('data-big')).toBe(true);
-    expect(screen.getByRole('button', { name: 'Pause' }).className).toContain('size-16');
-  });
 });
 
 describe('PL-MENU-A11Y: menu buttons and toggles', () => {

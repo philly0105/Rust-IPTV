@@ -137,7 +137,7 @@
   "ambientMode": "アンビエントモード",
   "ambientModeHint": "映像の色に合わせて周囲を色づけします。",
   "fullscreenChannelPanel": "全画面表示のチャンネル一覧",
-  "fullscreenChannelPanelHint": "全画面表示中にポインターを端へ動かすか、チャンネル一覧ボタンを押すと、横にチャンネル一覧を表示します。",
+  "fullscreenChannelPanelHint": "全画面表示中やウィンドウいっぱいの表示中に、ポインターを端へ動かすか「チャンネル」を押すと、映像の下にチャンネルを表示します。",
   "zapBanner": "チャンネル切り替え時にチャンネル情報を表示",
   "zapBannerHint": "チャンネルを切り替えるたびに、ロゴ、番号、現在と次の番組を数秒間表示します。",
   "showCaptions": "字幕を表示",

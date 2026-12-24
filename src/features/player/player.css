@@ -60,9 +60,9 @@
 [data-player-stage][data-stage-title='off'] [data-player-host]:not(:fullscreen) [data-testid='player-titlebar'] {
   display: none;
 }
-/* Hide the cursor with the chrome in fullscreen. */
-[data-player-host][data-idle='true']:fullscreen,
-[data-player-host][data-idle='true']:fullscreen * {
+/* The cursor goes with the controls while the player covers the window. */
+[data-cinema][data-chrome='hidden'],
+[data-cinema][data-chrome='hidden'] * {
   cursor: none;
 }
 
@@ -84,17 +84,21 @@
  * While the control bar is up (PlayerSurface marks the host data-idle=false) the overlay ends
  * above it, so the lower line of a two-line cue is not hidden behind the bar. A cue placed low
  * rises by about the bar's height; one placed high hardly moves. The clearance is the bar (seek
- * row, buttons, padding), capped by the player's height for the mini player's lower bar; the
- * fullscreen bar is larger.
+ * row, buttons, padding), capped by the player's height for the mini player's lower bar. In the
+ * full window it is what the controls measure (CinemaChrome), and nothing where they are not over
+ * the picture: under it on a phone, or gone for a panel, beside which the lines are smaller too.
  */
 [data-player-host][data-idle='false'] .player-subs {
   bottom: min(6rem, 32%);
 }
-[data-player-host][data-idle='false']:fullscreen .player-subs {
-  bottom: min(9.5rem, 30%);
+[data-cinema][data-chrome='shown'] .player-subs {
+  bottom: min(var(--cine-foot, 40%), 60%);
 }
-[data-player-window-layer] [data-player-host][data-idle='false'] .player-subs {
-  bottom: min(9.5rem, 30%);
+[data-cinema]:is([data-stacked], [data-panel]) .player-subs {
+  bottom: 0;
+}
+[data-cinema][data-panel] .player-subs {
+  --sub-scale: 0.72;
 }
 @media (prefers-reduced-motion: no-preference) {
   html:not([data-reduced-motion='true']) .player-subs {
@@ -299,12 +303,9 @@ html[data-reduced-motion='true'] .player-osd {
     transparent
   );
 }
-/* The mini player's bar fades in over 2rem (its top padding); the fullscreen bar over 6rem. */
+/* A short player's bar fades in over 2rem (its top padding). */
 .player-scrim-bottom.player-scrim-compact {
   --player-scrim-fade: 2rem;
-}
-.player-scrim-bottom.player-scrim-big {
-  --player-scrim-fade: 6rem;
 }
 .player-scrim-top {
   background: linear-gradient(to bottom, rgb(0 0 0 / 0.66), rgb(0 0 0 / 0.32) 55%, transparent);
@@ -339,4 +340,385 @@ html[data-reduced-motion='true'] .player-osd {
 }
 [data-hero-stage] [data-player-host] .player-subs {
   display: none;
+}
+
+/*
+ * The full window (components/cinema): the picture over the whole window, its controls in one
+ * block at its foot, and a panel that rises under the picture while the picture steps up. The
+ * sizes follow the window: a low one gets smaller keys, a narrow one fewer in a row.
+ */
+[data-cinema] {
+  container: cinema / size;
+  background: color-mix(in oklab, var(--color-deep) 62%, #000);
+}
+[data-cinema] > * {
+  --cine-pill: 2.75rem;
+  --cine-key: 3.25rem;
+  --cine-skip: 4.75rem;
+  --cine-play: 4.5rem;
+  --cine-below: 2.75rem;
+  --cine-panel: 20rem;
+  --cine-fade: 8rem;
+  --cine-side: max(var(--page-gutter), env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+}
+@container cinema (height < 50rem) {
+  [data-cinema] > * {
+    --cine-key: 3rem;
+    --cine-play: 4rem;
+    --cine-below: 1.75rem;
+    --cine-fade: 7rem;
+  }
+}
+@container cinema (width < 48rem) {
+  [data-cinema] > * {
+    --cine-key: 2.9375rem;
+    --cine-skip: 4.125rem;
+    --cine-play: 4rem;
+    --cine-below: max(1.25rem, env(safe-area-inset-bottom, 0px));
+  }
+}
+@container cinema (height < 37rem) {
+  [data-cinema] > * {
+    --cine-pill: 2.5rem;
+    --cine-key: 2.75rem;
+    --cine-skip: 4.25rem;
+    --cine-play: 3.5rem;
+    --cine-below: max(1rem, env(safe-area-inset-bottom, 0px));
+    --cine-fade: 5rem;
+  }
+}
+
+/* The picture has a box of its own, so it can step up for a panel or sit above the controls while the stream goes on. */
+.player-picture {
+  position: absolute;
+  inset: 0;
+}
+[data-cinema] .player-picture > :first-child {
+  background: transparent;
+}
+[data-cinema][data-panel] .player-picture {
+  bottom: var(--cine-panel);
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduced-motion='true']) [data-cinema='over'] .player-picture {
+    transition: bottom 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+}
+/* A phone held upright: the picture under the way out, the controls in the room below it. */
+[data-cinema][data-stacked] .player-picture {
+  inset: var(--bar-height) 0 auto;
+  height: 56.25vw;
+}
+
+/*
+ * Dark enough to read over any frame, with a hairline instead of anything blurred behind it: the
+ * controls on the picture and what the player says there (`cine-plate`).
+ */
+.cine-ctl:not([aria-pressed='true']),
+.cine-plate {
+  background-color: rgb(20 20 20 / 0.72);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.16);
+}
+.cine-ctl:not([aria-pressed='true'], :disabled, [aria-disabled='true']):hover {
+  background-color: rgb(80 80 80 / 0.86);
+}
+.cine-ctl:focus-visible {
+  z-index: 1;
+}
+.cine-ctl.cine-ctl-on {
+  background-color: var(--color-pale);
+  color: var(--color-ink);
+  box-shadow: none;
+}
+
+.cine-top,
+.cine-foot {
+  position: absolute;
+  inset-inline: 0;
+  z-index: 20;
+  pointer-events: none;
+}
+.cine-top {
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--bar-height);
+  padding: env(safe-area-inset-top, 0px) var(--cine-side) 0;
+}
+.cine-top::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  height: 9rem;
+  background: linear-gradient(rgb(0 0 0 / 0.62), transparent);
+}
+/*
+ * The shade behind the block holds --cine-floor up to the top of its words, so white text on it
+ * keeps 4.5:1 over a white frame (playerCss.test.ts reads these values), and fades out above them.
+ */
+.cine-foot {
+  --cine-floor: 0.68;
+  bottom: 0;
+  padding: var(--cine-fade) var(--cine-side) var(--cine-below);
+  background: linear-gradient(
+    to top,
+    rgb(0 0 0 / 0.96),
+    rgb(0 0 0 / 0.9) 45%,
+    rgb(0 0 0 / var(--cine-floor)) calc(100% - var(--cine-fade)),
+    rgb(0 0 0 / 0.26) calc(100% - var(--cine-fade) * 0.48),
+    transparent
+  );
+}
+.cine-foot[hidden] {
+  display: none;
+}
+.cine-top > *,
+.cine-foot :is(.cine-actions, .cine-scrub-row, .cine-keys) {
+  pointer-events: auto;
+}
+:is(.cine-top, .cine-foot)[data-shown='false'] {
+  opacity: 0;
+}
+:is(.cine-top, .cine-foot)[data-shown='false'] * {
+  pointer-events: none !important;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduced-motion='true']) :is(.cine-top, .cine-foot) {
+    transition: opacity var(--duration-base) ease-out;
+  }
+}
+[data-cinema][data-stacked] :is(.cine-foot, .cine-top::before) {
+  background: none;
+}
+/* Over embedded mpv both are bands cut out of its window: nothing shines through them. */
+[data-cinema='solid'] :is(.cine-top, .cine-foot) {
+  background: #0c0d0c;
+}
+[data-cinema='solid'] .cine-top::before {
+  display: none;
+}
+[data-cinema='solid'] .cine-foot {
+  padding-top: 1.25rem;
+}
+
+.cine-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 2rem;
+}
+.cine-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  max-width: 46rem;
+}
+.cine-scrub-row {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin: 1.125rem 0 0.875rem;
+}
+.cine-keys {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 1rem;
+}
+.cine-keys-start,
+.cine-keys-end {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-width: 0;
+}
+.cine-keys-end {
+  justify-content: flex-end;
+}
+.cine-middle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+}
+.cine-volume {
+  padding-inline: 0.625rem 0.75rem;
+}
+@container cinema (width < 74rem) {
+  .cine-keys {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  /* Comes out under the pointer or the keyboard, and stays while it is held. */
+  .cine-volume {
+    width: 0;
+    padding-inline: 0;
+    overflow: hidden;
+    opacity: 0;
+  }
+  :is([data-vol]:hover, [data-vol]:focus-within, [data-vol][data-dragging]) .cine-volume {
+    width: 7.5rem;
+    padding-inline: 0.625rem 0.25rem;
+    overflow: visible;
+    opacity: 1;
+  }
+}
+@container cinema (width < 64rem) {
+  .cine-head:not(.cine-head-low) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 1rem;
+  }
+  .cine-head:not(.cine-head-low) .cine-actions {
+    justify-content: flex-start;
+    max-width: none;
+  }
+  .cine-keys {
+    grid-template-columns: 1fr auto;
+  }
+  .cine-middle {
+    grid-column: 1 / -1;
+    order: -1;
+  }
+}
+/* A phone: the actions run on in one line, out through both margins. */
+@container cinema (width < 48rem) {
+  .cine-head:not(.cine-head-low) .cine-actions {
+    flex-wrap: nowrap;
+    margin-inline: calc(var(--cine-side) * -1);
+    padding-inline: var(--cine-side);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .cine-scrub-row {
+    gap: 0.75rem;
+    margin: 0.75rem 0 0.5rem;
+  }
+  .cine-middle {
+    gap: 0.5rem;
+  }
+}
+/* A phone on its side: everything in one line each, the picture above it. */
+.cine-head-low {
+  align-items: center;
+  gap: 1rem;
+}
+.cine-head-low .cine-actions {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  max-width: 64%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+[data-low] .cine-scrub-row {
+  margin: 0.25rem 0;
+}
+[data-low] .cine-keys {
+  grid-template-columns: 1fr auto 1fr;
+}
+[data-low] .cine-middle {
+  grid-column: auto;
+  order: 0;
+}
+
+/*
+ * A panel: one sheet under the picture, which steps up for it. A phone held upright has its room
+ * under the picture anyway, and in a window too low for both it takes the whole of it.
+ */
+.cine-panel {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 30;
+  height: var(--cine-panel);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  background: linear-gradient(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.46) 34%);
+}
+@keyframes cine-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(2rem);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduced-motion='true']) [data-cinema='over'] .cine-panel {
+    animation: cine-panel-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+}
+[data-cinema='solid'] .cine-panel {
+  background: #0c0d0c;
+}
+/* Its close key is the way back: the picture, smaller now, is left clear. */
+[data-cinema][data-panel]:not([data-stacked]) .cine-top {
+  display: none;
+}
+[data-cinema][data-stacked] .cine-panel {
+  height: calc(100% - var(--bar-height) - 56.25vw);
+}
+[data-cinema][data-low] .cine-panel {
+  height: 100%;
+  padding-top: env(safe-area-inset-top, 0px);
+  background: color-mix(in oklab, var(--color-deep) 62%, #000);
+}
+[data-cinema][data-low][data-panel] .player-picture {
+  bottom: 0;
+}
+/* There, the cards of a row wrap instead of running on out of sight. */
+[data-stacked] .cine-shelf {
+  flex-wrap: wrap;
+  align-content: flex-start;
+  overflow: hidden auto;
+}
+[data-stacked] .cine-shelf > * {
+  width: calc((100% - 1rem) / 2);
+}
+[data-stacked] .cine-shelf-posters > * {
+  width: calc((100% - 2rem) / 3);
+}
+/* The card of what plays, in a row of pictures. */
+.cine-card-on {
+  box-shadow:
+    0 0 0 0.1875rem var(--color-deep),
+    0 0 0 0.375rem var(--color-pale);
+}
+
+/* What went wrong, between the way out and the controls. */
+[data-cinema] .player-failure {
+  padding: calc(var(--bar-height) + 0.75rem) var(--cine-side) calc(var(--cine-foot, 16rem) + 0.75rem);
+  background: rgb(0 0 0 / 0.6);
+}
+[data-cinema][data-stacked] .player-failure {
+  padding-block: 0.75rem;
+}
+
+/* The line under what is being opened: it moves until the picture is there. */
+.player-wait {
+  position: relative;
+  display: block;
+  width: 9rem;
+  height: 0.1875rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.24);
+}
+.player-wait::after {
+  content: '';
+  position: absolute;
+  inset: 0 60% 0 0;
+  border-radius: inherit;
+  background: #fff;
+}
+@keyframes player-wait {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduced-motion='true']) .player-wait::after {
+    animation: player-wait 1.3s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  }
 }

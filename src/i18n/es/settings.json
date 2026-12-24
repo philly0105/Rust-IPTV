@@ -139,7 +139,7 @@
   "ambientMode": "Modo ambiente",
   "ambientModeHint": "Tiñe el espacio alrededor del video con sus colores.",
   "fullscreenChannelPanel": "Lista de canales en pantalla completa",
-  "fullscreenChannelPanelHint": "Muestra la lista de canales a un lado en pantalla completa cuando llevas el puntero al borde o pulsas el botón de la lista de canales.",
+  "fullscreenChannelPanelHint": "En pantalla completa y con el reproductor ajustado a la ventana, abre los canales bajo la imagen cuando llevas el puntero al borde o pulsas «Canales».",
   "zapBanner": "Mostrar información del canal al cambiar de canal",
   "zapBannerHint": "Muestra el logotipo, el número y lo que se emite ahora y a continuación durante unos segundos tras cada cambio de canal.",
   "showCaptions": "Mostrar subtítulos",

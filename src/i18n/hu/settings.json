@@ -137,7 +137,7 @@
   "ambientMode": "Ambiens mód",
   "ambientModeHint": "A videó körüli területet a videó színeivel színezi.",
   "fullscreenChannelPanel": "Csatornalista teljes képernyőn",
-  "fullscreenChannelPanelHint": "Teljes képernyős módban oldalt megjeleníti a csatornalistát, ha az egérmutatót a szélére viszi, vagy megnyomja a csatornalista gombját.",
+  "fullscreenChannelPanelHint": "Teljes képernyőn és az egész ablakot kitöltő lejátszóban a kép alatt megnyitja a csatornákat, ha az egérmutatót a szélére viszi, vagy megnyomja a „Csatornák” gombot.",
   "zapBanner": "Csatornainfó megjelenítése csatornaváltáskor",
   "zapBannerHint": "Minden csatornaváltás után néhány másodpercig mutatja a logót, a számot, valamint az aktuális és a következő műsort.",
   "showCaptions": "Feliratok megjelenítése",

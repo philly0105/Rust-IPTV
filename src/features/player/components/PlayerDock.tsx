@@ -2,7 +2,7 @@ import { Maximize2, X } from 'lucide-react';
 import { memo, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { useInRouterContext, useNavigate } from 'react-router';
+import { useInRouterContext, useLocation, useNavigate, useNavigationType } from 'react-router';
 import { useShallow } from 'zustand/react/shallow';
 
 import '../player.css';
@@ -23,12 +23,14 @@ import { bindLiveProgramme } from '../nowNext';
 import { bindRemote } from '../remote';
 import { bindParentalGuard } from '../parentalGuard';
 import { lockLandscapeForVideo, unlockOrientation } from '../fullscreen';
+import { closePanel } from '../panel';
 import { exitPip, usePipStore } from '../pip';
 import { bindPlaying, pictureMoves } from '../playing';
 import { expandPath, noteStageShown, setRehome, useHeroTarget, useStageTarget } from '../stage';
 import { flushProgress, reportFullscreen, usePlayerStore, type PlayerState } from '../store';
 import { usePlaybackShortcuts } from '../usePlaybackShortcuts';
 import { bindSettingsEvents, usePlayerSettings } from '../useSettings';
+import { bindWindowHistory, leaveFullWindow } from '../windowHistory';
 import { RecordControl } from './Controls';
 import { PlayerSurface } from './PlayerSurface';
 import { SleepTimerHost, ZapAnnouncer } from './lazyParts';
@@ -89,6 +91,19 @@ function ExpandBase({ label, onExpand }: { label: string; onExpand(): void }) {
       <button type="button" aria-label={label} onClick={onExpand} className="absolute inset-0 cursor-pointer -outline-offset-2" />
     </Tooltip>
   );
+}
+
+/** A page opened from over the full window (the command palette, a message's button) takes its place. */
+function PageFollower() {
+  const { pathname } = useLocation();
+  const type = useNavigationType();
+  const at = useRef(pathname);
+  useEffect(() => {
+    if (at.current === pathname) return;
+    at.current = pathname;
+    if (type === 'PUSH') void leaveFullWindow();
+  }, [pathname, type]);
+  return null;
 }
 
 /** The picture has a frame to show: before the first one, a hero keeps its still. */
@@ -188,6 +203,8 @@ export const PlayerDock = memo(function PlayerDock() {
 
   // The pages follow what plays without loading the player (usePlaying).
   useEffect(() => bindPlaying(), []);
+  // Back closes the full window before it leaves the page.
+  useEffect(() => bindWindowHistory(), []);
 
   // Synchronous move out of a stage or a hero that is about to unmount.
   useEffect(() => {
@@ -327,7 +344,7 @@ export const PlayerDock = memo(function PlayerDock() {
       const fs = document.fullscreenElement === host;
       reportFullscreen(fs);
       if (!fs) {
-        useMediaStore.setState({ channelPanelOpen: false });
+        closePanel();
         unlockOrientation();
       }
     };
@@ -386,9 +403,11 @@ export const PlayerDock = memo(function PlayerDock() {
   const thumb = inMini && !isFullscreen && !inWindowFill && !inPip;
   const upNext = useMediaStore((s) => !!s.upNext);
   const recording = useMediaStore((s) => !!s.mpv?.recording);
+  const inRouter = useInRouterContext();
 
   return (
     <>
+      {inRouter && <PageFollower />}
       {createPortal(
         <>
           <MemoSurface compact={thumb} thumb={thumb} channelPanelAvailable={channelPanelAvailable} />

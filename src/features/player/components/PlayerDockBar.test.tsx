@@ -94,7 +94,7 @@ describe('the full window', () => {
     expect(usePlayerStore.getState()).toMatchObject({ isWindowFilled: true, isFullscreen: false });
     expect(layer.contains(host)).toBe(true);
     expect(layer.hasAttribute('hidden')).toBe(false);
-    expect(screen.getByRole('button', { name: 'Leave full window' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
 
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(usePlayerStore.getState().isWindowFilled).toBe(false);

@@ -332,10 +332,17 @@ describe('in the player', () => {
     await advance(ZAP_BANNER_MS);
     expect(screen.queryByTestId('zap-banner')).toBeNull();
 
+    // The full window's own controls name the channel, and stay for as long as the banner would.
     act(() => usePlayerStore.setState({ isFullscreen: true }));
+    await advance(ZAP_BANNER_MS);
+    expect(screen.getByTestId('cine-foot').dataset['shown']).toBe('false');
     tune(sport, { isFullscreen: true });
     await advance(0);
-    expect(screen.getByTestId('zap-title').textContent).toBe('Sport 1');
+    expect(screen.queryByTestId('zap-banner')).toBeNull();
+    expect(screen.getByTestId('cine-foot').dataset['shown']).toBe('true');
+    expect(screen.getByTestId('now-playing').textContent).toContain('Sport 1');
+    await advance(ZAP_BANNER_MS);
+    expect(screen.getByTestId('cine-foot').dataset['shown']).toBe('false');
   });
 
   it('comes up on hover of the channel title', async () => {

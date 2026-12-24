@@ -5,7 +5,7 @@
  * pointer ask for nothing.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Profiler } from 'react';
 import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter, Route, Routes } from 'react-router';
@@ -16,9 +16,9 @@ import { queryClient } from '@/api/query';
 import type { ItemRef, PageQuery } from '@/api/types';
 import { resetRouteIntentForTests, ROUTE_REST_MS } from '@/shell/routeIntent';
 
-import { resetChannelListMemory } from '../components/ChannelList';
 import { LivePage } from '../components/LivePage';
 import { MINUTE } from '../lib/epgTime';
+import { resetChannelGridMemory } from '../page/ChannelGrid';
 import { i18n, installDomStubs, makeChannel, program, settings } from './harness';
 
 const rpcMock = vi.hoisted(() => {
@@ -75,7 +75,7 @@ function renderLive(path: string) {
   );
 }
 
-const sportLink = () => document.querySelector<HTMLElement>('[data-cat-index="1"]')!;
+const sportLink = () => within(screen.getByTestId('live-chips')).getByRole('link', { name: 'Sport' });
 const move = (x: number, y: number) => act(() => void window.dispatchEvent(new MouseEvent('pointermove', { clientX: x, clientY: y })));
 const rest = () => act(() => new Promise((r) => setTimeout(r, ROUTE_REST_MS + 30)));
 
@@ -121,10 +121,12 @@ beforeEach(async () => {
   h['favorites.list'] = () => [];
   h['recent.list'] = () => [];
   h['remote.status'] = () => ({ running: false, port: 7310 });
-  resetChannelListMemory();
+  resetChannelGridMemory();
   queryClient.clear();
   renderLive('/s/src1/live/g1');
-  await screen.findByText('c0 show');
+  await within(await screen.findByTestId('channel-list')).findByText('c0 show');
+  // The top of the page has asked for what it says, too.
+  await screen.findByTestId('live-hero');
 });
 afterEach(() => {
   cleanup();
@@ -154,10 +156,10 @@ describe("a group link's rest (NAV-1)", () => {
     expect(open.requests).toBe(0);
   });
 
-  it('a group list scrolling under a still pointer asks for nothing until the pointer moves', async () => {
+  it('chips scrolling under a still pointer ask for nothing until the pointer moves', async () => {
     move(5, 5);
     const sent = rpcMock.calls.length;
-    fireEvent.scroll(screen.getByTestId('group-list'));
+    fireEvent.scroll(screen.getByTestId('live-chips'));
     // Chromium's hover update after the scroll: pointerenter on the link now under the pointer.
     fireEvent.pointerEnter(sportLink());
     move(5, 5);

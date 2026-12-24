@@ -110,14 +110,3 @@ export function archiveHourSlots(
   }
   return out;
 }
-
-/** Row the list should focus first: the airing programme on today, else the last one that can play, else the first. */
-export function initialProgramIndex(states: readonly ArchiveProgramState[]): number {
-  const airing = states.indexOf('airing');
-  if (airing >= 0) return airing;
-  const live = states.indexOf('live');
-  if (live >= 0) return live;
-  const lastPlayable = states.lastIndexOf('playable');
-  if (lastPlayable >= 0) return lastPlayable;
-  return states.length > 0 ? 0 : -1;
-}

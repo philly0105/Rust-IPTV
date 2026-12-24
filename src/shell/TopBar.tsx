@@ -297,7 +297,13 @@ export const PhoneBar = memo(function PhoneBar() {
       {header?.back ? (
         <BackButton onClick={header.back.onClick} label={header.back.label} className="shrink-0" data-testid="header-back" />
       ) : (
-        <Link to="/dashboard" aria-label={t('appName')} data-testid="bar-mark" className={cn('flex size-9 shrink-0 items-center justify-center rounded-md', TOUCH_TARGET_SQUARE)}>
+        // The margin takes back what a finger's reach adds, so the mark keeps its place over the page's edge.
+        <Link
+          to="/dashboard"
+          aria-label={t('appName')}
+          data-testid="bar-mark"
+          className={cn('flex size-9 shrink-0 items-center justify-center rounded-md pointer-coarse:-mx-[calc(5rem/15)]', TOUCH_TARGET_SQUARE)}
+        >
           <Wordmark words={false} />
         </Link>
       )}

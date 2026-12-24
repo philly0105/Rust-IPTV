@@ -12,7 +12,7 @@ const cargo = (argv, stdio) => spawnSync('cargo', argv, { stdio }).status ?? 1;
 
 const nextest = cargo(['nextest', '--version'], 'ignore') === 0;
 if (!nextest) {
-  console.warn('cargo-nextest is not installed, so this runs `cargo test`, which takes about four times as long.');
+  console.warn('cargo-nextest is not installed, so this runs `cargo test`, which takes more than twice as long.');
   console.warn('To install it: cargo install cargo-nextest --locked\n');
 }
 process.exit(cargo([...(nextest ? ['nextest', 'run'] : ['test']), ...args], 'inherit'));

@@ -47,43 +47,13 @@ const film = (i: number): VodItem => ({
   posterUrl: `http://cdn.example/f${i}.jpg`,
 });
 
-type Entry = { target: Element; borderBoxSize: { inlineSize: number; blockSize: number }[] };
-
-/** A ResizeObserver the test reports to, standing in for the browser's layout. */
-class FakeRO {
-  static all: FakeRO[] = [];
-  readonly targets = new Set<Element>();
-  constructor(readonly cb: (entries: Entry[]) => void) {
-    FakeRO.all.push(this);
-  }
-  observe(el: Element) {
-    this.targets.add(el);
-  }
-  unobserve(el: Element) {
-    this.targets.delete(el);
-  }
-  disconnect() {
-    this.targets.clear();
-  }
-}
-
-/** Reports `heights` for the observed elements, as the browser does after laying them out. */
-function report(heights: Map<Element, number>) {
-  for (const ro of FakeRO.all) {
-    const entries = [...heights].filter(([el]) => ro.targets.has(el)).map(([target, blockSize]) => ({ target, borderBoxSize: [{ inlineSize: 960, blockSize }] }));
-    if (entries.length > 0) ro.cb(entries);
-  }
-}
-
-/** Every layout read: what was read, and whether the grid had cells then. */
+/** Every layout read: what was read, and of which element. */
 let reads: { el: Element; prop: string }[] = [];
 
 beforeAll(installDomStubs);
 beforeEach(() => {
   forgetSpots();
   localStorage.clear();
-  FakeRO.all = [];
-  vi.stubGlobal('ResizeObserver', FakeRO);
   const h = rpcMock.handlers;
   for (const k of Object.keys(h)) delete h[k];
   h['sources.list'] = () => [makeSource('src1', 'xtream', 'Alpha IPTV')];
@@ -119,13 +89,13 @@ beforeEach(() => {
 afterEach(() => {
   actEnvironment(true);
   cleanup();
-  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
 const sizeOf = (img: HTMLImageElement) => /[?&]w=(\d+)/.exec(img.getAttribute('src') ?? '')?.[1];
+
 // A search page mounts its field, the best answer and a window of posters: room for a loaded runner.
-describe('P2-POSTERS-1: the search page\'s grid of posters', { timeout: 20_000 }, () => {
+describe("P2-POSTERS-1: the search page's grid of posters", { timeout: 20_000 }, () => {
   it('loads its posters at the column width and reads no poster as they mount', async () => {
     renderAt('/search?q=film', [{ path: '/search', element: <SearchPage /> }]);
     await screen.findByText('Film 0');

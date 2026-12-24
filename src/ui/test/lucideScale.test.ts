@@ -7,7 +7,7 @@
  *
  * Every JSX element in src with a component tag and a numeric `size` counts as an icon: imported
  * Lucide names, renamed ones, the `Icon` variables that hold one picked at render time, and wrappers
- * that pass the size on (ContentIcon). Components that take a numeric size but draw something else
+ * that pass the size on. Components that take a numeric size but draw something else
  * are listed in NOT_LUCIDE. A size is read from a literal, from each arm of a ternary or `??`/`||`,
  * or from the const or default value in scope that holds one; a size passed in as a prop or computed
  * is not checked at the icon, only where a literal is written.

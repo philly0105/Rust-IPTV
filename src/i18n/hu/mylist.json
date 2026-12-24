@@ -2,7 +2,6 @@
   "title": "Saját lista",
   "count_one": "{{count, number}} cím",
   "count_other": "{{count, number}} cím",
-  "lead": "Filmek és sorozatok későbbre, az Ön sorrendjében",
   "seeAll": "Összes",
   "loading": "Saját lista betöltése",
   "errorHint": "A Saját listát az alkalmazás tárolja, nem a szolgáltató. Próbálja újra, vagy indítsa újra az alkalmazást, ha a hiba továbbra is fennáll.",
@@ -26,15 +25,9 @@
   "removeFailed": "Nem sikerült eltávolítani a Saját listából: {{title}}",
   "watchedFailed": "Nem sikerült módosítani a megtekintett jelölést: {{title}}",
   "reorderFailed": "Nem sikerült menteni az új sorrendet",
-  "markWatched": "{{title}} megjelölése megtekintettként",
   "markedWatched": "Megtekintettként megjelölve: {{title}}",
   "markedUnwatched": "Nem megtekintettként megjelölve: {{title}}",
-  "watchedHintOn": "Megtekintve. Nyomja meg a jelölés törléséhez.",
-  "watchedHintOff": "Megjelölés megtekintettként",
-  "moveUp": "{{title}} mozgatása feljebb",
-  "moveDown": "{{title}} mozgatása lejjebb",
   "remove": "{{title}} eltávolítása a Saját listából",
-  "dragHandle": "Húzza az átrendezéshez",
   "addedAgo": "Hozzáadva: {{time}}",
   "filterAll": "Összes",
   "filterMovies": "Filmek",
@@ -76,7 +69,5 @@
   "loadFailed": "Nem sikerült betölteni a Saját listát",
   "playTitle": "{{title}} lejátszása",
   "resumeTitle": "{{title}} folytatása",
-  "playFailed": "A lejátszás nem indult el",
-  "minutesLeft_one": "Még {{count}} perc",
-  "minutesLeft_other": "Még {{count}} perc"
+  "playFailed": "A lejátszás nem indult el"
 }

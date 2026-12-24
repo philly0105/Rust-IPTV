@@ -6,12 +6,12 @@ import { useShortcut } from '@/shell/shortcuts';
 import { LIVE_EDGE_SLACK, LIVE_EDGE_SLACK_MPV, positionReadout, SEEK_STEP, SEEK_STEP_JL, SEEK_STEP_LARGE, targetOwnsKey, type KeyKind } from './format';
 import { playPreviousChannel, setHistoryOpen, useHistoryStore } from './history';
 import { showOsd, useMediaStore } from './media';
-import { closePanel, coversWindow, togglePanel } from './panel';
+import { closePanel, coversWindow, roomForPanel, togglePanel } from './panel';
 import { exitPip, usePipStore } from './pip';
 import { announceSleep } from './sleepReadout';
 import { cycleSleepTimer } from './sleepTimer';
 import { canZap, nextInQueue, prevInQueue, usePlayerStore, zap } from './store';
-import { toggleStreamInfo } from './streamInfo';
+import { toggleStreamInfo, useStreamInfoStore } from './streamInfo';
 import { adjustDelay, formatDelay, type DelayKind } from './sync';
 
 const AREA = 'Playback';
@@ -251,11 +251,16 @@ export function usePlaybackShortcuts(opts: { channelPanelAvailable: boolean }): 
     { ...base, description: opts.channelPanelAvailable ? t('shortcutCaptionsOrPanel') : t('shortcutCaptions') },
   );
   // Subtitles (C6): Shift+C opens the control bar's Subtitles submenu (tracks, loading a file, style).
-  useShortcut('shift+c', once(guard('letter', () => useMediaStore.setState({ subtitleMenuAt: Date.now() }))), {
-    ...base,
-    enabled: active && video,
-    description: t('shortcutSubtitleMenu'),
-  });
+  useShortcut(
+    'shift+c',
+    once(
+      guard('letter', () => {
+        roomForPanel();
+        useMediaStore.setState({ subtitleMenuAt: Date.now() });
+      }),
+    ),
+    { ...base, enabled: active && video, description: t('shortcutSubtitleMenu') },
+  );
   // J/L: 10 s, like most video sites. Live only inside a rewind window.
   const seekJL = (delta: number) => () => {
     if (!seekWindow()) {
@@ -286,7 +291,16 @@ export function usePlaybackShortcuts(opts: { channelPanelAvailable: boolean }): 
     ),
     { ...base, description: t('shortcutSleepTimer') },
   );
-  useShortcut('i', once(guard('letter', () => void toggleStreamInfo())), { ...base, enabled: active && video, description: t('shortcutStreamInfo') });
+  useShortcut(
+    'i',
+    once(
+      guard('letter', () => {
+        if (roomForPanel()) useStreamInfoStore.setState({ open: true });
+        else toggleStreamInfo();
+      }),
+    ),
+    { ...base, enabled: active && video, description: t('shortcutStreamInfo') },
+  );
   // Screenshot (C6): video only, one per press. A focused Live list row or multi-view tile keeps its own S.
   useShortcut('s', once(guard('letter', () => void screenshot().catch(() => showOsd(t('screenshotFailed'))))), {
     ...base,
@@ -306,7 +320,7 @@ export function usePlaybackShortcuts(opts: { channelPanelAvailable: boolean }): 
     'shift+b',
     once(
       guard('letter', () => {
-        const open = useHistoryStore.getState().open;
+        const open = !roomForPanel() && useHistoryStore.getState().open;
         // In the full window it is the channel panel's view of them: the panel goes with it.
         if (open && closePanel()) return;
         setHistoryOpen(!open);

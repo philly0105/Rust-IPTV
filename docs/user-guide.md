@@ -233,7 +233,7 @@ At the top of a source's Movies and Shows pages is one title, over its picture: 
 - The player fills the window. "Back" (or Esc) shows the page again, and what plays goes on in the strip along the foot of the window; "Full window" in the strip, or Shift+F, opens the player again. A radio station plays in the strip.
 - "Guide" and "Search" beside "Back" go to those pages while it plays on.
 - The controls go away after a few seconds. Move the mouse, tap the picture or press Tab to bring them back.
-- "Channels", "Up next", "Episodes" (of a show), "More like this" (for a movie) and "More" open a panel under the picture, which stays in view. The names at the top of the panel lead from one to the other. Esc, "Close" or a press on the picture puts it away.
+- "Channels", "Up next", "Episodes" (of a show), "More like this" (for a movie) and "More" open a panel under the picture, which stays in view. The names at the top of the panel lead from one to the other. Esc, "Close" or a press on the picture puts it away. The keys that show something over the picture (Shift+B, Shift+C, I) open the player with it while it plays in the strip.
 - "Up next" has the channel's programmes: the ones before, to watch again on a channel with catch-up, and the ones to come, to record or to be reminded of.
 - "Subtitles" turns them on and off. The arrow beside it (or Shift+C) opens "Subtitles and audio", with the languages of both.
 - On a touch screen, a double tap on the left or right side of the picture goes 10 s back or ahead (live TV only when the stream can seek).

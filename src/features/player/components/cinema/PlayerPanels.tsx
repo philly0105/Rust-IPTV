@@ -66,12 +66,14 @@ export function PlayerPanels({ channelList }: { channelList: boolean }) {
     stopWaiting();
     away.current = setTimeout(closePanel, ms);
   };
+  // Once a panel has gone, not while none has come yet: Shift+B in the strip asks for one before this is there.
   useEffect(() => {
-    if (open) return;
-    byEdge.current = false;
-    if (away.current) clearTimeout(away.current);
-    away.current = null;
-    setHistoryOpen(false);
+    if (!open) return;
+    return () => {
+      byEdge.current = false;
+      stopWaiting();
+      setHistoryOpen(false);
+    };
   }, [open]);
   // Leaving the full window leaves its panel too.
   useEffect(

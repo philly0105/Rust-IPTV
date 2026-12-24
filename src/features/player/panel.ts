@@ -1,5 +1,6 @@
 import { dropRepeats } from './followUp';
 import { useMediaStore } from './media';
+import { usePipStore } from './pip';
 import { DOUBLE_CLICK_MS, usePlayerStore } from './store';
 
 /*
@@ -13,6 +14,17 @@ export type PlayerPanel = 'channels' | 'next' | 'episodes' | 'similar' | 'sound'
 export function coversWindow(): boolean {
   const { isFullscreen, isWindowFilled } = usePlayerStore.getState();
   return isFullscreen || isWindowFilled;
+}
+
+/**
+ * For what is drawn over the picture, asked for by its key: the strip (and a page's hero above it) has
+ * no room for it, so there the full window opens. True when it had to; elsewhere the player shows it
+ * where it is.
+ */
+export function roomForPanel(): boolean {
+  if (usePlayerStore.getState().dock !== 'mini' || coversWindow() || usePipStore.getState().active) return false;
+  usePlayerStore.getState().toggleWindowFill();
+  return true;
 }
 
 export function openPanel(panel: PlayerPanel): void {

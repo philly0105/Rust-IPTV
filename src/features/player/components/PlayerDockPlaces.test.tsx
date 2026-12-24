@@ -26,7 +26,10 @@ vi.mock('./InlinePlayer', () => ({ InlinePlayer: () => null }));
 vi.mock('../reconnect', async (orig) => ({ ...(await orig<typeof import('../reconnect')>()), bindRecovery: () => () => undefined }));
 
 const { usePlayerStore, __resetPlayerForTests } = await import('../store');
-const { resetMedia } = await import('../media');
+const { useMediaStore, resetMedia } = await import('../media');
+const { __resetHistoryForTests, useHistoryStore } = await import('../history');
+const { useStreamInfoStore } = await import('../streamInfo');
+const { usePipStore } = await import('../pip');
 const { PlayerDock } = await import('./PlayerDock');
 const { default: HeroStage } = await import('./HeroStage');
 
@@ -150,6 +153,55 @@ describe('full screen, begun from a page', () => {
     await settle();
     expect(usePlayerStore.getState().isFullscreen).toBe(false);
     expect(place()).toBe('hero');
+  });
+});
+
+describe('a key that asks for a panel, pressed while the strip has the player', () => {
+  const press = (key: string, shiftKey = false) => fireEvent.keyDown(window, { key, code: `Key${key.toUpperCase()}`, shiftKey });
+  const shown = () => useMediaStore.getState().panel ?? null;
+  afterEach(() => {
+    __resetHistoryForTests();
+    usePipStore.setState({ active: false });
+    useStreamInfoStore.setState({ open: false });
+  });
+
+  it('opens the full window with it: the channels watched before, the subtitles, the stream info', () => {
+    play(channel('1'));
+    render(<PlayerDock />);
+    expect(place()).toBe('strip');
+    press('b', true);
+    expect([place(), shown(), useHistoryStore.getState().open]).toEqual(['window', 'channels', true]);
+    // The same key puts it away again, and the window stays.
+    press('b', true);
+    expect([place(), shown(), useHistoryStore.getState().open]).toEqual(['window', null, false]);
+
+    act(() => usePlayerStore.getState().toggleWindowFill());
+    press('c', true);
+    expect([place(), shown()]).toEqual(['window', 'sound']);
+
+    act(() => usePlayerStore.getState().toggleWindowFill());
+    press('i');
+    expect([place(), useStreamInfoStore.getState().open]).toEqual(['window', true]);
+    press('i');
+    expect([place(), useStreamInfoStore.getState().open]).toEqual(['window', false]);
+  });
+
+  it('asks for nothing that would come up later', () => {
+    play(channel('1'));
+    render(<PlayerDock />);
+    press('b', true);
+    act(() => usePlayerStore.getState().toggleWindowFill());
+    expect([place(), useHistoryStore.getState().open]).toEqual(['strip', false]);
+    act(() => usePlayerStore.getState().toggleWindowFill());
+    expect([place(), shown()]).toEqual(['window', null]);
+  });
+
+  it('shows the stream info where the picture is while that is a window of its own', () => {
+    act(() => usePipStore.setState({ active: true }));
+    play(channel('1'));
+    render(<PlayerDock />);
+    press('i');
+    expect([usePlayerStore.getState().isWindowFilled, useStreamInfoStore.getState().open]).toEqual([false, true]);
   });
 });
 

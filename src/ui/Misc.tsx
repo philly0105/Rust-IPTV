@@ -400,13 +400,14 @@ export function WatchedChip({ className, testId }: WatchedChipProps) {
  * page (Tabs), groups, days, seasons and filters; a row of them is a ChipRow. No fill at rest, so
  * a long row stays quiet and the one that is on is found at a glance.
  *
- * On a touch screen an invisible band above and below takes the target to the buttons' 44 px.
+ * On a touch screen the chip keeps its height in compact density too, and an invisible band above and
+ * below takes the target to the buttons' 44 px.
  */
 export function chipClass(on: boolean, className?: string): string {
   return cn(
     'relative inline-flex h-10 min-w-0 shrink-0 items-center gap-2 rounded-control px-4.25 text-ui font-medium whitespace-nowrap',
     'motion-safe:transition-[color,background-color,scale] motion-safe:active:scale-[0.955] disabled:cursor-not-allowed disabled:opacity-42',
-    'pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-[calc(3rem/15)]',
+    'pointer-coarse:min-h-[calc(37.5rem/15)] pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-[calc(3.25rem/15)]',
     on ? 'on-pale font-semibold hover:halo' : 'text-fg-muted hover:bg-active hover:text-fg active:bg-pressed',
     className,
   );

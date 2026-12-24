@@ -1076,6 +1076,9 @@ html[data-page-hidden] [class*='animate-shimmer']::after {
 [cmdk-item][data-selected='true'] {
   @apply on-white;
 }
+[cmdk-item][data-selected='true']:active {
+  background-color: var(--color-accent-solid-pressed);
+}
 [cmdk-item][data-disabled='true'] {
   opacity: 0.5;
 }

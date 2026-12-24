@@ -13,8 +13,9 @@
  *   class, no `backdropFilter` style, no `backdrop-filter` declaration
  *   anywhere else (`backdrop-filter: none` is fine).
  * - blur-glass-max: `--blur-glass` at most 10px, fallbacks included.
- * - chrome-opaque: the always-visible Header and Rail never blur; Header
- *   sits on `bg-bg/95`.
+ * - chrome-opaque: what is always on screen (the top bar, a page's sticky
+ *   tools, the phone's tab bar, the player's strip) never blurs; the bar and
+ *   the tools get the page's own colour behind them once it scrolls under.
  * - glass-utilities: `.glass` has no blur, and `.glass-blur` turns into the
  *   strong glass with no blur under `prefers-reduced-transparency: reduce`.
  *
@@ -224,14 +225,30 @@ function glassMaxViolations(): Violation[] {
   return out;
 }
 
+/** Always on screen: a blur here is paid for on every frame of every page. */
+const CHROME = [
+  'src/shell/TopBar.tsx',
+  'src/shell/Tools.tsx',
+  'src/shell/PageHead.tsx',
+  'src/shell/TabBar.tsx',
+  'src/features/player/components/PlayerDock.tsx',
+  'src/features/player/components/StripParts.tsx',
+];
+
 function chromeViolations(): Violation[] {
   const out: Violation[] = [];
-  for (const path of ['src/shell/Header.tsx', 'src/shell/Rail.tsx']) {
+  for (const path of CHROME) {
     const f = file(path);
     for (const m of f.code.matchAll(/(?<![\w-])glass-blur\b|backdrop-blur|backdropFilter/g)) out.push(violation(f, 'chrome-opaque', m.index, m[0]));
   }
-  const header = file('src/shell/Header.tsx');
-  if (!/(?<![\w-])bg-bg\/95(?![\w/])/.test(header.code)) out.push({ file: header.path, rule: 'chrome-opaque', line: 0, text: 'Header has no bg-bg/95 surface' });
+  // The backing fades in with the first scrolled pixel, so nothing is read through the words on it.
+  for (const [path, shown] of [
+    ['src/shell/TopBar.tsx', 'group-data-solid/bar:opacity-100'],
+    ['src/shell/Tools.tsx', 'group-data-stuck/tools:opacity-100'],
+  ] as const) {
+    const backing = file(path).code.split(/['"`]/).find((cls) => cls.includes(shown));
+    if (!backing || !/(?<![\w-])bg-bg(?![\w/])/.test(backing)) out.push({ file: path, rule: 'chrome-opaque', line: 0, text: `no bg-bg backing under ${shown}` });
+  }
   return out;
 }
 
@@ -330,7 +347,7 @@ describe('C5 cheaper blur', () => {
     expect(show(glassMaxViolations().filter((v) => !allowed(v)))).toEqual([]);
   });
 
-  it('Header and Rail never blur; Header is opaque', () => {
+  it('what is always on screen never blurs, and the bar and the tools are opaque over a scrolled page', () => {
     expect(show(chromeViolations().filter((v) => !allowed(v)))).toEqual([]);
   });
 

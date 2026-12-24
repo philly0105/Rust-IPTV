@@ -54,14 +54,14 @@ export interface TitleAtHand {
 
 /**
  * What the app already holds about a title: its details from an earlier look or a hover's prefetch, and
- * the saved position. No request of its own goes to the provider.
+ * the saved position. No request of its own goes to the provider. For a channel it asks for nothing.
  */
 export function useTitleAtHand(ref: ItemRef, sourceKind: SourceKind | undefined): TitleAtHand {
   const isMovie = ref.contentType === 'movie';
   const movie = useQuery({ ...movieDetailQuery(sourceKind, ref), enabled: false });
   const series = useQuery({ ...seriesDetailQuery(sourceKind, ref), enabled: false });
   const position = useRpcQuery('positions.get', { ref }, { enabled: isMovie });
-  const positions = useRpcQuery('positions.forSeries', { ref }, { enabled: !isMovie });
+  const positions = useRpcQuery('positions.forSeries', { ref }, { enabled: ref.contentType === 'series' });
   return useMemo(() => {
     const left = (p: { positionSeconds: number; durationSeconds?: number } | null | undefined) =>
       p?.durationSeconds ? Math.max(1, Math.round((p.durationSeconds - p.positionSeconds) / 60)) : undefined;

@@ -28,8 +28,8 @@ export interface HeroArt {
   number?: number | null | undefined;
   sourceId?: string | undefined;
   /**
-   * A live picture: it starts under the top bar and the words leave its top rows free, because that is
-   * where broadcasters put the score.
+   * A live channel's: the words leave the top rows of the picture free, because that is where
+   * broadcasters put the score, and while it plays the picture starts under the top bar.
    */
   live?: boolean;
   /** Its picture is still being looked up: the one on screen stays until then. */
@@ -58,9 +58,9 @@ const FRAMED =
   'absolute top-[calc(var(--top-bar)+1.25rem)] end-[9vw] h-[min(44vh,27vw)] max-w-[34vw] rounded-lg object-contain shadow-3 max-sm:start-1/2 max-sm:end-auto max-sm:top-[4.75rem] max-sm:h-[38vw] max-sm:max-w-[70vw] max-sm:-translate-x-1/2 max-sm:rtl:translate-x-1/2';
 
 /** A field of the picture's own colours, melting into the room. */
-function Field({ url, live, onLoad, onError }: { url: string; live: boolean; onLoad?: () => void; onError?: () => void }) {
+function Field({ url, onLoad, onError }: { url: string; onLoad?: () => void; onError?: () => void }) {
   return (
-    <span className={cn('absolute inset-0 block overflow-hidden', live ? 'melt-tv' : 'melt')}>
+    <span className="absolute inset-0 block overflow-hidden melt">
       <img src={url} alt="" draggable={false} decoding="async" referrerPolicy="no-referrer" onLoad={onLoad} onError={onError} className={cn(QUARTER_BLUR, 'opacity-85 saturate-150')} />
     </span>
   );
@@ -83,17 +83,16 @@ function HeroPicture({ art, onReady }: { art: HeroArt; onReady: () => void }) {
   useEffect(() => {
     if (none) show();
   }, [none, show]);
-  const live = !!art.live;
   return (
-    <span className={cn('absolute inset-x-0 block', live ? 'top-15 -bottom-15' : 'inset-y-0', shown ? 'motion-safe:animate-dissolve' : 'opacity-0')}>
+    <span className={cn('absolute inset-0 block', shown ? 'motion-safe:animate-dissolve' : 'opacity-0')}>
       {wide.url ? (
         framed ? (
           <>
-            <Field url={wide.url} live={live} />
+            <Field url={wide.url} />
             <img src={wide.url} alt="" draggable={false} referrerPolicy="no-referrer" className={FRAMED} />
           </>
         ) : (
-          <span className={cn('absolute inset-0 block overflow-hidden', live ? 'melt-tv' : 'melt')}>
+          <span className="absolute inset-0 block overflow-hidden melt">
             <img
               key={wide.url}
               src={wide.url}
@@ -114,11 +113,11 @@ function HeroPicture({ art, onReady }: { art: HeroArt; onReady: () => void }) {
         )
       ) : poster.url ? (
         <>
-          <Field url={poster.url} live={live} onLoad={show} onError={poster.onError} />
+          <Field url={poster.url} onLoad={show} onError={poster.onError} />
           <img src={poster.url} alt="" draggable={false} referrerPolicy="no-referrer" className={FRAMED} />
         </>
       ) : (
-        <span className={cn('absolute inset-0 block', live ? 'melt-tv' : 'melt')}>
+        <span className="absolute inset-0 block melt">
           <Ident name={art.name} logo={art.logo} number={art.number} sourceId={art.sourceId} hero />
         </span>
       )}
@@ -206,28 +205,29 @@ export function Hero({ size, art, playing = false, children, words, aside, below
   const movable = usePlaying((s) => s.movable) && playing;
   const moving = usePlaying((s) => s.inHero) && playing;
   const live = !!art?.live;
+  const onAir = live && moving;
   return (
     <section data-hero={size} className={cn('relative -mt-(--top-bar) grid shrink-0 grid-cols-[minmax(0,1fr)]', HEIGHT[size], className)} {...rest}>
-      <div aria-hidden data-hero-art="" className={cn('pointer-events-none absolute inset-x-0 top-0 -z-1 h-[min(92vh,56.25vw)]', !live && 'max-sm:h-[74vw]')}>
+      <div aria-hidden data-hero-art="" className="pointer-events-none absolute inset-x-0 top-0 -z-1 h-[min(92vh,56.25vw)] max-sm:h-[74vw]">
         <div className={cn('absolute inset-0 motion-safe:transition-opacity motion-safe:duration-500', moving && 'opacity-0 motion-safe:delay-300')}>
           <HeroPictures art={art} />
         </div>
         {movable && (
           <Suspense fallback={null}>
-            <div className={cn('absolute inset-x-0', live ? 'top-15 -bottom-15' : 'inset-y-0')}>
+            <div className={cn('absolute inset-x-0', live ? 'top-15 h-[min(92vh,56.25vw)]' : 'inset-y-0')}>
               <HeroStage live={live} />
             </div>
           </Suspense>
         )}
         {/* The shade under the words: two, because a mask cannot turn into another one. */}
-        <span className={cn('absolute inset-0 max-sm:hidden motion-safe:transition-opacity motion-safe:duration-(--duration-wash)', live && 'opacity-0')}>
+        <span className={cn('absolute inset-0 max-sm:hidden motion-safe:transition-opacity motion-safe:duration-(--duration-wash)', onAir && 'opacity-0')}>
           <span className="absolute inset-0 bg-deep room-wash melt-shade" />
         </span>
-        <span className={cn('absolute inset-0 max-sm:hidden motion-safe:transition-opacity motion-safe:duration-(--duration-wash)', !live && 'opacity-0')}>
+        <span className={cn('absolute inset-0 max-sm:hidden motion-safe:transition-opacity motion-safe:duration-(--duration-wash)', !onAir && 'opacity-0')}>
           <span className="absolute inset-0 bg-deep room-wash melt-shade melt-shade-tv" />
         </span>
         {/* And one behind the bar. */}
-        <span className={cn('absolute inset-x-0 top-0 h-28 motion-safe:transition-opacity motion-safe:duration-(--duration-wash)', live && 'opacity-50')}>
+        <span className={cn('absolute inset-x-0 top-0 h-28 motion-safe:transition-opacity motion-safe:duration-(--duration-wash)', onAir && 'opacity-50')}>
           <span className="absolute inset-0 bg-deep room-wash mask-[linear-gradient(rgb(0_0_0/0.72),rgb(0_0_0/0.4)_45%,transparent)]" />
         </span>
       </div>

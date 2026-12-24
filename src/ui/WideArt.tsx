@@ -15,8 +15,11 @@ export interface WideArtProps {
   sourceId?: string | undefined;
   /** CSS px of the frame's width. Defaults to the rail's (PosterWidthContext). */
   width?: number;
-  /** Where the upright poster stands in the frame; `none` leaves its colours alone, for a card with the name on it. */
-  posterAt?: 'start' | 'end' | 'none';
+  /**
+   * Where the upright poster stands in the frame; `none` leaves its colours alone, for a card with
+   * the name on it, and `fill` crops it to the frame, for a still too small to hold both.
+   */
+  posterAt?: 'start' | 'end' | 'none' | 'fill';
   eager?: boolean;
   className?: string;
   children?: ReactNode;
@@ -33,11 +36,21 @@ export function WideArt({ title, wide, poster, sourceId, width, posterAt = 'star
   const frame = width ?? railWidth;
   // Upright, it is as high as the frame at 2:3: 3/8 of the width.
   const upright = frame ? Math.round((frame * 3) / 8) : undefined;
-  const only = wide ? undefined : poster;
+  const only = wide || posterAt === 'fill' ? undefined : poster;
   const field = useImageChain([only], sourceId, upright);
   if (!only) {
     return (
-      <Poster src={wide} fallbackSrc={poster} sourceId={sourceId} width={width} alt="" label={title} aspect="wide" eager={eager} className={cn('absolute inset-0 h-full rounded-none after:hidden', className)}>
+      <Poster
+        src={wide || poster}
+        fallbackSrc={wide ? poster : undefined}
+        sourceId={sourceId}
+        width={width}
+        alt=""
+        label={title}
+        aspect="wide"
+        eager={eager}
+        className={cn('absolute inset-0 h-full rounded-none after:hidden', className)}
+      >
         {children}
       </Poster>
     );

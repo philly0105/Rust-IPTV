@@ -71,7 +71,7 @@ export function MyListRail({ hideError = false }: MyListRailProps = {}) {
         seeAll={{ to: MY_LIST_PATH, label: t('seeAll') }}
         meta={
           total > 0 ? (
-            <span className="shrink-0 text-ui text-fg-subtle tabular" data-testid="mylist-rail-count">
+            <span className="shrink-0 text-ui text-fg-subtle tabular max-sm:hidden" data-testid="mylist-rail-count">
               {t('count', { count: total })}
             </span>
           ) : undefined

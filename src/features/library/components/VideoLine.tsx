@@ -39,6 +39,7 @@ export const VideoLine = memo(function VideoLine({ entry, busy, tabbable, to, st
   const length = next?.durationSeconds;
   const left = at === undefined ? undefined : length ? timeLeftText(Math.max(1, Math.round((length - at) / 60)), t, lang) : t('stoppedAt', { time: formatClock(at) });
   const missing = hasMissing(entry);
+  const size = entrySize(entry);
   return (
     <SavedLine
       testId="video-line"
@@ -51,7 +52,7 @@ export const VideoLine = memo(function VideoLine({ entry, busy, tabbable, to, st
           <Poster src={entry.posterUrl} sourceId={(series ? entry.latest : entry.download).ref.sourceId} alt="" label={entry.title} aspect="poster" rounded="sm" width={width} />
         </span>
       }
-      facts={[t(series ? 'series' : 'movie'), series && t('episodeCount', { count: entry.episodes.length }), formatBytes(entrySize(entry), lang)]}
+      facts={[t(series ? 'series' : 'movie'), series && t('episodeCount', { count: entry.episodes.length }), !!size && formatBytes(size, lang)]}
       progress={at !== undefined && length ? at / length : undefined}
       left={at !== undefined ? [code, left].filter(Boolean).join(' · ') : undefined}
       foot={

@@ -111,20 +111,22 @@ describe('empty Scheduled page has one empty state (L3-visual-11)', () => {
   });
 });
 
-describe('My Videos header subtitle (L3-visual-11)', () => {
-  it('says nothing for an empty library instead of "0 titles, 0 B"', async () => {
+describe('the tools of My videos (L3-visual-11)', () => {
+  it('has none for an empty library instead of chips of zeros', async () => {
     rpc.handlers['myvideos.list'] = () => [];
+    rpc.handlers['recordings.library'] = () => [];
     renderAt('/my-videos', [{ path: '/my-videos', element: <MyVideosPage /> }]);
-    await waitFor(() => expect(rpc.callsOf('myvideos.list')).toHaveLength(1));
-    await screen.findByTestId('page-title');
-    await new Promise((r) => setTimeout(r, 50));
-    expect(screen.queryByTestId('page-subtitle')).toBeNull();
+    await screen.findByText('No offline videos yet');
+    expect(screen.queryAllByRole('tab')).toEqual([]);
+    expect(screen.queryByRole('searchbox')).toBeNull();
   });
 
   it('counts a library that has titles', async () => {
     rpc.handlers['myvideos.list'] = () => [makeDownload({ id: 1, status: 'completed', title: 'Heat', fileAvailable: true, completedAt: '2026-10-14T00:00:00Z' })];
+    rpc.handlers['recordings.library'] = () => [];
     renderAt('/my-videos', [{ path: '/my-videos', element: <MyVideosPage /> }]);
-    expect((await screen.findByTestId('page-subtitle')).textContent).toMatch(/1 title/);
+    expect((await screen.findByRole('tab')).textContent).toBe('Movies1');
+    expect(screen.getByRole('searchbox', { name: 'Search My videos' })).toBeTruthy();
   });
 });
 

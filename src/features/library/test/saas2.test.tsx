@@ -13,7 +13,6 @@ import type { Recording } from '@/api/types';
 import { DownloadsPage } from '../pages/DownloadsPage';
 import { FavoritesPage } from '../pages/FavoritesPage';
 import { MyVideoDetailPage } from '../pages/MyVideoDetailPage';
-import { MyVideosPage } from '../pages/MyVideosPage';
 import { RecentPage } from '../pages/RecentPage';
 import { ScheduledPage, commonPadding } from '../pages/ScheduledPage';
 import { makeDownload, makeFavorite, makeRecent } from './fixtures';
@@ -347,36 +346,7 @@ describe('Scheduled says the padding once and stops with a labelled button', () 
   });
 });
 
-describe('My Videos toolbar and the offline detail page', () => {
-  it('keeps the download queue link beside the tabs, counting what is active', async () => {
-    rpc.handlers['myvideos.list'] = () => [makeDownload({ id: 1, status: 'completed', fileAvailable: true, completedAt: '2026-10-14T00:00:00Z' })];
-    rpc.handlers['downloads.list'] = () => [makeDownload({ id: 2, status: 'downloading' }), makeDownload({ id: 3, status: 'queued' })];
-    renderAt('/my-videos', [{ path: '/my-videos', element: <MyVideosPage /> }]);
-    const link = await screen.findByTestId('my-videos-queue');
-    expect(link.getAttribute('href')).toBe('/downloads');
-    await waitFor(() => expect(within(link).getByTestId('my-videos-queue-count').textContent).toContain('2'));
-    // Not in the shell header any more.
-    expect(within(screen.getByTestId('fake-header')).queryByRole('link', { name: /download queue/i })).toBeNull();
-  });
-
-  it('gives the tabs the whole row on a phone, and fades the edge that hides tabs', async () => {
-    rpc.handlers['myvideos.list'] = () => [makeDownload({ id: 1, status: 'completed', fileAvailable: true, completedAt: '2026-10-14T00:00:00Z' })];
-    renderAt('/my-videos', [{ path: '/my-videos', element: <MyVideosPage /> }]);
-    const strip = await screen.findByTestId('my-videos-tabs');
-    // Below sm the strip spans the row, so the queue link wraps under it instead of squeezing it.
-    expect(strip.className).toContain('max-sm:w-full');
-    expect(strip.parentElement!.className).toContain('flex-wrap');
-    expect(screen.getByTestId('my-videos-queue').className).toContain('sm:ms-auto');
-    const tablist = within(strip).getByRole('tablist');
-    expect(within(tablist).getByRole('tab', { name: /Recordings/ })).toBeTruthy();
-    expect(strip.getAttribute('style') ?? '').not.toContain('mask');
-    // 376 px of tabs in a 286 px row (a phone): the end that hides Recordings fades.
-    Object.defineProperty(tablist, 'clientWidth', { configurable: true, value: 286 });
-    Object.defineProperty(tablist, 'scrollWidth', { configurable: true, value: 376 });
-    fireEvent.scroll(tablist);
-    await waitFor(() => expect(strip.getAttribute('style') ?? '').toMatch(/mask-image: linear-gradient\(to right, #000 0, #000 calc\(100% - 2rem\), transparent 100%\)/));
-  });
-
+describe('the offline detail page', () => {
   it('shows an offline movie in the detail hero, with its facts and the title in its source', async () => {
     rpc.handlers['myvideos.list'] = () => [
       makeDownload({

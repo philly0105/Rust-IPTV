@@ -2,11 +2,12 @@
 
 import { cleanup, render } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
+import { MemoryRouter } from 'react-router';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { DownloadRow } from '../components/DownloadRow';
-import { LibraryCard } from '../components/LibraryCard';
-import { buildLibrary } from '../lib/myvideos';
+import { VideoLine } from '../components/VideoLine';
+import { buildLibrary, type LibraryEntry } from '../lib/myvideos';
 import { makeDownload, makeEpisode } from './fixtures';
 import { i18n, installDomStubs } from './harness';
 
@@ -32,27 +33,27 @@ function imageParams(container: HTMLElement): URLSearchParams {
   return new URL(src, 'http://app.test').searchParams;
 }
 
+const line = (entry: LibraryEntry) => (
+  <I18nextProvider i18n={i18n}>
+    <MemoryRouter>
+      <VideoLine entry={entry} busy={false} tabbable={false} to="/my-videos/1" state={undefined} onPlay={() => undefined} onRedownload={() => undefined} />
+    </MemoryRouter>
+  </I18nextProvider>
+);
+
 describe('library artwork goes through the image cache with its source', () => {
-  it('a movie card and a series card pass the download source', () => {
+  it("a movie's line and a show's pass the download source", () => {
     const movie = makeDownload({ ref: { sourceId: 'portal-a', contentType: 'movie', itemId: 'm1' }, title: 'Heat', posterUrl: POSTER, status: 'completed' });
     const episode = makeEpisode('s1', 'Dark', 'S01E01', { ref: { sourceId: 'portal-b', contentType: 'series', itemId: 's1' }, posterUrl: POSTER });
     const entries = buildLibrary([movie, episode]);
-    const card = (kind: string) => entries.find((e) => e.kind === kind)!;
+    const of = (kind: string) => entries.find((e) => e.kind === kind)!;
 
-    const m = render(
-      <I18nextProvider i18n={i18n}>
-        <LibraryCard entry={card('movie')} />
-      </I18nextProvider>,
-    );
+    const m = render(line(of('movie')));
     expect(imageParams(m.container).get('sourceId')).toBe('portal-a');
     expect(imageParams(m.container).get('url')).toBe(POSTER);
     m.unmount();
 
-    const s = render(
-      <I18nextProvider i18n={i18n}>
-        <LibraryCard entry={card('series')} />
-      </I18nextProvider>,
-    );
+    const s = render(line(of('series')));
     expect(imageParams(s.container).get('sourceId')).toBe('portal-b');
   });
 

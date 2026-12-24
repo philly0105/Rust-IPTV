@@ -1,14 +1,15 @@
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Recording, RecordingFile, Reminder } from '@/api/types';
 import { choicesWith } from '@/features/settings/lib/patch';
 import { usePendingRemovals } from '@/features/sources/lib/pendingRemoval';
 
-import { RecordingsPanel, filterRecordings } from '../components/RecordingsPanel';
+import { filterRecordings } from '../lib/myvideos';
+import { MyVideosPage } from '../pages/MyVideosPage';
 import { recordingNote } from '../lib/recordingNote';
 import { ScheduledPage } from '../pages/ScheduledPage';
-import { fakePlayer, installDomStubs, renderAt } from './harness';
+import { fakePlayer, installDomStubs, openLineMenu, renderAt } from './harness';
 
 const rpcMock = vi.hoisted(() => ({ current: null as null | ReturnType<typeof import('./harness')['createRpcMock']> }));
 
@@ -72,9 +73,10 @@ afterEach(cleanup);
 describe('pure helpers', () => {
   it('filterRecordings matches name, channel and title', () => {
     const files = [file({ id: 'a' }), file({ id: 'b', fileName: 'Beta.ts', channelName: 'Beta', title: undefined })];
-    expect(filterRecordings(files, '').map((f) => f.id)).toEqual(['a', 'b']);
-    expect(filterRecordings(files, ' film ').map((f) => f.id)).toEqual(['a']);
-    expect(filterRecordings(files, 'BETA').map((f) => f.id)).toEqual(['b']);
+    expect(filterRecordings(files, 'all', '').map((f) => f.id)).toEqual(['a', 'b']);
+    expect(filterRecordings(files, 'recordings', ' film ').map((f) => f.id)).toEqual(['a']);
+    expect(filterRecordings(files, 'all', 'BETA').map((f) => f.id)).toEqual(['b']);
+    expect(filterRecordings(files, 'movies', '')).toEqual([]);
   });
 
   it('recordingNote translates the core messages and keeps free text', () => {
@@ -289,38 +291,61 @@ describe('ScheduledPage', () => {
   });
 });
 
-describe('RecordingsPanel', () => {
-  beforeEach(() => usePendingRemovals.setState({ ids: new Set() }));
+describe('the recordings of My videos', () => {
+  const recordings = () => renderAt('/my-videos?filter=recordings', [{ path: '/my-videos', element: <MyVideosPage /> }]);
+  beforeEach(() => {
+    usePendingRemovals.setState({ ids: new Set() });
+    rpc.handlers['myvideos.list'] = () => [];
+    rpc.handlers['recordings.list'] = () => [];
+  });
 
-  it('plays, flags missing files and filters', async () => {
+  it('plays, and a file that is gone says so and can only be taken off the list', async () => {
     rpc.handlers['recordings.library'] = () => [file({}), file({ id: 'r.r1.1', fileName: 'Alpha - Film - 2026-10-12 1800 (part 2).ts', part: 2, fileAvailable: false })];
     rpc.handlers['recordings.playSource'] = (args) => ({ url: `http://x/${(args as { id: string }).id}`, kind: 'vod', title: 'Film' });
-    renderAt('/', [{ path: '/', element: <RecordingsPanel search="" /> }]);
+    recordings();
 
     const [first, second, ...rest] = await screen.findAllByTestId('recording-file');
     expect(rest).toHaveLength(0);
     if (!first || !second) throw new Error('expected two rows');
+    expect(second.textContent).toContain('Part 2');
     expect(within(second).getByTestId('recording-missing')).toBeTruthy();
-    expect((within(second).getByTestId('recording-play') as HTMLButtonElement).disabled).toBe(true);
-    expect(within(second).queryByTestId('recording-reveal')).toBeNull();
+    expect(within(second).queryByTestId('recording-play')).toBeNull();
+    expect(within(second).getAllByRole('button').map((b) => b.textContent)).toEqual(['Remove']);
     expect(within(first).getByText('2.4 MB', { exact: false })).toBeTruthy();
 
     fireEvent.click(within(first).getByTestId('recording-play'));
     await waitFor(() => expect(fakePlayer.played.map((s) => s.url)).toEqual(['http://x/r.r1.0']));
   });
 
-  it('deletes with undo: nothing is removed until the undo window passes', async () => {
-    rpc.handlers['recordings.library'] = () => [file({})];
+  it('deletes with undo, from the menu or with Delete: nothing is removed until the undo window passes', async () => {
+    rpc.handlers['recordings.library'] = () => [file({}), file({ id: 'r.r1.1', title: 'News' })];
     rpc.handlers['recordings.delete'] = () => null;
-    renderAt('/', [{ path: '/', element: <RecordingsPanel search="" /> }]);
-    fireEvent.click(await screen.findByTestId('recording-delete'));
+    recordings();
+    await openLineMenu('Film');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    await waitFor(() => expect(screen.getAllByTestId('recording-file')).toHaveLength(1));
+    const line = screen.getByTestId('recording-file').closest<HTMLElement>('[role="listitem"]')!;
+    act(() => line.focus());
+    fireEvent.keyDown(line, { key: 'Delete' });
     await waitFor(() => expect(screen.queryByTestId('recording-file')).toBeNull());
     expect(rpc.callsOf('recordings.delete')).toEqual([]);
   });
 
+  it('a file that is still being written cannot be deleted', async () => {
+    rpc.handlers['recordings.library'] = () => [file({ status: 'recording' })];
+    recordings();
+    const line = (await screen.findByTestId('recording-file')).closest<HTMLElement>('[role="listitem"]')!;
+    act(() => line.focus());
+    fireEvent.keyDown(line, { key: 'Delete' });
+    expect(screen.getByTestId('recording-file')).toBeTruthy();
+    await openLineMenu('Film');
+    expect((screen.getByRole('menuitem', { name: 'Delete' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it('shows the empty state', async () => {
     rpc.handlers['recordings.library'] = () => [];
-    renderAt('/', [{ path: '/', element: <RecordingsPanel search="" /> }]);
+    recordings();
     expect(await screen.findByText('No recordings yet')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open TV guide' }).getAttribute('href')).toBe('/epg');
   });
 });

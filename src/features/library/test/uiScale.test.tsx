@@ -258,44 +258,19 @@ describe('library rows at the UI scale and density', () => {
     expect(base.filter((s) => s.name !== 'episode-row')).toHaveLength(2);
   });
 
-  it("My Videos' grid: the poster gap follows the scale and density, the caption the scale", async () => {
-    // jsdom has no layout: a 600 px wide grid.
-    const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
-    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 600 });
-    try {
-      rpc.handlers['myvideos.list'] = () => [
-        makeDownload({ id: 1, status: 'completed', title: 'Heat', totalBytes: 2048, fileAvailable: true }),
-        makeDownload({ id: 4, status: 'completed', title: 'Ronin', totalBytes: 2048, fileAvailable: true }),
-      ];
-      renderAt('/my-videos', [{ path: '/my-videos', element: <MyVideosPage /> }]);
-      const grid = await screen.findByTestId('my-videos-grid');
-      await waitFor(() => expect(within(grid).getAllByTestId('library-card')).toHaveLength(2));
-      /** The row's gap, and what it reserves under the 2:3 poster for the caption. */
-      const layout = () => {
-        const row = within(grid).getAllByRole('listitem')[0]!.parentElement!;
-        const gap = Number.parseFloat(row.style.columnGap);
-        const columns = Number(/repeat\((\d+),/.exec(row.style.gridTemplateColumns)![1]);
-        const cardWidth = (600 - gap * (columns - 1)) / columns;
-        return { gap, caption: Number.parseFloat(row.style.height) - cardWidth * 1.5 };
-      };
-      const base = layout();
-
-      act(() => setUiScaleState(1.25, 'compact'));
-      await waitFor(() => expect(layout().gap, 'the gap at 125 % compact').toBe(Math.round(base.gap * 1.25 * DENSITY_FACTOR.compact)));
-      // Each row height is rounded with its poster, so the caption is within a pixel.
-      const caption = layout().caption;
-      expect(Math.abs(caption - base.caption * 1.25), `the caption is ${caption} px at 125 %, from ${base.caption} px at 100 %`).toBeLessThanOrEqual(1);
-      // The card fits what was reserved: its caption box, which CSS scales, under its gap-2 (two
-      // spacing steps of 3.75 px at 100 %, which compact tightens).
-      const card = within(grid).getAllByTestId('library-card')[0]!;
-      expect(card.className.split(' ')).toContain('gap-2');
-      const box = (card.lastElementChild as HTMLElement).style.height;
-      const scaled = /^calc\(([\d.]+)px \* var\(--ui-scale, 1\)\)$/.exec(box);
-      expect(scaled, `the caption box follows the UI scale, not ${box}`).not.toBeNull();
-      expect(layout().caption).toBeGreaterThanOrEqual(Number(scaled![1]) * 1.25 + 2 * 3.75 * DENSITY_FACTOR.compact * 1.25);
-    } finally {
-      if (width) Object.defineProperty(HTMLElement.prototype, 'clientWidth', width);
-      else delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
-    }
+  it("My videos: headings, recordings and titles", async () => {
+    rpc.handlers['recordings.library'] = () => [
+      { id: 'f1', fileName: 'a.ts', title: 'Film', channelName: 'Alpha', sizeBytes: 2048, date: '2026-10-01T00:00:00Z', durationSeconds: 3600, fileAvailable: true },
+    ];
+    rpc.handlers['myvideos.list'] = () => [
+      makeDownload({ id: 1, status: 'completed', title: 'Heat', totalBytes: 2048, positionSeconds: 600, durationSeconds: 6000, fileAvailable: true }),
+      makeDownload({ id: 4, status: 'completed', title: 'Ronin', totalBytes: 2048, fileAvailable: false }),
+    ];
+    renderAt('/my-videos', [{ path: '/my-videos', element: <MyVideosPage /> }]);
+    const list = () => screen.getByTestId('my-videos-list');
+    await waitFor(() => expect(within(list()).getAllByTestId('video-line')).toHaveLength(2));
+    const base = await expectSlotsFollowScale(list);
+    expect(lines(base, 'recording-file')).toEqual([2]);
+    expect(lines(base, 'video-line')).toEqual([2, 2]);
   });
 });

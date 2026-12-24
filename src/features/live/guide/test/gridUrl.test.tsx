@@ -109,7 +109,7 @@ describe('the window in the URL', () => {
   it('reads the window out after a jump, not while scrolling (w-a11y-08)', async () => {
     const base = defaultStart(Date.now()) + 6 * HOUR;
     renderGuide({ path: `/epg?source=src1&at=${base}`, routes: GRID });
-    await screen.findByText('Channel 0');
+    await screen.findAllByText('Channel 0');
     const label = screen.getByTestId('guide-window');
     const announce = screen.getByTestId('guide-window-announce');
     expect(label.querySelector('[aria-live]')).toBeNull();
@@ -135,7 +135,7 @@ describe('the window in the URL', () => {
   it('stays where a step back from the live window went, on a slot line', async () => {
     const trackStart = defaultStart(Date.now());
     renderGuide({ path: '/epg?source=src1', routes: GRID });
-    await screen.findByText('Channel 0');
+    await screen.findAllByText('Channel 0');
     const grid = screen.getByTestId('epg-grid');
     showsWindow(Number(grid.dataset.viewAt));
     // The steps go from where the guide opened, not from the window's start (guide-21).
@@ -156,7 +156,7 @@ describe('the window in the URL', () => {
   it('opens at `at`, and back/forward restore each move of the chevrons and to another day', async () => {
     const base = defaultStart(Date.now()) + 6 * HOUR;
     renderGuide({ path: `/epg?source=src1&at=${base}`, routes: GRID });
-    await screen.findByText('Channel 0');
+    await screen.findAllByText('Channel 0');
     await waitFor(() => expect(gridFroms().at(-1)).toBe(dataFrom(base)));
     expect(screen.getByTestId('guide-window').textContent).toContain(formatDay(base, 'en'));
 
@@ -182,7 +182,7 @@ describe('the window in the URL', () => {
   it('two quick clicks compose (each starts from the previous move, not a stale render)', async () => {
     const base = defaultStart(Date.now());
     renderGuide({ path: `/epg?at=${base}`, routes: GRID });
-    await screen.findByText('Channel 0');
+    await screen.findAllByText('Channel 0');
     const earlier = screen.getByRole('button', { name: 'Earlier' });
     fireEvent.click(earlier);
     fireEvent.click(earlier);
@@ -193,7 +193,7 @@ describe('the window in the URL', () => {
     const now = Date.now();
     const away = defaultStart(now) + 30 * HOUR;
     renderGuide({ path: `/epg?at=${away}`, routes: GRID });
-    await screen.findByText('Channel 0');
+    await screen.findAllByText('Channel 0');
     showsWindow(away);
     fireEvent.click(screen.getByRole('button', { name: 'Now' }));
     expect(atOf()).toBeNull();
@@ -205,14 +205,14 @@ describe('the window in the URL', () => {
 
   it('an unusable `at` falls back to now', async () => {
     renderGuide({ path: '/epg?at=yesterday', routes: GRID });
-    await screen.findByText('Channel 0');
+    await screen.findAllByText('Channel 0');
     await waitFor(showsLiveData);
   });
 
   it('`at` off the 30-minute grid is floored to its slot', async () => {
     const t = defaultStart(Date.now()) + 2 * HOUR + 17 * MINUTE;
     renderGuide({ path: `/epg?at=${t}`, routes: GRID });
-    await screen.findByText('Channel 0');
+    await screen.findAllByText('Channel 0');
     await waitFor(() => expect(gridFroms().at(-1)).toBe(dataFrom(floorLocal(t, GRID_SLOT_MIN))));
   });
 });
@@ -221,7 +221,7 @@ describe('Jump to date and time', () => {
   it('`t` opens the dialog; a day and time there move the window and add a history entry', async () => {
     const base = defaultStart(Date.now());
     renderGuide({ path: `/epg?at=${base}`, routes: GRID });
-    await screen.findByText('Channel 0');
+    await screen.findAllByText('Channel 0');
     fireEvent.keyDown(document.body, { key: 't' });
     const dialog = await screen.findByTestId('guide-jump');
     const chips = within(dialog).getAllByTestId('guide-jump-day');
@@ -239,7 +239,7 @@ describe('Jump to date and time', () => {
 
   it('the window label opens it too, and Now there goes back to now', async () => {
     renderGuide({ path: `/epg?at=${defaultStart(Date.now()) + 50 * HOUR}`, routes: GRID });
-    await screen.findByText('Channel 0');
+    await screen.findAllByText('Channel 0');
     fireEvent.click(screen.getByTestId('guide-window'));
     fireEvent.click(await screen.findByTestId('guide-jump-now'));
     expect(atOf()).toBeNull();
@@ -248,7 +248,7 @@ describe('Jump to date and time', () => {
 
   it('`t` does nothing while typing in the search field', async () => {
     renderGuide({ path: '/epg', routes: GRID });
-    await screen.findByText('Channel 0');
+    await screen.findAllByText('Channel 0');
     const input = screen.getByRole('searchbox', { name: 'Search the guide' });
     fireEvent.keyDown(input, { key: 't' });
     expect(screen.queryByTestId('guide-jump')).toBeNull();
@@ -277,7 +277,7 @@ describe('search hits on the grid', () => {
 
   it("the search field is the one the shell's `/` and Ctrl+F focus", async () => {
     renderGuide({ path: '/epg', routes: GRID });
-    await screen.findByText('Channel 0');
+    await screen.findAllByText('Channel 0');
     // The key itself is the shell's (ShellLayout, SEARCH_FIELD); the guide only marks its field.
     expect(screen.getByRole('searchbox', { name: 'Search the guide' }).matches(SEARCH_FIELD)).toBe(true);
   });
@@ -379,7 +379,7 @@ describe('search hits on the grid', () => {
   it('Watch on an airing hit plays its channel', async () => {
     rpc.handlers['epg.search'] = () => [searchHit(3, Date.now() - 10 * MINUTE)];
     renderGuide({ path: '/epg', routes: GRID });
-    await screen.findByText('Channel 0');
+    await screen.findAllByText('Channel 0');
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search the guide' }), { target: { value: 'news' } });
     await waitFor(() => expect(screen.getByTestId('guide-search-panel').getAttribute('data-state')).toBe('results'));
     fireEvent.click(screen.getByTestId('guide-search-watch'));

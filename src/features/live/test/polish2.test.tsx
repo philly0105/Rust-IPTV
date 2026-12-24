@@ -375,7 +375,7 @@ describe('language switch', () => {
     await waitFor(() => expect(fakes.lastHeader()).toMatchObject({ title: 'TV guide' }));
     // One source: the subtitle doesn't repeat its name.
     expect(fakes.lastHeader()?.subtitle).toBeUndefined();
-    await screen.findByText('Channel 0');
+    await screen.findAllByText('Channel 0');
     await act(async () => {
       await i18n.changeLanguage('de');
     });
@@ -461,7 +461,7 @@ describe('guide grid', () => {
     vi.setSystemTime(new Date(2026, 9, 24, 20, 10));
     rpcMock.handlers['epg.grid'] = () => ({});
     renderIn('/epg', [{ path: '/epg', element: <EpgGridPage /> }]);
-    await screen.findByText('Channel 0');
+    await screen.findAllByText('Channel 0');
     const visibleAt = () => Number(screen.getByTestId('epg-grid').dataset.viewAt);
     await waitFor(() => expect(visibleAt()).toBeGreaterThan(0));
     // The steps go from the slot nearest to where the guide opens (a little before now), not from the
@@ -564,7 +564,7 @@ describe('guide grid (round 2)', () => {
   it('PageDown onto a row that is not rendered yet keeps focus on the grid, then lands on the row', async () => {
     rpcMock.handlers['epg.grid'] = () => ({});
     renderIn('/epg', [{ path: '/epg', element: <EpgGridPage /> }]);
-    await screen.findByText('Channel 0');
+    await screen.findAllByText('Channel 0');
     const first = await waitFor(() => {
       const el = document.querySelector<HTMLElement>('[data-testid="epg-grid"] [data-channel-row="0"]');
       expect(el).toBeTruthy();

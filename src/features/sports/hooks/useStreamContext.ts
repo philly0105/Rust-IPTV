@@ -54,10 +54,10 @@ export interface StreamContext {
   isRecording(ref: ItemRef, program: EpgProgram): boolean;
   /** The pending reminder for this programme on this channel. */
   reminderFor(ref: ItemRef, program: EpgProgram): Reminder | undefined;
-  /** Watches the channel; the full window for one that is on already. `title`: "Away at Home". */
-  watch(game: Game, match: StreamMatch, title: string): Promise<void>;
-  /** Plays the programme from the channel's archive: a game that is over, or one on now from its start. */
-  replay(game: Game, match: StreamMatch, program: EpgProgram): Promise<void>;
+  /** Watches the channel; the full window for one that is on already. `title`: "Away at Home". Whether it plays. */
+  watch(game: Game, match: StreamMatch, title: string): Promise<boolean>;
+  /** Plays the programme from the channel's archive: a game that is over, or one on now from its start. Whether it plays. */
+  replay(game: Game, match: StreamMatch, program: EpgProgram): Promise<boolean>;
   record(match: StreamMatch, program: EpgProgram): Promise<boolean>;
   /** Sets a reminder for the programme, or removes `existing`. */
   remind(match: StreamMatch, program: EpgProgram, existing: Reminder | undefined): Promise<void>;
@@ -65,9 +65,10 @@ export interface StreamContext {
 
 /**
  * The game the last Watch here was for. Two games can share a channel, and an archive says nothing about what
- * it plays; it outlives the page, which someone leaves and comes back to while the game is still on.
+ * it plays; it outlives the page, which someone leaves and comes back to while the game is still on. `from`:
+ * when the archive it plays began. A channel's archive has every programme of days in it.
  */
-const useStarted = create<{ game: string; ref: ItemRef; isLive: boolean } | { game: null }>(() => ({ game: null }));
+const useStarted = create<{ game: string; ref: ItemRef; from?: string | undefined } | { game: null }>(() => ({ game: null }));
 
 /** Tests: nothing has been started here. */
 export function forgetStartedForTests(): void {
@@ -89,7 +90,7 @@ export function useStreamContext(now: number, sourceCount: number, hdOnly = fals
   const { record: schedule, toggleReminder } = useScheduleActions();
   const qualityFiltered = useSettingsValue(selectMinQuality).data != null || hdOnly;
   const playing = usePlaying((s) => s.item);
-  const started = useStarted((s) => (s.game !== null && playing && s.isLive === playing.isLive && sameRef(s.ref, playing.ref) ? s.game : null));
+  const started = useStarted((s) => (s.game !== null && playing && s.from === playing.archive?.start && sameRef(s.ref, playing.ref) ? s.game : null));
 
   const nameOf = useCallback((m: StreamMatch) => plainChannelName(m.channel.name, strip) || m.channel.name, [strip]);
 
@@ -100,19 +101,22 @@ export function useStreamContext(now: number, sourceCount: number, hdOnly = fals
         const now = usePlaying.getState().item;
         if (now?.isLive && playsHere(now) && sameRef(now.ref, ref)) {
           // On already: another start would ask the provider for a second stream.
-          useStarted.setState({ game: game.key, ref, isLive: true }, true);
+          useStarted.setState({ game: game.key, ref }, true);
           await openPlayer();
-          return;
+          return true;
         }
         const [{ playChannel }, { usePlayerStore }] = await Promise.all([loadPlayback(), loadPlayerStore()]);
         await playChannel(m.channel, m.sourceKind, title, givenName(m, strip));
         // Channel up and down then walk the channel's group, not the last Live category. Only when this
-        // channel is the one playing: a refused PIN leaves what played alone.
-        if (!sameRef(usePlayerStore.getState().source?.ref, ref)) return;
-        useStarted.setState({ game: game.key, ref, isLive: true }, true);
+        // channel is the one playing: a refused PIN leaves what played alone, which may be its archive.
+        const { source } = usePlayerStore.getState();
+        if (!source?.isLive || !sameRef(source.ref, ref)) return false;
+        useStarted.setState({ game: game.key, ref }, true);
         usePlayerStore.setState({ zapContext: { sourceId: m.sourceId, ...(m.channel.categoryId ? { categoryId: m.channel.categoryId } : {}) } });
+        return true;
       } catch (err) {
         toast({ variant: 'error', title: t('playFailed', { name: nameOf(m) }), description: errorDescription(err) });
+        return false;
       }
     },
     [t, toast, strip, nameOf],
@@ -124,16 +128,23 @@ export function useStreamContext(now: number, sourceCount: number, hdOnly = fals
       try {
         const now = usePlaying.getState().item;
         const last = useStarted.getState();
-        if (now && !now.isLive && playsHere(now) && sameRef(now.ref, ref) && last.game === game.key) {
+        const from = playsHere(now) && sameRef(now?.ref, ref) ? now?.archive?.start : undefined;
+        // On already, whether it was started here or as the programme it is, in the guide or on Live.
+        if (from !== undefined && (from === program.start || (last.game === game.key && last.from === from))) {
+          useStarted.setState({ game: game.key, ref, from }, true);
           await openPlayer();
-          return;
+          return true;
         }
         const [{ playCatchup }, { usePlayerStore }] = await Promise.all([loadPlayback(), loadPlayerStore()]);
         await playCatchup(m.channel, m.sourceKind, program, Date.now(), givenName(m, strip));
+        // Only the archive asked for: a refused PIN leaves what played alone.
         const { source } = usePlayerStore.getState();
-        if (source && !source.isLive && sameRef(source.ref, ref)) useStarted.setState({ game: game.key, ref, isLive: false }, true);
+        if (source?.catchupProgramStart !== program.start || !sameRef(source.ref, ref)) return false;
+        useStarted.setState({ game: game.key, ref, from: program.start }, true);
+        return true;
       } catch (err) {
         toast({ variant: 'error', title: t('replayFailed'), description: errorDescription(err) });
+        return false;
       }
     },
     [t, toast, strip],
@@ -159,8 +170,9 @@ export function useStreamContext(now: number, sourceCount: number, hdOnly = fals
 export function playingGame(ctx: Pick<StreamContext, 'playing' | 'started'>, games: readonly Game[], streamsOf: (game: Game) => readonly StreamMatch[] | undefined): string | null {
   const { playing, started } = ctx;
   if (!playing) return null;
-  // The channel may have gone on to its next game since.
-  if (started !== null && !(playing.isLive && games.some((g) => g.key === started && g.phase === 'final'))) return started;
+  const own = started === null ? undefined : games.find((g) => g.key === started);
+  // The channel may have gone on to its next game since, or to a game of another day.
+  if (own && !(playing.isLive && own.phase === 'final')) return own.key;
   if (!playing.isLive) return null;
   return games.find((g) => g.phase === 'live' && streamsOf(g)?.some((m) => sameRef(m.channel.ref, playing.ref)))?.key ?? null;
 }

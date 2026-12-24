@@ -6,15 +6,15 @@
  * when Watch comes.
  */
 
-import { Bell, BellOff, Circle, Clock, History, Play, TriangleAlert, Volume2 } from 'lucide-react';
+import { Bell, BellOff, Circle, Clock, History, Lock, Play, TriangleAlert, Volume2 } from 'lucide-react';
 import type { TFunction } from 'i18next';
 import { Fragment, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { sameRef, type ChannelQuality } from '@/api/types';
+import { itemKey, sameRef, type ChannelQuality } from '@/api/types';
 import { channelQuality } from '@/lib/channelQuality';
 
-import { Badge, Button, ChannelLogo, ChannelName, MetaLine, cn, formatClock, formatTimeRange, ms, useToast } from '../deps';
+import { Badge, Button, ChannelLogo, ChannelName, MetaLine, cn, formatClock, formatTimeRange, ms, useLocked, useToast } from '../deps';
 import type { StreamContext } from '../hooks/useStreamContext';
 import { WATCH_BEFORE_MS, isTimed, orderStreams, remindProgram, streamAction, watchesLater } from '../lib/actions';
 import type { MatchReason, StreamMatch } from '../lib/match';
@@ -35,7 +35,18 @@ export function QualityTag({ quality }: { quality: ChannelQuality }) {
   );
 }
 
-function StreamRow({ game, match, title, ctx, playing, best }: { game: Game; match: StreamMatch; title: string; ctx: StreamContext; playing: boolean; best: boolean }) {
+/** The channel asks for the PIN before it plays (parental controls, "Ask for the PIN"). */
+export function LockedNote({ size = 12 }: { size?: number }) {
+  const { t } = useTranslation('live');
+  return (
+    <span className="inline-flex items-center gap-1" data-testid="sports-locked">
+      <Lock aria-hidden size={size} className="shrink-0" />
+      {t('locked')}
+    </span>
+  );
+}
+
+function StreamRow({ game, match, title, ctx, playing, best, locked }: { game: Game; match: StreamMatch; title: string; ctx: StreamContext; playing: boolean; best: boolean; locked: boolean }) {
   const { t, i18n } = useTranslation('sports');
   const { toast } = useToast();
   const [busy, setBusy] = useState(false);
@@ -158,6 +169,7 @@ function StreamRow({ game, match, title, ctx, playing, best }: { game: Game; mat
                 {t('best')}
               </span>
             ) : null,
+            locked ? <LockedNote key="locked" /> : null,
             // It may be the wrong game, so it says so in the warning tone, and why it is here in the tooltip.
             match.regional ? (
               <Fragment key="regional">
@@ -260,6 +272,7 @@ export function StreamList({
 }) {
   const { t } = useTranslation('sports');
   const list = useMemo(() => orderStreams(game, streams, ctx.now, ctx.canRecord, title), [streams, game, ctx.now, ctx.canRecord, title]);
+  const locked = useLocked(useMemo(() => list.map((m) => m.channel.ref), [list]));
   if (list.length === 0) return <NoStreams loading={loading} ctx={ctx} className="text-body-sm text-fg-muted" />;
   const on = playing ? ctx.playing?.ref : undefined;
   return (
@@ -273,6 +286,7 @@ export function StreamList({
           ctx={ctx}
           playing={sameRef(on, m.channel.ref)}
           best={i === 0 && list.length > 1}
+          locked={locked(itemKey(m.channel.ref)) === true}
         />
       ))}
     </ul>

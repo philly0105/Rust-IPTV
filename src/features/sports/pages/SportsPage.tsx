@@ -50,6 +50,7 @@ import {
   TEXT_LINK,
   intlLocale,
   motionOff,
+  playingId,
   useNow,
   useSettingsValue,
   useShell,
@@ -298,12 +299,14 @@ export function SportsPage() {
   const canWatch = (g: Game) => (g.phase === 'final' ? gameOffer(g, matchesOf(g), ctx, '').action !== null : hasStream(g));
   const asked = params.get('game');
   const hero = useHeroGame({ all: everyGame, listed, view: `${day} ${view}`, asked, loading: loading && noGames, matching: sources.isPending || (hasSources && matching), playing, follows, hasChannel: canWatch });
-  // What starts to play takes the place of the game that was asked for before.
-  const played = useRef(playing);
+  // What starts to play takes the place of the game that was asked for before. What played already when that was
+  // asked for does not: which game it is comes out only once the channels are looked through.
+  const on = playingId(ctx.playing);
+  const since = useRef({ asked, on });
   useEffect(() => {
-    if (playing !== null && played.current !== playing && asked !== null && asked !== playing) setUrl({ game: null });
-    played.current = playing;
-  }, [playing, asked, setUrl]);
+    if (since.current.asked !== asked) since.current = { asked, on };
+    else if (since.current.on !== on && playing !== null && asked !== null && asked !== playing) setUrl({ game: null });
+  }, [on, playing, asked, setUrl]);
   const strip = useMemo<StripGame[]>(() => {
     const first = everyGame.filter((g) => g.key === playing);
     return [...first, ...everyGame.filter((g) => g.key !== playing)].map((game) => {

@@ -8,12 +8,23 @@ import { create } from 'zustand';
 
 import { itemKey, type ItemRef } from '@/api/types';
 
+/** A past programme of a channel. */
+export interface PlayingArchive {
+  title: string;
+  /** When it began, which tells one archive of a channel from another. */
+  start: string;
+  /** Unknown for one that plays on into what followed. */
+  end?: string;
+}
+
 export interface PlayingItem {
   ref: ItemRef;
   episodeId?: string;
   /** On air now, not an archive of it, a movie or an episode. */
   isLive: boolean;
   title: string;
+  /** What it plays of a channel that is not on air. */
+  archive?: PlayingArchive;
   /** In another app (VLC, MPV), whose window is its own. */
   elsewhere?: true;
   /** It could not be played, and says so. */
@@ -32,6 +43,9 @@ export interface PlayingState {
 }
 
 export const usePlaying = create<PlayingState>(() => ({ item: null, movable: false, inHero: false }));
+
+/** What plays in one word: another channel, or another past programme of the same one, is another. */
+export const playingId = (item: PlayingItem | null): string | null => item && [itemKey(item.ref), item.archive?.start].filter(Boolean).join(' ');
 
 /** Its picture is in the app, so it can have the whole window. */
 export function playsHere(item: PlayingItem | null | undefined): boolean {

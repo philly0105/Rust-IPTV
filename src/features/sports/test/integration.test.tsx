@@ -29,7 +29,7 @@ vi.mock('@/features/player', async () => {
   return {
     playItem: async (args: { ref: ItemRef; title?: string; subtitle?: string }) => {
       engine.items.push(args);
-      usePlayerStore.setState({ source: { ref: args.ref } as never });
+      usePlayerStore.setState({ source: { ref: args.ref, isLive: true } as never });
     },
     playSource: async (src: { url: string; title?: string; subtitle?: string }) => {
       engine.sources.push(src);
@@ -109,6 +109,7 @@ beforeAll(() => {
   h.resetShared();
   const on = rpc.handlers;
   on['sources.list'] = () => h.SOURCES;
+  on['parental.status'] = () => ({ enabled: false, mode: 'hide', autoAdult: true, unlockMinutes: 15, unlocked: false, failedAttempts: 0 });
   on['settings.get'] = () => ({ stripCountryPrefix: true, epgOffsetMinutes: 0 });
   on['recordings.capabilities'] = () => ({ supported: true });
   on['reminders.list'] = () => [];

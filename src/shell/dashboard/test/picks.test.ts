@@ -52,6 +52,24 @@ describe('what the top of Home offers, in order', () => {
     expect(other).toMatchObject({ name: 'Half One' });
   });
 
+  it('a past programme that plays is offered as itself, without what is on that channel now', () => {
+    const archive = { title: 'Last Night', start: '2026-10-11T20:00:00Z' };
+    const all = from({
+      playing: { ref: live('c1'), isLive: false, title: 'News 24', archive },
+      favorites: [favorite(live('c1'), 'News 24'), favorite(live('c2'), 'Sport 1')],
+      airing: airing([live('c1'), 'Morning Bulletin', 'https://img.test/p.jpg'], [live('c2'), 'Cup Final', 'https://img.test/p.jpg']),
+    });
+    const { picks } = buildPicks(all);
+    expect(picks).toHaveLength(2);
+    expect(picks[0]).toMatchObject({ kind: 'live', name: 'News 24', archive });
+    expect(picks[0]).toMatchObject({ programme: undefined, picture: undefined });
+    // Stopped, it is about what is on again, in its place; or about the channel, when no list has it.
+    expect(names(buildPicks({ ...all, playing: null }, { picks, chosen: itemKey(live('c1')) }).picks)).toEqual(['Morning Bulletin', 'Cup Final']);
+    const { held } = buildPicks({ ...NOTHING }, { picks, chosen: itemKey(live('c1')) });
+    expect(held).toMatchObject({ name: 'News 24' });
+    expect(held).toMatchObject({ archive: undefined });
+  });
+
   it('the episode that plays, for a show nothing is known of', () => {
     const { picks } = buildPicks(from({ playing: { ref: series('s'), isLive: false, title: 'Harbor', episodeId: 'e7' } }));
     expect(picks).toEqual([{ kind: 'title', key: itemKey(series('s')), ref: series('s'), name: 'Harbor', episodeId: 'e7' }]);

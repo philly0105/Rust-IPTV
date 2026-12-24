@@ -268,7 +268,8 @@ test.describe.serial('guide: window, jump, search, series', () => {
 
     // Nothing chosen yet: what is on now on the first channel.
     await expect(onNow(0)).toHaveCount(1);
-    await expect(title).toHaveText(await titleOf(onNow(0)));
+    const first = await titleOf(onNow(0));
+    await expect(title).toHaveText(first);
 
     // The pointer brings a cell's quick action, and leaves the top alone. At the widest scale a
     // half hour has room for that button.
@@ -278,7 +279,17 @@ test.describe.serial('guide: window, jump, search, series', () => {
     }
     await page.locator('button[data-cell-row="2"][data-when="future"]').first().hover();
     await expect(page.getByTestId('guide-quick-action')).toBeVisible();
-    await expect(title).toHaveText(await titleOf(onNow(0)));
+    await expect(title).toHaveText(first);
+
+    // So does another day on screen: the top stays with what is on now.
+    const days = page.getByTestId('guide-time');
+    await days.getByRole('button', { name: 'Tomorrow', exact: true }).click();
+    await expect(windowLabel(page)).toContainText('Tomorrow');
+    await expect(onNow(0)).toHaveCount(0);
+    await expect(grid.locator('button[data-start]').first()).toBeVisible();
+    await expect(title).toHaveText(first);
+    await days.getByRole('button', { name: 'Now', exact: true }).click();
+    await expect(onNow(0)).toHaveCount(1);
 
     // The keyboard cursor on the second channel's current programme.
     await page.mouse.move(1, 1);

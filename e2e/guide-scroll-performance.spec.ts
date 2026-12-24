@@ -53,11 +53,13 @@ test('dragging a guide cell pans both axes without choosing it, while clicks sti
   const chosen = page.getByTestId('guide-top-title');
   await expect(chosen).toHaveText(/^Programme \d+/);
   const before = (await chosen.textContent())!;
+  // A cell clear of the channel names, which lie over the track at its start: the right in RTL.
   const cellPoint = () => grid.evaluate((el) => {
     const viewport = el.getBoundingClientRect();
+    const names = el.querySelector('[role=rowheader]')!.getBoundingClientRect().width;
     const cell = [...el.querySelectorAll<HTMLElement>('button[data-start]')].find((node) => {
       const box = node.getBoundingClientRect();
-      return box.left > viewport.left + 150 && box.right < viewport.right - 150
+      return box.left > viewport.left + names && box.right < viewport.right - names
         && box.top > viewport.top + 150 && box.bottom < viewport.bottom - 100;
     });
     if (!cell) return null;

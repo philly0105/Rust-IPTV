@@ -25,6 +25,7 @@ export type ListsDialog =
   | { kind: 'add'; listId: string }
   | { kind: 'create'; channel?: Channel; openAfter: boolean }
   | { kind: 'manage'; focusId?: string }
+  | { kind: 'rename'; listId: string }
   | { kind: 'items'; listId: string; fromManage: boolean };
 
 interface ListsDialogState {
@@ -60,6 +61,11 @@ export function openCreateList(opts: { channel?: Channel; openAfter?: boolean } 
 /** "Manage lists": rename, reorder, Home rail, delete. `focusId` starts on that list's row. */
 export function openManageLists(focusId?: string): void {
   open({ kind: 'manage', ...(focusId ? { focusId } : {}) });
+}
+
+/** A new name for one list. */
+export function openRenameList(listId: string): void {
+  open({ kind: 'rename', listId });
 }
 
 /** "Edit channels" of one list: reorder and remove. `fromManage` adds a Back to "Manage lists". */

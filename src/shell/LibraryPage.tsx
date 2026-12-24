@@ -25,6 +25,8 @@ const TO_RESULTS = {
 export interface LibraryPageProps extends Omit<ComponentPropsWithoutRef<'div'>, 'title'> {
   /** The page's name: its one heading, the window's title, and the bar's on a phone. */
   title: string;
+  /** What the window is called, when that is not `title`: the list that is open. */
+  windowTitle?: string | undefined;
   /** What narrows the page, at the start of its row of tools: chips with their counts. */
   tools?: ReactNode;
   /** The page's search, in the row; on a phone in the bar, where it is a magnifier until it is used. */
@@ -41,7 +43,7 @@ export interface LibraryPageProps extends Omit<ComponentPropsWithoutRef<'div'>, 
  * One of Library's pages, under the head that says so and has their tabs (PageHead.tsx): one row of
  * tools, which holds under the bar while the page scrolls, then what the page is about.
  */
-export function LibraryPage({ title, tools, search, end, shelf, lists, className, children, ...rest }: LibraryPageProps) {
+export function LibraryPage({ title, windowTitle, tools, search, end, shelf, lists, className, children, ...rest }: LibraryPageProps) {
   const root = useRef<HTMLDivElement>(null);
   const listed = useRef(lists);
   useLayoutEffect(() => {
@@ -53,7 +55,7 @@ export function LibraryPage({ title, tools, search, end, shelf, lists, className
   const phone = useMediaQuery(PHONE_QUERY);
   const narrow = useMediaQuery(NARROW_QUERY);
   const find = search && { ...TO_RESULTS, ...search };
-  useShellHeader({ title, ...(phone && find ? { search: find } : {}) }, [title, phone, search?.value, search?.onChange, search?.placeholder]);
+  useShellHeader({ title, ...(windowTitle ? { documentTitle: windowTitle } : {}), ...(phone && find ? { search: find } : {}) }, [title, windowTitle, phone, search?.value, search?.onChange, search?.placeholder]);
   const field = !phone && find && (
     <HeadField search={find} phone={narrow} className={cn(narrow && 'focus-within:min-w-56 has-[input:not(:placeholder-shown)]:min-w-56')} />
   );

@@ -32,7 +32,7 @@ export type { BillingProps, FactsProps } from './Billing';
 export { Dialog } from './Dialog';
 export type { DialogProps, DialogSize } from './Dialog';
 export { Tabs, tabPanelProps } from './Tabs';
-export { ChipRow } from './ChipRow';
+export { ChipRow, useChipInView } from './ChipRow';
 export type { ChipRowProps } from './ChipRow';
 export type { TabItem, TabsProps } from './Tabs';
 export { Skeleton, SkeletonGrid, SkeletonList } from './Skeleton';

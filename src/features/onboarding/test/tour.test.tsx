@@ -25,6 +25,7 @@ rpcMock.current = core;
 const { Tour } = await import('../tour/Tour');
 const { SPOTLIGHT_EDGE, SPOTLIGHT_PAD } = await import('../tour/placement');
 const { shortcutRegistry } = await import('@/shell/shortcuts');
+const { usePlayerStore } = await import('@/features/player/store');
 
 const anchors: HTMLElement[] = [];
 /** The bar's places and Search carry `data-tour`; Home's white button is the first of its hero's actions. */
@@ -323,6 +324,14 @@ describe('Tour', () => {
     expect(h.currentPath()).toBe('/dashboard');
   });
 
+  it('sends a player that fills the window over Home to its strip as the steps begin, not before', () => {
+    usePlayerStore.setState({ isWindowFilled: true });
+    h.renderUi(<Tour onClose={vi.fn()} coach />, '/dashboard');
+    expect(usePlayerStore.getState().isWindowFilled).toBe(true);
+    fireEvent.click(screen.getByTestId('tour-show-around'));
+    expect(usePlayerStore.getState().isWindowFilled).toBe(false);
+  });
+
   it('says where the places are on a phone, whose tabs hold fewer of them', () => {
     open();
     expect(screen.getByText(/are under More/).className).toContain('sm:hidden');
@@ -341,8 +350,11 @@ describe('Tour', () => {
     expect(screen.getByTestId('tour-next').textContent).toBe('Got it');
     // The new source's page stays on screen until the steps begin.
     expect(h.currentPath()).toBe('/s/src1/live');
+    screen.getByTestId('tour-show-around').focus();
     fireEvent.click(screen.getByTestId('tour-show-around'));
     expect(step()).toBe('places');
+    // A second Enter goes on; it does not skip what has just begun.
+    expect(document.activeElement).toBe(screen.getByTestId('tour-next'));
     expect(h.currentPath()).toBe('/dashboard');
     expect(screen.queryByTestId('tour-show-around')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Skip tour' }));

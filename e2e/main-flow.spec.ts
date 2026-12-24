@@ -15,7 +15,7 @@ import { MOCK_FACTS } from './helpers/env';
 import { expect, test } from './helpers/fixtures';
 import { expectPlaying } from './helpers/media';
 import { openMovieFromGrid, playFirstLiveChannel, playMovieOnDetail } from './helpers/portal';
-import { addXtream, blurFocus, channelButton, gotoLive, liveListsSection, playerRegion } from './helpers/ui';
+import { addXtream, blurFocus, channelButton, gotoLive, playerRegion } from './helpers/ui';
 
 // Check 12, the round's main flow in one go: add the mock Xtream portal, play a channel and see
 // the zap banner, save a movie to My List from its poster, then open multi-view with two
@@ -169,9 +169,9 @@ test('main flow (Run 2): rename and hide, a two-source list, guide search and a 
   const second = (await rpc<CustomListEntry[]>(request, 'lists.items', { id: list!.id }))[1]!;
 
   // Zap through the list: Page Down goes on to the playlist's channel, Page Up comes back.
-  await (await liveListsSection(page)).getByRole('link', { name: /Main flow/ }).click();
+  await page.goto('/lists');
   await expect(page).toHaveURL(new RegExp(`/lists/${list!.id}$`));
-  const listRows = page.getByTestId('list-page').getByTestId('channel-list').locator('button[data-row-index]');
+  const listRows = page.getByTestId('list-page').getByTestId('channel-tile').locator('[data-action="open"]');
   await expect(listRows).toHaveCount(2);
   await listRows.first().click();
   await expectPlaying(page, { advance: 1 });

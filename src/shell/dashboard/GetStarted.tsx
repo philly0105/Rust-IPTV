@@ -17,7 +17,7 @@ interface StartTile {
 
 /**
  * Home with sources but nothing on it yet: a source still importing, a playlist of movies with
- * no dates, every rail switched off. It says what will fill the page and offers three ways in
+ * no dates, every row switched off. It says what will fill the page and offers three ways in
  * rather than one button: the most used source's own home (a VOD-only account opens on its
  * movies, SH-quiet-live-path), the TV guide when there are channels, and search.
  */

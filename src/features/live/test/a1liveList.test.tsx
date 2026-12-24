@@ -224,7 +224,7 @@ describe('the quality filter button (live-09)', () => {
     const { rerender } = wrap(<QualityFilterButton min={null} hideUntagged={false} onChange={() => undefined} />);
     const button = screen.getByTestId('live-quality-filter');
     expect(button.textContent).toBe('Channel quality, Any quality');
-    expect(button.className.split(' ')).not.toContain('on-pale');
+    expect(button.hasAttribute('data-on')).toBe(false);
     rerender(
       <QueryClientProvider client={queryClient}>
         <I18nextProvider i18n={i18n}>
@@ -235,6 +235,6 @@ describe('the quality filter button (live-09)', () => {
       </QueryClientProvider>,
     );
     expect(screen.getByTestId('live-quality-filter').textContent).toContain('1080p+');
-    expect(screen.getByTestId('live-quality-filter').className.split(' ')).toContain('on-pale');
+    expect(screen.getByTestId('live-quality-filter').hasAttribute('data-on')).toBe(true);
   });
 });

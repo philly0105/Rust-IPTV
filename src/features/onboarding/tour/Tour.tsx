@@ -19,6 +19,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router';
 
+import { leaveFullWindow } from '@/features/player/windowHistory';
 import { Button, cn, focusableIn, Kbd } from '@/ui';
 
 import { useOnboardingStrings } from '../strings';
@@ -132,7 +133,11 @@ export function Tour({ onClose, coach: startCoach = false }: TourProps) {
   );
 
   useEffect(() => {
-    if (!coach && pathname !== '/dashboard') void navigate('/dashboard');
+    if (coach) return;
+    // The steps are about the app around the player: over Home, a player that fills the window goes
+    // to its strip. For another page it steps aside by itself (PageFollower).
+    if (pathname !== '/dashboard') void navigate('/dashboard');
+    else void leaveFullWindow();
     // As the steps begin; what is opened later is not the tour's to undo.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [coach]);
@@ -322,13 +327,15 @@ export function Tour({ onClose, coach: startCoach = false }: TourProps) {
         {/* The quiet way out lines up with the text above it: its pill shows only under the pointer. */}
         <div className="mt-6 flex flex-wrap items-center justify-end gap-2">
           {coach ? (
-            // One card: nothing to skip and no steps to count; the full tour is offered instead.
-            <Button variant="ghost" onClick={showAround} className="-ms-4 me-auto" data-testid="tour-show-around">
+            // One card: nothing to skip and no steps to count; the full tour is offered instead. The
+            // keys keep this button and Skip two buttons: as one, the focus stayed on it, and a second
+            // Enter skipped the tour that had just begun.
+            <Button key="around" variant="ghost" onClick={showAround} className="-ms-4 me-auto" data-testid="tour-show-around">
               {t('tourShowAround')}
             </Button>
           ) : (
             !last && (
-              <Button variant="ghost" onClick={() => close('skipped')} className="-ms-4 me-auto">
+              <Button key="skip" variant="ghost" onClick={() => close('skipped')} className="-ms-4 me-auto">
                 {t('tourSkip')}
               </Button>
             )

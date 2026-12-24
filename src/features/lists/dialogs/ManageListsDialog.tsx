@@ -16,7 +16,7 @@ import { Link } from 'react-router';
 import type { CustomList } from '@/api/types';
 import { intlLocale } from '@/lib/intl';
 
-import { Button, Dialog, EmptyState, ErrorState, IconButton, Skeleton, cn } from '../deps';
+import { Button, Dialog, EmptyState, ErrorState, IconButton, Skeleton, cn, fieldClass } from '../deps';
 import { NewListForm } from '../components/NewListForm';
 import { SortableList } from '../components/SortableList';
 import { useListActions } from '../hooks/useListActions';
@@ -132,10 +132,7 @@ export function ManageListsDialog({ focusId, onClose }: { focusId?: string; onCl
                       setRenaming(null);
                     }
                   }}
-                  className={cn(
-                    'h-9 min-w-0 flex-1 rounded-md border bg-surface-2 px-2.5 text-sm text-fg outline-none focus-visible:ring-2 focus-visible:ring-focus',
-                    renaming.error ? 'border-danger' : 'border-border',
-                  )}
+                  className={fieldClass('sm', 'min-w-0 flex-1')}
                 />
                 <Button type="submit" size="sm" variant="primary" loading={renaming.busy}>
                   {tc('save')}
@@ -227,7 +224,7 @@ export function ManageListsDialog({ focusId, onClose }: { focusId?: string; onCl
     >
       <div ref={bodyRef}>
         {body}
-        <div className="mt-3 border-t border-divider pt-3">
+        <div className="mt-5">
           <NewListForm lists={lists.data} autoFocus={!focusId && items.length === 0} />
         </div>
       </div>

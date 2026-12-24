@@ -10,9 +10,15 @@
 .player-range {
   --player-range-to: right;
   appearance: none;
-  height: 20px;
+  height: 24px;
   background: transparent;
   cursor: pointer;
+}
+/* As high as a button for a finger; the line stays in its middle. */
+@media (pointer: coarse) {
+  .player-range {
+    height: calc(44rem / 15);
+  }
 }
 .player-range:dir(rtl) {
   --player-range-to: left;

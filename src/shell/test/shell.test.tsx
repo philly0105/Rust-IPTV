@@ -1,5 +1,5 @@
 import { act, cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { FavoriteEntry, PlaybackPosition, RecentEntry, VodItem } from '@/api/types';
 
@@ -69,6 +69,7 @@ vi.mock('@/features/player', () => ({
 
 const { ROUTE_ANNOUNCE_DELAY_MS, ShellLayout } = await import('../ShellLayout');
 const { shellRoutes } = await import('../routes');
+const { IMPORT_TOAST_HOLD_GRACE_MS } = await import('../effects');
 const { useShortcut } = await import('../shortcuts');
 const { useShell, useShellHeader, useShellStore } = await import('../store');
 const { useEffect, useState } = await import('react');
@@ -529,6 +530,10 @@ describe('route announcements and the skip link', () => {
 });
 
 describe('the first run', () => {
+  // The add dialog keeps the import toasts back for a moment after it has gone (holdImportToasts):
+  // on a fast machine the import tests further down began inside that moment.
+  afterAll(() => new Promise((r) => setTimeout(r, IMPORT_TOAST_HOLD_GRACE_MS + 50)));
+
   it('first run welcomes with one box for what the provider sent and the backup link, and adds a source right on Home (SH-welcome-generic)', async () => {
     baseHandlers({ sources: 0 });
     const { router } = renderRoutes(routes(), '/dashboard');

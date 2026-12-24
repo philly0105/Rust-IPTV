@@ -31,7 +31,7 @@ function page(children: React.ReactNode) {
       <button type="button">Below</button>
     </main>,
   );
-  const all = [...document.querySelectorAll<HTMLElement>('#main button, #main input, #main select')];
+  const all = [...document.querySelectorAll<HTMLElement>('#main button, #main input, #main select, #main textarea')];
   all.forEach((el, i) => {
     const box = { left: 0, right: 100, top: i * 50, bottom: i * 50 + 40, width: 100, height: 40, x: 0, y: i * 50, toJSON: () => ({}) } as DOMRect;
     el.getBoundingClientRect = () => box;
@@ -77,6 +77,23 @@ describe('up and down pass a control without changing it', () => {
     const radio = screen.getByRole('radio');
     for (const key of ['ArrowDown', 'ArrowUp']) expect(movesOn(radio, key), key).toBe(true);
     for (const key of ['ArrowLeft', 'ArrowRight']) expect(movesOn(radio, key), key).toBe(false);
+  });
+
+  it('a box for several lines, once the caret stands where its text begins or ends', () => {
+    page(<textarea aria-label="Message" defaultValue="" />);
+    const box = screen.getByRole<HTMLTextAreaElement>('textbox');
+    const moves = (at: number, to = at) => {
+      box.setSelectionRange(at, to);
+      return ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].filter((key) => movesOn(box, key));
+    };
+    // Empty: a remote control has only the arrows to get past it.
+    expect(moves(0)).toEqual(['ArrowUp', 'ArrowDown']);
+    box.value = 'one\ntwo';
+    expect(moves(0)).toEqual(['ArrowUp']);
+    expect(moves(5)).toEqual([]);
+    expect(moves(7)).toEqual(['ArrowDown']);
+    // The keys of a selection are the browser's: they end it at one side or the other.
+    expect(moves(0, 7)).toEqual([]);
   });
 });
 

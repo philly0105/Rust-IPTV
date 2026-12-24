@@ -30,6 +30,12 @@ describe('shortcut matching', () => {
     expect(matches(p, ev('7'))).toBe(true);
     expect(matches(p, ev('a'))).toBe(false);
   });
+  it('matches a range of digits and no other, with Shift too (AZERTY types them with it)', () => {
+    const p = parseCombo('1-4');
+    expect(['0', '1', '4', '5', '-'].filter((k) => matches(p, ev(k)))).toEqual(['1', '4']);
+    expect(matches(p, ev('2', { shiftKey: true }))).toBe(true);
+    expect(matches(p, ev('2', { ctrlKey: true }))).toBe(false);
+  });
   it('normalizes modifier order and case', () => {
     expect(normalizeCombo('Shift+Mod+K')).toBe(normalizeCombo('mod+shift+k'));
   });

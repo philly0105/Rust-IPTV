@@ -26,6 +26,11 @@ export type RecentRow =
   | { kind: 'header'; bucket: RecentBucket; count: number; key: string }
   | { kind: 'item'; entry: RecentEntry; key: string };
 
+/** What a history entry's row goes by. */
+export function recentKey(ref: RecentEntry['ref']): string {
+  return `r-${ref.sourceId}|${ref.contentType}|${ref.itemId}`;
+}
+
 /** Newest first, split into day buckets with header rows. */
 export function buildRecentRows(entries: readonly RecentEntry[], search = '', now = Date.now()): RecentRow[] {
   const q = search.trim().toLocaleLowerCase();
@@ -41,7 +46,7 @@ export function buildRecentRows(entries: readonly RecentEntry[], search = '', no
       rows.push(current);
     }
     current.count += 1;
-    rows.push({ kind: 'item', entry, key: `r-${entry.ref.sourceId}|${entry.ref.contentType}|${entry.ref.itemId}` });
+    rows.push({ kind: 'item', entry, key: recentKey(entry.ref) });
   }
   return rows;
 }
@@ -65,10 +70,6 @@ export function restoreArgs(e: RecentEntry): RecentAddArgs {
   return { ref: e.ref, snapshot: e.snapshot, viewedAt: e.viewedAt };
 }
 
-function entryKey(e: RecentEntry): string {
-  return `${e.ref.sourceId}|${e.ref.contentType}|${e.ref.itemId}`;
-}
-
 /**
  * Every history entry in scope, for undoing a clear. One call covers a source
  * (the core keeps 200 per source); across sources a full first page means
@@ -78,9 +79,9 @@ export async function collectHistory(list: ListHistory, sourceId: string | undef
   if (sourceId) return list({ sourceId, limit: RECENT_LIST_MAX });
   const first = await list({ limit: RECENT_LIST_MAX });
   if (first.length < RECENT_LIST_MAX) return first;
-  const seen = new Map(first.map((e) => [entryKey(e), e]));
+  const seen = new Map(first.map((e) => [recentKey(e.ref), e]));
   for (const id of sourceIds) {
-    for (const e of await list({ sourceId: id, limit: RECENT_PER_SOURCE })) seen.set(entryKey(e), e);
+    for (const e of await list({ sourceId: id, limit: RECENT_PER_SOURCE })) seen.set(recentKey(e.ref), e);
   }
   return [...seen.values()];
 }

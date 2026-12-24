@@ -188,8 +188,8 @@ export function downloadPercent(d: Pick<EffectiveProgress, 'bytesDownloaded' | '
 
 /**
  * How much of `d` is in, from its live `downloads.progress` sample while it transfers (DL-7). The
- * page no longer refetches `downloads.list` for progress, so this is what moves the ring and the
- * percent, and an event re-renders only the control that calls it.
+ * page does not refetch `downloads.list` for progress, so this is what moves the percent, and an
+ * event re-renders only what calls it.
  */
 function useDownloadPercent(d: Download): number | undefined {
   return downloadPercent(useLiveProgress(d));
@@ -201,19 +201,19 @@ export function DownloadButton({
   pending,
   onStart,
   label,
-  downloadedHref = '/my-videos',
+  downloadedHref,
 }: {
   download: Download | undefined;
   pending: boolean;
   onStart: () => void;
-  /** Accessible context, e.g. the episode title. */
-  label?: string;
-  /** Where the finished download opens: its own My Videos page when the caller knows it (VL-offline-play). */
-  downloadedHref?: string;
+  /** The episode, which its name ends with. */
+  label: string;
+  /** Where the finished download opens (VL-offline-play). */
+  downloadedHref: string;
 }) {
   const { t } = useTranslation('vod');
   const status = download?.status;
-  const ctx = label ? ` ${label}` : '';
+  const ctx = ` ${label}`;
 
   if (status === 'completed') {
     // The file-on-disk glyph the row's facts use, in the quiet icon tone: a green tick here sat

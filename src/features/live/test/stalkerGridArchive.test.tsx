@@ -3,7 +3,9 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import type { Channel, ItemRef, Page, PageQuery } from '@/api/types';
 
-import { EpgGridPage, GRID_DATA_STEP, GRID_ROW, guideDataStart, stalkerArchiveQuery } from '../components/EpgGridPage';
+import { EpgGridPage, stalkerArchiveQuery } from '../components/EpgGridPage';
+import { GRID_DATA_STEP, GRID_ROW, guideDataStart } from '../guide/layout';
+import { moveBy } from '../guide/test/harness';
 import { DAY, floorLocal, HOUR, MINUTE } from '../lib/epgTime';
 import { StalkerPreviewQueue } from '../lib/stalkerPreviewQueue';
 import { findCell, installDomStubs, makeChannel, program, renderAt, settings } from './harness';
@@ -98,7 +100,7 @@ describe('EpgGridPage on a Stalker portal without XMLTV', () => {
   // alone, and ran past 5 s with three runs of the live tests beside it.
   it('asks for the archived past of the window on archive channels and starts catch-up from it', async () => {
     renderAt('/epg?source=src1', [{ path: '/epg', element: <EpgGridPage /> }]);
-    // The default window starts 30-60 min back, so the programme that ended minutes ago shows.
+    // The guide opens a little before now, so the programme that ended minutes ago shows.
     expect(await findCell('Noon c0')).toBeTruthy();
     const first = epgCalls('c0')[0]!;
     expect(first.from).toBeDefined();
@@ -109,14 +111,16 @@ describe('EpgGridPage on a Stalker portal without XMLTV', () => {
 
     // The data window keeps six hours buffered before the view, so moving back needs no refetch.
     expect(start0).toBeLessThanOrEqual(Date.now() - 6 * HOUR);
-    fireEvent.click(screen.getByRole('button', { name: '3 hours earlier' }));
+    moveBy(-3 * HOUR);
     const morning = await findCell('Morning c0');
 
     // The past programme offers catch-up, through the portal.
     fireEvent.click(morning);
-    // Looked for in the programme's dialog: a role query over the whole grid cost a busy machine
+    // Looked for at the top of the page: a role query over the whole grid cost a busy machine
     // over a second.
-    fireEvent.click(within(await screen.findByTestId('program-popover')).getByRole('button', { name: 'Play from catch-up' }));
+    const top = screen.getByTestId('guide-top');
+    await waitFor(() => expect(within(top).getByTestId('guide-top-title').textContent).toBe('Morning c0'));
+    fireEvent.click(within(top).getByRole('button', { name: 'Play from catch-up' }));
     await waitFor(() => expect(fakes.recorded.playSource.length).toBe(1));
     expect(rpcMock.calls.find((c) => c.cmd === 'stalker.catchupUrl')?.args).toMatchObject({ ref: makeChannel(0).ref });
     expect(fakes.recorded.playSource[0]).toMatchObject({ url: 'http://portal/archive.ts', isLive: false });
@@ -129,7 +133,7 @@ describe('EpgGridPage on a Stalker portal without XMLTV', () => {
     expect(epgCalls('c5')[0]).toMatchObject({ ref: makeChannel(5).ref, limit: expect.any(Number) });
     expect(epgCalls('c5')[0]!.limit).toBe(epgCalls('c0')[0]!.limit);
     expect(screen.queryByRole('button', { name: /^Noon c5,/ })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '3 hours earlier' }));
+    moveBy(-3 * HOUR);
     await findCell('Morning c0');
     expect(epgCalls('c5').every((c) => c.from === undefined)).toBe(true);
   });
@@ -137,10 +141,10 @@ describe('EpgGridPage on a Stalker portal without XMLTV', () => {
   it('a guide opened just after a data block line asks the portal for the archive window once, from where it lands', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['Date'] });
     try {
-      // Ten minutes past the first local half hour at or after a 6-hour line: the view lands on that
-      // half hour, in the new block, while the default start half an hour earlier is in the old one.
+      // Fifteen minutes past the first local half hour at or after a 6-hour line: the view starts just
+      // after that half hour, in the new block, while the default start before it is in the old one.
       const line = floorLocal(Math.ceil(Date.now() / GRID_DATA_STEP) * GRID_DATA_STEP + 30 * MINUTE - 1, 30);
-      vi.setSystemTime(line + 10 * MINUTE);
+      vi.setSystemTime(line + 15 * MINUTE);
       handlers();
       renderAt('/epg?source=src1', [{ path: '/epg', element: <EpgGridPage /> }]);
       expect(await findCell('Noon c0')).toBeTruthy();

@@ -139,14 +139,30 @@ export function useOpenRow(root: RefObject<HTMLElement | null>, { enabled, reset
     pending.current = null;
   };
 
+  /**
+   * The focus on one of an opened card's buttons goes back to the card (in a listbox, to the list)
+   * before those go away: lost, it would start over at the top of the page.
+   */
+  const handBack = useCallback(
+    (index: number) => {
+      const held = document.activeElement;
+      if (!held?.closest('[data-open-card]') || !root.current?.contains(held)) return;
+      const to = cellAt(index)?.querySelector<HTMLElement>('a[href], button') ?? root.current.querySelector<HTMLElement>('[role="listbox"]');
+      to?.focus({ preventScroll: true });
+    },
+    [root, cellAt],
+  );
+
   const close = useCallback(() => {
-    cancel();
     const was = openRef.current;
+    if (was) handBack(was.index);
+    // The focus it takes back opens nothing.
+    cancel();
     if (!was) return;
     openRef.current = null;
     setState((s) => ({ open: null, closing: [...s.closing.filter((b) => b.index !== was.index), was] }));
     tell.current?.(null);
-  }, []);
+  }, [handBack]);
 
   const show = useCallback(
     (index: number, byPointer: boolean) => {
@@ -167,12 +183,16 @@ export function useOpenRow(root: RefObject<HTMLElement | null>, { enabled, reset
       const frame = root.current!.getBoundingClientRect();
       const box: OpenBox = { index, width: r.width, height: r.height, wide, shift, x: left - frame.left, y: r.top - frame.top };
       const was = openRef.current;
+      if (was && was.index !== index) {
+        handBack(was.index);
+        cancel();
+      }
       openRef.current = box;
       openItem.current = placed.current?.(index);
       setState((s) => ({ open: box, closing: [...s.closing.filter((b) => b.index !== index && b.index !== was?.index), ...(was ? [was] : [])] }));
       tell.current?.(index);
     },
-    [root, cellAt, close],
+    [root, cellAt, close, handBack],
   );
 
   const want = useCallback(
@@ -229,15 +249,21 @@ export function useOpenRow(root: RefObject<HTMLElement | null>, { enabled, reset
     over.current.index = -1;
     for (const cell of moved.current) release(cell);
     moved.current.clear();
-    if (openRef.current) tell.current?.(null);
+    if (at) {
+      handBack(at.index);
+      tell.current?.(null);
+    }
     openRef.current = null;
     setState((s) => (s.open || s.closing.length > 0 ? { open: null, closing: [] } : s));
   });
 
   // A scroll shuts it (the row moved on, not the pointer), and puts off one that is about to open.
+  // Something else on the page that scrolls, the notification its own button brought up, does not.
   useEffect(() => {
     if (!enabled) return;
-    const onScroll = () => {
+    const onScroll = (e: Event) => {
+      const row = root.current;
+      if (row && e.target instanceof Node && !e.target.contains(row) && !row.contains(e.target)) return;
       if (openRef.current) {
         close();
         return;
@@ -247,7 +273,7 @@ export function useOpenRow(root: RefObject<HTMLElement | null>, { enabled, reset
     };
     window.addEventListener('scroll', onScroll, { capture: true, passive: true });
     return () => window.removeEventListener('scroll', onScroll, true);
-  }, [enabled, close, want]);
+  }, [root, enabled, close, want]);
 
   // The keyboard's cursor moves on: the pointer, wherever it was left, has no say until it moves again.
   useEffect(() => {

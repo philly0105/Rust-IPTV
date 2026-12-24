@@ -1,21 +1,19 @@
 /**
- * The category lists' rows follow the UI scale and density. Their h-11 links are rem-sized: with
- * the slots fixed at 100 % sizes, the links overlapped the next row from about 105 % up, and the
- * hidden categories' checkbox rows kept their 100 % height at every scale. A scale change while a
- * list is open moves the rows too, so each row still starts where the one above it ends.
+ * The category lists' rows follow the UI scale and density. Their links are rem-sized: with the
+ * slots fixed at 100 % sizes, the links overlapped the next row from about 105 % up, and the hidden
+ * categories' checkbox rows kept their 100 % height at every scale. A scale change while a list is
+ * open moves the rows too, so each row still starts where the one above it ends.
  */
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { useRef } from 'react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { Category } from '@/api/types';
 import { scaleRowPx, setUiScaleState } from '@/ui/scale';
 
-import { CategoryIndex, type CategoryEntry } from '../components/CategoryIndex';
 import { CategoryPickerDialog } from '../components/CategoryPickerDialog';
 import { HiddenCategoriesDialog } from '../components/HiddenCategoriesDialog';
-import { installDomStubs, renderAt } from './harness';
+import { categoriesOf, installDomStubs, renderAt } from './harness';
 
 const cat = (i: number): Category =>
   ({ id: `c${i}`, sourceId: 'src1', contentType: 'movie', name: `Movies | Genre ${i}`, hidden: false, itemCount: 3, position: i }) as Category;
@@ -41,10 +39,10 @@ afterEach(() => {
   setUiScaleState(1, 'comfortable');
 });
 
-describe('category picker rows', () => {
+describe('the rows of the list of all categories', () => {
   const rows = () => screen.getAllByRole('listitem');
 
-  it('follow the UI scale and density, also when it changes while the picker is open', () => {
+  it('follow the UI scale and density, also when it changes while the list is open', () => {
     setUiScaleState(1.25, 'comfortable');
     render(
       <MemoryRouter>
@@ -52,56 +50,28 @@ describe('category picker rows', () => {
           open
           onClose={() => undefined}
           kind="movie"
-          categories={[cat(1), cat(2), cat(3)]}
-          currentId="c1"
+          categories={categoriesOf([cat(1), cat(2), cat(3)])}
+          current="c1"
           hrefFor={(id) => `/s/src1/movies/c/${id}`}
           state={null}
+          replace
           locked={() => false}
+          onManage={() => undefined}
+          manageLabel="Manage categories"
         />
       </MemoryRouter>,
     );
-    const large = scaleRowPx(44, 44, 1.25, 'comfortable');
-    expect(large).toBeGreaterThan(44);
+    // 45 px at 100 %: the height of the row's h-12 link.
+    expect(screen.getAllByRole('link')[0]!.className.split(' ')).toContain('h-12');
+    const large = scaleRowPx(45, 45, 1.25, 'comfortable');
+    expect(large).toBeGreaterThan(45);
     expectRows(rows(), large);
     // All movies and the three categories.
     expect(screen.getByRole('list', { name: 'Categories' }).style.height).toBe(`${4 * large}px`);
 
     act(() => setUiScaleState(1, 'compact'));
-    const compact = scaleRowPx(44, 44, 1, 'compact');
-    expect(compact).toBeLessThan(44);
-    expectRows(rows(), compact);
-  });
-});
-
-describe('category index rows', () => {
-  const entries: CategoryEntry[] = Array.from({ length: 6 }, (_, i) => ({ id: `c${i}`, name: `Genre ${i}`, count: 2 }));
-
-  function Index() {
-    const scrollRef = useRef<HTMLDivElement>(null);
-    return (
-      <div ref={scrollRef}>
-        <CategoryIndex entries={entries} hrefFor={(id) => `/c/${id}`} scrollRef={scrollRef} label="Categories" />
-      </div>
-    );
-  }
-
-  /** The row boxes: each holds its columns' list items. */
-  const rows = () => [...new Set(screen.getAllByRole('listitem').map((item) => item.parentElement!))];
-
-  it('follow the UI scale and density, also when it changes while the index is open', () => {
-    setUiScaleState(1.25, 'comfortable');
-    render(
-      <MemoryRouter>
-        <Index />
-      </MemoryRouter>,
-    );
-    const large = scaleRowPx(48, 46, 1.25, 'comfortable');
-    expect(large).toBeGreaterThan(48);
-    expectRows(rows(), large);
-
-    act(() => setUiScaleState(1, 'compact'));
-    const compact = scaleRowPx(48, 46, 1, 'compact');
-    expect(compact).toBeLessThan(48);
+    const compact = scaleRowPx(45, 45, 1, 'compact');
+    expect(compact).toBeLessThan(45);
     expectRows(rows(), compact);
   });
 });

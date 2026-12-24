@@ -8,6 +8,7 @@ import { channel, favorite, film, half, live, movie, radio, saved, seen, series,
 const NOTHING: PickSources = {
   playing: null,
   half: [],
+  offerHalf: true,
   favorites: [],
   saved: [],
   recent: [],
@@ -163,6 +164,33 @@ describe('what asks for the PIN', () => {
     const shown = buildPicks(from(lists));
     const again = from({ ...lists, locked: locks({ [itemKey(movie('h1'))]: undefined }) });
     expect(buildPicks(again, { picks: shown.picks, chosen: null })).toMatchObject({ picks: [], pending: true });
+  });
+});
+
+describe('with Continue watching switched off', () => {
+  const lists = {
+    offerHalf: false,
+    half: [half(movie('h1'), 'Half'), half(movie('s1'), 'Saved And Begun'), half(movie('n1'), 'New And Begun')],
+    saved: [saved(movie('s1'), 'Saved And Begun'), saved(movie('s2'), 'Saved')],
+    arrivals: [film(movie('n1'), 'New And Begun'), film(movie('n2'), 'New')],
+  };
+
+  it('nothing half-watched is offered, whichever list has it; what plays is', () => {
+    expect(offer(lists)).toEqual(['Saved', 'New']);
+    const { picks } = buildPicks(from({ ...lists, playing: { ref: movie('h1'), isLive: false, title: 'Half' } }));
+    expect(names(picks)).toEqual(['Half', 'Saved', 'New']);
+    expect(picks[0]).toMatchObject({ position: { positionSeconds: 1200 } });
+  });
+
+  it('what was on show half-watched goes, the chosen one too, also before the list has answered', () => {
+    const shown = { picks: buildPicks(from({ ...lists, offerHalf: true })).picks, chosen: itemKey(movie('s1')) };
+    expect(names(shown.picks)).toEqual(['Half', 'Saved', 'New And Begun', 'Saved And Begun', 'New']);
+    expect(names(buildPicks(from(lists), shown).picks)).toEqual(['Saved', 'New']);
+    expect(names(buildPicks(from({ ...lists, half: undefined }), shown).picks)).toEqual(['Saved', 'New']);
+  });
+
+  it('nothing is offered before it is known what is half-watched', () => {
+    expect(buildPicks(from({ ...lists, half: undefined }))).toMatchObject({ picks: [], pending: true });
   });
 });
 

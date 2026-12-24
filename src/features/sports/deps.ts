@@ -8,6 +8,9 @@
  * whole layout, and tests then drive the real shortcut registry and header store. The player is
  * never imported statically: Watch and Watch again load it on the press (performance audit SH-2), so
  * the page's chunk carries none of the player's UI (tools/check-bundle.mjs).
+ *
+ * The row on Home (home/) takes Home's own rail from its module instead: this file would bring all of the
+ * above into Home's first load.
  */
 
 export {
@@ -16,6 +19,7 @@ export {
   Button,
   CARD_ART,
   CARD_ROOT,
+  Checkbox,
   ChipRow,
   Dialog,
   EmptyState,
@@ -24,7 +28,6 @@ export {
   FilterChip,
   IconButton,
   LiveFact,
-  LivePill,
   MetaLine,
   SearchInput,
   SectionHeader,
@@ -34,8 +37,6 @@ export {
   Tabs,
   Toggle,
   Tooltip,
-  buttonClass,
-  chipClass,
   cn,
   errorDescription,
   motionOff,
@@ -47,7 +48,7 @@ export { CardMenuButton, buttonMenuAnchor, menuHandlers } from '@/shell/cardMenu
 export { Hero, HeroActions, HeroText, type HeroArt } from '@/shell/Hero';
 export { openPlayer } from '@/shell/playFromShell';
 export { usePlaying, type PlayingItem } from '@/shell/playing';
-export { SearchEverythingLink, searchEverythingHref } from '@/shell/SearchEverythingLink';
+export { SearchEverythingLink } from '@/shell/SearchEverythingLink';
 export { useShell } from '@/shell/store';
 export { Tools } from '@/shell/Tools';
 export { useSettingsValue } from '@/shell/useSettings';

@@ -305,15 +305,22 @@ describe('touch targets in the bar', () => {
 
 describe("the player's seek bar inside a tab", () => {
   it('points the seek bar, and only it, at the brand fill while a service owns the window', () => {
-    expect(chromeCss).toMatch(/:where\(:root\[data-service\] \.group\\\/seek\[role='slider'\]\) \{\s*--color-accent: var\(--color-accent-solid\);\s*\}/);
+    expect(chromeCss).toMatch(/:where\(:root\[data-service\] \.group\\\/seek\[role='slider'\]\) \{\s*--color-accent-mark: var\(--color-accent-solid\);\s*\}/);
   });
 
-  it("matches the player's markup: the slider is the seek group, its fill and thumb read the accent", () => {
-    const seek = readFileSync(here('../../player/components/SeekBar.tsx'), 'utf8');
-    const slider = seek.slice(seek.indexOf('role="slider"'));
-    expect(slider.slice(0, 1200)).toContain("'group/seek relative");
-    expect(seek).toMatch(/className="absolute inset-y-0 left-0 bg-accent"/);
-    expect(seek).toMatch(/data-testid="seek-thumb"\s+className="[^"]*\bbg-accent\b/);
+  it("matches the player's markup: the slider is the seek group, its fill and thumb read the token or the brand fill itself", () => {
+    // The strip's bar reads the re-pointed token; the full window's line is drawn in the brand fill.
+    for (const [file, fill] of [
+      ['SeekBar.tsx', 'bg-accent-mark'],
+      ['cinema/ScrubRow.tsx', 'bg-accent-solid'],
+    ] as const) {
+      const seek = readFileSync(here(`../../player/components/${file}`), 'utf8');
+      // `props` is useScrub's, which gives the element its slider role.
+      expect(seek, file).toMatch(/\{\.\.\.props\}[\s\S]{0,700}?['"]group\/seek relative/);
+      expect(seek, file).toContain(`className="absolute inset-y-0 left-0 ${fill}"`);
+      expect(seek.slice(seek.indexOf('data-testid="seek-thumb"')).slice(0, 420), file).toContain(fill);
+    }
+    expect(readFileSync(here('../../player/components/SeekBar.tsx'), 'utf8')).toMatch(/role: 'slider'/);
   });
 
   it('is the token the Continue cards use for their progress', () => {

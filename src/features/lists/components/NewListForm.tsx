@@ -1,6 +1,6 @@
 /**
- * The inline "New list" field: name, Create, and the core's rules checked as
- * the user types (empty, too long, a name already taken, the 50-list limit).
+ * The "New list" field: name, Create, and the core's rules checked as the user
+ * types (empty, too long, a name already taken, the 50-list limit).
  */
 
 import { Plus } from 'lucide-react';
@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next';
 
 import type { Channel, CustomList } from '@/api/types';
 
-import { Button, cn } from '../deps';
+import { Button, cn, fieldClass } from '../deps';
 import { useListActions } from '../hooks/useListActions';
 import { MAX_LISTS, MAX_NAME, errorText, nameProblem } from '../lib/cache';
 
@@ -23,10 +23,14 @@ export interface NewListFormProps {
   initialName?: string;
   onCreated?(list: CustomList): void;
   autoFocus?: boolean;
+  /** Said under the field until there is an error to say. */
+  hint?: string;
+  /** The form's id, where its Create button stands outside it (a dialog's foot); without one the button is beside the field. */
+  formId?: string;
   className?: string;
 }
 
-export function NewListForm({ lists, channel, channels, initialName, onCreated, autoFocus, className }: NewListFormProps) {
+export function NewListForm({ lists, channel, channels, initialName, onCreated, autoFocus, hint, formId, className }: NewListFormProps) {
   const { t } = useTranslation('lists');
   const actions = useListActions();
   const id = useId();
@@ -59,14 +63,14 @@ export function NewListForm({ lists, channel, channels, initialName, onCreated, 
 
   if (atLimit) {
     return (
-      <p className={cn('rounded-md bg-surface-2 px-3 py-2 text-sm text-fg-muted', className)} role="note">
+      <p className={cn('text-body-sm text-fg-muted', className)} role="note">
         {t('errorTooMany', { max: MAX_LISTS })}
       </p>
     );
   }
 
   return (
-    <form onSubmit={(e) => void submit(e)} className={cn('flex flex-col gap-1', className)} noValidate>
+    <form id={formId} onSubmit={(e) => void submit(e)} className={cn('flex flex-col gap-1.5', className)} noValidate>
       <label htmlFor={id} className="sr-only">
         {t('newListName')}
       </label>
@@ -80,25 +84,30 @@ export function NewListForm({ lists, channel, channels, initialName, onCreated, 
           data-autofocus={autoFocus ? '' : undefined}
           placeholder={t('newListName')}
           aria-invalid={error ? true : undefined}
-          aria-describedby={error ? `${id}-err` : undefined}
+          aria-describedby={error || hint ? `${id}-says` : undefined}
           onChange={(e) => {
             setName(e.target.value);
             if (error) setError(null);
           }}
-          className={cn(
-            'h-9 min-w-0 flex-1 rounded-md border bg-surface-2 px-3 text-sm text-fg outline-none placeholder:text-fg-subtle focus-visible:ring-2 focus-visible:ring-focus',
-            error ? 'border-danger' : 'border-border',
-          )}
+          className={fieldClass('md', 'min-w-0 flex-1')}
         />
-        <Button type="submit" size="sm" variant="secondary" icon={<Plus className="size-4" />} loading={busy} className="h-9">
-          {t('create')}
-        </Button>
+        {!formId && (
+          <Button type="submit" icon={<Plus aria-hidden size={16} />} loading={busy}>
+            {t('create')}
+          </Button>
+        )}
       </div>
       {error ? (
-        <p id={`${id}-err`} className="text-xs text-danger" role="alert">
+        <p id={`${id}-says`} className="text-body-sm text-danger" role="alert">
           {error}
         </p>
-      ) : null}
+      ) : (
+        hint && (
+          <p id={`${id}-says`} className="text-body-sm text-fg-muted">
+            {hint}
+          </p>
+        )
+      )}
     </form>
   );
 }

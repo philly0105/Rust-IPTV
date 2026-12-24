@@ -9,7 +9,9 @@ import { cleanup, render } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { MemoryRouter } from 'react-router';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { setUiScaleState } from '@/ui';
 
 import { ServiceChrome, ServiceThemeProvider, type ServiceTheme } from '../kit';
 import { CARD_WIDTHS } from '../kit/content/Row';
@@ -17,6 +19,11 @@ import { GRID_MIN_WIDTHS, gridMinToken, parseGridMin, TitleGridSkeleton } from '
 import { serviceBrand } from '../kit/loader/brands';
 import { FrameSkeleton, readCardShapes, rememberCardShapes, SKELETON_ROW } from '../frame/FrameSkeleton';
 import { REFERENCE_LAYOUT, REFERENCE_MOTION } from '../services/_default/index';
+
+beforeEach(() => {
+  // The widths here are at one rem of 15 px, whatever share of the scale a window gets (theme.tsx).
+  setUiScaleState(1, 'comfortable');
+});
 
 afterEach(() => {
   cleanup();
@@ -51,9 +58,8 @@ describe('the top bar and the page area', () => {
     expect(inner).toMatch(/margin-inline-end: var\(--svc-scrollbar, 0px\);/);
   });
 
-  it("hands the look's gutter to the app's own pages inside the tab, and lifts their 120rem cap there only", () => {
+  it("hands the look's gutter to the app's own pages inside the tab", () => {
     expect(rule(chrome, ":where([data-svc='page'])")).toMatch(/--page-gutter: var\(--svc-gutter\);/);
-    expect(chrome).toMatch(/:where\(\[data-svc='page'\] \[data-svc-page='title'\] \[class~='max-w-\[120rem\]'\]\) \{\s*max-width: none;/);
     expect(rule(chrome, ':where(:root)')).toMatch(/--svc-gutter: var\(--page-gutter, 1rem\);/);
   });
 

@@ -3,6 +3,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { MAX_TILES } from '@/features/multiview/layout';
 import { SEEK_STEP } from '@/features/player/usePlaybackShortcuts';
 
 import { DOCUMENTED_SHORTCUTS, SHORTCUT_AREA_KEYS, groupShortcuts, shortcutHaystack, shortcutReference } from '../ShortcutOverlay';
@@ -223,6 +224,11 @@ describe('shortcut overlay accuracy', () => {
       const json = JSON.parse(readFileSync(join(dir, l.name, 'shell.json'), 'utf8')) as Record<string, string>;
       for (const key of ['scSeekBackLarge', 'scSeekForwardLarge']) expect(json[key], `${l.name}.${key}`).toContain('30');
     }
+  });
+
+  it('shows the digits of the tiles Multi-view can have, not all ten', () => {
+    const sound = DOCUMENTED_SHORTCUTS.filter((d) => d.descKey === 'multiview:shortcutSound');
+    expect(sound.map((d) => d.combo)).toEqual([`1-${MAX_TILES}`]);
   });
 
   it('documents Escape for going back in movie and series views', () => {

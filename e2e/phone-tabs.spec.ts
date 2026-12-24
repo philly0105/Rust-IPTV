@@ -5,7 +5,7 @@ import { ensureSource, resetApp } from './helpers/api';
 import { expect, test } from './helpers/fixtures';
 
 // The phone tab bar (CB-PHONE-NAV, src/shell/TabBar.tsx) at 390x844: each tab opens its page and
-// is the one marked current; with no source yet, Live TV leads to Sources and stays current there.
+// is the one marked current; with no source yet, Live leads to Sources and stays current there.
 // More opens a sheet with the Library, the sources and Settings: a link in it moves on, closes the
 // sheet and puts focus on the new page; Escape closes it and gives focus back to More.
 
@@ -41,16 +41,16 @@ test.describe.serial('phone tab bar at 390x844', () => {
     await page.setViewportSize(PHONE);
   });
 
-  test('with no source yet, Live TV leads to Sources', async ({ page }) => {
+  test('with no source yet, Live leads to Sources', async ({ page }) => {
     await page.goto('/dashboard');
     await expect(tabBar(page)).toBeVisible();
     await expectCurrent(page, 'Home');
-    await tab(page, 'Live TV').click();
-    // It says which row led there (`?for=live`, noSourcesTarget), so Live TV stays the current tab
+    await tab(page, 'Live').click();
+    // It says which row led there (`?for=live`, noSourcesTarget), so Live stays the current tab
     // there and More (whose sheet holds Sources) is not.
     await expect(page).toHaveURL(/\/sources\?for=live$/);
     await expect(page.getByTestId('sources-page')).toBeVisible();
-    await expectCurrent(page, 'Live TV');
+    await expectCurrent(page, 'Live');
     await expect(moreButton(page)).not.toHaveAttribute('aria-current');
   });
 
@@ -59,8 +59,8 @@ test.describe.serial('phone tab bar at 390x844', () => {
     await page.goto('/dashboard');
     await expectCurrent(page, 'Home');
     const stops: [string, RegExp, string][] = [
-      ['Live TV', new RegExp(`/s/${source.id}/live$`), 'live-page'],
-      ['TV guide', /\/epg(\?|$)/, 'epg-grid'],
+      ['Live', new RegExp(`/s/${source.id}/live$`), 'live-page'],
+      ['Guide', /\/epg(\?|$)/, 'epg-grid'],
       ['Search', /\/search(\?|$)/, 'vod-search'],
       ['Home', /\/dashboard$/, 'dashboard'],
     ];

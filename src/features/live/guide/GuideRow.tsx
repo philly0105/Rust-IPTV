@@ -8,7 +8,7 @@
  */
 
 import { AudioLines, History, Play } from 'lucide-react';
-import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 
 import type { Channel, EpgProgram, SourceKind } from '@/api/types';
 import { cn, gateImage, Skeleton, useImageChain } from '@/ui';
@@ -68,16 +68,12 @@ export const CELL_PAD_PX = 24;
  * and drops back once the motion has settled; both placements put the cell at the same spot.
  */
 export function createStickyTitleManager() {
-  /**
-   * `turn`: the words of a programme on now start at the now line while more than this many px of it
-   * are left (see `wordsBox`). `pad`: what of the title's box is not text.
-   */
-  type Cell = { el: HTMLElement; left: number; width: number; pad: number; gap: number; turn: number | null };
+  /** `pad`: what of the title's box is not text. `gap`: what of the cell is not drawn. */
+  type Cell = { el: HTMLElement; left: number; width: number; pad: number; gap: number };
   type Row = { cells: Cell[]; sticky: Cell[]; capped: Cell | null };
   const pins = new Set<HTMLElement>();
   let moving = false;
   let pinX = 0;
-  let clock = 0;
   const place = (el: HTMLElement) => {
     const value = moving ? '' : `${pinX}px`;
     if (el.style.insetInlineStart !== value) el.style.insetInlineStart = value;
@@ -97,11 +93,9 @@ export function createStickyTitleManager() {
   // at the edge it starts at the scroll position, so it is hidden there by that range, and
   // shown otherwise even where its slot line would be covered (its data-covered class).
   const setCap = (cell: Cell, scroll: number) => {
-    const { el, left, width, pad, gap, turn } = cell;
-    const to = left + width - gap;
-    const from = turn !== null && left + width - clock > turn ? Math.max(left, clock) : left;
-    const full = to - from;
-    const room = Math.floor(to - Math.max(from, scroll));
+    const { el, left, width, pad, gap } = cell;
+    const full = width - gap;
+    const room = Math.floor(left + full - Math.max(left, scroll));
     const max = `${Math.max(0, room)}px`;
     const { coverFrom, coverTo, thumb } = el.dataset;
     const ruler = coverTo !== undefined;
@@ -163,7 +157,6 @@ export function createStickyTitleManager() {
           width: Number(el.dataset.padWidth),
           pad: ruler ? 2 : CELL_PAD_PX,
           gap: ruler ? 0 : CELL_GAP_PX,
-          turn: el.dataset.turn === undefined ? null : Number(el.dataset.turn),
         };
       }).filter((cell) => cell.width >= minStickyWidth);
       if (cells.length === 0) return () => {};
@@ -184,12 +177,6 @@ export function createStickyTitleManager() {
         pinX = scroll;
         for (const el of pins) place(el);
       }
-    },
-    /** The clock has moved on: `now` in px from the origin, with the track at `scroll`. */
-    setClock(now: number, scroll: number) {
-      if (now === clock) return;
-      clock = now;
-      for (const row of rows.values()) updateRow(row, scroll);
     },
     /** Places a pinned cell at the current scroll position until it unmounts. */
     pin(el: HTMLElement) {
@@ -509,8 +496,13 @@ export const GuideRow = memo(function GuideRow({
             }}
             className={cn('absolute inset-x-0 inset-y-0.75 flex items-center overflow-clip rounded-md text-start', chosenStart !== null ? 'on-pale' : 'bg-fg/5 text-fg-muted hover:bg-fg/12')}
           >
-            {/* Sticks just past the channel column, so a grid scrolled to now still shows it. */}
-            <span data-testid="no-guide-label" className="sticky px-3 text-ui font-medium" style={{ insetInlineStart: channelCol }}>
+            {/* Sticks just past the channel column, so a grid scrolled to now still shows it, and runs
+                across the now line as the words of a cell do. */}
+            <span
+              data-testid="no-guide-label"
+              className={cn('sticky z-[3] px-3 text-ui font-medium', chosenStart === null && cn(LINE_BREAK, '[--cell:color-mix(in_srgb,var(--color-fg)_5%,var(--color-deep))]'))}
+              style={{ insetInlineStart: channelCol }}
+            >
               {labels.noGuideShort}
             </span>
           </button>
@@ -583,26 +575,13 @@ type ProgrammeChunkProps = Pick<GuideRowProps,
   base: number;
 };
 
-/** Words need this much of a programme on now after the line, in rows, to start there. */
-const WORDS_ROWS = 1.6;
-/** A programme's picture shows in a cell with this much room, in rows. */
+/** A programme's picture shows in a cell with this much room, in rows; for one on now that is what is left of it. */
 export const THUMB_ROWS = 3.6;
-/** Letters of a programme on now with an edge in the colour of its cell (`--cell`), which hides the now line behind them. */
+/** Letters with an edge in the colour of what they stand on (`--cell`), which hides the now line behind them. */
 const LINE_BREAK =
   '[text-shadow:.125rem_0_.0625rem_var(--cell),-.125rem_0_.0625rem_var(--cell),0_.125rem_.125rem_var(--cell),0_-.125rem_.125rem_var(--cell),0_0_.25rem_var(--cell)]';
 /** Under this width, in px, no text fits: a clean narrow block rather than a lone ellipsis. */
 const TINY_PX = 40;
-
-/**
- * Where the words of a programme on now start, as a style: at the now line while more than `turn` px
- * of it are left, and at its own start once it is nearly over, when no title would fit after the line.
- * The clock alone moves it (`updateGuideClock`). `left` and `right` are the programme's edges in px
- * from the origin.
- */
-function wordsBox(left: number, right: number, turn: number): CSSProperties {
-  const now = `var(${GRID_NOW_VAR}, 0px)`;
-  return { insetInlineStart: `clamp(0px, calc((${right - turn}px - ${now}) * 1000), calc(${now} - ${left}px))` };
-}
 
 /** A programme's picture before its title. Gone when it does not load, and where its cell gets short of room. */
 const CellThumb = memo(function CellThumb({ src, sourceId, until }: { src: string; sourceId: string | undefined; until: number | undefined }) {
@@ -702,8 +681,6 @@ const GuideProgrammeChunk = memo(function GuideProgrammeChunk({
         const past = b.when === 'past';
         const start = base + b.left;
         const end = start + b.width;
-        // While it is on, its words have what is left of it (`wordsBox`).
-        const turn = airing ? WORDS_ROWS * height : undefined;
         const rest = airing ? (b.width * (ms(p.end) - now)) / (ms(p.end) - ms(p.start)) : b.width;
         const thumb = !past && !muted && p.icon && rest > THUMB_ROWS * height ? THUMB_ROWS * height : undefined;
         const words = b.width < TINY_PX ? null : (
@@ -717,7 +694,6 @@ const GuideProgrammeChunk = memo(function GuideProgrammeChunk({
             style={{ insetInlineStart: channelCol }}
             data-pad-left={start}
             data-pad-width={b.width}
-            data-turn={turn}
             data-thumb={thumb}
           >
             {thumb !== undefined ? <CellThumb src={p.icon!} sourceId={ch?.ref.sourceId} until={airing ? end - thumb : undefined} /> : null}
@@ -779,12 +755,15 @@ const GuideProgrammeChunk = memo(function GuideProgrammeChunk({
             data-genre={genre ?? undefined}
             className={cn(
               // Clip shifted labels at the programme boundary without creating a scroll container.
-              'absolute inset-y-0.75 flex items-center overflow-clip rounded-md text-start focus-visible:shadow-none focus-visible:-outline-offset-3 focus-visible:outline-fg',
+              // The focus ring is drawn inside the cell: the row cuts what stands out of it.
+              'absolute inset-y-0.75 flex items-center overflow-clip rounded-md text-start focus-visible:shadow-none focus-visible:-outline-offset-3',
               'motion-safe:transition-[background-color,scale] motion-safe:duration-(--duration-fast) motion-safe:active:scale-[0.985]',
               // What is on now is the lightest and what is over the faintest; the one the page's top
-              // is about is the pale one. `data-over`: the pointer is on its quick action.
+              // is about is the pale one. There the ring is as dark as the words, with a pale rim
+              // around it: at the very edge it would pass for the sheet. `data-over`: the pointer is
+              // on its quick action.
               chosen
-                ? 'on-pale'
+                ? 'on-pale [--color-focus:var(--color-fg)] focus-visible:-outline-offset-6'
                 : cn(
                     'hover:bg-fg/26 data-over:bg-fg/26',
                     muted ? 'bg-fg/4 text-fg-subtle' : airing ? 'bg-fg/17' : past ? 'bg-fg/5 text-fg-muted' : 'bg-fg/9',
@@ -803,17 +782,19 @@ const GuideProgrammeChunk = memo(function GuideProgrammeChunk({
                 style={{ width: `max(0px, calc(var(${GRID_NOW_VAR}, 0px) - ${start}px))` }}
               />
             ) : null}
-            {words && turn !== undefined ? (
-              // Over the now line, which stops short of the letters where they cross it.
+            {words && airing ? (
+              // After the now line where the whole of the words fits there. Where it does not, they wrap
+              // to the line under the spacer's, which has no height, and so start where the programme
+              // does (or at the visible edge), over the now line, which stops short of their letters.
               <span
                 data-testid="cell-words"
                 data-guide-clock=""
                 className={cn(
-                  'absolute inset-y-0 end-0 z-[3] flex items-center',
+                  'absolute inset-0 z-[3] flex flex-wrap content-center',
                   !chosen && cn(LINE_BREAK, muted ? '[--cell:color-mix(in_srgb,var(--color-fg)_4%,var(--color-deep))]' : '[--cell:color-mix(in_srgb,var(--color-fg)_23%,var(--color-deep))]'),
                 )}
-                style={wordsBox(start, end, turn)}
               >
+                <span aria-hidden className="h-0 shrink-0" style={{ width: `calc(var(${GRID_NOW_VAR}, 0px) - ${start}px)` }} />
                 {words}
               </span>
             ) : (

@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import { CATEGORY_TAGS, stripCountryPrefix } from '@/lib/channelName';
 
-import { filterByName, foldForFilter } from '../components/CategorySidebar';
+import { filterByName, foldForFilter } from '../lib/groupFilter';
 import { groupRegion } from '../lib/groupRegion';
 
 /** groupRegion as it was, reading the name every time. */

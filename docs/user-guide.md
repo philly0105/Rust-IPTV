@@ -5,6 +5,7 @@ This guide covers the desktop app for Windows and macOS and the same interface i
 ## Contents
 
 - [Getting started](#getting-started)
+- [Finding your way around](#finding-your-way-around)
 - [Sources](#sources)
 - [Live TV](#live-tv)
 - [TV guide](#tv-guide)
@@ -39,6 +40,22 @@ No channels or other content come with the app. Add a source first:
 
 On first start, Home shows the three kinds side by side; pick one to open its form. Once the first source has imported, the app opens its live channels (or its movies or series if it has no channels), and a card points out search and the command palette. Got it closes it; Show me around turns it into a three-step tour of Live TV, movies and series (or My List when no source has movies) and search (Next, Back, Skip; Esc skips). After an update, What's new lists what changed since the version you last used. Both show once; "Take the tour" and "What's new" in the command palette (Ctrl+K) and Settings > About open them again.
 
+## Finding your way around
+
+The places are in the bar along the top of the window: Home, Live, Guide, Movies, Shows, Streaming (when your playlists have groups named after a [streaming service](#streaming)), Game Day, Library and Search, with "Sources and settings" at the end. A place that none of your sources has anything for, such as Shows, is left out. On a phone the main ones are at the bottom; see [Phones and touch screens](#phones-and-touch-screens).
+
+- Home has one thing to watch at the top, over its picture: what plays now, a title you left half-watched, a favorite channel, something you saved or something new. The small pictures beside it are more to watch now: press one, or go to it with Left and Right, to bring it up. The top never changes by itself, except to what you start to play.
+  - Up next, right under it, has your half-watched titles and your favorite channels, taking turns.
+  - On now has what your channels are showing this minute, each a press away: your own channels first, then others of the source you use most. The channels in Up next are not repeated there.
+  - After them come the channel lists you put on Home, New movies, New shows, My List, the channels you watched last, and your favorite movies and series.
+  - Settings > Look chooses which of these Home shows. With Up next off, the top of the page offers no half-watched titles either.
+  - "Show today's games on Home", at the foot of [Game Day](#sports), adds a row of the day's games, those of the teams you follow first. While the switch is on, Home asks ESPN for the scores as Game Day does. It is off until you turn it on, and Home then asks ESPN for nothing.
+- Library keeps what is yours, as tabs: My List, Favorites, Channel lists, Recently watched, Downloads, My videos, Scheduled and Watch stats.
+- Point at a poster and it opens in place, with what the title is about, Play and My List. On a touch screen a tap opens its page, and a long press opens its menu.
+- Watch, Play and Resume fill the window with the player. Esc, or Back, shows the page again, and what plays goes on in the strip along the bottom of the window. The strip has play and pause, the volume, picture-in-picture, "Fill window" and Close; a press anywhere else on it opens the page of what plays.
+- The app takes its colour from the picture on screen. To keep one colour, choose it in Settings > Look.
+- The arrow keys alone reach everything, from a keyboard or from a remote control that sends them: they move to whatever is next to the item you are on, Enter opens it, and Esc goes back. Up from the top of a page leads to the bar.
+
 ## Sources
 
 ### Refreshing
@@ -63,32 +80,37 @@ Removing a source hides it and shows an Undo toast. The source is deleted 8 seco
 
 ## Live TV
 
-- Changing live channel shows a banner for a few seconds with the channel's logo, number, and what is on now and next. In the Live TV page's player beside the channel list it is one line (number, name and what is on now), since the guide strip under the player shows the rest. Settings > Playback > "Show channel info when switching channels" turns it off.
+At the top is one channel, over its picture: the one that plays, or else the one you watched last. "Watch live" opens it in the player, "Start over" plays the programme on now from its beginning (on a channel with catch-up), and "…" has the rest of the channel's menu. A catch-up programme you left half-watched is offered there too ("Resume"). The line under the title says what is on next; press it for the channel's programmes, to record one or to be reminded of it. "Games and scores" opens Game Day, and "Multi-view" [several channels at once](#multi-view).
+
+- Below it, each group is a row of its channels. "See all" opens the group, and so do the names above the rows: All channels, Favorites, the groups, your channel lists and Recently watched.
+- Press a channel to watch it. Rest the pointer on its picture and it opens in place, with what the programme is about, "Watch live", "Favorite" and "…". A right-click or a long press opens the channel's menu.
+- "Cards" shows the channels as pictures of what is on, "List" as lines with number, name and programme. A group of more than 12 channels is shown as lines either way when the guide has no pictures for it.
+- With more than one source, the button with the source's name lists the others. A source with radio stations has "TV" and "Radio" beside it.
+- Changing live channel shows the channel's logo and number, and what is on now and next, for a few seconds. Settings > Playback > "Show channel info when switching channels" turns it off.
 - Type a channel number to zap to it; Enter zaps at once instead of waiting. Page Up and Page Down go to the previous and next channel.
-- B returns to the last live channel. Shift+B, or the history button in the live controls, lists the last 10 channels with what is on now.
+- B, or "Last channel" in the player, returns to the last live channel. Shift+B, or "Channel history" under "More" in the player, lists the last 10 channels with what is on now.
 - A channel played from Favorites zaps through your favorites in their order.
-- In fullscreen live TV, the control bar has Previous channel and Next channel buttons and a channel list button beside play. The channel list also opens with C, or by resting the pointer on the left edge (right in Arabic). On a phone, Previous and Next channel move into Playback options when the bar has no room for them, and so does picture-in-picture while a channel plays in portrait.
-- When a live channel stops working, the player switches to the same channel on another of your sources and says so, with Undo. The player's settings menu lists "Alternate sources" for the channel and can pin a preferred source. Settings > Playback > "Switch live channels to another source".
-- The groups sit in a column beside the channel list when the window has room for it and the picture keeps about 580 px. On a narrower window (a tablet, a laptop, or a window under about 1440 px beside the full side rail) they open as a panel from the button at the start of the channel list's toolbar (Ctrl+B), so the channel list and the player keep their width. A tablet held upright, or any window taller than wide, shows the player over the channel list at full width, as on a phone.
-- Left and Right arrows move between the group column and the channel list (in Arabic the other way round), so a remote with arrows and OK reaches both. The pinned views, All channels and the groups are a single Tab stop.
-- A search on All channels shows each channel's group before what is on, so feeds with the same name tell apart. A search inside a group that finds nothing offers "Search all channels", which runs the same search on All channels. A groups filter that matches no group offers to search the channels for the same text. Typing a channel number in the search shows that channel above the results.
-- A group's menu (right-click, long press, or its ⋮, shown when the pointer is on the row, while it has keyboard focus, and always on touch) has "Hide group", with Undo, and "Manage visible groups…". Manage visible groups has the region picker too; while a filter or a region narrows it, its buttons read "Show these" and "Hide these".
-- Provider heading rows ("#### PRIME ####") show as quiet headings in the channel list, not as channels; the arrows pass over them.
-- A country tag at the start of a channel's name ("US| ESPN HD") is shown after the name, small and quiet, so the list leads with what tells channels apart. Only short capital codes move: "NBA: Lakers vs Celtics" and "Sky Sports | Main Event" read as written, and group names keep their tag in front. "Hide country tags in channel names" in Settings removes it from channel names altogether.
-- When most of a source's groups start with a country tag ("US| Sports", "UK: News"), a region picker beside "Groups" shows one country's groups at a time, each tag with its number of groups and, for a country code, the country's name. The filter field searches inside the picked region, the group you have open stays listed, and the app remembers the region for each source. The region narrows the group list only: All channels and its search still cover every region, and a line under the search says so.
+- In the player, Previous channel and Next channel are on either side of play. "Channels" (or C, or resting the pointer on the left edge, the right one in Arabic) shows the channels under the picture with what is on: pick one, and they stay for the next.
+- When a live channel stops working, the player switches to the same channel on another of your sources and says so, with Undo. "More" in the player lists "Alternate sources" for the channel and can pin a preferred source. Settings > Playback > "Use a backup if a channel fails" turns the switching off.
+- "Groups" (Ctrl+B) lists every group with its number of channels and a switch to show or hide it. "New list", "Manage lists", "Manage visible groups…" and "Hidden channels" are at the foot. A groups filter that matches no group offers to search the channels for the same text.
+- A group's menu (right-click or long press on its name, or the "…" across from it) has "Hide group", with Undo, and "Manage visible groups…". Manage visible groups has the region picker too; while a filter or a region narrows it, its buttons read "Show these" and "Hide these".
+- When most of a source's groups start with a country tag ("US| Sports", "UK: News"), a region picker in the Groups panel shows one country's groups at a time, each tag with its number of groups and, for a country code, the country's name. The rows and the names above them follow it: a line over the channels says which region it is, with "Show all regions" beside it. The group you have open stays listed, and the app remembers the region for each source. The search still covers every region.
+- The search field finds channels by name, by number, and by what is on them now. It shows each channel's group, so feeds with the same name tell apart, and typing a channel number shows that channel above the results. "Only in" with the group's name keeps the search inside the group you have open; one that finds nothing there offers "Search all channels".
+- Provider heading rows ("#### PRIME ####") show as quiet headings among the channels, not as channels; the arrows pass over them.
+- A country tag at the start of a channel's or a group's name ("US| ESPN HD") is shown after the name, small and quiet, so the list leads with what tells channels apart. Only short capital codes move: "NBA: Lakers vs Celtics" and "Sky Sports | Main Event" read as written. Settings > General > "Tidy up channel names" removes the tag from channel names altogether.
 - M3U channels with ClearKey DRM (`#KODIPROP` `inputstream.adaptive.license_type=clearkey` and `license_key`, as Kodi and IPTVnator read them) play DASH streams in the built-in player, which takes the keys. The MPV and VLC players cannot, so those channels always use the built-in player.
 
 ### Renaming and hiding channels
 
-Right-click a live channel and choose "Rename…" (F2 on the focused channel) or "Hide channel" (Shift+Delete). A renamed channel shows its new name everywhere, and "Reset name" goes back to the provider's. A hidden channel leaves the channel list, search, the guide and zapping; "Hidden channels", with Favorites and Recently watched at the top of the group list, shows them and brings them back, and its "Reset all edits" gives every channel of the source its provider's name back and unhides everything. The provider's catalog is never changed, so edits survive refreshes.
+Right-click a live channel and choose "Rename…" (F2 on the focused channel) or "Hide channel" (Shift+Delete). A renamed channel shows its new name everywhere, and "Reset name" goes back to the provider's. A hidden channel leaves the channel list, search, the guide and zapping; "Hidden channels", at the foot of the Groups panel, shows them and brings them back, and its "Reset all edits" gives every channel of the source its provider's name back and unhides everything. The provider's catalog is never changed, so edits survive refreshes.
 
 ### Filtering by quality
 
-The Channel quality button (an HD icon) at the end of the channel list's toolbar, after the search field, hides channels below a picture quality. Pick "Any quality" (the default), "HD (720p) and up", "Full HD (1080p) and up" or "4K only". While a minimum is set the button shows it ("720p+", "1080p+" or "4K"), and a line over the channels says so ("Only 1080p+ channels") with "Show all qualities" beside it, which turns the filter off in one press.
+The Channel quality button (an HD icon) after the search field on Live TV hides channels below a picture quality. Pick "Any quality" (the default), "HD (720p) and up", "Full HD (1080p) and up" or "4K only". While a minimum is set the button shows it ("720p+", "1080p+" or "4K"), and a line over the channels says so ("Only 1080p+ channels") with "Show all qualities" beside it, which turns the filter off in one press.
 
 The quality comes from the channel name your provider gives: SD, 480p or 576p count as SD; HD or 720p as HD; FHD, Full HD or 1080p as Full HD; UHD, Ultra HD, 4K, 8K or 2160p as 4K ("8K EXCLUSIVE", which some providers write on every event channel, counts as no tag). A tag in front of the name counts too, so "4K-DE - Das Erste" is 4K and "UK HD | Sky" is HD. When a name has several, the highest counts. A name you gave a channel with Rename does not change its quality. Channels whose name has no quality tag still show. To hide them too, turn on "Hide channels with no quality tag" in the same panel; it works only while a minimum is set. Radio stations have no picture and are never filtered, so the Radio page has no quality button.
 
-The filter applies wherever live channels appear: the channel list and the group counts (a group it empties disappears from the group list), the TV guide, search (channels and the guide's programme search), Page Up and Page Down, typing a channel number, Favorites, Recently watched, custom lists, the phone remote, and the alternate sources the player switches to when a channel fails. Favorites and list entries it hides are not removed; they come back when you change the filter. When the filter leaves the channel list or the guide empty, it says so and offers "Show all qualities", and "Show untagged channels" while untagged channels are hidden. An empty custom list, and the Favorites and Recently watched pages when they are empty, cannot tell whether the filter emptied them, so while the filter is on they say it may be hiding channels and offer the same buttons.
+The filter applies wherever live channels appear: Live TV and its groups with their numbers of channels (a group it empties disappears), the TV guide, search (channels and the guide's programme search), Page Up and Page Down, typing a channel number, Favorites, Recently watched, custom lists, the phone remote, and the alternate sources the player switches to when a channel fails. Favorites and list entries it hides are not removed; they come back when you change the filter. When the filter leaves the channel list or the guide empty, it says so and offers "Show all qualities", and "Show untagged channels" while untagged channels are hidden. An empty custom list, and the Favorites and Recently watched pages when they are empty, cannot tell whether the filter emptied them, so while the filter is on they say it may be hiding channels and offer the same buttons.
 
 ## TV guide
 
@@ -101,7 +123,7 @@ The filter applies wherever live channels appear: the channel list and the group
 
 ## Catch-up
 
-Right-click a channel with catch-up and choose "Browse catch-up" (also in the fullscreen channel list and the guide's programme dialog). Pick a day, then play any past programme, or "Play from start" on the one airing now. A day with no guide at all lists the archive's hours instead, so you can still watch from a time. The download button next to a finished programme saves it (My videos lists it under the channel).
+Right-click a channel with catch-up and choose "Browse catch-up" (also over the channels in the player and in the guide's programme dialog). Pick a day, then press any past programme to play it. The day lists the latest programme first. Today begins with the one airing now, which has "Watch live" and "Start over", and ends with what is still to come, to record or to be reminded of. A day with no guide at all lists the archive's hours instead, so you can still watch from a time. The download button next to a finished programme saves it (My videos lists it under the channel). A channel locked by parental controls shows its programmes once the PIN is entered.
 
 ## Sports
 
@@ -128,10 +150,10 @@ Things to know:
 
 ## Streaming
 
-Streaming (in the side rail under Watch, after Series; on phones under More) sorts the movies and series of all your sources by streaming service, with a tab for each service, drawn in that service's style. There are twelve possible tabs: Netflix, Disney+, Apple TV+, Prime Video, HBO Max, Hulu, Paramount+, Peacock, Showtime, Discovery+, Crunchyroll and Viaplay.
+Streaming (in the top bar, after Shows; on phones under More) sorts the movies and series of all your sources by streaming service, with a tab for each service, drawn in that service's style. There are twelve possible tabs: Netflix, Disney+, Apple TV+, Prime Video, HBO Max, Hulu, Paramount+, Peacock, Showtime, Discovery+, Crunchyroll and Viaplay.
 
-- A tab appears when a movie or series group in one of your playlists carries the service's name, such as "NETFLIX MOVIES", "DISNEY+ SERIES" or "AMAZON SERIES" (Amazon counts as Prime Video, Apple as Apple TV+, HBO as HBO Max). A live group with the service's name adds a Live row to the tab but does not make one on its own, and a service with no titles has no tab. Names that only look alike stay out: "PARAMOUNT PICTURES" is not Paramount+, "TURKISH ATV SERIES" is not Apple TV+, SkyShowtime is not Showtime, and plain "DISCOVERY" is the TV channel, not Discovery+. Tabs come in order of how many titles they hold, most first, unless you set an order in Settings > Streaming. Until there is a tab, the Streaming row stays out of the side rail, the More menu and the command palette.
-- Opening a tab hands the window to that service: the side rail (on a phone, the tab bar) steps aside, and the service's top bar, colours, type and cards take over, always in a dark theme. The strip of tabs stays at the top; switching tabs keeps you on Series, Movies or My List when you were there. The first time you open a tab in a session, a short entrance animation plays, and any key or click skips it. Exit at the end of the top bar, or Esc, leaves the tab for the page you came from (Home when you opened it straight away, for example after a restart). Every page of a tab has its own address, so a reload opens the same tab and page (and so does the next start, while Settings > General > On startup returns to the last screen), and Streaming itself opens the tab you used last. Back from a title returns to the same place in the rows.
+- A tab appears when a movie or series group in one of your playlists carries the service's name, such as "NETFLIX MOVIES", "DISNEY+ SERIES" or "AMAZON SERIES" (Amazon counts as Prime Video, Apple as Apple TV+, HBO as HBO Max). A live group with the service's name adds a Live row to the tab but does not make one on its own, and a service with no titles has no tab. Names that only look alike stay out: "PARAMOUNT PICTURES" is not Paramount+, "TURKISH ATV SERIES" is not Apple TV+, SkyShowtime is not Showtime, and plain "DISCOVERY" is the TV channel, not Discovery+. Tabs come in order of how many titles they hold, most first, unless you set an order in Settings > Streaming. Until there is a tab, Streaming stays out of the top bar, the More sheet and the command palette.
+- Opening a tab hands the window to that service: the app's top bar (on a phone, the tab bar) steps aside, and the service's top bar, colours, type and cards take over, always in a dark theme. The strip of tabs stays at the top; switching tabs keeps you on Series, Movies or My List when you were there. The first time you open a tab in a session, a short entrance animation plays, and any key or click skips it. Exit at the end of the top bar, or Esc, leaves the tab for the page you came from (Home when you opened it straight away, for example after a restart). Every page of a tab has its own address, so a reload opens the same tab and page (and so does the next start, while Settings > General > On startup returns to the last screen), and Streaming itself opens the tab you used last. Back from a title returns to the same place in the rows.
 - Each tab has Home, Series, Movies and My List in its top bar, and a search field that searches only that service (type at least two letters; words can come in any order). Home has a banner of the newest titles over rows:
   - Continue watching (what you started from this service) and My List (what you saved from it).
   - "New on" the service, all its titles newest first, and "Top rated" once at least 10 of its titles have a rating. Some tabs show the first ten of Top rated beside large numbers.
@@ -142,17 +164,17 @@ Streaming (in the side rail under Watch, after Series; on phones under More) sor
 - Series and Movies are the same page for one kind, with a smaller banner and no Live row. See all on a row opens its titles in a grid that sorts by Recently added, Top rated, Year or Name.
 - On Disney+, the Marvel, Pixar, Star Wars and National Geographic rows become tiles under Brands; a tile opens all its titles. A group named only after one of those brands, such as "MARVEL MOVIES", counts as Disney+, unless it also names DC.
 - The banner moves on to the next featured title every few seconds. With [TMDB](#movie-and-series-details-from-tmdb) on, the banner shows TMDB's backdrop and plot for the title on show; without it, the provider's backdrop or the poster. Play (Resume when you started it) plays a movie; a series has Episodes, which opens its page.
-- A title you open from a tab opens its usual page (resume, episodes, downloads, My List, trailers) in the tab's look, and its links (similar titles, the same title on your other sources) stay in the tab. Esc stops playback, then goes back to where you were in the tab. The mini player's Expand player button opens the title's page in the tab you started it from, even after you switch tabs; a title you started outside the tabs opens its usual page.
+- A title you open from a tab opens its usual page (resume, episodes, downloads, My List, trailers) in the tab's look, and its links (similar titles, the same title on your other sources) stay in the tab. Play fills the window. Esc shows the page again, with the title going on in the strip, and the next Esc goes back to where you were in the tab. A press on the strip opens the title's page in the tab you started it from, even after you switch tabs; a title you started outside the tabs opens its usual page.
 - The language button in the top bar picks what the tab shows: English, All languages, or one of the languages its groups carry. It starts by following Settings > General > English only (English while that is on, All languages while it is off), where English means groups in English, multi-subtitle groups and groups with no language. A different choice is remembered for that tab on this device, a dot on the button marks it, and "Follows the English only setting" in the menu goes back. When a language leaves a tab empty, the tab says so and offers Show all languages.
-- "Groups in this tab", beside the language button, lists every playlist group that feeds the tab, under Series, Movies and Live, with its source, title count and language. Turn a group's switch off to leave it out of this tab; Movies, Series and Live TV keep it. Groups you hid in Movies, Series or Live TV never feed a tab; the sheet lists them as hidden with a link to the page where you unhide them.
+- "Groups in this tab", beside the language button, lists every playlist group that feeds the tab, under Series, Movies and Live, with its source, title count and language. Turn a group's switch off to leave it out of this tab; Movies, Shows and Live keep it. Groups you hid in Movies, Shows or Live never feed a tab; the sheet lists them as hidden with a link to the page where you unhide them.
 - Settings > Streaming:
-  - Show the Streaming page: off removes the row from the side rail, the More menu and the command palette, and keeps your other choices for when you turn it back on.
+  - Show the Streaming page: off takes Streaming out of the top bar, the More sheet and the command palette, and keeps your other choices for when you turn it back on.
   - Tabs: a Show switch for each tab, Move up and Move down to set the order, and Default order to go back to most titles first. The number beside each of the first ten tabs is the key that opens it (0 for the tenth); later tabs have no key.
   - Motion: Entrance animation, and Banner motion (off, the banner stays on one title and its picture keeps still). When your system asks for reduced motion, both stay off and cards do not grow under the pointer.
   - Trailers in banners, off by default: the banner plays the featured title's trailer. It needs TMDB, which finds the trailers, and plays them from YouTube's privacy-enhanced player, so YouTube sees your IP address and which trailer plays.
   - Groups: how many groups you left out of a tab, and Bring all back to return every one of them.
 - The keyboard reaches everything: the arrow keys move along a row and between rows, Enter opens a title, and the number keys switch tabs. See [Streaming page](#streaming-page) for the full list.
-- On a phone, the tab has its own bar at the bottom (Home, Series, Movies, My List and Search) in place of the app's tab bar, with the mini player above it. Exit is at the top.
+- On a phone, the tab has its own bar at the bottom (Home, Series, Movies, My List and Search) in place of the app's tab bar, with the strip above it while something plays. Exit is at the top.
 
 Things to know:
 
@@ -160,7 +182,7 @@ Things to know:
 - Titles are matched by name and year, after the provider's prefixes and tags ("NF - ", "[4K]") are taken off. A provider that spells a title its own way can make it show twice, and two different titles with the same name and year show as one.
 - Movies and series from Stalker portals are not in the tabs: the app does not keep a copy of a portal's movie and series lists.
 - A tab follows your playlists. When a refresh renames or removes the groups behind a tab, the tab goes, and a tab that is open says it has no titles any more and offers the way out.
-- Parental controls and hidden groups apply here as they do in Movies and Series.
+- Parental controls and hidden groups apply here as they do in Movies and Shows.
 - The looks use open-licensed typefaces that come with the app, and each service's name is set in one of them. They are not the services' own logos or fonts, nothing is loaded from the services, and Tsrust IPTV is not connected with any of them.
 
 ## Movies and series
@@ -279,7 +301,13 @@ To use a phone, turn on "Allow phones on this network" under Settings > Remote (
 
 ## Phones and touch screens
 
-Below 640 px a tab bar at the bottom replaces the side rail: Home, Live TV (the source you last opened), the TV guide, Search, and More, which lists Movies, Series, Streaming, Sports and Multi-view first, then the Library pages, your sources and Settings. The theme switch is then in Settings > Appearance. The Search tab also finds settings by name ("subtitles", "font size", "pin") below its results. On a narrow window (640 to 1024 px), "Hide sidebar" at the bottom of the side rail hides it, and the button at the start of the header brings it back. Below 640 px the mini player sits above the tab bar, is narrower (45 % of the width, at least 190 px) and shows play, mute, the time and fullscreen. A tap on the video shows or hides the controls instead of pausing; use the play button to pause. Mouse clicks still pause, and a double tap or double click goes fullscreen.
+Below 640 px the places are in a tab bar at the bottom: Home, Live (the source you last opened), Guide, Search and More. More lists Radio when your only source has it, Movies, Shows, Streaming, Game Day and Multi-view first, then the Library pages, your sources and Settings. The Search tab also finds settings by name ("subtitles", "font size", "pin") below its results. The theme is in Settings > Look.
+
+In a window that is narrow but not a phone, the top bar closes up step by step: first its spacing, then only the place you are in keeps its name and the others show their icons. Point at an icon for its name.
+
+- The strip of what plays sits above the tab bar, with the picture, the name, play and Close. A tap opens the page of what plays, and a swipe down closes the player.
+- In the player, a tap shows or hides the controls instead of pausing; use the play button to pause. A double tap goes fullscreen. Mouse clicks still pause.
+- A long press opens the menu that a right-click opens with a mouse.
 
 ## Appearance, language and startup
 
@@ -375,7 +403,7 @@ Space, the arrows and Page Up / Page Down control the player while it is expande
 | Space | Open the preview of the focused title, in tabs whose cards open one (Esc closes it) |
 | Ctrl+F or / | The tab's search field |
 | S | Add or remove the focused title in My List (See all, Search and My List grids) |
-| Esc | On Home, Series, Movies and My List: leave the tab for the page you came from. On Search and See all: go back inside the tab. On a title page: stop playback, then go back. In the search field, the first Esc leaves the field |
+| Esc | On Home, Series, Movies and My List: leave the tab for the page you came from. On Search and See all: go back inside the tab. On a title page: go back to where you were in the tab. In the search field, the first Esc leaves the field |
 
 ## Movie and series details from TMDB
 

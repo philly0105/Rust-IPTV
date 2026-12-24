@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { useEffect, useState, type ComponentPropsWithRef, type CSSProperties, type Ref } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentPropsWithRef, type CSSProperties, type Ref } from 'react';
 import { flushSync } from 'react-dom';
 
 import { cn } from './cn';
@@ -34,17 +34,21 @@ export function useHiddenEdges(list: HTMLElement | null): { left: boolean; right
       setEdges((prev) => (prev.left === next.left && prev.right === next.right ? prev : next));
     };
     list.addEventListener('scroll', measure, { passive: true });
-    // P2-RAILS-5: the first reading comes from the observer too, after the browser's own layout.
-    // Read here, right after the page committed (search opening on its tabs), it forced that layout.
+    // P2-RAILS-5: every reading comes from the observer, after the browser's own layout. Read right
+    // after a commit (search opening on its tabs, the categories arriving), it forced that layout.
     // The callback comes before paint, and flushSync puts the fade on screen in that frame.
     const ro = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => flushSync(measure));
-    if (ro) {
+    const watch = () => {
+      if (!ro) return measure();
+      // What is newly observed is reported after the next layout, changed or not.
+      ro.disconnect();
       ro.observe(list);
       // Chips that arrive or go change what is hidden without changing the row's own box.
       if (list.firstElementChild) ro.observe(list.firstElementChild);
       if (list.lastElementChild && list.lastElementChild !== list.firstElementChild) ro.observe(list.lastElementChild);
-    } else measure();
-    const mo = typeof MutationObserver === 'undefined' ? undefined : new MutationObserver(measure);
+    };
+    watch();
+    const mo = typeof MutationObserver === 'undefined' ? undefined : new MutationObserver(watch);
     mo?.observe(list, { childList: true });
     return () => {
       list.removeEventListener('scroll', measure);
@@ -67,6 +71,37 @@ function fadeMask(edges: { left: boolean; right: boolean }): CSSProperties | und
 /** How far a selected chip is kept from an end that hides more, in px: the row's own scroll padding. */
 export function chipFadePx(list: HTMLElement): number {
   return parseFloat(getComputedStyle(list).scrollPaddingInlineStart) || 24;
+}
+
+/**
+ * Keeps the chosen chip of a row whole and clear of the fades: when a page opens on a later one, when
+ * a cut one is pressed, under the arrow keys. `find` gets it from the row; `chosen` changes with it.
+ */
+export function useChipInView(list: HTMLElement | null, chosen: string | undefined, find: (list: HTMLElement) => HTMLElement | null | undefined): void {
+  const finder = useRef(find);
+  finder.current = find;
+  useLayoutEffect(() => {
+    if (!list || chosen === undefined) return;
+    const reveal = () => {
+      const chip = finder.current(list);
+      if (!chip || list.scrollWidth - list.clientWidth <= 1) return;
+      const box = list.getBoundingClientRect();
+      const r = chip.getBoundingClientRect();
+      if (box.width <= 0) return;
+      const fade = chipFadePx(list);
+      if (r.left < box.left + fade) list.scrollLeft -= box.left + fade - r.left;
+      else if (r.right > box.right - fade) list.scrollLeft += r.right - (box.right - fade);
+    };
+    // P2-RAILS-5: from a one-shot observer, whose callback comes after the browser's layout and
+    // before paint, so the chip is in view in the first frame and the commit reads no layout.
+    if (typeof ResizeObserver === 'undefined') return reveal();
+    const ro = new ResizeObserver(() => {
+      ro.disconnect();
+      reveal();
+    });
+    ro.observe(list);
+    return () => ro.disconnect();
+  }, [list, chosen]);
 }
 
 const ARROW =

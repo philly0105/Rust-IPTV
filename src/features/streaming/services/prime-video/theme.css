@@ -397,39 +397,39 @@
  * rather than a white wash, so white type and icons on it stay legible over pale artwork as well
  * as dark. Play, Resume and Episodes look the same on a title page as on the banner.
  */
-:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'] {
+:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'] {
   height: 3.5rem;
   border: 0;
   border-radius: 8px;
   font-weight: 700;
 }
-:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='primary'] {
+:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-variant='primary'] {
   padding-inline: 1.25rem 1.625rem;
   background: #ffffff;
   color: var(--pv-on-white);
   font-size: 1.1875rem;
   box-shadow: 0 6px 20px rgb(0 0 0 / 0.35);
 }
-:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='primary']:hover {
+:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-variant='primary']:hover {
   background: #e6ecf2;
 }
-:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='secondary'] {
+:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-variant='secondary'] {
   background: var(--pv-glass);
   color: #ffffff;
 }
-:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='secondary']:hover {
+:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-variant='secondary']:hover {
   background: var(--pv-glass-hover);
 }
-:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='secondary']:not([data-icon-only]) {
+:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-variant='secondary']:not([data-icon-only]) {
   gap: 0.5rem;
   padding-inline: 1.125rem 1.375rem;
   font-size: 1.0625rem;
 }
-:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='secondary']:not([data-icon-only]) svg {
+:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-variant='secondary']:not([data-icon-only]) svg {
   width: 1.375rem;
   height: 1.375rem;
 }
-:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-icon-only] {
+:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-icon-only] {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -438,7 +438,7 @@
   gap: 0;
   border-radius: 999px;
 }
-:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-icon-only] svg {
+:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-icon-only] svg {
   width: 1.5rem;
   height: 1.5rem;
 }
@@ -450,7 +450,7 @@
 :root[data-service='prime-video'] [data-svc='hero'] {
   --color-focus: var(--pv-blue);
 }
-:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action']:focus-visible {
+:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action']:focus-visible {
   outline: 3px solid var(--color-focus);
   outline-offset: 3px;
   box-shadow:
@@ -518,17 +518,17 @@
   :root[data-service='prime-video'] [data-svc='hero-actions'] {
     gap: 0.625rem;
   }
-  :root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'] {
+  :root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'] {
     height: 3rem;
   }
-  :root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='primary'] {
+  :root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-variant='primary'] {
     font-size: 1.0625rem;
   }
-  :root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='secondary']:not([data-icon-only]) {
+  :root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-variant='secondary']:not([data-icon-only]) {
     padding-inline: 0.875rem 1.125rem;
     font-size: 1rem;
   }
-  :root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-icon-only] {
+  :root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-icon-only] {
     width: 3rem;
   }
   :root[data-service='prime-video'] [data-svc='hero-controls'] {
@@ -938,16 +938,16 @@
   }
 
   /* Buttons on art: a quick swell under the pointer and a press that sinks. */
-  html:not([data-reduced-motion='true'])[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action'] {
+  html:not([data-reduced-motion='true'])[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action'] {
     transition:
       background-color 180ms var(--svc-ease),
       transform 220ms var(--svc-ease),
       box-shadow 220ms var(--svc-ease);
   }
-  html:not([data-reduced-motion='true'])[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons'], [data-svc='preview-actions']) [data-svc='action']:hover {
+  html:not([data-reduced-motion='true'])[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='preview-actions']) [data-svc='action']:hover {
     transform: scale(1.05);
   }
-  html:not([data-reduced-motion='true'])[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action']:active {
+  html:not([data-reduced-motion='true'])[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action']:active {
     transform: scale(0.96);
   }
   html:not([data-reduced-motion='true'])[data-service='prime-video'] [data-svc='preview-actions'] [data-svc='action'][data-variant='primary']::before {

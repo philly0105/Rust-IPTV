@@ -211,6 +211,7 @@ export function VirtualGrid<T>({
     count: rowCount,
     getScrollElement: () => (paged ? pageScroll.scroller() : parentRef.current),
     scrollMargin: paged ? pageScroll.margin : 0,
+    inPage: paged,
     estimateSize: () => rowHeight + gap,
     paddingStart,
     // The keyboard cursor scrolled to the first row shows the space above it too.

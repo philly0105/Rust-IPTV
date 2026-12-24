@@ -26,6 +26,9 @@ export function offlineDownload(d: Download | undefined): Download | undefined {
   return d?.status === 'completed' && d.fileAvailable !== false ? d : undefined;
 }
 
+/** Where an episode's finished download is: on its own page of My Videos. */
+export const downloadedHref = (f: Pick<EpisodeFacts, 'download'>): string => (f.download ? `/my-videos/${f.download.id}` : '/my-videos');
+
 /** An episode as its card or its row says it. */
 export interface EpisodeFacts {
   code: string;

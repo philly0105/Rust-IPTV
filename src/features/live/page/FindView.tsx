@@ -89,7 +89,7 @@ export const FindView = memo(function FindView({ reading, words, numbered, place
   const first = named.getChannel(0);
   const leads = !!numbered && !here && !(first && sameRef(first.ref, numbered.ref));
   const lead = useMemo(
-    (): readonly ChannelEntry[] => (numbered && leads ? [{ ref: numbered.ref, snapshot: { title: numbered.name, posterUrl: numbered.logoUrl, subtitle: numbered.categoryName } }] : NOTHING),
+    (): readonly ChannelEntry[] => (numbered && leads ? [{ ref: numbered.ref, channel: numbered, snapshot: { title: numbered.name } }] : NOTHING),
     [numbered, leads],
   );
   const leading = useEntryChannels(lead, { known: true, isLoading: false, error: null, retry: none, now, epgOffsetMinutes });

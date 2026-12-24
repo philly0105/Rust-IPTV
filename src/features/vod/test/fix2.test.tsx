@@ -101,16 +101,15 @@ const h1Texts = () => screen.queryAllByRole('heading', { level: 1 }).map((h) => 
 const headerTitle = () => useShellStore.getState().header?.title;
 const selected = (name: RegExp) => screen.getByRole('tab', { name }).getAttribute('aria-selected');
 
-describe('U4-fix2: the detail backdrop never takes pointer events', () => {
-  it('marks the backdrop and its gradient layers pointer-events-none', async () => {
+describe('U4-fix2: the picture behind a title never takes pointer events', () => {
+  it('marks the whole of it pointer-events-none and leaves it out for a screen reader', async () => {
     renderAt('/s/src1/series/s1', seriesRoute);
     await screen.findByRole('heading', { name: 'Severance', level: 1 });
-    const backdrop = screen.getByTestId('vod-detail-backdrop');
-    expect(backdrop.className).toContain('pointer-events-none');
-    expect(backdrop.getAttribute('aria-hidden')).toBe('true');
-    const layers = Array.from(backdrop.children).filter((c) => c.tagName === 'DIV');
-    expect(layers.length).toBe(2);
-    for (const layer of layers) expect(layer.className).toContain('pointer-events-none');
+    const picture = document.querySelector('[data-hero-art]')!;
+    expect(picture.className).toContain('pointer-events-none');
+    expect(picture.getAttribute('aria-hidden')).toBe('true');
+    // Nothing in it takes them back.
+    expect(picture.querySelector('[class*="pointer-events-auto"], button, a')).toBeNull();
   });
 
   it('switches seasons by pointer and by keyboard', async () => {
@@ -157,14 +156,15 @@ describe('U4-fix2: one h1 per page, matching the shell header title', () => {
     expect(headerTitle()).toBe('All movies');
   });
 
-  it('movie detail, browse and watch states', async () => {
+  it('movie detail, and while it plays', async () => {
     renderAt('/s/src1/movie/m7', [{ path: '/s/:sourceId/movie/:itemId', element: <MovieDetailPage /> }]);
     await screen.findByRole('heading', { name: 'Dune: Part Two', level: 1 });
     expect(h1Texts()).toEqual(['Dune: Part Two']);
     await waitFor(() => expect(headerTitle()).toBe('Dune: Part Two'));
     fireEvent.click(screen.getByRole('button', { name: /^Play/ }));
-    await screen.findByTestId('player-stage');
+    await screen.findByRole('button', { name: 'Full window' });
     expect(h1Texts()).toEqual(['Dune: Part Two']);
+    expect(headerTitle()).toBe('Dune: Part Two');
   });
 
   it('series detail', async () => {
@@ -202,9 +202,9 @@ describe('U4-fix2: exactly one h1 in every other state of every routed page', ()
   it('series landing', async () => {
     rpcMock.handlers['catalog.recentlyAdded'] = () => [];
     renderAt('/s/src1/series', [{ path: '/s/:sourceId/series', element: <VodLandingPage kind="series" /> }]);
-    await screen.findByText('Recently added');
-    expect(h1Texts()).toEqual(['Series']);
-    expect(headerTitle()).toBe('Series');
+    await screen.findByRole('heading', { name: /Recently added/ });
+    expect(h1Texts()).toEqual(['Shows']);
+    expect(headerTitle()).toBe('Shows');
   });
 
   it('landing error', async () => {
@@ -217,8 +217,8 @@ describe('U4-fix2: exactly one h1 in every other state of every routed page', ()
   it('series category grid', async () => {
     rpcMock.handlers['catalog.series'] = () => ({ items: [], total: 0, offset: 0, limit: 60 });
     renderAt('/s/src1/series/c/all', [{ path: '/s/:sourceId/series/c/:categoryId', element: <CategoryGridPage kind="series" /> }]);
-    await waitFor(() => expect(h1Texts()).toEqual(['All series']));
-    expect(headerTitle()).toBe('All series');
+    await waitFor(() => expect(h1Texts()).toEqual(['All shows']));
+    expect(headerTitle()).toBe('All shows');
   });
 
   it('movie detail loading and error', async () => {
@@ -236,13 +236,13 @@ describe('U4-fix2: exactly one h1 in every other state of every routed page', ()
   it('series detail loading and error', async () => {
     rpcMock.handlers['xtream.seriesDetail'] = pending;
     renderAt('/s/src1/series/s1', seriesRoute);
-    await waitFor(() => expect(h1Texts()).toEqual(['Series']));
-    expect(headerTitle()).toBe('Series');
+    await waitFor(() => expect(h1Texts()).toEqual(['Shows']));
+    expect(headerTitle()).toBe('Shows');
     cleanup();
     rpcMock.handlers['xtream.seriesDetail'] = fail;
     renderAt('/s/src1/series/s1', seriesRoute);
     await screen.findByText('Portal unreachable');
-    expect(h1Texts()).toEqual(['Series']);
+    expect(h1Texts()).toEqual(['Shows']);
   });
 
   it('actor with TMDB off, not found, and error', async () => {

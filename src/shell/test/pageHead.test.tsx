@@ -11,7 +11,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import type { PlaybackPosition, RecentEntry } from '@/api/types';
 
-import { installDomStubs, makeSource, Page, renderRoutes, rpcMock, settings } from './harness';
+import { fakeResizeObservers, installDomStubs, makeSource, Page, renderRoutes, rpcMock, settings } from './harness';
 
 configure({ asyncUtilTimeout: 4000 });
 
@@ -112,7 +112,8 @@ function routes() {
       children: [
         ...Object.entries(HEADS).map(([path, header]) => ({ path, element: <Headed header={header}>{`${path} page`}</Headed> })),
         ...library.map((path) => ({ path, element: <Headed header={{ title: `the ${path} title` }}>{`${path} page`}</Headed> })),
-        { path: 'lists/:id', element: <Headed header={{ title: 'Late night', back: { onClick: onBack } }}>one list</Headed> },
+        { path: 'lists/:id', element: <Headed header={{ title: 'Channel lists' }}>one list</Headed> },
+        { path: 'my-videos/:id', element: <Headed header={{ title: 'Late night', back: { onClick: onBack } }}>one video</Headed> },
         { path: 'dashboard', element: <Page>home page</Page> },
         { path: 'detail', element: <DetailPage /> },
         { path: 's/:sourceId/*', element: <Page>source page</Page> },
@@ -192,7 +193,9 @@ describe('the line beside it', () => {
     const sub = await screen.findByTestId('page-subtitle');
     expect(sub.getAttribute('title')).toBe('A very long folder name · 30,132 videos');
     const [head, end] = [...sub.children] as HTMLElement[];
-    expect(head!.className).toContain('truncate');
+    expect(head!.className).toContain('text-ellipsis');
+    // `truncate` sets nowrap, which drops the space at the end: "folder name ·30,132 videos".
+    expect(head!.className).not.toContain('truncate');
     expect(head!.textContent).toBe('A very long folder name · ');
     expect(end!.className).toContain('shrink-0');
     expect(end!.textContent).toBe('30,132 videos');
@@ -269,17 +272,57 @@ describe('the tabs', () => {
     expect(classes('page-title')).not.toContain('truncate');
     expect(classes('head-tabs')).toContain('min-w-0');
     // A name on its own can be any length, so it gives way.
-    await act(() => router.navigate('/lists/abc'));
-    await screen.findByText('one list');
+    await act(() => router.navigate('/my-videos/7'));
+    await screen.findByText('one video');
     expect(classes('page-title')).toEqual(expect.arrayContaining(['min-w-0', 'truncate']));
   });
 
-  it("one source's favorites and history are those tabs too; a page inside one has its own name and a way back", async () => {
+  it('bring the one on show into view in a narrow window, on arrival and on every change', async () => {
+    const layout = fakeResizeObservers();
+    try {
+      // A row 300 wide over 900 of tabs, each 100 wide.
+      let left = 0;
+      const rect = (l: number, r: number) => ({ left: l, right: r, top: 0, bottom: 36, width: r - l, height: 36, x: l, y: 0, toJSON: () => ({}) }) as DOMRect;
+      const tabsIn = (el: Element) => [...(el.closest('[data-testid="head-tabs"]')?.querySelectorAll('a') ?? [])];
+      const isRow = (el: Element) => el.parentElement?.parentElement?.getAttribute('data-testid') === 'head-tabs' && el.querySelector('a') !== null;
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        if (isRow(this)) return rect(0, 300);
+        const at = this instanceof HTMLAnchorElement ? tabsIn(this).indexOf(this) : -1;
+        return at < 0 ? rect(0, 0) : rect(at * 100 - left, at * 100 + 100 - left);
+      });
+      vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) {
+        return isRow(this) ? 900 : 0;
+      });
+      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) {
+        return isRow(this) ? 300 : 0;
+      });
+      vi.spyOn(Element.prototype, 'scrollLeft', 'get').mockImplementation(() => left);
+      vi.spyOn(Element.prototype, 'scrollLeft', 'set').mockImplementation((v: number) => void (left = v));
+      const { router } = renderRoutes(routes(), '/downloads');
+      await screen.findByText('downloads page');
+      act(() => layout.layOut());
+      // The fifth of eight, whole and 24 px clear of the fade at the end.
+      expect(left).toBe(500 - (300 - 24));
+      await act(() => router.navigate('/my-list'));
+      await screen.findByText('my-list page');
+      act(() => layout.layOut());
+      expect(left).toBeLessThanOrEqual(0);
+    } finally {
+      layout.restore();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("one source's favorites and one of the lists are those tabs too; one of the videos has its own name and a way back", async () => {
     const { router } = renderRoutes(routes(), '/s/s1/favorites');
     act(() => useShellStore.setState({ header: { title: 'Favorites' } }));
     expect(await marked('Library')).toEqual(['Favorites']);
     await act(() => router.navigate('/lists/abc'));
     await screen.findByText('one list');
+    expect(await marked('Library')).toEqual(['Channel lists']);
+    expect(screen.getByTestId('page-title').textContent).toBe('Library');
+    await act(() => router.navigate('/my-videos/7'));
+    await screen.findByText('one video');
     expect(screen.queryByRole('navigation', { name: 'Library' })).toBeNull();
     expect(screen.getByTestId('page-title').textContent).toBe('Late night');
     expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();

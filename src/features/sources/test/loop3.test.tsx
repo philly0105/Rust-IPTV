@@ -8,7 +8,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { chooseCardAction, confirmDiscard, eagerRoutes, installDomStubs, makeSource, renderAt, rpcMock } from './harness';
+import { removeCard, confirmDiscard, eagerRoutes, installDomStubs, makeSource, renderAt, rpcMock } from './harness';
 
 /** Every rpcRaw call with its options, to see which went out with keepalive. */
 const raw = vi.hoisted(() => [] as { cmd: string; args: unknown; opts: unknown }[]);
@@ -276,7 +276,7 @@ describe('a removal in its undo window survives a reload or quit (L3-app-pages-x
     rpcMock.handlers['sources.remove'] = () => null;
     renderAt(routes(), '/sources');
     await waitFor(() => expect(screen.queryAllByTestId('source-card')).toHaveLength(2));
-    chooseCardAction('Remove');
+    removeCard();
     await waitFor(() => expect(screen.queryAllByTestId('source-card')).toHaveLength(1));
     expect(rpcMock.callsOf('sources.remove')).toEqual([]);
     act(() => {

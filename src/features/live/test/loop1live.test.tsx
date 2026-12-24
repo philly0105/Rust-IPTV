@@ -1,19 +1,18 @@
 /**
  * Campaign loop 1 (live area): a ribbon whose height never changes (L1-live-3, L1-sources-home-12),
- * one player on the radio page (L1-live-6), the number readout leaving the channel name to the
+ * no second player on the radio page (L1-live-6), the number readout leaving the channel name to the
  * zap banner (L1-live-12), Ask-mode lock marks with programme titles kept back (L1-live-13,
- * L1-settings-4), focus back on the row after a round trip (L1-live-18) and the archive scrolling
- * its list alone (L1-live-11, L1-visual-5).
+ * L1-settings-4) and focus back on the channel after a round trip (L1-live-18).
  */
 import { act, cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Channel, Page, PageQuery, ParentalLock } from '@/api/types';
 
-import { resetChannelListMemory } from '../components/ChannelList';
 import { EpgRibbon } from '../components/EpgRibbon';
 import { LivePage } from '../components/LivePage';
 import { MINUTE } from '../lib/epgTime';
+import { resetChannelGridMemory } from '../page/ChannelGrid';
 import { installDomStubs, makeChannel, program, renderAt, settings } from './harness';
 
 const rpcMock = vi.hoisted(() => {
@@ -47,6 +46,13 @@ vi.mock('@/features/player/remote', async () => await import('./fakes'));
 const fakes = await import('./fakes');
 
 const ROUTE = [{ path: '/s/:sourceId/live', element: <LivePage /> }];
+/** The button of the channel at place `i` of the list, once it is there. */
+const channelAt = (i: number) =>
+  waitFor(() => {
+    const el = document.querySelector<HTMLButtonElement>(`[data-testid="channel-list"] button[data-row-index="${i}"]`);
+    expect(el).toBeTruthy();
+    return el!;
+  });
 
 function serve(all: Channel[]) {
   return (a: unknown) => {
@@ -94,7 +100,8 @@ beforeAll(() => {
 });
 beforeEach(() => {
   baseHandlers();
-  resetChannelListMemory();
+  localStorage.clear();
+  resetChannelGridMemory();
   fakes.usePlayerStore.setState({ source: undefined, zapContext: undefined });
   fakes.recorded.playItem.length = 0;
 });
@@ -168,21 +175,22 @@ describe('parental Ask mode marks what is locked (L1-live-13, L1-settings-4)', (
         ]),
       );
     renderAt('/s/src1/live', ROUTE);
-    await screen.findByText('Channel 0');
     await waitFor(() => expect(screen.getAllByTestId('row-locked').length).toBeGreaterThan(0));
-    const groups = screen.getAllByTestId('group-locked');
+    fireEvent.click(screen.getByTestId('live-groups-toggle'));
+    const groups = within(screen.getByTestId('live-groups-panel')).getAllByTestId('group-locked');
     expect(groups).toHaveLength(1);
-    expect(groups[0]!.closest('a')?.textContent).toContain('News');
+    expect(groups[0]!.getAttribute('aria-label')).toBe('Locked');
+    expect(groups[0]!.closest('[data-group-row]')?.textContent).toContain('News');
     expect(screen.queryByText('Show on c0')).toBeNull();
-    const row = document.querySelector('[data-row-index="0"]')!;
-    expect(row.getAttribute('aria-label')).toContain('Locked');
+    expect((await channelAt(0)).getAttribute('aria-label')).toContain('Locked');
   });
 
   it('marks nothing outside Ask mode', async () => {
     rpcMock.handlers['parental.status'] = () => ({ enabled: true, mode: 'hide', autoAdult: false, unlockMinutes: 15, unlocked: false, failedAttempts: 0 });
     rpcMock.handlers['parental.locks'] = () => [lock('category', 'g1')];
     renderAt('/s/src1/live', ROUTE);
-    await screen.findByText('Channel 0');
+    await channelAt(0);
+    fireEvent.click(screen.getByTestId('live-groups-toggle'));
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryAllByTestId('row-locked')).toHaveLength(0);
     expect(screen.queryAllByTestId('group-locked')).toHaveLength(0);
@@ -193,7 +201,7 @@ describe('Live page', () => {
   it('a number that tunes leaves the readout to the zap banner (L1-live-12)', async () => {
     rpcMock.handlers['catalog.channelByNumber'] = (a) => makeChannel((a as { number: number }).number - 1);
     renderAt('/s/src1/live', ROUTE);
-    await screen.findByText('Channel 0');
+    await channelAt(0);
     act(() => {
       fireEvent.keyDown(window, { key: '7' });
     });
@@ -208,7 +216,7 @@ describe('Live page', () => {
   it('a missing number still says so', async () => {
     rpcMock.handlers['catalog.channelByNumber'] = () => null;
     renderAt('/s/src1/live', ROUTE);
-    await screen.findByText('Channel 0');
+    await channelAt(0);
     act(() => {
       fireEvent.keyDown(window, { key: '9' });
       fireEvent.keyDown(window, { key: 'Enter' });
@@ -216,9 +224,9 @@ describe('Live page', () => {
     await waitFor(() => expect(screen.getByTestId('digit-osd').textContent).toContain('9'));
   });
 
-  // LG-03 replaced the fixed archive slot of L1-visual-15 with a glyph after the name: a row without
-  // catch-up gives that room to its title, and the bars still line up (the actions float over the end).
-  it('marks catch-up after the name, leaves no empty slot, and keeps red off the progress bars (L1-visual-15, LG-03)', async () => {
+  // LG-03 replaced the fixed archive slot of L1-visual-15 with a mark beside the number: a line without
+  // catch-up keeps no room for it, and the button at a line's end lies over it.
+  it('marks catch-up in the line, leaves no empty slot, and keeps red off the progress bars (L1-visual-15, LG-03)', async () => {
     const now = Date.now();
     rpcMock.handlers['epg.nowNext'] = (a) =>
       Object.fromEntries(
@@ -231,30 +239,30 @@ describe('Live page', () => {
     await waitFor(() => expect(screen.getAllByTestId('channel-progress').length).toBeGreaterThan(4));
     for (const bar of screen.getAllByTestId('channel-progress')) expect(bar.className).not.toContain('bg-live');
     // makeChannel gives channels 0-2 an archive; channel 4 has none.
-    const archived = document.querySelector<HTMLElement>('button[data-row-index="0"]')!;
-    expect(within(archived).getByTestId('row-archive')).toBeTruthy();
-    const plain = document.querySelector<HTMLElement>('button[data-row-index="4"]')!.parentElement!;
+    const archived = await channelAt(0);
+    expect(within(archived).getByTestId('row-archive').getAttribute('aria-label')).toBeTruthy();
+    const plain = await channelAt(4);
     expect(within(plain).queryByTestId('row-archive')).toBeNull();
-    expect(plain.querySelector('span[aria-hidden="true"].size-6')).toBeNull();
-    // The bars are as wide on both rows: the row's actions float, they take no column.
-    expect(within(plain).getByTestId('row-actions').className).toContain('absolute');
+    expect(plain.className).toBe(archived.className);
+    expect(within(plain.parentElement!).getByTestId('line-more').className.split(' ')).toContain('absolute');
   });
 
-  it('the radio stage hosts the running player instead of drawing a second one (L1-live-6)', async () => {
+  it('the radio page draws no player of its own: what plays keeps the one it has (L1-live-6)', async () => {
+    rpcMock.handlers['catalog.item'] = () => ({ ...makeChannel(1), name: 'Radio One', isRadio: true, ref: { sourceId: 'src1', contentType: 'radio', itemId: 'r1' } });
     fakes.usePlayerStore.setState({
       source: { url: 'http://x/r.mp3', title: 'Radio One', isLive: true, isRadio: true, ref: { sourceId: 'src1', contentType: 'radio', itemId: 'r1' } },
     } as never);
     renderAt('/s/src1/radio', [{ path: '/s/:sourceId/radio', element: <LivePage mode="radio" /> }]);
-    const stage = await screen.findByTestId('radio-stage');
-    expect(within(stage).getByTestId('player-stage')).toBeTruthy();
-    expect(within(stage).queryByTestId('radio-player')).toBeNull();
+    const top = await screen.findByTestId('live-hero');
+    expect(within(top).getByRole('heading', { level: 2 }).textContent).toBe('Radio One');
+    expect(screen.queryByTestId('player-stage')).toBeNull();
+    expect(document.querySelector('audio, video')).toBeNull();
     act(() => fakes.usePlayerStore.setState({ source: undefined } as never));
   });
 
   it('focus returns to the row you left after a round trip (L1-live-18)', async () => {
     const first = renderAt('/s/src1/live', ROUTE);
-    await screen.findByText('Channel 0');
-    const row0 = document.querySelector<HTMLButtonElement>('[data-row-index="0"]')!;
+    const row0 = await channelAt(0);
     row0.focus();
     fireEvent.keyDown(row0, { key: 'ArrowDown' });
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
@@ -263,13 +271,13 @@ describe('Live page', () => {
     expect(document.activeElement).toBe(document.body);
 
     renderAt('/s/src1/live', ROUTE);
-    await screen.findByText('Channel 0');
+    await channelAt(2);
     await waitFor(() => expect(document.activeElement?.getAttribute('data-row-index')).toBe('2'));
   });
 
   it('a first visit does not take focus', async () => {
     renderAt('/s/src1/live', ROUTE);
-    await screen.findByText('Channel 0');
+    await channelAt(0);
     await new Promise((r) => setTimeout(r, 50));
     expect(document.activeElement).toBe(document.body);
   });

@@ -211,6 +211,38 @@ describe('the full window', () => {
     expect(document.activeElement).toBe(row);
   });
 
+  it('when what opened it is gone, the focus goes to the main button of the page, else to the strip', () => {
+    phone(false);
+    playing(live);
+    const view = (channel: string) => (
+      <>
+        <main id="main">
+          <div data-hero="" key={channel}>
+            <div data-hero-actions="">
+              <button type="button">Watch {channel}</button>
+            </div>
+          </div>
+        </main>
+        <PlayerDock />
+      </>
+    );
+    const { rerender } = render(view('One'));
+    const toggle = () => act(() => usePlayerStore.getState().toggleWindowFill());
+    screen.getByRole('button', { name: 'Watch One' }).focus();
+    toggle();
+    // Another channel on Live: its top is another one now.
+    rerender(view('Two'));
+    const lead = screen.getByText('Watch Two');
+    vi.spyOn(lead, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 400, 120, 44));
+    toggle();
+    expect(document.activeElement).toBe(lead);
+    // Scrolled away (jsdom's boxes are empty, which says so), it stays where it is.
+    toggle();
+    rerender(view('Three'));
+    toggle();
+    expect(region().contains(document.activeElement)).toBe(true);
+  });
+
   it('wraps Tab inside the filled player instead of letting it out to the browser (v-player-09)', () => {
     phone(false);
     playing(live);

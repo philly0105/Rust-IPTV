@@ -215,6 +215,19 @@ describe('a rest on a card', () => {
     expect(opened()).toEqual([]);
   });
 
+  it('something else that scrolls leaves it open: the notification that its own button brought up', () => {
+    render(<Row />);
+    const notes = document.body.appendChild(document.createElement('ol'));
+    point('Night Train');
+    wait(OPEN_REST_MS);
+    fireEvent.scroll(notes);
+    expect(opened()).toEqual(['Play Night Train']);
+    notes.remove();
+    // Its own row, scrolled sideways, does not.
+    fireEvent.scroll(screen.getByTestId('row').firstElementChild!);
+    expect(opened()).toEqual([]);
+  });
+
   it('other titles in the same places: the row is simply new', () => {
     const onOpen = vi.fn();
     const view = render(<Row onOpen={onOpen} resetKey="a" />);
@@ -290,6 +303,33 @@ describe('with the keyboard', () => {
     } finally {
       window.removeEventListener('keydown', outer);
     }
+  });
+
+  it('gives the focus on one of its buttons back to the card as it goes, and stays shut', () => {
+    const view = render(<Row resetKey="a" />);
+    const toButton = () => {
+      act(() => card('Night Train').focus());
+      wait(OPEN_REST_MS);
+      act(() => screen.getByRole('button', { name: 'Play Night Train' }).focus());
+    };
+    toButton();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(document.activeElement).toBe(card('Night Train'));
+    wait(2000);
+    expect(opened()).toEqual([]);
+    // The title left the row by its own button: what stands there now has the focus.
+    act(() => card('Night Train').blur());
+    toButton();
+    view.rerender(<Row resetKey="b" />);
+    expect(document.activeElement).toBe(card('Night Train'));
+    // Another card opens under the pointer.
+    act(() => card('Night Train').blur());
+    toButton();
+    point('Quiet Coast');
+    wait(OPEN_NEXT_MS);
+    expect(document.activeElement).toBe(card('Night Train'));
+    wait(2000);
+    expect(opened()).toEqual(['Play Quiet Coast']);
   });
 
   it("follows a listbox's cursor, whose cells take no focus", () => {

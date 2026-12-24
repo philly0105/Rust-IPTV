@@ -27,6 +27,26 @@ export function writeRailEmpty(id: string, empty: boolean): void {
   }
 }
 
+const RAIL_COUNT_KEY = 'tsrust.dashRailCount.';
+
+/** How many items a row had last time, when it was not full; undefined when it was, or nothing is known. */
+export function readRailCount(id: string): number | undefined {
+  try {
+    return Number(localStorage.getItem(RAIL_COUNT_KEY + id)) || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function writeRailCount(id: string, count: number | undefined): void {
+  try {
+    if (count) localStorage.setItem(RAIL_COUNT_KEY + id, String(count));
+    else localStorage.removeItem(RAIL_COUNT_KEY + id);
+  } catch {
+    // As above: the row keeps its whole placeholder.
+  }
+}
+
 type Ref = { ref?: { contentType?: string } };
 const isLive = (x: Ref) => x.ref?.contentType === 'live' || x.ref?.contentType === 'radio';
 const isVod = (x: Ref) => x.ref?.contentType === 'movie' || x.ref?.contentType === 'series';

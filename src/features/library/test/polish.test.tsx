@@ -4,12 +4,12 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { Source } from '@/api/types';
 import { useToastStore } from '@/ui';
 
-import { ENTRY_ROW_HEIGHT } from '../components/EntryRow';
+import { LINE_HEIGHT } from '../components/SavedLine';
 import { FavoritesPage } from '../pages/FavoritesPage';
 import { MyVideosPage } from '../pages/MyVideosPage';
 import { RecentPage } from '../pages/RecentPage';
 import { makeFavorite, makePosition, makeRecent } from './fixtures';
-import { fakePlayer, installDomStubs, renderAt } from './harness';
+import { fakePlayer, favoritesAsLines, installDomStubs, renderAt } from './harness';
 
 const rpcMock = vi.hoisted(() => ({ current: null as null | ReturnType<typeof import('./harness')['createRpcMock']> }));
 
@@ -29,13 +29,7 @@ vi.mock('@/api/transport', () => {
   };
 });
 vi.mock('@/api/events', () => ({ onAppEvent: () => () => undefined, onAnyAppEvent: () => () => undefined }));
-const headerSpy = vi.hoisted(() => ({ last: null as null | { search?: { value: string; onChange: (v: string) => void } } }));
-vi.mock('@/shell', () => {
-  const setHeader = (h: typeof headerSpy.last) => {
-    headerSpy.last = h;
-  };
-  return { useShell: () => ({ setHeader }), useShortcut: () => undefined };
-});
+vi.mock('@/shell', async () => (await import('./harness')).shellModule);
 vi.mock('@/features/player', async () => (await import('./harness')).playerModule);
 
 const harness = await import('./harness');
@@ -63,21 +57,29 @@ beforeEach(() => {
   rpc.reset();
   useToastStore.setState({ toasts: [] });
   rpc.handlers['sources.list'] = () => sources;
+  localStorage.clear();
 });
 afterEach(cleanup);
+
+/** The page's stand-in while it loads. */
+const loading = () => screen.getAllByRole('status').find((el) => el.getAttribute('aria-busy') === 'true')!;
 
 describe('library loading and error states', () => {
   it('Favorites: skeleton while loading, error with a working retry', async () => {
     rpc.handlers['favorites.list'] = never;
-    const view = renderAt('/favorites', favoritesRoute);
-    expect(view.container.querySelector('[aria-busy="true"], [role="status"]')).toBeTruthy();
+    renderAt('/favorites', favoritesRoute);
+    expect(loading().querySelectorAll('.aspect-video').length).toBeGreaterThan(0);
+    cleanup();
+
+    favoritesAsLines();
+    renderAt('/favorites', favoritesRoute);
     // The stand-in has the loaded list's box and row height, so nothing moves when rows arrive.
-    const skeleton = screen.getByTestId('entry-rows-skeleton');
-    expect(skeleton.className).toContain('max-w-4xl');
+    const skeleton = loading();
+    expect(skeleton.className).toContain('max-w-5xl');
     expect(skeleton.className).toContain('-mx-2');
     const rows = [...skeleton.querySelectorAll<HTMLElement>('[style]')];
     expect(rows.length).toBeGreaterThan(0);
-    for (const r of rows) expect(r.style.height).toBe(`${ENTRY_ROW_HEIGHT}px`);
+    for (const r of rows) expect(r.style.height).toBe(`${LINE_HEIGHT}px`);
     cleanup();
 
     rpc.handlers['favorites.list'] = fail;
@@ -91,9 +93,8 @@ describe('library loading and error states', () => {
   it('Recent: skeleton while loading, error with retry', async () => {
     rpc.handlers['positions.continueWatching'] = () => [];
     rpc.handlers['recent.list'] = never;
-    const view = renderAt('/recent', recentRoute);
-    expect(view.container.querySelector('[aria-busy="true"], [role="status"]')).toBeTruthy();
-    expect(screen.getByTestId('entry-rows-skeleton')).toBeTruthy();
+    renderAt('/recent', recentRoute);
+    expect(loading().querySelectorAll<HTMLElement>('[style]').length).toBeGreaterThan(0);
     cleanup();
 
     rpc.handlers['recent.list'] = fail;
@@ -215,14 +216,16 @@ describe('library empty states point to where items come from', () => {
 });
 
 describe('no-match search states offer a way back', () => {
-  it('Favorites: Clear search empties the header search and brings the list back', async () => {
+  const field = () => screen.getByRole('searchbox') as HTMLInputElement;
+
+  it('Favorites: Clear search empties the search and brings the list back', async () => {
     rpc.handlers['favorites.list'] = () => [makeFavorite('movie', 'm1', 0)];
     renderAt('/favorites', favoritesRoute);
-    await screen.findByTestId('favorites-list');
-    act(() => headerSpy.last!.search!.onChange('zzz-nothing'));
+    await screen.findByTestId('favorites-movies');
+    fireEvent.change(field(), { target: { value: 'zzz-nothing' } });
     fireEvent.click(await screen.findByTestId('library-clear-search'));
-    expect(await screen.findByTestId('favorites-list')).toBeTruthy();
-    expect(headerSpy.last!.search!.value).toBe('');
+    expect(await screen.findByTestId('favorites-movies')).toBeTruthy();
+    expect(field().value).toBe('');
   });
 
   it('Recent: Clear search is offered when nothing matches', async () => {
@@ -230,7 +233,7 @@ describe('no-match search states offer a way back', () => {
     rpc.handlers['positions.continueWatching'] = () => [];
     renderAt('/recent', recentRoute);
     await screen.findByTestId('recent-list');
-    act(() => headerSpy.last!.search!.onChange('zzz-nothing'));
+    fireEvent.change(field(), { target: { value: 'zzz-nothing' } });
     expect((await screen.findByTestId('library-clear-search')).textContent).toBe('Clear search');
   });
 });
@@ -258,8 +261,8 @@ describe('library removals can be undone', () => {
     rpc.handlers['positions.set'] = () => undefined;
     renderAt('/recent', recentRoute);
 
-    await screen.findByTestId('entry-resume');
-    fireEvent.click(screen.getAllByRole('button', { name: 'Actions for Continue p1' })[0]!);
+    await screen.findByRole('button', { name: 'Continue Continue p1 at 10:00' });
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Continue p1' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Clear progress' }));
     await waitFor(() => expect(lastToast()?.title).toMatch(/^Cleared progress on /));
     lastToast()!.action!.onClick();
@@ -280,25 +283,23 @@ describe('library removals can be undone', () => {
     fakePlayer.items.length = 0;
     renderAt('/recent', recentRoute);
 
-    expect(await screen.findAllByTestId('entry-resume')).toHaveLength(2);
+    expect(await screen.findAllByRole('button', { name: /^Continue Continue p\d at / })).toHaveLength(2);
     // The row is the keyboard stop and Enter resumes it, as the Continue watching card did.
     const row = screen.getAllByTestId('entry-row')[0]!.closest<HTMLElement>('[tabindex]')!;
     row.focus();
     fireEvent.keyDown(row, { key: 'Enter' });
     await waitFor(() => expect(fakePlayer.items).toHaveLength(1));
     expect(fakePlayer.items[0]).toMatchObject({ ref: p1.ref, isLive: false });
-    // The strip's menu stays out of the Tab order like its siblings (w-a11y-10); Shift+F10 on the
-    // row opens the row's own menu, which holds the same items.
-    const trigger = within(screen.getAllByTestId('entry-actions')[0]!).getByRole('button', { name: 'Actions for Continue p1' });
-    expect(trigger.tabIndex).toBe(-1);
+    // The menu's button stays out of the Tab order like its siblings (w-a11y-10); Shift+F10 on the
+    // row opens the same menu.
+    expect(screen.getByRole('button', { name: 'Actions for Continue p1' }).tabIndex).toBe(-1);
     fireEvent.keyDown(row, { key: 'F10', shiftKey: true });
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Clear progress' }));
     await waitFor(() => expect(rpc.callsOf('positions.remove')).toHaveLength(1));
     expect((rpc.callsOf('positions.remove')[0] as { ref: { itemId: string } }).ref.itemId).toBe('p1');
-    // The history entry stays; only its saved spot went, and the strip's menu with it.
-    await waitFor(() => expect(within(screen.getAllByTestId('entry-row')[0]!).queryByTestId('entry-resume')).toBeNull());
+    // The history entry stays; only its saved spot went.
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Continue Continue p1 at / })).toBeNull());
     expect(screen.getAllByTestId('entry-row')).toHaveLength(2);
-    expect(within(screen.getAllByTestId('entry-actions')[0]!).queryByRole('button', { name: 'Actions for Continue p1' })).toBeNull();
     // Focus stays on the row rather than dropping to the page with the menu's trigger.
     expect(document.activeElement).toBe(row);
   });

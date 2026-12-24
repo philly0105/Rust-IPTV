@@ -19,6 +19,7 @@ import { useDigitEntry } from '../hooks/useDigitEntry';
 import { displayPrefsOf, useDisplayPrefs } from '../hooks/useDisplayPrefs';
 import { useNow } from '../hooks/useNow';
 import { usePagedChannels } from '../hooks/usePagedChannels';
+import { refreshNowNext } from '../hooks/refreshNowNext';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useStalkerPreviews } from '../hooks/useStalkerPreviews';
 import { useXtreamGridPrograms } from '../hooks/useXtreamGridPrograms';
@@ -1082,7 +1083,6 @@ export function EpgGridPage() {
   const clockPositionRef = useRef(clockPosition);
   clockPositionRef.current = clockPosition;
   useLayoutEffect(() => {
-    stickyTitles.current.setClock(clockPosition, scrollX.current);
     if (scroller.current) updateGuideClock(scroller.current, clockPosition);
   }, [clockPosition, gridMounted]);
   const [hydration] = useState(createGuideHydrator);
@@ -1194,6 +1194,8 @@ export function EpgGridPage() {
   /** Presses that may scroll sideways on the compositor (touch, the horizontal scrollbar). */
   const heldPointers = useRef(new Set<number>());
   const quickAction = useRef<QuickActionHandle>(null);
+  /** Offers the quick action of the cell under the pointer again: none is offered while the grid moves. */
+  const hoverAgain = useRef<(() => void) | null>(null);
   const observeHorizontalInput = useStable((markGesture: boolean = true) => {
     // Mark continuous motion for diagnostics. CSS sticky keeps clipped titles in place.
     // This marker has no CSS dependents: ancestor hover rules made every tile restyle here.
@@ -1209,6 +1211,7 @@ export function EpgGridPage() {
       if (scroller.current) delete scroller.current.dataset.guideScrolling;
       if (heldPointers.current.size === 0) setPinsMoving(false);
       setBufferStart(guideDataStart(viewAtRef.current));
+      hoverAgain.current?.();
     }, GRID_HORIZONTAL_IDLE_MS);
   });
   useEffect(() => () => {
@@ -1516,19 +1519,32 @@ export function EpgGridPage() {
   const aboutChannel = own?.channel ?? playingRowChannel ?? (lead?.list === listKey ? lead.channel : undefined);
   // What was on when it was chosen gives way to what is on now.
   const rolls = !own || (own.live && (!own.program || programWhen(own.program, now) !== 'now'));
-  // A channel whose row is not on screen (the one that plays, further down) has no guide in the grid's
-  // answers: the app's own now-and-next has it.
-  const askNow = !!aboutChannel && rolls && gridMounted && programsFor(aboutChannel) === undefined && !gridError;
+  const aboutKey = aboutChannel && itemKey(aboutChannel.ref);
+  /** What the top last had as on now: other hours on screen have no word of it. */
+  const lastOn = useRef<{ key: ItemKey; program: EpgProgram } | null>(null);
+  const inGrid = aboutChannel && rolls ? onAir(aboutChannel) : undefined;
+  if (inGrid && aboutKey) lastOn.current = { key: aboutKey, program: inGrid };
+  const held = lastOn.current?.key === aboutKey ? lastOn.current?.program : undefined;
+  const on = inGrid ?? (held && programWhen(held, now) === 'now' ? held : undefined);
+  // The app's own now-and-next has what the grid's answers do not: a channel whose row is not on screen
+  // (the one that plays, further down), and what is on now while the grid shows another day.
+  const gridTells = !!aboutKey && gridsLoaded && gridEntry(aboutKey).fresh && now >= dataStart && now < dataEnd;
+  const askNow = !!aboutChannel && rolls && !on && !gridTells && gridMounted && !gridError;
   const nowNext = useRpcQuery('epg.nowNext', nowNextArgs(aboutChannel ? [aboutChannel.ref] : NO_REFS, prefs.epgOffsetMinutes), { enabled: askNow, staleTime: 60_000 });
+  const told = askNow && aboutKey ? nowNext.data?.[aboutKey]?.now : undefined;
+  const toldNow = useMemo(() => told && shiftPrograms([told], prefs.epgOffsetMinutes)[0], [told, prefs.epgOffsetMinutes]);
+  const toldOver = !!toldNow && programWhen(toldNow, now) === 'past';
+  useEffect(() => {
+    if (toldOver) refreshNowNext(queryClient, now);
+  }, [toldOver, queryClient, now]);
   const subject = useMemo((): GuideSubject | null => {
     if (!aboutChannel) return null;
     if (!rolls) return { channel: aboutChannel, program: own?.program };
-    if (!askNow) return { channel: aboutChannel, program: onAir(aboutChannel) };
-    if (!nowNext.data) return nowNext.error ? { channel: aboutChannel } : null;
-    const p = nowNext.data[itemKey(aboutChannel.ref)]?.now;
-    return { channel: aboutChannel, program: p && shiftPrograms([p], prefs.epgOffsetMinutes)[0] };
-    // onAir reads the guide's answers, which the row's own list stands for.
-  }, [aboutChannel, own, rolls, askNow, nowNext.data, nowNext.error, prefs.epgOffsetMinutes, now, aboutChannel && programsFor(aboutChannel)]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (on || !askNow) return { channel: aboutChannel, program: on };
+    // Until it is known what follows, the top keeps what has just ended.
+    if (!nowNext.data && !nowNext.error) return held ? { channel: aboutChannel, program: held } : null;
+    return { channel: aboutChannel, program: toldNow };
+  }, [aboutChannel, own, rolls, on, held, askNow, nowNext.data, nowNext.error, toldNow]);
   const shownSubject = useSettledSubject(subject, offsetMs);
   const subjectChannel = subject && itemKey(subject.channel.ref);
   /** The programme whose details are open. */
@@ -2038,8 +2054,9 @@ export function EpgGridPage() {
   };
   /** The chosen programme pressed again: watch it, live or from the archive; one that can only be waited for shows its details. */
   const activate = useStable((channel: Channel, program?: EpgProgram) => {
-    // What plays already is only given the window: asking for it again would open a second stream.
-    if (playingAs({ channel, program }) && usePlayerStore.getState().status !== 'error') return void openPlayer();
+    // What plays from the archive already is only given the window: its link again would open a second
+    // stream. For a live channel the player sees to that itself.
+    if (playingAs({ channel, program }) === 'archive' && usePlayerStore.getState().status !== 'error') return void openPlayer();
     const when = program ? programWhen(program, now) : 'now';
     if (when === 'now') playLive(channel);
     else if (program && when === 'past' && canCatchUp(program, channel, ownKind(channel), now)) catchup(channel, program);
@@ -2049,6 +2066,17 @@ export function EpgGridPage() {
   // What the memoised rows do: one stable object, each entry reading the latest render.
   /** The pointer is down on a cell: the focus that brings chooses nothing yet, the click will. A drag starts so too. */
   const aimed = useRef(false);
+  useEffect(() => {
+    const release = () => {
+      aimed.current = false;
+    };
+    window.addEventListener('pointerup', release, true);
+    window.addEventListener('pointercancel', release, true);
+    return () => {
+      window.removeEventListener('pointerup', release, true);
+      window.removeEventListener('pointercancel', release, true);
+    };
+  }, []);
   const aimCell = useStable((channel: Channel, program: EpgProgram) => {
     aimed.current = true;
     void fetchProgramDescription(queryClient, channel.ref, program, offsetMs);
@@ -2062,7 +2090,6 @@ export function EpgGridPage() {
     if (!aimed.current) choose(channel, program);
   });
   const pressCell = useStable((row: number, channel: Channel, program: EpgProgram | undefined, again: boolean) => {
-    aimed.current = false;
     putCursor(row, program);
     choose(channel, program);
     // A phone has the room for the choice at the top, and for what to do about it in a sheet.
@@ -2079,11 +2106,12 @@ export function EpgGridPage() {
   const hovers = useMediaQuery('(hover: hover)');
   const hoverCell = useStable((row: number, channel: Channel, program: EpgProgram | undefined, cell?: HTMLElement) => {
     if (!hovers) return;
+    hoverAgain.current = program && cell ? () => void (cell.matches(':hover') && hoverCell(row, channel, program, cell)) : null;
     if (!program || !cell || horizontalScrolling.current) return quickAction.current?.hide();
     // Where the cell is cut or ends, worked out from its times: a sweep across the grid measures nothing.
     const at = (time: number) => ((time - start) / MINUTE) * pxPerMin;
     const when = programWhen(program, now);
-    // The words of what is on start at the now line.
+    // The words of what is on mostly start at the now line.
     const from = Math.max(at(when === 'now' ? now : ms(program.start)), scrollX.current);
     const to = Math.min(at(ms(program.end)) - CELL_GAP_PX, scrollX.current + (viewWidth.current || pageWidth) - channelCol);
     const room = (to - from) / rowH;
@@ -2318,7 +2346,8 @@ export function EpgGridPage() {
               // The shell's skip link lands on the grid's current cell, past the tools.
               data-skip-target=""
               data-view-at={viewAtRef.current}
-              className="peer relative min-h-0 flex-1 cursor-grab overflow-auto overscroll-x-none overscroll-y-contain outline-none focus-visible:shadow-none"
+              // Its own outline would lie under the rows: the frame after it shows the focus.
+              className="peer relative min-h-0 flex-1 cursor-grab overflow-auto overscroll-x-none overscroll-y-contain outline-transparent focus-visible:shadow-none"
               style={{ overflowAnchor: 'none' }}
             >
               <div
@@ -2415,6 +2444,7 @@ export function EpgGridPage() {
                 after 150 ms: the brief holds of a time step (16-98 ms) would flash it. */}
             <span
               aria-hidden
+              data-testid="epg-grid-focus"
               className="pointer-events-none absolute inset-1 z-40 rounded-lg opacity-0 shadow-[inset_0_0_0_0.1875rem_var(--color-focus)] transition-opacity duration-0 peer-focus-visible:opacity-100 peer-focus-visible:delay-150"
             />
             <GuideNotices

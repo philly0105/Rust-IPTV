@@ -65,10 +65,11 @@ function Tile({ game, channel, on, playing, id, panel, onChoose }: StripGame & {
           );
         })}
       </span>
-      <span className="grid max-w-33 min-w-0 content-center gap-1 text-caption leading-4">
-        <span className={cn('truncate font-semibold tabular', live ? 'text-live' : 'text-fg')}>{status}</span>
+      <span className="grid min-w-0 content-center gap-1 text-caption leading-4">
+        {/* A start is never cut; ESPN's own words for a delay can be long. */}
+        <span className={cn('font-semibold tabular', live ? 'text-live' : 'text-fg', game.phase === 'scheduled' ? 'whitespace-nowrap' : 'max-w-33 truncate')}>{status}</span>
         {under ? (
-          <span dir="auto" className="truncate text-match-parent text-fg-muted">
+          <span dir="auto" className="max-w-33 truncate text-match-parent text-fg-muted">
             {under}
           </span>
         ) : null}
@@ -108,7 +109,10 @@ export function ScoreStrip({
     if (by !== 0) list.scrollBy?.({ left: by, behavior: motionOff() ? 'auto' : 'smooth' });
   }, [current]);
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const at = games.findIndex((g) => g.game.key === current);
+    const tabs = [...(row.current?.querySelectorAll<HTMLElement>('[role="tab"]') ?? [])];
+    // From the tile with the focus: with the key held down, the picture is a step or two behind.
+    const focused = tabs.findIndex((tab) => tab === document.activeElement);
+    const at = focused >= 0 ? focused : games.findIndex((g) => g.game.key === current);
     const rtl = getComputedStyle(e.currentTarget).direction === 'rtl';
     const step = e.key === 'ArrowRight' ? (rtl ? -1 : 1) : e.key === 'ArrowLeft' ? (rtl ? 1 : -1) : 0;
     const to = e.key === 'Home' ? 0 : e.key === 'End' ? games.length - 1 : step ? at + step : -1;
@@ -116,7 +120,7 @@ export function ScoreStrip({
     if (!next) return;
     e.preventDefault();
     onChoose(next.game.key);
-    row.current?.querySelectorAll<HTMLElement>('[role="tab"]')[to]?.focus({ preventScroll: true });
+    tabs[to]?.focus({ preventScroll: true });
   };
   return (
     <ChipRow ref={row} role="tablist" aria-label={t('strip')} onKeyDown={onKeyDown} gap="gap-2.5" data-testid="sports-strip">

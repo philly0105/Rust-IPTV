@@ -1,10 +1,10 @@
 /**
- * The first-run tour (contract C7): three steps, each a card beside a
- * spotlight on its `[data-tour]` anchor, or a centred card when the anchor
- * is missing or off screen. The card points at its anchor with a small
- * arrow. Opened automatically after the first source (SS-6) it is a single
- * coach mark on search and the command palette, with "Show me around" to
- * grow it into the three steps.
+ * The first-run tour (contract C7): three steps, each a card beside what it
+ * talks about, which stays bright in a ring while the rest of the window
+ * steps back; a centred card when that is missing. It is about Home and the
+ * bar over it, so it goes there first. Opened automatically after the first
+ * source (SS-6) it is a single card on Search over the page that is open,
+ * with "Show me around" to grow it into the three steps.
  *
  * It is modal: a full-window layer catches pointer input, focus stays in the
  * card (Tab wraps, a click on the card's text focuses the card, a focus that
@@ -15,27 +15,28 @@
  * reduced motion nothing moves: the spotlight and card jump between anchors.
  */
 
-import { Check } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useLocation, useNavigate } from 'react-router';
 
+import { leaveFullWindow } from '@/features/player/windowHistory';
 import { Button, cn, focusableIn, Kbd } from '@/ui';
 
 import { useOnboardingStrings } from '../strings';
-import { centred, placeCard, spotlightBox, type Box, type CardArrow } from './placement';
+import { centred, placeCard, spotlightBox, type Box } from './placement';
 import { COACH_STEPS, findAnchor, TOUR_STEPS, type TourAnchor, type TourStep } from './steps';
 
 export type TourResult = 'finished' | 'skipped';
 
 export interface TourProps {
   onClose: (result: TourResult) => void;
-  /** The single coach mark of the automatic first-run tour (`COACH_STEPS`) instead of the three steps. */
+  /** The single card of the automatic first-run tour (`COACH_STEPS`) instead of the three steps. */
   coach?: boolean;
 }
 
 /** Until the card is measured: about its real size, so the first frame lands close. */
-const CARD_ESTIMATE = { width: 352, height: 232 };
-/** How often a missing or moving anchor is looked up again (rail sources load late, layouts shift). */
+const CARD_ESTIMATE = { width: 384, height: 224 };
+/** How often a missing or moving anchor is looked up again (Home's hero comes in with its data). */
 export const ANCHOR_POLL_MS = 300;
 
 /** True for a node inside a modal layer other than the tour's own (a Dialog opened above it). The caller rules out the tour's layer first. */
@@ -69,7 +70,7 @@ function useAnchorBox(anchor: TourAnchor): Box | null {
       const next = r ? { top: r.top, left: r.left, width: r.width, height: r.height } : null;
       setBox((prev) => (sameBox(prev, next) ? prev : next));
     };
-    // A rail scrolled past the anchor: bring it in once per step (instantly; no smooth scroll to honour).
+    // Home scrolled past the anchor: bring it in once per step (instantly; no smooth scroll to honour).
     findAnchor(anchor)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     measure();
     const schedule = () => {
@@ -89,57 +90,9 @@ function useAnchorBox(anchor: TourAnchor): Box | null {
   return box;
 }
 
-/**
- * Where the tour is: one dot per step, the current one stretched and in the accent's mark tone
- * (progress is an accent use), the ones to come in a quiet tone that still shows on the card.
- * Decorative; the step's text ("Step 1 of 3") is for screen readers.
- */
-function StepDots({ step, total }: { step: number; total: number }) {
-  return (
-    <span aria-hidden className="flex items-center gap-1.5" data-testid="tour-dots">
-      {Array.from({ length: total }, (_, i) => (
-        <span
-          key={i}
-          className={cn(
-            'h-1.5 rounded-full motion-safe:transition-[width,background-color] motion-safe:duration-(--duration-base)',
-            i === step ? 'w-4 bg-accent-mark' : i < step ? 'w-1.5 bg-fg-subtle' : 'w-1.5 bg-fg-subtle/50',
-          )}
-        />
-      ))}
-    </span>
-  );
-}
-
-/**
- * The card's pointer at its anchor: a small square turned 45 degrees, half outside the card's
- * edge, in the card's own fill and outline, so card and arrow read as one shape.
- */
-function Arrow({ arrow }: { arrow: CardArrow }) {
-  const at = arrow.offset - 6;
-  const style =
-    arrow.edge === 'left'
-      ? { left: -7, top: at }
-      : arrow.edge === 'right'
-        ? { right: -7, top: at }
-        : arrow.edge === 'top'
-          ? { top: -7, left: at }
-          : { bottom: -7, left: at };
-  const sides = { left: 'border-b border-l', right: 'border-t border-r', top: 'border-l border-t', bottom: 'border-r border-b' }[arrow.edge];
-  return (
-    <span
-      aria-hidden
-      dir="ltr"
-      data-testid="tour-arrow"
-      data-edge={arrow.edge}
-      className={cn('pointer-events-none absolute size-3 rotate-45 border-edge bg-surface', sides)}
-      style={style}
-    />
-  );
-}
-
 export function Tour({ onClose, coach: startCoach = false }: TourProps) {
   const { t, ready } = useOnboardingStrings();
-  // The coach mark can grow into the full tour ("Show me around") without closing.
+  // The single card can grow into the full tour ("Show me around") without closing.
   const [steps, setSteps] = useState<readonly TourStep[]>(startCoach ? COACH_STEPS : TOUR_STEPS);
   const [step, setStep] = useState(0);
   const [announcement, setAnnouncement] = useState('');
@@ -148,6 +101,8 @@ export function Tour({ onClose, coach: startCoach = false }: TourProps) {
   const last = step === total - 1;
   const coach = total === 1;
   const box = useAnchorBox(current.anchor);
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
   const vp = useViewport();
   const layerRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
@@ -176,6 +131,16 @@ export function Tour({ onClose, coach: startCoach = false }: TourProps) {
     },
     [step, steps, total, close, t],
   );
+
+  useEffect(() => {
+    if (coach) return;
+    // The steps are about the app around the player: over Home, a player that fills the window goes
+    // to its strip. For another page it steps aside by itself (PageFollower).
+    if (pathname !== '/dashboard') void navigate('/dashboard');
+    else void leaveFullWindow();
+    // As the steps begin; what is opened later is not the tour's to undo.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [coach]);
 
   const showAround = () => {
     setSteps(TOUR_STEPS);
@@ -280,7 +245,6 @@ export function Tour({ onClose, coach: startCoach = false }: TourProps) {
   const rtl = document.documentElement.dir === 'rtl';
   const spot = box ? spotlightBox(box, vp.width, vp.height) : null;
   const place = spot ? placeCard(spot, cardSize, vp.width, vp.height, rtl) : centred(cardSize, vp.width, vp.height);
-  const Icon = current.icon;
 
   return createPortal(
     <div ref={layerRef} className="fixed inset-0 z-50" data-testid="tour" data-tour-step={current.anchor}>
@@ -294,8 +258,8 @@ export function Tour({ onClose, coach: startCoach = false }: TourProps) {
           dir="ltr"
           data-testid="tour-spotlight"
           className={cn(
-            'pointer-events-none fixed top-0 left-0 rounded-md will-change-transform',
-            'shadow-[0_0_0_2px_var(--color-accent-mark),0_0_0_7px_var(--color-glow),0_0_0_200vmax_var(--color-scrim)]',
+            'pointer-events-none fixed top-0 left-0 rounded-sheet will-change-transform',
+            'shadow-[0_0_0_3px_var(--color-focus),0_0_0_200vmax_var(--color-scrim)]',
             'motion-safe:transition-[transform,width,height] motion-safe:duration-200 motion-safe:ease-out',
           )}
           style={{ width: spot.width, height: spot.height, transform: translateTo(spot.left, spot.top) }}
@@ -317,33 +281,25 @@ export function Tour({ onClose, coach: startCoach = false }: TourProps) {
         data-testid="tour-card"
         data-side={place.side}
         className={cn(
-          'fixed top-0 left-0 flex w-[min(22rem,calc(100vw-1.5rem))] flex-col rounded-xl border border-edge bg-surface text-fg shadow-3 focus-visible:outline-none',
+          'fixed top-0 left-0 w-[min(24rem,calc(100vw-1.5rem))] rounded-sheet bg-deep px-7 pt-6 pb-5 text-fg shadow-3 focus-visible:shadow-3 focus-visible:outline-none',
           'motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out',
         )}
         style={{ transform: translateTo(place.left, place.top) }}
       >
-        {spot && place.arrow ? <Arrow arrow={place.arrow} /> : null}
-        <div className="flex items-center gap-3 px-5 pt-5">
-          <span aria-hidden className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg border border-edge bg-surface-2 text-fg">
-            <Icon size={18} />
-          </span>
+        <div key={step} className="motion-safe:animate-fade-in" data-testid="tour-body">
           {coach ? null : (
-            // The dots show the step; this says it to screen readers.
-            <p className="sr-only" data-testid="tour-progress">
+            <p className="mb-1.5 text-body-sm text-fg-subtle tabular-nums" data-testid="tour-progress">
               {t('tourStep', { current: step + 1, total })}
             </p>
           )}
-        </div>
-        <div key={step} className="px-5 pt-3 motion-safe:animate-fade-in" data-testid="tour-body">
-          <h2 id={titleId} className="text-title-sm">
+          <h2 id={titleId} className="text-title">
             {t(current.titleKey)}
           </h2>
-          <p id={textId} className="mt-1.5 text-body-sm text-fg-muted">
-            {current.touchTextKey ? (
-              // The same coarse-pointer rule as the key hints below.
+          <p id={textId} className="mt-2 text-body text-pretty text-fg-muted">
+            {current.phoneTextKey ? (
               <>
-                <span className="pointer-coarse:hidden">{t(current.textKey)}</span>
-                <span className="hidden pointer-coarse:inline">{t(current.touchTextKey)}</span>
+                <span className="max-sm:hidden">{t(current.textKey)}</span>
+                <span className="sm:hidden">{t(current.phoneTextKey)}</span>
               </>
             ) : (
               t(current.textKey)
@@ -352,7 +308,7 @@ export function Tour({ onClose, coach: startCoach = false }: TourProps) {
           {current.anchor === 'search' && (
             // Keyboard hints mean nothing on a phone or tablet: hidden when the main pointer is a
             // finger (the same coarse-pointer rule as the hover prefetch).
-            <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs text-fg-muted pointer-coarse:hidden" data-testid="tour-hints">
+            <ul className="mt-4 flex flex-wrap gap-x-5 gap-y-2.5 text-body-sm text-fg-muted pointer-coarse:hidden" data-testid="tour-hints">
               <li className="flex items-center gap-1.5">
                 <Kbd combo="mod+f" />
                 {t('tourHintSearch')}
@@ -368,37 +324,28 @@ export function Tour({ onClose, coach: startCoach = false }: TourProps) {
             </ul>
           )}
         </div>
-        <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-divider px-5 py-3">
+        {/* The quiet way out lines up with the text above it: its pill shows only under the pointer. */}
+        <div className="mt-6 flex flex-wrap items-center justify-end gap-2">
           {coach ? (
-            // One card: nothing to skip and no steps to count; the full tour is offered instead.
-            <Button variant="ghost" size="sm" onClick={showAround} className="-ms-2 me-auto" data-testid="tour-show-around">
+            // One card: nothing to skip and no steps to count; the full tour is offered instead. The
+            // keys keep this button and Skip two buttons: as one, the focus stayed on it, and a second
+            // Enter skipped the tour that had just begun.
+            <Button key="around" variant="ghost" onClick={showAround} className="-ms-4 me-auto" data-testid="tour-show-around">
               {t('tourShowAround')}
             </Button>
           ) : (
-            <>
-              {!last && (
-                <Button variant="ghost" size="sm" onClick={() => close('skipped')} className="-ms-2">
-                  {t('tourSkip')}
-                </Button>
-              )}
-              <span className="flex flex-1 justify-center">
-                <StepDots step={step} total={total} />
-              </span>
-              {step > 0 && (
-                <Button variant="secondary" size="sm" onClick={() => go(-1)}>
-                  {t('tourBack')}
-                </Button>
-              )}
-            </>
+            !last && (
+              <Button key="skip" variant="ghost" onClick={() => close('skipped')} className="-ms-4 me-auto">
+                {t('tourSkip')}
+              </Button>
+            )
           )}
-          <Button
-            ref={primaryRef}
-            variant="primary"
-            size="sm"
-            onClick={() => go(1)}
-            icon={last ? <Check aria-hidden size={16} /> : undefined}
-            data-testid="tour-next"
-          >
+          {step > 0 && (
+            <Button variant="secondary" onClick={() => go(-1)}>
+              {t('tourBack')}
+            </Button>
+          )}
+          <Button ref={primaryRef} variant="primary" onClick={() => go(1)} data-testid="tour-next">
             {coach ? t('tourGotIt') : last ? t('tourDone') : t('tourNext')}
           </Button>
         </div>

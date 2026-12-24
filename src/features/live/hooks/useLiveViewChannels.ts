@@ -17,11 +17,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { LIVE_VIEW_ID, liveFavoritesArgs, liveRecentArgs } from '@/api/bootPrefetch';
 import { batchedItemQuery, rpcKey, useRpcQuery } from '@/api/query';
 import type { RpcResult } from '@/api/transport';
-import { itemKey, type Channel, type ContentType, type EpgNowNext, type FavoriteEntry, type ItemKey, type ItemRef, type RecentEntry } from '@/api/types';
+import { itemKey, type Channel, type ContentType, type EpgNowNext, type FavoriteEntry, type ItemRef, type RecentEntry } from '@/api/types';
 
-import { foldForFilter } from '../components/CategorySidebar';
 import { MINUTE, ms } from '../lib/epgTime';
+import { foldForFilter } from '../lib/groupFilter';
 import { refreshNowNext } from './refreshNowNext';
+import { useChannelExtras } from './useChannelExtras';
 import type { PagedChannels } from './usePagedChannels';
 
 export type LiveView = 'favorites' | 'recent';
@@ -49,6 +50,8 @@ const NO_ENTRIES: readonly ChannelEntry[] = [];
 /** A channel known by its ref, with what to draw should the catalog no longer have it. */
 export interface ChannelEntry {
   ref: ItemRef;
+  /** Its row, where that is at hand: it is not asked for again. */
+  channel?: Channel;
   snapshot: { title: string; subtitle?: string | null | undefined; posterUrl?: string | null | undefined };
 }
 
@@ -126,13 +129,13 @@ export function useEntryChannels(entries: readonly ChannelEntry[], args: EntryCh
   const near = entries.slice(nearFrom, range.end + AROUND + 1);
   // The rows asked for together go out as one `catalog.items` call: one call per row sent about 40
   // on open and re-rendered the page once per answer.
-  const items = useQueries({ queries: near.map((e) => batchedItemQuery(e.ref, CHANNEL_STALE_MS)) });
+  const items = useQueries({ queries: near.filter((e) => !e.channel).map((e) => batchedItemQuery(e.ref, CHANNEL_STALE_MS)) });
   // A new function whenever a channel arrives, so the rows read it.
   const stamp = items.map((i) => `${i.dataUpdatedAt}:${i.errorUpdatedAt}`).join(',');
   const getChannel = useCallback(
     (index: number): Channel | undefined => {
       const e = entries[index];
-      if (!e) return undefined;
+      if (!e || e.channel) return e?.channel;
       const state = queryClient.getQueryState<RpcResult<'catalog.item'>>(rpcKey('catalog.item', { ref: e.ref }));
       if (state?.data && 'isRadio' in state.data) return state.data;
       return state?.status === 'error' ? snapshotChannel(e) : undefined;
@@ -145,28 +148,26 @@ export function useEntryChannels(entries: readonly ChannelEntry[], args: EntryCh
   const b = Math.max(a, Math.floor(range.end / CHUNK));
   const refsA = useMemo((): ItemRef[] => entries.slice(a * CHUNK, (a + 1) * CHUNK).map((e) => e.ref), [entries, a]);
   const refsB = useMemo((): ItemRef[] => (b !== a ? entries.slice(b * CHUNK, (b + 1) * CHUNK).map((e) => e.ref) : []), [entries, a, b]);
-  const nnArgs = (refs: ItemRef[]) => (offsetMinutes ? { refs, offsetMinutes, withDescription: false } : { refs, withDescription: false });
-  const nnA = useRpcQuery('epg.nowNext', nnArgs(refsA), { enabled: refsA.length > 0, staleTime: 60_000 });
-  const nnB = useRpcQuery('epg.nowNext', nnArgs(refsB), { enabled: refsB.length > 0, staleTime: 60_000 });
-  const favA = useRpcQuery('favorites.contains', { refs: refsA }, { enabled: !allFavorites && refsA.length > 0 });
-  const favB = useRpcQuery('favorites.contains', { refs: refsB }, { enabled: !allFavorites && refsB.length > 0 });
-  const favSet = useMemo(() => new Set<ItemKey>([...(favA.data ?? []), ...(favB.data ?? [])].map(itemKey)), [favA.data, favB.data]);
+  const exA = useChannelExtras(refsA, offsetMinutes, { favorites: !allFavorites });
+  const exB = useChannelExtras(refsB, offsetMinutes, { favorites: !allFavorites });
 
   const getNowNext = useCallback(
     (index: number): EpgNowNext | undefined => {
       const e = entries[index];
       if (!e) return undefined;
       const key = itemKey(e.ref);
-      return nnA.data?.[key] ?? nnB.data?.[key];
+      return exA.nowNext?.[key] ?? exB.nowNext?.[key];
     },
-    [entries, nnA.data, nnB.data],
+    [entries, exA.nowNext, exB.nowNext],
   );
   const isFavorite = useCallback(
     (index: number) => {
       const e = entries[index];
-      return !!e && (allFavorites || favSet.has(itemKey(e.ref)));
+      if (!e) return false;
+      const key = itemKey(e.ref);
+      return allFavorites || exA.favorites.has(key) || exB.favorites.has(key);
     },
-    [allFavorites, entries, favSet],
+    [allFavorites, entries, exA.favorites, exB.favorites],
   );
 
   // Refresh now/next once an airing programme has ended, at most once per clock tick.
@@ -176,10 +177,19 @@ export function useEntryChannels(entries: readonly ChannelEntry[], args: EntryCh
     const guideNow = now - offsetMinutes * MINUTE;
     const ended = (nn: EpgNowNext) =>
       nn.now ? ms(nn.now.end) > 0 && ms(nn.now.end) <= guideNow : !!nn.next && ms(nn.next.start) > 0 && ms(nn.next.start) <= guideNow;
-    if ([nnA.data, nnB.data].some((m) => m && Object.values(m).some(ended))) refreshNowNext(queryClient, now);
-  }, [queryClient, now, offsetMinutes, nnA.data, nnB.data]);
+    if ([exA.answer, exB.answer].some((m) => m && Object.values(m).some(ended))) refreshNowNext(queryClient, now);
+  }, [queryClient, now, offsetMinutes, exA.answer, exB.answer]);
 
-  const guidePending = (refsA.length > 0 && nnA.isPending) || (refsB.length > 0 && nnB.isPending);
+  const guidePending = exA.pending || exB.pending;
+  const guidePendingAt = useCallback(
+    (index: number) => {
+      const chunk = Math.floor(index / CHUNK);
+      const extras = chunk === a ? exA : chunk === b ? exB : null;
+      const e = entries[index];
+      return !extras || (!!e && extras.awaits(e.ref));
+    },
+    [entries, a, b, exA, exB],
+  );
   return useMemo(() => {
     const loaded: { index: number; channel: Channel }[] = [];
     for (let i = nearFrom; i < nearFrom + near.length; i++) {
@@ -199,10 +209,11 @@ export function useEntryChannels(entries: readonly ChannelEntry[], args: EntryCh
       loaded,
       pageSize: CHUNK,
       guidePending,
+      guidePendingAt,
       guideUnavailable: false,
       retryGuide: () => undefined,
     };
     // `near` follows `entries` and the range.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [known, isLoading, error, entries, nearFrom, near.length, getChannel, getNowNext, isFavorite, setVisibleRange, guidePending, retry]);
+  }, [known, isLoading, error, entries, nearFrom, near.length, getChannel, getNowNext, isFavorite, setVisibleRange, guidePending, guidePendingAt, retry]);
 }

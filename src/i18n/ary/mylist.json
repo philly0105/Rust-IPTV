@@ -40,7 +40,6 @@
   "remove": "حيّد {{title}} من الليستة ديالي",
   "dragHandle": "جرّ باش تبدل الترتيب",
   "addedAgo": "تزاد {{time}}",
-  "filterLabel": "بيّن",
   "filterAll": "كلشي",
   "filterMovies": "الأفلام",
   "filterSeries": "السلاسل",
@@ -91,8 +90,5 @@
   "minutesLeft_two": "باقي جوج دقايق",
   "minutesLeft_few": "باقي {{count}} دقايق",
   "minutesLeft_many": "باقي {{count}} دقيقة",
-  "minutesLeft_other": "باقي {{count}} د",
-  "viewLabel": "العرض",
-  "viewGrid": "شبكة",
-  "viewList": "لائحة"
+  "minutesLeft_other": "باقي {{count}} د"
 }

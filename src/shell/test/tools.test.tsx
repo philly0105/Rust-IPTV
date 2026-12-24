@@ -1,5 +1,6 @@
 /** A page's row of tools: where it is held, and what the page's scrolling keeps clear of it. */
 import { cleanup, render, screen } from '@testing-library/react';
+import { createRef, type Ref } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Ident } from '../Ident';
@@ -21,7 +22,7 @@ class FakeIO {
 }
 
 /** The shell's scroller with 80 px kept for the bar, and a row 72 px high that is held 6 px over that. */
-function renderTools(position: string) {
+function renderTools(position: string, ref?: Ref<HTMLDivElement>) {
   FakeIO.margins = [];
   vi.stubGlobal('IntersectionObserver', FakeIO);
   const real = window.getComputedStyle.bind(window);
@@ -33,7 +34,7 @@ function renderTools(position: string) {
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(72);
   render(
     <main id="main" data-shell-outlet="">
-      <Tools>
+      <Tools ref={ref}>
         <button type="button">All</button>
       </Tools>
     </main>,
@@ -48,6 +49,16 @@ describe('Tools', () => {
     expect(FakeIO.margins).toEqual(['-74px 0px 0px 0px']);
     // What the page scrolls to stops 12 px below the row.
     expect(page.style.scrollPaddingTop).toBe('158px');
+    // Its own controls stand in what is kept clear, and are counted from under it: focus on them scrolls nothing.
+    const row = page.querySelector<HTMLElement>('[data-page-tools]')!;
+    expect(row.style.getPropertyValue('--tools-kept')).toBe('84px');
+    expect(row.className).toContain('data-stuck:[&_:is(a,button,input)]:[scroll-margin-block:calc(var(--tools-kept)*-1)_var(--tools-kept)]');
+  });
+
+  it('gives the page its row as well, and measures it all the same', () => {
+    const ref = createRef<HTMLDivElement>();
+    expect(renderTools('sticky', ref).style.scrollPaddingTop).toBe('158px');
+    expect(ref.current).toBe(document.querySelector('[data-page-tools]'));
   });
 
   it('keeps nothing clear where it scrolls away with the page', () => {

@@ -43,8 +43,6 @@ export interface NavLinkDef {
   labelKey: string;
   icon: LucideIcon;
   end?: boolean;
-  /** First-run tour anchor (Run 3 C7, `src/features/onboarding/tour/steps.ts`). */
-  tour?: 'live' | 'vod';
   /**
    * Live TV, Movies or Series: the link opens that section of a source, picked for the page on
    * show (`watchLinks`), and is current by `sectionCurrent`. Its `to` here is where it leads while
@@ -86,11 +84,9 @@ export const WATCH_LINKS: readonly NavLinkDef[] = [
   { to: '/dashboard', labelKey: 'navDashboard', icon: House, noSourceNeeded: true },
   { to: '/search', labelKey: 'navSearch', icon: Search, noSourceNeeded: true },
   // A source's sections, with the icons of its own links (railLinks).
-  // The tour's first step points here: Live TV leads to a source with channels to watch (liveTabTarget).
-  { to: noSourcesTarget('live'), labelKey: 'railLive', icon: Tv, section: 'live', tour: 'live' },
+  { to: noSourcesTarget('live'), labelKey: 'railLive', icon: Tv, section: 'live' },
   { to: '/epg', labelKey: 'navGuide', icon: CalendarRange },
-  // The tour's movies step points here, or at My List when no source has movies.
-  { to: noSourcesTarget('movies'), labelKey: 'railMovies', icon: Clapperboard, section: 'movies', tour: 'vod' },
+  { to: noSourcesTarget('movies'), labelKey: 'railMovies', icon: Clapperboard, section: 'movies' },
   { to: noSourcesTarget('series'), labelKey: 'railSeries', icon: Layers, section: 'series' },
   // A tab per streaming service found in the playlists' group names, beside the catalog it draws on.
   { to: '/streaming', labelKey: 'navStreaming', icon: MonitorPlay, streaming: true },
@@ -101,9 +97,7 @@ export const WATCH_LINKS: readonly NavLinkDef[] = [
 ];
 
 export const LIBRARY_LINKS: readonly NavLinkDef[] = [
-  // The tour's "Movies, series and My List" step falls back on Library's link in the bar, which
-  // stands for this page: unlike Movies, which a bar with no movies leaves out, it is always there.
-  { to: '/my-list', labelKey: 'navMyList', icon: Bookmark, tour: 'vod' },
+  { to: '/my-list', labelKey: 'navMyList', icon: Bookmark },
   { to: '/favorites', labelKey: 'navFavorites', icon: Heart },
   // Run 2: custom channel lists and watch stats reuse their pages' titles.
   // A list can be created before any source is added.
@@ -158,8 +152,8 @@ export function rememberRouteSource(pathname: string): void {
 
 /**
  * Where the Live TV tab goes: the live channels of the source the user last opened, when it still
- * exists and has channels; else the first source with channels that imported cleanly (as the
- * tour's Live step picks it), else the first with channels at all, else the first source's home
+ * exists and has channels; else the first source with channels that imported cleanly, else the
+ * first with channels at all, else the first source's home
  * (a VOD-only account opens on its movies). Null with no sources.
  */
 export function liveTabTarget(sources: readonly Source[] | undefined, lastSourceId: string | null): string | null {
@@ -272,7 +266,6 @@ export interface BarLink {
   labelKey: string;
   icon: LucideIcon;
   dim?: boolean;
-  tour?: 'live' | 'vod' | 'search';
   activity?: 'any';
 }
 
@@ -288,13 +281,13 @@ export function barLinks(sources: readonly Source[] | undefined, preferredId: st
   const watch = watchLinks(sources, preferredId, streaming).flatMap((l): BarLink[] => {
     const id = l.section ?? BAR_IDS[l.to];
     if (!id) return [];
-    return [{ id, to: l.to, labelKey: BAR_LABELS[id] ?? l.labelKey, icon: l.icon, ...(l.dim ? { dim: true } : {}), ...(l.tour ? { tour: l.tour } : {}) }];
+    return [{ id, to: l.to, labelKey: BAR_LABELS[id] ?? l.labelKey, icon: l.icon, ...(l.dim ? { dim: true } : {}) }];
   });
   return [
     ...watch,
     // Downloads and recordings run on pages inside Library, so their mark shows on it.
-    { id: 'library', to: LIBRARY_LINKS[0]!.to, labelKey: 'navGroupLibrary', icon: Library, tour: 'vod', activity: 'any' },
-    { id: 'search', to: '/search', labelKey: 'navSearch', icon: Search, tour: 'search' },
+    { id: 'library', to: LIBRARY_LINKS[0]!.to, labelKey: 'navGroupLibrary', icon: Library, activity: 'any' },
+    { id: 'search', to: '/search', labelKey: 'navSearch', icon: Search },
   ];
 }
 

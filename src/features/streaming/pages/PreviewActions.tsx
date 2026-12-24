@@ -33,7 +33,7 @@ export function PreviewActions({ view }: { view: TitleView }) {
         to={href}
         aria-label={t('moreInfo')}
         title={t('moreInfo')}
-        className={buttonClass('secondary', 'sm', `w-8 px-0 ${TOUCH_TARGET_SQUARE}`)}
+        className={buttonClass('secondary', 'sm', `size-9 px-0 ${TOUCH_TARGET_SQUARE}`)}
         data-svc="action"
         data-variant="secondary"
         data-icon-only="true"

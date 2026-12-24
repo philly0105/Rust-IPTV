@@ -11,6 +11,7 @@ import { addManualEpgUrl, epgRows, removeManualEpgUrl, setEpgUrlEnabled } from '
 import { absoluteTime, formatCount, relativeTime } from '../lib/format';
 import { redactText, redactUrl } from '../lib/redact';
 import { Field } from './Field';
+import { FORM_LIST } from './parts';
 
 /** When a guide URL last loaded and how many programmes it had, or why it failed; nothing before its first load. */
 function GuideStatusLine({ status }: { status: EpgSourceStatus | undefined }) {
@@ -106,18 +107,18 @@ export function EpgLinksEditor({
 
   return (
     <div className="flex flex-col gap-5">
-      <p className="text-sm text-fg-muted">{t('epgLinksHint')}</p>
+      <p className="text-body-sm text-fg-muted">{t('epgLinksHint')}</p>
       {rows.length === 0 ? (
-        <p className="rounded-md border border-dashed border-edge px-4 py-6 text-center text-sm text-fg-muted">{t('epgLinksEmpty')}</p>
+        <p className="rounded-xl bg-field px-4 py-6 text-center text-body-sm text-fg-muted">{t('epgLinksEmpty')}</p>
       ) : (
-        <ul className="flex flex-col divide-y divide-divider rounded-md border border-edge" aria-label={t('epgLinks')}>
+        <ul className={FORM_LIST} aria-label={t('epgLinks')}>
           {rows.map((row) => {
             // Xtream's detected xmltv.php link carries the account password.
             const shown = redactUrl(row.url);
             return (
-              <li key={row.url} className="flex items-center gap-3 px-3 py-2.5">
+              <li key={row.url} className="flex items-center gap-3 px-4 py-3">
                 <div className="flex min-w-0 flex-1 flex-col gap-1">
-                  <span className={`truncate font-mono text-sm ${row.enabled ? 'text-fg' : 'text-fg-subtle line-through'}`} title={shown} data-testid="epg-link-url">
+                  <span className={`truncate font-mono text-body-sm ${row.enabled ? 'text-fg' : 'text-fg-subtle line-through'}`} title={shown} data-testid="epg-link-url">
                     {shown}
                   </span>
                   <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
@@ -136,12 +137,12 @@ export function EpgLinksEditor({
                 {row.origin === 'manual' ? (
                   <IconButton
                     label={t('epgRemoveUrl', { url: shown })}
-                    icon={<Trash2 aria-hidden className="size-4" />}
+                    icon={<Trash2 aria-hidden size={18} />}
                     disabled={disabled}
                     onClick={() => onChange(removeManualEpgUrl(value, row.url))}
                   />
                 ) : (
-                  <span aria-hidden className="size-9 shrink-0" />
+                  <span aria-hidden className="size-11 shrink-0" />
                 )}
               </li>
             );
@@ -174,7 +175,7 @@ export function EpgLinksEditor({
             />
           )}
         </Field>
-        <Button icon={<Plus aria-hidden className="size-4" />} disabled={disabled || !pendingUrl.trim()} onClick={add} className="mt-[1.625rem] shrink-0">
+        <Button icon={<Plus aria-hidden size={18} />} disabled={disabled || !pendingUrl.trim()} onClick={add} className="mt-[1.625rem] shrink-0">
           {t('epgAddButton')}
         </Button>
       </div>
@@ -198,7 +199,7 @@ export function EpgLinksEditor({
                 if (minutes !== null) onChange({ ...value, shiftMinutes: minutes });
               }}
             />
-            <span className="text-sm text-fg-muted">{t('epgShiftUnit')}</span>
+            <span className="text-body-sm text-fg-muted">{t('epgShiftUnit')}</span>
           </div>
         )}
       </Field>

@@ -7,21 +7,27 @@ import { create } from 'zustand';
 
 import { queryClient } from '@/api/query';
 import type { PlayerSource } from '@/api/types';
+import common from '@/i18n/en/common.json';
 import library from '@/i18n/en/library.json';
-// A channel row's menu is Live TV's (library-04), with the list and multi-view entries.
+// A channel's menu is Live TV's, with the list and multi-view entries.
 import lists from '@/i18n/en/lists.json';
 import live from '@/i18n/en/live.json';
 import multiview from '@/i18n/en/multiview.json';
+import mylist from '@/i18n/en/mylist.json';
+import shell from '@/i18n/en/shell.json';
 // The shared no-source state's actions come from the sources feature, in its namespace.
 import sources from '@/i18n/en/sources.json';
+import vod from '@/i18n/en/vod.json';
+import { useShortcut } from '@/shell/shortcuts';
+import { useShell, useShellStore } from '@/shell/store';
 
 export const i18n = i18next.createInstance();
 void i18n.use(initReactI18next).init({
   lng: 'en',
   fallbackLng: 'en',
-  ns: ['library', 'sources', 'live', 'lists', 'multiview'],
+  ns: ['library', 'common', 'shell', 'sources', 'live', 'lists', 'multiview', 'mylist', 'vod'],
   defaultNS: 'library',
-  resources: { en: { library, sources, live, lists, multiview } },
+  resources: { en: { library, common, shell, sources, live, lists, multiview, mylist, vod } },
   interpolation: { escapeValue: false },
   initAsync: false,
 });
@@ -68,23 +74,12 @@ export const playerModule = {
   PlayerStage: ({ className }: { className?: string }) => <div data-testid="player-stage" className={className} />,
 };
 
-/** The shell header: pages push title and actions into it; tests render the actions. */
-type FakeHeaderState = {
-  title: string;
-  subtitle?: string;
-  actions?: React.ReactNode;
-  search?: { placeholder: string };
-  back?: { onClick: () => void; label?: string };
-  section?: string;
-} | null;
-const useFakeHeader = create<{ header: FakeHeaderState }>(() => ({ header: null }));
-const setHeader = (header: FakeHeaderState) => useFakeHeader.setState({ header });
-export const shellModule = {
-  useShell: () => ({ setHeader }),
-  useShortcut: () => undefined,
-};
+/** What the pages use of the shell, without its layout. */
+export const shellModule = { useShell, useShortcut };
+
+/** The head a page asks for (its name, its back button, its actions and, on a phone, its search), drawn plainly. */
 function FakeHeader() {
-  const header = useFakeHeader((s) => s.header);
+  const header = useShellStore((s) => s.header);
   return (
     <header data-testid="fake-header">
       {/* The detail pages' Back (HeaderState.back), as the real header draws it. */}
@@ -117,24 +112,56 @@ export function installDomStubs(): void {
   Element.prototype.scrollIntoView ??= function scrollIntoView() {};
 }
 
+/** Answers media queries about the width as a window that wide (1rem is 16 px in them); undoes itself with what it returns. */
+export function atWidth(px: number): () => void {
+  const before = window.matchMedia;
+  const width = (value: string, unit: string) => Number(value) * (unit === 'rem' ? 16 : 1);
+  const answer = (query: string) => {
+    const m = /(min-width:|max-width:|width <|width >=)\s*([\d.]+)(px|rem)/.exec(query);
+    if (!m) return false;
+    const at = width(m[2]!, m[3]!);
+    return m[1] === 'max-width:' ? px <= at : m[1] === 'width <' ? px < at : px >= at;
+  };
+  window.matchMedia = ((query: string) => ({
+    matches: answer(query),
+    media: query,
+    onchange: null,
+    addEventListener() {},
+    removeEventListener() {},
+    addListener() {},
+    removeListener() {},
+    dispatchEvent: () => false,
+  })) as unknown as typeof window.matchMedia;
+  return () => {
+    window.matchMedia = before;
+  };
+}
+
 export function renderAt(path: string, routes: { path: string; element: React.ReactNode }[]) {
   queryClient.clear();
   queryClient.setDefaultOptions({ queries: { retry: false, gcTime: 0 } });
-  useFakeHeader.setState({ header: null });
+  useShellStore.setState({ header: null, headerOwner: null });
   return render(
     <QueryClientProvider client={queryClient}>
       <I18nextProvider i18n={i18n}>
         <MemoryRouter initialEntries={[path]}>
           <FakeHeader />
-          <Routes>
-            {routes.map((r) => (
-              <Route key={r.path} path={r.path} element={r.element} />
-            ))}
-          </Routes>
+          <main id="main" tabIndex={-1}>
+            <Routes>
+              {routes.map((r) => (
+                <Route key={r.path} path={r.path} element={r.element} />
+              ))}
+            </Routes>
+          </main>
         </MemoryRouter>
       </I18nextProvider>
     </QueryClientProvider>,
   );
+}
+
+/** Favorites as lines, one entry on each with its own buttons, where it would show tiles and posters. */
+export function favoritesAsLines(): void {
+  localStorage.setItem('favorites.view', 'list');
 }
 
 /** i18n only, for rendering a single component outside a page. */

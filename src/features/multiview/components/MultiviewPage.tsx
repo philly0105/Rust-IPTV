@@ -405,7 +405,7 @@ export function MultiviewPage() {
   const area = t('shortcutArea');
   const hasTiles = count > 0;
   useShortcut(
-    'digit',
+    '1-4',
     (e) => {
       const n = Number(e.key);
       const tile = useMultiviewStore.getState().tiles[n - 1];

@@ -130,8 +130,8 @@ export function ImportProgressView({ entry, compact, onCancel, cancelling, cance
 
   if (phase === 'cancelled') {
     return (
-      <div className="flex items-start gap-2.5 text-sm" data-testid="import-progress" data-phase={phase}>
-        <CircleSlash aria-hidden className="mt-0.5 size-4 shrink-0 text-fg-subtle" />
+      <div className="flex items-start gap-2.5 text-body-sm" data-testid="import-progress" data-phase={phase}>
+        <CircleSlash aria-hidden size={18} className="mt-px shrink-0 text-fg-subtle" />
         <p className="flex min-w-0 flex-wrap items-baseline gap-x-2">
           <span aria-live="polite" className="font-medium text-fg" data-testid="import-progress-phase">
             {label}
@@ -174,14 +174,14 @@ export function ImportProgressView({ entry, compact, onCancel, cancelling, cance
       data-phase={phase}
       data-waiting={waiting || undefined}
     >
-      <div className="flex items-center justify-between gap-3 text-sm">
+      <div className="flex items-center justify-between gap-3 text-body-sm">
         {/* Only the phase is live: counts tick many times a second on a big import and would flood a screen reader. */}
         <span aria-live="polite" className={clsx('min-w-0 truncate', phase === 'error' ? 'text-danger' : 'text-fg')} title={label} data-testid="import-progress-phase">
           {label}
         </span>
         <span className="flex shrink-0 items-center gap-2">
           {counts ? (
-            <span className="font-display tabular-nums text-fg-muted" data-testid={waiting ? 'import-progress-elapsed' : 'import-progress-counts'}>
+            <span className="tabular text-fg-muted" data-testid={waiting ? 'import-progress-elapsed' : 'import-progress-counts'}>
               {counts}
             </span>
           ) : null}
@@ -200,14 +200,14 @@ export function ImportProgressView({ entry, compact, onCancel, cancelling, cance
         </span>
       </div>
       <ProgressBar value={(fraction ?? 0) * 100} indeterminate={fraction === undefined && running} max={100} label={label} />
-      {errorSummary && !compact ? <p className="text-xs text-fg">{errorSummary}</p> : null}
+      {errorSummary && !compact ? <p className="text-caption text-fg">{errorSummary}</p> : null}
       {retry ? (
-        <p className="text-xs text-fg-muted" data-testid="import-retry">
+        <p className="text-caption text-fg-muted" data-testid="import-retry">
           {retry}
         </p>
       ) : detail && !compact ? (
         // The retry line replaces the core's English "Retrying the download ..." message.
-        <p className="truncate text-xs text-fg-subtle" title={detail} data-testid="import-progress-detail">
+        <p className="truncate text-caption text-fg-subtle" title={detail} data-testid="import-progress-detail">
           {detail}
         </p>
       ) : null}

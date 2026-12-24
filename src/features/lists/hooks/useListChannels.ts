@@ -11,6 +11,9 @@
  * Channels the provider dropped (`available: false`) are not rows of the
  * list; they come back separately in `unavailable` for the page to offer a
  * Remove.
+ *
+ * With `match` the rows are only the channels it takes (a search in the list),
+ * and the extras follow those.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -25,8 +28,10 @@ export interface ListChannels extends PagedChannels {
   entries: CustomListEntry[] | undefined;
   /** Entries whose channel the provider no longer offers. */
   unavailable: CustomListEntry[];
-  /** The rows: available channels in list order. */
+  /** The available channels in list order, whether or not `match` takes them. */
   channels: Channel[];
+  /** The guide has not answered yet for the row at `index`; once it has, even with nothing, it is not. */
+  guidePendingAt(index: number): boolean;
   /**
    * The list the rows belong to. Right after switching lists the previous
    * list's rows stay up (dimmed) until the new ones land; during that time
@@ -40,6 +45,8 @@ export interface ListChannelsOptions {
   now?: number;
   /** `settings.epgOffsetMinutes`. */
   epgOffsetMinutes?: number;
+  /** Which channels are rows; all of them without it. Keep it the same function while it takes the same ones. */
+  match?: ((channel: Channel) => boolean) | undefined;
   pageSize?: number;
 }
 
@@ -58,7 +65,7 @@ function useChunkExtras(refs: Channel['ref'][], offsetMinutes: number) {
   );
   const favs = useRpcQuery('favorites.contains', { refs }, { enabled: has });
   const favSet = useMemo(() => new Set<ItemKey>((favs.data ?? []).map(itemKey)), [favs.data]);
-  return { nowNext: nowNext.data, favSet };
+  return { nowNext: nowNext.data, pending: has && nowNext.isPending, favSet };
 }
 
 export function useListChannels(listId: string, opts: ListChannelsOptions = {}): ListChannels {
@@ -71,11 +78,13 @@ export function useListChannels(listId: string, opts: ListChannelsOptions = {}):
 
   const channels = useMemo(() => (entries ?? NO_ENTRIES).flatMap((e) => (e.available && e.channel ? [e.channel] : [])), [entries]);
   const unavailable = useMemo(() => (entries ?? NO_ENTRIES).filter((e) => !e.available || !e.channel), [entries]);
+  const { match } = opts;
+  const rows = useMemo(() => (match ? channels.filter(match) : channels), [channels, match]);
 
   const [chunks, setChunks] = useState<{ key: string; a: number; b: number }>({ key: listId, a: 0, b: 0 });
   const { a, b } = chunks.key === listId ? chunks : { a: 0, b: 0 };
-  const refsA = useMemo(() => channels.slice(a * size, (a + 1) * size).map((c) => c.ref), [channels, a, size]);
-  const refsB = useMemo(() => (b !== a ? channels.slice(b * size, (b + 1) * size).map((c) => c.ref) : []), [channels, a, b, size]);
+  const refsA = useMemo(() => rows.slice(a * size, (a + 1) * size).map((c) => c.ref), [rows, a, size]);
+  const refsB = useMemo(() => (b !== a ? rows.slice(b * size, (b + 1) * size).map((c) => c.ref) : []), [rows, a, b, size]);
   const exA = useChunkExtras(refsA, offsetMinutes);
   const exB = useChunkExtras(refsB, offsetMinutes);
 
@@ -88,24 +97,31 @@ export function useListChannels(listId: string, opts: ListChannelsOptions = {}):
     [listId, size],
   );
 
-  const getChannel = useCallback((i: number) => channels[i], [channels]);
+  const getChannel = useCallback((i: number) => rows[i], [rows]);
   const getNowNext = useCallback(
     (i: number): EpgNowNext | undefined => {
-      const ch = channels[i];
+      const ch = rows[i];
       if (!ch) return undefined;
       const key = itemKey(ch.ref);
       return exA.nowNext?.[key] ?? exB.nowNext?.[key];
     },
-    [channels, exA.nowNext, exB.nowNext],
+    [rows, exA.nowNext, exB.nowNext],
+  );
+  const guidePendingAt = useCallback(
+    (i: number) => {
+      const chunk = Math.floor(i / size);
+      return chunk === a ? exA.pending : chunk === b ? exB.pending : true;
+    },
+    [size, a, b, exA.pending, exB.pending],
   );
   const isFavorite = useCallback(
     (i: number) => {
-      const ch = channels[i];
+      const ch = rows[i];
       if (!ch) return false;
       const key = itemKey(ch.ref);
       return exA.favSet.has(key) || exB.favSet.has(key);
     },
-    [channels, exA.favSet, exB.favSet],
+    [rows, exA.favSet, exB.favSet],
   );
 
   // Refresh now/next once an airing programme has ended (or the next one after a gap began),
@@ -124,13 +140,13 @@ export function useListChannels(listId: string, opts: ListChannelsOptions = {}):
     }
   }, [now, offsetMinutes, exA.nowNext, exB.nowNext]);
 
-  const loaded = useMemo(() => channels.map((channel, index) => ({ index, channel })), [channels]);
+  const loaded = useMemo(() => rows.map((channel, index) => ({ index, channel })), [rows]);
   const error = listId ? items.error : null;
   const refetch = items.refetch;
   const retry = useCallback(() => void refetch(), [refetch]);
 
   return {
-    total: entries ? channels.length : undefined,
+    total: entries ? rows.length : undefined,
     getChannel,
     getNowNext,
     isFavorite,
@@ -141,6 +157,8 @@ export function useListChannels(listId: string, opts: ListChannelsOptions = {}):
     retry,
     loaded,
     pageSize: size,
+    guidePending: exA.pending || exB.pending,
+    guidePendingAt,
     guideUnavailable: false,
     retryGuide: noop,
     entries,

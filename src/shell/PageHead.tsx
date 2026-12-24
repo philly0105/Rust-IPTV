@@ -1,9 +1,9 @@
 import { ListTree } from 'lucide-react';
-import { memo, useEffect, type ReactNode } from 'react';
+import { memo, useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router';
 
-import { ChipRow, cn, IconButton, PAGE_COLUMN, SearchInput } from '@/ui';
+import { ChipRow, cn, IconButton, PAGE_COLUMN, SearchInput, useChipInView } from '@/ui';
 
 import { ActivityMark, ActivityText } from './activityMarks';
 import { LIBRARY_LINKS, libraryLink, SETUP_LINKS, sourcesFor, type NavLinkDef } from './navigation';
@@ -59,7 +59,7 @@ export function PanelToggle({ className }: { className?: string }) {
  * The page's own search field (header.search). Ctrl+F and `/` focus it (data-shell-search). On a
  * phone it folds into a magnifier until it is used.
  */
-export function HeadField({ search, phone = false }: { search: NonNullable<HeaderState['search']>; phone?: boolean }) {
+export function HeadField({ search, phone = false, className }: { search: NonNullable<HeaderState['search']>; phone?: boolean; className?: string }) {
   return (
     <SearchInput
       className={cn(
@@ -76,6 +76,7 @@ export function HeadField({ search, phone = false }: { search: NonNullable<Heade
           // The field's own padding is wider than the button: with it the input would run past the bar's end.
           '[&:not(:focus-within)>input:placeholder-shown]:cursor-pointer [&:not(:focus-within)>input:placeholder-shown]:px-0 [&:not(:focus-within)>input::placeholder]:text-transparent',
         ],
+        className,
       )}
       value={search.value}
       onChange={search.onChange}
@@ -111,7 +112,8 @@ function Subtitle({ text, end }: { text: string; end?: string }) {
         text
       ) : (
         <>
-          <span className="min-w-0 truncate">{head}</span>
+          {/* Not `truncate`: it would drop the space before the count. */}
+          <span className="min-w-0 overflow-hidden text-ellipsis">{head}</span>
           <span className="shrink-0">{end}</span>
         </>
       )}
@@ -144,9 +146,11 @@ function HeadTab({ link, current }: { link: NavLinkDef; current: boolean }) {
 
 /** The pages that share a head: Library's, and Sources with Settings. Links, so each keeps its address. */
 function HeadTabs({ label, links, current }: { label: string; links: readonly NavLinkDef[]; current: string | undefined }) {
+  const [row, setRow] = useState<HTMLDivElement | null>(null);
+  useChipInView(row, current, (list) => list.querySelector<HTMLElement>('[aria-current="page"]'));
   return (
     <nav aria-label={label} data-testid="head-tabs" className="min-w-0 max-w-full">
-      <ChipRow wrapperClassName="rounded-control p-1 pill-dark" className="rounded-control" gap="gap-0.5">
+      <ChipRow ref={setRow} wrapperClassName="rounded-control p-1 pill-dark" className="rounded-control" gap="gap-0.5">
         {links.map((link) => (
           <HeadTab key={link.to} link={link} current={link.to === current} />
         ))}
@@ -162,8 +166,9 @@ function useHeadTabs(phone: boolean): { title: string | null; tabs: ReactNode } 
   const library = libraryLink(pathname);
   if (library) {
     const label = t('navGroupLibrary');
-    // A page inside one of them (a list, a video of yours) has a name of its own and a way back.
-    const own = pathname === library.to || pathname.startsWith('/s/');
+    // One of your videos has a name of its own and a way back; one source's favorites and one of your
+    // lists are chosen on the page itself.
+    const own = pathname === library.to || pathname.startsWith('/s/') || pathname.startsWith('/lists/');
     return own ? { title: label, tabs: <HeadTabs label={label} links={LIBRARY_LINKS} current={library.to} /> } : null;
   }
   const setup = SETUP_LINKS.find((l) => pathname === l.to || pathname.startsWith(`${l.to}/`));

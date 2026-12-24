@@ -1,19 +1,18 @@
 /**
- * Virtualized list with section headers and roving keyboard focus.
- * ArrowUp/ArrowDown, Home/End and PageUp/PageDown move between focusable
- * rows (headers are skipped); only rendered rows exist in the DOM.
+ * A long list of lines that is part of the page: section headings, roving keyboard focus, and only
+ * the rows near the window in the DOM. The page scrolls it, so there is one scrollbar.
+ *
+ * Up and Down go from row to row (headings are skipped), and past the first or the last one out of
+ * the list. Right leads from a row to its buttons and on to the row beside it, Left back. Home, End,
+ * PageUp and PageDown go further. Focus stays with a row that moves, and goes to the one that takes
+ * its place when it is removed.
  */
 
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type ReactNode,
-} from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 
 import { cn } from '@/ui/cn';
+import { usePageScroll } from '@/ui/pageScroll';
+import { useScaledPx } from '@/ui/scale';
 import { useListVirtualizer } from '@/ui/virtualizer';
 
 export interface RowBase {
@@ -42,62 +41,70 @@ export interface VirtualRowsProps<R extends RowBase> {
   label: string;
   /** Called for keys the list does not handle itself, on the focused row. */
   onRowKeyDown?: (row: R, e: ReactKeyboardEvent<HTMLDivElement>, index: number) => void;
-  /** Extra content rendered above the rows inside the scroll area (scrolls away). */
-  header?: ReactNode;
   /**
-   * The header's height before it is measured (and in jsdom, which has no layout). Once on
-   * screen the header is measured, so it may grow with the UI scale or wrap.
+   * Rows stand side by side while each keeps this width, in px at 100 % UI scale. One under the other
+   * without it. A row that takes no focus (a heading) has the width to itself.
    */
-  headerHeight?: number;
+  columnWidth?: number;
+  /** PageUp and PageDown belong to the player (channel up and down). With Shift they go by a screenful all the same. */
+  zapKeys?: boolean;
+  /** Told which rows are in the DOM, by their places, when that changes: what is looked up for a row follows them. */
+  onRange?: (first: number, last: number) => void;
   className?: string;
-  /** Classes for the list itself, inside the scroll area: a reading width for the rows (`max-w-4xl`). */
-  listClassName?: string;
   testId?: string;
 }
 
-export function VirtualRows<R extends RowBase>({
-  rows,
-  rowHeight,
-  renderRow,
-  isFocusable,
-  label,
-  onRowKeyDown,
-  header,
-  headerHeight = 0,
-  className,
-  listClassName,
-  testId,
-}: VirtualRowsProps<R>) {
-  const scrollRef = useRef<HTMLDivElement>(null);
+/** Between two columns. */
+const COLUMN_GAP = 24;
+
+/** Rows that stand side by side, by their places in the list: from `from` up to `to`. */
+interface Line {
+  key: string;
+  from: number;
+  to: number;
+  size: number;
+}
+
+/**
+ * The buttons and links of a row besides the one that opens it, which the row itself stands for. A tile's
+ * menu button is no stop between two tiles: the menu key opens the same.
+ */
+const ROW_BUTTONS = ':is(button, a[href]):not(:disabled, [aria-hidden="true"], [data-action="open"], [data-card-menu])';
+
+export function VirtualRows<R extends RowBase>({ rows, rowHeight, renderRow, isFocusable, label, onRowKeyDown, columnWidth, zapKeys, onRange, className, testId }: VirtualRowsProps<R>) {
+  const listRef = useRef<HTMLDivElement>(null);
+  const pageScroll = usePageScroll(listRef, true);
   const [activeKey, setActiveKey] = useState<string | undefined>(undefined);
-  const headerRef = useRef<HTMLDivElement>(null);
-  const [measuredHeader, setMeasuredHeader] = useState<number | undefined>(undefined);
-  const hasHeader = header !== undefined && header !== null && header !== false;
-  // The rows sit below the header: their offsets start where it ends, as measured.
-  useEffect(() => {
-    const el = headerRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const read = () => {
-      const h = el.getBoundingClientRect().height;
-      setMeasuredHeader(h > 0 ? h : undefined);
-    };
-    read();
-    const ro = new ResizeObserver(read);
+  const least = useScaledPx(columnWidth ?? 0);
+  const gap = useScaledPx(COLUMN_GAP, true);
+  const [columns, setColumns] = useState(1);
+  useLayoutEffect(() => {
+    const el = listRef.current;
+    if (!el || !least) return setColumns(1);
+    const measure = () => setColumns(Math.max(1, Math.floor((el.clientWidth + gap) / (least + gap))));
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [hasHeader]);
-  const headerSize = hasHeader ? (measuredHeader ?? headerHeight) : 0;
+  }, [least, gap]);
+
+  const lines: Line[] = [];
+  rows.forEach((row, i) => {
+    const last = lines[lines.length - 1];
+    if (last && last.to - last.from < columns && isFocusable(row) && isFocusable(rows[last.from]!)) {
+      last.to = i + 1;
+      last.size = Math.max(last.size, rowHeight(row));
+    } else lines.push({ key: row.key, from: i, to: i + 1, size: rowHeight(row) });
+  });
 
   const virtualizer = useListVirtualizer({
-    count: rows.length,
-    getScrollElement: () => scrollRef.current,
-    estimateSize: (i) => {
-      const row = rows[i];
-      return row ? rowHeight(row) : 0;
-    },
-    getItemKey: (i) => rows[i]?.key ?? i,
-    overscan: 8,
-    scrollMargin: headerSize,
+    count: lines.length,
+    getScrollElement: () => pageScroll.scroller(),
+    scrollMargin: pageScroll.margin,
+    estimateSize: (i) => lines[i]?.size ?? 0,
+    getItemKey: (i) => lines[i]?.key ?? i,
+    overscan: 6,
     // jsdom has no layout; render a first screenful so tests see rows.
     initialRect: { width: 1024, height: 800 },
   });
@@ -105,165 +112,215 @@ export function VirtualRows<R extends RowBase>({
   // Recompute sizes when the row set changes shape.
   useEffect(() => {
     virtualizer.measure();
-  }, [rows, virtualizer]);
+  }, [rows, columns, virtualizer]);
+
+  const drawn = virtualizer.getVirtualItems();
+  const firstDrawn = lines[drawn[0]?.index ?? 0]?.from ?? 0;
+  const lastDrawn = Math.max(firstDrawn, (lines[drawn[drawn.length - 1]?.index ?? 0]?.to ?? 1) - 1);
+  useEffect(() => onRange?.(firstDrawn, lastDrawn), [onRange, firstDrawn, lastDrawn]);
 
   const firstFocusable = rows.findIndex(isFocusable);
   const activeIndex = activeKey !== undefined ? rows.findIndex((r) => r.key === activeKey) : -1;
   const tabStop = activeIndex >= 0 && rows[activeIndex] && isFocusable(rows[activeIndex] as R) ? activeIndex : firstFocusable;
 
-  // Where keyboard focus last sat in the list. When that row goes away (Delete,
-  // a remove button, a finished download) focus would drop to <body>; it moves
-  // to the row that took its place instead.
+  // Where focus last sat in the list, to find the row again when the rows change.
   const lastFocus = useRef<{ key: string; index: number } | null>(null);
+  const shownRows = useRef(rows);
+  // What has focus in here just before the rows change: a row that moves is taken out of the page and
+  // put back, which drops its focus.
+  const focused = shownRows.current === rows ? null : document.activeElement;
+  const held = focused instanceof HTMLElement && listRef.current?.contains(focused) ? focused : null;
+  const byKeys = !!held?.matches(':focus-visible');
 
-  const focusIndex = useCallback(
-    (index: number) => {
-      const row = rows[index];
-      if (!row) return;
-      setActiveKey(row.key);
-      virtualizer.scrollToIndex(index, { align: 'auto' });
-      const tryFocus = (attempt: number) => {
-        const el = scrollRef.current?.querySelector<HTMLElement>(`[data-row-index="${index}"]`);
-        if (el) el.focus({ preventScroll: false });
-        else if (attempt < 4) requestAnimationFrame(() => tryFocus(attempt + 1));
-      };
-      requestAnimationFrame(() => tryFocus(0));
-    },
-    [rows, virtualizer],
-  );
+  const lineOf = (index: number) => lines.findIndex((l) => index >= l.from && index < l.to);
 
-  const step = useCallback(
-    (from: number, delta: number): number => {
-      let i = from;
-      for (let n = 0; n < rows.length; n += 1) {
-        i += delta;
-        if (i < 0 || i >= rows.length) return from;
-        const r = rows[i];
-        if (r && isFocusable(r)) return i;
-      }
-      return from;
+  const reveal = (index: number) => {
+    const at = lineOf(index);
+    const start = (i: number) => lines.slice(0, i).reduce((sum, l) => sum + l.size, 0);
+    // A heading right above comes with its first row.
+    const headed = at > 0 && !isFocusable(rows[lines[at - 1]!.from]!);
+    pageScroll.reveal(start(headed ? at - 1 : at), start(at + 1));
+  };
+
+  const focusIndex = (index: number) => {
+    const row = rows[index];
+    if (!row) return;
+    setActiveKey(row.key);
+    reveal(index);
+    const tryFocus = (attempt: number) => {
+      const el = listRef.current?.querySelector<HTMLElement>(`[data-row-index="${index}"]`);
+      if (el) el.focus({ preventScroll: true });
+      else if (attempt < 4) requestAnimationFrame(() => tryFocus(attempt + 1));
+    };
+    requestAnimationFrame(() => tryFocus(0));
+  };
+
+  /** The nearest row that takes focus, from `from` on in a direction; -1 without one. */
+  const nearest = useCallback(
+    (from: number, dir: 1 | -1): number => {
+      for (let i = from; i >= 0 && i < rows.length; i += dir) if (isFocusable(rows[i]!)) return i;
+      return -1;
     },
     [rows, isFocusable],
   );
 
+  /** The row `by` lines further, in the same column or the last one there; `index` itself at the end of the list. */
+  const byLines = (index: number, by: number): number => {
+    const at = lineOf(index);
+    const column = index - lines[at]!.from;
+    const dir = by < 0 ? -1 : 1;
+    let to = index;
+    for (let i = at + dir, left = Math.abs(by); i >= 0 && i < lines.length && left > 0; i += dir) {
+      const line = lines[i]!;
+      if (!isFocusable(rows[line.from]!)) continue;
+      to = Math.min(line.from + column, line.to - 1);
+      left -= 1;
+    }
+    return to;
+  };
+
+  // Before paint, so that the focus frame does not flicker while a row is moved with a held key.
+  useLayoutEffect(() => {
+    shownRows.current = rows;
+    const last = lastFocus.current;
+    const now = last && held ? rows.findIndex((r) => r.key === last.key) : -1;
+    if (!last || !held || now < 0) return;
+    if (document.activeElement === document.body && held.isConnected) held.focus({ preventScroll: true });
+    if (byKeys && now !== last.index) reveal(now);
+    last.index = now;
+  }, [rows]);
+
+  // A row that is gone (Delete, a remove button, a finished download) would drop focus to <body>.
   useEffect(() => {
     const last = lastFocus.current;
-    if (!last) return;
-    const still = rows.findIndex((r) => r.key === last.key);
-    if (still >= 0) {
-      last.index = still;
-      return;
-    }
+    if (!last || rows.some((r) => r.key === last.key)) return;
     const active = document.activeElement;
     const lost = active === null || active === document.body || !active.isConnected;
-    if (!lost) {
-      // Focus already moved somewhere on purpose (a dialog, another control).
-      lastFocus.current = null;
-      return;
-    }
-    // The row now at the same place, else the nearest one above it.
-    const from = Math.min(last.index, rows.length);
-    let target = -1;
-    for (let i = from; i < rows.length; i += 1) {
-      const r = rows[i];
-      if (r && isFocusable(r)) {
-        target = i;
-        break;
-      }
-    }
-    if (target < 0) {
-      const above = step(from, -1);
-      if (above !== from) target = above;
-    }
     lastFocus.current = null;
+    // Focus already moved somewhere on purpose (a dialog, another control).
+    if (!lost) return;
+    // The row now at the same place, else the nearest one above it.
+    const below = nearest(last.index, 1);
+    const target = below >= 0 ? below : nearest(Math.min(last.index, rows.length) - 1, -1);
     if (target >= 0) focusIndex(target);
     // Runs when the row set changes; the helpers are recreated with it.
   }, [rows]);
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>, index: number) => {
-    if (e.target !== e.currentTarget) {
-      // Keys inside a row's own buttons stay with those buttons.
-      return;
-    }
+    const el = e.currentTarget;
+    // What a menu or a dialog opened from the row hears reaches the row too, through its portal.
+    if (e.defaultPrevented || !(e.target instanceof HTMLElement) || !el.contains(e.target)) return;
+    const own = e.target === el;
     if (e.altKey || e.ctrlKey || e.metaKey) {
-      // Modified keys belong to page shortcuts (e.g. alt+arrow reorder).
-      const row = rows[index];
-      if (row) onRowKeyDown?.(row, e, index);
+      // Modified keys belong to page shortcuts (Alt with an arrow moves a row).
+      if (own) onRowKeyDown?.(rows[index]!, e, index);
       return;
     }
-    const pageRows = Math.max(1, Math.floor((scrollRef.current?.clientHeight ?? 600) / 64));
-    let next: number | undefined;
+    const ahead = getComputedStyle(el).direction === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      if (!own && !e.target.matches('button, a')) return;
+      const dir = e.key === ahead ? 1 : -1;
+      const buttons = [...el.querySelectorAll<HTMLElement>(ROW_BUTTONS)];
+      // One that is not shown (a button for a mouse, on a touch screen) takes no focus: on to the next.
+      for (let i = own ? (dir > 0 ? 0 : -1) : buttons.indexOf(e.target) + dir; i >= 0 && i < buttons.length; i += dir) {
+        buttons[i]!.focus();
+        if (document.activeElement !== buttons[i]) continue;
+        e.preventDefault();
+        return;
+      }
+      if (!own && dir < 0) {
+        e.preventDefault();
+        el.focus();
+        return;
+      }
+      const line = lines[lineOf(index)]!;
+      const beside = index + dir;
+      if (beside < line.from || beside >= line.to) return;
+      e.preventDefault();
+      focusIndex(beside);
+      return;
+    }
+    if (zapKeys && !e.shiftKey && (e.key === 'PageDown' || e.key === 'PageUp')) return;
+    // Other keys inside a row's own buttons stay with those buttons; Up and Down lead on from the row.
+    if (!own && !((e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.target.matches('button, a'))) return;
+    const screenful = Math.max(1, Math.floor(pageScroll.page() / (lines[lineOf(index)]?.size || 64)) - 1);
+    let next: number;
     switch (e.key) {
       case 'ArrowDown':
-        next = step(index, 1);
-        break;
       case 'ArrowUp':
-        next = step(index, -1);
+        next = byLines(index, e.key === 'ArrowDown' ? 1 : -1);
+        // At the end of the list the key is the page's: it leads to what stands above or below.
+        if (next === index) return;
         break;
       case 'Home':
         next = firstFocusable;
         break;
       case 'End':
-        next = step(rows.length, -1);
+        next = nearest(rows.length - 1, -1);
         break;
       case 'PageDown':
-        next = step(Math.min(rows.length - 1, index + pageRows) - 1, 1);
-        break;
       case 'PageUp':
-        next = step(Math.max(0, index - pageRows) + 1, -1);
+        next = byLines(index, e.key === 'PageDown' ? screenful : -screenful);
         break;
-      default: {
-        const row = rows[index];
-        if (row) onRowKeyDown?.(row, e, index);
+      default:
+        onRowKeyDown?.(rows[index]!, e, index);
         return;
-      }
     }
     e.preventDefault();
-    if (next !== undefined && next >= 0 && next !== index) focusIndex(next);
+    if (next !== index) focusIndex(next);
   };
-
-  const items = virtualizer.getVirtualItems();
 
   return (
     <div
-      ref={scrollRef}
-      className={cn('min-h-0 flex-1 overflow-y-auto overscroll-contain', className)}
+      ref={listRef}
+      role="list"
+      aria-label={label}
       data-testid={testId}
+      data-columns={columns}
+      data-skip-target=""
+      className={cn('relative w-full', className)}
+      style={{ height: virtualizer.getTotalSize() }}
       onBlur={(e) => {
         // Focus that leaves for another control is a deliberate move; forget the row.
         const next = e.relatedTarget;
         if (next instanceof Node && !e.currentTarget.contains(next)) lastFocus.current = null;
       }}
     >
-      {hasHeader ? <div ref={headerRef}>{header}</div> : null}
-      <div role="list" aria-label={label} className={cn('relative w-full', listClassName)} style={{ height: virtualizer.getTotalSize() }}>
-        {items.map((vi) => {
-          const row = rows[vi.index];
-          if (!row) return null;
+      {drawn.flatMap((vi) => {
+        const line = lines[vi.index];
+        if (!line) return [];
+        return rows.slice(line.from, line.to).map((row, column) => {
+          const index = line.from + column;
           const focusable = isFocusable(row);
+          const shared = focusable ? columns : 1;
           return (
             <div
-              key={vi.key}
+              key={row.key}
               role="listitem"
-              data-row-index={vi.index}
-              tabIndex={focusable ? (vi.index === tabStop ? 0 : -1) : undefined}
+              data-row-index={index}
+              tabIndex={focusable ? (index === tabStop ? 0 : -1) : undefined}
               onFocus={
                 focusable
                   ? () => {
                       setActiveKey(row.key);
-                      lastFocus.current = { key: row.key, index: vi.index };
+                      lastFocus.current = { key: row.key, index };
                     }
                   : undefined
               }
-              onKeyDown={focusable ? (e) => onKeyDown(e, vi.index) : undefined}
-              className="absolute start-0 top-0 w-full rounded-md focus-visible:outline-offset-[-2px]"
-              style={{ height: vi.size, transform: `translateY(${vi.start - headerSize}px)` }}
+              onKeyDown={focusable ? (e) => onKeyDown(e, index) : undefined}
+              className="absolute top-0 rounded-[1.125rem]"
+              style={{
+                height: vi.size,
+                width: `calc((100% - ${(shared - 1) * gap}px) / ${shared})`,
+                insetInlineStart: `calc((100% + ${gap}px) / ${shared} * ${column})`,
+                transform: `translateY(${vi.start - virtualizer.options.scrollMargin}px)`,
+              }}
             >
-              {renderRow(row, { index: vi.index, active: vi.index === activeIndex, tabStop: focusable && vi.index === tabStop })}
+              {renderRow(row, { index, active: index === activeIndex, tabStop: focusable && index === tabStop })}
             </div>
           );
-        })}
-      </div>
+        });
+      })}
     </div>
   );
 }

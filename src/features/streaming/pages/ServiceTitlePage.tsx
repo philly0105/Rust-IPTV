@@ -35,63 +35,27 @@ export function serviceTitleLinks(service: ServiceId): TitleLinks {
   };
 }
 
-/** The detail page's action row (Play, Trailer) and its round icon buttons, by their stable test hooks. */
+/** The title page's row of actions, by its stable test hook. */
 const TITLE_ACTIONS = "[data-testid='vod-hero-actions']";
-const TITLE_ICONS = "[data-testid='vod-hero-icons']";
-
-/** Text inside an action that is not drawn now: hidden by its own class at this width, or for screen readers only. */
-function drawnText(el: Element): boolean {
-  const view = el.ownerDocument.defaultView;
-  const walker = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (!node.textContent?.trim()) continue;
-    let unseen = false;
-    for (let p = node.parentElement; p && p !== el.parentElement; p = p.parentElement) {
-      if (p.matches('svg, [aria-hidden="true"], [hidden], .sr-only') || view?.getComputedStyle(p).display === 'none') {
-        unseen = true;
-        break;
-      }
-    }
-    if (!unseen) return true;
-  }
-  return false;
-}
-
-function setAttr(el: Element, name: string, value: string | null): void {
-  if (value === null) {
-    if (el.hasAttribute(name)) el.removeAttribute(name);
-  } else if (el.getAttribute(name) !== value) el.setAttribute(name, value);
-}
 
 /**
- * Gives the detail page's actions the kit's action hooks, as the banner's carry, so a look that
- * styles `[data-svc='action'][data-variant]` draws a title page's Play like its banner's. The text
- * buttons (Play, Resume, Episodes, then Trailer) are marked by place: the first is primary. Every
- * round icon button (My List, Favorite, Watched, Download, Start over, More) is secondary, and
- * icon-only while it shows no words (My List shows its label from the sm width up). The two
- * groups are named `title-actions` and `title-icons` so a look can scope its rules to them.
+ * Gives the title page's actions the kit's action hooks, as the banner's carry, so a look that
+ * styles `[data-svc='action'][data-variant]` draws a title page's Play like its banner's. The buttons
+ * (Play or Resume, Start over, Trailer, My List, More) are marked by place: the first is primary, and
+ * one that is only an icon is marked so. The row is named `title-actions` so a look can scope its rules
+ * to it.
  *
  * Only the tab's wrapper calls this; the same pages outside a tab carry none of it. Writes only
  * what differs, so the observer that calls it again settles after one pass.
  */
 export function markTitleActions(root: ParentNode): void {
   for (const row of Array.from(root.querySelectorAll(TITLE_ACTIONS))) {
-    setAttr(row, 'data-svc', 'title-actions');
-    for (const group of Array.from(row.children)) if (!group.hasAttribute('data-testid')) markActionElements(group as HTMLElement);
-  }
-  for (const icons of Array.from(root.querySelectorAll(TITLE_ICONS))) {
-    setAttr(icons, 'data-svc', 'title-icons');
-    for (const child of Array.from(icons.children)) {
-      const el = child.matches('a[href], button') ? child : child.querySelector('a[href], button');
-      if (!el) continue;
-      if (!el.hasAttribute('data-svc')) el.setAttribute('data-svc', 'action');
-      setAttr(el, 'data-variant', 'secondary');
-      setAttr(el, 'data-icon-only', drawnText(el) ? null : 'true');
-    }
+    if (row.getAttribute('data-svc') !== 'title-actions') row.setAttribute('data-svc', 'title-actions');
+    for (const group of Array.from(row.children)) markActionElements(group as HTMLElement);
   }
 }
 
-/** Keeps the hooks on the detail page's actions as it renders, re-renders and changes width. */
+/** Keeps the hooks on the title page's actions as it renders and re-renders. */
 function useTitleActionHooks(root: RefObject<HTMLElement | null>): void {
   useLayoutEffect(() => {
     const el = root.current;
@@ -101,11 +65,7 @@ function useTitleActionHooks(root: RefObject<HTMLElement | null>): void {
     // Mutation callbacks run before the next paint, so a new button never shows a frame without its hook.
     const observer = new MutationObserver(mark);
     observer.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-variant', 'data-svc', 'class'] });
-    window.addEventListener('resize', mark);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener('resize', mark);
-    };
+    return () => observer.disconnect();
   }, [root]);
 }
 
@@ -152,14 +112,15 @@ function TitleFrame({ contentType, children }: { contentType: 'movie' | 'series'
   if (appPath) return <Navigate to={appPath + search + hash} state={state as unknown} replace />;
   return (
     <TitleLinksContext.Provider value={links}>
-      {/* The banner art runs under an overlay top bar; the player stage, whose title line sits at its top, starts below it.
-          The detail page's scroller keeps its scrollbar's room even when the page fits, so its content
-          ends on the line of the bar's Exit (see chrome.css). */}
+      {/* The tab's own scroller. Its padding keeps the page clear of an overlay top bar, which the
+          page's picture goes up behind, as it does behind the app's. It keeps its scrollbar's room
+          even when the page fits, so the content ends on the line of the bar's Exit (see chrome.css). */}
       <div
         ref={frame}
         data-own-scroll-memory=""
+        data-page-scroller=""
         data-svc-page="title"
-        className="absolute inset-0 flex flex-col *:[scrollbar-gutter:stable] has-[[data-player-stage]]:pt-(--svc-top-bar-offset)"
+        className="absolute inset-0 flex flex-col overflow-x-hidden overflow-y-auto pt-(--top-bar) [--top-bar:var(--svc-top-bar-offset)] [scrollbar-gutter:stable]"
       >
         {held === undefined ? <TitleSkeleton /> : <Suspense fallback={<TitleSkeleton />}>{children}</Suspense>}
       </div>
@@ -167,10 +128,10 @@ function TitleFrame({ contentType, children }: { contentType: 'movie' | 'series'
   );
 }
 
-/** The title page while its chunk loads, in the hero's places: poster column and copy on the look's gutter. */
+/** The title page while its chunk loads: its words' places on the look's gutter. */
 function TitleSkeleton() {
   return (
-    <div aria-busy="true" className="flex flex-col gap-4 px-(--svc-gutter)" style={{ paddingTop: 'calc(var(--svc-top-bar-offset) + 6rem)' }}>
+    <div aria-busy="true" className="flex flex-col gap-4 px-(--svc-gutter)" style={{ paddingTop: '6rem' }}>
       <Skeleton className="h-10 w-80 max-w-full" />
       <Skeleton className="h-4 w-full max-w-xl" />
       <Skeleton className="h-4 w-2/3 max-w-lg" />

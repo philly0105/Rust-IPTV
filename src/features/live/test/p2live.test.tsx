@@ -4,9 +4,9 @@
  * show the same way (P2-LIVE-5, P2-LIVE-6).
  */
 import { QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { useLayoutEffect, type ReactNode } from 'react';
-import { I18nextProvider } from 'react-i18next';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { useLayoutEffect, useMemo, type ReactNode } from 'react';
+import { I18nextProvider, useTranslation } from 'react-i18next';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -19,6 +19,8 @@ import { ChannelLogo } from '../components/ChannelLogo';
 import { LivePage } from '../components/LivePage';
 import type { PagedChannels } from '../hooks/usePagedChannels';
 import { MINUTE } from '../lib/epgTime';
+import { ChannelGrid, resetChannelGridMemory } from '../page/ChannelGrid';
+import type { LiveShared } from '../page/channelView';
 import { i18n, installDomStubs, makeChannel, program, settings } from './harness';
 
 const rpcMock = vi.hoisted(() => {
@@ -72,6 +74,7 @@ afterEach(() => {
   cleanup();
   queryClient.clear();
   resetChannelListMemory();
+  resetChannelGridMemory();
 });
 
 function wrap(ui: ReactNode) {
@@ -135,6 +138,68 @@ describe('channel rows (P2-LIVE-3)', () => {
   });
 });
 
+describe.each(['cards', 'list'] as const)('the channels of a page as %s (P2-LIVE-3)', (shape) => {
+  const now = Date.now();
+  const airing: EpgNowNext = { now: program('News at noon', now - 10 * MINUTE, now + 20 * MINUTE) };
+  const paged: PagedChannels = {
+    total: TOTAL,
+    getChannel: (i) => (i >= 0 && i < TOTAL ? makeChannel(i) : undefined),
+    getNowNext: () => airing,
+    isFavorite: () => false,
+    setVisibleRange: () => undefined,
+    isLoading: false,
+    refreshing: false,
+    error: null,
+    retry: () => undefined,
+    loaded: [],
+    pageSize: 120,
+    guideUnavailable: false,
+    retryGuide: () => undefined,
+  };
+  function Grid({ at }: { at: number }) {
+    const { t } = useTranslation('live');
+    const live = useMemo(
+      (): LiveShared => ({
+        t,
+        language: 'en',
+        separator: ', ',
+        now: at,
+        offset: 0,
+        strip: false,
+        playing: null,
+        openOnDoubleClick: false,
+        locksPending: false,
+        locked: () => false,
+        kind: () => 'm3u',
+        favorite: (_, stored) => stored,
+        play: () => undefined,
+        toggleFavorite: () => undefined,
+        openMenu: () => undefined,
+      }),
+      [t, at],
+    );
+    return <ChannelGrid id="k" label="Channels" paged={paged} shape={shape} live={live} zapKeys={false} />;
+  }
+
+  it('listen to i18next once, not once per channel', () => {
+    const on = vi.spyOn(i18n, 'on');
+    render(wrap(<Grid at={now} />));
+    expect(screen.getAllByRole('listitem').length).toBeGreaterThanOrEqual(12);
+    expect(on.mock.calls.length).toBeLessThanOrEqual(4);
+  });
+
+  it('read the words they share once, not on every channel and render', () => {
+    const t = vi.spyOn(i18n, 't');
+    const view = render(wrap(<Grid at={now} />));
+    const channels = screen.getAllByRole('listitem').length;
+    // Each names its own programme ("now: …") and its own menu; the rest is a dozen words for all of them.
+    expect(t.mock.calls.length).toBeLessThanOrEqual(channels * 2 + 12);
+    t.mockClear();
+    view.rerender(wrap(<Grid at={now + MINUTE} />));
+    expect(t.mock.calls.length).toBeLessThanOrEqual(channels * 2 + 2);
+  });
+});
+
 describe('Live page dialogs (P2-LIVE-4)', () => {
   const groupsQuery = () => queryClient.getQueryCache().find({ queryKey: rpcKey('catalog.categories', categoriesArgs('src1', 'live')) });
 
@@ -148,14 +213,15 @@ describe('Live page dialogs (P2-LIVE-4)', () => {
         </MemoryRouter>,
       ),
     );
-    await screen.findByText('Channel 0');
+    await screen.findByRole('button', { name: /^1, Channel 0/ });
     // Only the page reads the groups; a closed dialog read them too.
     expect(groupsQuery()?.getObserversCount()).toBe(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Manage visible groups' }));
+    fireEvent.click(screen.getByTestId('live-groups-toggle'));
+    fireEvent.click(within(screen.getByTestId('live-groups-panel')).getByRole('button', { name: /^Manage visible groups/ }));
     await screen.findByRole('dialog', { name: 'Manage visible groups' });
     expect(groupsQuery()?.getObserversCount()).toBe(2);
     await act(async () => fireEvent.keyDown(window, { key: 'Escape' }));
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Manage visible groups' })).toBeNull();
     // Kept for its exit and the next opening.
     expect(groupsQuery()?.getObserversCount()).toBe(2);
   });

@@ -6,12 +6,12 @@ import { join } from 'node:path';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import '@/i18n';
-import type { Episode, PlaybackPosition, WatchlistEntry } from '@/api/types';
+import type { Episode, PlaybackPosition } from '@/api/types';
 
 vi.mock('@/api/transport', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/transport')>()),
@@ -24,8 +24,7 @@ const { Dialog, FilterChip, IconButton, MetaLine, ProgressBar, SegmentedControl,
 const { TOOLTIP_CLOSE_MS } = await import('../Tooltip');
 const { PosterCard } = await import('@/features/vod/components/PosterCard');
 const { EpisodeList } = await import('@/features/vod/components/detail/EpisodeList');
-const { UpNextRail } = await import('@/features/vod/components/detail/UpNext');
-const { MyListCard } = await import('@/features/mylist/components/MyListCard');
+const { EpisodeShelf } = await import('@/features/vod/components/detail/EpisodeShelf');
 
 const STYLES = join(__dirname, '..', '..', 'styles');
 
@@ -115,64 +114,52 @@ describe('bars on artwork are glass in every theme', () => {
     expect(bar.parentElement!.className).not.toMatch(/\bbg-/);
   });
 
-  it('a My List card: glass bar, and the watched mark is the kit chip in the top-end corner', () => {
-    const entry = (watched: boolean): WatchlistEntry => ({
-      ref: { sourceId: 's1', contentType: 'movie', itemId: watched ? 'm2' : 'm1' },
-      snapshot: { title: watched ? 'Heat' : 'Arrival', contentType: 'movie' },
-      addedAt: '2026-10-01T00:00:00Z',
-      watched,
-    }) as WatchlistEntry;
-    render(
-      <>
-        <MyListCard entry={entry(false)} busy={false} progress={0.25} progressLabel="90 minutes left" onRemove={() => {}} />
-        <MyListCard entry={entry(true)} busy={false} onRemove={() => {}} />
-      </>,
-    );
-    const [arrival, heat] = screen.getAllByTestId('mylist-card');
-    expect(fill(bars(arrival)[0]!).className).toContain('bg-glass-accent');
-    const chip = within(heat!).getByTestId('mylist-watched');
+  it('a finished title: the kit chip in the top-end corner, drawn only, and no bar', () => {
+    wrap(<PosterCard title="Heat" href="/h" watched progress={1} />);
+    const link = screen.getByRole('link', { name: /^Heat/ });
+    expect(link.getAttribute('aria-label')).toMatch(/Watched/);
+    expect(bars(link)).toHaveLength(0);
+    const chip = within(link).getByTestId('poster-watched');
     expect(chip.getAttribute('aria-hidden')).toBe('true');
     expect(chip.className).toContain('rounded-full');
     expect(chip.className).toContain('on-pale');
-    expect(chip.className).toContain('end-1.5');
+    expect(chip.className).toMatch(/\bend-/);
     expect(chip.textContent).toBe('');
   });
 
-  it('episode thumbnails: a glass bar while in progress, the watched chip and no bar once watched', async () => {
+  // A season is a row of cards or, longer, a list: the same picture in both.
+  it.each(['cards', 'a list'])('episode pictures, as %s: a glass bar while in progress, the watched chip and no bar once watched', async (kind) => {
+    const season = {
+      episodes: [episode(1), episode(2)],
+      positions: new Map([position('e1', 400), position('e2', 1000, true)]),
+      downloads: new Map(),
+      onPlay: () => undefined,
+      onMenu: () => undefined,
+    };
     function Harness() {
-      const scrollRef = useRef<HTMLDivElement>(null);
+      // The scroller is found after the first layout; one more render draws what is in it, as the page's own renders do.
       const [, setMounted] = useState(false);
       useEffect(() => setMounted(true), []);
       return (
-        <div ref={scrollRef}>
-          <EpisodeList
-            episodes={[episode(1), episode(2)]}
-            positions={new Map([position('e1', 400), position('e2', 1000, true)])}
-            downloads={new Map()}
-            onPlay={() => undefined}
-            canDownload={false}
-            pendingDownload={null}
-            onDownload={() => undefined}
-            scrollRef={scrollRef}
-          />
-        </div>
+        <main id="main">
+          {kind === 'cards' ? (
+            <EpisodeShelf {...season} trackRef={() => undefined} />
+          ) : (
+            <EpisodeList {...season} canDownload={false} pendingDownload={null} onDownload={() => undefined} onToggleWatched={() => undefined} />
+          )}
+        </main>
       );
     }
     wrap(<Harness />);
     const [inProgress, watched] = await screen.findAllByTestId('episode-thumb');
     const bar = bars(inProgress)[0]!;
     expect(fill(bar).className).toContain('bg-glass-accent');
+    // Drawn only: the button that plays it says how far.
     expect(bar.getAttribute('aria-hidden')).toBe('true');
+    expect(inProgress!.closest('button')!.getAttribute('aria-label')).toMatch(/40% watched/);
     // A finished episode carried a full-width progress bar in the progress colour.
     expect(bars(watched)).toHaveLength(0);
     expect(watched!.querySelector('.on-pale.rounded-full svg')).not.toBeNull();
-  });
-
-  it('Up next thumbnails: a glass bar, drawn only', () => {
-    wrap(<UpNextRail episodes={[episode(3)]} positions={new Map([position('e3', 300)])} onPlay={() => {}} />);
-    const bar = bars()[0]!;
-    expect(fill(bar).className).toContain('bg-glass-accent');
-    expect(bar.getAttribute('aria-hidden')).toBe('true');
   });
 });
 

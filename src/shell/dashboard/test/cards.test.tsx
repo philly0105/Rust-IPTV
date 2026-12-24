@@ -25,7 +25,7 @@ vi.mock('@/api/events', () => ({
 }));
 
 const { queryClient } = await import('@/api/query');
-const { ChannelCard, ContinueCard, SourceCard } = await import('../cards');
+const { ChannelCard, ContinueCard, SourceCard, joinList } = await import('../cards');
 const { OnNow } = await import('../OnNow');
 const { useImportProgressStore } = await import('@/features/sources/lib/progress');
 
@@ -45,7 +45,7 @@ function wrap(node: React.ReactNode) {
 function Tile({ name, programme = 'NFL Live', number, sourceName }: { name: string; programme?: string; number?: number; sourceName?: string }) {
   const of = channel(live('c1'), name, number ? { number } : {});
   const item: OnNowItem = { ref: of.ref, name, channel: of, programme: onAir(programme).now!, progress: 0.4, left: 41 };
-  return <OnNow items={[item]} columns={1} limit={1} sourceName={() => sourceName} play={() => undefined} />;
+  return <OnNow items={[item]} loaded columns={1} limit={1} sourceName={() => sourceName} play={() => undefined} />;
 }
 const tile = () => within(screen.getByTestId('dashboard-rail-on-now')).getByRole('button');
 
@@ -166,6 +166,36 @@ describe('cut lines in full on hover (L3-visual-12)', () => {
   });
 });
 
+it('what a provider wrote keeps its own writing direction, at the side the page is read from', () => {
+  wrap(
+    <>
+      <ChannelCard rail={rail} name="Harbor News" now="Morning Bulletin" onPlay={vi.fn()} />
+      <ChannelCard rail={rail} name="City FM" sourceName="Night Portal" onPlay={vi.fn()} />
+      <Tile name="CBS" programme="Match Day" />
+      <ContinueCard rail={rail} title="Paper Moons" ariaLabel="Resume Paper Moons" onPlay={vi.fn()} menu={[]} />
+      <SourceCard rail={rail} source={makeSource('s9', { name: 'Backup' })} />
+    </>,
+  );
+  for (const text of ['Harbor News', 'Morning Bulletin', 'City FM · Night Portal', 'Night Portal', 'CBS', 'Match Day', 'Paper Moons', 'Backup']) {
+    const line = document.querySelector<HTMLElement>(`[title="${text}"]`);
+    expect(line?.getAttribute('dir'), text).toBe('auto');
+    expect(line!.className, text).toContain('text-match-parent');
+  }
+});
+
+it('facts in a name are joined as the language joins them, each kept in its own direction', () => {
+  const iso = (x: string) => `\u2068${x}\u2069`;
+  expect(joinList(['120 channels', false, undefined, '', '40 movies'], 'en')).toBe(`${iso('120 channels')}, ${iso('40 movies')}`);
+  for (const lng of ['ru', 'fr', 'ko', 'tr', 'de']) expect(joinList(['a', 'b'], lng)).toBe(`${iso('a')}, ${iso('b')}`);
+  for (const lng of ['ja', 'zh-TW']) expect(joinList(['a', 'b'], lng)).toBe(`${iso('a')}、${iso('b')}`);
+  // Arabic: its comma, no "and", and the year on its own so it stays in place.
+  expect(joinList(['مصدر', 2019], 'ar')).toBe(`${iso('مصدر')}، ${iso('2019')}`);
+  expect(joinList([2019], 'ary')).toBe(iso('2019'));
+  // Parts without letters or digits stay bare: the search page finds its own mark again that way.
+  expect(joinList(['·', '·'], 'en')).toBe('·, ·');
+  expect(joinList([], 'en')).toBe('');
+});
+
 describe('a half-watched title', () => {
   function card(art: { posterUrl?: string; backdropUrl?: string }) {
     wrap(<ContinueCard rail={rail} title="Harbor Lights" left="1h left" progress={0.3} sourceId="s1" ariaLabel="Resume Harbor Lights" onPlay={vi.fn()} menu={[]} {...art} />);
@@ -193,6 +223,12 @@ describe('a half-watched title', () => {
 
 describe('a source (L2-sources-home-4, L2-sources-home-9)', () => {
   const card = (over: Partial<Source> = {}) => wrap(<SourceCard rail={rail} source={makeSource('big', { name: 'Big Xtream', ...over })} />);
+
+  it('is named first, then says its kind; the initials on it are decoration', () => {
+    card();
+    const link = screen.getByRole('link', { name: /^Big Xtream, Xtream/ });
+    expect(within(link).getByText('BX').getAttribute('aria-hidden')).toBe('true');
+  });
 
   it('groups large counts with the locale formatter', () => {
     card({ channelCount: 19500, movieCount: 60000, seriesCount: 8000 });

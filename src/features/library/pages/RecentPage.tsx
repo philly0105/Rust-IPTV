@@ -1,12 +1,14 @@
 /**
- * /recent (every source) and /s/:sourceId/recent: history by day. A title stopped part way shows
- * its progress on its own row and resumes from it, so it is listed once (no Continue watching
- * cards above the day that repeat it).
+ * /recent (every source) and /s/:sourceId/recent: what was watched, by day. A title stopped part way
+ * says so on its own line and goes on from there, so it is listed once and the page needs no row of
+ * them above the days.
+ *
+ * The keys work on the line the keyboard is at: Enter plays or opens it, Delete takes it out of the
+ * history (with Undo), L puts a channel on a list, Shift+F10 opens its menu.
  */
 
-import { k } from '../lib/keys';
-import { History, Trash, Trash2 } from 'lucide-react';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { History, Info, Play, Trash2, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router';
 
@@ -14,23 +16,47 @@ import { invalidate, useRpcQuery } from '@/api/query';
 import { rpc } from '@/api/transport';
 import { itemKey, type PlaybackPosition, type RecentEntry } from '@/api/types';
 import { useDisplayPrefs } from '@/features/live/hooks/useDisplayPrefs';
-import { snapshotTitle } from '@/lib/title';
+import { snapshotTitle, titleOfEntry } from '@/lib/title';
+import { LibraryPage } from '@/shell/LibraryPage';
 
-import { Button, EmptyState, ErrorState, Page, QualityFilterNote, clearSearches, recentSearchList, rememberSearch, useLiveQuality, useMediaQuery, useNoSourcesAdding, usePlayerStore, useRowHeight, useToast, errorDescription } from '../deps';
-import { BrowseAction, ConfirmDialog, PageTitle, SectionHeading, useFocusWhenEmptied, useHeadingRowHeight } from '../components/bits';
-import { ENTRY_ROW_HEIGHT, ENTRY_ROW_SPACING, EntryRow, EntryRowsSkeleton, type EntryResume } from '../components/EntryRow';
+import { BrowseAction, ConfirmDialog } from '../components/bits';
+import { EntryLine, type EntryResume } from '../components/EntryLine';
+import { KindTabs, useKinds } from '../components/KindTabs';
+import { LinesSkeleton } from '../components/LinesSkeleton';
+import { LINE_COLUMN, LINE_HEIGHT, LINE_SPACING } from '../components/SavedLine';
+import { SourceSelect } from '../components/SourceSelect';
 import { VirtualRows } from '../components/VirtualRows';
-import { useNamesSources, usePending, useSourcesById } from '../hooks/useLibraryData';
+import {
+  Button,
+  EmptyState,
+  ErrorState,
+  QualityFilterNote,
+  SectionHeader,
+  clearSearches,
+  errorDescription,
+  recentSearchList,
+  rememberSearch,
+  useLiveQuality,
+  useNoSourcesAdding,
+  usePlayerStore,
+  useRowHeight,
+  useToast,
+} from '../deps';
+import { useEntryKeys } from '../hooks/useEntryKeys';
+import { useEntryMenus } from '../hooks/useEntryMenus';
+import { useFocusWhenEmptied } from '../hooks/useFocusWhenEmptied';
+import { usePending, useSourcesById } from '../hooks/useLibraryData';
 import { useNowOn } from '../hooks/useNowOn';
-import { usePageHeader } from '../hooks/usePageHeader';
 import { useUrlSearch } from '../hooks/useUrlSearch';
+import { groupOf } from '../lib/favorites';
 import { formatClock } from '../lib/format';
-import { addEntryToList, isAddToListKey, isMenuKey, type EntryMenuRequest } from '../lib/entryMenu';
+import { k } from '../lib/keys';
 import { SourceGoneError, detailPath, openEntry, relativeTime, resumePosition, spokenEntryTitle } from '../lib/open';
 import {
   buildRecentRows,
   collectHistory,
   continueForSource,
+  recentKey,
   removeContinueCard,
   restoreArgs,
   restoreHistory,
@@ -40,17 +66,16 @@ import {
   type RecentRow,
 } from '../lib/recent';
 
-const EntryChannelMenu = lazy(() => import('../components/EntryChannelMenu').then((m) => ({ default: m.EntryChannelMenu })));
-
 const positionCalls: PositionCalls = {
   forSeries: (a) => rpc('positions.forSeries', a),
   remove: (a) => rpc('positions.remove', a),
   set: (a) => rpc('positions.set', a),
 };
 
-const HEADER_HEIGHT = 56;
-/** The first heading's row with nothing above it (see FavoritesPage). */
-const FIRST_HEADER_HEIGHT = 36;
+/** A day's heading: with room above it, or at the top of the list. */
+const HEADING_HEIGHT = 60;
+const FIRST_HEADING_HEIGHT = 44;
+
 const RECENT_LIMIT = 500;
 /**
  * As many saved spots as the history has rows, so every half-watched row in it shows its progress
@@ -66,7 +91,7 @@ export function RecentPage() {
   const navigate = useNavigate();
   const { toast } = useToast();
   const { byId: sources, isLoading: sourcesLoading } = useSourcesById();
-  const { stripCountryPrefix } = useDisplayPrefs();
+  const { stripCountryPrefix: strip } = useDisplayPrefs();
   // Add a source's dialog is open: the no-source line stays with it (see BrowseAction).
   const adding = useNoSourcesAdding();
   const args = useMemo(() => (sourceId ? { sourceId, limit: RECENT_LIMIT } : { limit: RECENT_LIMIT }), [sourceId]);
@@ -77,14 +102,6 @@ export function RecentPage() {
   const [search, setSearch] = useUrlSearch();
   const [confirmClear, setConfirmClear] = useState(false);
   const [clearing, setClearing] = useState(false);
-  const [menu, setMenu] = useState<EntryMenuRequest | null>(null);
-  // The channel menu's code (Live TV's menu, lists, multi-view, edits) loads with the first menu.
-  const [menuUsed, setMenuUsed] = useState(false);
-  if (menu && !menuUsed) setMenuUsed(true);
-  const closeMenu = useCallback(() => setMenu(null), []);
-  // A movie or series row's own menu, opened from the keyboard at the row (w-a11y-10).
-  const [rowMenu, setRowMenu] = useState<{ key: string; pos: { x: number; y: number } } | null>(null);
-  const closeRowMenu = useCallback(() => setRowMenu(null), []);
   // An empty history may be the Live TV quality filter's doing: it leaves out the channels it hides.
   const quality = useLiveQuality();
 
@@ -100,24 +117,25 @@ export function RecentPage() {
     void invalidate('recent.');
   }, [playingUrl]);
 
-  const rows = useMemo(() => buildRecentRows(query.data ?? [], search), [query.data, search]);
-  // Each title's saved spot, by its history entry's key: the row shows it and resumes from it.
+  const entries = useMemo(() => query.data ?? [], [query.data]);
+  const refs = useMemo(() => entries.map((e) => e.ref), [entries]);
+  const kinds = useKinds(refs);
+  const { kind } = kinds;
+  const rows = useMemo(() => buildRecentRows(kind === 'all' ? entries : entries.filter((e) => groupOf(e.ref.contentType) === kind), search), [entries, kind, search]);
+  // Each title's saved spot, by its history entry's key: the line shows it and goes on from it.
   const resumable = useMemo(() => new Map(continueForSource(cont.data ?? [], sourceId).map((p) => [itemKey(p.ref), p])), [cont.data, sourceId]);
   const source = sourceId ? sources.get(sourceId) : undefined;
-  const count = query.data?.length ?? 0;
-  const refs = useMemo(() => (query.data ?? []).map((e) => e.ref), [query.data]);
+  const count = entries.length;
   const nowOn = useNowOn(refs);
-  // From the whole history, not the search's matches, so the column does not come and go while typing.
-  const namesSources = useNamesSources(refs, sources);
+  const manySources = !sourceId && sources.size > 1;
 
   const remove = useCallback(
     (e: RecentEntry) => {
-      const key = `${e.ref.sourceId}|${e.ref.contentType}|${e.ref.itemId}`;
-      void run(key, async () => {
+      void run(recentKey(e.ref), async () => {
         try {
           await rpc('recent.remove', { ref: e.ref });
           toast({
-            title: t('recentRemoved', { title: spokenEntryTitle(e.ref, e.snapshot.title, stripCountryPrefix) }),
+            title: t('recentRemoved', { title: spokenEntryTitle(e.ref, e.snapshot.title, strip) }),
             variant: 'info',
             action: {
               label: t('undo'),
@@ -136,20 +154,20 @@ export function RecentPage() {
         }
       });
     },
-    [run, stripCountryPrefix, t, toast],
+    [run, strip, t, toast],
   );
 
   const open = useCallback(
     (e: { ref: RecentEntry['ref']; snapshot: RecentEntry['snapshot'] }) => {
       openEntry(e.ref, e.snapshot, sources.get(e.ref.sourceId), navigate).catch((err: unknown) => {
         toast({
-          title: t('openFailed', { title: spokenEntryTitle(e.ref, e.snapshot.title, stripCountryPrefix) }),
+          title: t('openFailed', { title: spokenEntryTitle(e.ref, e.snapshot.title, strip) }),
           description: err instanceof SourceGoneError ? t('sourceRemovedHint') : errorDescription(err),
           variant: 'error',
         });
       });
     },
-    [navigate, sources, stripCountryPrefix, t, toast],
+    [navigate, sources, strip, t, toast],
   );
 
   // Continue means resume: play from the saved spot (the dashboard rail does
@@ -228,103 +246,89 @@ export function RecentPage() {
     }
   };
 
-  // On a phone the header has no room for Clear history beside the title and the search: even as an
-  // icon it cut "Recently watched" short (L3-visual-6). There it sits above the list, with the count
-  // the header's subtitle shows only on wider screens.
-  const phone = useMediaQuery('(width < 40rem)', false);
-  const headerActions = useMemo(
-    () =>
-      count > 0 && !phone ? (
-        <Button size="sm" variant="ghost" icon={<Trash size={15} aria-hidden />} onClick={() => setConfirmClear(true)}>
-          {t('clearHistory')}
-        </Button>
-      ) : undefined,
-    [count, phone, t],
-  );
-  const title = source ? t('sourceRecentTitle', { source: source.name }) : t('recentTitle');
-  // As on Favorites: no history search over an empty history.
-  const searchable = !query.data || count > 0 || search !== '';
-  usePageHeader(
-    title,
-    // After the count, what the page is for (library-01), as on Favorites and My List.
-    query.data && count > 0 ? `${t('recentCount', { count })} · ${t('recentLead')}` : t('recentLead'),
-    headerActions,
-    searchable ? { value: search, onChange: setSearch, placeholder: t('searchRecent') } : undefined,
-  );
-
-  // A row with a saved spot resumes it, as the Continue watching card it replaces did (and Home's
-  // still does); its page stays one menu item away.
+  // A title with a saved spot goes on from it; its page stays one menu entry away.
   const activate = (e: RecentEntry) => {
     const p = resumable.get(itemKey(e.ref));
     if (p) openContinue(p);
     else open(e);
   };
 
-  const resumeOf = (e: RecentEntry, title: string): EntryResume | undefined => {
+  const resumeOf = (e: RecentEntry): EntryResume | undefined => {
     const p = resumable.get(itemKey(e.ref));
     if (!p) return undefined;
-    const at = formatClock(p.positionSeconds);
     return {
-      fraction: watchedFraction(p),
+      progress: watchedFraction(p),
       minutesLeft: p.durationSeconds ? Math.max(1, Math.round((p.durationSeconds - p.positionSeconds) / 60)) : undefined,
-      at,
+      at: formatClock(p.positionSeconds),
       // A series names the episode it goes back to.
       episode: p.episodeId ? p.snapshot?.subtitle : undefined,
-      label: t('continueTitle', { title, time: at }),
-      onDetails: () => open(e),
-      onForget: () => void removeContinue(p),
     };
   };
 
-  /** A channel's menu is Live TV's (library-04), with Remove from history among Organize. */
-  const openChannelMenu = (e: RecentEntry, pos: { x: number; y: number }) =>
-    setMenu({
+  const { openChannelMenu, openTitleMenu, menus } = useEntryMenus(sources);
+  /** A channel's menu is Live TV's, with Remove from history among Organize. */
+  const openMenu = (e: RecentEntry, pos: { x: number; y: number }) => {
+    const gone = { id: 'remove-history', label: t('removeFromHistory'), icon: <Trash2 className="size-4" />, danger: true, onSelect: () => remove(e) };
+    if (groupOf(e.ref.contentType) === 'live') {
+      openChannelMenu({ pos, ref: e.ref, snapshot: e.snapshot, nowTitle: nowOn.get(itemKey(e.ref))?.title, onPlay: () => activate(e), organize: [gone] });
+      return;
+    }
+    const p = resumable.get(itemKey(e.ref));
+    openTitleMenu({
       pos,
-      ref: e.ref,
-      snapshot: e.snapshot,
-      nowTitle: nowOn.get(itemKey(e.ref))?.title,
-      onPlay: () => activate(e),
-      organize: [{ id: 'remove-history', label: t('removeFromHistory'), icon: <Trash2 className="size-4" />, danger: true, onSelect: () => remove(e) }],
+      title: titleOfEntry(e).title,
+      about: resumeOf(e)?.episode ?? t(e.ref.contentType === 'movie' ? 'typeMovie' : 'typeSeries'),
+      items: [
+        ...(p ? [{ id: 'resume', label: t('rowResume'), icon: <Play className="size-4" />, onSelect: () => openContinue(p) }] : []),
+        { id: 'open', label: t('rowDetails'), icon: <Info className="size-4" />, onSelect: () => open(e) },
+        ...(p ? [{ id: 'forget', label: t('removeFromContinue'), icon: <X className="size-4" />, onSelect: () => void removeContinue(p) }] : []),
+        { id: 'sep-remove', type: 'separator' as const },
+        gone,
+      ],
     });
-  const isChannel = (e: RecentEntry) => e.ref.contentType === 'live' || e.ref.contentType === 'radio';
+  };
+
+  const area = t('recentTitle');
+  const title = sourceId ? t('sourceRecentTitle', { source: source?.name ?? (sourcesLoading ? '' : t('sourceRemoved')) }) : area;
+  useEntryKeys({
+    area,
+    find: (key) => entries.find((e) => recentKey(e.ref) === key),
+    remove,
+    removeText: t('removeFromHistory'),
+    menu: openMenu,
+  });
+
+  useFocusWhenEmptied(query.isSuccess ? count : undefined);
+  const lineHeight = useRowHeight(LINE_HEIGHT, LINE_SPACING);
+  const headingHeight = useRowHeight(HEADING_HEIGHT, HEADING_HEIGHT - 24);
+  const firstHeadingHeight = useRowHeight(FIRST_HEADING_HEIGHT, FIRST_HEADING_HEIGHT - 24);
 
   const renderRow = (row: RecentRow) => {
-    if (row.kind === 'header') return <SectionHeading title={t(k('bucket', row.bucket))} count={row.count} />;
+    if (row.kind === 'header') return <SectionHeader title={t(k('bucket', row.bucket))} className="h-full items-end px-2 pb-1.5" />;
     const e = row.entry;
-    const key = `${e.ref.sourceId}|${e.ref.contentType}|${e.ref.itemId}`;
-    const title = spokenEntryTitle(e.ref, e.snapshot.title, stripCountryPrefix);
     return (
-      <EntryRow
+      <EntryLine
+        entryKey={row.key}
         entryRef={e.ref}
         snapshot={e.snapshot}
-        source={sources.get(e.ref.sourceId)}
-        showSource={!sourceId && namesSources}
         now={nowOn.get(itemKey(e.ref))}
-        time={relativeTime(e.viewedAt, i18n.language)}
-        removeLabel={t('removeRecent', { title })}
-        spokenTitle={title}
-        menuRemoveLabel={t('removeFromHistory')}
-        busy={pending.has(key)}
-        resume={resumeOf(e, title)}
+        strip={strip}
+        source={manySources ? (sources.get(e.ref.sourceId)?.name ?? (sourcesLoading ? undefined : t('sourceRemoved'))) : undefined}
+        watched={relativeTime(e.viewedAt, i18n.language)}
+        resume={resumeOf(e)}
+        stills
+        busy={pending.has(row.key)}
+        removeLabel={t('removeRecent', { title: spokenEntryTitle(e.ref, e.snapshot.title, strip) })}
         onOpen={() => activate(e)}
+        onMenu={(pos) => openMenu(e, pos)}
         onRemove={() => remove(e)}
-        onChannelMenu={isChannel(e) ? (pos) => openChannelMenu(e, pos) : undefined}
-        menuAt={rowMenu?.key === row.key ? rowMenu.pos : null}
-        onMenuClose={closeRowMenu}
       />
     );
   };
 
-  useFocusWhenEmptied(query.isSuccess && count === 0);
-
-  // The rows' heights at the current UI scale and density: their text grows with the scale, and compact tightens the room around it.
-  const firstHeaderHeight = useHeadingRowHeight(FIRST_HEADER_HEIGHT);
-  const headerHeight = useHeadingRowHeight(HEADER_HEIGHT);
-  const entryRowHeight = useRowHeight(ENTRY_ROW_HEIGHT, ENTRY_ROW_SPACING);
-
   let body;
-  if (query.isLoading) body = <EntryRowsSkeleton />;
-  else if (query.isError) body = <ErrorState error={query.error} title={t('recentLoadFailed')} onRetry={() => void query.refetch()} />;
+  if (query.isLoading) body = <LinesSkeleton rows={12} wide label={t('common:loading')} className="-mx-2 grid grid-cols-[repeat(auto-fill,minmax(min(32rem,100%),1fr))] gap-x-6" />;
+  else if (query.isError && !query.data) body = <ErrorState error={query.error} title={t('recentLoadFailed')} onRetry={() => void query.refetch()} retrying={query.isFetching} />;
   else if (count === 0)
     body = (
       <EmptyState
@@ -339,7 +343,8 @@ export function RecentPage() {
         }
       />
     );
-  else if (rows.length === 0 && search) body = (
+  else if (rows.length === 0)
+    body = (
       <EmptyState
         title={t('noMatchTitle')}
         description={t('noMatchSearch', { query: search })}
@@ -355,55 +360,43 @@ export function RecentPage() {
       <VirtualRows
         rows={rows}
         label={title}
-        // The first day's heading row is only as tall as the heading (as on Favorites).
-        rowHeight={(r) => (r.kind === 'header' ? (r === rows[0] ? firstHeaderHeight : headerHeight) : entryRowHeight)}
+        rowHeight={(r) => (r.kind === 'header' ? (r === rows[0] ? firstHeadingHeight : headingHeight) : lineHeight)}
+        columnWidth={LINE_COLUMN}
         isFocusable={(r) => r.kind === 'item'}
         renderRow={renderRow}
         testId="recent-list"
-        // As on Favorites: the hover fill bleeds into the gutter and the rows keep a reading width.
-        className="-mx-2"
-        listClassName="max-w-4xl"
+        // The rows' padding hangs over the page's edge, so the words line up with it.
+        className="-mx-2 w-auto"
         onRowKeyDown={(r, ev) => {
-          if (r.kind !== 'item') return;
-          if (ev.key === 'Enter') {
-            ev.preventDefault();
-            activate(r.entry);
-          } else if (ev.key === 'Delete') {
-            ev.preventDefault();
-            remove(r.entry);
-          } else if (isMenuKey(ev)) {
-            ev.preventDefault();
-            const box = (ev.target as HTMLElement).getBoundingClientRect();
-            const pos = { x: box.left + 16, y: box.bottom - 8 };
-            if (isChannel(r.entry)) openChannelMenu(r.entry, pos);
-            else setRowMenu({ key: r.key, pos });
-          } else if (isChannel(r.entry) && isAddToListKey(ev)) {
-            ev.preventDefault();
-            addEntryToList(r.entry.ref, r.entry.snapshot);
-          }
+          if (r.kind !== 'item' || ev.key !== 'Enter' || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+          ev.preventDefault();
+          activate(r.entry);
         }}
       />
     );
 
   return (
-    <Page width="default" className="flex min-h-0 min-w-0 flex-1 flex-col pb-4" data-testid="recent-page">
-      <PageTitle>{title}</PageTitle>
-      {/* The header's purpose line, which a phone's header has no room for. */}
-      {count > 0 ? <p className="mb-2 text-body-sm text-fg-muted md:hidden">{t('recentLead')}</p> : null}
-      {phone && count > 0 && !query.isLoading && !query.isError ? (
-        <div className="mb-2 flex min-h-8 items-center justify-between gap-3" data-testid="recent-phone-bar">
-          <p className="min-w-0 truncate text-sm tabular-nums text-fg-muted">{t('recentCount', { count })}</p>
-          <Button size="sm" variant="ghost" icon={<Trash size={15} aria-hidden />} onClick={() => setConfirmClear(true)}>
-            {t('clearHistory')}
-          </Button>
-        </div>
-      ) : null}
+    <LibraryPage
+      title={title}
+      lists={`${sourceId ?? ''} ${kind} ${search}`}
+      data-testid="recent-page"
+      // Nothing to search in an empty history. While it loads the field is there, so it does not come in late.
+      search={!query.data || count > 0 || search !== '' ? { value: search, onChange: setSearch, placeholder: t('searchRecent') } : undefined}
+      tools={count > 0 && <KindTabs kinds={kinds} />}
+      end={
+        <>
+          <SourceSelect page="recent" sourceId={sourceId} sources={sources} />
+          {count > 0 && (
+            <Button icon={<Trash2 aria-hidden size={18} />} onClick={() => setConfirmClear(true)} aria-label={t('clearHistory')} title={t('clearHistory')} className="shrink-0 max-xl:w-11 max-xl:px-0" data-testid="recent-clear">
+              {/* The icon alone in a narrow window, where the chips need the room. */}
+              <span className="max-xl:hidden">{t('clearHistory')}</span>
+            </Button>
+          )}
+        </>
+      }
+    >
       {body}
-      {menuUsed ? (
-        <Suspense fallback={null}>
-          <EntryChannelMenu request={menu} sources={sources} onClose={closeMenu} />
-        </Suspense>
-      ) : null}
+      {menus}
       <ConfirmDialog
         open={confirmClear}
         onClose={() => setConfirmClear(false)}
@@ -416,6 +409,6 @@ export function RecentPage() {
         cancelLabel={t('common:cancel')}
         onConfirm={() => void clearAll()}
       />
-    </Page>
+    </LibraryPage>
   );
 }

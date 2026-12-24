@@ -10,7 +10,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { Channel, Page, PageQuery } from '@/api/types';
 import { useToastStore } from '@/ui';
 
-import { defaultStart, EpgGridPage, GRID_CHUNK, GRID_ROW } from '../../components/EpgGridPage';
+import { EpgGridPage, GRID_CHUNK } from '../../components/EpgGridPage';
+import { defaultStart, GRID_ROW } from '../layout';
 import { HOUR } from '../../lib/epgTime';
 import { createRpcMock, installDomStubs, makeChannel, program, renderGuide, settings } from './harness';
 

@@ -1,63 +1,53 @@
 /**
- * The three tour steps (contract C7). Each points at a `[data-tour="<id>"]`
- * anchor that the shell puts on the Rail items, the phone's tabs and the
- * search button; when the anchor is missing or not on screen (the phone has
- * no Movies tab), the step shows as a centred card instead.
- *
- * `live` is the Watch group's Live TV row, or the phone's Live TV tab: the
- * rail's sources used to carry it, from before Live TV moved to the top of
- * Watch. `vod` is the Watch group's Movies row, else (a rail with no movies
- * leaves Movies out) My List, which is always there; the step's title and
- * text name movies, series and My List, so they match either.
+ * The tour's steps (contract C7), each about something on screen: the places in the bar (the tabs
+ * at the foot of a phone), the white button at the top of Home, and Search. While a step's anchor
+ * is not there (Home has nothing to play yet), its card stands in the middle of the window, so its
+ * words have to hold on their own.
  */
 
-import { Clapperboard, Search, Tv, type LucideIcon } from 'lucide-react';
-
-export type TourAnchor = 'live' | 'vod' | 'search';
+export type TourAnchor = 'places' | 'play' | 'search';
 
 export interface TourStep {
   anchor: TourAnchor;
-  icon: LucideIcon;
   /** Keys in `onboarding.json`. */
   titleKey: string;
   textKey: string;
-  /** The text when the main pointer is a finger, for a `textKey` that talks about keyboard tools. */
-  touchTextKey?: string;
+  /** The text under `sm`, where a phone's tabs hold fewer places than the bar. */
+  phoneTextKey?: string;
 }
+
+const SEARCH_STEP: TourStep = { anchor: 'search', titleKey: 'tourSearchTitle', textKey: 'tourSearchText' };
 
 export const TOUR_STEPS: readonly TourStep[] = [
-  { anchor: 'live', icon: Tv, titleKey: 'tourLiveTitle', textKey: 'tourLiveText' },
-  { anchor: 'vod', icon: Clapperboard, titleKey: 'tourVodTitle', textKey: 'tourVodText' },
-  { anchor: 'search', icon: Search, titleKey: 'tourSearchTitle', textKey: 'tourSearchText' },
+  { anchor: 'places', titleKey: 'tourPlacesTitle', textKey: 'tourPlacesText', phoneTextKey: 'tourPlacesTextPhone' },
+  { anchor: 'play', titleKey: 'tourPlayTitle', textKey: 'tourPlayText' },
+  SEARCH_STEP,
 ];
 
 /**
- * The tour that opens by itself after the first source is added (SS-6): one coach mark on search
- * and the command palette, the two things the screen does not show on its own. The new source's
- * page is already on screen behind it; the full tour stays one press away on the card.
+ * The tour that opens by itself after the first source is added (SS-6): one card on Search, the
+ * quickest way to something in it. The new source's page is already on screen behind it; the full
+ * tour stays one press away on the card.
  */
-export const COACH_STEPS: readonly TourStep[] = [
-  // A phone has no command palette shortcut: there the card talks about search alone.
-  { anchor: 'search', icon: Search, titleKey: 'tourCoachTitle', textKey: 'tourCoachText', touchTextKey: 'tourCoachTextTouch' },
-];
+export const COACH_STEPS: readonly TourStep[] = [{ ...SEARCH_STEP, titleKey: 'tourCoachTitle' }];
 
-/** CSS selector of a step's anchor. */
-export function anchorSelector(anchor: TourAnchor): string {
-  return `[data-tour="${anchor}"]`;
-}
+/** Where a step points. Both of the shell's layouts carry the two of `data-tour`. */
+const SELECTORS: Record<TourAnchor, string> = {
+  places: '[data-tour="places"]',
+  play: '[data-hero-actions] > :first-child',
+  search: '[data-tour="search"]',
+};
 
 /**
- * The anchor to point at: the first element with the attribute that is laid
- * out and inside the window, else the first laid-out one (a rail scrolled
- * out of view; the tour scrolls it in), else null. Several elements may carry
- * the attribute (one per source, or a desktop and a phone variant); hidden
- * ones have an empty rect.
+ * The anchor to point at: the first match that is laid out and inside the window, else the first
+ * laid-out one (Home scrolled down; the tour scrolls it in), else null. Hidden matches (the other
+ * layout's) have an empty rect.
  */
 export function findAnchor(anchor: TourAnchor, root: ParentNode = document): HTMLElement | null {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   let fallback: HTMLElement | null = null;
-  for (const el of root.querySelectorAll<HTMLElement>(anchorSelector(anchor))) {
+  for (const el of root.querySelectorAll<HTMLElement>(SELECTORS[anchor])) {
     if (el.closest('[inert], [aria-hidden="true"]')) continue;
     const r = el.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0) continue;

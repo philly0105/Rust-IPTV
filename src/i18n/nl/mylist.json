@@ -36,7 +36,6 @@
   "remove": "{{title}} verwijderen uit Mijn lijst",
   "dragHandle": "Sleep om de volgorde te wijzigen",
   "addedAgo": "{{time}} toegevoegd",
-  "filterLabel": "Tonen",
   "filterAll": "Alles",
   "filterMovies": "Films",
   "filterSeries": "Series",
@@ -79,8 +78,5 @@
   "resumeTitle": "{{title}} hervatten",
   "playFailed": "Afspelen kon niet starten",
   "minutesLeft_one": "Nog {{count}} minuut",
-  "minutesLeft_other": "Nog {{count}} minuten",
-  "viewLabel": "Weergave",
-  "viewGrid": "Raster",
-  "viewList": "Lijst"
+  "minutesLeft_other": "Nog {{count}} minuten"
 }

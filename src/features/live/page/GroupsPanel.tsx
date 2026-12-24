@@ -8,9 +8,8 @@ import { openCreateList, openManageLists } from '@/features/lists';
 import { intlLocale, numberFormat } from '@/lib/intl';
 import { useRouteIntent } from '@/shell/routeIntent';
 import { KEEP_SCROLL } from '@/shell/scrollMemory';
-import { Button, ErrorState, SearchInput, Select, Skeleton, Switch, cn, useListVirtualizer, useRowHeight } from '@/ui';
+import { Button, ErrorState, SearchInput, Select, Skeleton, Switch, cn, useListVirtualizer, useRowHeight, useScaledPx } from '@/ui';
 
-import { filterByName, foldForFilter } from '../components/CategorySidebar';
 import { ChannelName } from '../components/ChannelLogo';
 import { HiddenChannelsButton } from '../components/HiddenChannelsButton';
 import { ToolPanel } from '../components/ToolPanel';
@@ -18,6 +17,7 @@ import { LIVE_VIEW_ID } from '../hooks/useLiveViewChannels';
 import { useLongPress } from '../hooks/useLongPress';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { plainChannelName } from '../lib/channelName';
+import { filterByName, foldForFilter } from '../lib/groupFilter';
 import { regionLabel, type GroupRegion } from '../lib/groupRegion';
 import { documentIsRtl } from '../lib/rtl';
 
@@ -29,6 +29,11 @@ const ROW_AIR = 20;
 const TOUCH_ROW = 48;
 /** With this many groups a field to find one by its name comes with them. */
 const FILTER_FROM = 9;
+/** The rows it opens with room for, and what stands above and below them (title, field, the lists' and groups' buttons). */
+const ROWS_IN_VIEW = 12;
+const AROUND = 190;
+/** All channels, Favorites, Recently watched. */
+const VIEWS = 3;
 
 export interface GroupsPanelProps {
   open: boolean;
@@ -54,11 +59,14 @@ export interface GroupsPanelProps {
   onRegion(tag: string | null): void;
   /** Takes the words over to the search of the channels: they matched no group. */
   onSearchChannels(words: string): void;
+  /** Brings the tools up to where they hold, for a panel with too little room under them. */
+  onMakeRoom(): void;
 }
 
 /** Every group of the source: to open, and to show or hide. */
 export function GroupsPanel(props: GroupsPanelProps) {
   const { t } = useTranslation('live');
+  const room = useScaledPx(AROUND + ROW * Math.min(ROWS_IN_VIEW, (props.groups?.length ?? ROWS_IN_VIEW) + VIEWS));
   return (
     <ToolPanel
       open={props.open}
@@ -66,6 +74,8 @@ export function GroupsPanel(props: GroupsPanelProps) {
       anchor={props.anchor}
       title={t('groups')}
       width={PANEL_WIDTH}
+      room={room}
+      makeRoom={props.onMakeRoom}
       id={props.id}
       testId="live-groups-panel"
       focus={(panel) => panel.querySelector<HTMLElement>('input') ?? panel.querySelector<HTMLElement>('[data-group-row][tabindex="0"]')}
@@ -150,7 +160,7 @@ function Panel(p: GroupsPanelProps) {
     const row = e.target.closest<HTMLElement>('[data-row]');
     const index = Number(row?.dataset['row']);
     if (!row || !Number.isInteger(index)) return;
-    const part = e.target.matches('[role="switch"]') ? '[role="switch"]' : ROW_LINK;
+    const part = e.target.matches(ROW_SWITCH) ? ROW_SWITCH : ROW_LINK;
     const page = Math.max(1, Math.floor((scroller.current?.clientHeight ?? 360) / height) - 1);
     if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
       const group = shown[index - lead];
@@ -165,7 +175,7 @@ function Panel(p: GroupsPanelProps) {
     else if (e.key === 'End') moveTo(count - 1, part);
     else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       const toSwitch = (e.key === 'ArrowRight') !== documentIsRtl();
-      row.querySelector<HTMLElement>(toSwitch ? '[role="switch"]' : ROW_LINK)?.focus();
+      row.querySelector<HTMLElement>(toSwitch ? ROW_SWITCH : ROW_LINK)?.focus();
     } else return;
     e.preventDefault();
     e.stopPropagation();
@@ -304,6 +314,7 @@ function Panel(p: GroupsPanelProps) {
 
 const NO_GROUPS: readonly Category[] = [];
 const ROW_LINK = '[data-group-row]';
+const ROW_SWITCH = '[role=switch]';
 
 interface RowProps {
   index: number;

@@ -267,7 +267,7 @@ function checkPins(counts: Record<string, number>, pins: Record<string, number>)
 /** Files that draw the 3:1 control border outside a state variant. */
 const CONTROL_BORDERS: Record<string, number> = {
   'src/ui/Field.tsx': 3, // the kit input, the checkbox and the radio
-  'src/features/parental/PinField.tsx': 2, // the empty PIN cell and the keypad keys
+  'src/features/parental/PinField.tsx': 1, // the empty PIN cell
   'src/features/lists/components/NewListForm.tsx': 1, // the new list name input
   'src/features/lists/dialogs/ManageListsDialog.tsx': 1, // the rename input
   'src/features/stats/components/DayChart.tsx': 1, // the chart baseline, a rule rather than a container edge
@@ -275,8 +275,6 @@ const CONTROL_BORDERS: Record<string, number> = {
 
 /** Files that still paint an indicator in the text tone; each moves to bg-accent-mark when next touched. */
 const BARE_ACCENT_FILLS: Record<string, number> = {
-  'src/features/parental/PinField.tsx': 2, // the PIN dot and caret
-  'src/features/sources/components/SourceCard.tsx': 1, // the drop-target line while reordering
 };
 
 /**

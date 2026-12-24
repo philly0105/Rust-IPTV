@@ -53,8 +53,8 @@ export function CategoryPickerDialog({ open, onClose, kind, categories, current,
     return q ? list : [{ id: ALL_CATEGORIES, name: '', label: kind === 'movie' ? t('allMovies') : t('allSeries'), count: titles ?? 0 }, ...list];
   }, [shown, region, filter, kind, t, titles]);
   // Sized to the whole list up to the cap, not to what the filter leaves, so the field holds still
-  // while typing (the phone sheet is anchored at the bottom).
-  const listHeight = Math.min(((shown?.length ?? 0) + 1) * rowH, 520);
+  // while typing (the phone sheet is anchored at the bottom). Half a row at the end says there are more.
+  const listHeight = Math.min((shown?.length ?? 0) + 1, 10.5) * rowH;
   // On touch the filter would raise the keyboard over the list the user came to tap (v-vod-06):
   // focus goes to the list there, and the filter is one tap away.
   const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
@@ -108,7 +108,7 @@ export function CategoryPickerDialog({ open, onClose, kind, categories, current,
               aria-label={t('categories')}
               tabIndex={coarse ? -1 : undefined}
               data-autofocus={coarse ? '' : undefined}
-              className="-mx-2 max-h-[55vh] overflow-y-auto px-2 outline-none"
+              className="-mx-2 max-h-[calc(round(down,57vh,--spacing(12))-(--spacing(6)))] overflow-y-auto px-2 outline-none"
               style={{ height: listHeight }}
               onKeyDown={(e) => handleGridKeyDown(e, { count: entries.length })}
             >

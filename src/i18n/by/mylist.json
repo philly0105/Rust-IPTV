@@ -38,7 +38,6 @@
   "remove": "Выдаліць {{title}} з майго спіса",
   "dragHandle": "Перацягніце, каб змяніць парадак",
   "addedAgo": "Дададзена {{time}}",
-  "filterLabel": "Паказаць",
   "filterAll": "Усе",
   "filterMovies": "Фільмы",
   "filterSeries": "Серыялы",
@@ -85,8 +84,5 @@
   "minutesLeft_one": "Засталася {{count}} хвіліна",
   "minutesLeft_few": "Засталіся {{count}} хвіліны",
   "minutesLeft_many": "Засталося {{count}} хвілін",
-  "minutesLeft_other": "Засталося хвілін: {{count}}",
-  "viewLabel": "Выгляд",
-  "viewGrid": "Сетка",
-  "viewList": "Спіс"
+  "minutesLeft_other": "Засталося хвілін: {{count}}"
 }

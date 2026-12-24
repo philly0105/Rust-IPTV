@@ -3,9 +3,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import type { Channel, Page, PageQuery } from '@/api/types';
 
-import { EpgGridPage, GRID_SLOT_MIN, GRID_SLOT_PX, GRID_TRACK_BEFORE } from '../components/EpgGridPage';
+import { EpgGridPage } from '../components/EpgGridPage';
+import { GRID_TRACK_BEFORE, guideColumn, NOW_LEAD_MIN } from '../guide/layout';
+import { PX_PER_MIN } from '../guide/test/harness';
 import { EpgRibbon } from '../components/EpgRibbon';
-import { floorLocal, HOUR, MINUTE } from '../lib/epgTime';
+import { HOUR, MINUTE } from '../lib/epgTime';
 import { inlineStart, scrollLeftFor, scrollStart, timeStep } from '../lib/rtl';
 import { findCell, installDomStubs, makeChannel, program, renderAt, settings } from './harness';
 
@@ -38,8 +40,7 @@ vi.mock('@/features/player', async () => await import('./fakes'));
 vi.mock('@/features/player/remote', async () => await import('./fakes'));
 
 const CHANNELS = 5;
-const CHANNEL_COL = 220; // the harness matchMedia reports every min-width query as matching
-const GRID_PX_PER_MIN = GRID_SLOT_PX / GRID_SLOT_MIN;
+const CHANNEL_COL = guideColumn(window.innerWidth, 15, false); // the harness matchMedia reports every min-width query as matching
 
 /** Programmes for every grid row: an airing show, then two more, then a gap to the window end. */
 function gridHandler(now: number) {
@@ -115,18 +116,6 @@ afterEach(() => {
 
 const px = (v: string) => Number.parseFloat(v);
 
-/**
- * Runs the clock 15 minutes into a local half hour (it keeps ticking): the guide then rests one
- * slot into its window, whatever the time of the run. Just past a half hour it rests a slot
- * earlier, at 0, where the scroll's sign says nothing.
- */
-function midSlotClock(): number {
-  const real = Date.now.bind(Date);
-  const shift = floorLocal(real(), 30) + 15 * MINUTE - real();
-  vi.spyOn(Date, 'now').mockImplementation(() => real() + shift);
-  return Date.now();
-}
-
 describe('rtl helpers', () => {
   it('map inline-start offsets, scrollLeft and arrow keys to the reading direction', () => {
     expect(inlineStart(40, false)).toEqual({ left: 40 });
@@ -148,31 +137,31 @@ describe('rtl helpers', () => {
 describe('EpgGridPage RTL (F2)', () => {
   it('positions blocks and the now-line from the right on the native track', async () => {
     document.documentElement.dir = 'rtl';
-    const now = midSlotClock();
+    const now = Date.now();
     rpcMock.handlers['epg.grid'] = gridHandler(now);
     renderAt('/epg?source=src1', [{ path: '/epg', element: <EpgGridPage /> }]);
 
     const cell = await findCell('Now c0');
     expect(cell.style.left).toBe('');
-    expect(px(cell.style.right)).toBeGreaterThanOrEqual(1);
+    expect(px(cell.style.right)).toBeGreaterThanOrEqual(0);
 
     const line = screen.getByTestId('epg-now-line');
     expect(line.style.left).toBe('');
     const grid = screen.getByTestId('epg-grid');
     const right = px(line.style.right);
-    expect(right).toBeGreaterThan(CHANNEL_COL + GRID_TRACK_BEFORE / MINUTE * GRID_PX_PER_MIN);
+    expect(right).toBeGreaterThan(CHANNEL_COL + GRID_TRACK_BEFORE / MINUTE * PX_PER_MIN);
     expect(grid.scrollLeft).toBeLessThan(0);
-    expect(right + grid.scrollLeft).toBeGreaterThan(CHANNEL_COL + 15 * GRID_PX_PER_MIN - 2);
-    expect(right + grid.scrollLeft).toBeLessThan(CHANNEL_COL + 45 * GRID_PX_PER_MIN);
+    // The guide opens a little before now, counted from the column on the right.
+    expect(Math.abs(right + grid.scrollLeft - (CHANNEL_COL + NOW_LEAD_MIN * PX_PER_MIN))).toBeLessThan(3);
   });
 
   it('keeps physical left offsets and native positive scrollLeft in LTR', async () => {
-    const now = midSlotClock();
+    const now = Date.now();
     rpcMock.handlers['epg.grid'] = gridHandler(now);
     renderAt('/epg?source=src1', [{ path: '/epg', element: <EpgGridPage /> }]);
     const cell = await findCell('Now c0');
     expect(cell.style.right).toBe('');
-    expect(px(cell.style.left)).toBeGreaterThanOrEqual(1);
+    expect(px(cell.style.left)).toBeGreaterThanOrEqual(0);
     expect(screen.getByTestId('epg-now-line').style.right).toBe('');
     expect(screen.getByTestId('epg-grid').scrollLeft).toBeGreaterThan(0);
   });
@@ -231,57 +220,6 @@ describe('EpgGridPage End key (F4)', () => {
     act(() => channelBtn.focus());
     fireEvent.keyDown(channelBtn, { key: 'End' });
     await waitFor(() => expect(document.activeElement).toBe(document.querySelector('[data-channel-row="0"]')));
-  });
-});
-
-describe('EpgGridPage programme popover focus (F6)', () => {
-  async function openPopover() {
-    const now = Date.now();
-    rpcMock.handlers['epg.grid'] = gridHandler(now);
-    renderAt('/epg?source=src1', [{ path: '/epg', element: <EpgGridPage /> }]);
-    const cell = await findCell('Now c0');
-    act(() => cell.focus());
-    fireEvent.click(cell);
-    const pop = await screen.findByTestId('program-popover');
-    await waitFor(() => expect(pop.contains(document.activeElement)).toBe(true));
-    return { cell, pop };
-  }
-
-  it('Escape closes the popover and returns focus to the invoking cell', async () => {
-    const { cell, pop } = await openPopover();
-    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByTestId('program-popover')).toBeNull());
-    expect(pop.isConnected).toBe(false);
-    expect(document.activeElement).toBe(cell);
-  });
-
-  it('the Close button returns focus to the invoking cell', async () => {
-    const { cell } = await openPopover();
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(screen.queryByTestId('program-popover')).toBeNull());
-    expect(document.activeElement).toBe(cell);
-  });
-
-  it('Tab and Shift+Tab cycle inside the popover', async () => {
-    const { pop } = await openPopover();
-    const buttons = [...pop.querySelectorAll<HTMLElement>('button')];
-    const first = buttons[0]!;
-    const last = buttons[buttons.length - 1]!;
-    expect(buttons.length).toBeGreaterThan(1);
-
-    act(() => last.focus());
-    const tab = fireEvent.keyDown(last, { key: 'Tab' });
-    expect(tab).toBe(false);
-    expect(document.activeElement).toBe(first);
-
-    const back = fireEvent.keyDown(first, { key: 'Tab', shiftKey: true });
-    expect(back).toBe(false);
-    expect(document.activeElement).toBe(last);
-
-    // Tab between middle items is left to the browser
-    act(() => first.focus());
-    expect(fireEvent.keyDown(first, { key: 'Tab' })).toBe(true);
-    expect(pop.getAttribute('aria-modal')).toBe('true');
   });
 });
 

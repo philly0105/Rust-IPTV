@@ -5,7 +5,6 @@
  * says so in its row.
  */
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { useEffect, useRef, useState } from 'react';
 import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter } from 'react-router';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -211,22 +210,21 @@ describe('a downloaded episode says so in its row (VL-offline-play, per episode)
   };
 
   function Harness({ onPlay }: { onPlay: (e: Episode) => void }) {
-    const scrollRef = useRef<HTMLDivElement>(null);
-    const [, setMounted] = useState(false);
-    useEffect(() => setMounted(true), []);
     return (
-      <div ref={scrollRef}>
+      // The page's scroller, which the list scrolls with.
+      <main id="main" data-shell-outlet="">
         <EpisodeList
           episodes={[ep(1), ep(2)]}
           positions={new Map()}
           downloads={new Map([['e2', done]])}
           onPlay={onPlay}
+          onMenu={() => undefined}
+          onToggleWatched={() => undefined}
           canDownload
           pendingDownload={null}
           onDownload={() => undefined}
-          scrollRef={scrollRef}
         />
-      </div>
+      </main>
     );
   }
 
@@ -241,14 +239,14 @@ describe('a downloaded episode says so in its row (VL-offline-play, per episode)
     );
     const rows = await screen.findAllByTestId('episode-row');
     expect(within(rows[0]!).queryByTestId('episode-offline')).toBeNull();
-    // Phone-sized here, where the mark is the icon alone (the word is there from sm up, episodeListPhone.test).
+    // The mark is the file on disk alone; its word is for screen readers.
     const offline = within(rows[1]!).getByTestId('episode-offline');
-    expect(offline.querySelector('svg')).toBeTruthy();
-    expect(offline.textContent).toBe('');
+    expect(offline.querySelector('svg')!.getAttribute('class')).toContain('hard-drive-download');
+    expect(within(offline).getByText('Downloaded').className).toBe('sr-only');
     const play = within(rows[1]!).getByRole('button', { name: /^Play S01E02 Episode 2, Downloaded$/ });
     fireEvent.click(play);
     expect(played).toEqual(['e2']);
-    // Code, runtime and state share one separated line (MetaLine), not a runtime pushed to the far end.
+    // How it stands, its length and the mark share one separated line, not a length pushed to the far end.
     expect(within(rows[0]!).getByText('42m').closest('p, span')!.className).not.toContain('ms-auto');
   });
 });

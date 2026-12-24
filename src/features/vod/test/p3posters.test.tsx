@@ -5,7 +5,7 @@
  * P2-POSTERS-6: a thumbnail keeps the width it mounted with.
  */
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -14,7 +14,7 @@ import type { Episode, VodItem } from '@/api/types';
 
 import { EpisodeList } from '../components/detail/EpisodeList';
 import { OtherSourcesList } from '../components/detail/OtherSourcesDialog';
-import { UpNextRail } from '../components/detail/UpNext';
+import { UpNextCard } from '../components/detail/UpNext';
 import { forgetSpots } from '../hooks/useScrollMemory';
 import { SearchPage } from '../pages/SearchPage';
 import { actEnvironment, i18n, installDomStubs, makeSource, renderAt, settings } from './harness';
@@ -120,23 +120,23 @@ const episode = (n: number): Episode => ({
 });
 
 function Episodes({ count = 3 }: { count?: number }) {
-  const scrollRef = useRef<HTMLDivElement>(null);
-  // The scroll box's ref attaches after the list's layout effects; one more render lets the virtualizer find it.
+  // The page's scroller is found after the first layout; one more render draws the rows.
   const [, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   return (
-    <div ref={scrollRef}>
+    <main id="main">
       <EpisodeList
         episodes={Array.from({ length: count }, (_, i) => episode(i + 1))}
         positions={new Map()}
         downloads={new Map()}
         onPlay={() => undefined}
+        onMenu={() => undefined}
         canDownload={false}
         pendingDownload={null}
         onDownload={() => undefined}
-        scrollRef={scrollRef}
+        onToggleWatched={() => undefined}
       />
-    </div>
+    </main>
   );
 }
 
@@ -162,7 +162,7 @@ describe('P2-POSTERS-2: thumbnails with a known box', () => {
     view.unmount();
 
     vi.spyOn(window, 'matchMedia').mockImplementation(
-      (query: string) => ({ matches: query === '(min-width: 40rem)', media: query, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList,
+      (query: string) => ({ matches: query === '(width >= 40rem)', media: query, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList,
     );
     renderIn(<Episodes />);
     // 150 px from sm up: the 192 px copy.
@@ -177,7 +177,7 @@ describe('P2-POSTERS-2: thumbnails with a known box', () => {
       (query: string) =>
         ({
           get matches() {
-            return wide && query === '(min-width: 40rem)';
+            return wide && query === '(width >= 40rem)';
           },
           media: query,
           addEventListener: (_: string, cb: () => void) => changes.add(cb),
@@ -200,9 +200,10 @@ describe('P2-POSTERS-2: thumbnails with a known box', () => {
     expect(await widths()).toEqual(['128', '128', '128', '192']);
   });
 
-  it("loads Up next's thumbnails at their w-28 width without reading them", async () => {
-    renderIn(<UpNextRail episodes={[episode(4), episode(5)]} positions={new Map()} onPlay={() => undefined} />);
-    expect(await widths()).toEqual(['128', '128']);
+  it("loads Up next's thumbnail at its card's width without reading it", async () => {
+    renderIn(<UpNextCard next={episode(4)} onPlay={() => undefined} />);
+    // 112 px at 100 %: the 128 px copy.
+    expect(await widths()).toEqual(['128']);
     expect(pictureReads()).toEqual([]);
   });
 

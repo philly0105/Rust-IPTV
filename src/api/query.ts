@@ -366,6 +366,58 @@ function isSettingsPayload(payload: unknown): payload is Settings {
   return typeof payload === 'object' && payload !== null && !Array.isArray(payload);
 }
 
+/** How long the news of a changed setting may come in after the core's answer to the change. */
+export const SETTINGS_NEWS_MS = 1000;
+/** The changes made in this window whose news may still be on the way, oldest first. */
+const settingsEdits = new Set<{ on(s: Settings): Settings }>();
+/** The latest news said something else than what those changes left on screen. */
+let settingsDiffer = false;
+
+/** `s` with the fields `keys` as `from` has them. */
+function withFieldsOf(from: Settings, s: Settings, keys: readonly string[]): Settings {
+  const out = { ...s } as unknown as Record<string, unknown>;
+  for (const k of keys) {
+    const value = (from as unknown as Record<string, unknown>)[k];
+    if (value === undefined) delete out[k];
+    else out[k] = value;
+  }
+  return out as unknown as Settings;
+}
+
+/**
+ * Keeps a change made in this window, `patch` as `on` puts it on screen, on top of `settings.changed` until
+ * its own news must be in. The core sends each change to every window, this one too, with all settings as
+ * they were then: the news of one change is still on its way when the next one is on screen, and put back
+ * the value from before it (five quick presses of a slider's arrow key moved it four steps). Call what it
+ * returns with the core's answer, or with null when it refused the change.
+ */
+export function holdSettingsEdit(patch: object, on: (s: Settings) => Settings): (answer: Settings | null) => void {
+  const edit = { on };
+  settingsEdits.add(edit);
+  const end = () => {
+    settingsEdits.delete(edit);
+    if (settingsEdits.size > 0 || !settingsDiffer) return;
+    // Another window changed the same setting in that moment, and later: its value counts.
+    settingsDiffer = false;
+    void invalidate('settings.');
+  };
+  return (answer) => {
+    if (!answer) return end();
+    // From now on as the core has it: a field left empty is gone, a secret is masked.
+    edit.on = (s) => withFieldsOf(answer, s, Object.keys(patch));
+    setTimeout(end, SETTINGS_NEWS_MS);
+  };
+}
+
+/** The settings in the news, with what this window has changed since on top. */
+export function withSettingsEdits(news: Settings): Settings {
+  if (settingsEdits.size === 0) return news;
+  let now = news;
+  for (const edit of settingsEdits) now = edit.on(now);
+  settingsDiffer = JSON.stringify(now) !== JSON.stringify(news);
+  return now;
+}
+
 /**
  * Wires event types to query prefixes, e.g. `{ 'sources.changed': ['favorites.'] }`, on top of
  * {@link DEFAULT_EVENT_INVALIDATION}. Returns an unsubscribe function. Call once from the app shell.
@@ -374,7 +426,7 @@ export function bindEventInvalidation(map: Record<string, readonly string[]> = {
   return onAnyAppEvent((event) => {
     // Written before any refetch, so readers see the new settings in the same tick.
     if (event.type === 'settings.changed' && isSettingsPayload(event.payload)) {
-      queryClient.setQueryData(rpcKey('settings.get'), event.payload);
+      queryClient.setQueryData(rpcKey('settings.get'), withSettingsEdits(event.payload));
     }
     if (INVALIDATE_ALL_EVENTS.has(event.type)) {
       openBurst().all = true;

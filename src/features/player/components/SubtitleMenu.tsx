@@ -8,6 +8,7 @@ import { FileUp, LoaderCircle } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { holdSettingsEdit, withSettingsEdits } from '@/api/query';
 import { rpc } from '@/api/transport';
 import type { Settings } from '@/api/types';
 import { toast } from '@/ui/Toast';
@@ -96,9 +97,14 @@ export function SubtitleTrackMenu({ onDone, onStyle }: { onDone(): void; onStyle
 export function saveSubtitleSettings(patch: Partial<Settings>, failedTitle: string): void {
   const before = peekSettings();
   if (before) setSettingsCache({ ...before, ...patch });
+  const answered = holdSettingsEdit(patch, (s) => ({ ...s, ...patch }));
   rpc('settings.update', { patch })
-    .then((next) => setSettingsCache(next))
+    .then((next) => {
+      answered(next);
+      setSettingsCache(withSettingsEdits(next));
+    })
     .catch((err: unknown) => {
+      answered(null);
       // Put back only what this write changed, unless something newer replaced it meanwhile.
       const now = peekSettings();
       if (before && now) {

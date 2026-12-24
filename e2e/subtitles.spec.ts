@@ -102,6 +102,11 @@ test.describe.serial('subtitles', () => {
   });
 
   test('the Subtitles settings page previews and saves the subtitle look', async ({ page, request }) => {
+    // The news of each change comes in late, as it does over a network, after the next change is on screen.
+    await page.routeWebSocket(/\/api\/events/, (ws) => {
+      const server = ws.connectToServer();
+      server.onMessage((message) => void setTimeout(() => ws.send(message), 150));
+    });
     await page.goto('/settings/subtitles');
     const preview = page.getByTestId('subtitle-preview');
     await expect(preview).toBeVisible();
@@ -124,8 +129,14 @@ test.describe.serial('subtitles', () => {
     // The slider previews while it moves and saves when the key is released.
     const slider = page.getByTestId('subtitle-position');
     await slider.focus();
-    for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight');
-    await expect(page.getByTestId('subtitle-position-value')).toHaveText('Raised 5%');
+    const value = page.getByTestId('subtitle-position-value');
+    for (let i = 1; i <= 5; i++) {
+      await page.keyboard.press('ArrowRight');
+      await expect(value).toHaveText(`Raised ${i}%`);
+      // About as fast as a person taps. No news of an earlier tap takes the thumb back.
+      await page.waitForTimeout(120);
+      expect(await value.textContent()).toBe(`Raised ${i}%`);
+    }
 
     await expect
       .poll(async () => {

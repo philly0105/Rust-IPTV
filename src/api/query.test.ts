@@ -3,11 +3,13 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { AppEvent } from './types';
+import type { AppEvent, Settings } from './types';
 import {
   DEFAULT_QUERY_TIMING,
   EVENT_BURST_MS,
+  SETTINGS_NEWS_MS,
   bindEventInvalidation,
+  holdSettingsEdit,
   invalidate,
   invalidateWithEvents,
   invalidationPrefixes,
@@ -292,6 +294,73 @@ describe('event bursts', () => {
     expect(queryClient.getQueryData(rpcKey('settings.get'))).toEqual({ language: 'de', lastRoute: '/live' });
     await new Promise((r) => setTimeout(r, EVENT_BURST_MS * 2));
     expect(callsOf('settings.get')).toBe(0);
+  });
+
+  describe('a change made in this window, and the news of the one before it', () => {
+    const position = () => (queryClient.getQueryData(rpcKey('settings.get')) as Partial<Settings> | undefined)?.subtitlePosition;
+    /** As a control of the settings page does it: on screen at once, then sent. */
+    const change = (subtitlePosition: number) => {
+      queryClient.setQueryData(rpcKey('settings.get'), { language: 'en', subtitlePosition });
+      const answered = holdSettingsEdit({ subtitlePosition }, (s) => ({ ...s, subtitlePosition }));
+      return { answer: () => answered({ language: 'en', subtitlePosition } as Settings), refuse: () => answered(null) };
+    };
+
+    it('keeps the later value while the news of the earlier one comes in, and takes up everything else in it', () => {
+      vi.useFakeTimers();
+      unbind = bindEventInvalidation();
+      vi.mocked(rpcRaw).mockClear();
+      const first = change(1);
+      const second = change(2);
+      emit('settings.changed', { language: 'de', subtitlePosition: 1 });
+      expect(position()).toBe(2);
+      expect(queryClient.getQueryData(rpcKey('settings.get'))).toMatchObject({ language: 'de' });
+      first.answer();
+      second.answer();
+      // The answer may be faster than the news.
+      vi.advanceTimersByTime(SETTINGS_NEWS_MS - 1);
+      emit('settings.changed', { language: 'de', subtitlePosition: 1 });
+      expect(position()).toBe(2);
+      emit('settings.changed', { language: 'de', subtitlePosition: 2 });
+      vi.advanceTimersByTime(1);
+      expect(callsOf('settings.get')).toBe(0);
+      // From here on the news is what counts.
+      emit('settings.changed', { language: 'de', subtitlePosition: 7 });
+      expect(position()).toBe(7);
+    });
+
+    it('asks again when another window had the last word in that moment', async () => {
+      unbind = bindEventInvalidation();
+      vi.mocked(rpcRaw).mockResolvedValue({ language: 'en', subtitlePosition: 9 });
+      const q = renderHook(() => useRpcQuery('settings.get', undefined as never), { wrapper });
+      await waitFor(() => expect(q.result.current.isSuccess).toBe(true));
+      const mine = change(2);
+      emit('settings.changed', { language: 'en', subtitlePosition: 9 });
+      expect(position()).toBe(2);
+      mine.answer();
+      await waitFor(() => expect(position()).toBe(9), { timeout: SETTINGS_NEWS_MS * 3 });
+      vi.mocked(rpcRaw).mockResolvedValue({});
+    });
+
+    it('once answered, keeps what the core made of it: a masked key, and no field that was cleared', () => {
+      vi.useFakeTimers();
+      unbind = bindEventInvalidation();
+      vi.mocked(rpcRaw).mockClear();
+      const typed = { tmdb: { enabled: true, apiKey: 'a key as typed' }, mpvPath: '' };
+      const answered = holdSettingsEdit(typed, (s) => ({ ...s, ...typed }));
+      const saved = { language: 'en', tmdb: { enabled: true, apiKey: '••••yped' } } as unknown as Settings;
+      answered(saved);
+      emit('settings.changed', saved);
+      expect(queryClient.getQueryData(rpcKey('settings.get'))).toEqual(saved);
+      vi.advanceTimersByTime(SETTINGS_NEWS_MS);
+      expect(callsOf('settings.get')).toBe(0);
+    });
+
+    it('lets go at once of a change the core refused', () => {
+      unbind = bindEventInvalidation();
+      change(2).refuse();
+      emit('settings.changed', { language: 'en', subtitlePosition: 0 });
+      expect(position()).toBe(0);
+    });
   });
 
   it('refetches everything after events.lagged', async () => {

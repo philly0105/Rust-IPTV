@@ -1,23 +1,20 @@
 /**
  * Campaign loop 3 (live channels): PageUp/PageDown zap while a live channel plays and the list
- * keeps Shift+Page for paging (L3-player-1), focus that left the list is not pulled back into it
- * (L3-player-1), a zap burst asks details only for the channel it settles on (L3-live-7), a
- * number longer than any channel never tunes its tail (L3-live-9) and the groups come from one
- * `catalog.categories` call (L3-perf-desktop-7). List logos ask for a resized copy
- * (L3-serve-ui-4) and start through the image fetch gate (L3-live-ch-x3).
+ * keeps Shift+Page for paging (L3-player-1; focus that left the list is in a2liveList.test.tsx), a
+ * zap burst asks details only for the channel it settles on (L3-live-7), a number longer than any
+ * channel never tunes its tail (L3-live-9) and the groups come from one `catalog.categories` call
+ * (L3-perf-desktop-7). List logos ask for a resized copy (L3-serve-ui-4) and start through the image
+ * fetch gate (L3-live-ch-x3).
  */
 import { act, cleanup, configure, render, renderHook, screen, waitFor, within } from '@testing-library/react';
-import { useState } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Category, Channel, Page, PageQuery } from '@/api/types';
 import { imageGateStats, pageIsScrolling, resetImageGate } from '@/ui/imageGate';
 
-import { ChannelList, resetChannelListMemory } from '../components/ChannelList';
 import { ChannelLogo } from '../components/ChannelLogo';
 import { LivePage, shownGroups } from '../components/LivePage';
 import { DIGIT_COMMIT_MS, useDigitEntry } from '../hooks/useDigitEntry';
-import type { PagedChannels } from '../hooks/usePagedChannels';
 import { resetChannelGridMemory } from '../page/ChannelGrid';
 import { installDomStubs, makeChannel, renderAt, settings } from './harness';
 
@@ -98,7 +95,6 @@ beforeEach(() => {
   h['remote.status'] = () => ({ running: false, port: 7310 });
   h['channels.edits'] = () => [];
   h['catalog.item'] = (a) => makeChannel(Number((a as { ref: { itemId: string } }).ref.itemId.slice(1)));
-  resetChannelListMemory();
   resetChannelGridMemory();
   fakes.usePlayerStore.setState({ source: undefined, zapContext: undefined, mode: 'inline' });
 });
@@ -150,71 +146,6 @@ describe('PageUp and PageDown zap while a live channel plays (L3-player-1)', () 
     await inList('Channel 0');
     act(() => rowButton(0)!.focus());
     expect(key(rowButton(0)!, { key: 'PageDown' }).defaultPrevented).toBe(true);
-  });
-});
-
-describe('focus that left the list stays out (L3-player-1)', () => {
-  const channels = Array.from({ length: 30 }, (_, i) => makeChannel(i));
-  function Harness({ gone }: { gone: boolean }) {
-    const [paged] = useState<PagedChannels>(() => ({
-      total: channels.length,
-      getChannel: (i) => channels[i],
-      getNowNext: () => undefined,
-      isFavorite: () => false,
-      setVisibleRange: () => undefined,
-      isLoading: false,
-      refreshing: false,
-      error: undefined,
-      retry: () => undefined,
-      loaded: channels.map((channel, index) => ({ index, channel })),
-      pageSize: 120,
-      guideUnavailable: false,
-      retryGuide: () => undefined,
-    }));
-    // A reload that takes row 0 away (its page refetching, the row a skeleton meanwhile).
-    const view: PagedChannels = gone ? { ...paged, getChannel: (i) => (i === 0 ? undefined : channels[i]) } : paged;
-    return (
-      <ChannelList
-        paged={view}
-        resetKey="all"
-        openOnDoubleClick={false}
-        now={0}
-        onPlay={() => undefined}
-        onToggleFavorite={() => undefined}
-        onContextMenu={() => undefined}
-      />
-    );
-  }
-  const mount = () => {
-    let setGone!: (g: boolean) => void;
-    function Toggle() {
-      const [gone, set] = useState(false);
-      setGone = set;
-      return <Harness gone={gone} />;
-    }
-    renderAt('/', [{ path: '/', element: <Toggle /> }]);
-    return (g: boolean) => act(() => setGone(g));
-  };
-
-  it('a focused row that goes away hands focus to the list', async () => {
-    const setGone = mount();
-    await waitFor(() => expect(rowButton(0)).not.toBeNull());
-    act(() => rowButton(0)!.focus());
-    setGone(true);
-    expect(rowButton(0)).toBeNull();
-    expect(document.activeElement).toBe(screen.getByTestId('channel-list'));
-  });
-
-  it('a row that lost focus to the page before it went away does not pull focus back in', async () => {
-    const setGone = mount();
-    await waitFor(() => expect(rowButton(0)).not.toBeNull());
-    act(() => rowButton(0)!.focus());
-    // A click on the stage or the page: focus leaves the list.
-    act(() => rowButton(0)!.blur());
-    expect(document.activeElement).toBe(document.body);
-    setGone(true);
-    expect(rowButton(0)).toBeNull();
-    expect(document.activeElement).toBe(document.body);
   });
 });
 
@@ -273,9 +204,11 @@ describe('a number longer than any channel (L3-live-9)', () => {
 
 describe('groups from one catalog.categories call (L3-perf-desktop-7)', () => {
   it('asks once, with the hidden groups, and leaves those out of the chips', async () => {
+    rpcMock.handlers['catalog.categories'] = () => [group('g1', { name: 'News' }), group('g2', { name: 'Sport', hidden: true }), group('g3', { name: 'Kids' })];
     renderAt('/s/src1/live', ROUTE);
-    await inList('Channel 0');
-    expect(within(screen.getByTestId('live-chips')).getByRole('link', { name: 'News' })).toBeTruthy();
+    const chips = await screen.findByTestId('live-chips');
+    expect(await within(chips).findByRole('link', { name: 'News' })).toBeTruthy();
+    expect(within(chips).getByRole('link', { name: 'Kids' })).toBeTruthy();
     expect(callsOf('catalog.categories')).toEqual([{ sourceId: 'src1', contentType: 'live', includeHidden: true }]);
     expect(screen.queryByText('Sport')).toBeNull();
   });

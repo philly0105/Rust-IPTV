@@ -18,6 +18,7 @@ import {
   loadPlayerStore,
   markFor,
   openPlayer,
+  playsHere,
   useDisplayPrefs,
   usePlaying,
   useRecordingCapabilities,
@@ -97,7 +98,7 @@ export function useStreamContext(now: number, sourceCount: number, hdOnly = fals
       const { ref } = m.channel;
       try {
         const now = usePlaying.getState().item;
-        if (now?.isLive && sameRef(now.ref, ref)) {
+        if (now?.isLive && playsHere(now) && sameRef(now.ref, ref)) {
           // On already: another start would ask the provider for a second stream.
           useStarted.setState({ game: game.key, ref, isLive: true }, true);
           await openPlayer();
@@ -123,7 +124,7 @@ export function useStreamContext(now: number, sourceCount: number, hdOnly = fals
       try {
         const now = usePlaying.getState().item;
         const last = useStarted.getState();
-        if (now && !now.isLive && sameRef(now.ref, ref) && last.game === game.key) {
+        if (now && !now.isLive && playsHere(now) && sameRef(now.ref, ref) && last.game === game.key) {
           await openPlayer();
           return;
         }

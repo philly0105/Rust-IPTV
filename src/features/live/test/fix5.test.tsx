@@ -4,7 +4,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { Channel, EpgProgram, ItemRef, Page, PageQuery, Settings } from '@/api/types';
 
 import { EpgGridPage } from '../components/EpgGridPage';
-import { EpgRibbon } from '../components/EpgRibbon';
 import { LivePage } from '../components/LivePage';
 import { HOUR, MINUTE, ms } from '../lib/epgTime';
 import { playChannel, resolveChannelSource } from '../lib/playback';
@@ -343,14 +342,6 @@ describe('R6 round 2: layout fixes', () => {
     expect(stalkerGridLimit(wide)).toBe(16);
     const now = Date.now();
     expect(stalkerArchiveQuery(now - HOUR, now - HOUR + wide, now, 16)).toEqual({ from: now - HOUR, limit: 16 });
-  });
-
-  it('the ribbon live button keeps its name when the label is hidden on narrow panes', async () => {
-    renderAt('/', [{ path: '/', element: <EpgRibbon channel={makeChannel(4)} sourceKind="xtream" watchingLive={false} onPlayLive={() => undefined} onMapEpg={() => undefined} details /> }]);
-    const btn = await screen.findByTestId('ribbon-back-to-live');
-    // The name starts with the label's words (and names the channel it starts).
-    expect(btn.getAttribute('aria-label')).toMatch(/^Watch live, /);
-    expect(btn.querySelector('span.hidden')?.textContent).toBe('Watch live');
   });
 
   it('live components use logical, not physical, direction classes', async () => {

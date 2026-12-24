@@ -1,4 +1,4 @@
-import { Ellipsis, Info, Play } from 'lucide-react';
+import { Ellipsis, Info } from 'lucide-react';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -6,11 +6,11 @@ import { Link } from 'react-router';
 import { itemKey, type SeriesItem, type SourceKind, type VodItem } from '@/api/types';
 import { MyListButton } from '@/features/mylist/components/MyListButton';
 import { listSeparator } from '@/lib/intl';
-import { Hero, HeroActions, HeroText, type HeroArt } from '@/shell/Hero';
+import { Hero, HeroActions, HeroPlay, HeroText, type HeroArt } from '@/shell/Hero';
 import { buttonMenuAnchor } from '@/shell/dashboard/cards';
 import { useIsPlaying } from '@/shell/playing';
 import { useHeaderTitleAnchor } from '@/shell/store';
-import { Billing, Button, Facts, IconButton, Skeleton, buttonClass } from '@/ui';
+import { Billing, Facts, IconButton, Skeleton, buttonClass } from '@/ui';
 
 import { usePrefetchIntent, type PrefetchTarget } from '../../hooks/prefetch';
 import { useFormatRuntime } from '../../hooks/useFormatRuntime';
@@ -55,9 +55,9 @@ export function BrowseHero({ item, sourceKind, service, onMenu }: BrowseHeroProp
   // A phone's bar says Movies or Shows once this has scrolled away.
   const name = useHeaderTitleAnchor();
   const art: HeroArt = { id: itemKey(ref), name: title, wide, poster, sourceId: ref.sourceId };
-  const go = () =>
-    sourceKind &&
-    void play({ ref, sourceKind, title: item.title, ...(poster ? { posterUrl: poster } : {}), ...(item.categoryId ? { categoryId: item.categoryId } : {}) });
+  const go = () => {
+    if (sourceKind) void play({ ref, sourceKind, title: item.title, ...(poster ? { posterUrl: poster } : {}), ...(item.categoryId ? { categoryId: item.categoryId } : {}) });
+  };
   return (
     <Hero size="browse" art={art} playing={playing} data-testid="vod-lead">
       <Billing ref={name} as="h2" text={title} scale={0.86} />
@@ -76,9 +76,9 @@ export function BrowseHero({ item, sourceKind, service, onMenu }: BrowseHeroProp
         ]}
       />
       <HeroActions>
-        <Button variant="primary" size="lg" icon={<Play aria-hidden size={18} className="fill-current" />} disabled={!sourceKind} onClick={go} data-testid="vod-lead-play">
+        <HeroPlay playing={playing} disabled={!sourceKind} onPlay={go} data-testid="vod-lead-play">
           {playLabel(start, t, i18n.language)}
-        </Button>
+        </HeroPlay>
         <MyListButton variant="button" size="lg" {...myListTarget(item)} />
         <Link to={detailHref(ref) ?? '#'} className={buttonClass('ghost', 'lg')} {...intent} data-testid="vod-lead-details">
           <Info aria-hidden size={18} />

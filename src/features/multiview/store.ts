@@ -24,7 +24,8 @@ import type { MultiviewChannelInput, MultiviewLayout, MultiviewState, MultiviewT
 export const STORAGE_KEY = 'tsrust.multiview';
 export const AUDIO_STORAGE_KEY = 'tsrust.multiview.audio';
 const VERSION = 1;
-const DEFAULT_LAYOUT: MultiviewLayout = '2x2';
+/** A wall nobody has laid out yet: one channel to watch, the others beside it. */
+const DEFAULT_LAYOUT: MultiviewLayout = '1+3';
 
 const CONTENT_TYPES: readonly ContentType[] = ['live', 'movie', 'series', 'radio'];
 

@@ -6,15 +6,16 @@ import { Link } from 'react-router';
 import { itemKey, type Channel, type EpgProgram, type SourceKind } from '@/api/types';
 import { ProgramActionsView, useProgramActionsShared, type RecordDialogs } from '@/features/recording';
 import { channelQuality } from '@/lib/channelQuality';
-import { Hero, HeroActions, HeroText } from '@/shell/Hero';
+import { Hero, HeroActions, HeroPlay, HeroText } from '@/shell/Hero';
 import { useIsPlaying } from '@/shell/playing';
 import { Billing, Button, Facts, IconButton, LiveFact, Skeleton, buttonClass, cn } from '@/ui';
 
 import { useProgramDescription } from '../guide/programDescription';
 import { displayChannelName, plainChannelName } from '../lib/channelName';
-import { canCatchUp, formatClock, formatRange, MINUTE, ms } from '../lib/epgTime';
+import { canCatchUp, formatRange, MINUTE } from '../lib/epgTime';
 import { leftText, onAir, words } from './channelView';
 import { underButton } from './LiveCard';
+import { NextAt } from './NextAt';
 import type { ChannelNow } from './useChannelNow';
 
 /** The catch-up programme that plays, instead of the channel's live picture. */
@@ -60,8 +61,6 @@ export function LiveHeroSkeleton({ radio = false }: { radio?: boolean }) {
     </Hero>
   );
 }
-
-const TITLE = '\u0000';
 
 /** A station has no picture to give the room to. */
 const RADIO = 'sm:min-h-[clamp(18rem,38vh,30rem)]';
@@ -110,8 +109,6 @@ export function LiveHero(p: LiveHeroProps) {
   const plain = plainChannelName(channel.name, strip);
   const name = displayChannelName(channel.name, strip);
   const running = shared.index.recordingChannels.get(itemKey(channel.ref));
-  // The title stands out in the sentence, wherever a language puts it.
-  const [beforeTitle, afterTitle] = next ? t('player:nextAt', { time: formatClock(ms(next.start), i18n.language), title: TITLE }).split(TITLE) : [];
   const billed = archive?.title ?? cur?.title ?? plain;
   const again = archive?.program ?? cur;
 
@@ -183,22 +180,16 @@ export function LiveHero(p: LiveHeroProps) {
       {!radio && !on.pending && (next || cur || locked || archive) && (
         <button type="button" onClick={p.onPrograms} className="-mt-1.5 -mb-1 flex w-fit max-w-full items-baseline gap-1.5 rounded-md text-start text-ui leading-6 text-fg-muted hover:text-fg" data-testid="live-hero-next">
           {next ? (
-            <span className="truncate" title={next.title}>
-              {beforeTitle}
-              <span dir="auto" className="font-medium text-fg">
-                {next.title}
-              </span>
-              {afterTitle}
-            </span>
+            <NextAt t={t} language={i18n.language} programme={next} titleClassName="font-medium text-fg" />
           ) : (
             <span className="underline decoration-current/40 underline-offset-4">{t('channelPrograms')}</span>
           )}
         </button>
       )}
       <HeroActions>
-        <Button variant="primary" size="lg" icon={<Play aria-hidden size={18} className="fill-current" />} disabled={!p.kind} onClick={p.onWatch} data-testid="live-hero-watch">
+        <HeroPlay playing={playing && !archive} disabled={!p.kind} onPlay={p.onWatch} data-testid="live-hero-watch">
           {radio ? t('play') : archive ? t('backToLive') : t('watchLive')}
-        </Button>
+        </HeroPlay>
         {resume && !archive && (
           <Button size="lg" icon={<Play aria-hidden size={18} className="fill-current" />} title={resume.title} onClick={p.onResume} data-testid="live-hero-resume">
             {resume.label}

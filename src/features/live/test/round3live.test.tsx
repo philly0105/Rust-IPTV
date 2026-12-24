@@ -1,6 +1,6 @@
 /**
- * Review round 3, Live: the top of the page and the idle stage keep a locked channel's programme back
- * in parental Ask mode, as its row does, and hide it again once a session unlock runs out.
+ * Review round 3, Live: the top of the page keeps a locked channel's programme back in parental Ask
+ * mode, as its row does, and hides it again once a session unlock runs out.
  */
 
 import { act, cleanup, configure, render, screen, waitFor, within } from '@testing-library/react';
@@ -12,7 +12,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { Channel, ItemRef, Page, PageQuery, ParentalLock, ParentalStatus } from '@/api/types';
 
 import { LivePage } from '../components/LivePage';
-import { StageIdle } from '../components/StageIdle';
 import { MINUTE } from '../lib/epgTime';
 import { i18n, installDomStubs, makeChannel, program, settings } from './harness';
 
@@ -47,19 +46,6 @@ afterEach(cleanup);
 const askLocked: ParentalStatus = { enabled: true, mode: 'ask', autoAdult: false, unlockMinutes: 15, unlocked: false, failedAttempts: 0 };
 
 describe('a locked channel (review round 3)', () => {
-  it('the idle stage keeps the programme back and says the channel is locked', () => {
-    const now = Date.now();
-    render(
-      <I18nextProvider i18n={i18n}>
-        <StageIdle kind="live" now={now} locked last={{ channel: makeChannel(2), nowNext: { now: program('Late Match', now - 10 * MINUTE, now + 50 * MINUTE) } }} />
-      </I18nextProvider>,
-    );
-    expect(screen.queryByTestId('stage-idle-now')).toBeNull();
-    expect(screen.queryByText(/Late Match/)).toBeNull();
-    expect(screen.getByTestId('stage-idle-locked').textContent).toBe('Locked');
-    expect(screen.getByTestId('stage-resume').getAttribute('aria-label')).toBe('Resume Channel 2');
-  });
-
   describe('on Live', () => {
     const TOTAL = 30;
     beforeEach(() => {

@@ -282,7 +282,7 @@ describe('palette library matches', () => {
     // Found by what screen readers hear: the cleaned name, the tag after it (w-a11y-03).
     const row = await within(palette).findByText('FOX HD (US)');
     expect(within(palette).getByText('Channels')).toBeTruthy();
-    expect(within(palette).getByText('Movies and series')).toBeTruthy();
+    expect(within(palette).getByText('Movies and shows')).toBeTruthy();
     expect(within(palette).getByText('The Fox Hunt')).toBeTruthy();
     // A few per type, whatever the core sends; the channel's group names its feed.
     const channels = within(palette).getByText('Channels').closest('[cmdk-group]') as HTMLElement;

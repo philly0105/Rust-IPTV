@@ -29,16 +29,16 @@ import { ChannelTile, TILE_HEIGHT, TILE_WIDTH, TilesSkeleton } from '../componen
 import { EntryLine } from '../components/EntryLine';
 import { KIND_TEXT, KindTabs, useKinds } from '../components/KindTabs';
 import { LinesSkeleton } from '../components/LinesSkeleton';
-import { LINE_HEIGHT, LINE_SPACING } from '../components/SavedLine';
 import { SourceSelect } from '../components/SourceSelect';
 import { TitleGrid } from '../components/TitleGrid';
 import { ViewSwitch } from '../components/ViewSwitch';
 import { VirtualRows } from '../components/VirtualRows';
-import { Button, EmptyState, ErrorState, QualityFilterNote, SectionHeader, TEXT_LINK, errorDescription, useLiveQuality, useNoSourcesAdding, useRowHeight, useScaledPx, useShortcut, useToast } from '../deps';
+import { Button, EmptyState, ErrorState, QualityFilterNote, SectionHeader, TEXT_LINK, errorDescription, useLiveQuality, useNoSourcesAdding, useScaledPx, useShortcut, useToast } from '../deps';
 import { useEntryKeys } from '../hooks/useEntryKeys';
 import { useEntryMenus } from '../hooks/useEntryMenus';
 import { useFocusWhenEmptied } from '../hooks/useFocusWhenEmptied';
 import { usePending, useSourcesById } from '../hooks/useLibraryData';
+import { useLineHeights } from '../hooks/useLineHeights';
 import { useNowOn } from '../hooks/useNowOn';
 import { landingIndex, useRowDrag } from '../hooks/useRowDrag';
 import { useSavedView } from '../hooks/useSavedView';
@@ -47,10 +47,6 @@ import { FAVORITE_GROUPS, buildFavoriteRows, favoriteKey, moveWithinGroup, reins
 import { SourceGoneError, openEntry, relativeTime, spokenEntryTitle } from '../lib/open';
 
 type Item = Extract<FavoriteRow, { kind: 'item' }>;
-
-/** A heading in the list of lines: with room above it, or at the top of the list. */
-const HEADING_HEIGHT = 60;
-const FIRST_HEADING_HEIGHT = 44;
 
 export function FavoritesPage() {
   const { t, i18n } = useTranslation('library');
@@ -221,9 +217,7 @@ export function FavoritesPage() {
 
   useFocusWhenEmptied(query.isSuccess ? entries.length : undefined);
   const tileHeight = useScaledPx(TILE_HEIGHT);
-  const lineHeight = useRowHeight(LINE_HEIGHT, LINE_SPACING);
-  const headingHeight = useRowHeight(HEADING_HEIGHT, HEADING_HEIGHT - 24);
-  const firstHeadingHeight = useRowHeight(FIRST_HEADING_HEIGHT, FIRST_HEADING_HEIGHT - 24);
+  const height = useLineHeights();
   // One kind alone has no heading: its chip says it.
   const headed = new Set(items.map((r) => r.group)).size > 1;
 
@@ -352,7 +346,7 @@ export function FavoritesPage() {
       <VirtualRows
         rows={headed ? rows : items}
         label={title}
-        rowHeight={(r) => (r.kind === 'header' ? (r === rows[0] ? firstHeadingHeight : headingHeight) : lineHeight)}
+        rowHeight={(r) => height(r.kind !== 'header' ? 'line' : r === rows[0] ? 'first' : 'heading')}
         isFocusable={(r) => r.kind === 'item'}
         renderRow={renderLine}
         testId="favorites-list"

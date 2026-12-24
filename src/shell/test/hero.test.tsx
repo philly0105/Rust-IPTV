@@ -18,7 +18,7 @@ vi.mock('@/features/player/components/HeroStage', () => ({ default: ({ melt }: {
 vi.mock('@/ui/artSeed', async (orig) => ({ ...(await orig<typeof import('@/ui/artSeed')>()), useArtSeed: (src?: string | null) => (src ? asked.seeds.get(src) : null) }));
 vi.mock('react-i18next', async (orig) => ({ ...(await orig<typeof import('react-i18next')>()), useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) }));
 
-const { Hero, HeroActions } = await import('../Hero');
+const { Hero, HeroActions, HeroPlay } = await import('../Hero');
 const { Ident, Shot, ShotLogo } = await import('../Ident');
 const { NowTile } = await import('../NowTile');
 const { usePlaying } = await import('../playing');
@@ -233,6 +233,43 @@ describe('what plays', () => {
     expect(asked.opened).toBe(1);
     act(() => usePlaying.setState({ movable: false }));
     expect(screen.queryByRole('button', { name: 'windowFill' })).toBeNull();
+  });
+});
+
+describe('the white button', () => {
+  it('starts what the page is about; while that plays, it gives it the whole window and starts nothing', () => {
+    const start = vi.fn();
+    const view = render(
+      <HeroPlay playing={false} onPlay={start}>
+        Watch live
+      </HeroPlay>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Watch live' }));
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(asked.opened).toBe(0);
+    view.rerender(
+      <HeroPlay playing onPlay={start}>
+        Watch live
+      </HeroPlay>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'windowFill' }));
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(asked.opened).toBe(1);
+  });
+
+  it('what plays can always be opened, also when it could not be started from here', () => {
+    const view = render(
+      <HeroPlay playing={false} disabled onPlay={() => undefined}>
+        Play
+      </HeroPlay>,
+    );
+    expect(screen.getByRole<HTMLButtonElement>('button').disabled).toBe(true);
+    view.rerender(
+      <HeroPlay playing disabled onPlay={() => undefined}>
+        Play
+      </HeroPlay>,
+    );
+    expect(screen.getByRole<HTMLButtonElement>('button').disabled).toBe(false);
   });
 });
 

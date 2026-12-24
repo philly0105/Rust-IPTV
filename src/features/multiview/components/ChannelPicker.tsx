@@ -5,7 +5,7 @@ import { Link } from 'react-router';
 
 import { useRpcQuery } from '@/api/query';
 import { sameRef, type Channel, type Source } from '@/api/types';
-import { ChannelName } from '@/features/live/components/ChannelLogo';
+import { ChannelLogo, ChannelName } from '@/features/live/components/ChannelLogo';
 import { ScopePicker } from '@/features/live/components/ScopePicker';
 import { nowTitleOf, SCOPE_ALL, useBrowseSections, useChannelBrowse, type BrowseScope } from '@/features/live/hooks/useChannelBrowse';
 import { useDisplayPrefs } from '@/features/live/hooks/useDisplayPrefs';
@@ -16,7 +16,6 @@ import { Button, buttonClass, cn, Dialog, EmptyState, ErrorState, SearchInput, S
 import { MAX_TILES } from '../layout';
 import { useMultiviewStore } from '../store';
 import { inUse, useParentalState, useSourceLoads, useSources } from '../useWallData';
-import { ChannelMark } from './ChannelMark';
 
 /** What the picker is for: filling free slots, or changing the channel of one tile. */
 export type PickerMode = { kind: 'add' } | { kind: 'replace'; key: string };
@@ -30,6 +29,12 @@ export interface ChannelPickerProps {
 /** Channels per page when browsing a source or a group's search; "Show more" adds another page. */
 export const PAGE_SIZE = 60;
 const ALL = '';
+
+/** What a press on a row does, or where its channel is on the wall. */
+const END_PILL = 'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-control px-3 text-sm font-semibold';
+
+/** A line about the wall over the results: amber, without a box of its own. */
+const WARNING = 'flex items-start gap-2.5 text-ui font-medium text-pretty text-warning';
 
 /** The source the picker opened on last time (this session). */
 let lastSource: string | undefined;
@@ -250,46 +255,46 @@ export function ChannelPicker({ open, mode, onClose }: ChannelPickerProps) {
                   aria-busy={busy || undefined}
                   onClick={() => void pick(ch)}
                   className={cn(
-                    'flex w-full min-w-0 items-center gap-3 rounded-md px-2.5 py-2 text-start outline-none',
-                    'hover:bg-hover active:bg-active focus-visible:ring-2 focus-visible:ring-focus',
+                    'flex w-full min-w-0 items-center gap-3 rounded-lg px-2.5 py-2 text-start outline-none',
+                    'hover:bg-hover active:bg-active focus-visible:bg-hover focus-visible:shadow-none focus-visible:inset-ring-[0.1875rem] focus-visible:inset-ring-focus',
                     'disabled:cursor-default disabled:hover:bg-transparent',
-                    'motion-safe:transition-colors motion-safe:duration-100',
+                    'motion-safe:transition-colors motion-safe:duration-(--duration-fast)',
                   )}
                 >
-                  <ChannelMark src={ch.logoUrl} sourceId={ch.ref.sourceId} name={display(ch)} className="size-9 rounded-md" />
+                  <ChannelLogo src={ch.logoUrl} sourceId={ch.ref.sourceId} name={display(ch)} size={38} className="rounded-[26%]" />
                   <span className="flex min-w-0 flex-1 flex-col">
                     {/* Named as Live TV's rows name it: the place tag after the name, quiet. */}
-                    <span className={cn('flex min-w-0 items-baseline text-start text-sm font-medium', disabled && !onWall ? 'text-fg-muted' : 'text-fg')}>
-                      {ch.number !== undefined ? <span className="me-2 shrink-0 font-numeric tabular-nums text-fg-muted">{ch.number}</span> : null}
+                    <span className={cn('flex min-w-0 items-baseline text-start text-ui font-semibold', disabled && !onWall ? 'text-fg-muted' : 'text-fg')}>
+                      {ch.number !== undefined ? <span className="me-2 shrink-0 font-medium text-fg-muted tabular">{ch.number}</span> : null}
                       <ChannelName name={ch.name} strip={stripCountryPrefix} className="min-w-0 flex-1 truncate" />
                     </span>
-                    <span className="flex min-w-0 gap-2 text-xs text-fg-muted">
+                    <span className="flex min-w-0 gap-2 text-body-sm text-fg-muted">
                       <span dir="auto" className="truncate">
                         {nowTitle ?? ch.categoryName}
                       </span>
                       {source === ALL ? (
-                        <span dir="auto" className="shrink-0 truncate text-fg-subtle">
+                        <span dir="auto" className="max-w-1/2 shrink-0 truncate text-fg-subtle">
                           {sourceName(ch.ref.sourceId)}
                         </span>
                       ) : null}
                       {rowLimited ? (
-                        <span className="inline-flex min-w-0 items-center gap-1" data-testid="multiview-picker-row-limit">
-                          <TriangleAlert aria-hidden className="size-3.5 shrink-0 text-warning" />
+                        <span className="inline-flex min-w-0 items-center gap-1 text-warning" data-testid="multiview-picker-row-limit">
+                          <TriangleAlert aria-hidden size={14} className="shrink-0" />
                           <span className="truncate">{t('errorLimitTitle')}</span>
                         </span>
                       ) : null}
                     </span>
                   </span>
                   {busy ? (
-                    <LoaderCircle aria-hidden className="size-4 shrink-0 text-fg-muted motion-safe:animate-spin" />
+                    <LoaderCircle aria-hidden size={18} className="me-3 shrink-0 text-fg-muted motion-safe:animate-spin" />
                   ) : onWall ? (
-                    <span className="inline-flex shrink-0 items-center gap-1 rounded-sm bg-surface-3 px-1.5 py-0.5 text-xs font-medium text-fg">
-                      <Check aria-hidden className="size-3.5 text-fg-muted" />
+                    <span className={cn(END_PILL, 'on-pale')}>
+                      <Check aria-hidden size={16} />
                       {t('pickerOnSlot', { slot: slotOf + 1 })}
                     </span>
                   ) : !disabled ? (
-                    <span aria-hidden className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-fg-muted">
-                      <Plus className="size-3.5" />
+                    <span aria-hidden className={cn(END_PILL, 'text-fg pill-dark')}>
+                      <Plus size={16} />
                       {mode.kind === 'replace' ? t('pickerPick') : t('pickerAdd')}
                     </span>
                   ) : null}
@@ -364,18 +369,15 @@ export function ChannelPicker({ open, mode, onClose }: ChannelPickerProps) {
         </div>
       ) : null}
       {full ? (
-        <p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-fg" role="status">
+        <p className={WARNING} role="status">
+          <TriangleAlert aria-hidden size={18} className="mt-0.5 shrink-0" />
           {t('pickerFull')}
         </p>
       ) : atLimit.length > 0 ? (
         <div className="flex flex-col gap-2" role="status">
           {atLimit.map((l) => (
-            <p
-              key={l.sourceId}
-              className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-fg"
-              data-testid="multiview-picker-limit"
-            >
-              <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+            <p key={l.sourceId} className={WARNING} data-testid="multiview-picker-limit">
+              <TriangleAlert aria-hidden size={18} className="mt-0.5 shrink-0" />
               <span>
                 {t('pickerAtLimit', { source: l.name || t('limitUnknownSource') })}
                 {l.own > 0 ? ` ${t('limitOwn')}` : null}

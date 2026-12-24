@@ -9,6 +9,7 @@ import { displayChannelName, isSeparatorName, plainChannelName, separatorLabel }
 import { formatClock, ms } from '../lib/epgTime';
 import { archiveText, awaitsGuide, channelViewName, leftText, noteChannel, onAir, words, type ChannelViewProps } from './channelView';
 import { underButton } from './LiveCard';
+import { NextAt } from './NextAt';
 
 /** 2.25rem, on the 15 px root. */
 const LOGO_PX = 34;
@@ -16,6 +17,8 @@ const LOGO_PX = 34;
 export interface LiveLineProps extends ChannelViewProps {
   /** Its column is wide enough to say what comes next, or which group the channel is in. */
   wide: boolean;
+  /** A favorite has a heart beside its name. */
+  hearts: boolean;
 }
 
 /**
@@ -95,7 +98,7 @@ export const LiveLine = memo(function LiveLine(p: LiveLineProps) {
                 {p.group}
               </span>
             )}
-            {p.favorite && <Heart aria-hidden size={13} className="shrink-0 fill-current" data-testid="row-favorite" />}
+            {p.favorite && p.hearts && <Heart aria-hidden size={13} className="shrink-0 fill-current" data-testid="row-favorite" />}
             {archive && (
               <span title={archive} className="inline-flex shrink-0 text-fg-subtle">
                 <History size={12} aria-label={w.archive} data-testid="row-archive" />
@@ -103,21 +106,19 @@ export const LiveLine = memo(function LiveLine(p: LiveLineProps) {
             )}
             {p.locked && <Lock aria-hidden size={13} className="shrink-0 text-fg-subtle" data-testid="row-locked" />}
           </span>
-          <span className="truncate text-match-parent text-body-sm leading-5 text-fg-muted">
+          <span className="grid min-w-0 text-body-sm leading-5 text-fg-muted">
             {cur ? (
-              <span dir="auto" title={cur.title} data-testid="row-now-title">
+              <span dir="auto" title={cur.title} className="truncate text-match-parent" data-testid="row-now-title">
                 {cur.title}
               </span>
             ) : next ? (
-              <span dir="auto" title={next.title} data-testid="row-next">
-                {t('player:nextAt', { time: formatClock(ms(next.start), language), title: next.title })}
-              </span>
+              <NextAt t={t} language={language} programme={next} data-testid="row-next" />
             ) : awaitsGuide(p, channel) ? (
               <span className="flex h-5 items-center" data-testid="row-guide-pending">
                 <Skeleton className="h-3 w-2/5 opacity-70" />
               </span>
             ) : (
-              <span dir="auto" data-testid="row-no-guide">
+              <span dir="auto" className="truncate text-match-parent" data-testid="row-no-guide">
                 {p.locked ? w.locked : p.guideDown ? w.guideDown : p.group || !channel.isRadio ? w.noGuide : channel.categoryName}
               </span>
             )}

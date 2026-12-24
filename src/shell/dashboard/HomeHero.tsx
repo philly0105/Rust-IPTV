@@ -4,7 +4,7 @@
  * about plays, the moving picture is the picture.
  */
 
-import { Ellipsis, Heart, Info, Play, RotateCcw, Star } from 'lucide-react';
+import { Ellipsis, Heart, Info, RotateCcw, Star } from 'lucide-react';
 import { useContext, useId, useRef, useState, type KeyboardEvent, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -27,7 +27,7 @@ import { timeLeftText } from '@/lib/timeLeft';
 import { Billing, Button, Facts, IconButton, LiveFact, Skeleton, WideArt, buttonClass, cn, errorDescription, useScaledPx, useToast, useTooltip } from '@/ui';
 
 import { HERO_MAIN } from '../arrowFlow';
-import { Hero, HeroActions, HeroText, type HeroArt, type HeroProps } from '../Hero';
+import { Hero, HeroActions, HeroPlay, HeroText, type HeroArt, type HeroProps } from '../Hero';
 import { Shot } from '../Ident';
 import { swallowDoubleClick } from '../playFromShell';
 import { useIsPlaying } from '../playing';
@@ -101,6 +101,8 @@ function LiveWords({ pick, source, favorite, play }: { pick: LivePick; source: S
   const timed = programme && isValidProgram(programme) ? programme : undefined;
   const now = Date.now();
   const quality = useQuality(pick.name);
+  // An archive of it is not what the button starts.
+  const onAir = useIsPlaying(pick.ref, true);
   const watch = () => play({ ref: pick.ref, title: pick.name, posterUrl: channel.logoUrl });
   const restart = () => {
     if (!timed || !source) return;
@@ -144,9 +146,9 @@ function LiveWords({ pick, source, favorite, play }: { pick: LivePick; source: S
         ]}
       />
       <HeroActions>
-        <Button variant="primary" size="lg" icon={<Play aria-hidden size={18} className="fill-current" />} disabled={!source} onClick={watch} data-testid="home-hero-play">
+        <HeroPlay playing={onAir} disabled={!source} onPlay={watch} data-testid="home-hero-play">
           {radio ? t('play') : t('watchLive')}
-        </Button>
+        </HeroPlay>
         {timed && canCatchUp(timed, channel, source?.kind, now) && (
           <Button size="lg" icon={<RotateCcw aria-hidden size={18} />} onClick={restart} data-testid="home-hero-restart">
             {t('startOver')}
@@ -196,6 +198,7 @@ function TitleWords({ pick, facts, source, play, menuFor }: { pick: TitlePick; f
   const openCard = useContext(CardMenuContext);
   const openPoster = useContext(PosterMenuContext);
   const intent = usePrefetchIntent(usePrefetchTarget(pick.ref, facts.poster, facts.wide));
+  const playing = useIsPlaying(pick.ref);
   const { ref, position } = pick;
   const title = facts.title || t('shell:untitled');
   const series = ref.contentType === 'series';
@@ -258,10 +261,10 @@ function TitleWords({ pick, facts, source, play, menuFor }: { pick: TitlePick; f
         ]}
       />
       <HeroActions>
-        <Button variant="primary" size="lg" icon={<Play aria-hidden size={18} className="fill-current" />} disabled={!source} onClick={go} data-testid="home-hero-play">
+        <HeroPlay playing={playing} disabled={!source} onPlay={go} data-testid="home-hero-play">
           {label}
-        </Button>
-        {position && target ? (
+        </HeroPlay>
+        {position && target && !playing ? (
           <Button size="lg" icon={<RotateCcw aria-hidden size={18} />} onClick={() => void start(target, { fromStart: true })} data-testid="home-hero-restart">
             {t('startOver')}
           </Button>

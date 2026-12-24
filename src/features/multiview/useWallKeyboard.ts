@@ -2,7 +2,8 @@
  * Keys on the wall itself, handled where focus is (React `onKeyDown` on the wall), so they
  * act on the focused slot and never reach the global shortcut registry:
  *
- * - arrows move focus to the slot that lies that way on screen (any layout, width, direction);
+ * - arrows move focus to the slot that lies that way on screen (any layout, width, direction), and
+ *   out of the wall where none does;
  * - Home and End go to the first and last slot;
  * - Delete (or Backspace) closes the focused tile;
  * - R replaces the focused tile's channel, S starts moving it (swap), Z makes it the large tile
@@ -30,8 +31,7 @@ export interface WallKeyboardOptions {
 }
 
 /**
- * The focusable element of each slot on screen, by slot index. A stacked wall leaves out the free
- * slots after the next one (FreeSlot), so focus never goes to a slot that is not drawn.
+ * The focusable element of each slot on screen, by slot index: the tiles, and the next free place.
  */
 export function slotTargets(wall: HTMLElement): Map<number, HTMLElement> {
   const out = new Map<number, HTMLElement>();
@@ -87,9 +87,11 @@ export function useWallKeyboard(o: WallKeyboardOptions): (e: KeyboardEvent<HTMLE
           const r = el.getBoundingClientRect();
           boxes[i] = { left: r.left, top: r.top, width: r.width, height: r.height };
         }
-        claim();
         const next = neighbour(boxes, slot, dir);
-        if (next !== null) targets.get(next)?.focus();
+        // Nothing further that way on the wall: the page's own arrow keys lead on to what is above or under it.
+        if (next === null) return;
+        claim();
+        targets.get(next)?.focus();
         return;
       }
       if (!bareKey(e)) return;

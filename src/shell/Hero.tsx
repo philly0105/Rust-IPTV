@@ -1,8 +1,8 @@
-import { Maximize2 } from 'lucide-react';
+import { Maximize2, Play } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentPropsWithRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { cn, motionOff, QUARTER_BLUR, useImageChain, type RoomSeed } from '@/ui';
+import { Button, cn, motionOff, QUARTER_BLUR, useImageChain, type ButtonProps, type RoomSeed } from '@/ui';
 
 import { useRoom } from './ambient';
 import { Ident } from './Ident';
@@ -311,4 +311,30 @@ export function HeroText({ className, ...rest }: ComponentPropsWithRef<'p'>) {
 /** The buttons of a hero: the white one first. */
 export function HeroActions({ className, ...rest }: ComponentPropsWithRef<'div'>) {
   return <div data-hero-actions="" className={cn('mt-2 flex flex-wrap items-center gap-2.5 max-sm:mt-1.5 max-sm:gap-2', className)} {...rest} />;
+}
+
+export interface HeroPlayProps extends Omit<ButtonProps, 'variant' | 'size' | 'onClick'> {
+  /** What the page is about plays in the app already (useIsPlaying). */
+  playing: boolean;
+  onPlay(): void;
+}
+
+/**
+ * The white button of a hero: it starts what the page is about. While that plays already, it gives it
+ * the whole window instead, which asks the provider for nothing.
+ */
+export function HeroPlay({ playing, onPlay, icon, disabled, children, ...rest }: HeroPlayProps) {
+  const { t } = useTranslation('player');
+  return (
+    <Button
+      variant="primary"
+      size="lg"
+      icon={playing ? <Maximize2 aria-hidden size={18} /> : (icon ?? <Play aria-hidden size={18} className="fill-current" />)}
+      disabled={disabled && !playing}
+      onClick={() => (playing ? void openPlayer() : onPlay())}
+      {...rest}
+    >
+      {playing ? t('windowFill') : children}
+    </Button>
+  );
 }

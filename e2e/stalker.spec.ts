@@ -66,11 +66,11 @@ test.describe.serial('stalker flow', () => {
     // The mock's VOD-as-series row (fixtures/README.md, "Stalker VOD-as-series
     // row"): id 5030 in category 11, two seasons of 3 and 2 episodes.
     await page.goto('/search');
-    await page.getByRole('banner').getByRole('searchbox').fill('lantern');
-    const hit = page.getByRole('main').getByRole('link', { name: /The Lantern Keepers/ }).first();
-    await expect(hit).toBeVisible();
+    await page.getByRole('main').getByRole('searchbox').fill('lantern');
+    const best = page.getByRole('main').getByTestId('search-best');
+    await expect(best.getByRole('heading', { name: 'The Lantern Keepers' })).toBeVisible();
+    const hit = best.getByRole('link', { name: /^Details/ });
     await expect(hit).toHaveAttribute('href', new RegExp(`^/s/${source.id}/series/`));
-    await expect(page.getByRole('main').getByRole('tabpanel', { name: /^Series/ }).getByRole('link', { name: /The Lantern Keepers/ })).toBeVisible();
     await hit.click();
 
     const detail = page.getByTestId('vod-series-detail');

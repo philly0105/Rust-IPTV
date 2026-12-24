@@ -191,6 +191,9 @@ export function SearchPage({ scoped }: { scoped?: boolean }) {
   const group = whole ? undefined : groups.find((g) => g.kind === typeParam);
   const view = group ? group.kind : typeParam === 'programmes' && found.onTv ? 'programmes' : 'top';
   const anyResults = groups.length > 0 || programmes.length > 0;
+  // With one type of thing, or a lone programme, everything is on the page already.
+  const lone = groups.length === 0 && !found.programmesError && !found.programmesPending && programmes.length === 1 && programmes[0]!.also.length === 0;
+  const tabbed = !whole && !lone;
   const { programmesError, retryProgrammes } = found;
   // One element per failure, so typing does not re-render the memoized Top results.
   const guideError = useMemo(
@@ -376,9 +379,9 @@ export function SearchPage({ scoped }: { scoped?: boolean }) {
     const shared = { resume, locked, showSource };
     body = (
       <>
-        <ResultTabs found={found} whole={whole} view={view} onView={(kind) => setParam('type', kind)} sources={allSources} source={sourceId ?? facet} onSource={searchIn} />
+        <ResultTabs found={found} tabbed={tabbed} view={view} onView={(kind) => setParam('type', kind)} sources={allSources} source={sourceId ?? facet} onSource={searchIn} />
         <div aria-busy={found.stale || undefined} className={cn('motion-safe:transition-opacity', found.stale && 'opacity-70')} data-search-results="" data-testid="vod-search-results">
-          <div {...tabPanelProps('search-results', view)} onClickCapture={onResultClick} className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-focus">
+          <div {...(tabbed ? tabPanelProps('search-results', view) : {})} onClickCapture={onResultClick} className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-focus">
             {view === 'top' ? (
               <TopResults
                 query={found.answered}
@@ -461,7 +464,7 @@ export function SearchPage({ scoped }: { scoped?: boolean }) {
 /** The parts of the answer, and which source it is searched in. */
 function ResultTabs({
   found,
-  whole,
+  tabbed,
   view,
   onView,
   sources,
@@ -469,8 +472,8 @@ function ResultTabs({
   onSource,
 }: {
   found: SearchResults;
-  /** The page shows the only type there is. */
-  whole: boolean;
+  /** There is more than one part to go to. */
+  tabbed: boolean;
   view: string;
   onView: (kind: string) => void;
   sources: readonly Source[];
@@ -485,15 +488,12 @@ function ResultTabs({
   // The picked source stays in the list with nothing found in it.
   const picked = source && !known.some((o) => o.value === source) ? sources.find((s) => s.id === source) : undefined;
   const options = [{ value: '', label: t('allSources') }, ...(picked ? [{ value: picked.id, label: picked.name }] : []), ...known];
-  // With one type of thing, or a lone programme, everything is on the page already.
-  const lone = groups.length === 0 && !found.programmesError && !found.programmesPending && programmes.length === 1 && programmes[0]!.also.length === 0;
-  const tabs = !whole && !lone;
   // With one picked, the way back to all of them stays, whatever it holds.
   const pickSource = source ? sources.length > 1 : facets.length > 1;
-  if (!tabs && !pickSource) return null;
+  if (!tabbed && !pickSource) return null;
   return (
     <div className="mb-3 flex min-w-0 items-center justify-end gap-3 max-sm:gap-2">
-      {tabs && (
+      {tabbed && (
         <Tabs
           className="min-w-0 flex-1"
           label={t('search')}

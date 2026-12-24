@@ -1,6 +1,6 @@
 /**
- * The light half of a library channel row's menu (library-04): what a page asks for, and the keys
- * and Add to list. The menu itself (EntryChannelMenu, with Live TV's menu code) loads on first use.
+ * The light half of a saved channel's menu: what a page asks for, and Add to list. The menu itself
+ * (EntryChannelMenu, with Live TV's menu code) loads on first use.
  */
 
 import type { Channel, ItemRef, ItemSnapshot } from '@/api/types';
@@ -28,16 +28,6 @@ export function snapshotChannel(ref: ItemRef, snapshot: ItemSnapshot): Channel {
   const channel: Channel = { ref, name: snapshot.title, categoryId: '', categoryName: snapshot.subtitle ?? '', isRadio: ref.contentType === 'radio' };
   if (snapshot.posterUrl) channel.logoUrl = snapshot.posterUrl;
   return channel;
-}
-
-/** The keys that open a focused row's menu: the context-menu key and Shift+F10. */
-export function isMenuKey(e: { key: string; shiftKey: boolean }): boolean {
-  return e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10');
-}
-
-/** L on a focused channel row: the list picker, as on Live TV's rows. */
-export function isAddToListKey(e: { key: string; code?: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean; shiftKey: boolean }): boolean {
-  return !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && (e.key.toLowerCase() === 'l' || e.code === 'KeyL');
 }
 
 export function addEntryToList(ref: ItemRef, snapshot: ItemSnapshot): void {

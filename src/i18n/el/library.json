@@ -158,6 +158,7 @@
   "searchLibrary": "Αναζήτηση στα Βίντεό μου",
   "filterLabel": "Φιλτράρισμα των βίντεό μου",
   "filterAll": "Όλα",
+  "filterByType": "Εμφάνιση",
   "filterMovies": "Ταινίες",
   "filterSeries": "Σειρές",
   "filterMissing": "Αρχεία που λείπουν",
@@ -406,5 +407,8 @@
   "speedLoadRetry": "Δεν ήταν δυνατή η φόρτωση των ρυθμίσεων ταχύτητας. Επανάληψη",
   "speedInherited": "Προεπιλογή: {{speed}}",
   "speedOverride": "Όριο ταχύτητας",
-  "speedEditAria": "Αλλαγή ταχύτητας λήψης για {{title}} ({{speed}})"
+  "speedEditAria": "Αλλαγή ταχύτητας λήψης για {{title}} ({{speed}})",
+  "viewLabel": "Προβολή",
+  "viewGrid": "Πλέγμα",
+  "viewList": "Λίστα"
 }

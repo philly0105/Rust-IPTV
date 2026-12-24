@@ -21,6 +21,7 @@ import { DEFAULT_SETTINGS, sameRef, type ItemRef, type ItemSnapshot, type Settin
 import common from '@/i18n/en/common.json';
 import library from '@/i18n/en/library.json';
 import mylist from '@/i18n/en/mylist.json';
+import shell from '@/i18n/en/shell.json';
 // The shared no-source state (sources feature) draws its actions in its own namespace.
 import sources from '@/i18n/en/sources.json';
 import vod from '@/i18n/en/vod.json';
@@ -32,9 +33,9 @@ export const i18n = i18next.createInstance();
 void i18n.use(initReactI18next).init({
   lng: 'en',
   fallbackLng: 'en',
-  ns: ['mylist', 'common', 'sources', 'vod', 'library'],
+  ns: ['mylist', 'common', 'sources', 'vod', 'library', 'shell'],
   defaultNS: 'mylist',
-  resources: { en: { mylist, common, sources, vod, library } },
+  resources: { en: { mylist, common, sources, vod, library, shell } },
   interpolation: { escapeValue: false },
   initAsync: false,
 });
@@ -134,6 +135,7 @@ export function installCore(rpc: RpcMock, initial: WatchlistEntry[] = [], settin
   };
   rpc.handlers['settings.get'] = () => ({ ...DEFAULT_SETTINGS, ...settings });
   rpc.handlers['sources.list'] = () => SOURCES;
+  rpc.handlers['positions.continueWatching'] ??= () => [];
   return core;
 }
 
@@ -183,7 +185,10 @@ export function Providers({ children, path = '/' }: { children: ReactNode; path?
       <I18nextProvider i18n={i18n}>
         <MemoryRouter initialEntries={[path]}>
           <LocationProbe />
-          {children}
+          {/* The shell's main region: where the search field's Enter and Down look for the page's list. */}
+          <main id="main" tabIndex={-1}>
+            {children}
+          </main>
         </MemoryRouter>
       </I18nextProvider>
     </QueryClientProvider>

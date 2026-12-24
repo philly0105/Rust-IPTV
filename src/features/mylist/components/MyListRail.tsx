@@ -12,7 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { itemKey, type Settings, type WatchlistEntry } from '@/api/types';
 import { GridMyListProvider } from '@/features/vod/components/PosterCard';
 import { useRailCardBase } from '@/features/vod/hooks/useRailCardWidth';
-import { snapshotTitle } from '@/lib/title';
+import { titleOfEntry } from '@/lib/title';
 import { RailPoster, useOpenPosters } from '@/shell/dashboard/cards';
 
 import { DashboardRail, usePendingRemovals, useSettingsValue } from '../deps';
@@ -32,14 +32,6 @@ export interface MyListRailProps {
 
 // Read alone: the write of another setting (the last screen, saved after each move) draws no poster again.
 const onHome = (settings: Settings) => settings.dashboardRails.myList;
-
-/** What is known of a saved title, for its poster and the card that opens from it. */
-function titleOfEntry({ ref, snapshot }: WatchlistEntry) {
-  // Older snapshots hold the provider's raw name ("EN - Heat (1995)"); show what the VOD cards show.
-  const base = snapshotTitle(ref, snapshot.title);
-  const year = Number(snapshot.subtitle) || base.year;
-  return { ref, title: base.title, ...(year ? { year } : {}), ...(snapshot.posterUrl ? { posterUrl: snapshot.posterUrl } : {}) };
-}
 
 export function MyListRail({ hideError = false }: MyListRailProps = {}) {
   const { t } = useTranslation('mylist');

@@ -27,6 +27,8 @@ const h = await import('./harness');
 const rpc = h.createRpcMock();
 rpcMock.current = rpc;
 const { MyListPage } = await import('../pages/MyListPage');
+// Play's own chunk, loaded ahead: on a busy machine it took longer than a waitFor.
+await import('@/features/library/lib/open');
 
 const m = (id: string): ItemRef => ({ sourceId: 'src1', contentType: 'movie', itemId: id });
 const s = (id: string): ItemRef => ({ sourceId: 'src1', contentType: 'series', itemId: id });
@@ -34,13 +36,13 @@ const ARRIVAL = h.entry(m('m1'), 'Arrival', { addedAt: '2026-10-01T10:00:00Z' })
 const DARK = h.entry(s('s1'), 'Dark', { addedAt: '2026-10-05T10:00:00Z' });
 const LOST = h.entry(s('s2'), 'Lost', { addedAt: '2026-10-04T10:00:00Z' });
 
-const rowOf = (title: string) => screen.getAllByTestId('mylist-row').find((r) => r.querySelector('[data-action="open"] span')!.textContent === title)!;
+const rowOf = (title: string) => screen.getAllByTestId('mylist-row').find((r) => r.querySelector('[data-action="open"] [title]')!.textContent === title)!;
 
 beforeAll(h.installDomStubs);
 beforeEach(() => {
   rpc.reset();
   h.resetShared();
-  // These tests drive the list view; the poster grid (the default) has its own (saas2.test.tsx).
+  // These tests drive the list view; the poster grid (the default) has its own (grid.test.tsx).
   localStorage.setItem('mylist.view', 'list');
   played.items.length = 0;
   rpc.handlers['positions.get'] = () => null;
@@ -59,12 +61,9 @@ describe('VL-mylist-rows', () => {
     h.renderAt('/my-list', [{ path: '/my-list', element: <MyListPage /> }]);
     await screen.findAllByTestId('mylist-row');
 
-    const arrival = await waitFor(() => {
-      const row = rowOf('Arrival');
-      expect(within(row).getByTestId('mylist-progress')).toBeTruthy();
-      return row;
-    });
-    expect(within(arrival).getByText('90 minutes left')).toBeTruthy();
+    const arrival = rowOf('Arrival');
+    expect(within(arrival).getByRole('progressbar', { hidden: true }).getAttribute('aria-valuenow')).toBe('25');
+    expect(within(arrival).getByText('1h 30m left')).toBeTruthy();
     expect(within(rowOf('Dark')).getByText('S01E05')).toBeTruthy();
     // A series not started has nothing to resume: its page picks the episode.
     expect(rowOf('Lost').querySelector('[data-action="play"]')).toBeNull();

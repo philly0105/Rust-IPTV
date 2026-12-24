@@ -71,12 +71,17 @@ export type FavoriteRow =
   | { kind: 'header'; group: FavoriteGroup; count: number; key: string }
   | { kind: 'item'; group: FavoriteGroup; entry: FavoriteEntry; indexInGroup: number; groupSize: number; key: string };
 
-/** Flattens the groups into one virtualizable list with group headers. */
-export function buildFavoriteRows(entries: readonly FavoriteEntry[], search = ''): FavoriteRow[] {
+/** What a favorite's row goes by. */
+export function favoriteKey(ref: ItemRef): string {
+  return `f-${ref.sourceId}|${ref.contentType}|${ref.itemId}`;
+}
+
+/** Flattens the groups (or the one that is asked for) into one virtualizable list with group headers. */
+export function buildFavoriteRows(entries: readonly FavoriteEntry[], search = '', only?: FavoriteGroup): FavoriteRow[] {
   const q = search.trim().toLocaleLowerCase();
   const grouped = groupFavorites(entries);
   const rows: FavoriteRow[] = [];
-  for (const group of FAVORITE_GROUPS) {
+  for (const group of only ? [only] : FAVORITE_GROUPS) {
     const all = grouped[group];
     const list = q ? all.filter((e) => matches(e, q)) : all;
     if (list.length === 0) continue;
@@ -88,7 +93,7 @@ export function buildFavoriteRows(entries: readonly FavoriteEntry[], search = ''
         entry,
         indexInGroup: all.indexOf(entry),
         groupSize: all.length,
-        key: `f-${entry.ref.sourceId}|${entry.ref.contentType}|${entry.ref.itemId}`,
+        key: favoriteKey(entry.ref),
       });
     }
   }

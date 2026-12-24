@@ -36,7 +36,6 @@
   "remove": "Αφαίρεση του {{title}} από τη λίστα μου",
   "dragHandle": "Σύρετε για αναδιάταξη",
   "addedAgo": "Προστέθηκε {{time}}",
-  "filterLabel": "Εμφάνιση",
   "filterAll": "Όλα",
   "filterMovies": "Ταινίες",
   "filterSeries": "Σειρές",
@@ -79,8 +78,5 @@
   "resumeTitle": "Συνέχεια {{title}}",
   "playFailed": "Δεν ήταν δυνατή η έναρξη αναπαραγωγής",
   "minutesLeft_one": "Απομένει {{count}} λεπτό",
-  "minutesLeft_other": "Απομένουν {{count}} λεπτά",
-  "viewLabel": "Προβολή",
-  "viewGrid": "Πλέγμα",
-  "viewList": "Λίστα"
+  "minutesLeft_other": "Απομένουν {{count}} λεπτά"
 }

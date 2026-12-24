@@ -125,6 +125,7 @@ export function ChannelGrid(props: ChannelGridProps) {
     count: lines,
     getScrollElement: page.scroller,
     scrollMargin: margin ?? page.margin,
+    inPage: true,
     estimateSize: () => height + lineGap,
     overscan: cards ? 2 : 6,
   });

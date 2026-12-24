@@ -142,6 +142,7 @@ export const LiveBlocks = memo(function LiveBlocks({ groups, favorites, ...share
     count,
     getScrollElement: page.scroller,
     scrollMargin: page.margin,
+    inPage: true,
     estimateSize: (i) => heights[i] ?? 0,
     getItemKey: keyAt,
     overscan: 1,

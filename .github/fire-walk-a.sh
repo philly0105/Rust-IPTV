@@ -1,4 +1,3 @@
 demo
-tab 1; k $D $D; sleep 2; k $M $D $C; shot 88-live-favorited 3; k $R $R; k MEDIA_PLAY_PAUSE; shot 89-player-error 25; k $B
-tab 0; k $D $D; shot 90-home-upnext 4; k $U; k $R; shot 91-home-pick 4
-tab 1; k $D $R $R $R $R $R; shot 92-live-chips 3
+shot g01-home 3; tab 1; k $D $D; sleep 2; k $C; shot g02-live 9; tab 2; k $D $D; shot g03-guide 5
+tab 3; k $D $D $D $R $R; shot g04-movies 5; k $C; shot g05-movie 6; k $C; sleep 14; k $L; shot g06-player 2

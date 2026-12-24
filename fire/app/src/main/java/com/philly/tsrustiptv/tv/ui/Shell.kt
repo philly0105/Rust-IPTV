@@ -400,7 +400,6 @@ private fun ScreenBox(nav: Navigator, entry: ScreenEntry) {
         Modifier
             .fillMaxSize()
             .graphicsLayer { alpha = if (isTop) 1f else 0f }
-            .roomFill(Tsr.wash)
             .onFocusChanged { entry.hasFocus = it.hasFocus }
             .focusProperties {
                 onEnter = {
@@ -416,6 +415,8 @@ private fun ScreenBox(nav: Navigator, entry: ScreenEntry) {
             .focusRequester(entry.focus)
             .focusGroup(),
     ) {
+        // The page's colour in a layer of its own: a frame of its change draws this and not the screen again.
+        Box(Modifier.fillMaxSize().graphicsLayer().roomFill(Tsr.wash))
         CompositionLocalProvider(
             LocalScreen provides entry,
             LocalScreenActive provides active,

@@ -184,9 +184,12 @@ recompose: a focus ring, a card's growth and halo and a row's or key's fill (`fo
 animated inside their modifier's node, and that animation is made the first time the element is
 focused. A ring starts when focus arrives; growth and fills follow a `focused` flag through one
 recomposition and so start a frame after the ring. The room's wash and a picture dissolving into
-the next are the only motions longer than a focus change (see Look); both are read while drawing. A spinner and a caption that scrolls draw in a
-layer of their own, so each of their frames redraws that small area and not the screen. No blur: Fire TV draws none before Android 12, so halos are stacked translucent shapes
-and an entrance that blurs on the desktop scales in from slightly off size here. Nothing repeats
+the next are the only motions longer than a focus change (see Look); both are read while drawing.
+What a wash changes (the page's fill, the shade and melt over its picture, the fades at a list's
+foot), a spinner and a caption that scrolls each draw in a layer of their own, so a frame of theirs
+does not draw the screen again; a dissolving picture's layer modulates its alpha
+(`CompositingStrategy.ModulateAlpha`) instead of being composited apart first. No blur: Fire TV draws
+none before Android 12, so halos are stacked translucent shapes and an entrance that blurs on the desktop scales in from slightly off size here. Nothing repeats
 forever on a screen except a spinner and a loading pulse, and animations and timers stop when
 `LocalScreenActive` turns false.
 

@@ -39,6 +39,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -117,8 +118,9 @@ fun HeroArt(art: Art?, height: Dp, modifier: Modifier = Modifier, restMs: Long =
                 )
             }
         }
-        // One shade and one melt over whatever is under them: they are drawn once a change of room, not a frame.
-        Box(Modifier.fillMaxSize().shadeAcross(wash, reach).meltDown(wash))
+        // One shade and one melt over whatever is under them, in a layer of their own: a frame of a change
+        // of room draws these two and not the page around them.
+        Box(Modifier.fillMaxSize().graphicsLayer().shadeAcross(wash, reach).meltDown(wash))
     }
 }
 
@@ -141,7 +143,9 @@ private fun BoxScope.HeroLayer(art: Art, height: Dp, onSeed: (RoomSeed) -> Unit,
             ready = true
         }
     }
-    Box(Modifier.matchParentSize().graphicsLayer { this.alpha = alpha.value }) {
+    // Modulated: each part is drawn at the layer's alpha. The default draws them into a picture the
+    // size of the page first, every frame of the dissolve.
+    Box(Modifier.matchParentSize().graphicsLayer { this.alpha = alpha.value; compositingStrategy = CompositingStrategy.ModulateAlpha }) {
         when (art.kind) {
             ArtKind.WIDE -> if (art.url.isNotEmpty()) {
                 // Decoded at 720p: it lies in the shade.

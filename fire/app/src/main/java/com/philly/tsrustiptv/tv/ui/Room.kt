@@ -24,6 +24,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import coil3.Image
 import coil3.toBitmap
@@ -121,8 +122,11 @@ fun Modifier.meltDown(wash: State<Color>, from: Float = 0f, to: Float = 1f): Mod
     onDrawBehind { drawRect(brush) }
 }
 
-/** The page's colour rising from nothing at the top: rows running on under it fade out. */
-fun Modifier.fadeInto(wash: State<Color>): Modifier = drawWithCache {
+/**
+ * The page's colour rising from nothing at the top: rows running on under it fade out. In a layer of
+ * its own, so a frame of a change of room draws it and not the page around it.
+ */
+fun Modifier.fadeInto(wash: State<Color>): Modifier = graphicsLayer().drawWithCache {
     val brush = Brush.verticalGradient(listOf(wash.value.copy(alpha = 0f), wash.value))
     onDrawBehind { drawRect(brush) }
 }

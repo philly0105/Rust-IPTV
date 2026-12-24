@@ -1,3 +1,3 @@
 demo
-tab 3; k $D $R $R $R $R $R $R; shot 93-movies-chips 4; k $L $L $L $L $L $L $L; shot 94-movies-source 3; k $C; shot 95-source-menu 2; k $B
-tab 8; k $D $D $D $D $D $D; k $R $D $C; shot 97-pin 3; k $B; k $B $D $D; shot 98-settings-about 3; k $R; for i in 1 2 3 4 5 6; do k $D; done; shot 99-about-end 2; k $C; shot 99b-licences 4
+tab 4; k $D $D $R; k $C; shot g07-show 6; tab 5; k $D; shot g08-streaming 5; tab 6; k $D; shot g09-library 4
+tab 8; shot g10-settings 3; k $D $D $D $D $D; k $B; tab 1; k $D $R $R $R $R; k $D; shot g11-live-sports 5; tab 0; k $D $D $D $D; shot g12-home-rows 4

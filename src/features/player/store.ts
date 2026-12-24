@@ -35,6 +35,7 @@ import { clearCatchupResume, syncCatchupResume } from './catchupResume';
 import { preloadEngineFor } from './enginePreload';
 import { enterVideoFullscreen } from './fullscreen';
 import { rpcErrorCode } from './errors';
+import { __forgetFollowUpsForTests, dropFollowUps } from './followUp';
 import { resetMedia, showOsd, UP_NEXT_SECONDS, useMediaStore } from './media';
 import { __resetNowNextForTests, fetchNowNext, holdNowNext, passNowNext, peekNowNext } from './nowNext';
 import { ensurePlaybackAllowed, type PlaybackGateItem } from './parentalHook';
@@ -146,6 +147,8 @@ let saveTimer: ReturnType<typeof setInterval> | null = null;
 let playToken = 0;
 /** Incremented by every user-level request (playItem, playSource, play, stop); pending resolutions compare it. */
 let requestSeq = 0;
+/** The request that put what plays on screen. Still the newest: nothing else is on its way. */
+let shownRequest = 0;
 /** Preserve selection order when rapid VOD switches close an old mpv file. */
 let pendingMpvUnload: Promise<void> = Promise.resolve();
 let settingsCache: Settings | null = null;
@@ -631,7 +634,7 @@ export const usePlayerStore: UseBoundStore<StoreApi<PlayerState & PlayerActions>
 
   async play(source, opts) {
     const token = ++playToken;
-    requestSeq++;
+    const request = ++requestSeq;
     failedResolve = null;
     // A pending Up next must not fire while this request resolves and replace it.
     cancelUpNext();
@@ -669,6 +672,7 @@ export const usePlayerStore: UseBoundStore<StoreApi<PlayerState & PlayerActions>
 
     resetMedia();
     dropPendingSeek();
+    shownRequest = request;
     set({
       source,
       mode,
@@ -1317,6 +1321,29 @@ function fillsWindow(fill: boolean | undefined, source: Pick<PlayerSource, 'isLi
   return modeForSettings(playerForSource(peekSettings(), source), source) !== 'external';
 }
 
+/**
+ * The picture takes the window as part of a start, so it comes up under the pointer that pressed
+ * the card: the rest of that press is not for the player (`followUp.ts`).
+ */
+function fillWindow(): void {
+  if (usePlayerStore.getState().isWindowFilled) return;
+  dropFollowUps(DOUBLE_CLICK_MS);
+  usePlayerStore.setState({ isWindowFilled: true });
+}
+
+/**
+ * `args` names what plays now, live or not, with nothing newer on its way. A start of it that asks
+ * for the window gets the window alone: starting it again would open one more stream at the provider
+ * and cost a black second. Ended, failed, or asked for from the beginning, it starts as usual.
+ */
+function playsNow(args: PlayItemArgs): boolean {
+  const s = usePlayerStore.getState();
+  const { source, status, mode } = s;
+  if (!source?.ref || !source.url || mode === 'external' || args.fromStart || isPendingZap(source) || isEndedState(s)) return false;
+  if (status !== 'playing' && status !== 'paused' && !(status === 'loading' && shownRequest === requestSeq)) return false;
+  return source.isLive === args.isLive && playKey(source.ref, source.episodeId) === playKey(args.ref, args.episodeId);
+}
+
 /** True when `ref` is the item playing now or the one the parental gate last let through. */
 function gatePassed(ref: ItemRef): boolean {
   const key = itemKey(ref);
@@ -1606,8 +1633,17 @@ export async function startItem(
     lookup?: Promise<PlayerSource | null>;
   },
 ): Promise<StartOutcome> {
+  const again = !!args.fill && playsNow(args);
   const seq = ++requestSeq;
   opts?.onRequest?.(seq);
+  if (again) {
+    shownRequest = seq;
+    if (opts?.queue) usePlayerStore.setState({ queue: opts.queue });
+    if (!opts?.keepList) leaveListZap(args.ref);
+    if (usePlayerStore.getState().status === 'paused') setPaused(false);
+    if (fillsWindow(args.fill, { isLive: args.isLive, isRadio: !!args.isRadio })) fillWindow();
+    return 'started';
+  }
   // The engine downloads while the gate and the stream lookup run.
   preloadEngineFor(args.channel?.url);
   // The user picked something: a countdown firing during the lookup must not override it.
@@ -1635,18 +1671,12 @@ export async function startItem(
     error: undefined,
     source: args.isLive ? (before.source ?? placeholder) : placeholder,
     dock: stageCount > 0 ? 'stage' : before.dock === 'hidden' ? 'mini' : before.dock,
-    isWindowFilled: before.isWindowFilled || fillsWindow(args.fill, { isLive: args.isLive, isRadio: !!args.isRadio }),
   };
   // A zap's tune finds its placeholder loading already: no update for every subscriber to compare.
-  if (
-    before.status !== loading.status ||
-    before.error !== undefined ||
-    before.source !== loading.source ||
-    before.dock !== loading.dock ||
-    before.isWindowFilled !== loading.isWindowFilled
-  ) {
+  if (before.status !== loading.status || before.error !== undefined || before.source !== loading.source || before.dock !== loading.dock) {
     usePlayerStore.setState(loading);
   }
+  if (fillsWindow(args.fill, { isLive: args.isLive, isRadio: !!args.isRadio })) fillWindow();
   let source: PlayerSource;
   try {
     const early = opts?.lookup ? await opts.lookup : null;
@@ -1685,7 +1715,7 @@ export async function playSource(source: PlayerSource, opts?: { fill?: boolean }
   if (!source.isLive) {
     usePlayerStore.setState({ status: 'loading', error: undefined, source: vodSwitchPlaceholder({ ...source, url: '' }) });
   }
-  if (fillsWindow(opts?.fill, source)) usePlayerStore.setState({ isWindowFilled: true });
+  if (fillsWindow(opts?.fill, source)) fillWindow();
   const withPos = await withResume(source);
   if (seq !== requestSeq) return;
   await previousUnloaded;
@@ -2591,8 +2621,10 @@ export async function zapToNumber(n: number): Promise<Channel | undefined> {
 
 /** Testing only: reset module state. */
 export function __resetPlayerForTests(): void {
+  __forgetFollowUpsForTests();
   playToken = 0;
   requestSeq = 0;
+  shownRequest = 0;
   pendingMpvUnload = Promise.resolve();
   switchPlaceholder = null;
   externalChoice = null;

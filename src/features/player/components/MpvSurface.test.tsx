@@ -551,6 +551,22 @@ describe('MpvSurface attach', () => {
     toggle.mockRestore();
   });
 
+  it('the second click of a double click on the card that started it does nothing to the video that came up there', async () => {
+    const { dropFollowUps, __forgetFollowUpsForTests } = await import('../followUp');
+    onTestFinished(__forgetFollowUpsForTests);
+    render(surfaceTree);
+    await tick(20);
+    const toggle = vi.spyOn(usePlayerStore.getState(), 'togglePlay');
+    dropFollowUps(1000);
+    act(() => {
+      for (const l of clickListeners) l();
+      for (const l of doubleListeners) l();
+    });
+    expect(toggle).not.toHaveBeenCalled();
+    expect(usePlayerStore.getState().isFullscreen).toBe(false);
+    toggle.mockRestore();
+  });
+
   it('a double click restores the play state and toggles fullscreen', async () => {
     render(surfaceTree);
     await act(async () => {

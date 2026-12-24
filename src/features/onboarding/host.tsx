@@ -29,7 +29,7 @@ import { closeOverlay, showOverlay, useOnboardingStore } from './store';
 const Tour = lazy(async () => ({ default: (await import('./tour/Tour')).Tour }));
 const WhatsNewDialog = lazy(async () => ({ default: (await import('./WhatsNewDialog')).WhatsNewDialog }));
 
-/** Wait after the shell mounts before an automatic overlay, so the rail and header have painted their anchors. */
+/** Wait after the shell mounts before an automatic overlay, so the bar has painted its anchors. */
 export const START_DELAY_MS = 600;
 /** How often a waiting overlay checks whether the app became idle. */
 export const IDLE_POLL_MS = 400;
@@ -134,7 +134,7 @@ export function OnboardingHost(): JSX.Element | null {
       {overlay.kind === 'tour' ? (
         <Tour
           key={seq}
-          // The automatic first-run tour is one coach mark; by hand (About, the palette) all three steps.
+          // The automatic first-run tour is one card; by hand (About, the palette) all three steps.
           coach={overlay.auto}
           onClose={() => {
             closeOverlay();

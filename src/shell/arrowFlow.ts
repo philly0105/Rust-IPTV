@@ -129,12 +129,18 @@ export function skipToContent(): void {
 /** The main button of the picture at the top of a page (Watch or Play, else Details). */
 export const HERO_MAIN = '[data-hero] [data-hero-actions] :is(button:not(:disabled), a[href])';
 
-/** Down from the bar: the page's main button, while its picture shows, else its first item. */
+/** What the page leads with, the main button of its picture, while that shows. */
+export function pageLead(): HTMLElement | null {
+  const hero = document.getElementById('main')?.querySelector<HTMLElement>(HERO_MAIN);
+  return hero && hero.getBoundingClientRect().bottom > 0 ? hero : null;
+}
+
+/** Down from the bar: what the page leads with, else its first item. */
 export function enterPage(): void {
   const main = document.getElementById('main');
-  const hero = main?.querySelector<HTMLElement>(HERO_MAIN);
-  if (hero && hero.getBoundingClientRect().bottom > 0) {
-    go(hero);
+  const lead = pageLead();
+  if (lead) {
+    go(lead);
     return;
   }
   skipToContent();

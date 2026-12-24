@@ -224,8 +224,8 @@ describe('page headings and list semantics', () => {
 
   it('the channel list carries set size and position, not aria-rowcount', async () => {
     renderAt('/s/src1/live', [{ path: '/s/:sourceId/live', element: <LivePage /> }]);
-    await screen.findByText('Channel 0');
-    const list = screen.getByRole('list', { name: 'Channels' });
+    // The list is named by the heading over it.
+    const list = await screen.findByRole('list', { name: 'All channels' });
     expect(list.hasAttribute('aria-rowcount')).toBe(false);
     const first = list.querySelector('[role="listitem"]')!;
     expect(first.getAttribute('aria-setsize')).toBe(String(TOTAL));

@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test';
 
 import { favorites } from './api';
 import { expectPlaying, resumeRecord } from './media';
-import { channelButton, closeGroupsDrawer, gotoLive, openAllTitlesGrid, playerRegion, showGroups } from './ui';
+import { channelButton, closeGroupsDrawer, expectWatching, fullWindow, gotoLive, openAllTitlesGrid, showGroups } from './ui';
 
 /** Steps shared by the Xtream and Stalker flows (check 6). */
 
@@ -15,30 +15,34 @@ export async function playFirstLiveChannel(page: Page, sourceId: string, channel
   }
   await closeGroupsDrawer(page);
   await channelButton(page, channel).click();
-  await expect(playerRegion(page).getByRole('heading', { level: 2, name: channel, exact: true })).toBeVisible();
+  await expectWatching(page, channel);
   await expectPlaying(page, { advance: 2 });
   const rec = await resumeRecord(page);
   expect(rec?.source.isLive).toBe(true);
 }
 
 /**
- * From a playing archive channel, picks the latest ended programme in the EPG
- * ribbon that offers catch-up and checks the player switched to a timeshift
- * source (`pathPart` is what the provider's archive url contains).
+ * From a playing archive channel, back on Live, watches the latest ended programme of the channel at
+ * the top of the page and checks the player switched to a timeshift source (`pathPart` is what the
+ * provider's archive url contains).
  */
 export async function openCatchup(page: Page, pathPart: RegExp): Promise<void> {
-  const ribbon = page.getByTestId('epg-ribbon');
-  await expect(ribbon).toBeVisible();
-  const past = ribbon.getByRole('group', { name: 'Timeline' }).getByRole('button', { name: /, catch-up available$/ });
+  await page.keyboard.press('Escape');
+  await expect(fullWindow(page)).toBeHidden();
+  await page.getByTestId('live-hero-more').click();
+  await page.getByRole('menuitem', { name: 'Programmes on this channel' }).click();
+  const programs = page.getByTestId('programs-sheet');
+  const past = programs.locator('[data-when="past"]').getByRole('button', { name: /^Watch: / });
   await expect(past.first()).toBeVisible();
   await past.last().click();
+  await expect(programs).toBeHidden();
   await expect.poll(async () => (await resumeRecord(page))?.source.url ?? '').toMatch(pathPart);
   const rec = await resumeRecord(page);
   expect(rec?.source.isLive, 'catch-up plays as a seekable recording').toBe(false);
   // The archive (an MPEG-TS stream) actually plays.
   await expectPlaying(page, { advance: 1 });
-  // The ribbon offers the way back to the live stream.
-  await expect(ribbon.getByRole('button', { name: 'Back to live' })).toBeVisible();
+  // The window offers the way back to the live stream.
+  await expect(fullWindow(page).getByRole('button', { name: 'Watch live' })).toBeVisible();
 }
 
 /** Opens a movie detail page from the "All movies" category grid. */

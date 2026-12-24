@@ -93,6 +93,9 @@ function Programs({ channel, kind, locked, now, strip, guideHref, from: backTo, 
     // By offsets: the sheet is still growing into place, and a rectangle would be of that moment's size.
     const row = rows[Math.max(0, at - 1)]!;
     box.scrollTop = row.offsetTop - (row.offsetParent === box ? 0 : box.offsetTop);
+    // The sheet took the focus itself while the guide was on its way: the main button has it from here.
+    const sheet = box.closest<HTMLElement>('[role="dialog"]');
+    if (sheet && document.activeElement === sheet) sheet.querySelector<HTMLElement>('[data-autofocus]')?.focus({ preventScroll: true });
   }, [programs.length]);
 
   const watch = (p: EpgProgram) => {

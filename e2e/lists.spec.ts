@@ -12,7 +12,7 @@ import { liveListsSection } from './helpers/ui';
 // page with channels from two sources, manage lists (rename, reorder by
 // keyboard, delete with Undo), find the list on Home, and check axe and
 // layout from phone to wide desktop. Needs the integration wiring: the
-// /lists routes, ListsDialogHost, the Live sidebar section, the Live context
+// /lists routes, ListsDialogHost, the list's chip on Live, the Live context
 // menu item, the L shortcut on LivePage and the dashboard rails.
 
 let xtreamId = '';
@@ -113,9 +113,16 @@ test.describe('Custom lists', () => {
     await picker.getByRole('button', { name: 'Done' }).click();
     await expect.poll(async () => (await itemsOf(request, evening!.id)).map((e) => e.ref.sourceId)).toEqual([xtreamId, m3uId]);
 
-    // The sidebar section leads to the list page with both channels.
-    await (await liveListsSection(page)).getByRole('link', { name: /Evening/ }).click();
-    await expect(page).toHaveURL(new RegExp(`/lists/${evening!.id}$`));
+    // Its chip opens the list on Live, with both channels, whatever source the page is on.
+    await (await liveListsSection(page)).getByRole('link', { name: 'Evening', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/s/${m3uId}/live/(@|%40)list(:|%3A)${evening!.id}$`));
+    await expect(page.getByTestId('live-group').getByRole('heading', { level: 2, name: 'Evening' })).toBeVisible();
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText(a.name);
+    await expect(rows.nth(1)).toContainText(b.name);
+
+    // The list's own page says which sources they come from.
+    await page.goto(`/lists/${evening!.id}`);
     const listPage = page.getByTestId('list-page');
     await expect(listPage.getByTestId('channel-list').locator('button[data-row-index]')).toHaveCount(2);
     await expect(listPage.getByTestId('list-sources')).toContainText('Lists Xtream');

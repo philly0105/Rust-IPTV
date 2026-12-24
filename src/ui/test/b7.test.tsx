@@ -200,6 +200,16 @@ describe('Menu placement', () => {
     expect(p.top).toBe(600 - 6 - 300);
   });
 
+  it('stands beside its trigger when it fits neither under nor over it, on the side with room', () => {
+    const tall = { width: 200, height: 500 };
+    expect(placeMenu({ top: 300, bottom: 340, left: 400, right: 440 }, tall, vp, { align: 'start', rtl: false })).toEqual({ top: 192, left: 446, side: 'inline-end' });
+    expect(placeMenu({ top: 300, bottom: 340, left: 900, right: 940 }, tall, vp, { align: 'start', rtl: false })).toEqual({ top: 192, left: 694, side: 'inline-start' });
+    expect(placeMenu({ top: 300, bottom: 340, left: 400, right: 440 }, tall, vp, { align: 'start', rtl: true })).toEqual({ top: 192, left: 194, side: 'inline-end' });
+    // No side has room (a narrow window): over the longer side of it, whole on screen.
+    const narrow = placeMenu({ top: 300, bottom: 340, left: 100, right: 140 }, tall, { width: 330, height: 700 }, { align: 'start', rtl: false });
+    expect(narrow).toMatchObject({ top: 192, side: 'below' });
+  });
+
   it('clamps inside the viewport and mirrors align in RTL', () => {
     const start = placeMenu({ top: 100, bottom: 130, left: 900, right: 940 }, size, vp, { align: 'start', rtl: false });
     expect(start.left).toBe(1000 - 8 - 200);

@@ -19,6 +19,7 @@ import { useDigitEntry } from '../hooks/useDigitEntry';
 import { displayPrefsOf, useDisplayPrefs } from '../hooks/useDisplayPrefs';
 import { useNow } from '../hooks/useNow';
 import { usePagedChannels } from '../hooks/usePagedChannels';
+import { refreshNowNext } from '../hooks/refreshNowNext';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useStalkerPreviews } from '../hooks/useStalkerPreviews';
 import { useXtreamGridPrograms } from '../hooks/useXtreamGridPrograms';
@@ -1193,6 +1194,8 @@ export function EpgGridPage() {
   /** Presses that may scroll sideways on the compositor (touch, the horizontal scrollbar). */
   const heldPointers = useRef(new Set<number>());
   const quickAction = useRef<QuickActionHandle>(null);
+  /** Offers the quick action of the cell under the pointer again: none is offered while the grid moves. */
+  const hoverAgain = useRef<(() => void) | null>(null);
   const observeHorizontalInput = useStable((markGesture: boolean = true) => {
     // Mark continuous motion for diagnostics. CSS sticky keeps clipped titles in place.
     // This marker has no CSS dependents: ancestor hover rules made every tile restyle here.
@@ -1208,6 +1211,7 @@ export function EpgGridPage() {
       if (scroller.current) delete scroller.current.dataset.guideScrolling;
       if (heldPointers.current.size === 0) setPinsMoving(false);
       setBufferStart(guideDataStart(viewAtRef.current));
+      hoverAgain.current?.();
     }, GRID_HORIZONTAL_IDLE_MS);
   });
   useEffect(() => () => {
@@ -1515,19 +1519,32 @@ export function EpgGridPage() {
   const aboutChannel = own?.channel ?? playingRowChannel ?? (lead?.list === listKey ? lead.channel : undefined);
   // What was on when it was chosen gives way to what is on now.
   const rolls = !own || (own.live && (!own.program || programWhen(own.program, now) !== 'now'));
-  // A channel whose row is not on screen (the one that plays, further down) has no guide in the grid's
-  // answers: the app's own now-and-next has it.
-  const askNow = !!aboutChannel && rolls && gridMounted && programsFor(aboutChannel) === undefined && !gridError;
+  const aboutKey = aboutChannel && itemKey(aboutChannel.ref);
+  /** What the top last had as on now: other hours on screen have no word of it. */
+  const lastOn = useRef<{ key: ItemKey; program: EpgProgram } | null>(null);
+  const inGrid = aboutChannel && rolls ? onAir(aboutChannel) : undefined;
+  if (inGrid && aboutKey) lastOn.current = { key: aboutKey, program: inGrid };
+  const held = lastOn.current?.key === aboutKey ? lastOn.current?.program : undefined;
+  const on = inGrid ?? (held && programWhen(held, now) === 'now' ? held : undefined);
+  // The app's own now-and-next has what the grid's answers do not: a channel whose row is not on screen
+  // (the one that plays, further down), and what is on now while the grid shows another day.
+  const gridTells = !!aboutKey && gridsLoaded && gridEntry(aboutKey).fresh && now >= dataStart && now < dataEnd;
+  const askNow = !!aboutChannel && rolls && !on && !gridTells && gridMounted && !gridError;
   const nowNext = useRpcQuery('epg.nowNext', nowNextArgs(aboutChannel ? [aboutChannel.ref] : NO_REFS, prefs.epgOffsetMinutes), { enabled: askNow, staleTime: 60_000 });
+  const told = askNow && aboutKey ? nowNext.data?.[aboutKey]?.now : undefined;
+  const toldNow = useMemo(() => told && shiftPrograms([told], prefs.epgOffsetMinutes)[0], [told, prefs.epgOffsetMinutes]);
+  const toldOver = !!toldNow && programWhen(toldNow, now) === 'past';
+  useEffect(() => {
+    if (toldOver) refreshNowNext(queryClient, now);
+  }, [toldOver, queryClient, now]);
   const subject = useMemo((): GuideSubject | null => {
     if (!aboutChannel) return null;
     if (!rolls) return { channel: aboutChannel, program: own?.program };
-    if (!askNow) return { channel: aboutChannel, program: onAir(aboutChannel) };
-    if (!nowNext.data) return nowNext.error ? { channel: aboutChannel } : null;
-    const p = nowNext.data[itemKey(aboutChannel.ref)]?.now;
-    return { channel: aboutChannel, program: p && shiftPrograms([p], prefs.epgOffsetMinutes)[0] };
-    // onAir reads the guide's answers, which the row's own list stands for.
-  }, [aboutChannel, own, rolls, askNow, nowNext.data, nowNext.error, prefs.epgOffsetMinutes, now, aboutChannel && programsFor(aboutChannel)]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (on || !askNow) return { channel: aboutChannel, program: on };
+    // Until it is known what follows, the top keeps what has just ended.
+    if (!nowNext.data && !nowNext.error) return held ? { channel: aboutChannel, program: held } : null;
+    return { channel: aboutChannel, program: toldNow };
+  }, [aboutChannel, own, rolls, on, held, askNow, nowNext.data, nowNext.error, toldNow]);
   const shownSubject = useSettledSubject(subject, offsetMs);
   const subjectChannel = subject && itemKey(subject.channel.ref);
   /** The programme whose details are open. */
@@ -2089,6 +2106,7 @@ export function EpgGridPage() {
   const hovers = useMediaQuery('(hover: hover)');
   const hoverCell = useStable((row: number, channel: Channel, program: EpgProgram | undefined, cell?: HTMLElement) => {
     if (!hovers) return;
+    hoverAgain.current = program && cell ? () => void (cell.matches(':hover') && hoverCell(row, channel, program, cell)) : null;
     if (!program || !cell || horizontalScrolling.current) return quickAction.current?.hide();
     // Where the cell is cut or ends, worked out from its times: a sweep across the grid measures nothing.
     const at = (time: number) => ((time - start) / MINUTE) * pxPerMin;

@@ -1,9 +1,9 @@
 /**
- * Review round 3, Live: the idle stage keeps a locked channel's programme back in parental Ask
- * mode, as its row and the ribbon do, and hides it again once a session unlock runs out.
+ * Review round 3, Live: the top of the page and the idle stage keep a locked channel's programme back
+ * in parental Ask mode, as its row does, and hide it again once a session unlock runs out.
  */
 
-import { act, cleanup, configure, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, configure, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter, Route, Routes } from 'react-router';
@@ -46,8 +46,8 @@ afterEach(cleanup);
 
 const askLocked: ParentalStatus = { enabled: true, mode: 'ask', autoAdult: false, unlockMinutes: 15, unlocked: false, failedAttempts: 0 };
 
-describe('the idle stage and a locked channel (review round 3)', () => {
-  it('keeps the programme back and says the channel is locked', () => {
+describe('a locked channel (review round 3)', () => {
+  it('the idle stage keeps the programme back and says the channel is locked', () => {
     const now = Date.now();
     render(
       <I18nextProvider i18n={i18n}>
@@ -92,7 +92,7 @@ describe('the idle stage and a locked channel (review round 3)', () => {
       ];
     });
 
-    it('the card shows the programme only while a session unlock lasts', async () => {
+    it('the top of the page shows the programme only while a session unlock lasts', async () => {
       const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
       render(
         <QueryClientProvider client={client}>
@@ -105,19 +105,22 @@ describe('the idle stage and a locked channel (review round 3)', () => {
           </I18nextProvider>
         </QueryClientProvider>,
       );
-      await waitFor(() => expect(screen.getByTestId('stage-resume').getAttribute('aria-label')).toBe('Resume Channel 7'));
-      expect(await screen.findByTestId('stage-idle-locked')).toBeTruthy();
-      expect(screen.queryByTestId('stage-idle-now')).toBeNull();
+      const top = await screen.findByTestId('live-hero');
+      const title = () => within(top).getByRole('heading', { level: 2 }).textContent;
+      expect(title()).toBe('Channel 7');
+      expect(top.textContent).toContain('Locked. Enter the PIN to see what is on.');
+      expect(screen.queryByText('c7 show')).toBeNull();
 
       // Unlocked: what is on shows.
       act(() => client.setQueryData(['parental.status', null], { ...askLocked, unlocked: true, unlockedUntil: new Date(Date.now() + 15 * MINUTE).toISOString() }));
-      await waitFor(() => expect(screen.getByTestId('stage-idle-now').textContent).toContain('c7 show'));
-      expect(screen.queryByTestId('stage-idle-locked')).toBeNull();
+      await waitFor(() => expect(title()).toBe('c7 show'));
+      expect(top.textContent).not.toContain('Locked');
 
       // The unlock runs out: the programme goes back behind the PIN.
       act(() => client.setQueryData(['parental.status', null], askLocked));
-      await waitFor(() => expect(screen.queryByTestId('stage-idle-now')).toBeNull());
-      expect(screen.getByTestId('stage-idle-locked')).toBeTruthy();
+      await waitFor(() => expect(title()).toBe('Channel 7'));
+      expect(top.textContent).toContain('Locked. Enter the PIN to see what is on.');
+      expect(screen.queryByText('c7 show')).toBeNull();
     });
   });
 });

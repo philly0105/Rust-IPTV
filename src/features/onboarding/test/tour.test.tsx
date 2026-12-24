@@ -27,20 +27,26 @@ const { SPOTLIGHT_EDGE, SPOTLIGHT_PAD } = await import('../tour/placement');
 const { shortcutRegistry } = await import('@/shell/shortcuts');
 
 const anchors: HTMLElement[] = [];
-function addAnchor(name: 'live' | 'vod' | 'search', box = { top: 120, left: 8, width: 56, height: 44 }) {
+/** The bar's places and Search carry `data-tour`; Home's white button is the first of its hero's actions. */
+function addAnchor(name: 'places' | 'play' | 'search', box = { top: 120, left: 8, width: 56, height: 44 }) {
   const el = document.createElement('a');
   el.href = `#${name}`;
-  el.dataset.tour = name;
   el.textContent = name;
-  document.body.append(el);
   h.placeAt(el, box);
-  anchors.push(el);
+  let root: HTMLElement = el;
+  if (name === 'play') {
+    root = document.createElement('div');
+    root.dataset.heroActions = '';
+    root.append(el, document.createElement('button'));
+  } else el.dataset.tour = name;
+  document.body.append(root);
+  anchors.push(root);
   return el;
 }
 
-function open() {
+function open(path?: string) {
   const onClose = vi.fn();
-  const view = h.renderUi(<Tour onClose={onClose} />);
+  const view = h.renderUi(<Tour onClose={onClose} />, path);
   return { onClose, view };
 }
 
@@ -64,17 +70,11 @@ afterEach(() => {
 describe('Tour', () => {
   it('opens on the first step as a labelled modal dialog with focus on Next', () => {
     open();
-    const dialog = screen.getByRole('dialog', { name: 'Live TV' });
+    const dialog = screen.getByRole('dialog', { name: 'Your way around' });
     expect(dialog.getAttribute('aria-modal')).toBe('true');
     const described = document.getElementById(dialog.getAttribute('aria-describedby') ?? '');
-    expect(described?.textContent).toMatch(/Your live channels start here/);
-    expect(screen.getByTestId('tour-progress')?.textContent).toContain('Step 1 of 3');
-    // The dots show the step, so the text is for screen readers only, and the steps to come show on the card.
-    expect(screen.getByTestId('tour-progress').className).toContain('sr-only');
-    const dots = [...screen.getByTestId('tour-dots').children].map((d) => d.className);
-    expect(dots[0]).toContain('bg-accent-mark');
-    expect(dots[1]).toContain('bg-fg-subtle/50');
-    expect(dots[1]).not.toContain('bg-surface-3');
+    expect(described?.textContent).toMatch(/Live TV, the guide, movies, shows and your library/);
+    expect(screen.getByTestId('tour-progress').textContent).toBe('Step 1 of 3');
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Next' }));
     expect(screen.getByRole('button', { name: 'Skip tour' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
@@ -83,13 +83,13 @@ describe('Tour', () => {
   it('walks forward with Next and back with Back', () => {
     open();
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    expect(step()).toBe('vod');
-    expect(screen.getByRole('dialog', { name: 'Movies, series and My List' })).toBeTruthy();
+    expect(step()).toBe('play');
+    expect(screen.getByRole('dialog', { name: 'White is the one to press' })).toBeTruthy();
     expect(screen.getByTestId('tour-progress')?.textContent).toContain('Step 2 of 3');
     const back = screen.getByRole('button', { name: 'Back' });
     back.focus();
     fireEvent.click(back);
-    expect(step()).toBe('live');
+    expect(step()).toBe('places');
     // Back is gone on the first step; focus moves to Next rather than the page.
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Next' }));
   });
@@ -101,7 +101,7 @@ describe('Tour', () => {
     const back = screen.getByRole('button', { name: 'Back' });
     back.focus();
     fireEvent.click(back);
-    expect(step()).toBe('vod');
+    expect(step()).toBe('play');
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Back' }));
   });
 
@@ -128,7 +128,7 @@ describe('Tour', () => {
   it('skips with Escape on any step', () => {
     const { onClose } = open();
     key('ArrowRight');
-    expect(step()).toBe('vod');
+    expect(step()).toBe('play');
     key('Escape');
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledWith('skipped');
@@ -145,12 +145,12 @@ describe('Tour', () => {
   it('steps with the arrow keys and finishes past the last step', () => {
     const { onClose } = open();
     key('ArrowLeft');
-    expect(step()).toBe('live');
+    expect(step()).toBe('places');
     key('ArrowRight');
     key('ArrowRight');
     expect(step()).toBe('search');
     key('ArrowLeft');
-    expect(step()).toBe('vod');
+    expect(step()).toBe('play');
     key('ArrowRight');
     key('ArrowRight');
     expect(onClose).toHaveBeenCalledWith('finished');
@@ -160,16 +160,16 @@ describe('Tour', () => {
     open();
     key('ArrowRight', { shiftKey: true });
     key('ArrowRight', { ctrlKey: true });
-    expect(step()).toBe('live');
+    expect(step()).toBe('places');
   });
 
   it('mirrors the arrow keys in a right-to-left layout', () => {
     document.documentElement.dir = 'rtl';
     open();
     key('ArrowLeft');
-    expect(step()).toBe('vod');
+    expect(step()).toBe('play');
     key('ArrowRight');
-    expect(step()).toBe('live');
+    expect(step()).toBe('places');
   });
 
   it('wraps Tab inside the card in both directions', () => {
@@ -230,7 +230,7 @@ describe('Tour', () => {
     act(() => card().focus());
     expect(document.activeElement).toBe(card());
     key('ArrowRight');
-    expect(step()).toBe('vod');
+    expect(step()).toBe('play');
     expect(document.activeElement).toBe(card());
   });
 
@@ -252,7 +252,7 @@ describe('Tour', () => {
     act(() => (document.activeElement as HTMLElement).blur());
     expect(document.activeElement).toBe(document.body);
     fireEvent.keyDown(document.body, { key: 'ArrowRight' });
-    expect(step()).toBe('vod');
+    expect(step()).toBe('play');
     fireEvent.keyDown(document.body, { key: 'k', ctrlKey: true, metaKey: true });
     expect(onPalette).not.toHaveBeenCalled();
     fireEvent.keyDown(document.body, { key: 'Tab' });
@@ -298,50 +298,59 @@ describe('Tour', () => {
     expect(card().getAttribute('data-side')).toBe('center');
   });
 
-  it('spotlights the anchor and opens the card beside it', () => {
-    addAnchor('live');
+  it('spotlights the anchor and opens the card under it', () => {
+    addAnchor('places');
     open();
     const spot = screen.getByTestId('tour-spotlight');
     // Padded by SPOTLIGHT_PAD, and kept SPOTLIGHT_EDGE from the window's left edge (the anchor is 8 px in).
     expect(at(spot)).toEqual({ x: SPOTLIGHT_EDGE, y: 120 - SPOTLIGHT_PAD });
-    expect(card().getAttribute('data-side')).toBe('end');
-    expect(at(card()).x).toBeGreaterThan(64);
+    expect(card().getAttribute('data-side')).toBe('bottom');
+    expect(at(card()).y).toBeGreaterThan(120 + 44);
   });
 
-  it('points an arrow at the anchor from the card edge that faces it, and none from a centred card', () => {
+  it("points at the white button of Home's hero, the first of its actions", () => {
+    addAnchor('play', { top: 300, left: 60, width: 180, height: 52 });
     open();
-    expect(screen.queryByTestId('tour-arrow')).toBeNull();
-    cleanup();
-    addAnchor('live');
-    open();
-    const arrow = screen.getByTestId('tour-arrow');
-    expect(arrow.getAttribute('data-edge')).toBe('left');
-    expect(arrow.getAttribute('aria-hidden')).toBe('true');
-    expect(card().contains(arrow)).toBe(true);
+    key('ArrowRight');
+    expect(step()).toBe('play');
+    const spot = screen.getByTestId('tour-spotlight');
+    expect(at(spot)).toEqual({ x: 60 - SPOTLIGHT_PAD, y: 300 - SPOTLIGHT_PAD });
+    expect(spot.style.width).toBe(`${180 + 2 * SPOTLIGHT_PAD}px`);
   });
 
-  it('as a coach mark shows one card with Got it and a way into the full tour', () => {
+  it('goes to Home, which its steps are about, from any page', () => {
+    open('/settings/about');
+    expect(h.currentPath()).toBe('/dashboard');
+  });
+
+  it('says where the places are on a phone, whose tabs hold fewer of them', () => {
+    open();
+    expect(screen.getByText(/are under More/).className).toContain('sm:hidden');
+    expect(screen.getByText(/What you play carries on/).className).toContain('max-sm:hidden');
+  });
+
+  it('by itself shows one card with Got it and a way into the full tour', () => {
     addAnchor('search', { top: 10, left: 900, width: 200, height: 36 });
     const onClose = vi.fn();
-    h.renderUi(<Tour onClose={onClose} coach />);
+    h.renderUi(<Tour onClose={onClose} coach />, '/s/src1/live');
     expect(step()).toBe('search');
     expect(screen.getByRole('dialog', { name: 'Your source is ready' })).toBeTruthy();
+    expect(screen.queryByTestId('tour-progress')).toBeNull();
     expect(screen.getByTestId('tour-hints')).toBeTruthy();
-    // A finger has no command palette shortcut: its text is about search alone (pointer-coarse).
-    const touch = screen.getByText('Search finds channels, movies and series in all your sources.');
-    expect(touch.className).toContain('pointer-coarse:inline');
-    expect(screen.getByText(/opens any page or setting/).className).toContain('pointer-coarse:hidden');
     expect(document.activeElement).toBe(screen.getByTestId('tour-next'));
     expect(screen.getByTestId('tour-next').textContent).toBe('Got it');
+    // The new source's page stays on screen until the steps begin.
+    expect(h.currentPath()).toBe('/s/src1/live');
     fireEvent.click(screen.getByTestId('tour-show-around'));
-    expect(step()).toBe('live');
+    expect(step()).toBe('places');
+    expect(h.currentPath()).toBe('/dashboard');
     expect(screen.queryByTestId('tour-show-around')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Skip tour' }));
     expect(onClose).toHaveBeenCalledWith('skipped');
   });
 
   it('moves the spotlight and card by transform only, so the motion is no layout shift (L2-sources-home-11)', () => {
-    addAnchor('live');
+    addAnchor('places');
     open();
     for (const el of [screen.getByTestId('tour-spotlight'), card()]) {
       // Pinned at the corner; only the transform (and the spotlight's size) changes between steps.
@@ -356,8 +365,8 @@ describe('Tour', () => {
   });
 
   it('moves to the next anchor, and centres again when a step has none', () => {
-    addAnchor('live');
-    addAnchor('vod', { top: 180, left: 8, width: 56, height: 44 });
+    addAnchor('places');
+    addAnchor('play', { top: 180, left: 8, width: 56, height: 44 });
     open();
     expect(at(screen.getByTestId('tour-spotlight')).y).toBe(120 - SPOTLIGHT_PAD);
     key('ArrowRight');
@@ -368,9 +377,9 @@ describe('Tour', () => {
   });
 
   it('skips anchors that are hidden or not laid out', () => {
-    const hidden = addAnchor('live');
+    const hidden = addAnchor('places');
     hidden.setAttribute('aria-hidden', 'true');
-    const empty = addAnchor('live', { top: 0, left: 0, width: 0, height: 0 });
+    const empty = addAnchor('places', { top: 0, left: 0, width: 0, height: 0 });
     expect(empty).toBeTruthy();
     open();
     expect(screen.queryByTestId('tour-spotlight')).toBeNull();
@@ -379,7 +388,7 @@ describe('Tour', () => {
   it('finds an anchor that mounts after the tour opened', async () => {
     open();
     expect(screen.queryByTestId('tour-spotlight')).toBeNull();
-    addAnchor('live');
+    addAnchor('places');
     await waitFor(() => expect(screen.getByTestId('tour-spotlight')).toBeTruthy(), { timeout: 1500 });
   });
 
@@ -387,11 +396,11 @@ describe('Tour', () => {
     open();
     key('ArrowRight');
     const live = card().querySelector('[aria-live="polite"]');
-    expect(live?.textContent).toContain('Step 2 of 3. Movies, series and My List');
+    expect(live?.textContent).toContain('Step 2 of 3. White is the one to press');
   });
 
   it('puts every transition and animation behind motion-safe (no motion under reduced motion)', () => {
-    addAnchor('live');
+    addAnchor('places');
     open();
     const layer = screen.getByTestId('tour');
     const tokens = Array.from(layer.querySelectorAll<HTMLElement>('*')).flatMap((el) =>

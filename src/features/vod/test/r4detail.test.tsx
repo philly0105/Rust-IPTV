@@ -1,16 +1,17 @@
 /**
- * Round 4 of the UI pass on the detail pages: a hero without artwork paints the title's tint, and
- * on a phone the title is the largest type on the page.
+ * The top of a title's page: what stands behind a title without a picture, its name as the largest
+ * type there is, and the one row of what can be done.
  */
-import { cleanup, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ItemRef, VodDetail } from '@/api/types';
-import { tintFill, tintOf, useToastStore } from '@/ui';
+import { useShellStore } from '@/shell';
+import { Ident } from '@/shell/Ident';
+import { nameSeed, useToastStore } from '@/ui';
 
-import { heroWash } from '../components/detail/DetailHero';
 import { MovieDetailPage } from '../pages/MovieDetailPage';
-import { installDomStubs, makeSource, played, renderAt, settings, usePlayerStore } from './harness';
+import { installDomStubs, makeSource, openHeroMenu, played, renderAt, settings, usePlayerStore } from './harness';
 
 const rpcMock = vi.hoisted(() => {
   const handlers: Record<string, (args: unknown) => unknown> = {};
@@ -64,82 +65,81 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 
-describe('a detail hero without artwork', () => {
-  it("paints the title's tint in the poster fallback's hue, pale in light and deep in dark", async () => {
+/** The ground a name gives, as the page would paint it. */
+function groundOf(name: string): string {
+  const { container, unmount } = render(<Ident name={name} hero />);
+  const ground = container.querySelector<HTMLElement>('[data-ident]')!.style.background;
+  unmount();
+  return ground;
+}
+const ground = () => document.querySelector<HTMLElement>('[data-hero-art] [data-ident]')?.style.background;
+
+describe('a title page without a picture', () => {
+  it("is lit in the colour of the title's name, and never an empty top", async () => {
+    const own = groundOf('Harbor Lights');
+    expect(own).not.toBe('');
     renderAt('/s/src1/movie/m7', detailRoute);
     await screen.findByRole('heading', { level: 1, name: 'Harbor Lights' });
-    const backdrop = screen.getByTestId('vod-detail-backdrop');
-    const wash = within(backdrop).getByTestId('vod-detail-wash');
-    const tint = tintOf('Harbor Lights');
-    expect(wash.style.getPropertyValue('--wash-dark')).toBe(heroWash('Harbor Lights', true));
-    expect(wash.style.getPropertyValue('--wash-light')).toBe(heroWash('Harbor Lights', false));
-    // The poster tile's own tint: its deep stops in dark, its pale ones in light.
-    expect(heroWash('Harbor Lights', true)).toContain(tint.dark[0]);
-    expect(heroWash('Harbor Lights', false)).toContain(tint.light[1]);
-    expect(wash.className).toContain('dark:[background-image:var(--wash-dark)]');
-    // Under the two fades to the page, so the title and the buttons keep their contrast.
-    const layers = Array.from(backdrop.children);
-    expect(layers.indexOf(wash)).toBe(0);
-    expect(layers.length).toBe(3);
+    expect(ground()).toBe(own);
+    // Behind the words, whose shade is drawn over it.
+    const art = document.querySelector('[data-hero-art]')!;
+    expect(art.querySelector('[data-ident]')!.compareDocumentPosition(art.querySelector('.melt-shade')!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
-  it("takes the tint of the title the rails show, not the provider's name with its year", async () => {
+  it("takes the colour of the name the rows show, not the provider's with its year", async () => {
     rpcMock.handlers['xtream.vodDetail'] = () => detail({ title: 'Harbor Lights (2021)', titleBase: 'Harbor Lights' });
-    // The two names fall on different hues, so a hero tinted from the provider's name would fail below.
-    expect(tintOf('Harbor Lights (2021)').hue).not.toBe(tintOf('Harbor Lights').hue);
+    // The two names have different colours, so one tinted from the provider's name would fail below.
+    expect(nameSeed('Harbor Lights (2021)')).not.toEqual(nameSeed('Harbor Lights'));
+    const own = groundOf('Harbor Lights');
     renderAt('/s/src1/movie/m7', detailRoute);
     await screen.findByRole('heading', { level: 1, name: 'Harbor Lights' });
-    const wash = within(screen.getByTestId('vod-detail-backdrop')).getByTestId('vod-detail-wash');
-    expect(wash.style.getPropertyValue('--wash-dark')).toBe(heroWash('Harbor Lights', true));
-    expect(wash.style.getPropertyValue('--wash-light')).toBe(heroWash('Harbor Lights', false));
-    // The poster tile carries the tint a rail's card for the title has (PosterCard's label is titleBase).
-    const tile = screen.getByTestId('vod-detail-poster').querySelector<HTMLElement>('[data-poster-fallback]')!;
-    expect(tile.style.getPropertyValue('--tint-dark')).toBe(tintFill('Harbor Lights', 'dark'));
-    expect(tile.style.getPropertyValue('--tint-light')).toBe(tintFill('Harbor Lights', 'light'));
-    expect(tile.style.getPropertyValue('--tint-ink')).toBe(tintOf('Harbor Lights').ink);
-    expect(tile.textContent).toBe('HL');
+    expect(ground()).toBe(own);
   });
 
-  it('leaves the wash out while there is artwork to show', async () => {
+  it('leaves it out while there is a picture to show', async () => {
     rpcMock.handlers['xtream.vodDetail'] = () => detail({ posterUrl: 'https://img.example/harbor.jpg' });
     renderAt('/s/src1/movie/m7', detailRoute);
     await screen.findByRole('heading', { level: 1, name: 'Harbor Lights' });
-    const backdrop = screen.getByTestId('vod-detail-backdrop');
-    expect(backdrop.querySelector('img')).not.toBeNull();
-    expect(within(backdrop).queryByTestId('vod-detail-wash')).toBeNull();
+    expect(document.querySelector('[data-hero-art] img')).not.toBeNull();
+    expect(ground()).toBeUndefined();
   });
 });
 
-describe('the hero title on a phone', () => {
-  it('is set at the headline size, the largest type on the screen, under a header that is just Back', async () => {
+describe('the name of a title', () => {
+  it('is billed as large as a page has it, under a bar that has only the way back', async () => {
     renderAt('/s/src1/movie/m7', detailRoute);
     const h1 = await screen.findByRole('heading', { level: 1, name: 'Harbor Lights' });
-    expect(h1.className).toContain('text-display');
-    expect(h1.className).toContain('max-sm:text-headline');
+    expect(h1.className.split(' ')).toContain('bill');
+    // 1 is what Home bills a short title with.
+    expect(Number(h1.style.getPropertyValue('--bill'))).toBeGreaterThan(1);
+    const header = useShellStore.getState().header!;
+    expect(header.bare).toBe(true);
+    expect(header.back).toBeTruthy();
+    expect(screen.queryByTestId('page-head')).toBeNull();
   });
 });
 
-describe('the hero action row', () => {
-  it("draws Start over, its icon buttons and My List in the text buttons' rounded square, with no More for nothing", async () => {
-    // A saved spot puts Start over beside Resume (vod-detail-07); More had nothing else to hold, so it is gone.
+describe('the row of actions', () => {
+  const row = () => within(screen.getByTestId('vod-hero-actions')).getAllByRole('button');
+
+  it('has the main button first, Start over beside a Resume, and all that is done now and then in one menu', async () => {
     rpcMock.handlers['positions.get'] = () => ({ ref: mref, positionSeconds: 1200, durationSeconds: 3600, updatedAt: 'x', watched: false });
     renderAt('/s/src1/movie/m7', detailRoute);
-    const resume = await screen.findByRole('button', { name: 'Resume from 20:00' });
-    const actions = screen.getByTestId('vod-hero-actions');
-    const buttons = within(actions).getAllByRole('button');
-    // My List's label comes from the mylist namespace, not loaded here: its test id names it.
-    expect(buttons.map((b) => b.dataset['testid'] ?? b.getAttribute('aria-label'))).toEqual([
-      null,
-      'vod-start-over',
-      'mylist-button',
-      'vod-favorite-button',
-      'vod-watched-button',
-      'vod-download-button',
-    ]);
-    for (const b of buttons) {
-      expect(b.className, b.getAttribute('aria-label') ?? '').toContain('rounded-md');
-      expect(b.className, b.getAttribute('aria-label') ?? '').not.toContain('rounded-full');
-    }
+    const resume = await screen.findByRole('button', { name: 'Resume · 40m left' });
+    const buttons = row();
+    expect(buttons.map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Resume · 40m left', 'Start over', 'My List', 'More actions for Harbor Lights']);
     expect(buttons[0]).toBe(resume);
+    // One shape and one height for all of them.
+    for (const b of buttons) {
+      expect(b.className.split(' '), b.textContent ?? '').toEqual(expect.arrayContaining(['rounded-control', 'h-13']));
+      expect(b.className, b.textContent ?? '').not.toContain('rounded-full');
+    }
+    expect(within(await openHeroMenu()).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Add to favorites', 'Mark as watched', 'Download']);
+  });
+
+  it('has no Start over for a title that has not begun', async () => {
+    renderAt('/s/src1/movie/m7', detailRoute);
+    await screen.findByRole('button', { name: 'Play' });
+    expect(row().map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Play', 'My List', 'More actions for Harbor Lights']);
   });
 });

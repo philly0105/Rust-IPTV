@@ -52,7 +52,6 @@ interface Tab {
   label: string;
   icon: LucideIcon;
   active: boolean;
-  tour?: 'live' | 'search';
 }
 
 const tabClass = (active: boolean) =>
@@ -119,10 +118,9 @@ export const TabBar = memo(function TabBar() {
       icon: Tv,
       // Not on the page of a source that is not there (SourceGuard's page), which no tab stands for.
       active: (isLiveRoute(pathname) && !fromGuide && !sourceGone(sources.data, pathname)) || sourcesFor(pathname, forSearch) === 'live',
-      tour: 'live',
     },
     { id: 'guide', to: '/epg', label: t('tabGuide'), icon: CalendarRange, active: pathname === '/epg' || pathname.startsWith('/epg/') || fromGuide },
-    { id: 'search', to: '/search', label: t('navSearch'), icon: Search, active: pathname === '/search', tour: 'search' },
+    { id: 'search', to: '/search', label: t('navSearch'), icon: Search, active: pathname === '/search' },
   ];
   // The page on show lives in the sheet: More is the current tab. It keeps its own icon and name
   // ("More" fits every locale; a page's name was cut to "Recently wat…" and hid the way into the
@@ -133,6 +131,8 @@ export const TabBar = memo(function TabBar() {
     <nav
       aria-label={t('mainNavigation')}
       data-testid="tab-bar"
+      // The first-run tour's first step (src/features/onboarding/tour/steps.ts); Search has its last.
+      data-tour="places"
       // Toasts lift above the bar instead of covering it (ui/Toast.tsx, TOAST_AVOID_SELECTOR).
       data-toast-avoid=""
       className="shrink-0 border-t border-divider bg-deep pb-[env(safe-area-inset-bottom,0px)] room-wash"
@@ -173,10 +173,10 @@ export const TabBar = memo(function TabBar() {
  * One tab. On a phone (touch) intent prefetch is off; in a window narrowed below 640 px with a mouse,
  * a rest on a tab starts the page's code and first data, as in the top bar.
  */
-function TabLink({ tab: { id, to, label, icon: Icon, active, tour } }: { tab: Tab }) {
+function TabLink({ tab: { id, to, label, icon: Icon, active } }: { tab: Tab }) {
   const intent = useRouteIntent(to);
   return (
-    <Link {...intent} to={to} aria-current={active ? 'page' : undefined} data-tab={id} data-tour={tour} className={tabClass(active)}>
+    <Link {...intent} to={to} aria-current={active ? 'page' : undefined} data-tab={id} data-tour={id === 'search' ? 'search' : undefined} className={tabClass(active)}>
       <span className={tabIconClass(active)}>
         <Icon aria-hidden size={20} />
       </span>

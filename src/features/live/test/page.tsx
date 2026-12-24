@@ -3,7 +3,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen } from '@testing-library/react';
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { I18nextProvider } from 'react-i18next';
-import { MemoryRouter, Route, Routes, useLocation, useNavigate, type NavigateFunction } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate, type NavigateFunction, type NavigateOptions } from 'react-router';
 
 import { queryClient } from '@/api/query';
 import { forgetShellScrollForTests, useOutletScrollMemory } from '@/shell/scrollMemory';
@@ -23,15 +23,19 @@ function Address() {
 }
 /** The address the page is at now. */
 export const address = (): string => at;
-export const goTo = (to: string | -1, options?: Parameters<NavigateFunction>[1]): void =>
+export const goTo = (to: string | -1, options?: NavigateOptions): void =>
   act(() => void (to === -1 ? navigate(-1) : navigate(to, options)));
 
+/** What of the page shows at a time, in px. */
+const WINDOW = 800;
+
 /**
- * As a browser has it: tall enough for any list, and telling of every move. jsdom has no heights, and
- * says nothing when a script scrolls.
+ * As a browser has it: a window onto a page long enough for any list, which tells of every move. jsdom
+ * has no heights, and says nothing when a script scrolls.
  */
 function scrolls(el: HTMLElement): void {
   let top = 0;
+  Object.defineProperty(el, 'clientHeight', { configurable: true, value: WINDOW });
   Object.defineProperty(el, 'scrollHeight', { configurable: true, value: 10_000_000 });
   Object.defineProperty(el, 'scrollTop', {
     configurable: true,
@@ -43,6 +47,14 @@ function scrolls(el: HTMLElement): void {
     },
   });
 }
+
+/** What is on the page moves with it: every list reads there where it begins. */
+const still = Element.prototype.getBoundingClientRect;
+Element.prototype.getBoundingClientRect = function (this: Element) {
+  const { x, y, width, height } = still.call(this);
+  const top = y - (this.parentElement?.closest('[data-shell-outlet]')?.scrollTop ?? 0);
+  return { x, y: top, width, height, left: x, right: x + width, top, bottom: top + height, toJSON: () => ({}) };
+};
 
 /** The shell's outlet, which finds each address where it was left. */
 function Outlet({ children }: { children: ReactNode }) {
@@ -88,7 +100,7 @@ export function forgetLive(): void {
 /** Scrolls the page to `top`, and waits for what then shows. */
 export async function scrollPage(top: number): Promise<void> {
   document.querySelector<HTMLElement>('[data-shell-outlet]')!.scrollTop = top;
-  await act(() => new Promise((done) => requestAnimationFrame(() => done())));
+  await act(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
 }
 
 /** What an element says to a screen reader, without what is only drawn. */

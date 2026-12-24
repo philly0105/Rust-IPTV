@@ -1,6 +1,6 @@
 /**
- * Loop 2 VOD fixes: lock marks in Ask mode (L2-settings-5), the phone Filters disclosure
- * (L2-vod-7), the landing's layout from the first frame (L2-vod-5), the grid's memoised cells
+ * Loop 2 VOD fixes: lock marks in Ask mode (L2-settings-5), the picks on a phone (L2-vod-7), the
+ * landing's layout from the first frame (L2-vod-5), the grid's memoised cells
  * (L2-vod-1), scroll memory read once per frame (L2-perf-ui-9) and Shift+W keeping the page data
  * (L2-vod-8).
  */
@@ -16,8 +16,8 @@ import { VirtualGrid } from '@/ui';
 import { sameGridSlot, useSource } from '../hooks/queries';
 import { forgetSpots, recallSpot, useScrollMemory } from '../hooks/useScrollMemory';
 import { CategoryGridPage } from '../pages/CategoryGridPage';
-import { CATEGORY_INDEX_KEY, VodLandingPage } from '../pages/VodLandingPage';
-import { findIndexLink, i18n, installDomStubs, makeSource, renderAt, settings } from './harness';
+import { VodLandingPage } from '../pages/VodLandingPage';
+import { findListLink, i18n, installDomStubs, makeSource, renderAt, settings } from './harness';
 
 const rpcMock = vi.hoisted(() => {
   const handlers: Record<string, (args: unknown) => unknown> = {};
@@ -101,12 +101,14 @@ describe('L2-settings-5: lock marks in Ask mode', () => {
     expect(within(cellOf('Film 1')).getByRole('group').getAttribute('aria-label')).toContain(i18n.t('vod:locked'));
   });
 
-  it('marks a locked category on the landing with the Live groups glyph', async () => {
-    localStorage.setItem(CATEGORY_INDEX_KEY, '1');
+  it('marks a locked category on the landing, in the chips and in the list of them all', async () => {
     renderAt('/s/src1/movies', landingRoute);
-    const locked = await findIndexLink(/Late night/);
-    await waitFor(() => expect(within(locked).getByTestId('category-locked').getAttribute('aria-label')).toBe(i18n.t('vod:locked')));
-    expect(within(await findIndexLink(/Action/)).queryByTestId('category-locked')).toBeNull();
+    const chip = async (name: RegExp) => within(await screen.findByTestId('vod-category-chips')).findByRole('link', { name });
+    // Its name says so too.
+    expect((await chip(/^Late night ?, Locked$/)).querySelector('svg')).toBeTruthy();
+    expect((await chip(/^Action$/)).querySelector('svg')).toBeNull();
+    expect(within(await findListLink(/Late night/)).getByRole('img', { name: i18n.t('vod:locked') })).toBeTruthy();
+    expect(within(await findListLink(/Action/)).queryByRole('img')).toBeNull();
   });
 
   it('marks nothing in Hide mode (locked things are left out there)', async () => {
@@ -118,18 +120,20 @@ describe('L2-settings-5: lock marks in Ask mode', () => {
   });
 });
 
-describe('L2-vod-7: phone filters', () => {
-  it('one Filters button opens the sort and the filter bar', async () => {
+describe('L2-vod-7: the picks on a phone', () => {
+  it('stand two side by side under the categories, with nothing to open first', async () => {
     renderAt('/s/src1/movies/c/c1', gridRoute);
     await screen.findByText('Film 0');
-    const toggle = screen.getByTestId('vod-filters-toggle');
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    const panels = toggle.getAttribute('aria-controls')!.split(' ').map((id) => document.getElementById(id)!);
-    expect(panels).toHaveLength(2);
-    for (const p of panels) expect(p.className).toContain('max-sm:hidden');
-    fireEvent.click(toggle);
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    for (const p of panels) expect(p.className).not.toContain('max-sm:hidden');
+    const picks = screen.getAllByRole('combobox');
+    expect(picks.map((p) => p.getAttribute('aria-label'))).toEqual(['Rating', 'Sort by']);
+    const tools = screen.getByTestId('vod-tools');
+    const box = [...tools.children].find((c) => c.contains(picks[0]!))!;
+    expect(box.contains(picks[1]!)).toBe(true);
+    for (const c of ['max-sm:w-full', 'max-sm:grid', 'max-sm:grid-cols-2']) expect(box.className.split(' ')).toContain(c);
+    // The tools wrap, so the categories have the line above them.
+    expect(tools.className.split(' ')).toContain('flex-wrap');
+    expect(box.contains(screen.getByTestId('vod-category-chips'))).toBe(false);
+    for (let el: HTMLElement | null = picks[0]!; el; el = el.parentElement) expect(el.className).not.toContain('max-sm:hidden');
   });
 });
 

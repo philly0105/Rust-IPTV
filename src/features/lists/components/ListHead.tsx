@@ -7,11 +7,11 @@ import { Facts } from '@/features/library/components/Facts';
 import { intlLocale, numberFormat } from '@/lib/intl';
 import { buttonMenuAnchor } from '@/shell/cardMenu';
 
-import { Button, IconButton, SourceMonogram } from '../deps';
+import { Button, cn, IconButton, SourceMonogram, TOUCH_TARGET_SQUARE } from '../deps';
 import { openAddChannels, openEditListItems } from '../store';
 
 /** On a phone a button is its icon; its name is still read out. */
-const PHONE_ICON = 'max-sm:w-10 max-sm:px-0';
+const PHONE_ICON = cn('max-sm:w-10 max-sm:px-0', TOUCH_TARGET_SQUARE);
 
 export interface ListHeadProps {
   list: CustomList;

@@ -7,7 +7,7 @@ import { useRpcQuery } from '@/api/query';
 import { DEFAULT_SETTINGS, type Settings, type Source } from '@/api/types';
 import { expiryState } from '@/features/sources/lib/account';
 import { relativeTime } from '@/features/sources/lib/format';
-import { BackButton, cn, focusableIn, IconButton, Tooltip } from '@/ui';
+import { BackButton, cn, focusableIn, IconButton, Tooltip, TOUCH_TARGET_SQUARE } from '@/ui';
 
 import { ActivityMark, ActivityText } from './activityMarks';
 import { BAR_TIGHTEST, useBarFit } from './barFit';
@@ -297,7 +297,13 @@ export const PhoneBar = memo(function PhoneBar() {
       {header?.back ? (
         <BackButton onClick={header.back.onClick} label={header.back.label} className="shrink-0" data-testid="header-back" />
       ) : (
-        <Link to="/dashboard" aria-label={t('appName')} data-testid="bar-mark" className="flex size-9 shrink-0 items-center justify-center rounded-md">
+        // The margin takes back what a finger's reach adds, so the mark keeps its place over the page's edge.
+        <Link
+          to="/dashboard"
+          aria-label={t('appName')}
+          data-testid="bar-mark"
+          className={cn('flex size-9 shrink-0 items-center justify-center rounded-md pointer-coarse:-mx-[calc(5rem/15)]', TOUCH_TARGET_SQUARE)}
+        >
           <Wordmark words={false} />
         </Link>
       )}

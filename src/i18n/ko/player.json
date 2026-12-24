@@ -298,8 +298,6 @@
   "subtitleNeedsVideo": "먼저 동영상을 재생한 다음 자막을 불러오세요.",
   "subtitleStyle.menu": "자막 스타일…",
   "subtitleStyle.menuTitle": "자막 스타일",
-  "subtitleStyle.title": "자막",
-  "subtitleStyle.description": "내장 플레이어와 내장 mpv에서 자막이 표시되는 방식입니다.",
   "subtitleStyle.loading": "자막 설정 불러오는 중…",
   "subtitleStyle.saveFailed": "자막 스타일을 저장할 수 없습니다",
   "subtitleStyle.size": "크기",

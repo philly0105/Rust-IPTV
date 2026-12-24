@@ -3,7 +3,7 @@ import { memo, useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router';
 
-import { ChipRow, cn, IconButton, PAGE_COLUMN, SearchInput, useChipInView } from '@/ui';
+import { ChipRow, cn, IconButton, PAGE_COLUMN, SearchInput, TOUCH_BAND, useChipInView } from '@/ui';
 
 import { ActivityMark, ActivityText } from './activityMarks';
 import { LIBRARY_LINKS, libraryLink, SETUP_LINKS, sourcesFor, type NavLinkDef } from './navigation';
@@ -133,6 +133,9 @@ function HeadTab({ link, current }: { link: NavLinkDef; current: boolean }) {
       data-head-tab={link.to}
       className={cn(
         'inline-flex h-9 shrink-0 items-center gap-2 rounded-control px-3.5 text-ui whitespace-nowrap motion-safe:transition-colors motion-safe:duration-(--duration-fast)',
+        // High enough on touch for the row, which clips, to leave room for the band in compact density too.
+        TOUCH_BAND,
+        'pointer-coarse:min-h-[calc(37.5rem/15)]',
         current ? 'font-semibold on-pale' : 'font-medium text-fg-muted hover:bg-hover hover:text-fg active:bg-active',
       )}
     >

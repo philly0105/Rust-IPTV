@@ -334,6 +334,8 @@ export function panelScreens({ sourceId: id }: Filled): Screen[] {
  */
 export async function walk(page: Page, screens: readonly Screen[], check: (screen: Screen) => Promise<readonly string[] | void>): Promise<string[]> {
   await answerEspn(page);
+  // A button that is not there costs its own page the time, not every page after it.
+  page.setDefaultTimeout(15_000);
   const images = trackImages(page);
   const found: string[] = [];
   const touch = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);

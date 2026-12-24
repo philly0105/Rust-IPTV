@@ -15,7 +15,7 @@ import { MOCK_FACTS } from './helpers/env';
 import { expect, test } from './helpers/fixtures';
 import { expectPlaying } from './helpers/media';
 import { openMovieFromGrid, playFirstLiveChannel, playMovieOnDetail } from './helpers/portal';
-import { addXtream, blurFocus, channelButton, expectWatching, fullWindow, gotoLive, openPlayerPanel } from './helpers/ui';
+import { addXtream, blurFocus, channelButton, expectWatching, fullWindow, gotoLive, openPlayerPanel, playerStrip, pressInOpenCard } from './helpers/ui';
 
 // Check 12, the round's main flow in one go: add the mock Xtream portal, play a channel and zap to
 // another, save a movie to My List from its poster, then open multi-view with two
@@ -70,14 +70,15 @@ test('main flow: a channel and a zap, a movie in My List, multi-view with two ch
   await poster.hover();
   const toggle = landing.locator('[data-open-card][data-open]').getByTestId('mylist-button');
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
-  await toggle.click();
+  await pressInOpenCard(toggle);
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByText(`Added ${title} to My List`).first()).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`/s/${source.id}/movies$`));
   await expect.poll(async () => (await rpc<WatchlistEntry[]>(request, 'watchlist.list', {})).map((e) => e.snapshot.title)).toEqual([title]);
   await page.goto('/my-list');
-  await expect(page.getByTestId('mylist-card')).toHaveCount(1);
-  await expect(page.getByTestId('mylist-card').first()).toContainText(title);
+  const saved = page.getByTestId('mylist-list').getByRole('option');
+  await expect(saved).toHaveCount(1);
+  await expect(saved).toHaveAccessibleName(new RegExp(`^${title}`));
 
   // Multi-view: "Add to multi-view" on two channels; each add stays on the list and says so in a
   // toast whose "Open multi-view" action opens the wall.
@@ -180,6 +181,12 @@ test('main flow (Run 2): rename and hide, a two-source list, guide search and a 
   await blurFocus(page);
   await page.keyboard.press('PageUp');
   await expectWatching(page, 'Morning Desk');
+  // So it does on the list's own page, with the picture in the strip.
+  await page.keyboard.press('Escape');
+  await expect(playerStrip(page)).toContainText('Morning Desk');
+  await blurFocus(page);
+  await page.keyboard.press('PageDown');
+  await expect(playerStrip(page)).toContainText(second.snapshot.title);
 
   // 4. Guide search, and a series rule from a hit (where this machine can record).
   await expect

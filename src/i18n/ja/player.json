@@ -298,8 +298,6 @@
   "subtitleNeedsVideo": "先にビデオを再生してから、その字幕を読み込んでください。",
   "subtitleStyle.menu": "字幕のスタイル…",
   "subtitleStyle.menuTitle": "字幕のスタイル",
-  "subtitleStyle.title": "字幕",
-  "subtitleStyle.description": "内蔵プレーヤーと埋め込みmpvでの字幕の表示方法。",
   "subtitleStyle.loading": "字幕の設定を読み込み中…",
   "subtitleStyle.saveFailed": "字幕のスタイルを保存できませんでした",
   "subtitleStyle.size": "サイズ",

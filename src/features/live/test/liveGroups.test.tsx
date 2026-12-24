@@ -130,7 +130,7 @@ describe('the chips', () => {
     expect(screen.queryByText('Channel 0')).toBeNull();
     fireEvent.click(within(chips()).getByText('News'));
     expect(address()).toBe('/s/src1/live/g1');
-    expect(await screen.findByText('Channel 0')).toBeTruthy();
+    expect(await screen.findAllByText('Channel 0')).not.toHaveLength(0);
     expect(openChip()).toBe('News');
     // Only one of them is the open one.
     expect(chips().querySelectorAll('[aria-current]')).toHaveLength(1);
@@ -206,7 +206,7 @@ describe('showing and hiding groups', () => {
   it("hides a group from its menu, with Undo, and leaves it for all channels when it was the open one", async () => {
     groups = [group('g1', 'News', 20), group('g2', 'Sports', 20, { hidden: true }), group('g3', 'Film', 5)];
     openLive('/s/src1/live/g1');
-    await screen.findByText('Channel 0');
+    await screen.findAllByText('Channel 0');
     fireEvent.contextMenu(within(open()).getByTitle('News'), { clientX: 10, clientY: 10 });
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Hide group' }));
     // One hidden before stays hidden.
@@ -252,7 +252,7 @@ describe('words typed for a group that name a channel', () => {
   it('go over to the search of the page, which looks through all channels', async () => {
     groups = [...groups, ...Array.from({ length: 10 }, (_, i) => group(`h${i}`, `More ${i}`, 1))];
     openLive('/s/src1/live/g1');
-    await screen.findByText('Channel 0');
+    await screen.findAllByText('Channel 0');
     const box = open();
     fireEvent.change(within(box).getByRole('searchbox', { name: 'Filter groups' }), { target: { value: 'Channel 27' } });
     fireEvent.click(within(box).getByRole('button', { name: 'Search channels for "Channel 27"' }));

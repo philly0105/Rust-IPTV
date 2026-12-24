@@ -298,8 +298,6 @@
   "subtitleNeedsVideo": "請先播放影片，再載入其字幕。",
   "subtitleStyle.menu": "字幕樣式…",
   "subtitleStyle.menuTitle": "字幕樣式",
-  "subtitleStyle.title": "字幕",
-  "subtitleStyle.description": "字幕在內建播放器和內嵌 mpv 中的顯示方式。",
   "subtitleStyle.loading": "正在載入字幕設定…",
   "subtitleStyle.saveFailed": "無法儲存字幕樣式",
   "subtitleStyle.size": "大小",

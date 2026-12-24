@@ -298,8 +298,6 @@
   "subtitleNeedsVideo": "Ξεκινήστε πρώτα ένα βίντεο και μετά φορτώστε τους υπότιτλούς του.",
   "subtitleStyle.menu": "Στυλ υποτίτλων…",
   "subtitleStyle.menuTitle": "Στυλ υποτίτλων",
-  "subtitleStyle.title": "Υπότιτλοι",
-  "subtitleStyle.description": "Πώς εμφανίζονται οι υπότιτλοι στο ενσωματωμένο πρόγραμμα αναπαραγωγής και στο ενσωματωμένο mpv.",
   "subtitleStyle.loading": "Φόρτωση ρυθμίσεων υποτίτλων…",
   "subtitleStyle.saveFailed": "Δεν ήταν δυνατή η αποθήκευση του στυλ υποτίτλων",
   "subtitleStyle.size": "Μέγεθος",

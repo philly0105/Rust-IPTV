@@ -298,8 +298,6 @@
   "subtitleNeedsVideo": "Najpierw uruchom wideo, a potem wczytaj do niego napisy.",
   "subtitleStyle.menu": "Styl napisów…",
   "subtitleStyle.menuTitle": "Styl napisów",
-  "subtitleStyle.title": "Napisy",
-  "subtitleStyle.description": "Wygląd napisów we wbudowanym odtwarzaczu i w osadzonym mpv.",
   "subtitleStyle.loading": "Wczytywanie ustawień napisów…",
   "subtitleStyle.saveFailed": "Nie udało się zapisać stylu napisów",
   "subtitleStyle.size": "Rozmiar",

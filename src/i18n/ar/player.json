@@ -298,8 +298,6 @@
   "subtitleNeedsVideo": "شغّل فيديو أولًا، ثم حمّل ترجمته.",
   "subtitleStyle.menu": "نمط الترجمة…",
   "subtitleStyle.menuTitle": "نمط الترجمة",
-  "subtitleStyle.title": "الترجمات",
-  "subtitleStyle.description": "مظهر الترجمة في المشغل المدمج وفي mpv المدمج.",
   "subtitleStyle.loading": "جارٍ تحميل إعدادات الترجمة…",
   "subtitleStyle.saveFailed": "تعذّر حفظ نمط الترجمة",
   "subtitleStyle.size": "الحجم",

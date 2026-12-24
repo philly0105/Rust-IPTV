@@ -69,7 +69,7 @@
   "hiddenGroupsCount_one": "{{count, number}} rejtett csoport",
   "hiddenGroupsCount_other": "{{count, number}} rejtett csoport",
   "manageCategories": "Látható csoportok kezelése",
-  "manageCategoriesHint": "A rejtett csoportok nem jelennek meg az élő tévéadásnál és a keresésben. A csatornáik visszatérnek, ha újra megjeleníted a csoportot.",
+  "manageCategoriesHint": "A rejtett csoportok nem jelennek meg az élő tévéadásnál és a keresésben. A csatornáik visszatérnek, ha újra megjeleníti a csoportot.",
   "saveGroups": "Mentés",
   "selectAll": "Összes megjelenítése",
   "selectNone": "Összes elrejtése",

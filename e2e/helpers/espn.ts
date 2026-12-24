@@ -110,8 +110,8 @@ function game(league: string, day: string, index: number, state: Phase, start: n
         date,
         timeValid: true,
         venue: { fullName: `${teams[index * 2]![0]} Arena` },
-        // ESPN is one of the sample portal's channels, so the first game has one to watch it on.
-        broadcasts: [{ market: 'national', names: [index === 0 ? 'ESPN' : 'Home Team Network'] }],
+        // Both are channels of the sample portal, so the first games can be watched, and two of them at once.
+        broadcasts: [{ market: 'national', names: [index > 0 ? 'Home Team Network' : league === 'mlb' ? 'ESPN2' : 'ESPN'] }],
         status: { period: 3, displayClock: '5:42', type: { name, state, completed: state === 'post', detail, shortDetail: detail } },
         competitors: [side('home', index * 2, 88 + index), side('away', index * 2 + 1, 81 + index)],
       },

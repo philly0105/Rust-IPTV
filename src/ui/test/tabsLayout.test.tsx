@@ -5,7 +5,7 @@
  * (search opens on its tabs, a landing's categories arrive after it).
  * jsdom has no layout: the test calls the observers back where the browser would have laid out.
  */
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ChipRow } from '../ChipRow';
@@ -123,5 +123,41 @@ describe('P2-RAILS-5: chips that arrive after the row', () => {
     act(() => layOut());
     expect(row.style.maskImage).toContain('transparent calc(100% - var(--chip-arrow))');
     expect(document.querySelectorAll('[data-chip-arrow]')).toHaveLength(1);
+  });
+});
+
+describe('A chip half under the arrow', () => {
+  /** A row 300 px wide with one chip that its end cuts, 270 to 350 px along it. */
+  function cutChip(): { row: HTMLElement; chip: HTMLElement; left: () => number } {
+    render(
+      <ChipRow data-testid="row">
+        <button type="button">All</button>
+        <button type="button">Drama</button>
+      </ChipRow>,
+    );
+    const row = screen.getByTestId('row');
+    const chip = screen.getByRole('button', { name: 'Drama' });
+    let left = 0;
+    Object.defineProperty(row, 'scrollWidth', { configurable: true, value: 500 });
+    Object.defineProperty(row, 'clientWidth', { configurable: true, value: 300 });
+    Object.defineProperty(row, 'scrollLeft', { configurable: true, get: () => left, set: (v: number) => void (left = v) });
+    const box = (l: number, r: number) => ({ left: l, right: r, top: 0, bottom: 40, width: r - l, height: 40, x: l, y: 0, toJSON: () => ({}) }) as DOMRect;
+    row.getBoundingClientRect = () => box(0, 300);
+    chip.getBoundingClientRect = () => box(270 - left, 350 - left);
+    return { row, chip, left: () => left };
+  }
+
+  it('comes into view whole when Tab reaches it: the browser leaves what is half in view where it is', () => {
+    const { chip, left } = cutChip();
+    chip.matches = (s) => s === ':focus-visible';
+    fireEvent.focus(chip);
+    expect(left()).toBe(350 - (300 - 24));
+  });
+
+  it('stays under the pointer that presses it, or the press would miss it', () => {
+    const { chip, left } = cutChip();
+    chip.matches = () => false;
+    fireEvent.focus(chip);
+    expect(left()).toBe(0);
   });
 });

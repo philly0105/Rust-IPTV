@@ -1,4 +1,4 @@
-import { CircleAlert, CircleCheck, Star } from 'lucide-react';
+import { CircleAlert, Star } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -40,8 +40,7 @@ export interface DetailHeroProps {
   actions: ReactNode;
   /**
    * The round icon buttons after them (VL-hero-actions): IconButton lg secondary `rounded-full`,
-   * each in a `HeroIcon` with its caption, ending in a More menu (HERO_MENU_TRIGGER). They form
-   * their own group, so a narrow column breaks the row between the text and the icons, never
+   * each in a `HeroIcon` with its caption. They form their own group, so a narrow column breaks the row between the text and the icons, never
    * inside either; on a phone they are a row of captioned tiles under the progress.
    */
   icons?: ReactNode;
@@ -211,7 +210,7 @@ export function HeroActionGroup({ children, className }: { children: ReactNode; 
  * they sit in a line beside the text buttons. Touch shows no tooltips, so on a phone they are a
  * grid of equal tiles across the width, each circle over its caption (the Netflix mobile row).
  */
-export function HeroIconGroup({ children, className }: { children: ReactNode; className?: string }) {
+function HeroIconGroup({ children, className }: { children: ReactNode; className?: string }) {
   return (
     <div className={cn('flex min-w-0 items-start gap-2 max-sm:grid max-sm:w-full max-sm:auto-cols-fr max-sm:grid-flow-col max-sm:gap-1', className)} data-testid="vod-hero-icons">
       {children}
@@ -244,30 +243,12 @@ export function HeroIcon({ caption, labelled, children }: { caption: string; lab
 }
 
 /**
- * "Watched" in the hero's meta line, as the episode rows say it: the title's own page says so in
- * words, not only through the tint of the Watched button (vod-detail-14).
- */
-export function WatchedFact() {
-  const { t } = useTranslation('vod');
-  return (
-    <span className="inline-flex items-center gap-1 text-success" data-testid="vod-watched-fact">
-      <CircleCheck aria-hidden size={12} className="shrink-0" />
-      {t('watched')}
-    </span>
-  );
-}
-
-/** The hero's More menu trigger: the Menu's own icon button, drawn as the other icon secondaries. */
-export const HERO_MENU_TRIGGER =
-  'h-12 w-12 rounded-md border border-edge bg-surface-2 text-fg hover:bg-surface-3 hover:text-fg active:bg-pressed active:text-fg';
-
-/**
  * The title's tint as two soft washes from the top edge, for a hero with no artwork at all: one
  * in the tint's top stop towards the far side, one in its second stop at the leading corner. It is
  * the poster tile's tint (src/ui/tint.ts, from the same title), so the page reads as the title the
  * poster tile stands for.
  */
-export function heroWash(title: string): string {
+function heroWash(title: string): string {
   const tint = tintOf(title);
   const [far, lead] = [withAlpha(tint.dark[0], 0.75), withAlpha(tint.dark[1], 0.6)];
   return `radial-gradient(60% 100% at 78% 0%, ${far}, transparent 72%), radial-gradient(50% 80% at 8% 0%, ${lead}, transparent 70%)`;

@@ -147,6 +147,24 @@ describe('the picture', () => {
     expect(visible()).toHaveLength(1);
   });
 
+  it('the second poster when the first does not load, also when it becomes known only later', () => {
+    const SECOND = 'http://img.test/second.jpg';
+    const page = (art: Art) => (
+      <Hero size="title" art={art}>
+        <h1>Fathom</h1>
+      </Hero>
+    );
+    const view = render(page(film({ wide: null })));
+    load(pictures()[0]!, 500, 750);
+    // It is the same picture still: nothing dissolves because there is now another one behind it.
+    view.rerender(page(film({ wide: null, posterFallback: SECOND })));
+    expect(layers()).toHaveLength(1);
+    expect(new Set(pictures().map(of))).toEqual(new Set([POSTER]));
+    failAll(POSTER);
+    expect(new Set(pictures().map(of))).toEqual(new Set([SECOND]));
+    expect(layers()).toHaveLength(1);
+  });
+
   it("the channel's own card when there is no picture at all: never an empty top", () => {
     render(
       <Hero size="live" art={{ id: 'ch', name: 'Harbor News', number: 7, live: true }}>

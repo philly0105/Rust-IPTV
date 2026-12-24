@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import i18next from 'i18next';
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { I18nextProvider, initReactI18next } from 'react-i18next';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { vi } from 'vitest';
@@ -10,15 +10,25 @@ import { create } from 'zustand';
 import type { ItemRef, Settings, Source } from '@/api/types';
 import { DEFAULT_SETTINGS } from '@/api/types';
 import common from '@/i18n/en/common.json';
+// The pages borrow words from their neighbours: the bar's Back, a menu's entries, the list button.
+import library from '@/i18n/en/library.json';
+import lists from '@/i18n/en/lists.json';
+import live from '@/i18n/en/live.json';
+import mylist from '@/i18n/en/mylist.json';
+import parental from '@/i18n/en/parental.json';
+import player from '@/i18n/en/player.json';
+import shell from '@/i18n/en/shell.json';
 import vod from '@/i18n/en/vod.json';
+import { PageHead } from '@/shell/PageHead';
+import { useOutletScrollMemory } from '@/shell/scrollMemory';
 
 export const i18n = i18next.createInstance();
 void i18n.use(initReactI18next).init({
   lng: 'en',
   fallbackLng: 'en',
-  ns: ['vod', 'common'],
+  ns: ['vod', 'common', 'library', 'lists', 'live', 'mylist', 'parental', 'player', 'shell'],
   defaultNS: 'vod',
-  resources: { en: { vod, common } },
+  resources: { en: { vod, common, library, lists, live, mylist, parental, player, shell } },
   interpolation: { escapeValue: false },
 });
 
@@ -178,9 +188,25 @@ function LocationProbe() {
   return null;
 }
 
+/** What the shell puts round a page: its one scroller, which Back brings to its place, and the head with the page's title and field. */
+function Outlet({ children }: { children: ReactNode }) {
+  const main = useRef<HTMLElement>(null);
+  useOutletScrollMemory(() => main.current);
+  return (
+    <main ref={main} id="main" tabIndex={-1} data-shell-outlet="">
+      <PageHead phone={false} />
+      {children}
+    </main>
+  );
+}
+
+/** The scroller a page scrolls with. */
+export const pageScroller = (): HTMLElement => document.getElementById('main')!;
+
 /**
- * Renders `routes` at `path`. `gcTime` 0 drops a query once no page reads it, so Back fetches
- * again; a test about what the app's cache keeps across a round trip passes a longer one.
+ * Renders `routes` at `path`, as the shell shows a page. `gcTime` 0 drops a query once no page reads
+ * it, so Back fetches again; a test about what the app's cache keeps across a round trip passes a
+ * longer one.
  */
 export function renderAt(path: string, routes: { path: string; element: ReactNode }[], { gcTime = 0 }: { gcTime?: number } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime } } });
@@ -189,12 +215,14 @@ export function renderAt(path: string, routes: { path: string; element: ReactNod
       <I18nextProvider i18n={i18n}>
         <MemoryRouter initialEntries={[path]}>
           <LocationProbe />
-          <Routes>
-            {routes.map((r) => (
-              <Route key={r.path} path={r.path} element={r.element} />
-            ))}
-            <Route path="*" element={<div data-testid="elsewhere" />} />
-          </Routes>
+          <Outlet>
+            <Routes>
+              {routes.map((r) => (
+                <Route key={r.path} path={r.path} element={r.element} />
+              ))}
+              <Route path="*" element={<div data-testid="elsewhere" />} />
+            </Routes>
+          </Outlet>
         </MemoryRouter>
       </I18nextProvider>
     </QueryClientProvider>,
@@ -217,27 +245,33 @@ export function makeSource(id: string, kind: Source['kind'], name: string): Sour
   } as Source;
 }
 
-/**
- * Opens a detail hero's More menu (VL-hero-actions: Start over, Favorites, Other sources and the
- * lock live there) and returns the menu.
- */
+/** Opens the "…" menu of a title's page (favorite, watched, download, other sources, the lock) and returns it. */
 export async function openHeroMenu(): Promise<HTMLElement> {
-  fireEvent.click(await screen.findByRole('button', { name: i18n.t('common:moreActions') }));
+  fireEvent.click(await within(await screen.findByTestId('vod-hero-actions')).findByRole('button', { name: /^More actions/ }));
   return screen.findByRole('menu');
 }
 
-/** Opens the landing's "Browse all categories" index (VL-landing-index) if it is closed. */
-export async function openCategoryIndex(): Promise<void> {
-  const toggle = await screen.findByRole('button', { name: i18n.t('vod:browseAllCategories') });
-  if (toggle.getAttribute('aria-expanded') !== 'true') fireEvent.click(toggle);
+/** Presses an entry of that menu. */
+export async function pickHeroAction(name: string | RegExp): Promise<void> {
+  fireEvent.click(within(await openHeroMenu()).getByRole('menuitem', { name }));
 }
 
-/**
- * A category's link in the landing's index. The chip row above the rails links the first
- * categories too, so a name alone matches two links.
- */
-export async function findIndexLink(name: RegExp): Promise<HTMLElement> {
-  return within(await screen.findByRole('list', { name: i18n.t('vod:categories') })).findByRole('link', { name });
+/** Opens an episode's menu from its own button and returns it. `episode` is its code, and its title where the code is not enough: "S01E02". */
+export async function openEpisodeMenu(episode: string): Promise<HTMLElement> {
+  fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^More actions for ${episode}`) }));
+  return screen.findByRole('menu');
+}
+
+/** Opens the list of all categories, from the button beside the chips, and returns its dialog. */
+export async function openCategoryList(): Promise<HTMLElement> {
+  fireEvent.click(await screen.findByTestId('vod-category-picker'));
+  return screen.findByTestId('vod-category-list');
+}
+
+/** A category's link in that list, which it opens if need be. The chips link the first categories too, so a name alone matches two links. */
+export async function findListLink(name: RegExp): Promise<HTMLElement> {
+  const list = screen.queryByTestId('vod-category-list') ?? (await openCategoryList());
+  return within(list).findByRole('link', { name });
 }
 
 /** A test wrapper with a fresh query client, for components rendered alone that read a query (a rail reads the cover size). */

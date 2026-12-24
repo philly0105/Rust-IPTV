@@ -22,6 +22,8 @@ export interface HeroArt {
   wide?: string | null | undefined;
   /** An upright poster, for a title with no wide picture. */
   poster?: string | null | undefined;
+  /** Another poster, for when that one does not load. It may become known later. */
+  posterFallback?: string | null | undefined;
   /** A channel's logo, for one whose programme has no picture. */
   logo?: string | null | undefined;
   /** A channel's number, for one without a logo either. */
@@ -74,7 +76,7 @@ function Field({ url, onLoad, onError }: { url: string; onLoad?: () => void; onE
 function HeroPicture({ art, onReady }: { art: HeroArt; onReady: () => void }) {
   const wide = useImageChain([art.wide], art.sourceId);
   // The poster comes in for a missing wide picture, and for one that turned out not to load.
-  const poster = useImageChain([wide.failed ? art.poster : undefined], art.sourceId);
+  const poster = useImageChain(wide.failed ? [art.poster, art.posterFallback] : [], art.sourceId);
   const [framed, setFramed] = useState(false);
   const [shown, setShown] = useState(false);
   const ready = useRef(onReady);
@@ -155,7 +157,7 @@ function HeroPictures({ art }: { art: HeroArt | null }) {
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setLayers((all) => (all.at(-1)?.key === key ? all.slice(-1) : all)), motionOff() ? 0 : DISSOLVE_MS);
   };
-  return layers.map((l) => <HeroPicture key={l.key} art={l.art} onReady={() => settle(l.key)} />);
+  return layers.map((l) => <HeroPicture key={l.key} art={art && l.id === id ? art : l.art} onReady={() => settle(l.key)} />);
 }
 
 /** Over a picture that plays: the picture itself is a button, and lets it have the whole window. */

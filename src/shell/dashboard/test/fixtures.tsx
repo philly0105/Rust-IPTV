@@ -114,6 +114,8 @@ export function mockHome(data: HomeData = {}): HomeData {
   h['watchlist.list'] = () => data.saved ?? [];
   h['lists.list'] = () => [];
   h['channels.edits'] = () => [];
+  // A failed answer would be asked for again by the download watcher, which comes later, with the player.
+  h['downloads.list'] = () => [];
   return data;
 }
 

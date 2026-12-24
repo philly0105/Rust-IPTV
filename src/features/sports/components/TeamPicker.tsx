@@ -1,6 +1,6 @@
 /**
  * The teams to follow, by league, with a search. The scoreboards are the only list of teams there is, so these
- * are the ones with a game around now: the days the page has at hand and the week ahead, which it reads while
+ * are the ones with a game around now: the day the page shows, today and the week ahead, which it reads while
  * this is open (the same few boards the team search reads for the week).
  */
 
@@ -21,7 +21,7 @@ export interface TeamPickerProps {
   open: boolean;
   /** Games the page has at hand. */
   games: readonly Game[];
-  /** The days ahead to read as well. */
+  /** Today and the days ahead, to read as well. */
   days: readonly string[];
   onClose(): void;
 }

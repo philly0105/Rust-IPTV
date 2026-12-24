@@ -325,6 +325,25 @@ describe('MovieDetailPage', () => {
     expect(callsOf('tmdb.movie')[0]!.args).toMatchObject({ title: 'Dune: Part Two', year: 2007 });
   });
 
+  it('plays the copy of another source on its own page, once that is there', async () => {
+    renderAt('/s/src1/movie/m7', route);
+    await screen.findByTestId('vod-other-sources');
+    fireEvent.click(within(await openHeroMenu()).getByRole('menuitem', { name: '1 other source' }));
+    const plays = within(await screen.findByRole('dialog')).getAllByRole('button', { name: 'Play' });
+    // The page's own copy plays where it is.
+    fireEvent.click(plays[0]!);
+    await waitFor(() => expect(played).toHaveLength(1));
+    expect(played[0]).toMatchObject({ ref: { sourceId: 'src1', itemId: 'm7' }, fill: true });
+    expect(currentLocation).toBe('/s/src1/movie/m7');
+    act(() => usePlayerStore.setState({ source: undefined, status: 'idle' }));
+    // The other one is another page: a start before it is there would lose the window to the page change.
+    fireEvent.click(within(await openHeroMenu()).getByRole('menuitem', { name: '1 other source' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getAllByRole('button', { name: 'Play' })[1]!);
+    expect([currentLocation, played.length]).toEqual(['/s/src2/movie/m7', 1]);
+    await waitFor(() => expect(played).toHaveLength(2));
+    expect(played[1]).toMatchObject({ ref: { sourceId: 'src2', itemId: 'm7' }, sourceKind: 'stalker', fill: true });
+  });
+
   it('stops showing cached TMDB details once TMDB is turned off (data-perf r1 F6)', async () => {
     let client: QueryClient | undefined;
     function GrabClient() {

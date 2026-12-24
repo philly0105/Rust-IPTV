@@ -14,6 +14,7 @@ import { useLockMenuItems } from '@/features/parental/lockMenu';
 import { intlLocale, listSeparator } from '@/lib/intl';
 import { timeLeftText } from '@/lib/timeLeft';
 import { HeroPlay } from '@/shell/Hero';
+import { useStartOnNextPage } from '@/shell/useStartOnNextPage';
 import { Button, Page, TEXT_LINK, errorDescription, useToast, type MenuItem } from '@/ui';
 
 import { AboutSection } from '../components/detail/AboutSection';
@@ -114,6 +115,7 @@ export function MovieDetailPage() {
 
   const [trailerOpen, setTrailerOpen] = useState(false);
   const [othersOpen, setOthersOpen] = useState(false);
+  const startThere = useStartOnNextPage();
 
   const name = model?.titleBase ?? model?.title;
   const ownTarget = useMemo<PlayTarget | undefined>(
@@ -198,9 +200,11 @@ export function MovieDetailPage() {
     setOthersOpen(false);
     const tgt = targetFor(copy);
     if (!tgt) return;
-    void playback.play({ target: tgt });
+    const start = () => void playback.play({ target: tgt });
     const href = links.detailHref(copy.ref);
-    if (href && (copy.ref.sourceId !== sourceId || copy.ref.itemId !== itemId)) navigate(href);
+    if (!href || (copy.ref.sourceId === sourceId && copy.ref.itemId === itemId)) return start();
+    startThere(start);
+    navigate(href);
   };
 
   const more: MenuItem[] = [

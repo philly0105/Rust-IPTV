@@ -273,6 +273,19 @@ describe('the tabs', () => {
     expect(await marked('Library')).toEqual(['Downloads']);
   });
 
+  it('leave the title its whole word in a narrow window: they scroll, it does not truncate', async () => {
+    const { router } = renderRoutes(routes(), '/my-list');
+    await screen.findByText('my-list page');
+    const classes = (id: string) => screen.getByTestId(id).className.split(' ');
+    expect(classes('page-title')).toContain('shrink-0');
+    expect(classes('page-title')).not.toContain('truncate');
+    expect(classes('head-tabs')).toContain('min-w-0');
+    // A name on its own can be any length, so it gives way.
+    await act(() => router.navigate('/lists/abc'));
+    await screen.findByText('one list');
+    expect(classes('page-title')).toEqual(expect.arrayContaining(['min-w-0', 'truncate']));
+  });
+
   it("one source's favorites and history are those tabs too; a page inside one has its own name and a way back", async () => {
     const { router } = renderRoutes(routes(), '/s/s1/favorites');
     act(() => useShellStore.setState({ header: { title: 'Favorites' } }));

@@ -205,7 +205,8 @@ export const PageHead = memo(function PageHead({ phone }: { phone: boolean }) {
     <div data-testid="page-head" className="flex shrink-0 flex-wrap items-center gap-x-5 gap-y-3 px-(--page-gutter) pt-4 pb-6">
       <div className="flex min-w-0 max-w-full items-center gap-x-5">
         {title && (
-          <p dir="auto" title={title} className="min-w-0 truncate text-page" data-testid="page-title">
+          // Beside tabs it is one short word that stays whole: the tabs scroll instead.
+          <p dir="auto" title={title} className={cn('text-page', shared ? 'shrink-0 whitespace-nowrap' : 'min-w-0 truncate')} data-testid="page-title">
             {title}
           </p>
         )}

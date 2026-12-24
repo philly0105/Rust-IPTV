@@ -20,7 +20,7 @@
   <a href="https://github.com/philly0105/Rust-IPTV/actions/workflows/ci.yml"><img src="https://github.com/philly0105/Rust-IPTV/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
 </p>
 
-![Home: one title over its own picture, with Resume and Details, more to watch beside it, and the Up next row under it](docs/screenshots/home.png)
+![Home: one title over its own picture, with Resume and Details, more to watch beside it, and the Up next row under it](docs/screenshots/home.webp)
 
 No channels, films or other content come with the app. It plays the sources you add.
 
@@ -60,7 +60,7 @@ Then open http://127.0.0.1:7180 on the same machine. To use it from phones, tabl
 2. Add a source: paste what your provider sent you (a playlist link, an Xtream login, a Stalker portal with its MAC address, or the whole message) and the app finds the address and login in it. Or choose an M3U file, or type the details yourself.
 3. Open Live and pick a channel, or open the Guide. A card points out search and the command palette; Show me around on it shows you the places in the bar, the button that plays, and Search.
 
-![The Sources page with an Xtream account, an M3U playlist and a Stalker portal: what each has, and the subscription and connections of the two accounts](docs/screenshots/sources.png)
+![The Sources page with an Xtream account, an M3U playlist and a Stalker portal: what each has, and the subscription and connections of the two accounts](docs/screenshots/sources.webp)
 
 ## What you can do
 
@@ -80,9 +80,9 @@ Then open http://127.0.0.1:7180 on the same machine. To use it from phones, tabl
 - Make your own channel lists across sources, or add a whole group at once, and rename or hide channels without changing the provider's data.
 - Hide channels below a picture quality, such as anything under 1080p, read from the provider's channel names.
 
-![Live: the channel you watched last over its own picture, with Watch live and Start over, and your channels as cards under it](docs/screenshots/live.png)
+![Live: the channel you watched last over its own picture, with Watch live and Start over, and your channels as cards under it](docs/screenshots/live.webp)
 
-![The TV guide: the chosen programme with its picture on top, and the grid with the line for now under it](docs/screenshots/guide.png)
+![The TV guide: the chosen programme with its picture on top, and the grid with the line for now under it](docs/screenshots/guide.webp)
 
 ### Follow your teams on Game Day
 
@@ -90,6 +90,8 @@ Then open http://127.0.0.1:7180 on the same machine. To use it from phones, tabl
 - Each game names the channels of yours that carry it, found by channel name, the guide and the TV network.
 - Find a team, follow your teams, and turn the scores off if you watch later.
 - Watch a game live, replay it from a channel's archive, record it, or put several games side by side in multi-view.
+
+![Game Day: a live game with its score over the picture, the other games on now beside it, and match-up cards in the teams' colors](docs/screenshots/game-day.webp)
 
 ### Watch movies and shows
 
@@ -99,7 +101,7 @@ Then open http://127.0.0.1:7180 on the same machine. To use it from phones, tabl
 - With your own TMDB API key, detail pages show plots, cast, trailers, ratings and similar titles.
 - Browse by streaming service on the Streaming page: a tab for each of twelve services your playlists' groups are named after (Netflix, Disney+, Prime Video, HBO Max and eight more), each drawn in that service's style, with all your sources merged and a title in several playlists shown once.
 
-![A movie's page: the title over its own picture, with Resume, Start over and My List, and more like it below](docs/screenshots/movie-detail.png)
+![A movie's page: the title over its own picture, with Resume, Start over and My List, and more like it below](docs/screenshots/movie-detail.webp)
 
 ### Control playback
 
@@ -128,7 +130,7 @@ Record a programme or a whole series from the guide, or the next 30 minutes to 3
 - On phones, a tab bar at the bottom (Home, Live, Guide, Search and More; a Streaming tab brings its own), a strip above it with what plays, and tap-to-show controls.
 - The arrow keys and Enter are enough to get around and to play, so a remote control that sends them works too.
 
-![Home on a phone, with the places at the bottom](docs/screenshots/phone.png)
+![Home on a phone, with the places at the bottom](docs/screenshots/phone.webp)
 
 ### Lock content and keep your data private
 

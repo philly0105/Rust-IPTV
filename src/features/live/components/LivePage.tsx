@@ -575,7 +575,8 @@ export function LivePage({ mode = 'live' }: { mode?: 'live' | 'radio' }) {
         sourceId={sourceId}
         sources={sources ?? NO_LISTS}
         source={own}
-        groups={inRegion ?? NO_GROUPS}
+        // One group is all channels under another name: it has a chip only while it is the one open.
+        groups={(groups?.length === 1 && groups[0]!.id !== opened ? undefined : inRegion) ?? NO_GROUPS}
         lists={radio ? NO_LISTS : (lists.data ?? NO_LISTS)}
         activeId={opened}
         searching={!!found}
@@ -585,6 +586,7 @@ export function LivePage({ mode = 'live' }: { mode?: 'live' | 'radio' }) {
         quality={quality}
         layout={layout}
         onLayout={onLayout}
+        onListMenu={openList}
         panel={{
           open: panelOpen,
           onClose: closePanel,

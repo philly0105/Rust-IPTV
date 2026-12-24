@@ -117,7 +117,7 @@ The filter applies wherever live channels appear: Live TV and its groups with th
 - The channels are the rows, time runs along the top, and the white line is now. The top of the page shows one programme, with its picture, what it is about and what can be done with it: until you choose one, what plays, or what is on now on the first channel.
 - Press a programme to bring it to the top. Press it again to watch what is on now, to play a finished one from catch-up, or to open the details of a later one. On a phone the first press opens the details.
 - The arrow keys move between programmes and channels, the top follows them, and Enter is the second press.
-- With a mouse, a programme has its own button at its end while the pointer is on it: "Watch", "Record", or "Remind me" where recording is not available.
+- With a mouse, a programme has its own button at its end while the pointer is on it: "Watch", "Record", or "Remind me" where recording is not available. A short programme has no room for one until you zoom in.
 - While the programme at the top plays, its moving picture is the picture of the page, and the white button is "Full window" instead of "Watch live" or "Play from catch-up". Choose another programme and what plays moves to a small picture in the corner; press that to fill the window.
 - "Yesterday", "Now", "Tonight", "Tomorrow" and the two days after it are a press away in the row over the channels, and the arrows at its end ("Earlier" and "Later") go one to three hours at a time, as much as the window shows.
 - The time window is part of the URL, so Back and Forward step through it and a link opens the same window. T, or the day beside the arrows, jumps to a date and time. On a phone, "Jump to date and time" is in "More actions" at the top.

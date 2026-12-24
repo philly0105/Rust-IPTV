@@ -173,11 +173,11 @@ export function layOutBox(el: Element, box: { clientWidth: number; scrollWidth: 
 
 /**
  * Focuses `el` the way Tab does. VirtualGrid starts its cursor on the first title only for
- * keyboard focus (`:focus-visible`), and jsdom decides that from the last input event, which an
- * earlier click (in this test or the one before) leaves as a mouse event.
+ * keyboard focus (`:focus-visible`), which jsdom guesses from what came before it: pinned here.
  */
 export function keyboardFocus(el: HTMLElement): void {
-  fireEvent.keyDown(document.documentElement, { key: 'Tab' });
+  const real = el.matches.bind(el);
+  vi.spyOn(el, 'matches').mockImplementation((selector: string) => (selector === ':focus-visible' ? document.activeElement === el : real(selector)));
   act(() => el.focus());
 }
 
@@ -202,6 +202,14 @@ function Outlet({ children }: { children: ReactNode }) {
 
 /** The scroller a page scrolls with. */
 export const pageScroller = (): HTMLElement => document.getElementById('main')!;
+
+/** Scrolls the page. jsdom lays nothing out, so the scroller is first given the height to scroll in, which Back waits for. */
+export function scrollPageTo(top: number): void {
+  const main = pageScroller();
+  Object.defineProperty(main, 'scrollHeight', { configurable: true, value: 100_000 });
+  main.scrollTop = top;
+  fireEvent.scroll(main);
+}
 
 /**
  * Renders `routes` at `path`, as the shell shows a page. `gcTime` 0 drops a query once no page reads

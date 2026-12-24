@@ -19,6 +19,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router';
 
+import { leaveFullWindow } from '@/features/player/windowHistory';
 import { Button, cn, focusableIn, Kbd } from '@/ui';
 
 import { useOnboardingStrings } from '../strings';
@@ -132,7 +133,11 @@ export function Tour({ onClose, coach: startCoach = false }: TourProps) {
   );
 
   useEffect(() => {
-    if (!coach && pathname !== '/dashboard') void navigate('/dashboard');
+    if (coach) return;
+    // The steps are about the app around the player: over Home, a player that fills the window goes
+    // to its strip. For another page it steps aside by itself (PageFollower).
+    if (pathname !== '/dashboard') void navigate('/dashboard');
+    else void leaveFullWindow();
     // As the steps begin; what is opened later is not the tour's to undo.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [coach]);

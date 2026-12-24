@@ -25,6 +25,7 @@ rpcMock.current = core;
 const { Tour } = await import('../tour/Tour');
 const { SPOTLIGHT_EDGE, SPOTLIGHT_PAD } = await import('../tour/placement');
 const { shortcutRegistry } = await import('@/shell/shortcuts');
+const { usePlayerStore } = await import('@/features/player/store');
 
 const anchors: HTMLElement[] = [];
 /** The bar's places and Search carry `data-tour`; Home's white button is the first of its hero's actions. */
@@ -321,6 +322,14 @@ describe('Tour', () => {
   it('goes to Home, which its steps are about, from any page', () => {
     open('/settings/about');
     expect(h.currentPath()).toBe('/dashboard');
+  });
+
+  it('sends a player that fills the window over Home to its strip as the steps begin, not before', () => {
+    usePlayerStore.setState({ isWindowFilled: true });
+    h.renderUi(<Tour onClose={vi.fn()} coach />, '/dashboard');
+    expect(usePlayerStore.getState().isWindowFilled).toBe(true);
+    fireEvent.click(screen.getByTestId('tour-show-around'));
+    expect(usePlayerStore.getState().isWindowFilled).toBe(false);
   });
 
   it('says where the places are on a phone, whose tabs hold fewer of them', () => {

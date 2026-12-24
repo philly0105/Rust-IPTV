@@ -1,4 +1,4 @@
-// My List toggle (contract C3): MyListButton in both variants, useInMyList,
+// My List toggle (contract C3): MyListButton in its shapes, useInMyList,
 // the menu item, and the toggle's optimistic patch, rollback and Undo.
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
@@ -103,7 +103,7 @@ describe('MyListButton', () => {
     const core = h.installCore(rpc, [h.entry(dark, 'Dark'), h.entry(arrival, 'Arrival'), h.entry(severance, 'Severance')]);
     render(
       <Wrap>
-        <MyListButton itemRef={arrival} snapshot={snap('Arrival', arrival)} variant="icon" />
+        <MyListButton itemRef={arrival} snapshot={snap('Arrival', arrival)} variant="round" />
       </Wrap>,
     );
     await waitFor(() => expect(button().getAttribute('aria-pressed')).toBe('true'));
@@ -171,7 +171,7 @@ describe('MyListButton', () => {
     };
     render(
       <Wrap>
-        <MyListButton itemRef={arrival} snapshot={snap('Arrival', arrival)} variant="icon" />
+        <MyListButton itemRef={arrival} snapshot={snap('Arrival', arrival)} variant="round" />
         <MyListButton itemRef={arrival} snapshot={snap('Arrival', arrival)} />
       </Wrap>,
     );
@@ -194,7 +194,7 @@ describe('MyListButton', () => {
     render(
       <Wrap>
         <div onClick={outer}>
-          <MyListButton itemRef={arrival} snapshot={snap('Arrival', arrival)} variant="icon" />
+          <MyListButton itemRef={arrival} snapshot={snap('Arrival', arrival)} variant="round" />
         </div>
       </Wrap>,
     );
@@ -204,26 +204,12 @@ describe('MyListButton', () => {
     await waitFor(() => expect(h.lastToast()).toBeDefined());
   });
 
-  it('the icon variant blurs only on its hovered card or with focus, and is opaque without hover (C5)', async () => {
-    h.installCore(rpc, []);
-    render(
-      <Wrap>
-        <MyListButton itemRef={arrival} snapshot={snap('Arrival', arrival)} variant="icon" />
-      </Wrap>,
-    );
-    await waitFor(() => expect(button().dataset['state']).toBe('ready'));
-    const classes = button().className.split(/\s+/);
-    // Both placements (PosterCard and the dashboard cards) wrap it in `group/poster`.
-    expect(classes).not.toContain('glass-blur');
-    expect(classes).toEqual(expect.arrayContaining(['group-hover/poster:glass-blur', 'focus-visible:glass-blur', '[@media(hover:none)]:bg-glass-strong']));
-  });
-
   it('renders nothing for live and radio refs', async () => {
     h.installCore(rpc, []);
     const { container } = render(
       <Wrap>
         <MyListButton itemRef={channel} snapshot={{ title: 'News 24', contentType: 'live' }} />
-        <MyListButton itemRef={{ ...channel, contentType: 'radio' }} snapshot={{ title: 'Jazz FM', contentType: 'radio' }} variant="icon" />
+        <MyListButton itemRef={{ ...channel, contentType: 'radio' }} snapshot={{ title: 'Jazz FM', contentType: 'radio' }} variant="round" />
       </Wrap>,
     );
     expect(container.querySelector('[data-testid="mylist-button"]')).toBeNull();
@@ -258,7 +244,7 @@ describe('MyListButton before the list is known (V1-10)', () => {
     render(
       <Wrap>
         <MyListButton itemRef={arrival} snapshot={snap('Arrival', arrival)} />
-        <MyListButton itemRef={arrival} snapshot={snap('Arrival', arrival)} variant="icon" />
+        <MyListButton itemRef={arrival} snapshot={snap('Arrival', arrival)} variant="round" />
       </Wrap>,
     );
     const [labelled, icon] = screen.getAllByTestId('mylist-button');
@@ -285,7 +271,7 @@ describe('MyListButton before the list is known (V1-10)', () => {
     core.fail['watchlist.list'] = 'db';
     render(
       <Wrap>
-        <MyListButton itemRef={arrival} snapshot={snap('Arrival', arrival)} variant="icon" />
+        <MyListButton itemRef={arrival} snapshot={snap('Arrival', arrival)} variant="round" />
       </Wrap>,
     );
     await waitFor(() => expect(button().dataset['state']).toBe('error'));

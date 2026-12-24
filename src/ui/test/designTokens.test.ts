@@ -276,11 +276,6 @@ const CONTROL_BORDERS: Record<string, number> = {
 /** Files that still paint an indicator in the text tone; each moves to bg-accent-mark when next touched. */
 const BARE_ACCENT_FILLS: Record<string, number> = {
   'src/features/parental/PinField.tsx': 2, // the PIN dot and caret
-  'src/features/player/components/Controls.tsx': 1, // the pressed underline on a player button
-  'src/features/player/components/PlayerSurface.tsx': 1, // the up-next countdown bar
-  'src/features/player/components/RadioPlayer.tsx': 1, // the radio level bars
-  'src/features/player/components/SeekBar.tsx': 2, // the seek fill and thumb
-  'src/features/player/components/ZapBanner.tsx': 2, // the programme progress bars
   'src/features/sources/components/SourceCard.tsx': 1, // the drop-target line while reordering
 };
 

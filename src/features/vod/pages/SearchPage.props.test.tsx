@@ -11,7 +11,6 @@ import { Link, MemoryRouter, Route, Routes } from 'react-router';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { Channel, SeriesItem, VodItem } from '@/api/types';
-import { useShellStore } from '@/shell/store';
 import { useToastStore } from '@/ui';
 
 import { forgetSpots } from '../hooks/useScrollMemory';
@@ -66,20 +65,12 @@ function reset() {
   h['catalog.movies'] = () => ({ items: [], total: 0, offset: 0, limit: 60 });
 }
 
-/** The shell header's search field, fed by the page's usePageHeader. */
-function FakeHeader() {
-  const search = useShellStore((s) => s.header?.search);
-  if (!search) return null;
-  return <input data-shell-search="" aria-label="Header search" value={search.value} onChange={(e) => search.onChange(e.target.value)} />;
-}
-
 function renderSearch(path: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   return render(
     <QueryClientProvider client={client}>
       <I18nextProvider i18n={i18n}>
         <MemoryRouter initialEntries={['/start']}>
-          <FakeHeader />
           <Link to={path}>Open search</Link>
           <Routes>
             <Route path="/start" element={<p>start</p>} />
@@ -109,7 +100,7 @@ const movieHits = fc
   .uniqueArray(fc.record({ t: fc.nat({ max: pool.length - 1 }), src: fc.constantFrom('src1', 'src2') }), { minLength: 1, maxLength: 6, selector: (m) => `${m.t}@${m.src}` })
   .map((ms) => ms.map(({ t, src }, i): VodItem => ({ ref: { sourceId: src, contentType: 'movie', itemId: `m${i}` }, title: pool[t]!, titleBase: pool[t]!, year: 2024, categoryId: 'c1' })));
 
-/** "Movies and series4" -> ["Movies and series", 4]. */
+/** "Movies and series4" -> ["Movies and series", 4]; a name without a number (the best answer's) has none. */
 const split = (text: string | null): [string, number] => {
   const m = /^(.*?)(\d+)$/.exec(text ?? '');
   return m ? [m[1]!, Number(m[2])] : [text ?? '', NaN];
@@ -130,8 +121,11 @@ describe('Top results counts', () => {
         fireEvent.click(screen.getByRole('link', { name: 'Open search' }));
         const top = await screen.findByTestId('search-top');
         const tabs = new Map(screen.getAllByRole('tab').map((tab) => split(tab.textContent)));
+        // The best answer stands over them, under its own name.
+        expect(top.querySelector('h2')!.closest('[data-search-section]')!.getAttribute('data-search-section')).toBe('best');
         const counts = within(top)
           .getAllByRole('heading', { level: 2 })
+          .slice(1)
           .map((h) => split(h.textContent));
         for (const [title, n] of counts) expect(n).toBe(KINDS[title]!.reduce((sum, k) => sum + tabs.get(k)!, 0));
         for (let i = 1; i < counts.length; i++) expect(counts[i - 1]![1]).toBeGreaterThanOrEqual(counts[i]![1]);
@@ -150,7 +144,7 @@ describe('Top results See all', () => {
         rpcMock.handlers['catalog.search'] = () => ({ live: range(channels).map(channel), movies: range(movies).map(vod), series: range(series).map(show) });
         renderSearch('/search?q=harbor');
         fireEvent.click(screen.getByRole('link', { name: 'Open search' }));
-        const field = screen.getByLabelText('Header search');
+        const field = screen.getByRole('searchbox');
         await waitFor(() => expect(document.activeElement).toBe(field));
         const top = await screen.findByTestId('search-top');
         const heading = within(top).getByRole('heading', { name: open === 'movies' ? /^Movies/ : /^Series/ });
@@ -158,8 +152,7 @@ describe('Top results See all', () => {
         seeAll.focus();
         fireEvent.click(seeAll);
         const grid = await screen.findByTestId(`vod-search-${open}`);
-        await waitFor(() => expect(document.activeElement?.getAttribute('data-grid-index')).toBe('0'));
-        expect(grid.contains(document.activeElement)).toBe(true);
+        await waitFor(() => expect(grid.contains(document.activeElement)).toBe(true));
         // The field's own focus-when-ready does not take it back a moment later.
         await new Promise((r) => setTimeout(r, 120));
         expect(document.activeElement).not.toBe(field);

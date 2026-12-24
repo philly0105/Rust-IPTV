@@ -138,11 +138,14 @@ describe('store props (34692ad6: PL-IOS-FULLSCREEN, without element fullscreen t
 
 type BarStep = 'enterBar' | 'leaveBar' | 'fill' | 'unfill';
 
-describe('PlayerSurface props (71f11953: in Fill window, a pointer resting on the bar held the controls open for good)', () => {
-  it('after the idle wait the controls are hidden unless the pointer rests on the bar outside Fill window', async () => {
-    const hidden = (): boolean => document.querySelector('[data-player-controls]')!.className.includes('opacity-0');
-    // The bar's toggle; the bar may be faded out (and out of the accessibility tree) when it is pressed.
-    const fillButton = (filled: boolean): HTMLElement => screen.getByRole('button', { name: filled ? 'Exit window fill' : 'Fill window', hidden: true });
+describe('PlayerSurface props (71f11953: in the full window, a pointer resting on the controls held them open for good)', () => {
+  it('after the idle wait the controls are hidden unless the pointer rests on the bar of a player in the page', async () => {
+    const hidden = (): boolean => {
+      const chrome = document.querySelector<HTMLElement>('[data-player-controls]')!;
+      return chrome.dataset['shown'] === 'false' || chrome.className.includes('opacity-0');
+    };
+    // The bar's own button and the full window's Back; either may be faded out when it is pressed.
+    const fillButton = (filled: boolean): HTMLElement => screen.getByRole('button', { name: filled ? 'Back' : 'Full window', hidden: true });
     const run = async (steps: BarStep[]) => {
       reset();
       vi.useFakeTimers();
@@ -155,7 +158,7 @@ describe('PlayerSurface props (71f11953: in Fill window, a pointer resting on th
         let onBar = false;
         let fill = false;
         for (const step of steps) {
-          const bar = screen.getByTestId('overlay-chrome');
+          const bar = screen.getByTestId(fill ? 'cine-foot' : 'overlay-chrome');
           if (step === 'enterBar') {
             fireEvent.pointerEnter(bar);
             onBar = true;
@@ -165,22 +168,31 @@ describe('PlayerSurface props (71f11953: in Fill window, a pointer resting on th
           } else if (step === 'fill' && !fill) {
             fireEvent.click(fillButton(false));
             fill = true;
+            // The bar is gone from under the pointer.
+            onBar = false;
           } else if (step === 'unfill' && fill) {
             fireEvent.click(fillButton(true));
             fill = false;
-          }
+            onBar = false;
+          } else continue;
           expect(usePlayerStore.getState().isWindowFilled).toBe(fill);
           await act(async () => {
             await vi.advanceTimersByTimeAsync(3000);
           });
-          expect(hidden(), `${steps.join(',')} at ${step}`).toBe(!(onBar && !fill));
+          expect(hidden(), `${steps.join(',')} at ${step}`).toBe(!onBar);
+          // At rest on the full window's controls it holds them for longer, but not for good.
+          await act(async () => {
+            await vi.advanceTimersByTimeAsync(5000);
+          });
+          expect(hidden(), `${steps.join(',')} long after ${step}`).toBe(!(onBar && !fill));
         }
       } finally {
         vi.useRealTimers();
       }
     };
-    // The concrete case: the pointer on the bar, then a click on Fill window.
+    // The concrete cases: the pointer on the bar, then a click on Full window; and back out of it.
     await run(['enterBar', 'fill']);
+    await run(['enterBar', 'fill', 'enterBar', 'unfill']);
     await fc.assert(fc.asyncProperty(fc.array(fc.constantFrom<BarStep>('enterBar', 'leaveBar', 'fill', 'unfill'), { minLength: 1, maxLength: 6 }), run), { numRuns: 30 });
   });
 });

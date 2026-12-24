@@ -2,7 +2,7 @@ import { Maximize2 } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentPropsWithRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { cn, motionOff, QUARTER_BLUR, useImageChain } from '@/ui';
+import { cn, motionOff, QUARTER_BLUR, useImageChain, type RoomSeed } from '@/ui';
 
 import { useRoom } from './ambient';
 import { Ident } from './Ident';
@@ -34,6 +34,10 @@ export interface HeroArt {
   live?: boolean;
   /** Its picture is still being looked up: the one on screen stays until then. */
   pending?: boolean;
+  /** Drawn from edge to edge where there is no picture, instead of the channel's own card (a match-up in its teams' colours). */
+  backdrop?: ReactNode;
+  /** The room's colour where there is no picture, instead of the name's. */
+  tint?: RoomSeed | undefined;
 }
 
 export type HeroSize = 'home' | 'live' | 'browse' | 'sports' | 'title';
@@ -117,9 +121,7 @@ function HeroPicture({ art, onReady }: { art: HeroArt; onReady: () => void }) {
           <img src={poster.url} alt="" draggable={false} referrerPolicy="no-referrer" className={FRAMED} />
         </>
       ) : (
-        <span className="absolute inset-0 block melt">
-          <Ident name={art.name} logo={art.logo} number={art.number} sourceId={art.sourceId} hero />
-        </span>
+        <span className="absolute inset-0 block melt">{art.backdrop ?? <Ident name={art.name} logo={art.logo} number={art.number} sourceId={art.sourceId} hero />}</span>
       )}
     </span>
   );
@@ -157,20 +159,71 @@ function HeroPictures({ art }: { art: HeroArt | null }) {
 }
 
 /** Over a picture that plays: the picture itself is a button, and lets it have the whole window. */
-function HeroOpen() {
+export function HeroOpen({ className }: { className?: string }) {
   const { t } = useTranslation('player');
   return (
     <button
       type="button"
       onClick={() => void openPlayer()}
       data-testid="hero-open"
-      className="group/open absolute start-[48%] end-0 top-(--top-bar) bottom-0 grid place-items-center rounded-xl -outline-offset-8 max-sm:inset-x-0 max-sm:top-15 max-sm:bottom-auto max-sm:h-[56.25vw]"
+      className={cn(
+        'group/open absolute start-[48%] end-0 top-(--top-bar) bottom-0 grid place-items-center rounded-xl -outline-offset-8 max-sm:inset-x-0 max-sm:top-15 max-sm:bottom-auto max-sm:h-[56.25vw]',
+        className,
+      )}
     >
       <span className="inline-flex h-11 scale-94 items-center gap-2 rounded-control bg-deep pe-4.5 ps-3.75 text-ui font-semibold text-fg opacity-0 group-hover/open:scale-100 group-hover/open:opacity-100 group-focus-visible/open:scale-100 group-focus-visible/open:opacity-100 motion-safe:transition-[opacity,scale] motion-safe:duration-(--duration-fast)">
         <Maximize2 aria-hidden size={16} />
         {t('windowFill')}
       </span>
     </button>
+  );
+}
+
+export interface HeroBackdropProps {
+  /** Null while the page does not know yet what it is about. */
+  art: HeroArt | null;
+  /** This is what plays: the moving picture itself takes the still's place. */
+  playing?: boolean;
+  /** How tall the picture is. */
+  className?: string;
+}
+
+/**
+ * The picture itself, with the shades the words and the bar stand on, and the room in its colour.
+ * Hero draws it; so does a page whose words have a frame of their own (the guide, whose top gives
+ * way to the grid).
+ */
+export function HeroBackdrop({ art, playing = false, className }: HeroBackdropProps) {
+  const known = art && !art.pending ? art : null;
+  useRoom(known && { url: known.wide ?? known.poster ?? known.logo, name: known.name, fallback: known.tint, ...(known.sourceId ? { sourceId: known.sourceId } : {}) });
+  const movable = usePlaying((s) => s.movable) && playing;
+  const moving = usePlaying((s) => s.inHero) && playing;
+  const live = !!art?.live;
+  const onAir = live && moving;
+  return (
+    <div aria-hidden data-hero-art="" className={cn('pointer-events-none absolute inset-x-0 top-0 -z-1', className)}>
+      <div className={cn('absolute inset-0 motion-safe:transition-opacity motion-safe:duration-500', moving && 'opacity-0 motion-safe:delay-300')}>
+        <HeroPictures art={art} />
+      </div>
+      {movable && (
+        <Suspense fallback={null}>
+          <div className={cn('absolute inset-x-0', live ? 'top-15 h-full max-sm:h-[min(92vh,56.25vw)]' : 'inset-y-0')}>
+            <HeroStage melt={live ? 'tv' : 'still'} />
+          </div>
+        </Suspense>
+      )}
+      {/* The shade under the words: two, because a mask cannot turn into another one. */}
+      <span className={cn('absolute inset-0 max-sm:hidden motion-safe:transition-opacity motion-safe:duration-(--duration-wash)', onAir && 'opacity-0')}>
+        <span className="absolute inset-0 bg-deep room-wash melt-shade" />
+      </span>
+      <span className={cn('absolute inset-0 max-sm:hidden motion-safe:transition-opacity motion-safe:duration-(--duration-wash)', !onAir && 'opacity-0')}>
+        <span className="absolute inset-0 bg-deep room-wash melt-shade melt-shade-tv" />
+      </span>
+      {/* And one behind the bar. */}
+      <span className={cn('absolute inset-x-0 top-0 h-28 motion-safe:transition-opacity motion-safe:duration-(--duration-wash)', onAir && 'opacity-50')}>
+        <span className="absolute inset-0 bg-deep room-wash mask-[linear-gradient(rgb(0_0_0/0.72),rgb(0_0_0/0.4)_45%,transparent)]" />
+      </span>
+    </div>
   );
 }
 
@@ -200,43 +253,22 @@ export interface HeroProps extends Omit<ComponentPropsWithRef<'section'>, 'child
  * what follows.
  */
 export function Hero({ size, art, playing = false, children, words, aside, below, className, ...rest }: HeroProps) {
-  const known = art && !art.pending ? art : null;
-  useRoom(known && { url: known.wide ?? known.poster ?? known.logo, name: known.name, ...(known.sourceId ? { sourceId: known.sourceId } : {}) });
   const movable = usePlaying((s) => s.movable) && playing;
-  const moving = usePlaying((s) => s.inHero) && playing;
   const live = !!art?.live;
-  const onAir = live && moving;
   return (
     <section data-hero={size} className={cn('relative -mt-(--top-bar) grid shrink-0 grid-cols-[minmax(0,1fr)]', HEIGHT[size], className)} {...rest}>
-      <div aria-hidden data-hero-art="" className="pointer-events-none absolute inset-x-0 top-0 -z-1 h-[min(92vh,56.25vw)] max-sm:h-[74vw]">
-        <div className={cn('absolute inset-0 motion-safe:transition-opacity motion-safe:duration-500', moving && 'opacity-0 motion-safe:delay-300')}>
-          <HeroPictures art={art} />
-        </div>
-        {movable && (
-          <Suspense fallback={null}>
-            <div className={cn('absolute inset-x-0', live ? 'top-15 h-[min(92vh,56.25vw)]' : 'inset-y-0')}>
-              <HeroStage live={live} />
-            </div>
-          </Suspense>
-        )}
-        {/* The shade under the words: two, because a mask cannot turn into another one. */}
-        <span className={cn('absolute inset-0 max-sm:hidden motion-safe:transition-opacity motion-safe:duration-(--duration-wash)', onAir && 'opacity-0')}>
-          <span className="absolute inset-0 bg-deep room-wash melt-shade" />
-        </span>
-        <span className={cn('absolute inset-0 max-sm:hidden motion-safe:transition-opacity motion-safe:duration-(--duration-wash)', !onAir && 'opacity-0')}>
-          <span className="absolute inset-0 bg-deep room-wash melt-shade melt-shade-tv" />
-        </span>
-        {/* And one behind the bar. */}
-        <span className={cn('absolute inset-x-0 top-0 h-28 motion-safe:transition-opacity motion-safe:duration-(--duration-wash)', onAir && 'opacity-50')}>
-          <span className="absolute inset-0 bg-deep room-wash mask-[linear-gradient(rgb(0_0_0/0.72),rgb(0_0_0/0.4)_45%,transparent)]" />
-        </span>
-      </div>
+      <HeroBackdrop art={art} playing={playing} className="h-[min(92vh,56.25vw)] max-sm:h-[74vw]" />
       {movable && <HeroOpen />}
       <div
         className={cn(
           'pointer-events-none relative flex min-w-0 flex-col justify-end gap-5 px-(--page-gutter) max-sm:pb-4',
           below ? 'pb-4' : size === 'live' || size === 'home' ? 'pb-7' : 'pb-5',
-          live ? 'pt-[calc(var(--top-bar)-0.625rem+5.9vw)] max-sm:pt-[calc(56.25vw+0.5rem)]' : 'pt-[calc(var(--top-bar)+0.125rem)] max-sm:pt-[calc(74vw-2.5rem)]',
+          // A game's words are its score, large, so they may stand where the broadcaster has it small.
+          size === 'sports'
+            ? 'pt-[calc(var(--top-bar)+0.125rem)] max-sm:pt-[calc(56.25vw+0.5rem)]'
+            : live
+              ? 'pt-[calc(var(--top-bar)-0.625rem+5.9vw)] max-sm:pt-[calc(56.25vw+0.5rem)]'
+              : 'pt-[calc(var(--top-bar)+0.125rem)] max-sm:pt-[calc(74vw-2.5rem)]',
         )}
       >
         <div className="flex min-w-0 flex-wrap items-end justify-between gap-x-10 gap-y-4">

@@ -198,7 +198,7 @@ describe('the error overlay', () => {
     expect(screen.getByTestId('player-options-menu').getAttribute('data-view')).toBe('sources');
   });
 
-  it('Edit source opens the source’s account in Sources', () => {
+  it('Edit source opens the source’s account in Sources, out of the full window', async () => {
     render(
       <MemoryRouter initialEntries={['/s/s1/movie/42']}>
         <InlinePlayer />
@@ -206,8 +206,10 @@ describe('the error overlay', () => {
       </MemoryRouter>,
     );
     fail({ url: 'http://h/m.mp4', kind: 'direct', title: 'Movie', isLive: false, isRadio: false, ref: movie }, 'HTTP 403');
+    act(() => usePlayerStore.setState({ isWindowFilled: true }));
     fireEvent.click(screen.getByRole('button', { name: 'Edit source' }));
-    expect(screen.getByTestId('where').textContent).toBe('/sources?account=s1');
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/sources?account=s1'));
+    expect(usePlayerStore.getState().isWindowFilled).toBe(false);
   });
 
   it('Refresh source imports the source again, then looks the item up anew', async () => {

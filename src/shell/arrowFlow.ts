@@ -8,11 +8,14 @@
  *   (`data-arrow-loose`) are no row of their own: they are on the way for what stands near them.
  *   Left and right stay in the row.
  * - Of two columns side by side (`data-arrow-column`: the sections of Settings, and the one that is
- *   open) each keeps up and down to itself, and left and right lead from one to the other.
+ *   open) each keeps up and down to itself, and takes every row in turn, wherever in the row its
+ *   control is; left and right lead from one to the other.
  * - A row of tools that holds under the bar while the page scrolls (Tools.tsx) counts where it stands
  *   in the page, or it would lie between any two sections further down.
  * - Above a page's first row is the bar, at the place the page belongs to. Down from the bar goes to the
  *   page's main button, or its first item. In the strip of what plays the arrows are the player's.
+ * - A control that lies flat (a slider, a row of choices) uses left and right; up and down pass it, and
+ *   pass a closed list too. An arrow on the way down a page of settings changes none of them.
  * - Only while the focus shows: after a press with the mouse the arrows scroll the page, as anywhere.
  */
 
@@ -81,7 +84,7 @@ function stops(root: Element | null): HTMLElement[] {
       !el.matches(':disabled') &&
       !el.closest('[inert], [aria-hidden="true"], [data-arrow-skip]') &&
       // Into a row of tabs or radios at the chosen one: the others are its own arrow keys' business.
-      !el.matches(':is([role="tab"], [role="radio"])[tabindex="-1"]') &&
+      !el.matches(':is([role="tab"], [role="radio"])[tabindex="-1"], input[type="radio"]:not(:checked)') &&
       // A list or grid that takes the focus itself moves a cursor through its rows: they, and the buttons in them, are its own.
       !el.parentElement?.closest(':is([role="listbox"], [role="grid"])[tabindex]') &&
       el.id !== 'main' &&
@@ -106,8 +109,9 @@ export function focusBar(): boolean {
   return !!link;
 }
 
-/** The first control a `data-skip-target="first"` region hands focus to. */
-const FIRST_CONTROL = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]';
+/** The first control a `data-skip-target="first"` region hands focus to; in a row of radio buttons the chosen one, as Tab does. */
+const FIRST_CONTROL =
+  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]):not([type="radio"]), input[type="radio"]:checked, select:not([disabled]), textarea:not([disabled]), [tabindex="0"]';
 
 /**
  * The skip link's target: the page's first `[data-skip-target]` (its main list, grid or rail), at
@@ -122,8 +126,8 @@ export function skipToContent(): void {
   if (!into || document.activeElement !== into) main?.focus();
 }
 
-/** The main button of the picture at the top of a page. */
-const HERO_MAIN = '[data-hero] [data-hero-actions] :is(button:not(:disabled), a[href])';
+/** The main button of the picture at the top of a page (Watch or Play, else Details). */
+export const HERO_MAIN = '[data-hero] [data-hero-actions] :is(button:not(:disabled), a[href])';
 
 /** Down from the bar: the page's main button, while its picture shows, else its first item. */
 export function enterPage(): void {
@@ -159,26 +163,34 @@ function placeOf(el: HTMLElement): Box {
 
 const COLUMN = '[data-arrow-column]';
 
-/** Where an arrow leads from `from`, or null: then the key is the browser's. */
-export function arrowTarget(from: HTMLElement, dir: ArrowDir): HTMLElement | null {
-  const main = document.getElementById('main');
-  if (!main?.contains(from)) return null;
+/** Where an arrow leads from `from` in `page`, or null: then the key is the browser's. */
+export function arrowTarget(from: HTMLElement, dir: ArrowDir, page: Element | null = document.getElementById('main')): HTMLElement | null {
+  if (!page?.contains(from)) return null;
   const at = from.getBoundingClientRect();
-  const others = (root: Element) => stops(root).filter((el) => el !== from && !el.contains(from) && !from.contains(el));
+  const along = dir === 'left' || dir === 'right';
   const column = from.closest<HTMLElement>(COLUMN);
+  const columnOf = (el: Element) => el.closest<HTMLElement>(COLUMN);
+  const others = (root: Element) => stops(root).filter((el) => el !== from && !el.contains(from) && !from.contains(el));
   // From a held row itself down is what shows under it, and above it is only the bar.
   const held = from.closest<HTMLElement>(HELD);
-  for (const root of held && dir === 'up' ? [held] : column ? [column, main] : [main]) {
-    const all = others(root);
-    const to = all[nextBox(at, all.map((el) => (held ? el.getBoundingClientRect() : placeOf(el))), dir, (i) => !!all[i]!.closest('[data-arrow-loose]'))];
+  const boxOf = (el: HTMLElement): Box => {
+    const box = held ? el.getBoundingClientRect() : placeOf(el);
+    if (along || !column?.contains(el)) return box;
+    // As wide as to where the focus is: straight above or below it, whichever end of its row it stands at.
+    return { top: box.top, bottom: box.bottom, left: Math.min(box.left, at.left), right: Math.max(box.right, at.right) };
+  };
+  for (const root of held && dir === 'up' ? [held] : column ? [column, page] : [page]) {
+    // Up and down out of a column lead to what stands over or under both, never into the other one.
+    const all = others(root).filter((el) => along || !column || [null, column].includes(columnOf(el)));
+    const to = all[nextBox(at, all.map(boxOf), dir, (i) => !!all[i]!.closest('[data-arrow-loose]'))];
     if (to) return to;
   }
-  if (!column || dir === 'up' || dir === 'down') return null;
+  if (!column || !along) return null;
   // The other column has nothing at this height: what is nearest to it there.
   let best: HTMLElement | null = null;
   let score = Infinity;
-  for (const el of others(main)) {
-    const other = el.closest<HTMLElement>(COLUMN);
+  for (const el of others(page)) {
+    const other = columnOf(el);
     const b = el.getBoundingClientRect();
     const off = apart(at.top, at.bottom, b.top, b.bottom);
     if (!other || other === column || gapTo(at, b, dir) < -SLACK || off >= score) continue;
@@ -192,16 +204,29 @@ const DIRS: Record<string, ArrowDir> = { ArrowUp: 'up', ArrowDown: 'down', Arrow
 /** Widgets that use the arrows for themselves, and take none for moving on. */
 const OWN_ARROWS = new Set(['slider', 'spinbutton', 'scrollbar', 'listbox', 'grid', 'menu', 'menuitem', 'tree', 'treeitem', 'separator']);
 
+/** Whether a list shows its choices. A browser that has no `:open` keeps an open list's keys from the page itself. */
+function listOpen(el: HTMLSelectElement): boolean {
+  try {
+    return el.matches(':open');
+  } catch {
+    return false;
+  }
+}
+
 function keepsArrow(el: HTMLElement, dir: ArrowDir): boolean {
   const role = el.getAttribute('role');
   if (role && OWN_ARROWS.has(role)) return true;
-  if (el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement || el.isContentEditable) return true;
+  // Closed, a list would take the next choice at every arrow; Enter or Space opens it.
+  if (el instanceof HTMLSelectElement) return listOpen(el);
+  if (el instanceof HTMLTextAreaElement || el.isContentEditable) return true;
+  const sideways = dir === 'left' || dir === 'right';
   if (el instanceof HTMLInputElement) {
-    if (el.type === 'range' || el.type === 'number' || el.type === 'date' || el.type === 'time') return true;
-    // The caret's keys stay with a text field; up and down mean nothing in it.
-    return !['checkbox', 'radio', 'button', 'submit'].includes(el.type) && (dir === 'left' || dir === 'right');
+    if (el.type === 'range') return sideways || el.getAttribute('aria-orientation') === 'vertical';
+    if (el.type === 'number' || el.type === 'date' || el.type === 'time') return true;
+    // The caret's keys stay with a text field, where up and down mean nothing, and a choice's with its row.
+    return !['checkbox', 'button', 'submit'].includes(el.type) && sideways;
   }
-  return (role === 'tab' || role === 'radio') && (dir === 'left' || dir === 'right');
+  return (role === 'tab' || role === 'radio') && sideways;
 }
 
 /** What an arrow key does here, as a function to run, or null when it is not for moving. */
@@ -217,12 +242,30 @@ export function arrowMove(e: KeyboardEvent): (() => void) | null {
   return dir === 'up' && document.getElementById('main')?.contains(from) ? () => void focusBar() : null;
 }
 
-/** For a list whose rows take no focus of their own (`onLeaveTop`): on up from its first row. */
+/**
+ * The same inside something that lies over the page (the player's panels): to the next control in
+ * `root` and never out of it. The arrows work there from any control that has the focus.
+ */
+export function arrowMoveIn(root: Element, e: Pick<KeyboardEvent, 'key' | 'defaultPrevented' | 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey'>): (() => void) | null {
+  const dir = DIRS[e.key];
+  const from = document.activeElement;
+  if (!dir || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return null;
+  if (!(from instanceof HTMLElement) || !root.contains(from) || keepsArrow(from, dir)) return null;
+  const to = arrowTarget(from, dir, root);
+  return to ? () => go(to) : null;
+}
+
+/** Up from an element at the top of a list or a row: to what stands above it in the page, else to the bar. */
+export function goUp(from: HTMLElement): void {
+  const to = arrowTarget(from, 'up');
+  if (to) go(to);
+  else focusBar();
+}
+
+/** For a list whose rows take no focus of their own (`onLeaveTop`): on up from its first row, from the row or card its cursor is on. */
 export function leaveUp(e: { preventDefault(): void; currentTarget: EventTarget | null }): void {
   const list = e.currentTarget;
   if (!(list instanceof HTMLElement)) return;
   e.preventDefault();
-  const to = arrowTarget(list, 'up');
-  if (to) go(to);
-  else focusBar();
+  goUp(document.getElementById(list.getAttribute('aria-activedescendant') ?? '') ?? list);
 }

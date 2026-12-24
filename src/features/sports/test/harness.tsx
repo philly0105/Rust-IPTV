@@ -76,6 +76,7 @@ export function team(abbreviation: string, displayName: string, over: Partial<Ga
     location: words.slice(0, -1).join(' '),
     logo: `https://a.espncdn.com/i/teamlogos/${abbreviation.toLowerCase()}.png`,
     color: null,
+    alternateColor: null,
     score: null,
     winner: null,
     record: null,

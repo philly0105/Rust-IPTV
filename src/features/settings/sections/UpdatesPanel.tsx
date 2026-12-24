@@ -1,10 +1,10 @@
-import { CircleAlert, CircleCheck, Download, ExternalLink, RefreshCw, Server } from 'lucide-react';
+import { CircleAlert, CircleCheck, Download, ExternalLink, RefreshCw } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { Button, ProgressBar, buttonClass } from '@/ui';
+import { Button, ProgressBar, buttonClass, cn } from '@/ui';
 import { absoluteTime } from '../../sources/lib/format';
-import { SettingsGroup } from '../components';
+import { SETTINGS_ROW, SettingsGroup } from '../components';
 import { RELEASES_URL, openExternal } from '../lib/links';
 import { checkForUpdate, type AvailableUpdate } from '../lib/updater';
 
@@ -35,17 +35,14 @@ export function UpdatesPanel({ available, server = false }: { available: boolean
   if (!available) {
     return (
       <SettingsGroup title={t('updates')}>
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-3 px-4 py-4" data-testid="updates-unavailable" data-mode={server ? 'server' : 'manual'}>
-          <div className="flex min-w-0 flex-[1_1_18rem] items-start gap-3">
-            {server ? <Server aria-hidden size={16} className="mt-1 shrink-0 text-fg-subtle" /> : null}
-            <div className="flex min-w-0 flex-col gap-0.5">
-              <p className="text-body font-medium text-fg">{server ? t('updatesServer') : t('updatesNotConfigured')}</p>
-              <p className="text-body-sm text-fg-muted">{server ? t('updatesServerHint') : t('updatesNotConfiguredHint')}</p>
-            </div>
+        <div className={cn(SETTINGS_ROW, 'flex-wrap gap-x-8 gap-y-3')} data-testid="updates-unavailable" data-mode={server ? 'server' : 'manual'}>
+          <div className="flex min-w-0 flex-[1_1_16rem] flex-col gap-0.5">
+            <p className="text-body font-medium text-fg">{server ? t('updatesServer') : t('updatesNotConfigured')}</p>
+            <p className="max-w-[38rem] text-body-sm text-pretty text-fg-muted">{server ? t('updatesServerHint') : t('updatesNotConfiguredHint')}</p>
           </div>
-          <a href={RELEASES_URL} target="_blank" rel="noreferrer noopener" onClick={openExternal} className={buttonClass('secondary', 'sm', 'shrink-0')} data-testid="updates-releases">
+          <a href={RELEASES_URL} target="_blank" rel="noreferrer noopener" onClick={openExternal} className={buttonClass('secondary', 'md')} data-testid="updates-releases">
             {t('updatesSeeReleases')}
-            <ExternalLink aria-hidden size={14} />
+            <ExternalLink aria-hidden size={16} className="rtl:-scale-x-100" />
           </a>
         </div>
       </SettingsGroup>
@@ -85,14 +82,77 @@ export function UpdatesPanel({ available, server = false }: { available: boolean
   const lang = i18n.language;
 
   return (
-    <SettingsGroup
-      title={t('updates')}
-      actions={
-        state.step === 'installed' ? null : (
+    <SettingsGroup title={t('updates')}>
+      <div className={cn(SETTINGS_ROW, 'flex-wrap items-start gap-x-8 gap-y-3 py-4')}>
+        <div className="flex min-w-0 flex-[1_1_16rem] flex-col gap-3 pt-2" aria-live="polite" data-testid="updates-panel">
+          {state.step === 'idle' ? <p className="text-ui text-fg-muted">{t('updatesIdle')}</p> : null}
+          {state.step === 'checking' ? <p className="text-ui text-fg-muted">{t('updatesChecking')}</p> : null}
+          {state.step === 'current' ? (
+            <p className="flex items-center gap-2.5 text-body font-medium text-fg" data-testid="updates-current">
+              <CircleCheck aria-hidden size={20} className="shrink-0 text-success" />
+              {t('updatesCurrent')}
+            </p>
+          ) : null}
+          {state.step === 'available' || state.step === 'installing' ? (
+            <div className="flex flex-col gap-3" data-testid="updates-available">
+              <div className="flex flex-col gap-0.5">
+                <p className="text-title-sm text-fg">{t('updatesAvailable', { version: state.update.version })}</p>
+                <p className="text-body-sm text-fg-muted">
+                  {state.update.date
+                    ? t('updatesFromToDated', { current: state.update.currentVersion, when: absoluteTime(state.update.date, lang) })
+                    : t('updatesFromTo', { current: state.update.currentVersion })}
+                </p>
+              </div>
+              {state.update.body ? (
+                <div className="max-h-56 overflow-y-auto rounded-xl bg-field p-4 text-body-sm whitespace-pre-wrap text-fg-muted" dir="auto" data-testid="updates-notes">
+                  {state.update.body}
+                </div>
+              ) : null}
+              {state.step === 'installing' ? (
+                <div className="flex flex-col gap-1.5">
+                  <ProgressBar
+                    value={state.total ? Math.min(100, Math.round((state.received / state.total) * 100)) : 0}
+                    indeterminate={!state.total}
+                    label={t('updatesDownloading')}
+                  />
+                  <p className="text-body-sm text-fg-muted">{t('updatesDownloading')}</p>
+                </div>
+              ) : (
+                <div>
+                  <Button variant="primary" icon={<Download aria-hidden size={18} />} onClick={() => void install(state.update)} data-testid="updates-install">
+                    {t('updatesInstall', { version: state.update.version })}
+                  </Button>
+                </div>
+              )}
+            </div>
+          ) : null}
+          {state.step === 'installed' ? (
+            <div className="flex flex-col gap-1" data-testid="updates-installed">
+              <p className="flex items-center gap-2.5 text-body font-medium text-fg">
+                <CircleCheck aria-hidden size={20} className="shrink-0 text-success" />
+                {t('updatesInstalled', { version: state.version })}
+              </p>
+              <p className="text-body-sm text-fg-muted">{t('updatesRestart')}</p>
+            </div>
+          ) : null}
+          {state.step === 'failed' ? (
+            <div role="alert" className="flex flex-wrap items-center gap-3 text-body-sm" data-testid="updates-error">
+              <CircleAlert aria-hidden size={20} className="shrink-0 text-danger" />
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <p className="text-body font-medium text-fg">{state.during === 'check' ? t('updatesCheckFailed') : t('updatesInstallFailed')}</p>
+                <p className="break-words text-fg-muted">{state.message}</p>
+              </div>
+              {state.during === 'install' && state.update ? (
+                <Button size="sm" onClick={() => void install(state.update!)}>
+                  {t('retry')}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+        {state.step === 'installed' ? null : (
           <Button
-            size="sm"
-            variant="secondary"
-            icon={<RefreshCw aria-hidden className="size-4" />}
+            icon={<RefreshCw aria-hidden size={18} />}
             loading={state.step === 'checking'}
             disabled={busy}
             onClick={() => void check()}
@@ -100,82 +160,7 @@ export function UpdatesPanel({ available, server = false }: { available: boolean
           >
             {t('updatesCheck')}
           </Button>
-        )
-      }
-    >
-      <div className="flex flex-col gap-3 px-4 py-4" aria-live="polite" data-testid="updates-panel">
-        {state.step === 'idle' ? <p className="text-sm text-fg-muted">{t('updatesIdle')}</p> : null}
-        {state.step === 'checking' ? <p className="text-sm text-fg-muted">{t('updatesChecking')}</p> : null}
-        {state.step === 'current' ? (
-          <p className="flex items-center gap-2 text-fg" data-testid="updates-current">
-            <CircleCheck aria-hidden className="size-4 text-success" />
-            {t('updatesCurrent')}
-          </p>
-        ) : null}
-        {state.step === 'available' || state.step === 'installing' ? (
-          <div className="flex flex-col gap-3" data-testid="updates-available">
-            <div className="flex flex-col gap-0.5">
-              <p className="font-display text-title-sm text-fg">{t('updatesAvailable', { version: state.update.version })}</p>
-              <p className="text-sm text-fg-muted">
-                {state.update.date
-                  ? t('updatesFromToDated', { current: state.update.currentVersion, when: absoluteTime(state.update.date, lang) })
-                  : t('updatesFromTo', { current: state.update.currentVersion })}
-              </p>
-            </div>
-            {state.update.body ? (
-              <div
-                className="max-h-56 overflow-y-auto whitespace-pre-wrap rounded-md bg-surface-2 p-3 text-sm text-fg-muted"
-                data-testid="updates-notes"
-              >
-                {state.update.body}
-              </div>
-            ) : null}
-            {state.step === 'installing' ? (
-              <div className="flex flex-col gap-1.5">
-                <ProgressBar
-                  value={state.total ? Math.min(100, Math.round((state.received / state.total) * 100)) : 0}
-                  indeterminate={!state.total}
-                  label={t('updatesDownloading')}
-                />
-                <p className="text-sm text-fg-muted">{t('updatesDownloading')}</p>
-              </div>
-            ) : (
-              <div>
-                <Button
-                  variant="primary"
-                  icon={<Download aria-hidden className="size-4" />}
-                  onClick={() => void install(state.update)}
-                  data-testid="updates-install"
-                >
-                  {t('updatesInstall', { version: state.update.version })}
-                </Button>
-              </div>
-            )}
-          </div>
-        ) : null}
-        {state.step === 'installed' ? (
-          <div className="flex flex-col gap-1" data-testid="updates-installed">
-            <p className="flex items-center gap-2 font-medium text-fg">
-              <CircleCheck aria-hidden className="size-4 text-success" />
-              {t('updatesInstalled', { version: state.version })}
-            </p>
-            <p className="text-sm text-fg-muted">{t('updatesRestart')}</p>
-          </div>
-        ) : null}
-        {state.step === 'failed' ? (
-          <div role="alert" className="flex flex-wrap items-start gap-3 text-sm" data-testid="updates-error">
-            <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-danger" />
-            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <p className="font-medium text-fg">{state.during === 'check' ? t('updatesCheckFailed') : t('updatesInstallFailed')}</p>
-              <p className="break-words text-fg-muted">{state.message}</p>
-            </div>
-            {state.during === 'install' && state.update ? (
-              <Button size="sm" variant="secondary" onClick={() => void install(state.update!)}>
-                {t('retry')}
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
+        )}
       </div>
     </SettingsGroup>
   );

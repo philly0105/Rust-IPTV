@@ -1,0 +1,231 @@
+import { CircleDot, Ellipsis, Heart, LayoutGrid, Play, RotateCcw, Trophy } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
+
+import { itemKey, type Channel, type EpgProgram, type SourceKind } from '@/api/types';
+import { ProgramActionsView, useProgramActionsShared, type RecordDialogs } from '@/features/recording';
+import { channelQuality } from '@/lib/channelQuality';
+import { Hero, HeroActions, HeroText } from '@/shell/Hero';
+import { useIsPlaying } from '@/shell/playing';
+import { Billing, Button, Facts, IconButton, LiveFact, Skeleton, buttonClass, cn } from '@/ui';
+
+import { useProgramDescription } from '../guide/programDescription';
+import { displayChannelName, plainChannelName } from '../lib/channelName';
+import { canCatchUp, formatClock, formatRange, MINUTE, ms } from '../lib/epgTime';
+import { leftText, onAir, words } from './channelView';
+import { underButton } from './LiveCard';
+import type { ChannelNow } from './useChannelNow';
+
+/** The catch-up programme that plays, instead of the channel's live picture. */
+export interface HeroArchive {
+  title: string;
+  /** Undefined where the player does not know the programme's times. */
+  program: EpgProgram | undefined;
+}
+
+export interface LiveHeroProps {
+  channel: Channel;
+  kind: SourceKind | undefined;
+  /** What is on it now; nothing while it is locked. */
+  on: Pick<ChannelNow, 'nowNext' | 'pending'>;
+  archive: HeroArchive | undefined;
+  /** A catch-up programme left half-way, and how to say where. */
+  resume: { title: string; label: string } | undefined;
+  favorite: boolean;
+  locked: boolean;
+  now: number;
+  offset: number;
+  strip: boolean;
+  recording: RecordDialogs;
+  onWatch(): void;
+  onCatchUp(program: EpgProgram): void;
+  onResume(): void;
+  onFavorite(): void;
+  onPrograms(): void;
+  onMenu(pos: { x: number; y: number }): void;
+}
+
+/** The top of Live while it is not known yet which channel goes there. */
+export function LiveHeroSkeleton({ radio = false }: { radio?: boolean }) {
+  return (
+    <Hero size="live" art={null} aria-hidden data-testid="live-hero-skeleton" className={cn(radio && RADIO)}>
+      <Skeleton className="h-13 w-[min(24rem,70vw)] rounded-lg" />
+      <Skeleton className="h-4 w-[min(17rem,55vw)]" />
+      <span className="mt-2 flex gap-2.5">
+        <Skeleton className="h-13 w-38 rounded-control" />
+        <Skeleton className="h-13 w-32 rounded-control" />
+      </span>
+    </Hero>
+  );
+}
+
+const TITLE = '\u0000';
+
+/** A station has no picture to give the room to. */
+const RADIO = 'sm:min-h-[clamp(18rem,38vh,30rem)]';
+
+function useQuality(name: string): string | undefined {
+  const { t } = useTranslation('live');
+  const q = channelQuality(name);
+  return q === 'uhd' ? t('qualityShortUhd') : q === 'fhd' ? t('qualityShortFhd') : q === 'hd' ? t('qualityShortHd') : undefined;
+}
+
+/** What a programme is about, where the window has the height for it. */
+function About({ channel, programme, offset }: { channel: Channel; programme: EpgProgram; offset: number }) {
+  const { description } = useProgramDescription(channel.ref, programme, offset * MINUTE);
+  return description ? <HeroText className="[@media(max-height:960px)]:hidden max-sm:hidden">{description}</HeroText> : null;
+}
+
+/** Record, for a channel that says what is on: it records that, or stops doing so. */
+function RecordProgramme({ channel, name, programme, now }: { channel: Channel; name: string; programme: EpgProgram; now: number }) {
+  const shared = useProgramActionsShared();
+  return <ProgramActionsView size="lg" channelRef={channel.ref} channelName={name} program={programme} now={now} explainNoRecording={false} shared={shared} />;
+}
+
+/**
+ * The top of Live: one channel, billed by what is on it, over the picture. While it plays, that
+ * picture is the moving one. What is on next is a line that opens all of its programmes.
+ */
+export function LiveHero(p: LiveHeroProps) {
+  const { channel, on, archive, resume, favorite, locked, now, offset, strip, recording } = p;
+  const { t, i18n } = useTranslation('live');
+  const playing = useIsPlaying(channel.ref);
+  const quality = useQuality(channel.name);
+  const shared = useProgramActionsShared();
+  const radio = channel.isRadio;
+  const w = words(t);
+  const { cur, next, left } = onAir(on.nowNext, now, offset, locked);
+  const plain = plainChannelName(channel.name, strip);
+  const name = displayChannelName(channel.name, strip);
+  const running = shared.index.recordingChannels.get(itemKey(channel.ref));
+  // The title stands out in the sentence, wherever a language puts it.
+  const [beforeTitle, afterTitle] = next ? t('player:nextAt', { time: formatClock(ms(next.start), i18n.language), title: TITLE }).split(TITLE) : [];
+  const billed = archive?.title ?? cur?.title ?? plain;
+  const again = archive?.program ?? cur;
+
+  const facts = archive
+    ? [
+        <span key="archive" className="text-fg">
+          {t('archiveTitle')}
+        </span>,
+        <b key="channel" dir="auto">
+          {plain}
+        </b>,
+        archive.program && formatRange(archive.program, i18n.language),
+        quality,
+      ]
+    : [
+        <LiveFact key="live" />,
+        cur ? (
+          <b key="channel" dir="auto">
+            {plain}
+          </b>
+        ) : (
+          channel.number !== undefined && t('channelNumberHit', { number: channel.number })
+        ),
+        cur && formatRange(cur, i18n.language),
+        cur && leftText(t, i18n.language, left),
+        !cur && channel.categoryName && (
+          <span key="group" dir="auto">
+            {plainChannelName(channel.categoryName, false)}
+          </span>
+        ),
+        quality,
+      ];
+
+  return (
+    <Hero
+      size="live"
+      art={{
+        id: itemKey(channel.ref),
+        name: channel.name,
+        wide: archive ? archive.program?.icon : cur?.icon,
+        logo: channel.logoUrl,
+        number: channel.number,
+        sourceId: channel.ref.sourceId,
+        live: !radio,
+        pending: on.pending && !radio && !locked,
+      }}
+      playing={playing}
+      aside={
+        radio ? undefined : (
+          <>
+            <Link to="/sports" className={buttonClass('secondary', 'lg')}>
+              <Trophy aria-hidden size={18} />
+              {t('gamesAndScores')}
+            </Link>
+            <Link to="/multiview" className={buttonClass('secondary', 'lg')}>
+              <LayoutGrid aria-hidden size={18} />
+              {t('multiview:title')}
+            </Link>
+          </>
+        )
+      }
+      data-testid="live-hero"
+      className={cn(radio && RADIO)}
+    >
+      <Billing as="h2" text={billed} />
+      {!archive && cur && <About channel={channel} programme={cur} offset={offset} />}
+      {!archive && locked && <HeroText>{t('lockedGuide')}</HeroText>}
+      <Facts items={facts} />
+      {!radio && !on.pending && (next || cur || locked || archive) && (
+        <button type="button" onClick={p.onPrograms} className="-mt-1.5 -mb-1 flex w-fit max-w-full items-baseline gap-1.5 rounded-md text-start text-ui leading-6 text-fg-muted hover:text-fg" data-testid="live-hero-next">
+          {next ? (
+            <span className="truncate" title={next.title}>
+              {beforeTitle}
+              <span dir="auto" className="font-medium text-fg">
+                {next.title}
+              </span>
+              {afterTitle}
+            </span>
+          ) : (
+            <span className="underline decoration-current/40 underline-offset-4">{t('channelPrograms')}</span>
+          )}
+        </button>
+      )}
+      <HeroActions>
+        <Button variant="primary" size="lg" icon={<Play aria-hidden size={18} className="fill-current" />} disabled={!p.kind} onClick={p.onWatch} data-testid="live-hero-watch">
+          {radio ? t('play') : archive ? t('backToLive') : t('watchLive')}
+        </Button>
+        {resume && !archive && (
+          <Button size="lg" icon={<Play aria-hidden size={18} className="fill-current" />} title={resume.title} onClick={p.onResume} data-testid="live-hero-resume">
+            {resume.label}
+          </Button>
+        )}
+        {again && canCatchUp(again, channel, p.kind, now) && (
+          <Button size="lg" icon={<RotateCcw aria-hidden size={18} />} onClick={() => p.onCatchUp(again)} data-testid="live-hero-restart">
+            {t('startOver')}
+          </Button>
+        )}
+        {!archive && cur && !running ? (
+          <RecordProgramme channel={channel} name={name} programme={cur} now={now} />
+        ) : (
+          (running || shared.canRecord) && (
+            <Button
+              size="lg"
+              aria-pressed={!!running}
+              icon={<CircleDot aria-hidden size={18} className={cn(!running && 'text-live-dot')} />}
+              onClick={() => (running ? recording.stop(running) : recording.ask({ ref: channel.ref, channelName: name }))}
+              data-testid="live-hero-record"
+            >
+              {running ? t('stopRecording') : t('record')}
+            </Button>
+          )
+        )}
+        <Button size="lg" icon={<Heart aria-hidden size={18} className={cn(favorite && 'fill-current')} />} aria-pressed={favorite} onClick={p.onFavorite} data-testid="live-hero-favorite">
+          {w.favorite}
+        </Button>
+        <IconButton
+          variant="secondary"
+          size="lg"
+          label={t('shell:moreActionsFor', { title: plain })}
+          tooltip={t('common:moreActions')}
+          icon={<Ellipsis aria-hidden size={20} />}
+          aria-haspopup="menu"
+          onClick={(e) => p.onMenu(underButton(e.currentTarget))}
+          data-testid="live-hero-more"
+        />
+      </HeroActions>
+    </Hero>
+  );
+}

@@ -23,7 +23,15 @@ export function DownloadSpeedRow({ settings }: { settings: Settings }) {
     <SettingsRow label={t('downloadSpeed')} description={t('downloadSpeedHint')}>
       {({ id, describedBy }) => (
         <>
-          <Button id={id} aria-describedby={describedBy} variant="secondary" icon={<Gauge size={16} aria-hidden />} onClick={() => setOpen(true)} data-testid="settings-download-speed">
+          <Button
+            id={id}
+            // The row's name would stand in for the limit it says.
+            aria-label={`${t('downloadSpeed')}, ${value}`}
+            aria-describedby={describedBy}
+            icon={<Gauge size={18} aria-hidden />}
+            onClick={() => setOpen(true)}
+            data-testid="settings-download-speed"
+          >
             {value}
           </Button>
           {open && <DownloadSpeedDialog globalLimit={limit} onClose={() => setOpen(false)} />}

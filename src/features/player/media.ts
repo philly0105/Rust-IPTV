@@ -9,6 +9,7 @@ import { create } from 'zustand';
 import type { MpvState, PlayerExternalEvent, PlayerSource, RpcErrorCode } from '@/api/types';
 
 import { EMPTY_TRACKS, type EngineTracks } from './engines';
+import type { PlayerPanel } from './panel';
 
 export interface TimeRange {
   start: number;
@@ -54,7 +55,8 @@ export interface MediaState {
    * `locked`: a zap passing a locked channel (parental Ask mode); drawn with a lock glyph.
    */
   osd?: { primary: string; secondary?: string; key: number; at?: number; locked?: boolean; zap?: boolean };
-  channelPanelOpen: boolean;
+  /** The full window's open panel (panel.ts). */
+  panel: PlayerPanel | null;
   externalRuns: ExternalRun[];
   commands: MediaCommands | null;
   /** Shift+C asked the control bar to open its Subtitles submenu (ms epoch); the bar clears it. */
@@ -82,7 +84,7 @@ export const useMediaStore = create<MediaState>()(() => ({
   canPip: false,
   inPip: false,
   waiting: false,
-  channelPanelOpen: false,
+  panel: null,
   externalRuns: [],
   commands: null,
 }));

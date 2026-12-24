@@ -226,6 +226,72 @@ describe('a grid in the page', () => {
     expect(onOpen).toHaveBeenLastCalledWith(null);
   });
 
+  describe('while its list changes', () => {
+    const named = { getKey: (title: string) => title };
+    const without = (title: string) => TITLES.filter((t) => t !== title);
+
+    it('the cursor stays with its title, and the page goes along', () => {
+      const { rerender } = render(grid(named));
+      act(() => list().focus());
+      key('ArrowRight');
+      expect(cursor()).toBe('Title 2');
+      // Moved far down the list.
+      rerender(grid({ ...named, items: [...without('Title 2').slice(0, 200), 'Title 2', ...without('Title 2').slice(200)] }));
+      fireEvent.scroll(main());
+      expect(cursor()).toBe('Title 2');
+      expect(main().scrollTop).toBeGreaterThan(HEAD + 2000);
+      // Most of the list goes, and it stays.
+      key('Home');
+      key('ArrowRight');
+      key('ArrowRight');
+      expect(cursor()).toBe('Title 4');
+      rerender(grid({ ...named, items: ['Title 4', 'Title 9'] }));
+      expect(cursor()).toBe('Title 4');
+    });
+
+    it('once its title goes, the one that took its place has it; the last one, at the end', () => {
+      const { rerender } = render(grid({ ...named, items: TITLES.slice(0, 5) }));
+      act(() => list().focus());
+      key('ArrowRight');
+      rerender(grid({ ...named, items: TITLES.slice(0, 5).filter((t) => t !== 'Title 2') }));
+      expect(cursor()).toBe('Title 3');
+      key('End');
+      rerender(grid({ ...named, items: ['Title 1', 'Title 3'] }));
+      expect(cursor()).toBe('Title 3');
+    });
+
+    it('nothing scrolls under the mouse', () => {
+      const { rerender } = render(grid(named));
+      fireEvent.pointerDown(screen.getAllByRole('option')[1]!);
+      rerender(grid({ ...named, items: [...without('Title 2').slice(0, 200), 'Title 2', ...without('Title 2').slice(200)] }));
+      expect(main().scrollTop).toBe(0);
+    });
+
+    it('an open title shuts when another takes its place, and stays when the list only grows', () => {
+      vi.useFakeTimers();
+      const open = { render: (t: string) => <button type="button">{`Play ${t}`}</button>, onOpen: vi.fn() };
+      const { rerender } = render(grid({ ...named, open, items: TITLES.slice(0, 5) }));
+      act(() => list().focus());
+      act(() => vi.advanceTimersByTime(OPEN_REST_MS));
+      rerender(grid({ ...named, open, items: TITLES.slice(0, 9) }));
+      expect(screen.queryByRole('button', { name: 'Play Title 1' })).not.toBeNull();
+      rerender(grid({ ...named, open, items: TITLES.slice(1, 9) }));
+      expect(screen.queryByRole('button', { name: /^Play/ })).toBeNull();
+      expect(open.onOpen).toHaveBeenLastCalledWith(null);
+    });
+  });
+
+  it("leaves keys held with Alt, Ctrl or Cmd to the page's own shortcuts", () => {
+    const outer = vi.fn();
+    window.addEventListener('keydown', outer);
+    render(grid());
+    act(() => list().focus());
+    for (const mod of ['altKey', 'ctrlKey', 'metaKey']) fireEvent.keyDown(list(), { key: 'ArrowRight', [mod]: true });
+    expect(cursor()).toBe('Title 1');
+    expect(outer).toHaveBeenCalledTimes(3);
+    window.removeEventListener('keydown', outer);
+  });
+
   it('a press moves the cursor and opens nothing by itself', () => {
     vi.useFakeTimers();
     const onOpen = vi.fn();

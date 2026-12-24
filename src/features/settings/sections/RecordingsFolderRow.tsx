@@ -1,14 +1,13 @@
-import { FolderOpen, FolderSearch, RotateCcw } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useRpcQuery } from '@/api/query';
 import { RpcError, isDesktop, rpc } from '@/api/transport';
 
-import { Button, useToast, errorDescription } from '@/ui';
+import { useToast, errorDescription } from '@/ui';
 import { SettingsRow } from '../components';
 import type { SettingsPatch } from '../lib/patch';
-import { pickDirectoryDesktop } from './DownloadsFolderRow';
+import { FolderField, pickDirectoryDesktop } from './FolderField';
 
 /** `<downloads>/recordings`, joined with the separator the downloads path already uses. */
 export function defaultRecordingsDir(downloads: string): string {
@@ -56,12 +55,6 @@ export function RecordingsFolderRow({ value, update }: { value: string | null; u
     }
   };
 
-  const resetButton = value ? (
-    <Button variant="ghost" icon={<RotateCcw aria-hidden className="size-4" />} disabled={busy} onClick={() => void save(null)} data-testid="recordings-dir-reset">
-      {t('useDefaultFolder')}
-    </Button>
-  ) : null;
-
   return (
     <SettingsRow
       label={t('recordingsFolder')}
@@ -69,40 +62,18 @@ export function RecordingsFolderRow({ value, update }: { value: string | null; u
       error={error}
       stack
     >
-      {({ id, describedBy }) =>
-        isDesktop ? (
-          <div className="flex w-full flex-wrap items-center gap-2">
-            <output
-              id={id}
-              aria-describedby={describedBy}
-              className="flex h-10 min-w-0 flex-1 items-center truncate rounded-md border border-edge bg-surface-2 px-3 font-mono text-sm text-fg"
-              title={shown}
-              data-testid="recordings-dir-path"
-            >
-              {shown || t('downloadsFolderUnknown')}
-            </output>
-            <Button icon={<FolderSearch aria-hidden className="size-4" />} loading={busy} onClick={() => void choose()} data-testid="recordings-dir-choose">
-              {t('chooseFolder')}
-            </Button>
-            <Button variant="ghost" icon={<FolderOpen aria-hidden className="size-4" />} disabled={!shown} onClick={() => void openFolder()}>
-              {t('openFolder')}
-            </Button>
-            {resetButton}
-          </div>
-        ) : (
-          <output
-            id={id}
-            aria-describedby={describedBy}
-            // A value, not a field: it cannot be edited here, so no field frame, and it wraps
-            // rather than cut the path off on a phone (as About's paths do).
-            className="block w-full min-w-0 font-mono text-body-sm break-all text-fg"
-            dir="ltr"
-            data-testid="recordings-dir-path"
-          >
-            {shown || t('downloadsFolderUnknown')}
-          </output>
-        )
-      }
+      {({ id, describedBy }) => (
+        <FolderField
+          id={id}
+          describedBy={describedBy}
+          path={shown}
+          busy={busy}
+          onChoose={() => void choose()}
+          onOpen={() => void openFolder()}
+          onReset={value ? () => void save(null) : undefined}
+          testId="recordings-dir"
+        />
+      )}
     </SettingsRow>
   );
 }

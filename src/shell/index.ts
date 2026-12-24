@@ -4,7 +4,7 @@
 
 export { useHeaderTitleAnchor, useShell, useShellHeader, useShellStore, useTakeover } from './store';
 export type { HeaderBack, HeaderSearch, HeaderState, ShellApi, ShellStore } from './store';
-export { focusRoom, useRoom } from './ambient';
+export { focusRoom, pictureSeed, useRoom } from './ambient';
 export type { RoomArt } from './ambient';
 export { registerCommands, useCommandList, commandRegistry } from './commands';
 export type { Command } from './commands';

@@ -37,7 +37,8 @@ const store = await import('../store');
 const media = await import('../media');
 const nowNext = await import('../nowNext');
 const zap = await import('../zapBanner');
-const { ZapBanner, ZapHeaderLine } = await import('./ZapBanner');
+const { ZapBanner } = await import('./ZapBanner');
+const { StripWords } = await import('./StripParts');
 const { PlayerSurface } = await import('./PlayerSurface');
 const { BarReadout } = await import('./Controls');
 const { usePlayerStore } = store;
@@ -132,15 +133,16 @@ describe('a locked channel in a zap (L3-live-10)', () => {
     expect(epgCalls()).toBe(0);
   });
 
-  it("the mini player's header line keeps to the number, the name and a lock", async () => {
+  it("the bottom strip keeps to the number, the name and a lock", async () => {
     const s = lateNight();
     lockedForTest.add(s);
     tune(s);
-    render(<ZapHeaderLine title="Late Night" />);
+    const { container } = render(<StripWords zapping />);
     await advance(0);
     expect(screen.getByTestId('zap-number').textContent).toBe('66');
     expect(screen.getByTestId('zap-locked').textContent).toBe('Locked');
-    expect(screen.queryByTestId('zap-now')).toBeNull();
+    expect(container.textContent).toContain('66Late NightLocked');
+    expect(screen.queryByTestId('mini-bar-left')).toBeNull();
     expect(epgCalls()).toBe(0);
   });
 

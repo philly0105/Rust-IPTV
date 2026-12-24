@@ -121,7 +121,25 @@ describe('the idle glow takes the logo’s colour (review round 2)', () => {
     fill([120, 120, 120, 255]); // grey
     expect(measureLogo(img()).hue).toBeNull();
     fill([0, 0, 0, 0]); // see-through
-    expect(measureLogo(img())).toEqual({ plate: null, hue: null });
+    expect(measureLogo(img())).toEqual({ plate: null, hue: null, solid: false });
+  });
+
+  it('tells a logo that fills its box from one that stands free, which needs a plate', () => {
+    fill([30, 80, 200, 255]);
+    expect(measureLogo(img())).toMatchObject({ solid: true, plate: null });
+    // Rounded corners do not make it stand free: under a tenth of it is see-through.
+    for (let i = 0; i < 25; i++) data[i * 4 + 3] = 0;
+    expect(measureLogo(img())).toMatchObject({ solid: true, plate: null });
+    data[25 * 4 + 3] = 0;
+    expect(measureLogo(img())).toMatchObject({ solid: false, plate: 'light' });
+    // White ink stands on the dark plate.
+    fill([255, 255, 255, 255]);
+    for (let i = 0; i < 128; i++) data[i * 4 + 3] = 0;
+    expect(measureLogo(img())).toMatchObject({ solid: false, plate: 'dark', hue: null });
+  });
+
+  it('an image it may not read counts as unread, not as solid', () => {
+    expect(measureLogo(document.createElement('img'))).toEqual({ plate: null, hue: null, solid: false });
   });
 
   it('a monogram tints the glow with its own hue; a logo leaves it slate until it has loaded', () => {

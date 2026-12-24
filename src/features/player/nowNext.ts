@@ -212,6 +212,25 @@ export function fetchNowNext(ref: ItemRef, opts: { force?: boolean } = {}): Prom
   return job;
 }
 
+/**
+ * What the guide says about `program`, on now on `ref`. An answer shared with a list comes without
+ * the text (`sharedAnswer`); the guide is in the app's own database, so asking for it again reaches
+ * no provider. Never rejects.
+ */
+export async function fetchDescription(ref: ItemRef, program: Pick<EpgProgram, 'title' | 'description'>): Promise<string | undefined> {
+  const known = program.description?.trim();
+  if (known) return known;
+  const offset = peekSettings()?.epgOffsetMinutes ?? 0;
+  const args = offset ? { refs: [ref], offsetMinutes: offset } : { refs: [ref] };
+  try {
+    const answer = (await rpc('epg.nowNext', args))[itemKey(ref)];
+    const same = [answer?.now, answer?.next].find((p) => p?.title === program.title);
+    return same?.description?.trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Share of `p` already aired at `now`, 0 to 1. */
 export function airedShare(p: Pick<EpgProgram, 'start' | 'end'>, now: number): number {
   const start = ms(p.start);

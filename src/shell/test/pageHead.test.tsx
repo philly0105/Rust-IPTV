@@ -99,7 +99,6 @@ const HEADS: Record<string, Header> = {
     title: 'TV guide',
     search: { value: 'news', onChange: () => undefined, placeholder: 'Search guide', label: 'Search the guide', inputRef: field, onFocus, controls: 'guide-results' },
   },
-  everything: { title: 'Search', subtitle: '12 results', search: { value: '', onChange: () => undefined, placeholder: 'Search everything', hidePalette: true } },
   bare: { title: 'Home', bare: true },
   watch: { title: 'Movies', documentTitle: 'The Copper Meridian' },
 };
@@ -232,17 +231,6 @@ describe('its buttons and search', () => {
     fireEvent.focus(input);
     expect(onFocus).toHaveBeenCalledTimes(1);
   });
-
-  it("the Search page's field is the page: one large field instead of a title", async () => {
-    renderRoutes(routes(), '/everything');
-    const input = await screen.findByRole('searchbox', { name: 'Search everything' });
-    const head = screen.getByTestId('page-head');
-    expect(head.contains(input)).toBe(true);
-    expect(screen.queryByTestId('page-title')).toBeNull();
-    expect(screen.getByTestId('page-subtitle').textContent).toBe('12 results');
-    // It takes the width of the page, not the size of a page's own small field.
-    expect(input.parentElement!.className).not.toContain('w-[clamp(');
-  });
 });
 
 describe('the tabs', () => {
@@ -271,6 +259,19 @@ describe('the tabs', () => {
     fireEvent.click(links[4]!);
     await waitFor(() => expect(router.state.location.pathname).toBe('/downloads'));
     expect(await marked('Library')).toEqual(['Downloads']);
+  });
+
+  it('leave the title its whole word in a narrow window: they scroll, it does not truncate', async () => {
+    const { router } = renderRoutes(routes(), '/my-list');
+    await screen.findByText('my-list page');
+    const classes = (id: string) => screen.getByTestId(id).className.split(' ');
+    expect(classes('page-title')).toContain('shrink-0');
+    expect(classes('page-title')).not.toContain('truncate');
+    expect(classes('head-tabs')).toContain('min-w-0');
+    // A name on its own can be any length, so it gives way.
+    await act(() => router.navigate('/lists/abc'));
+    await screen.findByText('one list');
+    expect(classes('page-title')).toEqual(expect.arrayContaining(['min-w-0', 'truncate']));
   });
 
   it("one source's favorites and history are those tabs too; a page inside one has its own name and a way back", async () => {
@@ -328,17 +329,12 @@ describe('on a phone', () => {
     expect(screen.getAllByRole('searchbox')).toHaveLength(1);
   });
 
-  it("a page's field folds to a magnifier until it is used; the global search stays a whole box (v-shell-home-10)", async () => {
+  it("a page's field folds to a magnifier until it is used (v-shell-home-10)", async () => {
     onPhone();
     renderRoutes(routes(), '/guide');
     const own = (await screen.findByRole('searchbox', { name: 'Search the guide' })).parentElement!;
     expect(own.className).toContain('w-11');
     expect(own.className).toContain('focus-within:flex-1');
-    cleanup();
-    renderRoutes(routes(), '/everything');
-    const all = (await screen.findByRole('searchbox', { name: 'Search everything' })).parentElement!;
-    expect(all.className).not.toContain('w-11');
-    expect(all.className).toContain('flex-[2]');
   });
 
   it("Library's tabs stand over the page, where its thumb can swipe them", async () => {

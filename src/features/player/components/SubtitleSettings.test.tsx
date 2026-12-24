@@ -11,7 +11,7 @@ vi.mock('@/api/transport', () => ({
   proxiedUrl: (s: { url: string }) => s.url,
 }));
 
-const { PlaybackSection } = await import('@/features/settings/sections/PlaybackSection');
+const { SubtitlesSection } = await import('@/features/settings/sections/SubtitlesSection');
 
 const base = {
   player: 'html5',
@@ -27,7 +27,7 @@ function renderSection(settings: Settings = base) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = render(
     <QueryClientProvider client={client}>
-      <PlaybackSection settings={settings} update={update} />
+      <SubtitlesSection settings={settings} update={update} />
     </QueryClientProvider>,
   );
   return { update, view, client };
@@ -35,7 +35,7 @@ function renderSection(settings: Settings = base) {
 
 afterEach(cleanup);
 
-describe('Playback settings: Subtitles group', () => {
+describe('Settings > Subtitles', () => {
   it('shows the four controls and a preview drawn with the saved look', () => {
     renderSection({ ...base, subtitleColor: 'cyan', subtitleBackground: 'shadow', subtitlePosition: 20 } as Settings);
     expect(screen.getByRole('heading', { name: 'Subtitles' })).toBeTruthy();

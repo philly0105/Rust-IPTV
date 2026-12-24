@@ -1,11 +1,11 @@
 /**
  * B4-vod review round 2.
- * D16: the cast chip row scrolls sideways; with no linked chip it must be
- * focusable and named itself (axe scrollable-region-focusable).
+ * D16: a row that scrolls sideways has something in it that takes focus (axe
+ * scrollable-region-focusable); the cast does not scroll sideways, it wraps.
  * D17: a poster's name joins its facts with the locale's list separator,
  * not a hard-coded middle dot.
  */
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 
@@ -19,32 +19,48 @@ import { i18n, installDomStubs, QueryWrapper } from './harness';
 beforeAll(installDomStubs);
 afterEach(cleanup);
 
-// With pictures, so the cast is a row of chips (with neither a picture nor a link it is one line of text).
-const people = (withIds: boolean): Person[] =>
-  ['Amy Adams', 'Jeremy Renner', 'Forest Whitaker'].map((name, i) => (withIds ? { id: i + 1, name, profileUrl: `p${i}` } : { name, profileUrl: `p${i}` }));
+describe('the cast of a title', () => {
+  const people = (n: number, more: (i: number) => Partial<Person> = () => ({})): Person[] => Array.from({ length: n }, (_, i) => ({ name: `Person ${i + 1}`, ...more(i) }));
+  const cast = (list: Person[], links?: boolean) =>
+    render(
+      <MemoryRouter>
+        <CastRow cast={list} sourceId="src1" {...(links === undefined ? {} : { links })} />
+      </MemoryRouter>,
+    );
+  const names = () => within(screen.getByRole('region', { name: 'Cast' })).getAllByRole('listitem').map((li) => li.textContent);
+
+  it('links the people TMDB knows to their pages, and nobody while TMDB is off', () => {
+    cast(people(2, (i) => (i === 0 ? { id: 7, role: 'Louise' } : {})));
+    expect(screen.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/s/src1/actor/7']);
+    expect(screen.getByRole('link').textContent).toContain('Person 1Louise');
+    cleanup();
+    cast(people(2, (i) => ({ id: i + 1 })), false);
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+
+  it('is names alone where the provider sends no pictures, not a row of initials', () => {
+    cast(people(2), false);
+    expect(names()).toEqual(['Person 1', 'Person 2']);
+    cleanup();
+    // One picture among them, and the others have their initials beside it.
+    cast(people(2, (i) => (i === 0 ? { profileUrl: 'http://img.test/p1.jpg' } : {})));
+    expect(names()).toEqual(['Person 1', 'P2Person 2']);
+  });
+
+  it('shows the first eight, and up to 24 on a press', () => {
+    cast(people(30));
+    expect(names()).toHaveLength(8);
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    expect(names()).toHaveLength(24);
+    fireEvent.click(screen.getByRole('button', { name: 'Show less' }));
+    expect(names()).toHaveLength(8);
+    cleanup();
+    cast(people(8));
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+});
 
 describe('B4-vod-D16: horizontally scrolling VOD rows are keyboard reachable', () => {
-  it('a cast row with no linked chip is a focusable, named list with a focus ring', () => {
-    render(<MemoryRouter><CastRow cast={people(false)} sourceId="src1" /></MemoryRouter>);
-    const row = screen.getByRole('list', { name: 'Cast' });
-    expect(row.tabIndex).toBe(0);
-    expect(row.className).toContain('focus-visible:ring-2');
-    expect(screen.queryAllByRole('link')).toHaveLength(0);
-  });
-
-  it('names a cast with no pictures and no links in one line of text, not a row of initials', () => {
-    render(<MemoryRouter><CastRow cast={['Amy Adams', 'Jeremy Renner'].map((name) => ({ name }))} sourceId="src1" links={false} /></MemoryRouter>);
-    expect(screen.queryByRole('list', { name: 'Cast' })).toBeNull();
-    expect(screen.getByTestId('vod-cast-line').textContent).toMatch(/^Cast .*Amy Adams.*Jeremy Renner/);
-  });
-
-  it('with linked chips the links take focus, so the row adds no extra tab stop', () => {
-    render(<MemoryRouter><CastRow cast={people(true)} sourceId="src1" /></MemoryRouter>);
-    const row = screen.getByRole('list', { name: 'Cast' });
-    expect(row.hasAttribute('tabindex')).toBe(false);
-    expect(screen.getAllByRole('link')).toHaveLength(3);
-  });
-
   it('a loading poster rail (skeletons only, nothing to focus) clips instead of scrolling', () => {
     const { rerender } = render(<MemoryRouter><PosterRail title="Movies" items={[]} render={() => null} loading /></MemoryRouter>, { wrapper: QueryWrapper });
     const loadingRow = screen.getByRole('list');
